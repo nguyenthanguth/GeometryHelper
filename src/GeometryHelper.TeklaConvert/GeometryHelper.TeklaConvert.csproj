@@ -28,6 +28,12 @@
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
         <PackageReleaseNotes>
+      NEW IN 13.15.0
+      - GeometryHelper.TeklaConvert is released at 13.15.0 with GeometryHelper, whose dimensions on a layout tie through a
+        viewport to model space, whose DWG keeps the viewports of every layout, multileaders and the dates, points and
+        long texts of tables, and whose DXF and DWG read and print numbers alike on both runtimes; nothing in
+        TeklaConvert changes.
+
       NEW IN 13.13.0
       - GeometryHelper.TeklaConvert is released at 13.13.0 with GeometryHelper, whose entities name their DXF type, whose
         drawings borrow one set of fonts for many measurements and whose WblockCloneObjects copies the fields of texts;

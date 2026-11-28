@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+## 13.15.0 (2026-11-28)
+
 **FIXED.** The viewports of a layout written as DWG and read back are on and numbered as they were. A layout that was not the one the
 file was current in read back with every viewport at status 0 and number 0, so a viewport made in code (`Initialize`, then a viewport of
 240 by 230 at 1:10 turned on) came back off (`On` false, `Number` -1), the viewport that shows the sheet came back off too and counted as a
@@ -73,11 +75,12 @@ lost) and are its values now. `DwgTablesWithLongTextsDatesPointsAndLinksTests` (
 an R2000 save of a table with a text of 300 characters in its content, a block until now, and pin them anew (`DxfSaveCostTests`, 11254 bytes, now
 21787, and 4 R2000 lines of `DxfSpeed11Tests`). A table of R2000 or R2004 with a date or a long text in its TABLECONTENT taken up to R2007 or later is still the block it
 is drawn with (the content of the older form is not given its new one).
-- **NEW.** A dimension on a layout can be tied through a viewport to model space objects, as AutoCAD 2021 writes a
-  trans-spatial DIMASSOC: `DxfOsnapPointRef.ViewportHandle` and `WithViewport(handle)`; group 70 is 1, each reference
-  names the viewport (331, or 332 before an intersection's second object) before the object, its point is 0,0 with
-  Z = 2E+50 for an end or start, and the viewport carries the DIMASSOC as a reactor. AutoCAD 2021 opened such a file
-  with AUDIT reporting 0 errors and kept the dimensions associative.
+
+**NEW.** A dimension on a layout can be tied through a viewport to model space objects, as AutoCAD 2021 writes a
+trans-spatial DIMASSOC: `DxfOsnapPointRef.ViewportHandle` and `WithViewport(handle)`; group 70 is 1, each reference
+names the viewport (331, or 332 before an intersection's second object) before the object, its point is 0,0 with
+Z = 2E+50 for an end or start, and the viewport carries the DIMASSOC as a reactor. AutoCAD 2021 opened such a file
+with AUDIT reporting 0 errors and kept the dimensions associative.
 
 **FIXED.** The DXF and DWG code reads every number it takes from a text with the library's own exact parse, and prints with
 the library's own exact printer every number it writes that has to read back, so that both runtimes give the same drawing.

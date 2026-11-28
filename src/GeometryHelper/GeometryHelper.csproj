@@ -13,29 +13,36 @@
         <PackageIcon>icon.png</PackageIcon>
         <PackageTags>geometry 2d 3d polygon polyline solid offset trim extend boolean clipper label-placement bin-packing sheet-layout cad autocad tekla bim drawing</PackageTags>
         <PackageReleaseNotes>
-      NEW IN 13.13.0
+      NEW IN 13.15.0
 
-      A minor release: public members added, none removed or renamed. DxfName moves from DxfUnknownEntity to its base
-      DxfEntity, so code that read it there reads it as before.
+      A minor release: public members added, none removed or renamed. 13.14.0 was never published, and its changes are
+      in this release.
 
       NEW, DXF
-      - DxfEntity.DxfName is the group 0 name of every entity in its drawing's version (LINE, LWPOLYLINE, INSERT,
-        DIMENSION, ACAD_TABLE, REGION): a 2D polyline that is LWPOLYLINE in R2000 is POLYLINE in R12, and an entity made
-        in code names its type before it is in a drawing. Only DxfUnknownEntity had it.
-      - DxfDatabase.BorrowFonts(path) sets FontSearchPath for the life of the scope it returns and measures in one set of
-        fonts that every borrow of the path shares; scopes nest. The GeometricExtents of 2 000 TEXTs in an SHX font took
-        102 ms setting and clearing FontSearchPath round each text on .NET Framework 4.8, and 9.6 ms borrowed, the boxes
-        the same to the bit.
+      - DxfOsnapPointRef.ViewportHandle and WithViewport(handle) tie a dimension on a layout through a viewport to model
+        space objects, as AutoCAD 2021 writes a trans-spatial DIMASSOC: each reference names the viewport before the
+        object, and the viewport carries the DIMASSOC as a reactor. AutoCAD 2021 opens such a file with AUDIT reporting
+        0 errors and keeps the dimensions associative.
 
-      FIXED, DXF and DWG
-      - WblockCloneObjects copies the field of a TEXT, an MTEXT, an attribute or a dimension, and of each attribute of an
-        INSERT copied with it, as AutoCAD's deep clone does, where a title block's \AcVar and \AcSm attributes kept
-        their words and lost the FIELD behind them. The copied fields are listed in ACAD_FIELDLIST, as are those of
-        FieldFromMText and FieldToMText.
-      - A DXF saved from a drawing read from a DWG our writer made is no longer refused by AutoCAD 2021 ("Invalid or
-        incomplete DXF input"): the DWG writer writes the handle of ByLayer for a current linetype the header leaves out,
-        and the DWG reader names ByLayer, 0 and Standard for a current linetype, layer or text style whose handle names no
-        record.
+      FIXED, DWG
+      - The viewports of a layout written as DWG and read back are on and numbered as they were, in R2000 to R2018. A
+        layout other than the one the file was current in read back with every viewport off at number 0, so a plot of it
+        showed no model; a layout never set up with Initialize, a viewport of number 0 and the order of R2000 are fixed
+        with it.
+      - A multileader (MLEADER) of a drawing made in code is written to DWG in every version, where the writer left it
+        out: CLASSES now lists MULTILEADER when the drawing holds one. AutoCAD 2021 opens the six files with AUDIT 0.
+      - A table keeps its dates, 2D and 3D points, data links and texts of more than 250 characters as AutoCAD 2021
+        writes them: saved as R2000 to R2007 a text of 600 characters read back as its last 99, and R2007 and later
+        wrote a date cell as the bytes of its words and a point as nought. A date or a point in a cell of R2007 and in a
+        TABLECONTENT is read.
+      - The auxiliary header of an R2000, R2004, R2010 or R2013 file names AutoCAD 2021 as the application before and
+        after the version of the file, as AutoCAD writes it.
+
+      FIXED, numbers in DXF and DWG
+      - Every number the DXF and DWG code reads from a text goes through the library's own exact parse, and every number
+        that has to read back is printed exactly (4532.5992882869205 was written 4532.59928828692 on .NET Framework). A
+        drawing saved as R12 is the same bytes under .NET Framework 4.8 and .NET 10. A number past a double in a DWG
+        record is nought on both runtimes, where it was infinity on .NET Core.
 
       Details in CHANGELOG.md.
 
