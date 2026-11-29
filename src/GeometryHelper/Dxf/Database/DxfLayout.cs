@@ -660,6 +660,58 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// Makes the block another layout holds this layout's own, so that a program taking out the layout that holds
+        /// <c>*Paper_Space</c>, the block the ENTITIES section is bound to, hands the block to the layout that follows and that
+        /// layout keeps its handle, as AutoCAD 2021 does: with Layout1 (handle 59) deleted from a drawing of Layout1 and Layout2
+        /// (handle 5E), Layout2 is listed with the block <c>*Paper_Space</c> and its handle 5E. The block's BLOCK_RECORD names this
+        /// layout (group 340) after it. Nothing else of either layout is changed: this layout's last active viewport (group 331)
+        /// still names a viewport of the block it had, which the caller moves into the new block with its handle
+        /// (<see cref="DxfBlockTableRecord.AssumeOwnershipOf"/>), as AutoCAD keeps it. The block this layout held before, and the
+        /// other layout, are left as they were: the caller takes them out of the drawing.
+        /// </summary>
+        /// <param name="other">The layout whose block is taken: a layout of paper space of the same drawing, not this one.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the layout is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when it is this layout, or Model, or has no block, or this layout is Model.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when this layout is in no drawing, or is erased.</exception>
+        internal void TakeBlockOf(DxfLayout other)
+        {
+            if (other == null)
+            {
+                throw new ArgumentNullException(nameof(other));
+            }
+
+            DxfFile file = InFile("take a block");
+            DxfBlockTableRecord block = other.BlockTableRecord;
+
+            if (
+                ReferenceEquals(other, this)
+                || ModelType
+                || other.ModelType
+                || block == null
+                || block.Item == null
+                || DxfBlockTableRecord.IsModelName(block.Name ?? string.Empty)
+            )
+            {
+                throw new ArgumentException(
+                    "A layout of paper space takes the block of another layout of paper space that has one, not its own or Model's.",
+                    nameof(other)
+                );
+            }
+
+            int blockAt = PartIndex(Marker, 330);
+
+            if (blockAt < 0)
+            {
+                throw new InvalidOperationException(
+                    "The layout " + LayoutName + " names no block (group 330), and is given none."
+                );
+            }
+
+            file.SetValueAt(Item, blockAt, block.Handle);
+            file.SetValues(block.Item, new[] { Pair(340, Handle) }, BlockRecordOrder, false);
+        }
+
         private protected override IReadOnlyList<int> GroupOrder => Order;
 
         /// <summary>

@@ -242,14 +242,76 @@ namespace GeometryHelper.Dxf
             }
 
             rest.InsertRange(at, moved);
+            Write(file, rest, keys);
+        }
+
+        /// <summary>
+        /// Gives the block's entities the order of a list, the back first, as a program that moves the entities of another block
+        /// into this one brings their draw order with them (their handles kept, so the list is the other table's
+        /// <see cref="GetFullDrawOrder"/>): the entities of the block the list names, in its order, then those it leaves out, in
+        /// the order they are drawn now, so on top. A name the block does not hold, a null and a second mention are passed over.
+        /// </summary>
+        /// <param name="order">The entities, the back first.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the list is null.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the table has no block, or is erased.</exception>
+        internal void SetFullDrawOrder(IReadOnlyList<DxfEntity> order)
+        {
+            if (order == null)
+            {
+                throw new ArgumentNullException(nameof(order));
+            }
+
+            DxfFile file = InFile("be reordered");
+            IReadOnlyList<DxfEntity> current = GetFullDrawOrder();
+            List<DxfEntity> unordered = Entities(out ulong[] keys);
+            var mine = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfEntity entity in unordered)
+            {
+                if (entity.Handle != null)
+                {
+                    mine.Add(entity.Handle);
+                }
+            }
+
+            var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ordered = new List<DxfEntity>(unordered.Count);
+
+            foreach (DxfEntity entity in order)
+            {
+                if (
+                    entity != null
+                    && entity.Handle != null
+                    && mine.Contains(entity.Handle)
+                    && listed.Add(entity.Handle)
+                )
+                {
+                    ordered.Add(entity);
+                }
+            }
+
+            foreach (DxfEntity entity in current)
+            {
+                if (entity.Handle == null || !listed.Contains(entity.Handle))
+                {
+                    ordered.Add(entity);
+                }
+            }
+
+            Write(file, ordered, keys);
+        }
+
+        /// <summary>Gives the sort handles out again in the order given: each place has the sort handles of the block in order, written only where an entity's differs from its own handle.</summary>
+        private void Write(DxfFile file, List<DxfEntity> ordered, ulong[] keys)
+        {
             Array.Sort(keys);
             var groups = new List<KeyValuePair<int, string>>();
 
-            for (int i = 0; i < rest.Count; i++)
+            for (int i = 0; i < ordered.Count; i++)
             {
-                if (!TryHex(rest[i].Handle, out ulong own) || own != keys[i])
+                if (!TryHex(ordered[i].Handle, out ulong own) || own != keys[i])
                 {
-                    groups.Add(new KeyValuePair<int, string>(331, rest[i].Handle));
+                    groups.Add(new KeyValuePair<int, string>(331, ordered[i].Handle));
                     groups.Add(new KeyValuePair<int, string>(5, keys[i].ToString("X", CultureInfo.InvariantCulture)));
                 }
             }

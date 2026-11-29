@@ -1995,6 +1995,20 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            EraseViewport();
+        }
+
+        /// <summary>
+        /// Erases the viewport 1 of a layout of paper space as well as any other, with what <see cref="Erase"/> does besides: for a
+        /// program that hands a layout's block to another layout and so drops the sheet viewport the block has, the other layout's
+        /// own taking its place.
+        /// </summary>
+        internal void EraseSheetViewport() => EraseViewport();
+
+        private void EraseViewport()
+        {
+            string handle = Handle;
+            bool resident = IsResident && !IsErased;
             DxfDatabase database = resident && handle != null ? Item.File.Database : null;
             base.Erase();
 
