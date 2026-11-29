@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfDatabase.Filename` can be set. `Save(Stream)` leaves it as it was, so a program that writes a drawing through a stream into
+a temporary file and swaps that in (a save that never leaves a cut-off file) had `Filename` still naming the file the drawing was opened
+from: a drawing opened from `C:\Plans\plan.dxf` and saved as `D:\Copy\plan2.dxf` looked for its external references with a relative path
+in `C:\Plans`. The program now sets `Filename` to the path it wrote, as a save to the path does; the value is made a full path, null
+clears it, and `OriginalFileName` is not changed.
+
 ## 13.15.0 (2026-11-28)
 
 **FIXED.** The viewports of a layout written as DWG and read back are on and numbered as they were. A layout that was not the one the

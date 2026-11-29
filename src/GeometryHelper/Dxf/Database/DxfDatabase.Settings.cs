@@ -28,12 +28,28 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the full path of the file the drawing was last opened from or saved to, as AutoCAD's <c>Filename</c> gives the
+        /// Gets or sets the full path of the file the drawing was last opened from or saved to, as AutoCAD's <c>Filename</c> gives the
         /// file of a drawing: <c>C:\Plans\plan.dxf</c> once <c>Open(@"C:\Plans\plan.dxf")</c> has read it, the path of a copy
         /// once <see cref="Save(string)"/> has written one; null for a drawing opened from a stream or a text, and not saved to
-        /// a path since.
+        /// a path since. A program that writes the drawing through a stream (<see cref="Save(System.IO.Stream)"/>, which leaves the
+        /// path as it was) to put it in a file of its own, a temporary file swapped in when whole, sets it to the path of the
+        /// file once that is done, as a save to the path does; the folder of it is where a relative path of an external reference
+        /// is looked for from then on. <see cref="OriginalFileName"/> is not changed by it.
         /// </summary>
-        public string Filename => _filename;
+        /// <exception cref="ArgumentException">Thrown when the value is empty or all white space; null clears it.</exception>
+        public string Filename
+        {
+            get => _filename;
+            set
+            {
+                Guard.Argument(
+                    value == null || !string.IsNullOrWhiteSpace(value),
+                    nameof(value),
+                    "A drawing's file name is a path, or null for none."
+                );
+                _filename = value == null ? null : System.IO.Path.GetFullPath(value);
+            }
+        }
 
         /// <summary>
         /// Gets the full path of the file the drawing was opened from, as AutoCAD's <c>OriginalFileName</c>: kept when the
