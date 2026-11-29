@@ -23,14 +23,16 @@ namespace GeometryHelper.UnitTest.Dxf
             string handle = sheetA.Handle;
             string layout1Handle = layout1.Handle;
             string paperHandle = db.PaperSpace.Handle;
-            string viewport = layout1.Initialize().Handle;
+            layout1.Initialize();
+            string viewport = Value(db.ToText(), handle, "331");
+            Assert.Equal("3F", viewport);
 
             Assert.Equal("*Paper_Space", layout1.BlockTableRecord.Name);
             Assert.NotEqual("*Paper_Space", sheetA.BlockTableRecord.Name);
 
             sheetA.TakeBlockOf(layout1);
 
-            // Sheet A has the block *Paper_Space and the viewport Layout1 last had active; its handle and its name are its own.
+            // Sheet A has the block *Paper_Space; its handle, its name and its last active viewport are its own.
             Assert.Equal(handle, sheetA.Handle);
             Assert.Equal("Sheet A", sheetA.LayoutName);
             Assert.Equal(paperHandle, sheetA.BlockTableRecord.Handle);
@@ -58,17 +60,24 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ALayoutThatTakesTheBlockOfAnotherThatHasNoActiveViewport_HasNoneEither()
+        public void TheViewport1OfALayout_IsErasedByTheInternalPathAndByNoOther()
         {
             DxfDatabase db = DxfDatabase.Parse(DxfObjectsEzdxfDrawings.R2018);
             DxfLayout layout1 = db.Layouts.Single(l => l.LayoutName == "Layout1");
-            DxfLayout sheetA = db.Layouts.Single(l => l.LayoutName == "Sheet A");
+            DxfViewport sheet = layout1.Initialize();
+            Assert.Contains(
+                "\n331\n" + sheet.Handle + "\n",
+                Records(db.ToText()).Single(r => HandleOf(r) == layout1.Handle)
+            );
 
-            Assert.Contains("\n331\n", Records(db.ToText()).Single(r => HandleOf(r) == sheetA.Handle));
+            Assert.Throws<InvalidOperationException>(() => sheet.Erase());
+            Assert.False(sheet.IsErased);
 
-            sheetA.TakeBlockOf(layout1);
+            sheet.EraseSheetViewport();
 
-            Assert.DoesNotContain("\n331\n", Records(db.ToText()).Single(r => HandleOf(r) == sheetA.Handle));
+            Assert.True(sheet.IsErased);
+            Assert.Empty(layout1.GetViewports());
+            Assert.DoesNotContain("\n331\n", Records(db.ToText()).Single(r => HandleOf(r) == layout1.Handle));
         }
 
         [Fact]
@@ -82,6 +91,22 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentException>(() => layout1.TakeBlockOf(model));
             Assert.Throws<ArgumentException>(() => model.TakeBlockOf(layout1));
             Assert.Throws<ArgumentNullException>(() => layout1.TakeBlockOf(null));
+        }
+
+        /// <summary>The value of the first group of a code after the AcDbLayout marker of a record of a handle, or null.</summary>
+        private static string Value(string text, string handle, string code)
+        {
+            string[] lines = Records(text).Single(r => HandleOf(r) == handle).Split('\n');
+
+            for (int i = 0; i + 1 < lines.Length; i++)
+            {
+                if (lines[i].Trim() == code)
+                {
+                    return lines[i + 1];
+                }
+            }
+
+            return null;
         }
     }
 }

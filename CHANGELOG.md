@@ -15,8 +15,11 @@ sheet, and the next layout's own handle vanished: in a drawing of Layout1 (handl
 left Layout2 on 59. AutoCAD 2021 leaves Layout2 on 5E with the block `*Paper_Space` and drops 59 (probed in accoreconsole with
 the layout dictionary). A sheet set that names a layout by its handle, as OpenCAD2D's does, then found Layout2 for the sheet of
 Layout1 and a publish printed it twice. `DxfLayout` has an internal `TakeBlockOf(other)` for it, which points the layout's
-group 330 at the other's block, the block's group 340 at the layout and the layout's last active viewport (331) at the other's;
-the public surface is unchanged. Three tests, `DxfLayoutTakesBlockTests`.
+group 330 at the other's block and the block's group 340 at the layout, and nothing else: the layout keeps its own sheet viewport,
+its last active viewport (331) and the handles of its entities, which the program moves into the block with `AssumeOwnershipOf`
+(handles kept), as AutoCAD 2021 keeps them (viewport 166 and entity 16B of Layout2 unchanged after Layout1 is deleted). An internal
+`DxfViewport.EraseSheetViewport()` erases the viewport 1 of the block the program drops, which `Erase` refuses. The public surface is
+unchanged. Three tests, `DxfLayoutTakesBlockTests`.
 
 ## 13.16.0 (2026-11-29)
 
