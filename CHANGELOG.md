@@ -6,6 +6,18 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+## 13.16.1 (2026-11-29)
+
+**FIXED.** A layout can take over the block of another, so the layout after a deleted one keeps its handle. A program that took
+out the layout holding `*Paper_Space` (the block the ENTITIES section is bound to, which AutoCAD refuses a drawing without) had to
+move the next layout's content into that layout, so the layout that was deleted kept its handle on what was now the next layout's
+sheet, and the next layout's own handle vanished: in a drawing of Layout1 (handle 59) and Layout2 (handle 5E), deleting Layout1
+left Layout2 on 59. AutoCAD 2021 leaves Layout2 on 5E with the block `*Paper_Space` and drops 59 (probed in accoreconsole with
+the layout dictionary). A sheet set that names a layout by its handle, as OpenCAD2D's does, then found Layout2 for the sheet of
+Layout1 and a publish printed it twice. `DxfLayout` has an internal `TakeBlockOf(other)` for it, which points the layout's
+group 330 at the other's block, the block's group 340 at the layout and the layout's last active viewport (331) at the other's;
+the public surface is unchanged. Three tests, `DxfLayoutTakesBlockTests`.
+
 ## 13.16.0 (2026-11-29)
 
 **NEW.** `DxfDatabase.Filename` can be set. `Save(Stream)` leaves it as it was, so a program that writes a drawing through a stream into
