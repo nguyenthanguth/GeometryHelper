@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+## 13.16.0 (2026-11-29)
+
 **NEW.** `DxfDatabase.Filename` can be set. `Save(Stream)` leaves it as it was, so a program that writes a drawing through a stream into
 a temporary file and swaps that in (a save that never leaves a cut-off file) had `Filename` still naming the file the drawing was opened
 from: a drawing opened from `C:\Plans\plan.dxf` and saved as `D:\Copy\plan2.dxf` looked for its external references with a relative path
