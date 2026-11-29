@@ -6,7 +6,13 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-## 13.16.1 (2026-11-29)
+## 13.16.1 (2026-11-30)
+
+**NEW.** `DxfDatabase.Filename` can be set. `Save(Stream)` leaves it as it was, so a program that writes a drawing through a stream into
+a temporary file and swaps that in (a save that never leaves a cut-off file) had `Filename` still naming the file the drawing was opened
+from: a drawing opened from `C:\Plans\plan.dxf` and saved as `D:\Copy\plan2.dxf` looked for its external references with a relative path
+in `C:\Plans`. The program now sets `Filename` to the path it wrote, as a save to the path does; the value is made a full path, null
+clears it, and `OriginalFileName` is not changed.
 
 **FIXED.** A layout can take over the block of another, so the layout after a deleted one keeps its handle. A program that took
 out the layout holding `*Paper_Space` (the block the ENTITIES section is bound to, which AutoCAD refuses a drawing without) had to
@@ -20,16 +26,8 @@ its last active viewport (331) and the handles of its entities, which the progra
 (handles kept), as AutoCAD 2021 keeps them (viewport 166 and entity 16B of Layout2 unchanged after Layout1 is deleted). An internal
 `DxfViewport.EraseSheetViewport()` erases the viewport 1 of the block the program drops, which `Erase` refuses, and an internal
 `DxfDrawOrderTable.SetFullDrawOrder(list)` gives the block the draw order of the layout's old block (the entities of the list, the back
-first, then those it leaves out on top). The public surface is
-unchanged. Three tests, `DxfLayoutTakesBlockTests`.
-
-## 13.16.0 (2026-11-29)
-
-**NEW.** `DxfDatabase.Filename` can be set. `Save(Stream)` leaves it as it was, so a program that writes a drawing through a stream into
-a temporary file and swaps that in (a save that never leaves a cut-off file) had `Filename` still naming the file the drawing was opened
-from: a drawing opened from `C:\Plans\plan.dxf` and saved as `D:\Copy\plan2.dxf` looked for its external references with a relative path
-in `C:\Plans`. The program now sets `Filename` to the path it wrote, as a save to the path does; the value is made a full path, null
-clears it, and `OriginalFileName` is not changed.
+first, then those it leaves out on top). All three are internal.
+Three tests, `DxfLayoutTakesBlockTests`.
 
 ## 13.15.0 (2026-11-28)
 

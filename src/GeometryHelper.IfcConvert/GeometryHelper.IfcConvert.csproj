@@ -18,6 +18,11 @@
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
         <PackageReleaseNotes>
+      NEW IN 13.16.1
+      - GeometryHelper.IfcConvert is released at 13.16.1 with GeometryHelper, whose DxfDatabase.Filename can be set and
+        whose layouts can take over the block of another, so the layout after a deleted one keeps its handle; nothing
+        in IfcConvert changes.
+
       NEW IN 13.15.0
       - GeometryHelper.IfcConvert is released at 13.15.0 with GeometryHelper, whose dimensions on a layout tie through a
         viewport to model space, whose DWG keeps the viewports of every layout, multileaders and the dates, points and
