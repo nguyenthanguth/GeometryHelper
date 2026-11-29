@@ -813,6 +813,42 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void TheFilename_CanBeSetToThePathTheDrawingWasSavedToThroughAStream()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "gh-header-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+
+            try
+            {
+                string path = Path.Combine(folder, "plan.dxf");
+                string copy = Path.Combine(folder, "sub", "..", "copy.dxf");
+                File.WriteAllText(path, DxfFileEzdxfDrawings.R12);
+                DxfDatabase db = DxfDatabase.Open(path);
+
+                using (var stream = new FileStream(copy, FileMode.Create, FileAccess.Write))
+                {
+                    db.Save(stream);
+                }
+
+                Assert.Equal(Path.GetFullPath(path), db.Filename);
+
+                db.Filename = copy;
+
+                Assert.Equal(Path.Combine(folder, "copy.dxf"), db.Filename);
+                Assert.Equal(Path.GetFullPath(path), db.OriginalFileName);
+
+                db.Filename = null;
+
+                Assert.Null(db.Filename);
+                Assert.Throws<ArgumentException>(() => db.Filename = " ");
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
         public void TheUcs_IsWrittenToItsThreeVariables_AndNamedByTheUcsTable()
         {
             const string Table = "  2\nUCS\n  5\n6\n330\n0\n100\nAcDbSymbolTable\n 70\n0\n";
