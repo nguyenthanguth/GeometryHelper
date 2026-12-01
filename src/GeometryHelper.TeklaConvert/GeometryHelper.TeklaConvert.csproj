@@ -28,6 +28,10 @@
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
         <PackageReleaseNotes>
+      NEW IN 13.17.0
+      - GeometryHelper.TeklaConvert is released at 13.17.0 with GeometryHelper, whose DxfPlotSettings.ModelType can be set;
+        nothing in TeklaConvert changes.
+
       NEW IN 13.16.1
       - GeometryHelper.TeklaConvert is released at 13.16.1 with GeometryHelper, whose DxfDatabase.Filename can be set and
         whose layouts can take over the block of another, so the layout after a deleted one keeps its handle; nothing

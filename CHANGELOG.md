@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+## 13.17.0 (2026-12-01)
+
 **NEW.** `DxfPlotSettings.ModelType` can be set. It was read only, so a page setup a program made for model space (a plan
 plotted from the Model tab) was written as one of paper space, and AutoCAD 2021 refuses such a page setup in Model
 (`-PLOT` answers "Cannot use paper space setup in model space.") and does not list it in the Page Setup Manager of the Model tab. Setting

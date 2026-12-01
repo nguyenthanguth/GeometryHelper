@@ -13,22 +13,14 @@
         <PackageIcon>icon.png</PackageIcon>
         <PackageTags>geometry 2d 3d polygon polyline solid offset trim extend boolean clipper label-placement bin-packing sheet-layout cad autocad tekla bim drawing</PackageTags>
         <PackageReleaseNotes>
-      NEW IN 13.16.1
+      NEW IN 13.17.0
 
-      A minor release: a public setter added, no member removed or renamed. 13.16.0 was never published, and its changes
-      are in this release.
+      A minor release: a public setter added, no member removed or renamed.
 
       NEW, DXF
-      - DxfDatabase.Filename can be set. Save(Stream) leaves it as it was, so a program that writes a drawing through a
-        stream into a temporary file and swaps that in sets Filename to the path it wrote, as a save to the path does,
-        and the external references of the drawing are looked for relative to the new folder. OriginalFileName is not
-        changed.
-
-      FIXED, DXF
-      - A layout can take over the block of another, so the layout after a deleted one keeps its handle: deleting the
-        layout that holds *Paper_Space no longer leaves the next layout on the handle of the deleted one (Layout1 59 and
-        Layout2 5E: Layout2 stays on 5E, as AutoCAD 2021 leaves it). A sheet set that names a layout by its handle no
-        longer finds the wrong sheet. The members that do it are internal.
+      - DxfPlotSettings.ModelType can be set. It was read only, so a page setup a program made for model space was written
+        as one of paper space, and AutoCAD 2021 refuses such a page setup in the Model tab. Setting it writes flag 1024
+        of group 70 and nothing else; CopyFrom keeps the flag of the settings copied into, as before.
 
       Details in CHANGELOG.md.
 
