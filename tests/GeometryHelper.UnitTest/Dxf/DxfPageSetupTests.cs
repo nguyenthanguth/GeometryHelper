@@ -147,6 +147,29 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void APageSetup_CanBeMadeOneOfModelSpace_AndTheFlagIsWrittenAndKeptByCopyFrom()
+        {
+            DxfDatabase db = Drawing();
+            DxfPlotSettings setup = Added(db, "Room");
+            Assert.False(setup.ModelType);
+
+            setup.ModelType = true;
+
+            Assert.True(setup.ModelType);
+            DxfPlotSettings other = Added(db, "Other");
+            other.CopyFrom(setup);
+            Assert.False(other.ModelType);
+            DxfDatabase read = DxfDatabase.Parse(db.ToText());
+            Assert.True(((DxfPlotSettings)read.PlotSettingsDictionary["Room"]).ModelType);
+            Assert.False(((DxfPlotSettings)read.PlotSettingsDictionary["Other"]).ModelType);
+
+            setup.ModelType = false;
+
+            Assert.False(setup.ModelType);
+            Assert.Throws<InvalidOperationException>(() => new DxfPlotSettings { ModelType = true });
+        }
+
+        [Fact]
         public void APageSetupMadeInCodeAndNotYetAdded_RefusesToBeCopiedInto()
         {
             DxfDatabase db = Drawing();

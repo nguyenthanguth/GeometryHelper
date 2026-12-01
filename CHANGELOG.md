@@ -6,6 +6,13 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfPlotSettings.ModelType` can be set. It was read only, so a page setup a program made for model space (a plan
+plotted from the Model tab) was written as one of paper space, and AutoCAD 2021 refuses such a page setup in Model
+(`-PLOT` answers "Cannot use paper space setup in model space.") and does not list it in the Page Setup Manager of the Model tab. Setting
+`ModelType` to true writes flag 1024 of group 70 and nothing else; `CopyFrom` keeps the flag of the settings copied into, as before, so a program
+that makes a page setup from the layout Model sets it after the copy. A page setup that is in no drawing yet refuses it.
+One test, `DxfPageSetupTests`.
+
 ## 13.16.1 (2026-11-30)
 
 **NEW.** `DxfDatabase.Filename` can be set. `Save(Stream)` leaves it as it was, so a program that writes a drawing through a stream into

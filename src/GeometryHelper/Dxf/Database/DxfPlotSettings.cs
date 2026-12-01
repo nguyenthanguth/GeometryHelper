@@ -559,8 +559,21 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets whether the viewports are plotted before the rest of paper space (flag 512), as AutoCAD's <c>DrawViewportsFirst</c>.</summary>
         public bool DrawViewportsFirst => (Flags() & 512) != 0;
 
-        /// <summary>Gets whether the settings are those of model space (flag 1024), as AutoCAD's <c>ModelType</c>: true for the layout Model.</summary>
-        public bool ModelType => (Flags() & 1024) != 0;
+        /// <summary>Gets or sets whether the settings are those of model space (flag 1024), as AutoCAD's <c>ModelType</c>: true for the layout Model.</summary>
+        /// <value>
+        /// Set as AutoCAD's <c>ModelType</c> is, the flag alone written. It makes a page setup one of model space, which
+        /// AutoCAD offers in the Model tab only and refuses in a layout (<c>-PLOT</c>: "Cannot use model tab setup in paper
+        /// space."), or the reverse. <see cref="CopyFrom"/> leaves the flag as it is, so a page setup made from a layout or the
+        /// layout Model is of the kind the program sets here. A program does not set it on a layout: that would leave a drawing
+        /// with two layouts Model or none.
+        /// </value>
+        /// <exception cref="InvalidOperationException">Thrown when the settings are in no drawing, as a page setup made in code
+        /// before it is added, or are erased.</exception>
+        public bool ModelType
+        {
+            get => (Flags() & 1024) != 0;
+            set => SetFlag(1024, value, "be model space's");
+        }
 
         // The groups CopyFrom copies: those of AcDbPlotSettings but its marker and the handle of a shade plot id.
         private static readonly int[] CopiedCodes =
