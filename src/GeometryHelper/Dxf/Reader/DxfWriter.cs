@@ -1877,6 +1877,12 @@ namespace GeometryHelper.Dxf
                 file.Int(70, 0);
                 file.Int(62, 7);
                 file.Str(6, "Continuous");
+
+                if (DxfLayerTableRecord.IsDefpoints(layer.Key))
+                {
+                    file.Int(290, 0);
+                }
+
                 file.Hex(390, PlotStylePlaceholder);
             }
 

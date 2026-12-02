@@ -196,7 +196,7 @@ that differ from an entity's own handle.
 ### Layers
 
 The `LayerTable` holds a [`DxfLayerTableRecord`](xref:GeometryHelper.Dxf.DxfLayerTableRecord) for each layer, found by its name in either case: its `Color`, `ColorIndex`,
-`TrueColor`, `LinetypeName`, `LineWeight`, `IsOff`, `IsFrozen`, `IsLocked` and `IsPlottable`; its `Description` and
+`TrueColor`, `LinetypeName`, `LineWeight`, `IsOff`, `IsFrozen`, `IsLocked` and `IsPlottable` (`Defpoints`, in any case, is never plotted: `IsPlottable` is always false, setting it true is ignored, group 290 is written as 0 from R2000 on, and renaming a layer to `Defpoints` clears its plot flag, matching AutoCAD 2021); its `Description` and
 `Transparency`, kept in the extended data of AcAecLayerStandard and AcCmTransparency as AutoCAD keeps them;
 `PlotStyleName`, the entry of the drawing's plot style names the layer's group 390 points at (`Normal`), set by name in a drawing
 of named plot styles (`$PSTYLEMODE` 0) and refused in one plotted by colour, as AutoCAD answers ePlotStyleInColorDependentMode, and for a name

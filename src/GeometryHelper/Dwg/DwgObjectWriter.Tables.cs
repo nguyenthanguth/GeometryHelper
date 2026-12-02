@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using GeometryHelper.Dxf;
 using GeometryHelper.Export;
 
 namespace GeometryHelper.Dwg
@@ -268,13 +269,15 @@ namespace GeometryHelper.Dwg
             DwgGroups layer = _record.Of("AcDbLayerTableRecord");
             int flags = layer.Int(70);
             int colour = layer.Int(62, 7);
-            WriteRecordHead(layer.Text(2), flags);
+            string name = layer.Text(2);
+            WriteRecordHead(name, flags);
+            bool plotted = layer.Int(290, 1) != 0 && !DxfLayerTableRecord.IsDefpoints(DxfReader.NameOf(name));
             int values =
                 ((flags & 1) != 0 ? 1 : 0)
                 | (colour < 0 ? 2 : 0)
                 | ((flags & 2) != 0 ? 4 : 0)
                 | ((flags & 4) != 0 ? 8 : 0)
-                | (layer.Int(290, 1) != 0 ? 16 : 0)
+                | (plotted ? 16 : 0)
                 | (LineWeightIndex(layer.Int(370, -3)) << 5);
             _data.BitShort(values);
             RoundTripColour kept = layer.Has(420) || !R2004Plus ? null : RoundTripColourOfLayer(_record);

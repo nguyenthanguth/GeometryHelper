@@ -85,7 +85,8 @@ namespace GeometryHelper.Dxf
     /// </para>
     /// <para>
     /// A layer made in code is in the colour 7, with the linetype Continuous, its lineweight the default, on, thawed,
-    /// unlocked and plotted until it is given others, and is written when it is added to a <see cref="DxfLayerTable"/>.
+    /// unlocked and plotted (not plotted where named Defpoints) until it is given others, and is written when it is added to a
+    /// <see cref="DxfLayerTable"/>.
     /// </para>
     /// <para>
     /// A layer of a file is renamed by its <see cref="DxfSymbolTableRecord.Name"/>, every reference to it with it, and erased
@@ -97,7 +98,7 @@ namespace GeometryHelper.Dxf
     public sealed class DxfLayerTableRecord : DxfSymbolTableRecord
     {
         // The groups of AcDbLayerTableRecord in the order AutoCAD writes them, after AcDbSymbolTableRecord.
-        private static readonly IReadOnlyList<int> Order = Array.AsReadOnly(
+        internal static readonly IReadOnlyList<int> Order = Array.AsReadOnly(
             new[] { 100, 100, 2, 70, 62, 420, 6, 290, 370, 390, 347 }
         );
 
@@ -409,13 +410,27 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets or sets whether the layer is plotted (group 290); true where the record does not say.</summary>
+        /// <summary>
+        /// Gets or sets whether the layer is plotted (group 290); true where the record does not say, except for
+        /// <c>Defpoints</c> (letters of either case the same), which AutoCAD 2021 never plots and whose plot flag cannot be
+        /// turned on.
+        /// </summary>
+        /// <value>
+        /// Set on <c>Defpoints</c>, <see langword="true"/> is ignored so the layer stays unplotted (group 290 written as 0 from
+        /// R2000 on), matching AutoCAD 2021 and avoiding the "Invalid AcDbLayerTableRecord plot flag for DEFPOINTS layer" error
+        /// on open.
+        /// </value>
         /// <exception cref="InvalidOperationException">Thrown when set false in a file older than R2000 (AC1015), which plots every layer.</exception>
         public bool IsPlottable
         {
-            get => Item == null ? _plotted : Whole(290, 1) != 0;
+            get => !IsDefpoints(Name) && (Item == null ? _plotted : Whole(290, 1) != 0);
             set
             {
+                if (value && IsDefpoints(Name))
+                {
+                    return;
+                }
+
                 if (Item == null)
                 {
                     _plotted = value;
@@ -870,7 +885,21 @@ namespace GeometryHelper.Dxf
 
             bool current =
                 file.Database != null && string.Equals(file.Database.Clayer, old, StringComparison.OrdinalIgnoreCase);
-            Set(2, name);
+
+            if (file.Supports(1015) && IsDefpoints(name))
+            {
+                file.SetValues(
+                    Item,
+                    new[] { new KeyValuePair<int, string>(2, name), new KeyValuePair<int, string>(290, "0") },
+                    Order,
+                    false
+                );
+            }
+            else
+            {
+                Set(2, name);
+            }
+
             file.Rename(Naming, (type, code) => code == 8 && type != "XRECORD", 1003, old, name);
 
             if (current)
@@ -910,10 +939,14 @@ namespace GeometryHelper.Dxf
             return false;
         }
 
+        /// <summary>Whether a layer name is AutoCAD's Defpoints, letters of either case the same.</summary>
+        internal static bool IsDefpoints(string name) =>
+            string.Equals(name, "Defpoints", StringComparison.OrdinalIgnoreCase);
+
         /// <summary>Whether a layer is one AutoCAD keeps whatever is on it: layer 0, Defpoints and the current layer.</summary>
         private bool IsKept(string name) =>
             name == "0"
-            || string.Equals(name, "Defpoints", StringComparison.OrdinalIgnoreCase)
+            || IsDefpoints(name)
             || (
                 Item.File.Database != null
                 && string.Equals(Item.File.Database.Clayer, name, StringComparison.OrdinalIgnoreCase)
@@ -971,7 +1004,7 @@ namespace GeometryHelper.Dxf
                 _linetype,
                 (int)_lineWeight,
                 (_frozen ? 1 : 0) | (_frozenInNewViewports ? 2 : 0) | (_locked ? 4 : 0) | MadeDependence,
-                _plotted
+                _plotted && !IsDefpoints(Name)
             );
 
             if (item == null)
