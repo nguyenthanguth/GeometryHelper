@@ -343,7 +343,7 @@ namespace GeometryHelper.Dxf
             records[0] = new Rec(bytes, 0, bytes.Length, head.Type);
             SetRecords(item, records);
             item.Changed(head.Type);
-            Edited();
+            EntityEdited(item);
         }
 
         /// <summary>The bytes of a record with those from one place to another taken out and bytes put in their place; the record's own where there are none.</summary>
@@ -473,7 +473,7 @@ namespace GeometryHelper.Dxf
             records[0] = b.Done(head.Type);
             SetRecords(item, records);
             item.Changed(head.Type);
-            Edited();
+            EntityEdited(item);
         }
 
         /// <summary>
@@ -692,7 +692,7 @@ namespace GeometryHelper.Dxf
             records[0] = b.Done(head.Type);
             SetRecords(item, records);
             item.Changed(head.Type);
-            Edited();
+            EntityEdited(item);
         }
 
         /// <summary>Whether a group of a record is one given, its code and its text as <see cref="TailOf"/> reads it.</summary>
@@ -747,7 +747,7 @@ namespace GeometryHelper.Dxf
                 records[0] = b.Done(head.Type);
                 SetRecords(item, records);
                 item.Changed(head.Type);
-                Edited();
+                EntityEdited(item);
                 return;
             }
 
@@ -791,7 +791,7 @@ namespace GeometryHelper.Dxf
                 records[0] = b.Done(head.Type);
                 SetRecords(item, records);
                 item.Changed(head.Type);
-                Edited();
+                EntityEdited(item);
                 return;
             }
 

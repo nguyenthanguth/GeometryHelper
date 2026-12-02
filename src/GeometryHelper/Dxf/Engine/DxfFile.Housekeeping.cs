@@ -490,7 +490,7 @@ namespace GeometryHelper.Dxf
                 GrowBy(item);
             }
 
-            Edited();
+            EntityEdited(item);
         }
     }
 }

@@ -303,7 +303,7 @@ namespace GeometryHelper.Dxf
             records[0] = new Rec(bytes, 0, bytes.Length, head.Type);
             SetRecords(item, records);
             item.Changed(head.Type);
-            Edited();
+            EntityEdited(item);
             return records[0];
         }
 
@@ -433,7 +433,7 @@ namespace GeometryHelper.Dxf
             records[0] = made;
             SetRecords(item, records);
             item.Changed(head.Type);
-            Edited();
+            EntityEdited(item);
             return made;
         }
 

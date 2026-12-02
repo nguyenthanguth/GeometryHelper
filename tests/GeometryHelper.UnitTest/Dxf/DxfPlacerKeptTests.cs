@@ -57,24 +57,45 @@ namespace GeometryHelper.UnitTest.Dxf
             return watch.ElapsedMilliseconds;
         }
 
-        [Fact]
-        public void AnInsertMovedAndSaved_ReadsTheBlocksOnlyForTheFirstSaving()
+        [Theory]
+        [InlineData("moved")]
+        [InlineData("recoloured")]
+        [InlineData("put on another layer")]
+        [InlineData("handed over to a new one")]
+        public void AnInsertEditedAndSaved_ReadsTheBlocksOnlyForTheFirstSaving(string edit)
         {
-            // A rebuilt placing costs 0.2 s here, an INSERT moved and the drawing saved with it well under 0.02 s once the
+            // A rebuilt placing costs 0.2 s here, an INSERT edited and the drawing saved with it well under 0.02 s once the
             // blocks are kept; a line moved is the measure of what an edit and a saving cost on their own.
             DxfDatabase db = Big(1500, 60);
             Saved(db);
             DxfBlockReference insert = db.ModelSpace.OfType<DxfBlockReference>().Single();
             DxfLine line = db.ModelSpace.OfType<DxfLine>().Single();
-            var moves = new List<long>();
+            var edits = new List<long>();
             var plain = new List<long>();
 
             for (int i = 1; i <= 5; i++)
             {
-                moves.Add(
+                edits.Add(
                     Milliseconds(() =>
                     {
-                        insert.Position = new GeoPoint3(i, 0, 0);
+                        switch (edit)
+                        {
+                            case "moved":
+                                insert.Position = new GeoPoint3(i, 0, 0);
+                                break;
+                            case "recoloured":
+                                insert.ColorIndex = i;
+                                break;
+                            case "put on another layer":
+                                insert.Layer = "L" + i;
+                                break;
+                            default:
+                                var next = new DxfBlockReference(new GeoPoint3(i, 0, 0), db.BlockTable["B0"]);
+                                insert.HandOverTo(next, false, false);
+                                insert = next;
+                                break;
+                        }
+
                         Saved(db);
                     })
                 );
@@ -87,12 +108,12 @@ namespace GeometryHelper.UnitTest.Dxf
                 );
             }
 
-            // The first move reads the blocks, as it must; those after it do not.
-            long later = moves.Skip(1).Min();
+            // The first edit reads the blocks, as it must; those after it do not.
+            long later = edits.Skip(1).Min();
             long plainest = Math.Max(plain.Min(), 5);
             Assert.True(
-                later < moves[0] / 4 + 5 * plainest,
-                "moves " + string.Join(" ", moves) + " ms, a line moved " + string.Join(" ", plain) + " ms"
+                later < edits[0] / 4 + 5 * plainest,
+                edit + ": " + string.Join(" ", edits) + " ms, a line moved " + string.Join(" ", plain) + " ms"
             );
         }
 
