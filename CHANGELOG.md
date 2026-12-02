@@ -13,7 +13,8 @@ among what was edited: the placing of the INSERTs, which works out what an INSER
 built anew from the blocks. A drawing of 1 500 blocks of 60 lines took 0.27 s to save after one INSERT was moved, where a LINE
 moved took 0.004 s, and a drawing of 50 000 blocks took 5 s and held 1.5 GB of strings more. The blocks are now kept from one edit to the
 next and read again only when a record of the BLOCKS section is written (an entity added to or removed from a block, a block added,
-renamed or erased); an edit of an entity of model or paper space reads the layers again, which it can change, and nothing else. The
+renamed or erased) or when a record outside model and paper space changes (a table record such as a layer's colour or freeze, an object);
+an edit of an entity of model or paper space reads the layers again, which it can change, and nothing else. The
 same drawing saves after a move in 0.005 s; what is written is the same to the byte. One test file, `DxfPlacerKeptTests`.
 
 ## 13.17.0 (2026-12-01)
