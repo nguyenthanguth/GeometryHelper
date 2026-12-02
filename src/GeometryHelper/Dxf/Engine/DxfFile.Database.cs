@@ -7388,8 +7388,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Adds a LAYER record of a layer made in code: its name, flags, colour (below nought where it is off), true colour,
-        /// linetype, plotting, lineweight and the plot style of layer 0, each where the file's version has it; null where the
-        /// file has no layer table.
+        /// linetype, plotting (always 290 = 0 for Defpoints from R2000 on, as AutoCAD 2021 refuses a plotted Defpoints),
+        /// lineweight and the plot style of layer 0, each where the file's version has it; null where the file has no layer
+        /// table.
         /// </summary>
         internal DxfItem AddLayer(
             string name,
@@ -7423,7 +7424,7 @@ namespace GeometryHelper.Dxf
 
                 if (style.Lineweights)
                 {
-                    if (!plotted)
+                    if (!plotted || DxfLayerTableRecord.IsDefpoints(DxfReader.NameOf(name)))
                     {
                         b.Group(290, "0");
                     }

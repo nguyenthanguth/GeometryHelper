@@ -101,6 +101,7 @@ namespace GeometryHelper.Dxf
             _walkedHandle = walk.MostHandle;
             _walkedPointed = walk.MostPointed;
             ReadHeader();
+            FixDefpointsPlotFlag();
 
             _drawing = new Lazy<Drawing>(ReadDrawing);
             _blocks = new Lazy<IReadOnlyDictionary<string, DxfFileBlock>>(ReadBlocks);
@@ -1456,6 +1457,90 @@ namespace GeometryHelper.Dxf
                 Version = version;
                 _namedPage = named;
                 CodePage = _decoding.CodePageFor(Version, named);
+            }
+        }
+
+        /// <summary>
+        /// Ensures any <c>Defpoints</c> LAYER record in an R2000 (AC1015) or later file carries group 290 = 0, as AutoCAD 2021
+        /// refuses a DXF whose Defpoints is plotted ("Invalid AcDbLayerTableRecord plot flag for DEFPOINTS layer") and discards
+        /// the drawing. Records that already carry 290 = 0, other layers, and files older than R2000 are untouched.
+        /// </summary>
+        private void FixDefpointsPlotFlag()
+        {
+            if (Version != null && DxfVersions.Number(Version) < 1015)
+            {
+                return;
+            }
+
+            foreach (Section section in _sections)
+            {
+                if (section.Name != "TABLES")
+                {
+                    continue;
+                }
+
+                bool inLayerTable = false;
+
+                for (int i = section.First + 1; i < section.Last; i++)
+                {
+                    string type = _types[i];
+
+                    if (type == "TABLE")
+                    {
+                        inLayerTable = string.Equals(
+                            DxfReader.NameOf(Record(Original(i)).Text(2) ?? string.Empty),
+                            "LAYER",
+                            StringComparison.OrdinalIgnoreCase
+                        );
+                    }
+                    else if (type == "ENDTAB")
+                    {
+                        inLayerTable = false;
+                    }
+                    else if (inLayerTable && type == "LAYER")
+                    {
+                        Rec record = Original(i);
+                        string name = null;
+                        bool hasPlot = false;
+                        bool plotted = false;
+                        var walk = new GroupWalk(record);
+
+                        while (walk.Next(out int code, out int start, out int end) && code != 1001)
+                        {
+                            if (code == 2 && name == null)
+                            {
+                                name = DxfReader.NameOf(Text(record, start, end));
+                            }
+                            else if (code == 290 && !hasPlot)
+                            {
+                                hasPlot = true;
+                                plotted =
+                                    !int.TryParse(
+                                        Text(record, start, end).Trim(),
+                                        NumberStyles.Integer,
+                                        CultureInfo.InvariantCulture,
+                                        out int flag
+                                    )
+                                    || flag != 0;
+                            }
+                        }
+
+                        if (!DxfLayerTableRecord.IsDefpoints(name) || (hasPlot && !plotted))
+                        {
+                            continue;
+                        }
+
+                        if (!Supports(1015))
+                        {
+                            return;
+                        }
+
+                        if (WithOwnGroup(record, 290, "0", DxfLayerTableRecord.Order, out Rec fixedRecord))
+                        {
+                            Put(i, new List<Piece> { new Piece(new List<Rec> { fixedRecord }) });
+                        }
+                    }
+                }
             }
         }
 

@@ -31,8 +31,10 @@ reads what the file holds from those bytes when it is asked for: opened and save
 back byte for byte; a change writes the records it is about anew in the file's own style, and every other record keeps its
 bytes. One record is read otherwise: a face of a polyface mesh with the marker AcDbVertex before its AcDbFaceRecord, as
 GeometryHelper 13.0.0 and 13.1.0 wrote a face made in code, which AutoCAD 2021 refuses to open ("Class separator for class
-AcDbFaceRecord expected"), is read with its own marker alone, as AutoCAD writes it, and saved so; nothing else of the file
-changes.
+AcDbFaceRecord expected"), is read with its own marker alone, as AutoCAD writes it, and saved so. The other is the layer
+Defpoints of an R2000 or later file whose plot flag (group 290) is missing or not 0, which AutoCAD 2021 also refuses
+("Invalid AcDbLayerTableRecord plot flag for DEFPOINTS layer"): it is read with 290 = 0 and saved so. Nothing else of
+the file changes.
 
 ```csharp
 using GeometryHelper.Dxf;
