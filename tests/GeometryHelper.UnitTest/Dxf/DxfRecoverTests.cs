@@ -623,6 +623,31 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void AnAuditThatFixesNothing_LeavesAnEntityOfANumberNotFiniteWhereItIs_AndAnAuditThatFixes_ErasesIt()
+        {
+            string text = Damaged(r =>
+            {
+                r[Nth(r, "LINE", 3)] = Group(r[Nth(r, "LINE", 3)], 10, "NaN");
+                return r;
+            });
+            DxfDatabase open = Opened(Encoding.UTF8.GetBytes(text));
+            string before = open.ToText();
+            int lines = Model(open).OfType<DxfLine>().Count(l => !l.IsErased);
+
+            DxfRepairReport found = open.Audit(false);
+
+            Assert.Equal(DxfRepairKind.NonFiniteNumber, Assert.Single(found.Repairs).Kind);
+            Assert.False(found.Repairs[0].IsFixed);
+            Assert.Equal(before, open.ToText());
+            Assert.Equal(lines, Model(open).OfType<DxfLine>().Count(l => !l.IsErased));
+
+            DxfRepairReport fixedReport = open.Audit(true);
+
+            Assert.True(fixedReport.Repairs[0].IsFixed);
+            Assert.Equal(lines - 1, Model(open).OfType<DxfLine>().Count(l => !l.IsErased));
+        }
+
+        [Fact]
         public void NamesTheTablesLack_AreAdded_AnInsertOfNoBlockAndAnUnknownTypeKept()
         {
             string text = Damaged(r =>

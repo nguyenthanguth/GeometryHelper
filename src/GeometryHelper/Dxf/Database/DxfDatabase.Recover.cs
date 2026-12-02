@@ -279,7 +279,10 @@ namespace GeometryHelper.Dxf
                                     fix
                                 )
                             );
-                            later.Add(entity.Erase);
+                            if (fix)
+                            {
+                                later.Add(entity.Erase);
+                            }
                             break;
                         }
 

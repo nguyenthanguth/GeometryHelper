@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfDatabase.Audit(false)` erased an entity with a number that is not finite (a coordinate of `NaN` or `1.#INF`) from the drawing it audited, with no undo step, though it fixes nothing: the erase was queued whatever `fix` said. The entity is erased only by `Audit(true)`; the report of `Audit(false)` still lists it, unfixed. A drawing opened in a program was audited this way, with its changes silently made.
+
 ## 13.17.0 (2026-12-01)
 
 **NEW.** `DxfPlotSettings.ModelType` can be set. It was read only, so a page setup a program made for model space (a plan
