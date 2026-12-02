@@ -739,7 +739,7 @@ namespace GeometryHelper.Dxf
                 GrowBy(item);
             }
 
-            Edited();
+            EntityEdited(item);
             return item;
         }
 
@@ -4752,7 +4752,7 @@ namespace GeometryHelper.Dxf
             }
 
             GrowLater(parent);
-            Edited();
+            EntityEdited(parent);
             return item;
         }
 
@@ -4792,7 +4792,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            Edited();
+            EntityEdited(parent);
         }
 
         /// <summary>
@@ -4867,7 +4867,7 @@ namespace GeometryHelper.Dxf
             SetRecords(parent, kept);
             parent.Changed(kept[0].Type);
             parent.Followers = items;
-            Edited();
+            EntityEdited(parent);
         }
 
         /// <summary>
@@ -6909,7 +6909,7 @@ namespace GeometryHelper.Dxf
             records[0] = changed;
             SetRecords(item, records);
             item.Changed(head.Type);
-            Edited();
+            EntityEdited(item);
         }
 
         /// <summary>
@@ -7335,7 +7335,7 @@ namespace GeometryHelper.Dxf
                 _linetypes = null;
             }
 
-            Edited();
+            EntityEdited(item);
         }
 
         /// <summary>The TABLE record of a table, which holds its handle; null where the file has no such table.</summary>

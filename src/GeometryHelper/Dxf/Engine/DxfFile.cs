@@ -55,6 +55,7 @@ namespace GeometryHelper.Dxf
         private DxfReader.TextDecoding _decoding;
         private Lazy<IReadOnlyList<DxfLayer>> _layers;
         private Lazy<DxfReader.Placer> _placer;
+        private DxfReader.Placer _placerKept;
         private IReadOnlyDictionary<string, IReadOnlyList<DxfTypedValue>> _header;
         private IReadOnlyList<KeyValuePair<string, IReadOnlyList<DxfTypedValue>>> _headerInOrder;
         private string _namedPage;
@@ -1275,6 +1276,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The placing of the INSERTs, with the layer table and the blocks of the file read once, and the layers of the
         /// entities of the drawing the reader reads, in their order, as the reader has met them when it places the INSERTs.
+        /// Where the blocks were read for a placing before and no record of the BLOCKS section has been written since
+        /// (<see cref="EntityEdited"/>), that placing is given the layers again and the blocks stay: reading the blocks of a
+        /// drawing of 50 000 of them costs seconds and some gigabytes, and a move of one INSERT does not change them.
         /// </summary>
         private DxfReader.Placer NewPlacer()
         {
@@ -1288,6 +1292,12 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            if (_placerKept != null)
+            {
+                _placerKept.Relayer(LayerRecords(), drawingLayers);
+                return _placerKept;
+            }
+
             var blocks = new List<List<DxfReader.Record>>();
 
             foreach (Section section in _sections)
@@ -1298,7 +1308,8 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            return new DxfReader.Placer(LayerRecords(), drawingLayers, blocks, Tolerance.Default);
+            _placerKept = new DxfReader.Placer(LayerRecords(), drawingLayers, blocks, Tolerance.Default);
+            return _placerKept;
         }
 
         /// <summary>

@@ -897,6 +897,27 @@ namespace GeometryHelper.Dxf
         /// <summary>What an entity's change leaves to be read again: the placing of the INSERTs, which reads the layers of the drawing.</summary>
         private void Edited()
         {
+            _placerKept = null;
+            _placer = new Lazy<DxfReader.Placer>(NewPlacer);
+            _editCount++;
+        }
+
+        /// <summary>
+        /// What the change of an entity leaves to be read again, as <see cref="Edited()"/>, but for the blocks of the placing,
+        /// which an entity of model or paper space does not write to: they are kept, and only the layers are read again. An
+        /// entity of a block, or one that is in no space (a table's record, an object, the BLOCK of a block), leaves the whole
+        /// placing to be read again.
+        /// </summary>
+        private void EntityEdited(DxfItem item)
+        {
+            DxfSpace space = (item.Parent ?? item).Space;
+
+            if (space == null || space.Kind == DxfSpaceKind.Block)
+            {
+                Edited();
+                return;
+            }
+
             _placer = new Lazy<DxfReader.Placer>(NewPlacer);
             _editCount++;
         }
@@ -1103,7 +1124,7 @@ namespace GeometryHelper.Dxf
 
             SetRecords(item, records);
             item.Changed(records[0].Type);
-            Edited();
+            EntityEdited(item);
         }
 
         /// <summary>
@@ -1742,7 +1763,7 @@ namespace GeometryHelper.Dxf
                 Grow(extents, item.IsPaper);
             }
 
-            Edited();
+            EntityEdited(item);
         }
 
         /// <summary>
@@ -2342,7 +2363,7 @@ namespace GeometryHelper.Dxf
             var item = new DxfItem(this, piece, type) { Home = PutBefore(EntitiesEnd(), piece) };
             space.Append(item);
             Grow(extents, false);
-            Edited();
+            EntityEdited(item);
             return item;
         }
 
@@ -2380,7 +2401,7 @@ namespace GeometryHelper.Dxf
             item.Piece = new Piece(records);
             item.IsRemoved = true;
             space.Removed();
-            Edited();
+            EntityEdited(item);
             return true;
         }
 

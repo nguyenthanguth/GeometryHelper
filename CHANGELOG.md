@@ -8,6 +8,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** `DxfDatabase.Audit(false)` erased an entity with a number that is not finite (a coordinate of `NaN` or `1.#INF`) from the drawing it audited, with no undo step, though it fixes nothing: the erase was queued whatever `fix` said. The entity is erased only by `Audit(true)`; the report of `Audit(false)` still lists it, unfixed. A drawing opened in a program was audited this way, with its changes silently made.
 
+**FIXED.** Saving a drawing after one of its entities was edited read every record of the BLOCKS section again whenever an INSERT was
+among what was edited: the placing of the INSERTs, which works out what an INSERT grows the extents by, was dropped at each edit and
+built anew from the blocks. A drawing of 1 500 blocks of 60 lines took 0.27 s to save after one INSERT was moved, where a LINE
+moved took 0.004 s, and a drawing of 50 000 blocks took 5 s and held 1.5 GB of strings more. The blocks are now kept from one edit to the
+next and read again only when a record of the BLOCKS section is written (an entity added to or removed from a block, a block added,
+renamed or erased); an edit of an entity of model or paper space reads the layers again, which it can change, and nothing else. The
+same drawing saves after a move in 0.005 s; what is written is the same to the byte. One test file, `DxfPlacerKeptTests`.
+
 ## 13.17.0 (2026-12-01)
 
 **NEW.** `DxfPlotSettings.ModelType` can be set. It was read only, so a page setup a program made for model space (a plan

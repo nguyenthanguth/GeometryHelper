@@ -142,6 +142,19 @@ namespace GeometryHelper.Dxf
                     return _file.PlaceAlone(insert, ownerBlock);
                 }
             }
+
+            /// <summary>
+            /// Takes the layer table and the layers of the entities of the drawing again, as the file has them now, the blocks
+            /// kept as they were read: for a drawing whose entities changed and whose blocks did not, which reading again
+            /// would cost a pass over every record of every block.
+            /// </summary>
+            internal void Relayer(IEnumerable<Record> layers, IEnumerable<string> drawingLayers)
+            {
+                lock (_file)
+                {
+                    _file.RetakeLayers(layers, drawingLayers);
+                }
+            }
         }
 
         /// <summary>The layers of LAYER records of the layer table, as the reader reads them into <see cref="DxfDocument.LayerTable"/>.</summary>
@@ -271,15 +284,7 @@ namespace GeometryHelper.Dxf
                 IEnumerable<IEnumerable<Record>> blockSections
             )
             {
-                foreach (Record layer in layers)
-                {
-                    TableLayer(layer);
-                }
-
-                foreach (string layer in drawingLayers)
-                {
-                    LayerName(layer);
-                }
+                TakeLayers(layers, drawingLayers);
 
                 foreach (IEnumerable<Record> section in blockSections)
                 {
@@ -289,6 +294,29 @@ namespace GeometryHelper.Dxf
                     }
 
                     EndOfBlock();
+                }
+            }
+
+            /// <summary>Takes the layer table and the layers of the entities of the drawing in their order, the blocks left as they are.</summary>
+            internal void RetakeLayers(IEnumerable<Record> layers, IEnumerable<string> drawingLayers)
+            {
+                _layers.Clear();
+                _layerNames.Clear();
+                _tableNames.Clear();
+                _layerTable.Clear();
+                TakeLayers(layers, drawingLayers);
+            }
+
+            private void TakeLayers(IEnumerable<Record> layers, IEnumerable<string> drawingLayers)
+            {
+                foreach (Record layer in layers)
+                {
+                    TableLayer(layer);
+                }
+
+                foreach (string layer in drawingLayers)
+                {
+                    LayerName(layer);
                 }
             }
 
