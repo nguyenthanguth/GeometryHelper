@@ -4449,15 +4449,11 @@ namespace GeometryHelper.Dxf
 
                     foreach (DxfShape placed in placing.Entities)
                     {
-                        if (DxfWriter.CanWrite(placed.Shape))
-                        {
-                            DxfWriter.RecordsOf(placed.Shape, 0, 0.0, true, true, out double[] extents);
+                        double[] extents = GrowByShape(placed.Shape, item.IsPaper);
 
-                            if (extents != null)
-                            {
-                                Grow(extents, item.IsPaper);
-                                UnionBox(ref exact, extents);
-                            }
+                        if (extents != null)
+                        {
+                            UnionBox(ref exact, extents);
                         }
                     }
 
@@ -4484,14 +4480,17 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Grows the extents of model or paper space by a shape, as <see cref="DxfWriter"/> writes it; not by one it does not write.</summary>
-        private void GrowByShape(object shape, bool paper)
+        /// <summary>Grows the extents of model or paper space by a shape, as <see cref="DxfWriter"/> writes it; returns its extents or null when not written.</summary>
+        private double[] GrowByShape(object shape, bool paper)
         {
-            if (DxfWriter.CanWrite(shape))
+            if (!DxfWriter.CanWrite(shape))
             {
-                DxfWriter.RecordsOf(shape, 0, 0.0, true, true, out double[] extents);
-                Grow(extents, paper);
+                return null;
             }
+
+            DxfWriter.RecordsOf(shape, 0, 0.0, true, true, out double[] extents);
+            Grow(extents, paper);
+            return extents;
         }
 
         /// <summary>

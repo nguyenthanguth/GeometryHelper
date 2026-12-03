@@ -562,6 +562,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(baseMin, HeaderVariableSection(afterFirst, "$EXTMIN"));
             Assert.Equal(baseMax, HeaderVariableSection(afterFirst, "$EXTMAX"));
 
+            // Settle garbage from the 100 000-line placing above so a Gen2 GC does not land inside the timed save.
+            GC.Collect();
+
             // Second pure translation: previous exact box + (5, 5, 0) lies inside [-50, 50], so placing is skipped.
             var secondWatch = Stopwatch.StartNew();
             insert.TransformBy(GeoTransform3.Translation(new GeoVector3(5, 5, 0)));
@@ -912,6 +915,12 @@ namespace GeometryHelper.UnitTest.Dxf
             GeoPoint3 targetMin = oracleAfter.Extmin;
             GeoPoint3 targetMax = oracleAfter.Extmax;
 
+            double span = Math.Max(
+                targetMax.X - targetMin.X,
+                Math.Max(targetMax.Y - targetMin.Y, targetMax.Z - targetMin.Z)
+            );
+            double margin = Math.Max(1000.0, 2.0 * span);
+
             for (int axis = 0; axis < 3; axis++)
             {
                 for (int side = 0; side < 2; side++)
@@ -929,16 +938,19 @@ namespace GeometryHelper.UnitTest.Dxf
                         Saved(db);
                     }
 
-                    double[] min = { targetMin.X, targetMin.Y, targetMin.Z };
-                    double[] max = { targetMax.X, targetMax.Y, targetMax.Z };
+                    // Loosen the five sides not under test by a wide margin so the conservative box fits on them and
+                    // only the tested side (moved one ulp inwards) decides whether placing is skipped or performed.
+                    double[] min = { targetMin.X - margin, targetMin.Y - margin, targetMin.Z - margin };
+                    double[] max = { targetMax.X + margin, targetMax.Y + margin, targetMax.Z + margin };
+                    double expected = isMax ? AxisCoord(targetMax, axis) : AxisCoord(targetMin, axis);
 
                     if (isMax)
                     {
-                        max[axis] = BitDecrement(max[axis]);
+                        max[axis] = BitDecrement(expected);
                     }
                     else
                     {
-                        min[axis] = BitIncrement(min[axis]);
+                        min[axis] = BitIncrement(expected);
                     }
 
                     db.Extmin = new GeoPoint3(min[0], min[1], min[2]);
@@ -946,14 +958,20 @@ namespace GeometryHelper.UnitTest.Dxf
 
                     ins.TransformBy(GeoTransform3.Translation(move2 ?? move1));
                     DxfDatabase after = Opened(Saved(db));
+                    double actual = isMax ? AxisCoord(after.Extmax, axis) : AxisCoord(after.Extmin, axis);
 
                     Assert.True(
-                        Bits(targetMin) == Bits(after.Extmin) && Bits(targetMax) == Bits(after.Extmax),
-                        $"{label} axis={axis} {(isMax ? "max" : "min")}: expected {targetMin}..{targetMax}, got {after.Extmin}..{after.Extmax}"
+                        Bits(expected) == Bits(actual),
+                        $"{label} axis={axis} {(isMax ? "max" : "min")}: expected {expected:R} ({Bits(expected)}), got {actual:R} ({Bits(actual)})"
                     );
                 }
             }
         }
+
+        private static double AxisCoord(GeoPoint3 point, int axis) =>
+            axis == 0 ? point.X
+            : axis == 1 ? point.Y
+            : point.Z;
 
         private static string BuildNote1Dxf(double lineEndX)
         {

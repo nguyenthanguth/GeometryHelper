@@ -91,7 +91,11 @@ namespace GeometryHelper.Dxf
             {
                 var ocs = new Reading.Ocs(Reading.Extrusion(insert));
                 Reading.TryDirection(insert, 0, out GeoVector3 rawAt);
-                var at = new GeoPoint3(Scaled(rawAt.X, scale), Scaled(rawAt.Y, scale), Scaled(rawAt.Z, scale));
+                var at = new GeoPoint3(
+                    Reading.Scaled(rawAt.X, scale),
+                    Reading.Scaled(rawAt.Y, scale),
+                    Reading.Scaled(rawAt.Z, scale)
+                );
                 GeoPoint3 origin0 = ocs.World(at);
 
                 double sx = insert.Real(41, 1.0);
@@ -137,8 +141,8 @@ namespace GeometryHelper.Dxf
                 );
                 var z = new GeoVector3(n.X * sz, n.Y * sz, n.Z * sz);
 
-                double columnSpacing = Scaled(insert.Real(44, 0.0), scale);
-                double rowSpacing = Scaled(insert.Real(45, 0.0), scale);
+                double columnSpacing = Reading.Scaled(insert.Real(44, 0.0), scale);
+                double rowSpacing = Reading.Scaled(insert.Real(45, 0.0), scale);
                 Reading.Grid(insert, out int columns, out int rows);
 
                 if ((long)columns * rows > Reading.MostCells)
@@ -162,23 +166,6 @@ namespace GeometryHelper.Dxf
                     columnSpacing,
                     rowSpacing
                 );
-            }
-
-            private static double Scaled(double value, double scale)
-            {
-                if (scale == 1.0)
-                {
-                    return value;
-                }
-
-                double scaled = value * scale;
-
-                if (double.IsInfinity(scaled) || double.IsNaN(scaled))
-                {
-                    throw new Reading.NotFinite();
-                }
-
-                return scaled;
             }
 
             internal GeoPoint3 Origin0 { get; }

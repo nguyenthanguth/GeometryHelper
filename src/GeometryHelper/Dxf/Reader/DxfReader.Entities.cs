@@ -578,14 +578,17 @@ namespace GeometryHelper.Dxf
             /// A coordinate or size scaled to millimetres where asked. One the scaling takes past the largest double (1E307
             /// metres is 1E310 millimetres) leaves its entity out, counted as one with a number that is not finite.
             /// </summary>
-            private double Scaled(double value)
+            private double Scaled(double value) => Scaled(value, _scale);
+
+            /// <summary>Scales a coordinate or size by <paramref name="scale"/>, throwing <see cref="NotFinite"/> on overflow.</summary>
+            internal static double Scaled(double value, double scale)
             {
-                if (_scale == 1.0)
+                if (scale == 1.0)
                 {
                     return value;
                 }
 
-                double scaled = value * _scale;
+                double scaled = value * scale;
 
                 if (double.IsInfinity(scaled) || double.IsNaN(scaled))
                 {
