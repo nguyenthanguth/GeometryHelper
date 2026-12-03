@@ -7,10 +7,440 @@ namespace GeometryHelper.Dxf
 {
     public static partial class DxfReader
     {
+        /// <summary>Whether a block name is that of a layout (model space or paper space), which no INSERT places.</summary>
+        internal static bool IsLayoutBlockName(string name) =>
+            name.StartsWith("*Model_Space", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("$Model_Space", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("$Paper_Space", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Builds the exact placement matrices and MINSERT array grid of an INSERT record using the reader's own arbitrary
+        /// axis system and exact quarter-turn angles, for <see cref="DxfFile"/> to bound an INSERT identically to
+        /// <see cref="Reading"/>. Returns <c>false</c> when any number is unreadable/non-finite or the array exceeds 1 048 576 cells.
+        /// </summary>
+        internal static bool TryInsertPlacement(Record insert, out InsertPlacement placement)
+        {
+            placement = default(InsertPlacement);
+
+            if (insert.Unreadable() != null)
+            {
+                return false;
+            }
+
+            try
+            {
+                placement = InsertPlacement.Build(insert, 1.0);
+                return true;
+            }
+            catch (Reading.NotFinite)
+            {
+                return false;
+            }
+            catch (Reading.TooManyCells)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// The affine placement and MINSERT array grid of an INSERT record, shared between <see cref="Reading"/> and
+        /// <see cref="DxfFile"/> so both build the exact same cell matrices.
+        /// </summary>
+        internal readonly struct InsertPlacement
+        {
+            private readonly Reading.Ocs _ocs;
+            private readonly GeoPoint3 _at;
+            private readonly double _cos;
+            private readonly double _sin;
+            private readonly double _columnSpacing;
+            private readonly double _rowSpacing;
+
+            private InsertPlacement(
+                Reading.Ocs ocs,
+                GeoPoint3 at,
+                GeoPoint3 origin0,
+                double cos,
+                double sin,
+                GeoVector3 x,
+                GeoVector3 y,
+                GeoVector3 z,
+                double maxScale,
+                int columns,
+                int rows,
+                double columnSpacing,
+                double rowSpacing
+            )
+            {
+                _ocs = ocs;
+                _at = at;
+                Origin0 = origin0;
+                _cos = cos;
+                _sin = sin;
+                X = x;
+                Y = y;
+                Z = z;
+                MaxScale = maxScale;
+                Columns = columns;
+                Rows = rows;
+                _columnSpacing = columnSpacing;
+                _rowSpacing = rowSpacing;
+            }
+
+            internal static InsertPlacement Build(Record insert, double scale)
+            {
+                var ocs = new Reading.Ocs(Reading.Extrusion(insert));
+                Reading.TryDirection(insert, 0, out GeoVector3 rawAt);
+                var at = new GeoPoint3(Scaled(rawAt.X, scale), Scaled(rawAt.Y, scale), Scaled(rawAt.Z, scale));
+                GeoPoint3 origin0 = ocs.World(at);
+
+                double sx = insert.Real(41, 1.0);
+                double sy = insert.Real(42, 1.0);
+                double sz = insert.Real(43, 1.0);
+                double degrees = insert.Real(50, 0.0) % 360.0;
+                double cos;
+                double sin;
+
+                if (degrees % 90.0 == 0.0)
+                {
+                    int quarter = ((int)(degrees / 90.0) % 4 + 4) % 4;
+                    cos =
+                        quarter == 0 ? 1.0
+                        : quarter == 2 ? -1.0
+                        : 0.0;
+                    sin =
+                        quarter == 1 ? 1.0
+                        : quarter == 3 ? -1.0
+                        : 0.0;
+                }
+                else
+                {
+                    double radians = degrees * Math.PI / 180.0;
+                    cos = Math.Cos(radians);
+                    sin = Math.Sin(radians);
+                }
+
+                GeoVector3 u = ocs.U;
+                GeoVector3 v = ocs.V;
+                GeoVector3 n = ocs.Normal;
+
+                // The columns of the linear part: the turned and scaled axes of the INSERT's system.
+                var x = new GeoVector3(
+                    (cos * u.X + sin * v.X) * sx,
+                    (cos * u.Y + sin * v.Y) * sx,
+                    (cos * u.Z + sin * v.Z) * sx
+                );
+                var y = new GeoVector3(
+                    (cos * v.X - sin * u.X) * sy,
+                    (cos * v.Y - sin * u.Y) * sy,
+                    (cos * v.Z - sin * u.Z) * sy
+                );
+                var z = new GeoVector3(n.X * sz, n.Y * sz, n.Z * sz);
+
+                double columnSpacing = Scaled(insert.Real(44, 0.0), scale);
+                double rowSpacing = Scaled(insert.Real(45, 0.0), scale);
+                Reading.Grid(insert, out int columns, out int rows);
+
+                if ((long)columns * rows > Reading.MostCells)
+                {
+                    throw new Reading.TooManyCells();
+                }
+
+                double maxScale = Math.Max(Math.Abs(sx), Math.Max(Math.Abs(sy), Math.Abs(sz)));
+                return new InsertPlacement(
+                    ocs,
+                    at,
+                    origin0,
+                    cos,
+                    sin,
+                    x,
+                    y,
+                    z,
+                    maxScale,
+                    columns,
+                    rows,
+                    columnSpacing,
+                    rowSpacing
+                );
+            }
+
+            private static double Scaled(double value, double scale)
+            {
+                if (scale == 1.0)
+                {
+                    return value;
+                }
+
+                double scaled = value * scale;
+
+                if (double.IsInfinity(scaled) || double.IsNaN(scaled))
+                {
+                    throw new Reading.NotFinite();
+                }
+
+                return scaled;
+            }
+
+            internal GeoPoint3 Origin0 { get; }
+
+            internal GeoVector3 X { get; }
+
+            internal GeoVector3 Y { get; }
+
+            internal GeoVector3 Z { get; }
+
+            internal double MaxScale { get; }
+
+            internal int Columns { get; }
+
+            internal int Rows { get; }
+
+            internal bool SameAt(in InsertPlacement other) =>
+                SameBits(_at.X, other._at.X) && SameBits(_at.Y, other._at.Y) && SameBits(_at.Z, other._at.Z);
+
+            internal bool SameLinearAndGrid(in InsertPlacement other) =>
+                SameBits(_ocs.Normal.X, other._ocs.Normal.X)
+                && SameBits(_ocs.Normal.Y, other._ocs.Normal.Y)
+                && SameBits(_ocs.Normal.Z, other._ocs.Normal.Z)
+                && SameBits(_cos, other._cos)
+                && SameBits(_sin, other._sin)
+                && SameBits(X.X, other.X.X)
+                && SameBits(X.Y, other.X.Y)
+                && SameBits(X.Z, other.X.Z)
+                && SameBits(Y.X, other.Y.X)
+                && SameBits(Y.Y, other.Y.Y)
+                && SameBits(Y.Z, other.Y.Z)
+                && SameBits(Z.X, other.Z.X)
+                && SameBits(Z.Y, other.Z.Y)
+                && SameBits(Z.Z, other.Z.Z)
+                && Columns == other.Columns
+                && Rows == other.Rows
+                && SameBits(_columnSpacing, other._columnSpacing)
+                && SameBits(_rowSpacing, other._rowSpacing);
+
+            internal double[] CellMatrix(int column, int row, GeoPoint3 basePoint)
+            {
+                double ox = column * _columnSpacing;
+                double oy = row * _rowSpacing;
+                GeoPoint3 origin =
+                    column == 0 && row == 0
+                        ? Origin0
+                        : _ocs.World(
+                            new GeoPoint3(_at.X + _cos * ox - _sin * oy, _at.Y + _sin * ox + _cos * oy, _at.Z)
+                        );
+                return new[]
+                {
+                    X.X,
+                    Y.X,
+                    Z.X,
+                    origin.X - (X.X * basePoint.X + Y.X * basePoint.Y + Z.X * basePoint.Z),
+                    X.Y,
+                    Y.Y,
+                    Z.Y,
+                    origin.Y - (X.Y * basePoint.X + Y.Y * basePoint.Y + Z.Y * basePoint.Z),
+                    X.Z,
+                    Y.Z,
+                    Z.Z,
+                    origin.Z - (X.Z * basePoint.X + Y.Z * basePoint.Y + Z.Z * basePoint.Z),
+                };
+            }
+
+            /// <summary>
+            /// Transforms <paramref name="localBox"/> (in the block's coordinates relative to <paramref name="basePoint"/>)
+            /// across the INSERT's cell matrix (or the 4 extreme corners of its MINSERT array). Sets bit <c>a</c> of
+            /// <paramref name="exactMask"/> only where every placed coordinate on axis <c>a</c> is guaranteed to be bit for
+            /// bit equal to the cell shift across every point of <paramref name="localBox"/> and every cell.
+            /// </summary>
+            internal bool TryTransformBox(
+                GeoAabb3 localBox,
+                GeoPoint3 basePoint,
+                out double[] transformed,
+                out int exactMask
+            )
+            {
+                transformed = null;
+                exactMask = 0;
+
+                try
+                {
+                    double[] m0 = CellMatrix(0, 0, basePoint);
+
+                    if (!AllFinite(m0))
+                    {
+                        return false;
+                    }
+
+                    GeoAabb3 box = TransformAabb(m0, localBox);
+
+                    if (Columns > 1)
+                    {
+                        double[] mc = CellMatrix(Columns - 1, 0, basePoint);
+
+                        if (!AllFinite(mc))
+                        {
+                            return false;
+                        }
+
+                        box = box.Union(TransformAabb(mc, localBox));
+                    }
+
+                    if (Rows > 1)
+                    {
+                        double[] mr = CellMatrix(0, Rows - 1, basePoint);
+
+                        if (!AllFinite(mr))
+                        {
+                            return false;
+                        }
+
+                        box = box.Union(TransformAabb(mr, localBox));
+                    }
+
+                    if (Columns > 1 && Rows > 1)
+                    {
+                        double[] mcr = CellMatrix(Columns - 1, Rows - 1, basePoint);
+
+                        if (!AllFinite(mcr))
+                        {
+                            return false;
+                        }
+
+                        box = box.Union(TransformAabb(mcr, localBox));
+                    }
+
+                    if (!Reading.IsFinite(box.Min) || !Reading.IsFinite(box.Max))
+                    {
+                        return false;
+                    }
+
+                    bool flatX = localBox.Min.X == 0.0 && localBox.Max.X == 0.0;
+                    bool flatY = localBox.Min.Y == 0.0 && localBox.Max.Y == 0.0;
+                    bool flatZ = localBox.Min.Z == 0.0 && localBox.Max.Z == 0.0;
+                    bool singleCell = Columns == 1 && Rows == 1;
+                    bool constOcsX = (Columns == 1 || _cos == 0.0) && (Rows == 1 || _sin == 0.0);
+                    bool constOcsY = (Columns == 1 || _sin == 0.0) && (Rows == 1 || _cos == 0.0);
+                    GeoVector3 u = _ocs.U;
+                    GeoVector3 v = _ocs.V;
+
+                    if (
+                        IsAxisExact(
+                            m0[0],
+                            m0[1],
+                            m0[2],
+                            flatX,
+                            flatY,
+                            flatZ,
+                            singleCell,
+                            u.X,
+                            v.X,
+                            constOcsX,
+                            constOcsY
+                        )
+                    )
+                    {
+                        exactMask |= 1;
+                    }
+
+                    if (
+                        IsAxisExact(
+                            m0[4],
+                            m0[5],
+                            m0[6],
+                            flatX,
+                            flatY,
+                            flatZ,
+                            singleCell,
+                            u.Y,
+                            v.Y,
+                            constOcsX,
+                            constOcsY
+                        )
+                    )
+                    {
+                        exactMask |= 2;
+                    }
+
+                    if (
+                        IsAxisExact(
+                            m0[8],
+                            m0[9],
+                            m0[10],
+                            flatX,
+                            flatY,
+                            flatZ,
+                            singleCell,
+                            u.Z,
+                            v.Z,
+                            constOcsX,
+                            constOcsY
+                        )
+                    )
+                    {
+                        exactMask |= 4;
+                    }
+
+                    transformed = new[] { box.Min.X, box.Min.Y, box.Min.Z, box.Max.X, box.Max.Y, box.Max.Z };
+                    return true;
+                }
+                catch (Reading.NotFinite)
+                {
+                    return false;
+                }
+            }
+
+            private static bool IsAxisExact(
+                double rx,
+                double ry,
+                double rz,
+                bool flatX,
+                bool flatY,
+                bool flatZ,
+                bool singleCell,
+                double ua,
+                double va,
+                bool constOcsX,
+                bool constOcsY
+            ) =>
+                (rx == 0.0 || flatX)
+                && (ry == 0.0 || flatY)
+                && (rz == 0.0 || flatZ)
+                && (singleCell || ((ua == 0.0 || constOcsX) && (va == 0.0 || constOcsY)));
+
+            private static GeoAabb3 TransformAabb(double[] m, GeoAabb3 localBox)
+            {
+                var matrix = new GeoTransform3(
+                    new double[,]
+                    {
+                        { m[0], m[1], m[2], m[3] },
+                        { m[4], m[5], m[6], m[7] },
+                        { m[8], m[9], m[10], m[11] },
+                        { 0.0, 0.0, 0.0, 1.0 },
+                    }
+                );
+                return matrix.Transform(localBox);
+            }
+
+            private static bool AllFinite(double[] m)
+            {
+                for (int i = 0; i < m.Length; i++)
+                {
+                    if (double.IsNaN(m[i]) || double.IsInfinity(m[i]))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            private static bool SameBits(double a, double b) =>
+                BitConverter.DoubleToInt64Bits(a + 0.0) == BitConverter.DoubleToInt64Bits(b + 0.0);
+        }
+
         private sealed partial class Reading
         {
             private const int DeepestNesting = 64;
-            private const long MostCells = 1048576;
+            internal const long MostCells = 1048576;
             private const string Flattened = "flattened onto a line or a point by the INSERT that places it";
 
             private static readonly IReadOnlyList<string> NoNames = Array.AsReadOnly(new string[0]);
@@ -83,11 +513,7 @@ namespace GeometryHelper.Dxf
                     Header = header;
                     Flags = header.Int(70, 0);
                     Gathering = new Gathering(Items.Add);
-                    IsLayout =
-                        name.StartsWith("*Model_Space", StringComparison.OrdinalIgnoreCase)
-                        || name.StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase)
-                        || name.StartsWith("$Model_Space", StringComparison.OrdinalIgnoreCase)
-                        || name.StartsWith("$Paper_Space", StringComparison.OrdinalIgnoreCase);
+                    IsLayout = IsLayoutBlockName(name);
                 }
 
                 internal string Name { get; }
@@ -651,90 +1077,15 @@ namespace GeometryHelper.Dxf
             /// </summary>
             private List<Placement> Cells(Record insert, Block block)
             {
-                var ocs = new Ocs(Extrusion(insert));
-                TryPoint(insert, 0, out GeoPoint3 at);
                 TryPoint(block.Header, 0, out GeoPoint3 basePoint);
+                InsertPlacement placement = InsertPlacement.Build(insert, _scale);
+                var cells = new List<Placement>(placement.Columns * placement.Rows);
 
-                double sx = insert.Real(41, 1.0);
-                double sy = insert.Real(42, 1.0);
-                double sz = insert.Real(43, 1.0);
-                double degrees = insert.Real(50, 0.0) % 360.0;
-                double cos;
-                double sin;
-
-                if (degrees % 90.0 == 0.0)
+                for (int row = 0; row < placement.Rows; row++)
                 {
-                    int quarter = ((int)(degrees / 90.0) % 4 + 4) % 4;
-                    cos =
-                        quarter == 0 ? 1.0
-                        : quarter == 2 ? -1.0
-                        : 0.0;
-                    sin =
-                        quarter == 1 ? 1.0
-                        : quarter == 3 ? -1.0
-                        : 0.0;
-                }
-                else
-                {
-                    double radians = degrees * Math.PI / 180.0;
-                    cos = Math.Cos(radians);
-                    sin = Math.Sin(radians);
-                }
-
-                GeoVector3 u = ocs.U;
-                GeoVector3 v = ocs.V;
-                GeoVector3 n = ocs.Normal;
-
-                // The columns of the linear part: the turned and scaled axes of the INSERT's system.
-                var x = new GeoVector3(
-                    (cos * u.X + sin * v.X) * sx,
-                    (cos * u.Y + sin * v.Y) * sx,
-                    (cos * u.Z + sin * v.Z) * sx
-                );
-                var y = new GeoVector3(
-                    (cos * v.X - sin * u.X) * sy,
-                    (cos * v.Y - sin * u.Y) * sy,
-                    (cos * v.Z - sin * u.Z) * sy
-                );
-                var z = new GeoVector3(n.X * sz, n.Y * sz, n.Z * sz);
-
-                double columnSpacing = Scaled(insert.Real(44, 0.0));
-                double rowSpacing = Scaled(insert.Real(45, 0.0));
-                Grid(insert, out int columns, out int rows);
-
-                if ((long)columns * rows > MostCells)
-                {
-                    throw new TooManyCells();
-                }
-
-                var cells = new List<Placement>(columns * rows);
-
-                for (int row = 0; row < rows; row++)
-                {
-                    for (int column = 0; column < columns; column++)
+                    for (int column = 0; column < placement.Columns; column++)
                     {
-                        double ox = column * columnSpacing;
-                        double oy = row * rowSpacing;
-                        GeoPoint3 origin = ocs.World(
-                            new GeoPoint3(at.X + cos * ox - sin * oy, at.Y + sin * ox + cos * oy, at.Z)
-                        );
-                        double[] m =
-                        {
-                            x.X,
-                            y.X,
-                            z.X,
-                            origin.X - (x.X * basePoint.X + y.X * basePoint.Y + z.X * basePoint.Z),
-                            x.Y,
-                            y.Y,
-                            z.Y,
-                            origin.Y - (x.Y * basePoint.X + y.Y * basePoint.Y + z.Y * basePoint.Z),
-                            x.Z,
-                            y.Z,
-                            z.Z,
-                            origin.Z - (x.Z * basePoint.X + y.Z * basePoint.Y + z.Z * basePoint.Z),
-                        };
-
-                        cells.Add(Placement.Then(_place, m));
+                        cells.Add(Placement.Then(_place, placement.CellMatrix(column, row, basePoint)));
                     }
                 }
 
@@ -745,7 +1096,7 @@ namespace GeometryHelper.Dxf
             /// The columns and rows of a MINSERT's array, each 1 where not given or below 1; a spacing of nought shifts its cells
             /// alike, and they are placed once.
             /// </summary>
-            private static void Grid(Record insert, out int columns, out int rows)
+            internal static void Grid(Record insert, out int columns, out int rows)
             {
                 columns = insert.Real(44, 0.0) == 0.0 ? 1 : Math.Max(1, insert.Int(70, 1));
                 rows = insert.Real(45, 0.0) == 0.0 ? 1 : Math.Max(1, insert.Int(71, 1));
@@ -1068,7 +1419,7 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>An array of a MINSERT of more cells than are placed.</summary>
-            private sealed class TooManyCells : Exception { }
+            internal sealed class TooManyCells : Exception { }
 
             /// <summary>
             /// Places the INSERTs of the drawing, each where it stood among the entities, now that every block is in: a file

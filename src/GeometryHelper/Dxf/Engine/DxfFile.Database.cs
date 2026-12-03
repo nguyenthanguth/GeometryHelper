@@ -4429,17 +4429,25 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    if (InsertFitsInExtents(item, insert, current))
+                    DxfReader.Record insertRecord = Record(InsertRecord(item) ?? HeadOf(item));
+                    bool hasPlacement = DxfReader.TryInsertPlacement(
+                        insertRecord,
+                        out DxfReader.InsertPlacement placement
+                    );
+                    int exactMask = 0;
+
+                    if (
+                        hasPlacement
+                        && InsertFitsInExtents(item, insert.BlockName, in placement, current, out exactMask)
+                    )
                     {
                         continue;
                     }
 
                     double[] exact = null;
-                    IReadOnlyList<DxfShape> placedEntities = insert.GetPlacedEntities(
-                        out IReadOnlyList<string> warnings
-                    );
+                    DxfReader.Placing placing = insert.Place();
 
-                    foreach (DxfShape placed in placedEntities)
+                    foreach (DxfShape placed in placing.Entities)
                     {
                         if (DxfWriter.CanWrite(placed.Shape))
                         {
@@ -4453,7 +4461,21 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
-                    RecordPlacedExtents(item, insert, exact, warnings);
+                    if (hasPlacement)
+                    {
+                        RecordPlacedExtents(
+                            item,
+                            insert.BlockName,
+                            in placement,
+                            exact,
+                            exactMask,
+                            placing.SkippedReadable
+                        );
+                    }
+                    else
+                    {
+                        _insertExtents?.Remove(item);
+                    }
                 }
                 else
                 {
@@ -4575,80 +4597,61 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private sealed class PlacedExtents
         {
-            internal PlacedExtents(DxfInsert insert, double[] box, int version)
+            internal PlacedExtents(
+                string blockName,
+                in DxfReader.InsertPlacement placement,
+                double[] box,
+                int exactMask,
+                int version
+            )
             {
-                BlockName = insert.BlockName;
-                Position = insert.Position;
-                Normal = insert.Normal;
-                Rotation = insert.Rotation;
-                ScaleX = insert.ScaleX;
-                ScaleY = insert.ScaleY;
-                ScaleZ = insert.ScaleZ;
-                Columns = insert.Columns;
-                Rows = insert.Rows;
-                ColumnSpacing = insert.ColumnSpacing;
-                RowSpacing = insert.RowSpacing;
+                BlockName = blockName;
+                Placement = placement;
                 Box = box;
+                ExactMask = exactMask;
                 Version = version;
             }
 
             internal string BlockName { get; }
 
-            internal GeoPoint3 Position { get; }
-
-            internal GeoVector3 Normal { get; }
-
-            internal double Rotation { get; }
-
-            internal double ScaleX { get; }
-
-            internal double ScaleY { get; }
-
-            internal double ScaleZ { get; }
-
-            internal int Columns { get; }
-
-            internal int Rows { get; }
-
-            internal double ColumnSpacing { get; }
-
-            internal double RowSpacing { get; }
+            internal DxfReader.InsertPlacement Placement { get; }
 
             internal double[] Box { get; }
 
+            internal int ExactMask { get; }
+
             internal int Version { get; }
 
-            internal bool SamePlacementExceptPosition(DxfInsert other, int version) =>
+            internal bool SamePlacementExceptPosition(
+                string blockName,
+                in DxfReader.InsertPlacement other,
+                int version
+            ) =>
                 Version == version
-                && string.Equals(BlockName, other.BlockName, StringComparison.OrdinalIgnoreCase)
-                && SameBits(Normal.X, other.Normal.X)
-                && SameBits(Normal.Y, other.Normal.Y)
-                && SameBits(Normal.Z, other.Normal.Z)
-                && SameBits(Rotation, other.Rotation)
-                && SameBits(ScaleX, other.ScaleX)
-                && SameBits(ScaleY, other.ScaleY)
-                && SameBits(ScaleZ, other.ScaleZ)
-                && Columns == other.Columns
-                && Rows == other.Rows
-                && SameBits(ColumnSpacing, other.ColumnSpacing)
-                && SameBits(RowSpacing, other.RowSpacing);
-
-            private static bool SameBits(double a, double b) =>
-                BitConverter.DoubleToInt64Bits(a + 0.0) == BitConverter.DoubleToInt64Bits(b + 0.0);
+                && string.Equals(BlockName, blockName, StringComparison.OrdinalIgnoreCase)
+                && Placement.SameLinearAndGrid(in other);
         }
 
         /// <summary>
-        /// Whether a conservative bounding box of <paramref name="insert"/> is guaranteed to lie inside
-        /// <paramref name="current"/>, so that growing the header extents by what the INSERT places is a no-op and placing can
-        /// be skipped. Checks a pure translation from the INSERT's previous exact placing first, then the block's cached local
-        /// conservative box transformed by the INSERT (8 corners, plus MINSERT grid) and grown by a small relative epsilon.
+        /// Whether a conservative bounding box of an INSERT is guaranteed to lie inside <paramref name="current"/>, so that
+        /// growing the header extents by what the INSERT places is a no-op and placing can be skipped. Checks a pure
+        /// translation from the INSERT's previous exact placing first, then the block's cached local conservative box
+        /// transformed by the reader's exact placement matrices and grown by a small relative epsilon.
         /// </summary>
-        private bool InsertFitsInExtents(DxfItem item, DxfInsert insert, double[] current)
+        private bool InsertFitsInExtents(
+            DxfItem item,
+            string blockName,
+            in DxfReader.InsertPlacement placement,
+            double[] current,
+            out int exactMask
+        )
         {
+            exactMask = 0;
+
             if (
                 _insertExtents != null
                 && _insertExtents.TryGetValue(item, out PlacedExtents prev)
-                && prev.SamePlacementExceptPosition(insert, _blockVersion)
+                && prev.SamePlacementExceptPosition(blockName, in placement, _blockVersion)
             )
             {
                 if (prev.Box == null)
@@ -4656,21 +4659,40 @@ namespace GeometryHelper.Dxf
                     return true;
                 }
 
-                double dx = insert.Position.X - prev.Position.X;
-                double dy = insert.Position.Y - prev.Position.Y;
-                double dz = insert.Position.Z - prev.Position.Z;
+                bool sameAt = placement.SameAt(prev.Placement);
+                double dx = placement.Origin0.X - prev.Placement.Origin0.X;
+                double dy = placement.Origin0.Y - prev.Placement.Origin0.Y;
+                double dz = placement.Origin0.Z - prev.Placement.Origin0.Z;
 
                 if (
-                    AxisFits(prev.Box[0] + dx, prev.Box[3] + dx, current[0], current[3], dx == 0.0)
-                    && AxisFits(prev.Box[1] + dy, prev.Box[4] + dy, current[1], current[4], dy == 0.0)
-                    && AxisFits(prev.Box[2] + dz, prev.Box[5] + dz, current[2], current[5], dz == 0.0)
+                    AxisFits(
+                        prev.Box[0] + dx,
+                        prev.Box[3] + dx,
+                        current[0],
+                        current[3],
+                        sameAt || (dx == 0.0 && (prev.ExactMask & 1) != 0)
+                    )
+                    && AxisFits(
+                        prev.Box[1] + dy,
+                        prev.Box[4] + dy,
+                        current[1],
+                        current[4],
+                        sameAt || (dy == 0.0 && (prev.ExactMask & 2) != 0)
+                    )
+                    && AxisFits(
+                        prev.Box[2] + dz,
+                        prev.Box[5] + dz,
+                        current[2],
+                        current[5],
+                        sameAt || (dz == 0.0 && (prev.ExactMask & 4) != 0)
+                    )
                 )
                 {
                     return true;
                 }
             }
 
-            BlockBounds bounds = GetBlockBounds(insert.BlockName, null, 0);
+            BlockBounds bounds = GetBlockBounds(blockName, null, 0);
 
             if (bounds.Kind == BlockBoundsKind.Empty)
             {
@@ -4682,25 +4704,12 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            double maxScale = Math.Max(
-                Math.Abs(insert.ScaleX),
-                Math.Max(Math.Abs(insert.ScaleY), Math.Abs(insert.ScaleZ))
-            );
-
-            if (!bounds.ExactAtScaleAboveOne && maxScale > 1.0)
+            if (!bounds.ExactAtScaleAboveOne && placement.MaxScale > 1.0)
             {
                 return false;
             }
 
-            if (
-                !TryTransformInsertBox(
-                    bounds.Box,
-                    bounds.BasePoint,
-                    insert,
-                    out double[] transformed,
-                    out int exactMask
-                )
-            )
+            if (!placement.TryTransformBox(bounds.Box, bounds.BasePoint, out double[] transformed, out exactMask))
             {
                 return false;
             }
@@ -4727,21 +4736,22 @@ namespace GeometryHelper.Dxf
             return Math.Max(1E-9, magnitude * 1E-9);
         }
 
-        private void RecordPlacedExtents(DxfItem item, DxfInsert insert, double[] exact, IReadOnlyList<string> warnings)
+        private void RecordPlacedExtents(
+            DxfItem item,
+            string blockName,
+            in DxfReader.InsertPlacement placement,
+            double[] exact,
+            int exactMask,
+            bool skippedReadable
+        )
         {
             // Only cache when no readable entity was skipped for geometric degeneracy, budget or non-finite numbers, so a
             // pure translation cannot reveal previously-skipped geometry. Non-read types (HATCH, ATTDEF, etc.) stay unread
             // at every position.
-            if (warnings != null)
+            if (skippedReadable)
             {
-                for (int i = 0; i < warnings.Count; i++)
-                {
-                    if (!warnings[i].EndsWith("of a type that is not read.", StringComparison.Ordinal))
-                    {
-                        _insertExtents?.Remove(item);
-                        return;
-                    }
-                }
+                _insertExtents?.Remove(item);
+                return;
             }
 
             if (_insertExtents == null)
@@ -4749,7 +4759,7 @@ namespace GeometryHelper.Dxf
                 _insertExtents = new Dictionary<DxfItem, PlacedExtents>();
             }
 
-            _insertExtents[item] = new PlacedExtents(insert, exact, _blockVersion);
+            _insertExtents[item] = new PlacedExtents(blockName, in placement, exact, exactMask, _blockVersion);
         }
 
         /// <summary>
@@ -4787,7 +4797,7 @@ namespace GeometryHelper.Dxf
                 return CacheBlockBounds(name, BlockBounds.Empty(_blockVersion), visiting == null);
             }
 
-            if (IsLayoutBlockName(block.Name))
+            if (DxfReader.IsLayoutBlockName(block.Name))
             {
                 return CacheBlockBounds(name, BlockBounds.Empty(_blockVersion), visiting == null);
             }
@@ -4825,11 +4835,17 @@ namespace GeometryHelper.Dxf
 
                 if (type == "INSERT")
                 {
-                    DxfInsert nested = DxfReader.InsertOf(Record(HeadOf(child)), null);
+                    DxfReader.Record nestedRecord = Record(HeadOf(child));
+                    string nestedName = DxfReader.NameOf(nestedRecord.Text(2) ?? string.Empty);
 
-                    if (nested == null)
+                    if (nestedName.Length == 0)
                     {
                         continue;
+                    }
+
+                    if (!DxfReader.TryInsertPlacement(nestedRecord, out DxfReader.InsertPlacement nestedPlacement))
+                    {
+                        return CacheBlockBounds(name, BlockBounds.Unknown(_blockVersion), visiting == null);
                     }
 
                     HashSet<string> path = visiting ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -4838,7 +4854,7 @@ namespace GeometryHelper.Dxf
 
                     try
                     {
-                        inner = GetBlockBounds(nested.BlockName, path, depth + 1);
+                        inner = GetBlockBounds(nestedName, path, depth + 1);
                     }
                     finally
                     {
@@ -4855,19 +4871,14 @@ namespace GeometryHelper.Dxf
                         return CacheBlockBounds(name, BlockBounds.Unknown(_blockVersion), visiting == null);
                     }
 
-                    double nestedScale = Math.Max(
-                        Math.Abs(nested.ScaleX),
-                        Math.Max(Math.Abs(nested.ScaleY), Math.Abs(nested.ScaleZ))
-                    );
-
-                    if (!inner.ExactAtScaleAboveOne && nestedScale > 1.0)
+                    if (!inner.ExactAtScaleAboveOne && nestedPlacement.MaxScale > 1.0)
                     {
                         return CacheBlockBounds(name, BlockBounds.Unknown(_blockVersion), visiting == null);
                     }
 
                     exactAtScaleAboveOne &= inner.ExactAtScaleAboveOne;
 
-                    if (!TryTransformInsertBox(inner.Box, inner.BasePoint, nested, out double[] nestedBox, out _))
+                    if (!nestedPlacement.TryTransformBox(inner.Box, inner.BasePoint, out double[] nestedBox, out _))
                     {
                         return CacheBlockBounds(name, BlockBounds.Unknown(_blockVersion), visiting == null);
                     }
@@ -4955,116 +4966,6 @@ namespace GeometryHelper.Dxf
             }
 
             return bounds;
-        }
-
-        private static bool IsLayoutBlockName(string name) =>
-            name.StartsWith("*Model_Space", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("$Model_Space", StringComparison.OrdinalIgnoreCase)
-            || name.StartsWith("$Paper_Space", StringComparison.OrdinalIgnoreCase);
-
-        /// <summary>
-        /// Transforms a block's local bounding box (relative to <paramref name="basePoint"/>) by <paramref name="insert"/>'s
-        /// affine transform (8 corners via <see cref="GeoTransform3.Transform(GeoAabb3)"/>) and expands it across any MINSERT
-        /// column/row grid. Sets bit <c>i</c> of <paramref name="exactMask"/> when axis <c>i</c> is guaranteed to suffer zero
-        /// floating-point rounding (e.g. Z = 0 on a 2D plan drawing).
-        /// </summary>
-        private static bool TryTransformInsertBox(
-            GeoAabb3 localBox,
-            GeoPoint3 basePoint,
-            DxfInsert insert,
-            out double[] transformed,
-            out int exactMask
-        )
-        {
-            transformed = null;
-            exactMask = 0;
-
-            int columns = insert.ColumnSpacing == 0.0 ? 1 : Math.Max(1, insert.Columns);
-            int rows = insert.RowSpacing == 0.0 ? 1 : Math.Max(1, insert.Rows);
-
-            if ((long)columns * rows > 1048576L)
-            {
-                return false;
-            }
-
-            var axes = new DxfOcsTransform.Axes(insert.Normal);
-            GeoVector3 u = axes.X;
-            GeoVector3 v = axes.Y;
-            GeoVector3 n = axes.Z;
-            double cos = Math.Cos(insert.Rotation);
-            double sin = Math.Sin(insert.Rotation);
-
-            var dirX = new GeoVector3(cos * u.X + sin * v.X, cos * u.Y + sin * v.Y, cos * u.Z + sin * v.Z);
-            var dirY = new GeoVector3(cos * v.X - sin * u.X, cos * v.Y - sin * u.Y, cos * v.Z - sin * u.Z);
-            GeoVector3 colX = dirX.Multiply(insert.ScaleX);
-            GeoVector3 colY = dirY.Multiply(insert.ScaleY);
-            GeoVector3 colZ = n.Multiply(insert.ScaleZ);
-
-            GeoPoint3 pos = insert.Position;
-            double shiftX = pos.X - (colX.X * basePoint.X + colY.X * basePoint.Y + colZ.X * basePoint.Z);
-            double shiftY = pos.Y - (colX.Y * basePoint.X + colY.Y * basePoint.Y + colZ.Y * basePoint.Z);
-            double shiftZ = pos.Z - (colX.Z * basePoint.X + colY.Z * basePoint.Y + colZ.Z * basePoint.Z);
-
-            if (!Guard.IsFinite(shiftX) || !Guard.IsFinite(shiftY) || !Guard.IsFinite(shiftZ))
-            {
-                return false;
-            }
-
-            var matrix = new GeoTransform3(
-                new double[,]
-                {
-                    { colX.X, colY.X, colZ.X, shiftX },
-                    { colX.Y, colY.Y, colZ.Y, shiftY },
-                    { colX.Z, colY.Z, colZ.Z, shiftZ },
-                    { 0.0, 0.0, 0.0, 1.0 },
-                }
-            );
-            GeoAabb3 moved = matrix.Transform(localBox);
-
-            double dxSpan = (columns - 1) * insert.ColumnSpacing;
-            double dySpan = (rows - 1) * insert.RowSpacing;
-            GeoVector3 spanX = dirX.Multiply(dxSpan);
-            GeoVector3 spanY = dirY.Multiply(dySpan);
-
-            double minX = moved.Min.X + Math.Min(0.0, spanX.X) + Math.Min(0.0, spanY.X);
-            double minY = moved.Min.Y + Math.Min(0.0, spanX.Y) + Math.Min(0.0, spanY.Y);
-            double minZ = moved.Min.Z + Math.Min(0.0, spanX.Z) + Math.Min(0.0, spanY.Z);
-            double maxX = moved.Max.X + Math.Max(0.0, spanX.X) + Math.Max(0.0, spanY.X);
-            double maxY = moved.Max.Y + Math.Max(0.0, spanX.Y) + Math.Max(0.0, spanY.Y);
-            double maxZ = moved.Max.Z + Math.Max(0.0, spanX.Z) + Math.Max(0.0, spanY.Z);
-
-            if (
-                !Guard.IsFinite(minX)
-                || !Guard.IsFinite(minY)
-                || !Guard.IsFinite(minZ)
-                || !Guard.IsFinite(maxX)
-                || !Guard.IsFinite(maxY)
-                || !Guard.IsFinite(maxZ)
-            )
-            {
-                return false;
-            }
-
-            bool flatZ = localBox.Min.Z == 0.0 && localBox.Max.Z == 0.0 && basePoint.Z == 0.0;
-
-            if (colX.X == 0.0 && colY.X == 0.0 && spanX.X == 0.0 && spanY.X == 0.0 && (colZ.X == 0.0 || flatZ))
-            {
-                exactMask |= 1;
-            }
-
-            if (colX.Y == 0.0 && colY.Y == 0.0 && spanX.Y == 0.0 && spanY.Y == 0.0 && (colZ.Y == 0.0 || flatZ))
-            {
-                exactMask |= 2;
-            }
-
-            if (colX.Z == 0.0 && colY.Z == 0.0 && spanX.Z == 0.0 && spanY.Z == 0.0 && (colZ.Z == 0.0 || flatZ))
-            {
-                exactMask |= 4;
-            }
-
-            transformed = new[] { minX, minY, minZ, maxX, maxY, maxZ };
-            return true;
         }
 
         private static void UnionBox(ref double[] box, double[] extents)

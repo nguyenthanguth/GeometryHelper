@@ -596,7 +596,7 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>A number the scaling to millimetres took past the largest double.</summary>
-            private sealed class NotFinite : Exception { }
+            internal sealed class NotFinite : Exception { }
 
             /// <summary>
             /// The point of a record held in the groups 10, 20, 30 (n = 0), 11, 21, 31 (n = 1) and so on, scaled to
@@ -620,7 +620,7 @@ namespace GeometryHelper.Dxf
             /// The direction of a record held in the groups 10 + n, 20 + n, 30 + n, not scaled: there where any of the three
             /// is, one the file leaves out being nought.
             /// </summary>
-            private static bool TryDirection(Record r, int n, out GeoVector3 direction)
+            internal static bool TryDirection(Record r, int n, out GeoVector3 direction)
             {
                 bool any =
                     r.TryReal(10 + n, out double x) | r.TryReal(20 + n, out double y) | r.TryReal(30 + n, out double z);
@@ -634,7 +634,7 @@ namespace GeometryHelper.Dxf
             /// file has it, since dividing it by its length would move its last digit; any other is made unit, and one of no
             /// length is read as (0, 0, 1).
             /// </summary>
-            private static GeoVector3 Extrusion(Record r)
+            internal static GeoVector3 Extrusion(Record r)
             {
                 if (!TryDirection(r, 200, out GeoVector3 given))
                 {
@@ -667,7 +667,7 @@ namespace GeometryHelper.Dxf
             /// normal are both less than 1/64 from nought, and the world z crossed with it otherwise; its y axis is the
             /// normal crossed with the x axis. Of the extrusion (0, 0, 1) it is the world's, and a point is taken as it is.
             /// </summary>
-            private readonly struct Ocs
+            internal readonly struct Ocs
             {
                 private readonly bool _world;
                 private readonly double _ux;
@@ -744,7 +744,7 @@ namespace GeometryHelper.Dxf
                 internal GeoPoint3 World(GeoPoint3 p) => World(p.X, p.Y, p.Z);
             }
 
-            private static bool IsFinite(GeoPoint3 p) =>
+            internal static bool IsFinite(GeoPoint3 p) =>
                 !double.IsNaN(p.X)
                 && !double.IsInfinity(p.X)
                 && !double.IsNaN(p.Y)

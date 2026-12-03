@@ -425,10 +425,11 @@ namespace GeometryHelper.Dxf
                 }
 
                 GeoPoint3 world = ocs.World(centre);
-                GeoVector3 n = ocs.Normal;
-                double reachX = radius * Math.Sqrt(Math.Max(0.0, 1.0 - n.X * n.X));
-                double reachY = radius * Math.Sqrt(Math.Max(0.0, 1.0 - n.Y * n.Y));
-                double reachZ = radius * Math.Sqrt(Math.Max(0.0, 1.0 - n.Z * n.Z));
+                GeoVector3 u = ocs.U;
+                GeoVector3 v = ocs.V;
+                double reachX = radius * Math.Sqrt(u.X * u.X + v.X * v.X);
+                double reachY = radius * Math.Sqrt(u.Y * u.Y + v.Y * v.Y);
+                double reachZ = radius * Math.Sqrt(u.Z * u.Z + v.Z * v.Z);
                 var lo = new GeoPoint3(world.X - reachX, world.Y - reachY, world.Z - reachZ);
                 var hi = new GeoPoint3(world.X + reachX, world.Y + reachY, world.Z + reachZ);
 
@@ -879,23 +880,159 @@ namespace GeometryHelper.Dxf
             )
             {
                 shape = null;
+
+                if (
+                    !FastTextData(
+                        b,
+                        start,
+                        end,
+                        multiline,
+                        decoding,
+                        out GeoPoint3 at,
+                        out GeoVector3 normal,
+                        out double height,
+                        out double factor,
+                        out bool hasFactor,
+                        out double degrees,
+                        out GeoVector3 direction,
+                        out bool hasDirection,
+                        out string first,
+                        out StringBuilder pieces,
+                        out bool incomplete
+                    ) || incomplete
+                )
+                {
+                    return false;
+                }
+
+                double rotation;
+                double widthFactor = 1.0;
+                double width = 0.0;
+                string value;
+
+                if (multiline)
+                {
+                    if (hasDirection && direction.Length > 0.0)
+                    {
+                        var ocs = new Ocs(normal);
+                        rotation = Math.Atan2(direction.DotProduct(ocs.V), direction.DotProduct(ocs.U));
+                    }
+                    else
+                    {
+                        rotation = degrees * Math.PI / 180.0;
+                    }
+
+                    width = Math.Max(0.0, hasFactor ? factor : 0.0);
+                    value = MText(
+                        pieces == null ? first ?? string.Empty : pieces.Append(first ?? string.Empty).ToString()
+                    );
+                }
+                else
+                {
+                    rotation = degrees * Math.PI / 180.0;
+                    double given = hasFactor ? factor : 1.0;
+                    widthFactor = given > 0.0 ? given : 1.0;
+                    value = OneLine(Signs(Decode(Carets(first ?? string.Empty)), false));
+                }
+
+                shape = DxfText.Read(at, normal, height, DxfText.Turn(rotation), value, multiline, widthFactor, width);
+                return true;
+            }
+
+            /// <summary>Conservative box of a TEXT or MTEXT directly from its bytes, without decoding its words.</summary>
+            internal static bool FastTextBounds(
+                byte[] b,
+                int start,
+                int end,
+                bool multiline,
+                out GeoAabb3 box,
+                out bool empty
+            )
+            {
+                box = GeoAabb3.Empty;
+                empty = false;
+
+                if (
+                    !FastTextData(
+                        b,
+                        start,
+                        end,
+                        multiline,
+                        null,
+                        out GeoPoint3 at,
+                        out _,
+                        out _,
+                        out _,
+                        out _,
+                        out _,
+                        out _,
+                        out _,
+                        out _,
+                        out _,
+                        out bool incomplete
+                    )
+                )
+                {
+                    return false;
+                }
+
+                if (incomplete)
+                {
+                    empty = true;
+                    return true;
+                }
+
+                if (!IsFinite(at))
+                {
+                    return false;
+                }
+
+                box = new GeoAabb3(at, at);
+                return true;
+            }
+
+            private static bool FastTextData(
+                byte[] b,
+                int start,
+                int end,
+                bool multiline,
+                TextDecoding decoding,
+                out GeoPoint3 at,
+                out GeoVector3 normal,
+                out double height,
+                out double factor,
+                out bool hasFactor,
+                out double degrees,
+                out GeoVector3 direction,
+                out bool hasDirection,
+                out string first,
+                out StringBuilder pieces,
+                out bool incomplete
+            )
+            {
+                at = default(GeoPoint3);
+                normal = default(GeoVector3);
+                height = 0.0;
+                factor = 0.0;
+                hasFactor = false;
+                degrees = 0.0;
+                direction = default(GeoVector3);
+                hasDirection = false;
+                first = null;
+                pieces = null;
+                incomplete = false;
                 double x = 0.0,
                     y = 0.0,
                     z = 0.0,
                     ax = 0.0,
                     ay = 0.0,
                     az = 0.0,
-                    height = 0.0,
-                    factor = 0.0,
-                    degrees = 0.0,
                     nx = 0.0,
                     ny = 0.0,
                     nz = 0.0;
                 int have = 0;
                 int horizontal = 0;
                 int vertical = 0;
-                string first = null;
-                StringBuilder pieces = null;
                 bool embedded = false;
                 var groups = new Groups(b, start, end);
 
@@ -979,160 +1116,17 @@ namespace GeometryHelper.Dxf
                     {
                         embedded = true;
                     }
-                    else if (code == 1 && first == null)
+                    else if (decoding != null)
                     {
-                        first = decoding.GetString(b, from, to - from);
-                    }
-                    else if (code == 3 && multiline)
-                    {
-                        pieces = pieces ?? new StringBuilder();
-                        pieces.Append(decoding.GetString(b, from, to - from));
-                    }
-                }
-
-                // The point, as the reader takes it, a part the file leaves out being nought, and the height, above nought.
-                if (groups.Failed || (have & 7) == 0 || (have & 64) == 0 || !(height > 0.0))
-                {
-                    return false;
-                }
-
-                var at = new GeoPoint3(x, y, z);
-                GeoVector3 normal = (have & 3584) == 0 ? new GeoVector3(0.0, 0.0, 1.0) : Extrusion(nx, ny, nz);
-                var ocs = new Ocs(normal);
-                double rotation;
-                double widthFactor = 1.0;
-                double width = 0.0;
-                string value;
-
-                if (multiline)
-                {
-                    var direction = new GeoVector3(ax, ay, az);
-                    rotation =
-                        (have & 56) != 0 && direction.Length > 0.0
-                            ? Math.Atan2(direction.DotProduct(ocs.V), direction.DotProduct(ocs.U))
-                            : degrees * Math.PI / 180.0;
-                    width = Math.Max(0.0, (have & 128) != 0 ? factor : 0.0);
-                    value = MText(
-                        pieces == null ? first ?? string.Empty : pieces.Append(first ?? string.Empty).ToString()
-                    );
-                }
-                else
-                {
-                    bool fromFirst = vertical == 0 && (horizontal == 0 || horizontal == 3 || horizontal == 5);
-
-                    if (!fromFirst && (have & 56) != 0)
-                    {
-                        at = new GeoPoint3(ax, ay, az);
-                    }
-
-                    at = ocs.World(at);
-                    rotation = degrees * Math.PI / 180.0;
-                    double given = (have & 128) != 0 ? factor : 1.0;
-                    widthFactor = given > 0.0 ? given : 1.0;
-                    value = OneLine(Signs(Decode(Carets(first ?? string.Empty)), false));
-                }
-
-                shape = DxfText.Read(at, normal, height, DxfText.Turn(rotation), value, multiline, widthFactor, width);
-                return true;
-            }
-
-            /// <summary>Conservative box of a TEXT or MTEXT directly from its bytes, without decoding its words.</summary>
-            internal static bool FastTextBounds(
-                byte[] b,
-                int start,
-                int end,
-                bool multiline,
-                out GeoAabb3 box,
-                out bool empty
-            )
-            {
-                box = GeoAabb3.Empty;
-                empty = false;
-                double x = 0.0,
-                    y = 0.0,
-                    z = 0.0,
-                    ax = 0.0,
-                    ay = 0.0,
-                    az = 0.0,
-                    height = 0.0,
-                    nx = 0.0,
-                    ny = 0.0,
-                    nz = 0.0;
-                int have = 0;
-                int horizontal = 0;
-                int vertical = 0;
-                bool embedded = false;
-                var groups = new Groups(b, start, end);
-
-                while (groups.Next(out int code, out int from, out int to))
-                {
-                    if (IsReal(code))
-                    {
-                        if (!DxfFastNumber.TryReal(b, from, to, out double v))
+                        if (code == 1 && first == null)
                         {
-                            return false;
+                            first = decoding.GetString(b, from, to - from);
                         }
-
-                        if (embedded)
+                        else if (code == 3 && multiline)
                         {
-                            continue;
+                            pieces = pieces ?? new StringBuilder();
+                            pieces.Append(decoding.GetString(b, from, to - from));
                         }
-
-                        switch (code)
-                        {
-                            case 10:
-                                First(ref have, 1, ref x, v);
-                                break;
-                            case 20:
-                                First(ref have, 2, ref y, v);
-                                break;
-                            case 30:
-                                First(ref have, 4, ref z, v);
-                                break;
-                            case 11:
-                                First(ref have, 8, ref ax, v);
-                                break;
-                            case 21:
-                                First(ref have, 16, ref ay, v);
-                                break;
-                            case 31:
-                                First(ref have, 32, ref az, v);
-                                break;
-                            case 40:
-                                First(ref have, 64, ref height, v);
-                                break;
-                            case 210:
-                                First(ref have, 512, ref nx, v);
-                                break;
-                            case 220:
-                                First(ref have, 1024, ref ny, v);
-                                break;
-                            case 230:
-                                First(ref have, 2048, ref nz, v);
-                                break;
-                        }
-                    }
-                    else if (IsWhole(code))
-                    {
-                        if (!DxfFastNumber.TryWhole(b, from, to, out int n))
-                        {
-                            return false;
-                        }
-
-                        if (!embedded && code == 72 && (have & 4096) == 0)
-                        {
-                            have |= 4096;
-                            horizontal = n;
-                        }
-                        else if (!embedded && code == 73 && (have & 8192) == 0)
-                        {
-                            have |= 8192;
-                            vertical = n;
-                        }
-                    }
-                    else if (!embedded && code == 101 && multiline)
-                    {
-                        embedded = true;
                     }
                 }
 
@@ -1141,33 +1135,34 @@ namespace GeometryHelper.Dxf
                     return false;
                 }
 
+                // The point, as the reader takes it, a part the file leaves out being nought, and the height, above nought.
                 if ((have & 7) == 0 || (have & 64) == 0 || !(height > 0.0))
                 {
-                    empty = true;
+                    incomplete = true;
                     return true;
                 }
 
-                var at = new GeoPoint3(x, y, z);
+                normal = (have & 3584) == 0 ? new GeoVector3(0.0, 0.0, 1.0) : Extrusion(nx, ny, nz);
+                at = new GeoPoint3(x, y, z);
+                hasDirection = (have & 56) != 0;
+                hasFactor = (have & 128) != 0;
 
-                if (!multiline)
+                if (multiline)
+                {
+                    direction = new GeoVector3(ax, ay, az);
+                }
+                else
                 {
                     bool fromFirst = vertical == 0 && (horizontal == 0 || horizontal == 3 || horizontal == 5);
 
-                    if (!fromFirst && (have & 56) != 0)
+                    if (!fromFirst && hasDirection)
                     {
                         at = new GeoPoint3(ax, ay, az);
                     }
 
-                    var ocs = new Ocs((have & 3584) == 0 ? new GeoVector3(0.0, 0.0, 1.0) : Extrusion(nx, ny, nz));
-                    at = ocs.World(at);
+                    at = new Ocs(normal).World(at);
                 }
 
-                if (!IsFinite(at))
-                {
-                    return false;
-                }
-
-                box = new GeoAabb3(at, at);
                 return true;
             }
 

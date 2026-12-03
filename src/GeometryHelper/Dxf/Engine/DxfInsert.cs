@@ -158,6 +158,8 @@ namespace GeometryHelper.Dxf
             return placing.Entities;
         }
 
+        internal DxfReader.Placing Place() => _placed();
+
         /// <summary>
         /// Gives the INSERT as a line for debugging: its block, where it stands and its turn.
         /// </summary>

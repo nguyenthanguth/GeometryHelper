@@ -92,11 +92,17 @@ namespace GeometryHelper.Dxf
         /// <summary>What the reader placed of one INSERT, and what it has to say of what it left out.</summary>
         internal sealed class Placing
         {
-            internal Placing(IReadOnlyList<DxfShape> entities, IReadOnlyList<string> warnings, Exception failure)
+            internal Placing(
+                IReadOnlyList<DxfShape> entities,
+                IReadOnlyList<string> warnings,
+                Exception failure,
+                bool skippedReadable
+            )
             {
                 Entities = entities;
                 Warnings = warnings;
                 Failure = failure;
+                SkippedReadable = skippedReadable;
             }
 
             internal IReadOnlyList<DxfShape> Entities { get; }
@@ -105,6 +111,12 @@ namespace GeometryHelper.Dxf
 
             /// <summary>The first exception an entity of the block threw, which left it out; null where none did.</summary>
             internal Exception Failure { get; }
+
+            /// <summary>
+            /// Whether anything other than an unread entity type (<see cref="Reading.NotReadType"/>) was warned about or
+            /// skipped during placing (such as a degenerate shape, missing/cyclic block, budget limit, or failure).
+            /// </summary>
+            internal bool SkippedReadable { get; }
         }
 
         /// <summary>
@@ -335,6 +347,8 @@ namespace GeometryHelper.Dxf
                 BlockWarnings();
                 EntityWarnings(false);
 
+                bool skippedReadable = _warnings.Count > 0;
+
                 // What was left out, type by type, with the reasons, as the reader logs it.
                 foreach (KeyValuePair<string, SortedDictionary<string, int>> type in _reasons)
                 {
@@ -342,6 +356,11 @@ namespace GeometryHelper.Dxf
 
                     foreach (KeyValuePair<string, int> reason in type.Value)
                     {
+                        if (!string.Equals(reason.Key, NotReadType, StringComparison.Ordinal))
+                        {
+                            skippedReadable = true;
+                        }
+
                         why.Append(why.Length == 0 ? string.Empty : ", ")
                             .Append(Number(reason.Value))
                             .Append(' ')
@@ -358,7 +377,12 @@ namespace GeometryHelper.Dxf
                     failure = failure ?? failed.Value.First;
                 }
 
-                return new Placing(_entities.AsReadOnly(), _warnings.AsReadOnly(), failure);
+                if (failure != null)
+                {
+                    skippedReadable = true;
+                }
+
+                return new Placing(_entities.AsReadOnly(), _warnings.AsReadOnly(), failure, skippedReadable);
             }
 
             internal DxfLayer[] TableOf(IEnumerable<Record> layers)

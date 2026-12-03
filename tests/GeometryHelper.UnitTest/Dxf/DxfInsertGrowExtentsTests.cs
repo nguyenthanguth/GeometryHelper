@@ -680,5 +680,621 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(Bits(new GeoPoint3(-500, -500, -50)), Bits(outDb.Extmin));
             Assert.Equal(Bits(new GeoPoint3(exact.Max.X, exact.Max.Y, 50)), Bits(outDb.Extmax));
         }
+
+        [Fact]
+        public void AnInsertWithExtrusionNearPlusZ_GrowsZExtentsExactlyAsToday()
+        {
+            // Note 1: raw group 210 within 1E-12 of +Z is NOT treated as world by DxfReader's Ocs, so placed shapes
+            // have non-zero Z = U.Z * x and must grow $EXTMIN.Z / $EXTMAX.Z instead of being skipped.
+            AssertTiltedInsertGrowsZ(1000.0, 5000.0, expectMinZGrows: true);
+            AssertTiltedInsertGrowsZ(-1000.0, 5000.0, expectMinZGrows: false);
+            AssertTiltedInsertGrowsZ(1E6, 5E6, expectMinZGrows: true);
+        }
+
+        private static void AssertTiltedInsertGrowsZ(double lineEndX, double headerExtentX, bool expectMinZGrows)
+        {
+            DxfDatabase seed = NewDrawingWithExtents(
+                new GeoPoint3(-headerExtentX, -10, 0),
+                new GeoPoint3(headerExtentX, 5000, 0)
+            );
+            var block = new DxfBlockTableRecord { Name = "B" };
+            seed.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(lineEndX, 0, 0)));
+            seed.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            seed.Extmin = new GeoPoint3(-headerExtentX, -10, 0);
+            seed.Extmax = new GeoPoint3(headerExtentX, 5000, 0);
+
+            string text = seed.ToText();
+            int ent = text.IndexOf("\nENTITIES\n", StringComparison.Ordinal);
+            int ins = text.IndexOf("\nINSERT\n", ent, StringComparison.Ordinal);
+            int next = text.IndexOf("\n  0\n", ins + 1, StringComparison.Ordinal);
+            text = text.Substring(0, next) + "\n210\n1E-13\n220\n0.0\n230\n1.0" + text.Substring(next);
+
+            DxfDatabase db = DxfDatabase.Parse(text);
+            DxfBlockReference insert = db.ModelSpace.OfType<DxfBlockReference>().Single();
+            insert.TransformBy(GeoTransform3.Translation(new GeoVector3(0, 10, 0)));
+            byte[] saved = Saved(db);
+
+            DxfDatabase after = Opened(saved);
+            GeoAabb3 exact = after.ModelSpace.OfType<DxfBlockReference>().Single().GeometricExtents;
+
+            if (expectMinZGrows)
+            {
+                Assert.True(exact.Min.Z < 0.0, exact.Min.Z.ToString("R", CultureInfo.InvariantCulture));
+                Assert.Equal(Bits(exact.Min.Z), Bits(after.Extmin.Z));
+            }
+            else
+            {
+                Assert.True(exact.Max.Z > 0.0, exact.Max.Z.ToString("R", CultureInfo.InvariantCulture));
+                Assert.Equal(Bits(exact.Max.Z), Bits(after.Extmax.Z));
+            }
+        }
+
+        [Fact]
+        public void AnArcInABlockWithExtrusionNearZAxis_GrowsZExtentsExactlyAsToday()
+        {
+            // Note 2: an ARC whose normal is within ~1E-8 of +Z has 1 - n.Z^2 == 0 in double precision, while its plane
+            // axes reach r * 1E-9 in Z; GrowNow must not underestimate its Z box and skip growing $EXTMAX.Z.
+            DxfDatabase seed = NewDrawingWithExtents(new GeoPoint3(-1000, -1000, -1), new GeoPoint3(1000, 1000, 5E-8));
+            var block = new DxfBlockTableRecord { Name = "B" };
+            seed.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0)));
+            seed.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            seed.Extmin = new GeoPoint3(-1000, -1000, -1);
+            seed.Extmax = new GeoPoint3(1000, 1000, 5E-8);
+
+            string text = seed.ToText();
+            int blocks = text.IndexOf("\nBLOCKS\n", StringComparison.Ordinal);
+            int b = text.IndexOf("\nB\n", blocks, StringComparison.Ordinal);
+            int endblk = text.IndexOf("\n  0\nENDBLK\n", b, StringComparison.Ordinal);
+            string arc =
+                "\n  0\nARC\n  5\nAAA\n100\nAcDbEntity\n  8\n0\n100\nAcDbCircle\n 10\n10\n 20\n0\n 30\n0\n 40\n100\n210\n1E-9\n220\n0\n230\n1\n100\nAcDbArc\n 50\n90\n 51\n270";
+            text = text.Substring(0, endblk) + arc + text.Substring(endblk);
+
+            DxfDatabase db = DxfDatabase.Parse(text);
+            DxfBlockReference insert = db.ModelSpace.OfType<DxfBlockReference>().Single();
+            insert.TransformBy(GeoTransform3.Translation(new GeoVector3(5, 5, 0)));
+            byte[] saved = Saved(db);
+
+            DxfDatabase after = Opened(saved);
+            GeoAabb3 exact = after.ModelSpace.OfType<DxfBlockReference>().Single().GeometricExtents;
+            Assert.True(exact.Max.Z > 5E-8, exact.Max.Z.ToString("R", CultureInfo.InvariantCulture));
+            Assert.Equal(Bits(exact.Max.Z), Bits(after.Extmax.Z));
+        }
+
+        [Fact]
+        public void DifferentialCheck_HeaderOneUlpInwards_AlwaysGrowsToExactPlacedExtents()
+        {
+            // Fixed cases: Notes 1 & 2 (raw group 210), rotated, mirrored, non-uniform, tilted-normal, MINSERT, nested.
+            AssertDifferentialBothPaths(
+                "note1-insert-near-plus-z",
+                BuildNote1Dxf(1000.0),
+                new GeoVector3(0, 10, 0),
+                new GeoVector3(25, -5, 0)
+            );
+            AssertDifferentialBothPaths(
+                "note2-arc-near-plus-z",
+                BuildNote2Dxf(),
+                new GeoVector3(5, 5, 0),
+                new GeoVector3(-12, 8, 0)
+            );
+            AssertDifferentialBothPaths(
+                "rotated-non-zero-origin",
+                BuildMixedInsertDxf(
+                    origin: new GeoPoint3(12, -7, 3),
+                    rotation: 0.6457718232379019, // 37 deg
+                    scale: new GeoVector3(1.0, 1.0, 1.0),
+                    normal: GeoVector3.ZAxis,
+                    columns: 1,
+                    rows: 1,
+                    colSpacing: 0.0,
+                    rowSpacing: 0.0
+                ),
+                new GeoVector3(15, -20, 0),
+                new GeoVector3(-30, 45, 0)
+            );
+            AssertDifferentialBothPaths(
+                "mirrored",
+                BuildMixedInsertDxf(
+                    origin: new GeoPoint3(5, 5, 0),
+                    rotation: Math.PI / 3.0,
+                    scale: new GeoVector3(-2.0, 1.5, -1.0),
+                    normal: GeoVector3.ZAxis,
+                    columns: 1,
+                    rows: 1,
+                    colSpacing: 0.0,
+                    rowSpacing: 0.0
+                ),
+                new GeoVector3(20, 10, 0),
+                new GeoVector3(-15, -25, 4)
+            );
+            AssertDifferentialBothPaths(
+                "non-uniform-scale",
+                BuildMixedInsertDxf(
+                    origin: new GeoPoint3(0, 0, 0),
+                    rotation: 0.4,
+                    scale: new GeoVector3(3.5, 0.4, 2.0),
+                    normal: GeoVector3.ZAxis,
+                    columns: 1,
+                    rows: 1,
+                    colSpacing: 0.0,
+                    rowSpacing: 0.0
+                ),
+                new GeoVector3(10, -15, 5),
+                new GeoVector3(30, 20, -2)
+            );
+            AssertDifferentialBothPaths(
+                "tilted-normal",
+                BuildMixedInsertDxf(
+                    origin: new GeoPoint3(3, -4, 2),
+                    rotation: 1.1,
+                    scale: new GeoVector3(1.5, -2.0, 0.75),
+                    normal: new GeoVector3(0.3, -0.5, 0.8).Normalize(),
+                    columns: 1,
+                    rows: 1,
+                    colSpacing: 0.0,
+                    rowSpacing: 0.0
+                ),
+                new GeoVector3(40, -10, 15),
+                new GeoVector3(-20, 35, -10)
+            );
+            AssertDifferentialBothPaths(
+                "minsert-tilted",
+                BuildMixedInsertDxf(
+                    origin: new GeoPoint3(2, 3, -1),
+                    rotation: 0.5,
+                    scale: new GeoVector3(1.2, 0.8, 1.0),
+                    normal: new GeoVector3(-0.2, 0.4, 0.9).Normalize(),
+                    columns: 3,
+                    rows: 2,
+                    colSpacing: 45.0,
+                    rowSpacing: -30.0
+                ),
+                new GeoVector3(25, 15, 0),
+                new GeoVector3(-10, 20, 5)
+            );
+            AssertDifferentialBothPaths(
+                "nested-three-levels",
+                BuildNestedInsertDxf(),
+                new GeoVector3(18, -22, 7),
+                new GeoVector3(-40, 15, -3)
+            );
+
+            // Deterministic randomized cases covering diverse shapes, rotations, mirrors, scales, normals and MINSERTs.
+            var rng = new Random(20261204);
+
+            for (int c = 0; c < 100; c++)
+            {
+                string dxf = BuildRandomCaseDxf(rng, c);
+                var move1 = new GeoVector3(
+                    (rng.NextDouble() - 0.5) * 200.0,
+                    (rng.NextDouble() - 0.5) * 200.0,
+                    rng.Next(3) == 0 ? 0.0 : (rng.NextDouble() - 0.5) * 50.0
+                );
+                var move2 = new GeoVector3(
+                    (rng.NextDouble() - 0.5) * 200.0,
+                    (rng.NextDouble() - 0.5) * 200.0,
+                    rng.Next(3) == 0 ? 0.0 : (rng.NextDouble() - 0.5) * 50.0
+                );
+                AssertDifferentialBothPaths("random-" + c.ToString(CultureInfo.InvariantCulture), dxf, move1, move2);
+            }
+        }
+
+        private static void AssertDifferentialBothPaths(
+            string label,
+            string dxfText,
+            GeoVector3 move1,
+            GeoVector3 move2
+        )
+        {
+            // Path 1: block-bounds path (fresh open, one move).
+            AssertDifferentialOneUlp(label + "/block-bounds", dxfText, move1, null);
+
+            // Path 2: pure-translation path (place once at move1, then translate by move2).
+            AssertDifferentialOneUlp(label + "/translation", dxfText, move1, move2);
+        }
+
+        private static void AssertDifferentialOneUlp(string label, string dxfText, GeoVector3 move1, GeoVector3? move2)
+        {
+            // Oracle: exact placed extents at the final position from an independent copy starting with empty extents.
+            DxfDatabase oracle = DxfDatabase.Parse(dxfText);
+            DxfBlockReference oracleIns = oracle.ModelSpace.OfType<DxfBlockReference>().Single();
+
+            if (move2.HasValue)
+            {
+                oracleIns.TransformBy(GeoTransform3.Translation(move1));
+            }
+
+            oracle.Extmin = new GeoPoint3(1E20, 1E20, 1E20);
+            oracle.Extmax = new GeoPoint3(-1E20, -1E20, -1E20);
+            oracleIns.TransformBy(GeoTransform3.Translation(move2 ?? move1));
+            DxfDatabase oracleAfter = Opened(Saved(oracle));
+            GeoPoint3 targetMin = oracleAfter.Extmin;
+            GeoPoint3 targetMax = oracleAfter.Extmax;
+
+            for (int axis = 0; axis < 3; axis++)
+            {
+                for (int side = 0; side < 2; side++)
+                {
+                    bool isMax = side == 1;
+                    DxfDatabase db = DxfDatabase.Parse(dxfText);
+                    DxfBlockReference ins = db.ModelSpace.OfType<DxfBlockReference>().Single();
+
+                    if (move2.HasValue)
+                    {
+                        // Force an initial exact placing so _insertExtents is populated for the pure-translation path.
+                        db.Extmin = new GeoPoint3(1E20, 1E20, 1E20);
+                        db.Extmax = new GeoPoint3(-1E20, -1E20, -1E20);
+                        ins.TransformBy(GeoTransform3.Translation(move1));
+                        Saved(db);
+                    }
+
+                    double[] min = { targetMin.X, targetMin.Y, targetMin.Z };
+                    double[] max = { targetMax.X, targetMax.Y, targetMax.Z };
+
+                    if (isMax)
+                    {
+                        max[axis] = BitDecrement(max[axis]);
+                    }
+                    else
+                    {
+                        min[axis] = BitIncrement(min[axis]);
+                    }
+
+                    db.Extmin = new GeoPoint3(min[0], min[1], min[2]);
+                    db.Extmax = new GeoPoint3(max[0], max[1], max[2]);
+
+                    ins.TransformBy(GeoTransform3.Translation(move2 ?? move1));
+                    DxfDatabase after = Opened(Saved(db));
+
+                    Assert.True(
+                        Bits(targetMin) == Bits(after.Extmin) && Bits(targetMax) == Bits(after.Extmax),
+                        $"{label} axis={axis} {(isMax ? "max" : "min")}: expected {targetMin}..{targetMax}, got {after.Extmin}..{after.Extmax}"
+                    );
+                }
+            }
+        }
+
+        private static string BuildNote1Dxf(double lineEndX)
+        {
+            DxfDatabase seed = NewDrawingWithExtents(new GeoPoint3(-5000, -5000, 0), new GeoPoint3(5000, 5000, 0));
+            var block = new DxfBlockTableRecord { Name = "B" };
+            seed.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(lineEndX, 0, 0)));
+            seed.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            string text = seed.ToText();
+            int ent = text.IndexOf("\nENTITIES\n", StringComparison.Ordinal);
+            int ins = text.IndexOf("\nINSERT\n", ent, StringComparison.Ordinal);
+            int next = text.IndexOf("\n  0\n", ins + 1, StringComparison.Ordinal);
+            return text.Substring(0, next) + "\n210\n1E-13\n220\n0.0\n230\n1.0" + text.Substring(next);
+        }
+
+        private static string BuildNote2Dxf()
+        {
+            DxfDatabase seed = NewDrawingWithExtents(new GeoPoint3(-1000, -1000, -1), new GeoPoint3(1000, 1000, 5E-8));
+            var block = new DxfBlockTableRecord { Name = "B" };
+            seed.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0)));
+            seed.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            string text = seed.ToText();
+            int blocks = text.IndexOf("\nBLOCKS\n", StringComparison.Ordinal);
+            int b = text.IndexOf("\nB\n", blocks, StringComparison.Ordinal);
+            int endblk = text.IndexOf("\n  0\nENDBLK\n", b, StringComparison.Ordinal);
+            const string arc =
+                "\n  0\nARC\n  5\nAAA\n100\nAcDbEntity\n  8\n0\n100\nAcDbCircle\n 10\n10\n 20\n0\n 30\n0\n 40\n100\n210\n1E-9\n220\n0\n230\n1\n100\nAcDbArc\n 50\n90\n 51\n270";
+            return text.Substring(0, endblk) + arc + text.Substring(endblk);
+        }
+
+        private static string BuildMixedInsertDxf(
+            GeoPoint3 origin,
+            double rotation,
+            GeoVector3 scale,
+            GeoVector3 normal,
+            int columns,
+            int rows,
+            double colSpacing,
+            double rowSpacing
+        )
+        {
+            DxfDatabase seed = NewDrawingWithExtents(
+                new GeoPoint3(-1000, -1000, -1000),
+                new GeoPoint3(1000, 1000, 1000)
+            );
+            var block = new DxfBlockTableRecord { Name = "MIX", Origin = origin };
+            seed.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(-5, 2, 0), new GeoPoint3(23, -11, 4)));
+            block.AppendEntity(new DxfCircle(new GeoPoint3(7, 9, 1), GeoVector3.ZAxis, 8.5));
+            block.AppendEntity(new DxfArc(new GeoPoint3(-3, 4, -2), GeoVector3.ZAxis, 11.0, 0.3, 4.1));
+            var poly = new DxfPolyline();
+            poly.AddVertexAt(0, new GeoPoint2(-8, -6), 0.4, 0.0, 0.0);
+            poly.AddVertexAt(1, new GeoPoint2(14, -4), 1.8, 0.0, 0.0);
+            poly.AddVertexAt(2, new GeoPoint2(10, 12), 0.0, 0.0, 0.0);
+            poly.Closed = true;
+            block.AppendEntity(poly);
+            block.AppendEntity(
+                new DxfEllipse(new GeoPoint3(15, 6, 2), GeoVector3.ZAxis, new GeoVector3(9, 4, 0), 0.45, 0.2, 3.8)
+            );
+            block.AppendEntity(
+                new DxfDBText
+                {
+                    Position = new GeoPoint3(-12, 15, 0),
+                    Height = 2.0,
+                    TextString = "T",
+                }
+            );
+            block.AppendEntity(
+                new DxfMText
+                {
+                    Location = new GeoPoint3(18, -14, 1),
+                    TextHeight = 2.0,
+                    Contents = "M",
+                }
+            );
+            block.AppendEntity(new DxfDBPoint(new GeoPoint3(4, 21, -3)));
+
+            DxfBlockReference insert =
+                columns > 1 || rows > 1
+                    ? (DxfBlockReference)
+                        new DxfMInsertBlock(
+                            new GeoPoint3(10, -5, 2),
+                            block,
+                            (short)columns,
+                            (short)rows,
+                            colSpacing,
+                            rowSpacing
+                        )
+                    : new DxfBlockReference(new GeoPoint3(10, -5, 2), block);
+            insert.Normal = normal;
+            insert.Rotation = rotation;
+            insert.ScaleFactors = scale;
+            seed.ModelSpace.AppendEntity(insert);
+            return seed.ToText();
+        }
+
+        private static string BuildNestedInsertDxf()
+        {
+            DxfDatabase seed = NewDrawingWithExtents(
+                new GeoPoint3(-1000, -1000, -1000),
+                new GeoPoint3(1000, 1000, 1000)
+            );
+            var inner = new DxfBlockTableRecord { Name = "INNER", Origin = new GeoPoint3(5, -3, 1) };
+            seed.BlockTable.Add(inner);
+            inner.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(18, 12, 3)));
+            inner.AppendEntity(new DxfArc(new GeoPoint3(6, 4, 0), GeoVector3.ZAxis, 7.0, 0.5, 3.5));
+
+            var mid = new DxfBlockTableRecord { Name = "MID", Origin = new GeoPoint3(-4, 8, 0) };
+            seed.BlockTable.Add(mid);
+            mid.AppendEntity(
+                new DxfMInsertBlock(new GeoPoint3(10, 5, -2), inner, 2, 2, 25.0, 20.0)
+                {
+                    Normal = new GeoVector3(0.2, 0.3, 0.9327379053088815).Normalize(),
+                    Rotation = 0.7,
+                    ScaleFactors = new GeoVector3(-1.3, 0.9, 1.1),
+                }
+            );
+
+            var outer = new DxfBlockTableRecord { Name = "OUTER" };
+            seed.BlockTable.Add(outer);
+            outer.AppendEntity(
+                new DxfBlockReference(new GeoPoint3(-8, 12, 4), mid)
+                {
+                    Rotation = 1.25,
+                    ScaleFactors = new GeoVector3(1.4, 1.4, 1.0),
+                }
+            );
+
+            seed.ModelSpace.AppendEntity(
+                new DxfBlockReference(new GeoPoint3(0, 0, 0), outer)
+                {
+                    Normal = new GeoVector3(-0.1, 0.25, 0.96).Normalize(),
+                    Rotation = 0.35,
+                    ScaleFactors = new GeoVector3(1.1, -0.8, 1.2),
+                }
+            );
+            return seed.ToText();
+        }
+
+        private static string BuildRandomCaseDxf(Random rng, int index)
+        {
+            DxfDatabase seed = NewDrawingWithExtents(
+                new GeoPoint3(-1000, -1000, -1000),
+                new GeoPoint3(1000, 1000, 1000)
+            );
+            bool flat2D = index % 4 == 0;
+            var block = new DxfBlockTableRecord
+            {
+                Name = "R" + index.ToString(CultureInfo.InvariantCulture),
+                Origin = new GeoPoint3(
+                    (rng.NextDouble() - 0.5) * 20.0,
+                    (rng.NextDouble() - 0.5) * 20.0,
+                    flat2D ? 0.0 : (rng.NextDouble() - 0.5) * 10.0
+                ),
+            };
+            seed.BlockTable.Add(block);
+
+            int entityCount = 2 + rng.Next(4);
+
+            for (int e = 0; e < entityCount; e++)
+            {
+                double x0 = (rng.NextDouble() - 0.5) * 60.0;
+                double y0 = (rng.NextDouble() - 0.5) * 60.0;
+                double z0 = flat2D ? 0.0 : (rng.NextDouble() - 0.5) * 20.0;
+                GeoVector3 entityNormal = flat2D ? GeoVector3.ZAxis : RandomNormal(rng);
+
+                switch (rng.Next(8))
+                {
+                    case 0:
+                        block.AppendEntity(
+                            new DxfLine(
+                                new GeoPoint3(x0, y0, z0),
+                                new GeoPoint3(
+                                    x0 + (rng.NextDouble() - 0.5) * 40.0 + 1.0,
+                                    y0 + (rng.NextDouble() - 0.5) * 40.0 + 1.0,
+                                    flat2D ? 0.0 : z0 + (rng.NextDouble() - 0.5) * 20.0
+                                )
+                            )
+                        );
+                        break;
+                    case 1:
+                        block.AppendEntity(
+                            new DxfCircle(new GeoPoint3(x0, y0, z0), entityNormal, 1.0 + rng.NextDouble() * 15.0)
+                        );
+                        break;
+                    case 2:
+                        double startAngle = rng.NextDouble() * Math.PI * 2.0;
+                        double endAngle = startAngle + 0.2 + rng.NextDouble() * (Math.PI * 1.8);
+                        block.AppendEntity(
+                            new DxfArc(
+                                new GeoPoint3(x0, y0, z0),
+                                entityNormal,
+                                1.0 + rng.NextDouble() * 15.0,
+                                startAngle,
+                                endAngle
+                            )
+                        );
+                        break;
+                    case 3:
+                        var poly = new DxfPolyline { Normal = entityNormal, Closed = rng.Next(2) == 0 };
+                        int verts = 3 + rng.Next(3);
+
+                        for (int v = 0; v < verts; v++)
+                        {
+                            double bulge =
+                                rng.Next(2) == 0 ? 0.0 : (rng.NextDouble() - 0.5) * (rng.Next(2) == 0 ? 1.8 : 5.0);
+                            poly.AddVertexAt(
+                                v,
+                                new GeoPoint2(
+                                    x0 + (rng.NextDouble() - 0.5) * 30.0,
+                                    y0 + (rng.NextDouble() - 0.5) * 30.0
+                                ),
+                                bulge,
+                                0.0,
+                                0.0
+                            );
+                        }
+
+                        block.AppendEntity(poly);
+                        break;
+                    case 4:
+                        block.AppendEntity(
+                            new DxfDBText
+                            {
+                                Position = new GeoPoint3(x0, y0, z0),
+                                Normal = entityNormal,
+                                Height = 2.0,
+                                TextString = "A",
+                            }
+                        );
+                        break;
+                    case 5:
+                        block.AppendEntity(
+                            new DxfMText
+                            {
+                                Location = new GeoPoint3(x0, y0, z0),
+                                TextHeight = 2.0,
+                                Contents = "B",
+                            }
+                        );
+                        break;
+                    case 6:
+                        var axes = new GeoPlane3(new GeoPoint3(x0, y0, z0), entityNormal);
+                        axes.GetAxes(out GeoVector3 eu, out GeoVector3 ev);
+                        double a = rng.NextDouble() * Math.PI * 2.0;
+                        double majorLen = 2.0 + rng.NextDouble() * 15.0;
+                        GeoVector3 majorAxis = eu.Multiply(Math.Cos(a) * majorLen)
+                            .Add(ev.Multiply(Math.Sin(a) * majorLen));
+                        double p0 = rng.Next(2) == 0 ? 0.0 : rng.NextDouble() * Math.PI;
+                        double p1 = p0 == 0.0 ? Math.PI * 2.0 : p0 + 0.5 + rng.NextDouble() * Math.PI;
+                        block.AppendEntity(
+                            new DxfEllipse(
+                                new GeoPoint3(x0, y0, z0),
+                                entityNormal,
+                                majorAxis,
+                                0.2 + rng.NextDouble() * 0.75,
+                                p0,
+                                p1
+                            )
+                        );
+                        break;
+                    default:
+                        block.AppendEntity(new DxfDBPoint(new GeoPoint3(x0, y0, z0)));
+                        break;
+                }
+            }
+
+            bool isMinsert = rng.Next(4) == 0;
+            int cols = isMinsert ? 1 + rng.Next(3) : 1;
+            int rows = isMinsert ? 1 + rng.Next(3) : 1;
+            double colSp = isMinsert ? (rng.NextDouble() - 0.5) * 40.0 : 0.0;
+            double rowSp = isMinsert ? (rng.NextDouble() - 0.5) * 40.0 : 0.0;
+
+            var pos = new GeoPoint3(
+                (rng.NextDouble() - 0.5) * 50.0,
+                (rng.NextDouble() - 0.5) * 50.0,
+                flat2D ? 0.0 : (rng.NextDouble() - 0.5) * 20.0
+            );
+            DxfBlockReference insert = isMinsert
+                ? (DxfBlockReference)new DxfMInsertBlock(pos, block, (short)cols, (short)rows, colSp, rowSp)
+                : new DxfBlockReference(pos, block);
+            insert.Normal = flat2D ? GeoVector3.ZAxis : RandomNormal(rng);
+            insert.Rotation = rng.Next(4) == 0 ? rng.Next(4) * (Math.PI * 0.5) : rng.NextDouble() * Math.PI * 2.0;
+            double sx = (rng.Next(2) == 0 ? 1.0 : -1.0) * (0.3 + rng.NextDouble() * 2.5);
+            double sy = (rng.Next(2) == 0 ? 1.0 : -1.0) * (0.3 + rng.NextDouble() * 2.5);
+            double sz = (rng.Next(2) == 0 ? 1.0 : -1.0) * (0.3 + rng.NextDouble() * 2.5);
+            insert.ScaleFactors = new GeoVector3(sx, sy, sz);
+            seed.ModelSpace.AppendEntity(insert);
+            return seed.ToText();
+        }
+
+        private static GeoVector3 RandomNormal(Random rng)
+        {
+            switch (rng.Next(5))
+            {
+                case 0:
+                    return GeoVector3.ZAxis;
+                case 1:
+                    return new GeoVector3(0, 0, -1);
+                default:
+                    double x = rng.NextDouble() * 2.0 - 1.0;
+                    double y = rng.NextDouble() * 2.0 - 1.0;
+                    double z = rng.NextDouble() * 2.0 - 1.0;
+                    var v = new GeoVector3(x, y, z);
+                    return v.Length > 1E-3 ? v.Normalize() : GeoVector3.ZAxis;
+            }
+        }
+
+        private static double BitIncrement(double value)
+        {
+            if (double.IsNaN(value) || double.IsPositiveInfinity(value))
+            {
+                return value;
+            }
+
+            if (value == 0.0)
+            {
+                return double.Epsilon;
+            }
+
+            long bits = BitConverter.DoubleToInt64Bits(value);
+            bits += value > 0.0 ? 1L : -1L;
+            return BitConverter.Int64BitsToDouble(bits);
+        }
+
+        private static double BitDecrement(double value)
+        {
+            if (double.IsNaN(value) || double.IsNegativeInfinity(value))
+            {
+                return value;
+            }
+
+            if (value == 0.0)
+            {
+                return -double.Epsilon;
+            }
+
+            long bits = BitConverter.DoubleToInt64Bits(value);
+            bits += value > 0.0 ? -1L : 1L;
+            return BitConverter.Int64BitsToDouble(bits);
+        }
     }
 }
