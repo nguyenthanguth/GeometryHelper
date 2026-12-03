@@ -1525,11 +1525,13 @@ namespace GeometryHelper.Dxf
         /// Gets the clip boundary as a ring of points in the coordinates of the block the reference places, those its entities
         /// have in the block, so that <see cref="BlockTransform"/> carries the ring to where the clip stands in the world: a block
         /// whose origin is (10, 20) clipped to the rectangle that, as the reference stands, covers its lower left corner 40 by 30
-        /// is the ring (10, 20), (50, 20), (50, 50), (10, 50), whatever the reference is moved, turned or scaled to afterwards. A
-        /// rectangle's two corners are given as the four of a ring. Null where the reference is not clipped; given whether the clip
-        /// is on (<see cref="DxfSpatialFilter.IsEnabled"/>) or off. Of an external reference the ring is in the drawing's own
-        /// coordinates, base point and all, as AutoCAD 2021 keeps it: a boundary of a drawing whose base point is (70, 0, 0),
-        /// attached at (100, 0, 0), that stands at x 130 to 190 of the world is the ring x 100 to 160.
+        /// is the ring (10, 20), (50, 20), (50, 50), (10, 50), whatever the reference is moved, turned or scaled to afterwards, and
+        /// one whose origin is (1000, 500), inserted at (5000, 2000) and clipped to the world (5020, 2020) to (5080, 2080), is the
+        /// ring (1020, 520) to (1080, 580), as AutoCAD 2021 draws it. A rectangle's two corners are given as the four of a ring.
+        /// Null where the reference is not clipped; given whether the clip is on (<see cref="DxfSpatialFilter.IsEnabled"/>) or
+        /// off. Of an external reference the ring is in the drawing's own coordinates, base point and all, as AutoCAD 2021 keeps
+        /// it: a boundary of a drawing whose base point is (70, 0, 0), attached at (100, 0, 0), that stands at x 130 to 190 of the
+        /// world is the ring x 100 to 160.
         /// </summary>
         public IReadOnlyList<GeoPoint2> ClipOutline
         {
@@ -1543,48 +1545,16 @@ namespace GeometryHelper.Dxf
                 }
 
                 IReadOnlyList<GeoPoint2> ring = filter.GetRing();
-
-                if (ring.Count < 3)
-                {
-                    return null;
-                }
-
-                GeoPoint3 origin = ClipOrigin;
-                var placed = new List<GeoPoint2>(ring.Count);
-
-                foreach (GeoPoint2 point in ring)
-                {
-                    placed.Add(new GeoPoint2(point.X + origin.X, point.Y + origin.Y));
-                }
-
-                return placed.AsReadOnly();
+                return ring.Count < 3 ? null : ring;
             }
         }
-
-        /// <summary>
-        /// The point the coordinates of the clip are measured from, in the block's own: the block's origin, where an ordinary
-        /// block is clipped (a block whose origin is (10, 20) inserted at (1000, 0) has the inverse of its placing, the shift by
-        /// -1000, in its filter). Of an external reference none: AutoCAD 2021 keeps the clip of one in the drawing's own
-        /// coordinates, base point and all (PNGOUT and entget of a drawing whose base point is (70, 0, 0) attached at (100, 0, 0)
-        /// and clipped to the rectangle (130, 10) to (190, 40) of the world: the inverse of its placing is a shift by -30, so
-        /// that the boundary is the drawing's 100 to 160), so that the boundary goes with the drawing's content when its base
-        /// point changes, and the origin the block records is the base point only for placing.
-        /// </summary>
-        private GeoPoint3 ClipOrigin =>
-            BlockTableRecord != null && BlockTableRecord.IsFromExternalReference
-                ? GeoPoint3.Origin
-                : BlockTableRecord?.Origin ?? Origin;
 
         /// <summary>
         /// A point of the clip boundary as the reference stands in the world: the point taken into the block through the filter's
         /// matrices and placed by <see cref="BlockTransform"/>, as <see cref="ClipOutline"/> does for the whole ring.
         /// </summary>
-        internal GeoPoint3 ClipPointInWorld(DxfSpatialFilter filter, GeoPoint2 clipPoint)
-        {
-            GeoPoint3 block = filter.ToBlock(clipPoint);
-            GeoPoint3 origin = ClipOrigin;
-            return BlockTransform.Transform(new GeoPoint3(block.X + origin.X, block.Y + origin.Y, block.Z + origin.Z));
-        }
+        internal GeoPoint3 ClipPointInWorld(DxfSpatialFilter filter, GeoPoint2 clipPoint) =>
+            BlockTransform.Transform(filter.ToBlock(clipPoint));
 
         /// <summary>
         /// The way back from <see cref="ClipPointInWorld"/>: the point of the clip coordinate system that stands at a point of
@@ -1600,12 +1570,7 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            GeoPoint3 origin = ClipOrigin;
-            GeoPoint3 block = unplaced.Transform(world);
-            return filter.TryFromBlock(
-                new GeoPoint3(block.X - origin.X, block.Y - origin.Y, block.Z - origin.Z),
-                out clipPoint
-            );
+            return filter.TryFromBlock(unplaced.Transform(world), out clipPoint);
         }
 
         /// <summary>
@@ -1624,9 +1589,8 @@ namespace GeometryHelper.Dxf
             out DxfSpatialFilter.Slab slab
         )
         {
-            GeoPoint3 origin = ClipOrigin;
             IReadOnlyList<GeoPoint2> cut = GetClipSectionAt(filter, 0.0);
-            slab = filter.GetSlab(origin);
+            slab = filter.GetSlab();
             section = cut != null && cut.Count == outline.Count ? cut : outline;
         }
 
@@ -1637,25 +1601,8 @@ namespace GeometryHelper.Dxf
         /// <param name="filter">The filter of the reference.</param>
         /// <param name="height">The height of the plane in the block's coordinates, 0 for the plane a block is drawn in.</param>
         /// <returns>The ring; null where the boundary's plane is parallel to the block's, and <see cref="ClipOutline"/> is the ring.</returns>
-        internal IReadOnlyList<GeoPoint2> GetClipSectionAt(DxfSpatialFilter filter, double height)
-        {
-            GeoPoint3 origin = ClipOrigin;
-            IReadOnlyList<GeoPoint2> cut = filter.GetSectionRing(height - origin.Z);
-
-            if (cut == null)
-            {
-                return null;
-            }
-
-            var placed = new List<GeoPoint2>(cut.Count);
-
-            foreach (GeoPoint2 point in cut)
-            {
-                placed.Add(new GeoPoint2(point.X + origin.X, point.Y + origin.Y));
-            }
-
-            return placed.AsReadOnly();
-        }
+        internal IReadOnlyList<GeoPoint2> GetClipSectionAt(DxfSpatialFilter filter, double height) =>
+            filter.GetSectionRing(height);
 
         /// <summary>
         /// Clips the block the reference places to a boundary, as AutoCAD's XCLIP New boundary does: the part of the block outside
@@ -1712,39 +1659,27 @@ namespace GeometryHelper.Dxf
                 "The transformation into the clip coordinate system flattens space."
             );
 
-            // The reference as it stands, the block's origin taken to the origin of the block's own coordinates: the clip keeps
-            // its boundary against that.
+            // The reference as it stands, the block's origin included: the clip keeps its boundary against the whole placing,
+            // as AutoCAD 2021 does for every block.
             GeoTransform3 placing = BlockTransform;
-            GeoPoint3 origin = ClipOrigin;
+            double[] placed = DxfSpatialFilter.Rows(placing);
 
             if (xrefBase.HasValue && BlockTableRecord != null && BlockTableRecord.IsFromExternalReference)
             {
                 // The drawing's own coordinates, its base point at the insertion point: the point of them that the placing maps
                 // the block's recorded origin to is the base point's.
                 GeoPoint3 recorded = BlockTableRecord.Origin;
-                origin = new GeoPoint3(
-                    recorded.X - xrefBase.Value.X,
-                    recorded.Y - xrefBase.Value.Y,
-                    recorded.Z - xrefBase.Value.Z
+                GeoPoint3 shifted = placing.Transform(
+                    new GeoPoint3(
+                        recorded.X - xrefBase.Value.X,
+                        recorded.Y - xrefBase.Value.Y,
+                        recorded.Z - xrefBase.Value.Z
+                    )
                 );
+                placed[3] = shifted.X;
+                placed[7] = shifted.Y;
+                placed[11] = shifted.Z;
             }
-
-            GeoPoint3 shifted = placing.Transform(origin);
-            double[] placed =
-            {
-                placing[0, 0],
-                placing[0, 1],
-                placing[0, 2],
-                shifted.X,
-                placing[1, 0],
-                placing[1, 1],
-                placing[1, 2],
-                shifted.Y,
-                placing[2, 0],
-                placing[2, 1],
-                placing[2, 2],
-                shifted.Z,
-            };
 
             DxfFile file = InFile("be clipped");
             Guard.Argument(

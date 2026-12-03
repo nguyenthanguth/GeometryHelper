@@ -41,9 +41,11 @@ named SPATIAL in the dictionary ACAD_FILTER of the INSERT's extension dictionary
 the filter owned by its dictionary, its class listed and counted in CLASSES). `points` is the boundary in the clip coordinate
 system, the UCS that is current: two points are a rectangle's opposite corners, three or more a polygon, and `worldToClip`
 carries a point of the world into it (`GeoTransform3.Identity` for the world's). The filter keeps, as AutoCAD does, the boundary
-as picked, the matrix from the world into the clip system, the inverse of the INSERT's placing as it stood (a block 100 by 100
-inserted at (1000, 0) clipped to (1010, 10) and (1090, 90) keeps the shift by -1000) and the clip system's origin and normal;
-a clip is kept against the block, so that the INSERT moved, turned, scaled or copied shows the same part of it.
+as picked, the matrix from the world into the clip system, the inverse of the INSERT's placing as it stood, the block's origin
+included (a block 100 by 100 of origin (0, 0) inserted at (1000, 0) clipped to (1010, 10) and (1090, 90) keeps the shift by
+-1000; one of origin (1000, 500) inserted at (5000, 2000) and clipped to the world (5020, 2020) to (5080, 2080) keeps the shift
+by -4000 and -1500, and the boundary stands at 5020 to 5080, as AutoCAD 2021 writes and draws it) and the clip system's origin
+and normal; a clip is kept against the block, so that the INSERT moved, turned, scaled or copied shows the same part of it.
 `insert.ClipOutline` gives the boundary as a ring in the block's own coordinates, a rectangle as its four corners: a block
 whose origin is (10, 20) clipped to the rectangle that covers its lower left corner 40 by 30 is (10, 20), (50, 20), (50, 50),
 (10, 50), whatever the INSERT is moved to. `insert.SpatialFilter` reads the filter, null for an INSERT not clipped: its
@@ -62,13 +64,15 @@ plane that is tilted out of the plan is cut where the planes meet its plane, as 
 The clip of an INSERT of an external reference is kept in the drawing's own coordinates, base point and all, as AutoCAD 2021
 keeps it (entget of the filter of a drawing whose base point is (70, 0, 0), attached at (100, 0, 0) and clipped to the rectangle
 (130, 10) to (190, 40) of the world: the inverse of the placing is the shift by -30, and the boundary the drawing's x 100 to
-160): `ClipTo` writes it so and `ClipOutline` gives the ring so, where an ordinary block's is measured from its origin (the shift
-by -100 there). The boundary and the content of the drawing move together when the drawing's base point changes (a clip of 20 to
+160): `ClipTo` writes it so and `ClipOutline` gives the ring so, as it does for an ordinary block, whose origin is part of the
+placing in the same way (a drawing bound with -XREF Bind is an ordinary block whose origin is the base point, and keeps the shift
+by -30 too). The boundary and the content of the drawing move together when the drawing's base point changes (a clip of 20 to
 80 on a drawing reloaded with its base point at 70 stands from -50 to 10, AutoCAD 2021's PNGOUT of it). The presenter places the
 ring by the base point the drawing has now and makes a boundary picked at x 130 to 190 stand there; the library, which has only the
 origin the block records, takes that origin for the base point. A clip of an external reference made by an earlier version, which
 kept the boundary from the insertion point, is read as the drawing's own coordinates, and stands a base point away where that
-is not the origin.
+is not the origin. A clip of an ordinary block of a non-zero origin made by an earlier version was written with the inverse of a placing that
+left the origin out, and is read as written: AutoCAD 2021 draws it shifted by the origin.
 
 ## Units and extents
 

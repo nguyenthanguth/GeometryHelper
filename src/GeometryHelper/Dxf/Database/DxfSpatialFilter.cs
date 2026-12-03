@@ -16,10 +16,10 @@ namespace GeometryHelper.Dxf
     /// The boundary is a list of points in the clip coordinate system, the user coordinate system that was current when it was
     /// made: two points are a rectangle's opposite corners, three or more a polygon. <see cref="WorldToClip"/> carries a point
     /// of the world into that system, and <see cref="InverseBlockTransform"/> a point of the world into the block's own
-    /// coordinates, measured from its origin, as the reference stood when it was clipped. Both are kept with the boundary, and
-    /// the reference moved, turned or scaled afterwards leaves them as they are, so that the clip goes with the content: a
-    /// block 100 by 100 inserted at (1000, 500) and clipped to the rectangle (1020, 520) to (1100, 600) still shows its corner
-    /// 20 by 20 in from its lower left, in whatever place it is moved to.
+    /// coordinates, as its entities have them (the block's origin included), as the reference stood when it was clipped. Both
+    /// are kept with the boundary, and the reference moved, turned or scaled afterwards leaves them as they are, so that the clip
+    /// goes with the content: a block 100 by 100 inserted at (1000, 500) and clipped to the rectangle (1020, 520) to (1100, 600)
+    /// still shows its corner 20 by 20 in from its lower left, in whatever place it is moved to.
     /// </para>
     /// <para>
     /// A clip turned inside out (XCLIP Invert) is kept as AutoCAD keeps it: a polygon that goes round the outside of the block
@@ -101,8 +101,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the 3 by 4 matrix, row by row, that carries a point of the world into the block's own coordinates measured from
-        /// its origin, as the reference stood when it was clipped (the first twelve groups 40).
+        /// Gets the 3 by 4 matrix, row by row, that carries a point of the world into the block's own coordinates, as its entities
+        /// have them (the block's origin included), as the reference stood when it was clipped (the first twelve groups 40).
         /// </summary>
         public IReadOnlyList<double> InverseBlockTransform => Array.AsReadOnly(Read().Inverse);
 
@@ -113,7 +113,7 @@ namespace GeometryHelper.Dxf
         public IReadOnlyList<double> WorldToClip => Array.AsReadOnly(Read().Clip);
 
         /// <summary>
-        /// Gets the boundary as a ring of points in the block's own coordinates measured from its origin: its points taken out of the clip
+        /// Gets the boundary as a ring of points in the block's own coordinates, as its entities have them: its points taken out of the clip
         /// coordinate system into the world and from there into the block, a rectangle's two corners made the four of a ring. Fewer
         /// than three points give none.
         /// </summary>
@@ -154,7 +154,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A point of the boundary in the block's own coordinates measured from its origin, its height kept: the chain of
+        /// A point of the boundary in the block's own coordinates, its height kept: the chain of
         /// <see cref="GetRing"/> for one point, which the presenter's grips on the boundary draw and drag by. The boundary of a
         /// clip made in a system tilted out of the block's plane stands at a height of its own in the block.
         /// </summary>
@@ -196,13 +196,13 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The boundary cut by the plane of the block: where the lines through its points along the clip system's Z axis meet
-        /// the plane of the block at a given height (measured from the block's origin), as AutoCAD 2021 draws a block that its
+        /// the plane of the block at a given height (in the block's own coordinates), as AutoCAD 2021 draws a block that its
         /// tilted clip cuts (a grid of a block at height 0 under a boundary at height 25 to 50 over 30 degrees shows from where
         /// the prism meets its plane). It differs from <see cref="GetRing"/>, which lets each point fall straight on to the
         /// plane, only where the two planes are not parallel.
         /// </summary>
-        /// <param name="blockPlaneZ">The height of the plane of the block, from the block's origin.</param>
-        /// <returns>The ring in the block's coordinates measured from its origin, the last point not repeating the first; null where the
+        /// <param name="blockPlaneZ">The height of the plane of the block, in the block's own coordinates.</param>
+        /// <returns>The ring in the block's coordinates as its entities have them, the last point not repeating the first; null where the
         /// planes are parallel, or the clip's axis runs along the plane of the block, and <see cref="GetRing"/> is the ring.</returns>
         internal IReadOnlyList<GeoPoint2> GetSectionRing(double blockPlaneZ)
         {
@@ -327,8 +327,7 @@ namespace GeometryHelper.Dxf
         /// The clipping planes of the filter as a <see cref="Slab"/>, null where it has no front plane and no back plane or its
         /// matrices flatten space.
         /// </summary>
-        /// <param name="origin">The origin of the block, which its coordinates in the filter are measured from.</param>
-        internal Slab GetSlab(GeoPoint3 origin)
+        internal Slab GetSlab()
         {
             State state = Read();
 
@@ -343,9 +342,7 @@ namespace GeometryHelper.Dxf
             double y = c[8] * toWorld[1] + c[9] * toWorld[5] + c[10] * toWorld[9];
             double z = c[8] * toWorld[2] + c[9] * toWorld[6] + c[10] * toWorld[10];
             double offset = c[8] * toWorld[3] + c[9] * toWorld[7] + c[10] * toWorld[11] + c[11];
-
-            // A point as its entity has it is measured from the block's origin by taking the origin off.
-            return new Slab(x, y, z, offset - (x * origin.X + y * origin.Y + z * origin.Z), state.Front, state.Back);
+            return new Slab(x, y, z, offset, state.Front, state.Back);
         }
 
         /// <summary>Writes the points of the boundary, the rest of the filter as it is: how a vertex of the boundary is dragged.</summary>

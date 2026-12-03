@@ -58,8 +58,9 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void ARectangleOnAnUnturnedReference_IsWrittenAsAutoCadWritesIt()
         {
-            // AutoCAD 2021's XCLIP New, Rectangular, (1010, 10) to (1090, 90) on GHB at (1000, 0): two points, the normal Z, the
-            // origin 0, on, no planes, the inverse of the placing (the shift by -1000) and the identity.
+            // AutoCAD 2021's XCLIP New, Rectangular, (1010, 10) to (1090, 90) on GHB (origin 10, 20) at (1000, 0): two points, the
+            // normal Z, the origin 0, on, no planes, the inverse of the whole placing, origin included (a shift by -990 and 20),
+            // and the identity.
             DxfBlockReference insert = Inserted(out _, new GeoPoint3(1000, 0, 0));
 
             insert.ClipTo(Rectangle(1010, 10, 1090, 90), GeoTransform3.Identity);
@@ -74,7 +75,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(filter.IsEnabled);
             Assert.Null(filter.FrontClip);
             Assert.Null(filter.BackClip);
-            Near(new[] { 1.0, 0, 0, -1000, 0, 1, 0, 0, 0, 0, 1, 0 }, filter.InverseBlockTransform);
+            Near(new[] { 1.0, 0, 0, -990, 0, 1, 0, 20, 0, 0, 1, 0 }, filter.InverseBlockTransform);
             Near(new[] { 1.0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 }, filter.WorldToClip);
         }
 
@@ -82,8 +83,9 @@ namespace GeometryHelper.UnitTest.Dxf
         public void AClipOfAScaledTurnedReference_UnderATurnedUcs_KeepsAutoCadsMatrices()
         {
             // GHB (origin 10, 20) at (1000, 500), scaled by 2 and turned by 30 degrees, clipped under a UCS turned by 20 degrees
-            // about its origin (26.4634, 73.4826): AutoCAD 2021 wrote the inverse of the placing, 0.433013, 0.25 and
-            // -558.0127 in its first row, the world into the UCS, 0.9397, 0.342 and -50, and the UCS origin as the origin.
+            // about its origin (26.4634, 73.4826): AutoCAD 2021 writes the inverse of the whole placing, origin included, 0.433013,
+            // 0.25 and -548.0127 in its first row (-558.0127 where the block's origin is 0), the world into the UCS, 0.9397, 0.342
+            // and -50, and the UCS origin as the origin.
             DxfBlockReference insert = Inserted(out _, new GeoPoint3(1000, 500, 0), 2.0, 30.0);
             double turn = 20.0 * Math.PI / 180.0;
             GeoTransform3 ucsToWorld =
@@ -94,7 +96,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
             DxfSpatialFilter filter = insert.SpatialFilter;
             Near(
-                new[] { 0.433013, 0.25, 0, -558.0127, -0.25, 0.433013, 0, 33.4936, 0, 0, 0.5, 0 },
+                new[] { 0.433013, 0.25, 0, -548.0127, -0.25, 0.433013, 0, 53.4936, 0, 0, 0.5, 0 },
                 filter.InverseBlockTransform
             );
             Near(new[] { 0.9396926, 0.3420201, 0, -50, -0.3420201, 0.9396926, 0, -60, 0, 0, 1, 0 }, filter.WorldToClip);
@@ -144,7 +146,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(3, filter.Points.Count);
             Assert.Equal(1050.0, filter.Points[2].X);
             Assert.Equal(90.0, filter.Points[2].Y);
-            Near(new[] { 1.0, 0, 0, -1000, 0, 1, 0, 0, 0, 0, 1, 0 }, filter.InverseBlockTransform);
+            Near(new[] { 1.0, 0, 0, -990, 0, 1, 0, 20, 0, 0, 1, 0 }, filter.InverseBlockTransform);
         }
 
         [Fact]
@@ -260,7 +262,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(5.0, filter.FrontClip);
             Assert.Equal(-5.0, filter.BackClip);
             Assert.Equal(2, filter.Points.Count);
-            Near(new[] { 1.0, 0, 0, -1000, 0, 1, 0, 0, 0, 0, 1, 0 }, filter.InverseBlockTransform);
+            Near(new[] { 1.0, 0, 0, -990, 0, 1, 0, 20, 0, 0, 1, 0 }, filter.InverseBlockTransform);
             DxfSpatialFilter again = DxfDatabase
                 .Parse(db.ToText())
                 .ModelSpace.OfType<DxfBlockReference>()
@@ -273,7 +275,7 @@ namespace GeometryHelper.UnitTest.Dxf
             filter.BackClip = null;
             Assert.Null(filter.FrontClip);
             Assert.Null(filter.BackClip);
-            Near(new[] { 1.0, 0, 0, -1000, 0, 1, 0, 0, 0, 0, 1, 0 }, filter.InverseBlockTransform);
+            Near(new[] { 1.0, 0, 0, -990, 0, 1, 0, 20, 0, 0, 1, 0 }, filter.InverseBlockTransform);
         }
 
         [Fact]
