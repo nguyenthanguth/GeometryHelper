@@ -64,21 +64,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(40.0, back.Y, 9);
         }
 
-        [Fact]
-        public void ABlockThatIsNoExternalReference_KeepsItsClipAsAutoCadWritesIt()
-        {
-            // A bound external reference is an ordinary block of origin (70, 0, 0): AutoCAD 2021 writes the same shift by -30 as for the
-            // attached one, and draws the boundary at the world (130, 10) to (190, 40).
-            var db = new DxfDatabase("AC1032");
-            var block = new DxfBlockTableRecord { Name = "GHB", Origin = new GeoPoint3(70, 0, 0) };
-            db.BlockTable.Add(block);
-            var reference = new DxfBlockReference(new GeoPoint3(100, 0, 0), block);
-            db.ModelSpace.AppendEntity(reference);
-
-            reference.ClipTo(new[] { new GeoPoint2(130, 10), new GeoPoint2(190, 40) }, GeoTransform3.Identity);
-
-            Near(new[] { 1.0, 0, 0, -30, 0, 1, 0, 0, 0, 0, 1, 0 }, reference.SpatialFilter.InverseBlockTransform);
-            Assert.Equal(100.0, reference.ClipOutline[0].X, 9);
-        }
+        // A block bound from an external reference (an ordinary block of origin (70, 0, 0)) is covered by
+        // DxfSpatialFilterOriginTests.AClipOfABlockBoundFromAnExternalReference_IsKeptAsAutoCadKeepsIt.
     }
 }
