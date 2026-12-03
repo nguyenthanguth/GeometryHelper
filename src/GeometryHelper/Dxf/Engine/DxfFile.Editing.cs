@@ -77,6 +77,9 @@ namespace GeometryHelper.Dxf
         private double[] _paperGrown;
         private List<DxfItem> _growLater;
         private HashSet<DxfItem> _growingLater;
+        private int _blockVersion;
+        private Dictionary<string, BlockBounds> _blockBounds;
+        private Dictionary<DxfItem, PlacedExtents> _insertExtents;
         private bool _headerStale;
         private bool _ownerKnown;
         private string _modelOwner;
@@ -900,6 +903,9 @@ namespace GeometryHelper.Dxf
             _placerKept = null;
             _placer = new Lazy<DxfReader.Placer>(NewPlacer);
             _editCount++;
+            _blockVersion++;
+            _blockBounds = null;
+            _insertExtents = null;
         }
 
         /// <summary>
@@ -3768,8 +3774,40 @@ namespace GeometryHelper.Dxf
         /// so that extents left empty, the least above the most as the 1E+20 and -1E+20 ezdxf writes for a drawing it has not
         /// measured, become the box of the shapes written, as AutoCAD grows them from empty, and no axis is ever shrunk.
         /// </summary>
-        private bool HoldsExtents(string least, string most)
+        private bool HoldsExtents(string least, string most) => TryReadHeaderExtents(least, most, out _);
+
+        /// <summary>
+        /// Reads the header extents for model or paper space and folds in any pending growth accumulated since the header was
+        /// last flushed; false when the header does not hold both extent variables with finite x, y and z coordinates.
+        /// </summary>
+        private bool TryReadCurrentExtents(bool paper, out double[] current)
         {
+            string least = paper ? "$PEXTMIN" : "$EXTMIN";
+            string most = paper ? "$PEXTMAX" : "$EXTMAX";
+
+            if (!TryReadHeaderExtents(least, most, out current))
+            {
+                return false;
+            }
+
+            double[] grown = paper ? _paperGrown : _modelGrown;
+
+            if (grown != null)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    current[i] = Math.Min(current[i], grown[i]);
+                    current[i + 3] = Math.Max(current[i + 3], grown[i + 3]);
+                }
+            }
+
+            return true;
+        }
+
+        private bool TryReadHeaderExtents(string least, string most, out double[] box)
+        {
+            box = null;
+
             if (
                 !_header.TryGetValue(least, out IReadOnlyList<DxfTypedValue> low)
                 || !_header.TryGetValue(most, out IReadOnlyList<DxfTypedValue> high)
@@ -3778,8 +3816,11 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            for (int code = 10; code <= 30; code += 10)
+            var readBox = new double[6];
+
+            for (int axis = 0; axis < 3; axis++)
             {
+                int code = (axis + 1) * 10;
                 double a = double.NaN;
                 double b = double.NaN;
 
@@ -3797,8 +3838,12 @@ namespace GeometryHelper.Dxf
                 {
                     return false;
                 }
+
+                readBox[axis] = a;
+                readBox[axis + 3] = b;
             }
 
+            box = readBox;
             return true;
         }
 
