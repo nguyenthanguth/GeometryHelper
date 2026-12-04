@@ -4068,6 +4068,9 @@ namespace GeometryHelper.Dxf
             return null;
         }
 
+        /// <summary>Whether the named object dictionary holds an entry of a name, without indexing the OBJECTS section.</summary>
+        internal bool HasRootDictionaryEntry(string name) => HoldsObjects && Entry(RootDictionary(), name) != null;
+
         /// <summary>The handle a DICTIONARY gives an entry name (its 3, then 350 or 360), letters of either case the same; null where it has none.</summary>
         private string Entry(Rec? dictionary, string name)
         {
