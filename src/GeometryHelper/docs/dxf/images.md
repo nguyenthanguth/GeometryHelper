@@ -153,7 +153,7 @@ DXF of R2000, R2010 and R2018, which the library reads the same. Making 10 000 w
 
 A PDF underlay (R2010 and later) shows one page of a PDF file, its lines, fills, words and pictures, at a place, a scale and a turn in the
 drawing. Like an image it holds no picture of its own: its [`DxfPdfDefinition`](xref:GeometryHelper.Dxf.DxfPdfDefinition) names the file (group 1) and
-the page (group 2, its number as text) under a name in ACAD_PDFDEFINITIONS of the named object dictionary, as AutoCAD 2021 writes them (`GetPdfDictionary` also finds the legacy ACAD_PDFUNDERLAYS written by earlier releases of this library), and the
+the page (group 2, its number as text) under a name in ACAD_PDFDEFINITIONS of the named object dictionary, as AutoCAD 2021 writes them (when a drawing is read with legacy ACAD_PDFUNDERLAYS written by earlier releases of this library, its definitions are moved into ACAD_PDFDEFINITIONS with clashing keys suffixed as `SuggestName` does, every underlay's reference is updated, and the old dictionary is dropped, so saving writes only ACAD_PDFDEFINITIONS and `CreatePdfDictionary` always returns ACAD_PDFDEFINITIONS), and the
 drawings' CLASSES list `PDFUNDERLAY` (`AcDbPdfReference`) and `PDFDEFINITION` (`AcDbPdfDefinition`).
 
 ```csharp
