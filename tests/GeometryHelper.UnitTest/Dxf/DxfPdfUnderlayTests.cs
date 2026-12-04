@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using GeometryHelper.Dwg;
@@ -11,8 +12,9 @@ namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
     /// PDFDEFINITIONs and PDFUNDERLAYs made in code as AutoCAD 2021's API makes them, and read back from DXF and from DWG: the
-    /// dictionary ACAD_PDFUNDERLAYS, the groups of the record in AutoCAD's order and their defaults, the clip boundary kept as
-    /// AutoCAD keeps it, the classes listed, and the definitions erased with the underlays that show them.
+    /// dictionary ACAD_PDFDEFINITIONS (and legacy ACAD_PDFUNDERLAYS on read), the groups of the record in AutoCAD's order and
+    /// their defaults, the clip boundary kept as AutoCAD keeps it, the classes listed, and the definitions erased with the
+    /// underlays that show them.
     /// </summary>
     public class DxfPdfUnderlayTests
     {
@@ -56,7 +58,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("1", definition.ItemName);
 
             string text = db.ToText();
-            Assert.Contains("ACAD_PDFUNDERLAYS", text);
+            Assert.Contains("ACAD_PDFDEFINITIONS", text);
+            Assert.DoesNotContain("ACAD_PDFUNDERLAYS", text);
             Assert.Contains("AcDbUnderlayDefinition", text);
             Assert.Contains("\n  1\nPDFDEFINITION\n", text);
             Assert.Contains("\n  2\nAcDbPdfDefinition\n", text);
@@ -307,6 +310,148 @@ namespace GeometryHelper.UnitTest.Dxf
             var other = new DxfDatabase("AC1032");
             Assert.Throws<ArgumentException>(() => other.ModelSpace.AppendEntity(new DxfPdfUnderlay(definition)));
             Assert.Throws<ArgumentException>(() => new DxfPdfUnderlay(new DxfPdfDefinition(Pdf, "1")));
+        }
+
+        [Fact]
+        public void ADefinitionsIsLoaded_WritesAutoCadsNoLoadXData_SurvivesDxfAndDwg_AndPreservesOtherXData()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfDBDictionary underlays = DxfPdfDefinition.CreatePdfDictionary(db);
+
+            // Made in code, IsLoaded defaults to true and can be set false before SetAt.
+            var definition = new DxfPdfDefinition(Pdf, "1");
+            Assert.True(definition.IsLoaded);
+            definition.IsLoaded = false;
+            Assert.False(definition.IsLoaded);
+            underlays.SetAt("sample - Page_1", definition);
+            Assert.False(definition.IsLoaded);
+
+            // AutoCAD 2021 writes 1001 ACAD / 1000 NOLOAD on an unloaded PDFDEFINITION.
+            IReadOnlyList<DxfTypedValue> acad = definition.GetXDataForApplication("ACAD");
+            Assert.NotNull(acad);
+            Assert.Equal(2, acad.Count);
+            Assert.Equal(new DxfTypedValue(1001, "ACAD"), acad[0]);
+            Assert.Equal(new DxfTypedValue(1000, "NOLOAD"), acad[1]);
+
+            string unloadedDxf = db.ToText();
+            Assert.Contains("1001\nACAD\n1000\nNOLOAD\n", unloadedDxf.Replace("\r", string.Empty));
+
+            // Setting the same value leaves the DXF bytes untouched.
+            definition.IsLoaded = false;
+            Assert.Equal(unloadedDxf, db.ToText());
+
+            // DXF round-trip keeps IsLoaded false.
+            DxfDatabase fromDxf = DxfDatabase.Parse(unloadedDxf);
+            var readDxf = (DxfPdfDefinition)DxfPdfDefinition.GetPdfDictionary(fromDxf).GetAt("sample - Page_1");
+            Assert.False(readDxf.IsLoaded);
+
+            // DWG round-trip keeps IsLoaded false.
+            DxfDatabase fromDwg = DwgReader.Open(new MemoryStream(Written(db), false));
+            var readDwg = (DxfPdfDefinition)DxfPdfDefinition.GetPdfDictionary(fromDwg).GetAt("sample - Page_1");
+            Assert.False(readDwg.IsLoaded);
+
+            // Reloading removes the ACAD / NOLOAD XData completely when nothing else is in ACAD.
+            definition.IsLoaded = true;
+            Assert.True(definition.IsLoaded);
+            Assert.Null(definition.GetXDataForApplication("ACAD"));
+            Assert.Empty(definition.XData);
+            Assert.True(
+                (
+                    (DxfPdfDefinition)
+                        DxfPdfDefinition.GetPdfDictionary(DxfDatabase.Parse(db.ToText())).GetAt("sample - Page_1")
+                ).IsLoaded
+            );
+            Assert.True(
+                (
+                    (DxfPdfDefinition)
+                        DxfPdfDefinition
+                            .GetPdfDictionary(DwgReader.Open(new MemoryStream(Written(db), false)))
+                            .GetAt("sample - Page_1")
+                ).IsLoaded
+            );
+
+            // Preserves unrelated ACAD XData and other applications' XData across unload and reload, as AutoCAD 2021 does.
+            definition.XData = new[]
+            {
+                new DxfTypedValue(1001, "ACAD"),
+                new DxfTypedValue(1000, "OTHER"),
+                new DxfTypedValue(1001, "MYAPP"),
+                new DxfTypedValue(1000, "KEEP"),
+            };
+            definition.IsLoaded = false;
+            Assert.False(definition.IsLoaded);
+            Assert.Equal(
+                new[]
+                {
+                    new DxfTypedValue(1001, "ACAD"),
+                    new DxfTypedValue(1000, "NOLOAD"),
+                    new DxfTypedValue(1000, "OTHER"),
+                },
+                definition.GetXDataForApplication("ACAD")
+            );
+            Assert.Equal(
+                new[] { new DxfTypedValue(1001, "MYAPP"), new DxfTypedValue(1000, "KEEP") },
+                definition.GetXDataForApplication("MYAPP")
+            );
+
+            definition.IsLoaded = true;
+            Assert.True(definition.IsLoaded);
+            Assert.Equal(
+                new[] { new DxfTypedValue(1001, "ACAD"), new DxfTypedValue(1000, "OTHER") },
+                definition.GetXDataForApplication("ACAD")
+            );
+            Assert.Equal(
+                new[] { new DxfTypedValue(1001, "MYAPP"), new DxfTypedValue(1000, "KEEP") },
+                definition.GetXDataForApplication("MYAPP")
+            );
+
+            // Erased definitions refuse IsLoaded changes.
+            definition.Erase();
+            Assert.Throws<InvalidOperationException>(() => definition.IsLoaded = false);
+            Assert.Throws<InvalidOperationException>(() => definition.IsLoaded = true);
+        }
+
+        [Fact]
+        public void GetPdfDictionary_FindsAutoCadsAcadPdfDefinitionsWithUnloadedEntries_AndKeepsLegacyAcadPdfUnderlays()
+        {
+            // A drawing written by AutoCAD 2021 stores PDFDEFINITIONs under ACAD_PDFDEFINITIONS.
+            var acad = new DxfDatabase("AC1032");
+            var acadDict = new DxfDBDictionary();
+            acad.NamedObjectsDictionary.SetAt("ACAD_PDFDEFINITIONS", acadDict);
+            var unloaded = new DxfPdfDefinition(Pdf, "1") { IsLoaded = false };
+            acadDict.SetAt("sample - Page_1", unloaded);
+            var underlay = new DxfPdfUnderlay(unloaded);
+            acad.ModelSpace.AppendEntity(underlay);
+
+            DxfDatabase acadFromDxf = DxfDatabase.Parse(acad.ToText());
+            DxfDBDictionary foundDxf = DxfPdfDefinition.GetPdfDictionary(acadFromDxf);
+            Assert.NotNull(foundDxf);
+            Assert.True(foundDxf.Contains("sample - Page_1"));
+            var readDxf = (DxfPdfDefinition)foundDxf.GetAt("sample - Page_1");
+            Assert.False(readDxf.IsLoaded);
+            Assert.Equal("sample - Page_1", acadFromDxf.ModelSpace.OfType<DxfPdfUnderlay>().Single().Name);
+
+            DxfDatabase acadFromDwg = DwgReader.Open(new MemoryStream(Written(acad), false));
+            DxfDBDictionary foundDwg = DxfPdfDefinition.GetPdfDictionary(acadFromDwg);
+            Assert.NotNull(foundDwg);
+            Assert.False(((DxfPdfDefinition)foundDwg.GetAt("sample - Page_1")).IsLoaded);
+            Assert.Equal("sample - Page_1", acadFromDwg.ModelSpace.OfType<DxfPdfUnderlay>().Single().Name);
+
+            // Older GeometryHelper and OpenCAD2D drawings stored them under ACAD_PDFUNDERLAYS and are still read.
+            var legacy = new DxfDatabase("AC1032");
+            var legacyDict = new DxfDBDictionary();
+            legacy.NamedObjectsDictionary.SetAt("ACAD_PDFUNDERLAYS", legacyDict);
+            var legacyDef = new DxfPdfDefinition(Pdf, "2") { IsLoaded = false };
+            legacyDict.SetAt("sample - Page_2", legacyDef);
+            legacy.ModelSpace.AppendEntity(new DxfPdfUnderlay(legacyDef));
+
+            DxfDatabase legacyFromDxf = DxfDatabase.Parse(legacy.ToText());
+            DxfDBDictionary foundLegacy = DxfPdfDefinition.GetPdfDictionary(legacyFromDxf);
+            Assert.NotNull(foundLegacy);
+            Assert.Same(foundLegacy, DxfPdfDefinition.CreatePdfDictionary(legacyFromDxf));
+            var readLegacy = (DxfPdfDefinition)foundLegacy.GetAt("sample - Page_2");
+            Assert.False(readLegacy.IsLoaded);
+            Assert.Equal("sample - Page_2", legacyFromDxf.ModelSpace.OfType<DxfPdfUnderlay>().Single().Name);
         }
     }
 }

@@ -7,7 +7,7 @@ namespace GeometryHelper.Dxf
 {
     /// <summary>
     /// A PDFDEFINITION of a DXF file, as AutoCAD's <c>PdfDefinition</c>: the page of a PDF file the PDFUNDERLAYs of a drawing
-    /// show, under its name in the dictionary of PDF underlays (<see cref="GetPdfDictionary"/>, ACAD_PDFUNDERLAYS).
+    /// show, under its name in the dictionary of PDF underlays (<see cref="GetPdfDictionary"/>, ACAD_PDFDEFINITIONS).
     /// </summary>
     /// <remarks>
     /// <para>
@@ -90,6 +90,76 @@ namespace GeometryHelper.Dxf
         public string ItemName => Text(2) ?? string.Empty;
 
         /// <summary>
+        /// Gets or sets whether the PDF underlay is loaded, as AutoCAD's <c>UnderlayDefinition.Loaded</c>: true where the record
+        /// has no <c>NOLOAD</c> string in its <c>ACAD</c> extended data, and for a definition made in code.
+        /// </summary>
+        /// <value>
+        /// Set false, writes the string <c>NOLOAD</c> (group 1000) under application <c>ACAD</c> (group 1001) in the definition's
+        /// extended data, keeping every other group of <c>ACAD</c> and of any other application, as AutoCAD 2021's
+        /// <c>PdfDefinition.Unload</c> writes it; set true, removes <c>NOLOAD</c> (and the <c>ACAD</c> entry itself when nothing
+        /// else remains under it), as AutoCAD 2021's <c>PdfDefinition.Load</c> does.
+        /// </value>
+        /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
+        public bool IsLoaded
+        {
+            get
+            {
+                IReadOnlyList<DxfTypedValue> acad = GetXDataForApplication("ACAD");
+
+                if (acad == null)
+                {
+                    return true;
+                }
+
+                for (int i = 1; i < acad.Count; i++)
+                {
+                    if (IsNoLoad(acad[i]))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+            set
+            {
+                if (Item != null)
+                {
+                    InFile("be changed");
+                }
+
+                if (value == IsLoaded)
+                {
+                    return;
+                }
+
+                IReadOnlyList<DxfTypedValue> acad = GetXDataForApplication("ACAD");
+                var groups = new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
+
+                if (!value)
+                {
+                    groups.Add(new DxfTypedValue(1000, "NOLOAD"));
+                }
+
+                if (acad != null)
+                {
+                    for (int i = 1; i < acad.Count; i++)
+                    {
+                        if (!IsNoLoad(acad[i]))
+                        {
+                            groups.Add(acad[i]);
+                        }
+                    }
+                }
+
+                XData = groups;
+            }
+        }
+
+        private static bool IsNoLoad(DxfTypedValue group) =>
+            group.TypeCode == 1000 && string.Equals(group.Value.Trim(), "NOLOAD", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
         /// Gets how many underlays of the drawing show the definition: those whose handle (340) it is, an underlay in a block as
         /// one in model space; an erased underlay is not counted.
         /// </summary>
@@ -165,8 +235,9 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the dictionary of the PDF underlays of a drawing: ACAD_PDFUNDERLAYS of the named object dictionary, each
-        /// <see cref="DxfPdfDefinition"/> under its name; null where the drawing has none.
+        /// Gets the dictionary of the PDF underlays of a drawing: ACAD_PDFDEFINITIONS of the named object dictionary (falling
+        /// back to ACAD_PDFUNDERLAYS for drawings older releases of this library wrote), each <see cref="DxfPdfDefinition"/>
+        /// under its name; null where the drawing has none.
         /// </summary>
         /// <param name="database">The drawing.</param>
         /// <returns>The dictionary, or null.</returns>
@@ -179,12 +250,23 @@ namespace GeometryHelper.Dxf
             }
 
             DxfDBDictionary root = database.NamedObjectsDictionary;
-            return root != null && root.Contains(DictionaryName) ? root.GetAt(DictionaryName) as DxfDBDictionary : null;
+
+            if (root == null)
+            {
+                return null;
+            }
+
+            if (root.Contains(DictionaryName) && root.GetAt(DictionaryName) is DxfDBDictionary current)
+            {
+                return current;
+            }
+
+            return root.Contains(LegacyDictionaryName) ? root.GetAt(LegacyDictionaryName) as DxfDBDictionary : null;
         }
 
         /// <summary>
-        /// Gets the dictionary of the PDF underlays of a drawing, made where it has none: ACAD_PDFUNDERLAYS of the named object
-        /// dictionary, owned by it, of entries kept (281 of 1), as AutoCAD 2021 writes it.
+        /// Gets the dictionary of the PDF underlays of a drawing, made where it has none: ACAD_PDFDEFINITIONS of the named
+        /// object dictionary, owned by it, of entries kept (281 of 1), as AutoCAD 2021 writes it.
         /// </summary>
         /// <param name="database">The drawing, of R2010 (AC1024) or later.</param>
         /// <returns>The dictionary.</returns>
@@ -268,8 +350,11 @@ namespace GeometryHelper.Dxf
         public override string ToString() =>
             "PDFDEFINITION " + (Handle ?? string.Empty) + " " + SourceFileName + " " + ItemName;
 
-        /// <summary>The name of the dictionary of PDF underlays in the named object dictionary.</summary>
-        internal const string DictionaryName = "ACAD_PDFUNDERLAYS";
+        /// <summary>The name of the dictionary of PDF underlays in the named object dictionary, as AutoCAD 2021 writes it.</summary>
+        internal const string DictionaryName = "ACAD_PDFDEFINITIONS";
+
+        /// <summary>The dictionary name older releases of this library wrote before matching AutoCAD 2021's ACAD_PDFDEFINITIONS.</summary>
+        private const string LegacyDictionaryName = "ACAD_PDFUNDERLAYS";
 
         /// <summary>The groups a definition made in code is written with, after its subclass marker, in AutoCAD's order.</summary>
         internal IReadOnlyList<KeyValuePair<int, string>> MadeGroups => _made.AsReadOnly();

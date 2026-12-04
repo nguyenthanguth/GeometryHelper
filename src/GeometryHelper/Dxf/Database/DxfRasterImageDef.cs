@@ -159,8 +159,28 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets whether AutoCAD had the picture loaded when it saved the drawing (group 280), as AutoCAD's <c>IsLoaded</c> was then; true where the record gives none, and for a definition made in code.</summary>
-        public bool IsLoaded => Whole(280, 1) != 0;
+        /// <summary>
+        /// Gets or sets whether the picture is loaded (group 280), as AutoCAD's <c>IsLoaded</c>: true where the record gives none,
+        /// and for a definition made in code.
+        /// </summary>
+        /// <value>Set, written as group 280 (<c>1</c> when loaded, <c>0</c> when unloaded), as AutoCAD 2021 writes it on <c>-IMAGE</c> Unload and Reload.</value>
+        /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
+        public bool IsLoaded
+        {
+            get => Whole(280, 1) != 0;
+            set
+            {
+                if (Item != null)
+                {
+                    InFile("be changed");
+                }
+
+                if (value != IsLoaded)
+                {
+                    Set(Pair(280, value ? "1" : "0"));
+                }
+            }
+        }
 
         /// <summary>
         /// Gets how many images of the drawing are associated with the definition, as AutoCAD 2021's <c>GetEntityCount</c>

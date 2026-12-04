@@ -254,7 +254,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets the name of the underlay, as AutoCAD's <c>Name</c>: the name its PDFDEFINITION has in the dictionary of PDF
-        /// underlays (ACAD_PDFUNDERLAYS), such as <c>sample - Page_1</c>; null where it shows no definition of the dictionary.
+        /// underlays (ACAD_PDFDEFINITIONS), such as <c>sample - Page_1</c>; null where it shows no definition of the dictionary.
         /// </summary>
         public string Name
         {

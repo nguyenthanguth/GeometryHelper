@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -306,6 +308,83 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(0, first.GetEntityCount(out _));
             Assert.Equal(1, second.GetEntityCount(out _));
             Assert.Throws<ArgumentException>(() => image.AssociateRasterDef(Definition(new DxfDatabase("AC1032"))));
+        }
+
+        [Fact]
+        public void ADefinitionsIsLoaded_WritesGroup280InOrder_SurvivesDxfAndDwg_AndRefusesAnErasedOne()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfDBDictionary images = DxfRasterImageDef.CreateImageDictionary(db);
+
+            // Made in code, IsLoaded defaults to true and may be cleared before SetAt.
+            var unloaded = new DxfRasterImageDef(Picture, new GeoVector2(4, 3));
+            Assert.True(unloaded.IsLoaded);
+            unloaded.IsLoaded = false;
+            Assert.False(unloaded.IsLoaded);
+            images.SetAt("px43", unloaded);
+
+            string text = db.ToText();
+            Assert.Equal(
+                "100=AcDbRasterImageDef 90=0 1=C:\\pictures\\px43.png 10=4 20=3 11=1 21=1 280=0 281=0",
+                After(Record(text, unloaded.Handle), "100=AcDbRasterImageDef")
+            );
+
+            // Setting the same value leaves the DXF bytes untouched.
+            unloaded.IsLoaded = false;
+            Assert.Equal(text, db.ToText());
+
+            // DXF round-trip keeps group 280 = 0.
+            DxfDatabase fromDxf = DxfDatabase.Parse(text);
+            var readDxf = (DxfRasterImageDef)DxfRasterImageDef.GetImageDictionary(fromDxf).GetAt("px43");
+            Assert.False(readDxf.IsLoaded);
+
+            // DWG round-trip keeps the loaded bit clear.
+            byte[] dwg;
+            using (var stream = new MemoryStream())
+            {
+                DwgWriter.Write(db, stream);
+                dwg = stream.ToArray();
+            }
+
+            DxfDatabase fromDwg = DwgReader.Open(new MemoryStream(dwg, false));
+            var readDwg = (DxfRasterImageDef)DxfRasterImageDef.GetImageDictionary(fromDwg).GetAt("px43");
+            Assert.False(readDwg.IsLoaded);
+
+            // Toggling back to true writes 280=1 in order and survives DXF and DWG.
+            unloaded.IsLoaded = true;
+            Assert.True(unloaded.IsLoaded);
+            string reloadedText = db.ToText();
+            Assert.Equal(
+                "100=AcDbRasterImageDef 90=0 1=C:\\pictures\\px43.png 10=4 20=3 11=1 21=1 280=1 281=0",
+                After(Record(reloadedText, unloaded.Handle), "100=AcDbRasterImageDef")
+            );
+            Assert.True(
+                (
+                    (DxfRasterImageDef)
+                        DxfRasterImageDef.GetImageDictionary(DxfDatabase.Parse(reloadedText)).GetAt("px43")
+                ).IsLoaded
+            );
+
+            byte[] reloadedDwg;
+            using (var stream = new MemoryStream())
+            {
+                DwgWriter.Write(db, stream);
+                reloadedDwg = stream.ToArray();
+            }
+
+            Assert.True(
+                (
+                    (DxfRasterImageDef)
+                        DxfRasterImageDef
+                            .GetImageDictionary(DwgReader.Open(new MemoryStream(reloadedDwg, false)))
+                            .GetAt("px43")
+                ).IsLoaded
+            );
+
+            // Erased definitions refuse IsLoaded changes (even to the same value).
+            unloaded.Erase();
+            Assert.Throws<InvalidOperationException>(() => unloaded.IsLoaded = false);
+            Assert.Throws<InvalidOperationException>(() => unloaded.IsLoaded = true);
         }
     }
 }
