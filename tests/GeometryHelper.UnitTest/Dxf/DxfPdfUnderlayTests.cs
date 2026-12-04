@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using GeometryHelper.Dwg;
@@ -307,6 +308,105 @@ namespace GeometryHelper.UnitTest.Dxf
             var other = new DxfDatabase("AC1032");
             Assert.Throws<ArgumentException>(() => other.ModelSpace.AppendEntity(new DxfPdfUnderlay(definition)));
             Assert.Throws<ArgumentException>(() => new DxfPdfUnderlay(new DxfPdfDefinition(Pdf, "1")));
+        }
+
+        [Fact]
+        public void ADefinitionsIsLoaded_WritesAutoCadsNoLoadXData_SurvivesDxfAndDwg_AndPreservesOtherXData()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfDBDictionary underlays = DxfPdfDefinition.CreatePdfDictionary(db);
+
+            // Made in code, IsLoaded defaults to true and can be set false before SetAt.
+            var definition = new DxfPdfDefinition(Pdf, "1");
+            Assert.True(definition.IsLoaded);
+            definition.IsLoaded = false;
+            Assert.False(definition.IsLoaded);
+            underlays.SetAt("sample - Page_1", definition);
+            Assert.False(definition.IsLoaded);
+
+            // AutoCAD 2021 writes 1001 ACAD / 1000 NOLOAD on an unloaded PDFDEFINITION.
+            IReadOnlyList<DxfTypedValue> acad = definition.GetXDataForApplication("ACAD");
+            Assert.NotNull(acad);
+            Assert.Equal(2, acad.Count);
+            Assert.Equal(new DxfTypedValue(1001, "ACAD"), acad[0]);
+            Assert.Equal(new DxfTypedValue(1000, "NOLOAD"), acad[1]);
+
+            string unloadedDxf = db.ToText();
+            Assert.Contains("1001\nACAD\n1000\nNOLOAD\n", unloadedDxf.Replace("\r", string.Empty));
+
+            // Setting the same value leaves the DXF bytes untouched.
+            definition.IsLoaded = false;
+            Assert.Equal(unloadedDxf, db.ToText());
+
+            // DXF round-trip keeps IsLoaded false.
+            DxfDatabase fromDxf = DxfDatabase.Parse(unloadedDxf);
+            var readDxf = (DxfPdfDefinition)DxfPdfDefinition.GetPdfDictionary(fromDxf).GetAt("sample - Page_1");
+            Assert.False(readDxf.IsLoaded);
+
+            // DWG round-trip keeps IsLoaded false.
+            DxfDatabase fromDwg = DwgReader.Open(new MemoryStream(Written(db), false));
+            var readDwg = (DxfPdfDefinition)DxfPdfDefinition.GetPdfDictionary(fromDwg).GetAt("sample - Page_1");
+            Assert.False(readDwg.IsLoaded);
+
+            // Reloading removes the ACAD / NOLOAD XData completely when nothing else is in ACAD.
+            definition.IsLoaded = true;
+            Assert.True(definition.IsLoaded);
+            Assert.Null(definition.GetXDataForApplication("ACAD"));
+            Assert.Empty(definition.XData);
+            Assert.True(
+                (
+                    (DxfPdfDefinition)
+                        DxfPdfDefinition.GetPdfDictionary(DxfDatabase.Parse(db.ToText())).GetAt("sample - Page_1")
+                ).IsLoaded
+            );
+            Assert.True(
+                (
+                    (DxfPdfDefinition)
+                        DxfPdfDefinition
+                            .GetPdfDictionary(DwgReader.Open(new MemoryStream(Written(db), false)))
+                            .GetAt("sample - Page_1")
+                ).IsLoaded
+            );
+
+            // Preserves unrelated ACAD XData and other applications' XData across unload and reload, as AutoCAD 2021 does.
+            definition.XData = new[]
+            {
+                new DxfTypedValue(1001, "ACAD"),
+                new DxfTypedValue(1000, "OTHER"),
+                new DxfTypedValue(1001, "MYAPP"),
+                new DxfTypedValue(1000, "KEEP"),
+            };
+            definition.IsLoaded = false;
+            Assert.False(definition.IsLoaded);
+            Assert.Equal(
+                new[]
+                {
+                    new DxfTypedValue(1001, "ACAD"),
+                    new DxfTypedValue(1000, "NOLOAD"),
+                    new DxfTypedValue(1000, "OTHER"),
+                },
+                definition.GetXDataForApplication("ACAD")
+            );
+            Assert.Equal(
+                new[] { new DxfTypedValue(1001, "MYAPP"), new DxfTypedValue(1000, "KEEP") },
+                definition.GetXDataForApplication("MYAPP")
+            );
+
+            definition.IsLoaded = true;
+            Assert.True(definition.IsLoaded);
+            Assert.Equal(
+                new[] { new DxfTypedValue(1001, "ACAD"), new DxfTypedValue(1000, "OTHER") },
+                definition.GetXDataForApplication("ACAD")
+            );
+            Assert.Equal(
+                new[] { new DxfTypedValue(1001, "MYAPP"), new DxfTypedValue(1000, "KEEP") },
+                definition.GetXDataForApplication("MYAPP")
+            );
+
+            // Erased definitions refuse IsLoaded changes.
+            definition.Erase();
+            Assert.Throws<InvalidOperationException>(() => definition.IsLoaded = false);
+            Assert.Throws<InvalidOperationException>(() => definition.IsLoaded = true);
         }
     }
 }

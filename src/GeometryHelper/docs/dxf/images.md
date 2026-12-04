@@ -107,7 +107,8 @@ They are made as AutoCAD 2021's API makes them, as the example above shows.
 
 - **The definition** is given its path and its size in pixels, which AutoCAD reads from the file and the library
   cannot. It is added to the dictionary of images under the name `SuggestName` gives: the file's name without its
-  extension, then with `_1` once that is taken. It is written as AutoCAD 2021 writes a new one: loaded (280 of 1), a
+  extension, then with `_1` once that is taken. It is written as AutoCAD 2021 writes a new one: loaded (280 of 1,
+  changeable through `IsLoaded`), a
   pixel (1, 1) in no unit until set. A definition added under a name the dictionary has is refused, as AutoCAD 2021's
   `SetAt` erases the one there and leaves its images out of the file it writes.
 - **The drawing** is given its variables of images (ACAD_IMAGE_VARS: frames shown, pictures finely, no unit) and of
@@ -177,7 +178,7 @@ underlay has. A file of R2007 or older has no PDF underlays: they are refused wi
 kept by the presenter as the extended data `GEOMETRYHELPER_PDFLAYERS` of the entity, which AutoCAD ignores.
 
 DWG: the entity is written and read in AutoCAD's layout (its normal, corner, turn in radians, scales, flags, contrast, fade, the clip corners and the handle of the
-definition); the definition holds the path and the page name. The library reads no PDF: its extent is the clip boundary alone (`GeometricExtents` of an underlay
+definition); the definition holds the path and the page name, and its loaded state (`IsLoaded`) as the extended data `1001 ACAD` / `1000 NOLOAD` when unloaded, as AutoCAD 2021 writes it in both DXF and DWG (true when absent). The library reads no PDF: its extent is the clip boundary alone (`GeometricExtents` of an underlay
 with none throws, as for an entity of no shape); the [presenter](https://github.com/nguyenthanguth/opencad2d/blob/main/docs/presenter/editing.md) reads the page and draws it.
 
 ## OLE objects
