@@ -20,6 +20,18 @@ namespace GeometryHelper.Dxf
         private const string Degree = "\u00B0";
 
         /// <summary>
+        /// Multiplies a length measurement by DIMLFAC as AutoCAD 2021 does: a negative factor applies its magnitude in paper
+        /// space and acts as 1 in model space.
+        /// </summary>
+        internal static double ScaleLength(double measurement, double factor, bool paperSpace) =>
+            measurement
+            * (
+                factor >= 0.0 ? factor
+                : paperSpace ? -factor
+                : 1.0
+            );
+
+        /// <summary>
         /// The text a dimension of the variables given writes for a measurement and a text of its own: the measurement for an
         /// empty or null text, none for a single space, else the text with its first <c>&lt;&gt;</c> made the measurement. An
         /// angle, in radians, is written by the angular variables; a length is multiplied by DIMLFAC (a negative one taken as its
@@ -62,14 +74,7 @@ namespace GeometryHelper.Dxf
             }
             else
             {
-                double factor = (double)value("Dimlfac");
-                double length =
-                    measurement
-                    * (
-                        factor >= 0.0 ? factor
-                        : paperSpace ? -factor
-                        : 1.0
-                    );
+                double length = ScaleLength(measurement, (double)value("Dimlfac"), paperSpace);
                 int fraction = (int)value("Dimfrac");
                 double stack = (double)value("Dimtfac");
                 primary = Length(

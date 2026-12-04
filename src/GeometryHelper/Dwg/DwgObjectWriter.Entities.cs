@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dwg
 {
@@ -935,14 +937,13 @@ namespace GeometryHelper.Dwg
                 _data.RawChar(dimension.Int(280));
             }
 
-            _data.Point3(dimension.Point(210, 0, 0, 1));
+            double[] normal = dimension.Point(210, 0, 0, 1);
+            _data.Point3(normal);
             _data.RawPoint2(middle);
             _data.BitDouble(middle[2]);
-            // Bit 1 where the text is where the dimension puts it; AutoCAD sets 2 and 8 besides in every dimension it wrote, but
-            // for the dimensional constraints of a dynamic block, which have no block of their picture and which its DXF gives
-            // with no block (2) and a type (70) without the bit 32 every other dimension has.
-            bool constraint = !dimension.Has(2) && (flags & 32) == 0;
-            _data.RawChar(((flags & 128) != 0 ? 0 : 1) | (constraint ? 0 : 2) | 8);
+            // Bit 1 where the text is where the dimension puts it; bit 2 mirrors flag 32 of group 70 (the block belongs to
+            // this dimension alone: clear for dimensional constraints and for dimensions inside a block shifted by group 12).
+            _data.RawChar(((flags & 128) != 0 ? 0 : 1) | ((flags & 32) != 0 ? 2 : 0) | 8);
             T(dimension.Text(1));
             _data.BitDouble(Radians(dimension.Double(53)));
             _data.BitDouble(Radians(dimension.Double(51)));
@@ -960,7 +961,19 @@ namespace GeometryHelper.Dwg
                 _data.Bit(dimension.Int(75) != 0);
             }
 
-            _data.RawPoint2(dimension.Point(12));
+            if (dimension.Has(12))
+            {
+                double[] placed = dimension.Point(12);
+                GeoPoint3 ocs = DxfEntity.WorldToOcs(
+                    DxfEntity.UnitNormal(normal),
+                    new GeoPoint3(placed[0], placed[1], placed[2])
+                );
+                _data.RawPoint2(new[] { ocs.X, ocs.Y });
+            }
+            else
+            {
+                _data.RawPoint2(new[] { 0.0, 0.0 });
+            }
 
             switch (type)
             {

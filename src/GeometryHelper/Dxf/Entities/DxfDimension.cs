@@ -162,6 +162,33 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The measurement as AutoCAD 2021 writes it in group 42 with the dimension's block: <see cref="Measurement"/> scaled by
+        /// <see cref="Dimlfac"/> for a length (a negative factor taken as its magnitude in paper space and 1 in model space, not
+        /// rounded by <see cref="Dimrnd"/>), and <see cref="Measurement"/> itself for an angular dimension.
+        /// </summary>
+        internal double RecordedMeasurement
+        {
+            get
+            {
+                double measured = Measurement;
+
+                if (double.IsNaN(measured) || double.IsInfinity(measured) || IsAngular)
+                {
+                    return measured;
+                }
+
+                return DxfDimFormat.ScaleLength(measured, Dimlfac, InPaperSpace);
+            }
+        }
+
+        private bool IsAngular => this is DxfLineAngularDimension2 || this is DxfPoint3AngularDimension;
+
+        private bool InPaperSpace =>
+            Owner is DxfBlockTableRecord owner
+            && owner.IsLayout
+            && !string.Equals(owner.Name, "*Model_Space", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
         /// Gets or sets the text the dimension writes (group 1), as AutoCAD's <c>DimensionText</c>: empty or <c>&lt;&gt;</c> for the
         /// measurement, <c>&lt;&gt; TYP</c> for the measurement and TYP after it, a single space for none; each escape of four
         /// digits read as the letter it stands for, as AutoCAD 2021 reads it, <c>&lt;&gt; \U+0110</c> giving &lt;&gt; Đ; empty
@@ -453,6 +480,23 @@ namespace GeometryHelper.Dxf
                             );
                         }
                     }
+
+                    // Group 12 is written in world coordinates in DXF, projected onto the elevation plane along the normal.
+                    bool inSub = g.Find(12, g.Base) < 0 && g.Marked && g.Find(12, g.Sub) >= 0;
+                    DxfDimGroups.Range placedPart = inSub ? g.Sub : g.Base;
+
+                    if (g.Find(12, placedPart) >= 0)
+                    {
+                        GeoVector3 normal = Normal;
+                        GeoPoint3 ocs = WorldToOcs(normal, g.Point(12, placedPart, Origin));
+                        g.SetPoint(
+                            12,
+                            OcsToWorld(normal, new GeoPoint3(ocs.X, ocs.Y, value)),
+                            placedPart,
+                            inSub ? SubOrder : BaseOrder,
+                            Origin
+                        );
+                    }
                 });
             }
         }
@@ -593,20 +637,50 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the point the block that draws the dimension is placed at (group 12, written in the system of the normal), as
-        /// AutoCAD's <c>DimBlockPosition</c>: in world coordinates; the origin where the record gives none, the block then drawn
-        /// where it stands.
+        /// Gets the point the block that draws the dimension is placed at (group 12, written in world coordinates in DXF and
+        /// projected onto the dimension's elevation plane along <see cref="Normal"/>), as AutoCAD's <c>DimBlockPosition</c>:
+        /// in world coordinates; at the dimension's elevation along its normal (the origin when elevation is zero) where the
+        /// record gives no group 12.
         /// </summary>
         public GeoPoint3 DimBlockPosition
         {
             get
             {
                 DxfDimGroups g = Own();
-                return OcsToWorld(
-                    Normal,
-                    g.Find(12, g.Base) >= 0 ? g.Point(12, g.Base, Origin) : g.Point(12, g.Sub, Origin)
-                );
+                GeoVector3 normal = Normal;
+                double elevation = g.Point(11, g.Base, Origin).Z;
+                bool hasBase = g.Find(12, g.Base) >= 0;
+                bool hasSub = !hasBase && g.Find(12, g.Sub) >= 0;
+
+                if (!hasBase && !hasSub)
+                {
+                    return elevation == 0.0 ? Origin : OcsToWorld(normal, new GeoPoint3(0.0, 0.0, elevation));
+                }
+
+                GeoPoint3 wcs = hasBase ? g.Point(12, g.Base, Origin) : g.Point(12, g.Sub, Origin);
+                GeoPoint3 ocs = WorldToOcs(normal, wcs);
+                return OcsToWorld(normal, new GeoPoint3(ocs.X, ocs.Y, elevation));
             }
+        }
+
+        /// <summary>Takes out the block's placement (groups 12, 22, 32) when the picture is drawn anew at the dimension's own points.</summary>
+        internal void ClearDimBlockPosition()
+        {
+            DxfDimGroups now = Own();
+
+            if (now.Find(12, now.All) < 0 && now.Find(22, now.All) < 0 && now.Find(32, now.All) < 0)
+            {
+                return;
+            }
+
+            Write(g =>
+            {
+                foreach (int code in new[] { 12, 22, 32 })
+                {
+                    g.Set(code, null, g.Base, BaseOrder);
+                    g.Set(code, null, g.Sub, SubOrder);
+                }
+            });
         }
 
         /// <summary>
@@ -1697,12 +1771,7 @@ namespace GeometryHelper.Dxf
         public string FormatMeasurement(double measurement, string dimensionText)
         {
             Guard.Finite(measurement, nameof(measurement), "The measurement has to be a finite number.");
-            bool angular = this is DxfLineAngularDimension2 || this is DxfPoint3AngularDimension;
-            bool paperSpace =
-                Owner is DxfBlockTableRecord owner
-                && owner.IsLayout
-                && !string.Equals(owner.Name, "*Model_Space", StringComparison.OrdinalIgnoreCase);
-            return DxfDimFormat.Text(dimensionText, measurement, angular, paperSpace, name => Get(V(name)));
+            return DxfDimFormat.Text(dimensionText, measurement, IsAngular, InPaperSpace, name => Get(V(name)));
         }
 
         #endregion
@@ -2096,21 +2165,30 @@ namespace GeometryHelper.Dxf
                 .AsReadOnly();
         }
 
+        /// <summary>Whether the dimension lies in the world XY plane (<see cref="Normal"/> is (0, 0, 1) within <see cref="Tolerance.EqualVector"/>).</summary>
+        internal bool HasFlatNormal => IsFlatNormal(Normal);
+
+        private static bool IsFlatNormal(GeoVector3 normal)
+        {
+            double slack = Tolerance.Default.EqualVector;
+            return Math.Abs(normal.X) <= slack && Math.Abs(normal.Y) <= slack && Math.Abs(normal.Z - 1.0) <= slack;
+        }
+
         /// <summary>The transformation that places the entities of the block that draws the dimension where the dimension draws them (<see cref="Explode"/>, <see cref="GeometricExtents"/>).</summary>
-        private GeoTransform3 PicturePlacing(DxfBlockTableRecord block)
+        internal GeoTransform3 PicturePlacing(DxfBlockTableRecord block)
         {
             GeoVector3 normal = Normal;
-            double slack = Tolerance.Default.EqualVector;
-            GeoTransform3 placing = GeoTransform3.Translation(DimBlockPosition.ToVector());
+            GeoPoint3 at = DimBlockPosition;
+            GeoVector3 origin = block.Origin.ToVector();
 
-            if (Math.Abs(normal.X) > slack || Math.Abs(normal.Y) > slack || Math.Abs(normal.Z - 1.0) > slack)
+            if (IsFlatNormal(normal))
             {
-                double elevation = Own().Point(11, Own().Base, Origin).Z;
-                placing =
-                    placing * Frame(normal, false) * GeoTransform3.Translation(new GeoVector3(0.0, 0.0, elevation));
+                return GeoTransform3.Translation(at.ToVector().Subtract(origin));
             }
 
-            return placing * GeoTransform3.Translation(block.Origin.ToVector().Negate());
+            return GeoTransform3.Translation(at.ToVector())
+                * Frame(normal, false)
+                * GeoTransform3.Translation(origin.Negate());
         }
 
         /// <summary>
@@ -2349,11 +2427,10 @@ namespace GeometryHelper.Dxf
             return at <= sweep ? sweep : 2.0 * Math.PI - sweep;
         }
 
-        /// <summary>The kind's own points written in the system of the normal, each with whether it is of the kind's part: the text's (11), the block's (12) where it stands, and the kind's own.</summary>
+        /// <summary>The kind's own points written in the system of the normal, each with whether it is of the kind's part: the text's (11) and the kind's own.</summary>
         private IEnumerable<KeyValuePair<int, bool>> OcsPoints(DxfDimGroups g)
         {
             yield return new KeyValuePair<int, bool>(11, false);
-            yield return new KeyValuePair<int, bool>(12, g.Find(12, g.Base) < 0 && g.Marked && g.Find(12, g.Sub) >= 0);
 
             foreach (int code in PlanePoints)
             {
@@ -2361,10 +2438,11 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>The points written in world coordinates: the definition point (10) and the kind's own.</summary>
+        /// <summary>The points written in world coordinates: the definition point (10), the block's placement (12) where it stands, and the kind's own.</summary>
         private IEnumerable<KeyValuePair<int, bool>> WcsPoints(DxfDimGroups g)
         {
             yield return new KeyValuePair<int, bool>(10, false);
+            yield return new KeyValuePair<int, bool>(12, g.Find(12, g.Base) < 0 && g.Marked && g.Find(12, g.Sub) >= 0);
 
             foreach (int code in WorldPoints)
             {

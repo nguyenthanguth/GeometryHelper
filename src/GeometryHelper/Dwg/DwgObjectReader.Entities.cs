@@ -2427,7 +2427,7 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            _data.RawPoint2();
+            double[] cloneInsert = _data.RawPoint2();
 
             // The points of the kind, under their DXF codes 10 and 13 to 16; an angle of 50 or 52 and the leader length.
             var points = new double[17][];
@@ -2506,10 +2506,11 @@ namespace GeometryHelper.Dwg
                 _object.Add(280, version);
             }
 
-            // A dimensional constraint of a dynamic block has no block of its picture (bit 2 of its flags is clear), and AutoCAD's
-            // DXF gives it with no block (2) and a type (70) without the bit 32, left out where it is 0.
+            // A dimensional constraint of a dynamic block has no block of its picture (bit 2 of its flags is clear), and a
+            // dimension placed inside a block with a non-origin base point keeps its picture at the old coordinates with bit 2
+            // clear and clone_ins_pt (group 12) holding the offset; AutoCAD's DXF writes group 70 without bit 32 (omitted when 0).
             bool constraint = block == 0 && (flags & 2) == 0;
-            int dimensionType = kind | ((flags & 1) == 0 ? 128 : 0) | extra | (constraint ? 0 : 32);
+            int dimensionType = kind | ((flags & 1) == 0 ? 128 : 0) | extra | ((flags & 2) != 0 ? 32 : 0);
 
             if (!constraint)
             {
@@ -2519,7 +2520,16 @@ namespace GeometryHelper.Dwg
             _object.AddPoint(10, points[10]);
             _object.AddPoint(11, new[] { middle[0], middle[1], elevation });
 
-            if (!constraint || dimensionType != 0)
+            if (cloneInsert[0] != 0.0 || cloneInsert[1] != 0.0)
+            {
+                GeoPoint3 placed = DxfEntity.OcsToWorld(
+                    DxfEntity.UnitNormal(normal),
+                    new GeoPoint3(cloneInsert[0], cloneInsert[1], elevation)
+                );
+                _object.AddPoint(12, new[] { placed.X, placed.Y, placed.Z });
+            }
+
+            if (dimensionType != 0)
             {
                 _object.Add(70, dimensionType);
             }
