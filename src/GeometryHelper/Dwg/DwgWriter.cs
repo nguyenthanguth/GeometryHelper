@@ -78,7 +78,7 @@ namespace GeometryHelper.Dwg
         {
             Need(database, nameof(database));
             Need(path, nameof(path));
-            File.WriteAllBytes(path, ToDwg(database.ToText(), version));
+            File.WriteAllBytes(path, ToDwg(database, version));
         }
 
         /// <summary>
@@ -93,7 +93,7 @@ namespace GeometryHelper.Dwg
         {
             Need(database, nameof(database));
             Need(stream, nameof(stream));
-            byte[] bytes = ToDwg(database.ToText(), version);
+            byte[] bytes = ToDwg(database, version);
             stream.Write(bytes, 0, bytes.Length);
         }
 
@@ -182,50 +182,89 @@ namespace GeometryHelper.Dwg
         {
             int target = DxfVersions.Number(named);
 
-            if (target == DxfVersions.Number(DefaultVersion))
-            {
-                return text;
-            }
-
-            int source = SourceOf(text);
-
-            if (source == target || source < DxfVersions.Number("AC1015"))
+            if (!NeedsConversion(DwgDrawing.SourceOf(text), target))
             {
                 return text;
             }
 
             var told = new List<string>();
             string converted = DxfVersionConverter.Convert(text, target, told, null, true);
+            LogConversion(named, told);
+            return converted;
+        }
 
+        private static bool NeedsConversion(int source, int target) =>
+            target != DxfVersions.Number(DefaultVersion) && source != target && source >= DxfVersions.Number("AC1015");
+
+        private static void LogConversion(string named, List<string> told)
+        {
             if (told.Count > 0)
             {
                 GeometryHelperLog.Info("DwgWriter: for " + named + ": " + string.Join(" ", told));
             }
-
-            return converted;
         }
 
-        /// <summary>The number of the version a DXF text names in its header (<c>$ACADVER</c>), 1015 for AC1015; -1 where it names none.</summary>
-        private static int SourceOf(string text)
+        /// <summary>
+        /// The bytes of the DWG file of <paramref name="database"/> in <paramref name="version"/>, streamed from the
+        /// database's records without building a whole-drawing DXF string.
+        /// </summary>
+        internal static byte[] ToDwg(DxfDatabase database, string version) => ToDwg(database, version, out _);
+
+        /// <summary>
+        /// The bytes of the DWG file of <paramref name="database"/> in <paramref name="version"/>, with the types of record
+        /// left out, each with how many, in ordinal order of the type.
+        /// </summary>
+        internal static byte[] ToDwg(DxfDatabase database, string version, out IDictionary<string, int> leftOut) =>
+            ToDwg(database, version, out leftOut, null);
+
+        /// <summary>
+        /// The bytes of the DWG file of <paramref name="database"/>, as
+        /// <see cref="ToDwg(DxfDatabase, string, out IDictionary{string, int})"/>, telling progress as a share from 0 to 1.
+        /// </summary>
+        internal static byte[] ToDwg(
+            DxfDatabase database,
+            string version,
+            out IDictionary<string, int> leftOut,
+            IProgress<double> progress
+        ) => ToDwg(database, version, out leftOut, progress, null);
+
+        /// <summary>
+        /// The bytes of the DWG file of <paramref name="database"/>, as
+        /// <see cref="ToDwg(DxfDatabase, string, out IDictionary{string, int}, IProgress{double})"/>, written as a drawing
+        /// template whose description is <paramref name="templateDescription"/> (null or empty for none), without building a
+        /// whole-drawing DXF string.
+        /// </summary>
+        internal static byte[] ToDwg(
+            DxfDatabase database,
+            string version,
+            out IDictionary<string, int> leftOut,
+            IProgress<double> progress,
+            string templateDescription
+        )
         {
-            int at = text.IndexOf("$ACADVER", StringComparison.Ordinal);
+            Need(database, nameof(database));
+            string named = Check(version);
+            ProgressSteps steps = ProgressSteps.Of(progress);
+            DwgDrawing drawing = DrawingOf(database.File, named, steps);
+            return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
+        }
 
-            if (at < 0)
+        private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)
+        {
+            int target = DxfVersions.Number(named);
+
+            if (
+                target == DxfVersions.Number(DefaultVersion)
+                || !NeedsConversion(DxfVersions.Number(file.CurrentVersion()), target)
+            )
             {
-                return -1;
+                return DwgDrawing.Parse(file, steps);
             }
 
-            // $ACADVER, the code 1 line, then the value line.
-            int line = text.IndexOf('\n', at);
-            line = line < 0 ? -1 : text.IndexOf('\n', line + 1);
-
-            if (line < 0)
-            {
-                return -1;
-            }
-
-            int end = text.IndexOf('\n', line + 1);
-            return DxfVersions.Number(text.Substring(line + 1, (end < 0 ? text.Length : end) - line - 1));
+            var told = new List<string>();
+            DwgDrawing drawing = DwgDrawing.ParseConverted(file, target, told, steps);
+            LogConversion(named, told);
+            return drawing;
         }
 
         /// <summary>The bytes of the DWG file of the DXF <paramref name="text"/> in <paramref name="version"/>.</summary>
@@ -267,6 +306,17 @@ namespace GeometryHelper.Dwg
             string named = Check(version);
             ProgressSteps steps = ProgressSteps.Of(progress);
             DwgDrawing drawing = DwgDrawing.Parse(InVersion(text, named), steps);
+            return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
+        }
+
+        private static byte[] WriteDrawing(
+            DwgDrawing drawing,
+            string named,
+            ProgressSteps steps,
+            string templateDescription,
+            out IDictionary<string, int> leftOut
+        )
+        {
             drawing.TemplateDescription = templateDescription;
             drawing.SatBodiesToSab(AcisFormat.For(named));
             byte[] bytes = DwgFileWriter.Write(drawing, named, out DwgFileWriter writer, steps);

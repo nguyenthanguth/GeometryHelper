@@ -97,18 +97,19 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// Takes apart the text of a DXF file as <see cref="Parse(string)"/>, how far it has got told to
-        /// <paramref name="progress"/> (null for none): the lines read to 0.45 of the whole, the records made of them to 0.55.
+        /// <paramref name="progress"/> (null for none): the lines read to 0.50 of the whole, the owners linked to 0.55.
         /// </summary>
         public static DwgDrawing Parse(string text, ProgressSteps progress)
         {
-            var drawing = new DwgDrawing();
-            var groups = new List<KeyValuePair<int, string>>();
+            int source = SourceOf(text);
+            var builder = new Builder(source > 0 && source < 1021);
             int at = 0;
-            progress?.Stage(0.0, 0.45);
+            int count = 0;
+            progress?.Stage(0.0, 0.50);
 
             while (at < text.Length)
             {
-                if ((groups.Count & 4095) == 0)
+                if ((count++ & 4095) == 0)
                 {
                     progress?.Report(at, text.Length);
                 }
@@ -127,51 +128,107 @@ namespace GeometryHelper.Dwg
                     );
                 }
 
-                groups.Add(new KeyValuePair<int, string>(code, Line(text, ref at)));
+                builder.Add(code, Line(text, ref at));
             }
 
-            progress?.Stage(0.45, 0.55);
-            Letters(groups);
-            drawing.Read(groups);
-            progress?.Report(1.0);
-            return drawing;
+            return builder.Finish(progress);
         }
 
         /// <summary>
-        /// Puts the letters of a DXF of R2004 and before in place of their escapes. A DXF of those versions holds a letter beyond
-        /// its code page as <c>\U+1EDB</c> and a letter of a multibyte code page as <c>\M+182A0</c> (the Shift-JIS a), where the
-        /// DWG this is written as keeps the letter, and AutoCAD finds a symbol name that still holds the escape
-        /// "Un-normalized" (AUDIT). A DXF of R2007 and later holds the letters themselves, so an escape typed in a text of that
-        /// is the text and is left.
+        /// Takes apart a <see cref="DxfFile"/> straight from its byte slices without building a whole-file DXF string.
         /// </summary>
-        private static void Letters(List<KeyValuePair<int, string>> groups)
+        internal static DwgDrawing Parse(DxfFile file, ProgressSteps progress)
         {
-            int at = groups.FindIndex(g => g.Key == 9 && g.Value.Trim() == "$ACADVER");
+            int source = DxfVersions.Number(file.CurrentVersion());
+            var builder = new Builder(source > 0 && source < 1021);
+            int count = 0;
+            progress?.Stage(0.0, 0.50);
 
-            if (
-                at < 0
-                || at + 1 >= groups.Count
-                || groups[at + 1].Key != 1
-                || string.CompareOrdinal(groups[at + 1].Value.Trim(), "AC1021") >= 0
-            )
+            file.ReadGroups(
+                (code, value, read, total) =>
+                {
+                    if ((count++ & 4095) == 0)
+                    {
+                        progress?.Report(read, total);
+                    }
+
+                    builder.Add(code, value);
+                    return true;
+                },
+                out _
+            );
+
+            return builder.Finish(progress);
+        }
+
+        /// <summary>
+        /// Converts a <see cref="DxfFile"/> to <paramref name="target"/> and takes the converted groups apart directly,
+        /// without building a whole-file DXF string on input or output.
+        /// </summary>
+        internal static DwgDrawing ParseConverted(DxfFile file, int target, IList<string> told, ProgressSteps progress)
+        {
+            // After conversion to target (AC1015..AC1027), $ACADVER is target; R2004 (1018) and older decode escapes.
+            var builder = new Builder(target < 1021);
+            DxfVersionConverter.ConvertGroups(file, target, told, progress, builder.Add);
+            return builder.Finish(progress);
+        }
+
+        /// <summary>
+        /// The version number a DXF text names in its header (<c>$ACADVER</c>), 1015 for AC1015; -1 where it names none.
+        /// Used both to decide version conversion and to decode <c>\U+XXXX</c>/<c>\M+...</c> escapes for R2004 and earlier.
+        /// </summary>
+        internal static int SourceOf(string text)
+        {
+            if (text.IndexOf("$ACADVER", StringComparison.Ordinal) < 0)
             {
-                return;
+                return -1;
             }
 
-            for (int i = 0; i < groups.Count; i++)
+            int at = 0;
+
+            while (at < text.Length)
             {
-                string value = groups[i].Value;
+                string codeLine = Line(text, ref at);
 
-                if (value.IndexOf('\\') >= 0)
+                if (at >= text.Length && codeLine.Trim().Length == 0)
                 {
-                    string letters = DxfReader.Decode(value);
+                    return -1;
+                }
 
-                    if (!ReferenceEquals(letters, value))
+                if (!int.TryParse(codeLine.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int code))
+                {
+                    return -1;
+                }
+
+                string value = Line(text, ref at);
+
+                if (code == 9 && value.Trim() == "$ACADVER")
+                {
+                    if (at >= text.Length)
                     {
-                        groups[i] = new KeyValuePair<int, string>(groups[i].Key, letters);
+                        return -1;
                     }
+
+                    string nextCode = Line(text, ref at);
+
+                    if (
+                        !int.TryParse(
+                            nextCode.Trim(),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int verCode
+                        )
+                        || verCode != 1
+                    )
+                    {
+                        return -1;
+                    }
+
+                    return DxfVersions.Number(Line(text, ref at));
                 }
             }
+
+            return -1;
         }
 
         private static string Line(string text, ref int at)
@@ -189,87 +246,433 @@ namespace GeometryHelper.Dwg
             return line;
         }
 
-        private void Read(List<KeyValuePair<int, string>> groups)
+        /// <summary>
+        /// Single-pass streaming builder of a <see cref="DwgDrawing"/> from (code, value) pairs: builds each section and
+        /// record directly as pairs arrive without holding a whole-file list of groups.
+        /// </summary>
+        private sealed class Builder
         {
-            int i = 0;
+            private readonly DwgDrawing _drawing = new DwgDrawing();
+            private readonly bool _decodeEscapes;
+            private bool _expectSectionName;
+            private string _section;
+            private List<KeyValuePair<int, string>> _headerGroups;
+            private string _headerVar;
+            private string _customTag;
+            private bool _inAcdsRecord;
+            private ulong _acdsHandle;
+            private int _acdsSize;
+            private List<byte> _acdsBytes;
+            private int _thumbSize = -1;
+            private List<byte> _thumbBytes;
+            private DwgRecord _record;
+            private DwgRecord _table;
+            private DwgRecord _holder;
+            private DwgRecord _block;
 
-            while (i < groups.Count)
+            internal Builder(bool decodeEscapes)
             {
-                if (groups[i].Key != 0 || groups[i].Value.Trim() != "SECTION" || i + 1 >= groups.Count)
+                _decodeEscapes = decodeEscapes;
+            }
+
+            internal void Add(int code, string value)
+            {
+                if (_decodeEscapes && value.IndexOf('\\') >= 0)
                 {
-                    i++;
-                    continue;
+                    value = DxfReader.Decode(value);
                 }
 
-                string section = groups[i + 1].Value.Trim();
-                i += 2;
-                int end = i;
-
-                while (end < groups.Count && !(groups[end].Key == 0 && groups[end].Value.Trim() == "ENDSEC"))
+                if (_expectSectionName)
                 {
-                    end++;
+                    _expectSectionName = false;
+                    StartSection(value.Trim());
+                    return;
                 }
 
-                if (section == "HEADER")
+                if (_section == null)
                 {
-                    ReadHeader(groups, i, end);
-                }
-                else if (section == "ACDSDATA")
-                {
-                    ReadAcisData(groups, i, end);
-                }
-                else if (section == "THUMBNAILIMAGE")
-                {
-                    ReadThumbnail(groups, i, end);
-                }
-                else
-                {
-                    List<DwgRecord> records = Records(groups, i, end);
-
-                    switch (section)
+                    if (code == 0 && value.Trim() == "SECTION")
                     {
-                        case "CLASSES":
-                            Classes.AddRange(records);
-                            break;
-                        case "TABLES":
-                            ReadTables(records);
-                            break;
-                        case "BLOCKS":
-                            ReadBlocks(records);
-                            break;
-                        case "ENTITIES":
-                            Entities.AddRange(Nest(records));
-                            break;
-                        case "OBJECTS":
-                            Objects.AddRange(records);
-                            break;
+                        _expectSectionName = true;
+                    }
+
+                    return;
+                }
+
+                if (code == 0 && value.Trim() == "ENDSEC")
+                {
+                    EndSection();
+                    return;
+                }
+
+                switch (_section)
+                {
+                    case "HEADER":
+                        AddHeader(code, value);
+                        break;
+                    case "ACDSDATA":
+                        AddAcisData(code, value);
+                        break;
+                    case "THUMBNAILIMAGE":
+                        AddThumbnail(code, value);
+                        break;
+                    default:
+                        AddRecordGroup(code, value);
+                        break;
+                }
+            }
+
+            internal DwgDrawing Finish(ProgressSteps progress)
+            {
+                if (_section != null)
+                {
+                    EndSection();
+                }
+
+                progress?.Stage(0.50, 0.55);
+
+                foreach (DwgRecord entity in _drawing.Entities)
+                {
+                    _drawing.Own(entity.Owner, entity);
+                }
+
+                foreach (DwgRecord block in _drawing.Blocks)
+                {
+                    ulong owner = block.Owner;
+                    _drawing.BlockEnds[owner] = new[]
+                    {
+                        block,
+                        block.Entities.Count > 0 && block.Entities[block.Entities.Count - 1].Type == "ENDBLK"
+                            ? block.Entities[block.Entities.Count - 1]
+                            : null,
+                    };
+
+                    foreach (DwgRecord entity in block.Entities)
+                    {
+                        if (entity.Type != "ENDBLK")
+                        {
+                            _drawing.Own(owner, entity);
+                        }
                     }
                 }
 
-                i = end + 1;
+                progress?.Report(1.0);
+                return _drawing;
             }
 
-            foreach (DwgRecord entity in Entities)
+            private void StartSection(string name)
             {
-                Own(entity.Owner, entity);
+                _section = name;
+                _headerGroups = null;
+                _headerVar = null;
+                _customTag = null;
+                _inAcdsRecord = false;
+                _acdsHandle = 0;
+                _acdsSize = -1;
+                _acdsBytes = null;
+                _thumbSize = -1;
+                _thumbBytes = name == "THUMBNAILIMAGE" ? new List<byte>() : null;
+                _record = null;
+                _table = null;
+                _holder = null;
+                _block = null;
             }
 
-            foreach (DwgRecord block in Blocks)
+            private void EndSection()
             {
-                ulong owner = block.Owner;
-                BlockEnds[owner] = new[]
+                if (_section == "ACDSDATA")
                 {
-                    block,
-                    block.Entities.Count > 0 && block.Entities[block.Entities.Count - 1].Type == "ENDBLK"
-                        ? block.Entities[block.Entities.Count - 1]
-                        : null,
-                };
-
-                foreach (DwgRecord entity in block.Entities)
+                    FlushAcisRecord();
+                }
+                else if (_section == "THUMBNAILIMAGE")
                 {
-                    if (entity.Type != "ENDBLK")
+                    if (
+                        _drawing.Thumbnail == null
+                        && _thumbSize > 0
+                        && _thumbBytes != null
+                        && _thumbBytes.Count >= _thumbSize
+                    )
                     {
-                        Own(owner, entity);
+                        _drawing.Thumbnail = _thumbBytes.GetRange(0, _thumbSize).ToArray();
+                    }
+                }
+                else if (_section != "HEADER")
+                {
+                    FlushRecord();
+                }
+
+                _section = null;
+                _headerGroups = null;
+                _headerVar = null;
+                _customTag = null;
+                _acdsBytes = null;
+                _thumbBytes = null;
+                _record = null;
+                _table = null;
+                _holder = null;
+                _block = null;
+            }
+
+            private void AddHeader(int code, string value)
+            {
+                if (code == 9)
+                {
+                    string name = value.Trim().TrimStart('$');
+                    _headerVar = name;
+                    _headerGroups = new List<KeyValuePair<int, string>>();
+
+                    if (!_drawing._header.ContainsKey(name))
+                    {
+                        _drawing._header[name] = _headerGroups;
+                        _drawing.HeaderNames.Add(name);
+                    }
+                }
+                else if (_headerGroups != null)
+                {
+                    _headerGroups.Add(new KeyValuePair<int, string>(code, value));
+
+                    // A custom property: its name, then its value in the variable after it; a name with no value has an empty one.
+                    if (code == 1 && _headerVar == "CUSTOMPROPERTYTAG")
+                    {
+                        _customTag = value;
+                    }
+                    else if (code == 1 && _headerVar == "CUSTOMPROPERTY")
+                    {
+                        _drawing.CustomProperties.Add(
+                            new KeyValuePair<string, string>(_customTag ?? string.Empty, value)
+                        );
+                        _customTag = null;
+                    }
+                }
+            }
+
+            private void AddAcisData(int code, string value)
+            {
+                if (code == 0)
+                {
+                    FlushAcisRecord();
+
+                    if (value.Trim() == "ACDSRECORD")
+                    {
+                        _inAcdsRecord = true;
+                        _acdsHandle = 0;
+                        _acdsSize = -1;
+                        _acdsBytes = new List<byte>();
+                    }
+
+                    return;
+                }
+
+                if (!_inAcdsRecord)
+                {
+                    return;
+                }
+
+                switch (code)
+                {
+                    case 320:
+                        _acdsHandle = DwgRecord.Hex(value);
+                        break;
+                    case 94:
+                        _acdsSize = DwgRecord.Int(value);
+                        break;
+                    case 310:
+                        if (_acdsSize >= 0)
+                        {
+                            _acdsBytes.AddRange(DwgObjectWriter.Unhex(value));
+                        }
+
+                        break;
+                }
+            }
+
+            private void FlushAcisRecord()
+            {
+                if (!_inAcdsRecord)
+                {
+                    return;
+                }
+
+                _inAcdsRecord = false;
+
+                if (
+                    _acdsHandle != 0
+                    && _acdsSize > 0
+                    && _acdsBytes.Count >= _acdsSize
+                    && !_drawing.AcisData.Exists(data => data.Key == _acdsHandle)
+                )
+                {
+                    _drawing.AcisData.Add(
+                        new KeyValuePair<ulong, byte[]>(_acdsHandle, _acdsBytes.GetRange(0, _acdsSize).ToArray())
+                    );
+                }
+
+                _acdsBytes = null;
+            }
+
+            private void AddThumbnail(int code, string value)
+            {
+                if (code == 90 && _thumbSize < 0)
+                {
+                    _thumbSize = DwgRecord.Int(value);
+                }
+                else if (code == 310)
+                {
+                    _thumbBytes.AddRange(DwgObjectWriter.Unhex(value));
+                }
+            }
+
+            private void AddRecordGroup(int code, string value)
+            {
+                if (code == 0)
+                {
+                    FlushRecord();
+                    _record = new DwgRecord { Type = value.Trim() };
+                }
+                else
+                {
+                    _record?.Groups.Add(new KeyValuePair<int, string>(code, value));
+                }
+            }
+
+            private void FlushRecord()
+            {
+                DwgRecord record = _record;
+
+                if (record == null)
+                {
+                    return;
+                }
+
+                _record = null;
+                record.Split();
+
+                if (record.Handle != 0)
+                {
+                    _drawing.All.Add(record);
+
+                    if (!_drawing.ByHandle.ContainsKey(record.Handle))
+                    {
+                        _drawing.ByHandle[record.Handle] = record;
+                    }
+                }
+                else if (record.Type != "CLASS" && record.Type != "ENDTAB")
+                {
+                    _drawing.WithoutHandle.TryGetValue(record.Type, out int count);
+                    _drawing.WithoutHandle[record.Type] = count + 1;
+                }
+
+                switch (_section)
+                {
+                    case "CLASSES":
+                        _drawing.Classes.Add(record);
+                        break;
+                    case "TABLES":
+                        AddTableRecord(record);
+                        break;
+                    case "BLOCKS":
+                        if (NestRecord(record))
+                        {
+                            AddBlockRecord(record);
+                        }
+
+                        break;
+                    case "ENTITIES":
+                        if (NestRecord(record))
+                        {
+                            _drawing.Entities.Add(record);
+                        }
+
+                        break;
+                    case "OBJECTS":
+                        _drawing.Objects.Add(record);
+                        break;
+                }
+            }
+
+            private bool NestRecord(DwgRecord record)
+            {
+                if (_holder != null && (record.Type == "VERTEX" || record.Type == "ATTRIB"))
+                {
+                    _holder.Owned.Add(record);
+                    record.Container = _holder.Handle;
+                    return false;
+                }
+
+                if (_holder != null && record.Type == "SEQEND")
+                {
+                    _holder.SeqEnd = record;
+                    record.Container = _holder.Handle;
+                    _holder = null;
+                    return false;
+                }
+
+                _holder = null;
+
+                if (record.Type == "POLYLINE" || (record.Type == "INSERT" && record.Of(null).Int(66) == 1))
+                {
+                    _holder = record;
+                    record.Owned = new List<DwgRecord>();
+                }
+
+                return true;
+            }
+
+            private void AddTableRecord(DwgRecord record)
+            {
+                if (record.Type == "TABLE")
+                {
+                    _table = record;
+                    _table.Records = new List<DwgRecord>();
+                    _drawing.Tables.Add(_table);
+
+                    // The head of a TABLE is its name and its handle before the subclass marker.
+                    foreach (KeyValuePair<int, string> group in record.Groups)
+                    {
+                        if (group.Key == 2)
+                        {
+                            record.Type = "TABLE:" + group.Value.Trim();
+                            break;
+                        }
+                    }
+                }
+                else if (record.Type == "ENDTAB")
+                {
+                    _table = null;
+                }
+                else if (_table != null)
+                {
+                    _table.Records.Add(record);
+                    string name = record.Of(null).Text(2).Trim();
+
+                    if (!_drawing._names.TryGetValue(record.Type, out Dictionary<string, ulong> names))
+                    {
+                        names = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
+                        _drawing._names[record.Type] = names;
+                    }
+
+                    if (!names.ContainsKey(name))
+                    {
+                        names[name] = record.Handle;
+                    }
+                }
+            }
+
+            private void AddBlockRecord(DwgRecord record)
+            {
+                if (record.Type == "BLOCK")
+                {
+                    _block = record;
+                    _block.Entities = new List<DwgRecord>();
+                    _drawing.Blocks.Add(_block);
+                }
+                else if (_block != null)
+                {
+                    _block.Entities.Add(record);
+
+                    if (record.Type == "ENDBLK")
+                    {
+                        _block = null;
                     }
                 }
             }
@@ -285,263 +688,6 @@ namespace GeometryHelper.Dwg
 
             entity.Container = owner;
             list.Add(entity);
-        }
-
-        private void ReadHeader(List<KeyValuePair<int, string>> groups, int from, int to)
-        {
-            List<KeyValuePair<int, string>> current = null;
-            string variable = null;
-            string tag = null;
-
-            for (int i = from; i < to; i++)
-            {
-                if (groups[i].Key == 9)
-                {
-                    string name = groups[i].Value.Trim().TrimStart('$');
-                    variable = name;
-                    current = new List<KeyValuePair<int, string>>();
-
-                    if (!_header.ContainsKey(name))
-                    {
-                        _header[name] = current;
-                        HeaderNames.Add(name);
-                    }
-                }
-                else if (current != null)
-                {
-                    current.Add(groups[i]);
-
-                    // A custom property: its name, then its value in the variable after it; a name with no value has an empty one.
-                    if (groups[i].Key == 1 && variable == "CUSTOMPROPERTYTAG")
-                    {
-                        tag = groups[i].Value;
-                    }
-                    else if (groups[i].Key == 1 && variable == "CUSTOMPROPERTY")
-                    {
-                        CustomProperties.Add(new KeyValuePair<string, string>(tag ?? string.Empty, groups[i].Value));
-                        tag = null;
-                    }
-                }
-            }
-        }
-
-        /// <summary>
-        /// The records of ACIS data of the section ACDSDATA: each ACDSRECORD that names an entity (320) and gives bytes (94,
-        /// then 310 in hex); the schemas and the records of anything else are passed over.
-        /// </summary>
-        private void ReadAcisData(List<KeyValuePair<int, string>> groups, int from, int to)
-        {
-            for (int i = from; i < to; i++)
-            {
-                if (groups[i].Key != 0 || groups[i].Value.Trim() != "ACDSRECORD")
-                {
-                    continue;
-                }
-
-                ulong handle = 0;
-                int size = -1;
-                var bytes = new List<byte>();
-
-                for (i++; i < to && groups[i].Key != 0; i++)
-                {
-                    switch (groups[i].Key)
-                    {
-                        case 320:
-                            handle = DwgRecord.Hex(groups[i].Value);
-                            break;
-                        case 94:
-                            size = DwgRecord.Int(groups[i].Value);
-                            break;
-                        case 310:
-                            if (size >= 0)
-                            {
-                                bytes.AddRange(DwgObjectWriter.Unhex(groups[i].Value));
-                            }
-
-                            break;
-                    }
-                }
-
-                i--;
-
-                if (handle != 0 && size > 0 && bytes.Count >= size && !AcisData.Exists(data => data.Key == handle))
-                {
-                    AcisData.Add(new KeyValuePair<ulong, byte[]>(handle, bytes.GetRange(0, size).ToArray()));
-                }
-            }
-        }
-
-        /// <summary>
-        /// The picture of the section THUMBNAILIMAGE: its size (90) and its bytes (310 in hex), the first such section of a
-        /// file; a section whose bytes fall short of its size gives none.
-        /// </summary>
-        private void ReadThumbnail(List<KeyValuePair<int, string>> groups, int from, int to)
-        {
-            int size = -1;
-            var bytes = new List<byte>();
-
-            for (int i = from; i < to; i++)
-            {
-                if (groups[i].Key == 90 && size < 0)
-                {
-                    size = DwgRecord.Int(groups[i].Value);
-                }
-                else if (groups[i].Key == 310)
-                {
-                    bytes.AddRange(DwgObjectWriter.Unhex(groups[i].Value));
-                }
-            }
-
-            if (Thumbnail == null && size > 0 && bytes.Count >= size)
-            {
-                Thumbnail = bytes.GetRange(0, size).ToArray();
-            }
-        }
-
-        private List<DwgRecord> Records(List<KeyValuePair<int, string>> groups, int from, int to)
-        {
-            var records = new List<DwgRecord>();
-            DwgRecord current = null;
-
-            for (int i = from; i < to; i++)
-            {
-                if (groups[i].Key == 0)
-                {
-                    current = new DwgRecord { Type = groups[i].Value.Trim() };
-                    records.Add(current);
-                }
-                else
-                {
-                    current?.Groups.Add(groups[i]);
-                }
-            }
-
-            foreach (DwgRecord record in records)
-            {
-                record.Split();
-
-                if (record.Handle != 0)
-                {
-                    All.Add(record);
-
-                    if (!ByHandle.ContainsKey(record.Handle))
-                    {
-                        ByHandle[record.Handle] = record;
-                    }
-                }
-                else if (record.Type != "CLASS" && record.Type != "ENDTAB")
-                {
-                    WithoutHandle.TryGetValue(record.Type, out int count);
-                    WithoutHandle[record.Type] = count + 1;
-                }
-            }
-
-            return records;
-        }
-
-        /// <summary>The records with the vertices and attributes that follow a POLYLINE or an INSERT put under it, up to its SEQEND.</summary>
-        private static List<DwgRecord> Nest(List<DwgRecord> records)
-        {
-            var top = new List<DwgRecord>();
-            DwgRecord holder = null;
-
-            foreach (DwgRecord record in records)
-            {
-                if (holder != null && (record.Type == "VERTEX" || record.Type == "ATTRIB"))
-                {
-                    holder.Owned.Add(record);
-                    record.Container = holder.Handle;
-                    continue;
-                }
-
-                if (holder != null && record.Type == "SEQEND")
-                {
-                    holder.SeqEnd = record;
-                    record.Container = holder.Handle;
-                    holder = null;
-                    continue;
-                }
-
-                holder = null;
-                top.Add(record);
-
-                if ((record.Type == "POLYLINE") || (record.Type == "INSERT" && record.Of(null).Int(66) == 1))
-                {
-                    holder = record;
-                    record.Owned = new List<DwgRecord>();
-                }
-            }
-
-            return top;
-        }
-
-        private void ReadTables(List<DwgRecord> records)
-        {
-            DwgRecord table = null;
-
-            foreach (DwgRecord record in records)
-            {
-                if (record.Type == "TABLE")
-                {
-                    table = record;
-                    table.Records = new List<DwgRecord>();
-                    Tables.Add(table);
-
-                    // The head of a TABLE is its name and its handle before the subclass marker.
-                    foreach (KeyValuePair<int, string> group in record.Groups)
-                    {
-                        if (group.Key == 2)
-                        {
-                            record.Type = "TABLE:" + group.Value.Trim();
-                            break;
-                        }
-                    }
-                }
-                else if (record.Type == "ENDTAB")
-                {
-                    table = null;
-                }
-                else if (table != null)
-                {
-                    table.Records.Add(record);
-                    string name = record.Of(null).Text(2).Trim();
-
-                    if (!_names.TryGetValue(record.Type, out Dictionary<string, ulong> names))
-                    {
-                        names = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
-                        _names[record.Type] = names;
-                    }
-
-                    if (!names.ContainsKey(name))
-                    {
-                        names[name] = record.Handle;
-                    }
-                }
-            }
-        }
-
-        private void ReadBlocks(List<DwgRecord> records)
-        {
-            DwgRecord block = null;
-
-            foreach (DwgRecord record in Nest(records))
-            {
-                if (record.Type == "BLOCK")
-                {
-                    block = record;
-                    block.Entities = new List<DwgRecord>();
-                    Blocks.Add(block);
-                }
-                else if (block != null)
-                {
-                    block.Entities.Add(record);
-
-                    if (record.Type == "ENDBLK")
-                    {
-                        block = null;
-                    }
-                }
-            }
         }
 
         /// <summary>The groups of the header variable <paramref name="name"/> (no dollar sign); null where the file has none.</summary>
