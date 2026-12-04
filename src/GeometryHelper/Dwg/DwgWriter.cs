@@ -78,7 +78,7 @@ namespace GeometryHelper.Dwg
         {
             Need(database, nameof(database));
             Need(path, nameof(path));
-            File.WriteAllBytes(path, ToDwg(database.ToText(), version));
+            File.WriteAllBytes(path, ToDwg(database, version));
         }
 
         /// <summary>
@@ -93,7 +93,7 @@ namespace GeometryHelper.Dwg
         {
             Need(database, nameof(database));
             Need(stream, nameof(stream));
-            byte[] bytes = ToDwg(database.ToText(), version);
+            byte[] bytes = ToDwg(database, version);
             stream.Write(bytes, 0, bytes.Length);
         }
 
@@ -228,6 +228,78 @@ namespace GeometryHelper.Dwg
             return DxfVersions.Number(text.Substring(line + 1, (end < 0 ? text.Length : end) - line - 1));
         }
 
+        /// <summary>
+        /// The bytes of the DWG file of <paramref name="database"/> in <paramref name="version"/>, streamed from the
+        /// database's records without building a whole-drawing DXF string.
+        /// </summary>
+        internal static byte[] ToDwg(DxfDatabase database, string version) => ToDwg(database, version, out _);
+
+        /// <summary>
+        /// The bytes of the DWG file of <paramref name="database"/> in <paramref name="version"/>, with the types of record
+        /// left out, each with how many, in ordinal order of the type.
+        /// </summary>
+        internal static byte[] ToDwg(DxfDatabase database, string version, out IDictionary<string, int> leftOut) =>
+            ToDwg(database, version, out leftOut, null);
+
+        /// <summary>
+        /// The bytes of the DWG file of <paramref name="database"/>, as
+        /// <see cref="ToDwg(DxfDatabase, string, out IDictionary{string, int})"/>, telling progress as a share from 0 to 1.
+        /// </summary>
+        internal static byte[] ToDwg(
+            DxfDatabase database,
+            string version,
+            out IDictionary<string, int> leftOut,
+            IProgress<double> progress
+        ) => ToDwg(database, version, out leftOut, progress, null);
+
+        /// <summary>
+        /// The bytes of the DWG file of <paramref name="database"/>, as
+        /// <see cref="ToDwg(DxfDatabase, string, out IDictionary{string, int}, IProgress{double})"/>, written as a drawing
+        /// template whose description is <paramref name="templateDescription"/> (null or empty for none), without building a
+        /// whole-drawing DXF string.
+        /// </summary>
+        internal static byte[] ToDwg(
+            DxfDatabase database,
+            string version,
+            out IDictionary<string, int> leftOut,
+            IProgress<double> progress,
+            string templateDescription
+        )
+        {
+            Need(database, nameof(database));
+            string named = Check(version);
+            ProgressSteps steps = ProgressSteps.Of(progress);
+            DwgDrawing drawing = DrawingOf(database.File, named, steps);
+            return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
+        }
+
+        private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)
+        {
+            int target = DxfVersions.Number(named);
+
+            if (target == DxfVersions.Number(DefaultVersion))
+            {
+                return DwgDrawing.Parse(file, steps);
+            }
+
+            int source = DxfVersions.Number(file.CurrentVersion());
+
+            if (source == target || source < DxfVersions.Number("AC1015"))
+            {
+                return DwgDrawing.Parse(file, steps);
+            }
+
+            var told = new List<string>();
+            DwgDrawing drawing = DwgDrawing.ParseConverted(file, target, told, steps);
+
+            if (told.Count > 0)
+            {
+                GeometryHelperLog.Info("DwgWriter: for " + named + ": " + string.Join(" ", told));
+            }
+
+            return drawing;
+        }
+
         /// <summary>The bytes of the DWG file of the DXF <paramref name="text"/> in <paramref name="version"/>.</summary>
         internal static byte[] ToDwg(string text, string version) => ToDwg(text, version, out _);
 
@@ -267,6 +339,17 @@ namespace GeometryHelper.Dwg
             string named = Check(version);
             ProgressSteps steps = ProgressSteps.Of(progress);
             DwgDrawing drawing = DwgDrawing.Parse(InVersion(text, named), steps);
+            return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
+        }
+
+        private static byte[] WriteDrawing(
+            DwgDrawing drawing,
+            string named,
+            ProgressSteps steps,
+            string templateDescription,
+            out IDictionary<string, int> leftOut
+        )
+        {
             drawing.TemplateDescription = templateDescription;
             drawing.SatBodiesToSab(AcisFormat.For(named));
             byte[] bytes = DwgFileWriter.Write(drawing, named, out DwgFileWriter writer, steps);

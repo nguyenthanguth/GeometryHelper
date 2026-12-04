@@ -168,6 +168,30 @@ namespace GeometryHelper.Dxf
             out bool whole
         ) => Prepare(text, target, said, fontSearchPath, false).WriteBytes(out length, out kept, out whole);
 
+        /// <summary>
+        /// Converts a <see cref="DxfFile"/> to <paramref name="target"/> for the DWG writer and feeds each resulting
+        /// (code, value) pair directly to <paramref name="take"/>, without building a whole-file DXF string on input or output.
+        /// </summary>
+        internal static void ConvertGroups(
+            DxfFile file,
+            int target,
+            IList<string> said,
+            ProgressSteps progress,
+            Action<int, string> take
+        )
+        {
+            var converter = new DxfVersionConverter(target, true);
+            converter.Read(file, progress);
+            converter.Run();
+
+            if (said != null)
+            {
+                converter.Say(said);
+            }
+
+            converter.WriteGroups(take, progress);
+        }
+
         /// <summary>The converter after it has read the text and given it the form of the version, ready to be written.</summary>
         private static DxfVersionConverter Prepare(
             string text,
@@ -273,6 +297,129 @@ namespace GeometryHelper.Dxf
 
                 record.Groups.Add(new Group(code, value));
             }
+        }
+
+        /// <summary>Reads the groups of a <see cref="DxfFile"/> into sections of records without building a whole-file text string.</summary>
+        private void Read(DxfFile file, ProgressSteps progress)
+        {
+            Section section = null;
+            Record record = null;
+            bool header = false;
+            bool expectSectionName = false;
+            int count = 0;
+            progress?.Stage(0.0, 0.25);
+
+            file.ReadGroups(
+                (code, value, read, total) =>
+                {
+                    if ((count++ & 4095) == 0)
+                    {
+                        progress?.Report(read, total);
+                    }
+
+                    if (expectSectionName)
+                    {
+                        expectSectionName = false;
+                        section = new Section(value);
+                        _sections.Add(section);
+                        header = value == "HEADER";
+                        record = null;
+                        return true;
+                    }
+
+                    if (code == 0 && value == "SECTION")
+                    {
+                        expectSectionName = true;
+                        return true;
+                    }
+
+                    if (code == 0 && value == "ENDSEC")
+                    {
+                        section = null;
+                        record = null;
+                        return true;
+                    }
+
+                    if (code == 0 && value == "EOF")
+                    {
+                        return false;
+                    }
+
+                    if (section == null)
+                    {
+                        if (!_forDwg)
+                        {
+                            _prefix.Add(new Group(code, value));
+                        }
+
+                        return true;
+                    }
+
+                    if (record == null || (header ? code == 9 : code == 0))
+                    {
+                        record = new Record();
+                        section.Records.Add(record);
+                    }
+
+                    record.Groups.Add(new Group(code, value));
+                    return true;
+                },
+                out bool firstLinePadded
+            );
+
+            _padded = firstLinePadded;
+
+            if (expectSectionName)
+            {
+                throw new FormatException("A section has no name.");
+            }
+        }
+
+        /// <summary>Feeds the converted sections to <paramref name="take"/> as (code, value) pairs, as <see cref="Write"/> lays them out.</summary>
+        private void WriteGroups(Action<int, string> take, ProgressSteps progress)
+        {
+            int totalRecords = 0;
+
+            foreach (Section section in _sections)
+            {
+                totalRecords += section.Records.Count;
+            }
+
+            int done = 0;
+            progress?.Stage(0.25, 0.50);
+
+            foreach (Group group in _prefix)
+            {
+                take(group.Code, group.Value);
+            }
+
+            foreach (Section section in _sections)
+            {
+                take(0, "SECTION");
+                take(2, section.Name);
+
+                foreach (Record record in section.Records)
+                {
+                    if ((done++ & 4095) == 0)
+                    {
+                        progress?.Report(done, totalRecords);
+                    }
+
+                    if (record.Dropped)
+                    {
+                        continue;
+                    }
+
+                    foreach (Group group in record.Groups)
+                    {
+                        take(group.Code, group.Value);
+                    }
+                }
+
+                take(0, "ENDSEC");
+            }
+
+            take(0, "EOF");
         }
 
         private static string NextLine(string text, ref int at)

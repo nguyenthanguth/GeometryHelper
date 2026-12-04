@@ -123,8 +123,25 @@ namespace GeometryHelper.Dwg
                 end = Groups.Count;
             }
 
-            Body = Groups.GetRange(start, end - start);
-            XData = Groups.GetRange(end, Groups.Count - end);
+            XData = end == Groups.Count ? None : Groups.GetRange(end, Groups.Count - end);
+
+            if (Type == "TABLE")
+            {
+                Body = Groups.GetRange(start, end - start);
+                return;
+            }
+
+            if (end < Groups.Count)
+            {
+                Groups.RemoveRange(end, Groups.Count - end);
+            }
+
+            if (start > 0)
+            {
+                Groups.RemoveRange(0, start);
+            }
+
+            Body = Groups;
         }
 
         /// <summary>The groups of the subclass <paramref name="subclass"/> of the data, from its marker to the next; all the data where it is null.</summary>

@@ -824,9 +824,26 @@ namespace GeometryHelper.Dxf
         /// Writes the file as it stands: the bytes as read, but where records were written in the place of others, each run
         /// of records not changed written at once.
         /// </summary>
-        private void WriteEdited(Stream stream)
+        private void WriteEdited(Stream stream) => EachSlice(0, stream.Write);
+
+        /// <summary>
+        /// Walks the byte slices of the file as it stands from <paramref name="from"/> (0 for raw bytes including any UTF-8
+        /// mark, <see cref="DxfReader.TextDecoding.Start"/> for decoded text): each unchanged run in one slice, each edited
+        /// record in its own.
+        /// </summary>
+        private void EachSlice(int from, Action<byte[], int, int> take)
         {
-            int run = 0;
+            if (_slots == null)
+            {
+                if (_length > from)
+                {
+                    take(_bytes, from, _length - from);
+                }
+
+                return;
+            }
+
+            int run = from;
 
             for (int i = 0; i < _starts.Length; i++)
             {
@@ -837,20 +854,299 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                stream.Write(_bytes, run, _starts[i] - run);
+                if (_starts[i] > run)
+                {
+                    take(_bytes, run, _starts[i] - run);
+                }
 
                 foreach (Piece piece in slot)
                 {
                     foreach (Rec record in piece.Records)
                     {
-                        stream.Write(record.Bytes, record.Start, record.End - record.Start);
+                        int count = record.End - record.Start;
+
+                        if (count > 0)
+                        {
+                            take(record.Bytes, record.Start, count);
+                        }
                     }
                 }
 
                 run = End(i);
             }
 
-            stream.Write(_bytes, run, _length - run);
+            if (_length > run)
+            {
+                take(_bytes, run, _length - run);
+            }
+        }
+
+        /// <summary>
+        /// Gets the current <c>$ACADVER</c> header value after flushing pending edits; null where the header names none.
+        /// </summary>
+        internal string CurrentVersion()
+        {
+            Flush();
+            return
+                _header.TryGetValue("$ACADVER", out IReadOnlyList<DxfTypedValue> groups)
+                && groups.Count > 0
+                && groups[0].TypeCode == 1
+                ? groups[0].Value.Trim()
+                : null;
+        }
+
+        /// <summary>
+        /// Walks every (code, value) pair of the file as <see cref="ToText"/> would decode it, straight from the file's byte
+        /// slices without building a whole-file <see cref="MemoryStream"/> or <see cref="string"/>. Returning false from
+        /// <paramref name="take"/> stops the walk early.
+        /// </summary>
+        internal void ReadGroups(Func<int, string, long, long, bool> take, out bool firstLinePadded)
+        {
+            Flush();
+            long total = 0;
+            EachSlice(_decoding.Start, (_, __, count) => total += count);
+
+            var reader = new GroupStream(_decoding, total, take);
+            EachSlice(_decoding.Start, reader.Feed);
+            reader.Finish();
+            firstLinePadded = reader.FirstLinePadded;
+        }
+
+        /// <summary>
+        /// Splits a sequence of byte slices into DXF (code, value) pairs with the same line boundaries and decoding as
+        /// <see cref="ToText"/>, parsing plain group codes without allocating strings and sharing short repeated ASCII values.
+        /// </summary>
+        private sealed class GroupStream
+        {
+            private readonly DxfReader.TextDecoding _decoding;
+            private readonly long _total;
+            private readonly Func<int, string, long, long, bool> _take;
+            private readonly string[] _interned = new string[8192];
+            private byte[] _carry = Array.Empty<byte>();
+            private int _carryCount;
+            private bool _hasCode;
+            private int _code;
+            private bool _first = true;
+            private bool _stopped;
+            private long _read;
+
+            internal GroupStream(DxfReader.TextDecoding decoding, long total, Func<int, string, long, long, bool> take)
+            {
+                _decoding = decoding;
+                _total = total;
+                _take = take;
+            }
+
+            internal bool FirstLinePadded { get; private set; }
+
+            internal void Feed(byte[] bytes, int offset, int count)
+            {
+                if (_stopped || count <= 0)
+                {
+                    return;
+                }
+
+                int at = offset;
+                int end = offset + count;
+
+                if (_carryCount > 0)
+                {
+                    int feed = Array.IndexOf(bytes, (byte)'\n', at, end - at);
+
+                    if (feed < 0)
+                    {
+                        AppendCarry(bytes, at, end - at);
+                        return;
+                    }
+
+                    AppendCarry(bytes, at, feed - at);
+                    int lineLen =
+                        _carryCount > 0 && _carry[_carryCount - 1] == (byte)'\r' ? _carryCount - 1 : _carryCount;
+                    _read += _carryCount + 1;
+                    _carryCount = 0;
+                    at = feed + 1;
+                    OnLine(_carry, 0, lineLen);
+
+                    if (_stopped)
+                    {
+                        return;
+                    }
+                }
+
+                while (at < end && !_stopped)
+                {
+                    if (!_hasCode && !_first && TryPlainCode(bytes, at, end, out int plainCode, out int next))
+                    {
+                        _read += next - at;
+                        at = next;
+                        _code = plainCode;
+                        _hasCode = true;
+                        continue;
+                    }
+
+                    int lineEnd = LineEnd(bytes, at, end, out int following);
+
+                    if (following == end && (end == at || bytes[end - 1] != (byte)'\n'))
+                    {
+                        AppendCarry(bytes, at, end - at);
+                        return;
+                    }
+
+                    _read += following - at;
+                    OnLine(bytes, at, lineEnd - at);
+                    at = following;
+                }
+            }
+
+            internal void Finish()
+            {
+                if (_stopped)
+                {
+                    return;
+                }
+
+                if (_carryCount > 0)
+                {
+                    int lineLen =
+                        _carryCount > 0 && _carry[_carryCount - 1] == (byte)'\r' ? _carryCount - 1 : _carryCount;
+                    _read += _carryCount;
+                    _carryCount = 0;
+                    OnLine(_carry, 0, lineLen);
+                }
+
+                if (!_stopped && _hasCode)
+                {
+                    _hasCode = false;
+                    _take(_code, string.Empty, _read, _total);
+                }
+            }
+
+            private void OnLine(byte[] bytes, int start, int length)
+            {
+                if (!_hasCode)
+                {
+                    if (_first)
+                    {
+                        _first = false;
+                        FirstLinePadded = length > 0 && bytes[start] == (byte)' ';
+                    }
+
+                    if (_read >= _total && IsAsciiWhitespace(bytes, start, length))
+                    {
+                        return;
+                    }
+
+                    if (!TryCode(bytes, start, start + length, out int code))
+                    {
+                        string text = _decoding.GetString(bytes, start, length).Trim();
+
+                        if (_read >= _total && text.Length == 0)
+                        {
+                            return;
+                        }
+
+                        if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out code))
+                        {
+                            throw new FormatException(
+                                "The DXF text has a group code that is not a number: " + text + "."
+                            );
+                        }
+                    }
+
+                    _code = code;
+                    _hasCode = true;
+                    return;
+                }
+
+                _hasCode = false;
+                string value = DecodeValue(bytes, start, length);
+
+                if (!_take(_code, value, _read, _total))
+                {
+                    _stopped = true;
+                }
+            }
+
+            private string DecodeValue(byte[] bytes, int start, int length)
+            {
+                if (length == 0)
+                {
+                    return string.Empty;
+                }
+
+                if (length <= 32)
+                {
+                    uint hash = 2166136261;
+                    int stop = start + length;
+                    bool ascii = true;
+
+                    for (int i = start; i < stop; i++)
+                    {
+                        byte b = bytes[i];
+
+                        if (b >= 0x80)
+                        {
+                            ascii = false;
+                            break;
+                        }
+
+                        hash = unchecked((hash ^ b) * 16777619);
+                    }
+
+                    if (ascii)
+                    {
+                        int slot = (int)(hash & (uint)(_interned.Length - 1));
+                        string held = _interned[slot];
+
+                        if (held != null && held.Length == length && Spells(held, bytes, start))
+                        {
+                            return held;
+                        }
+
+                        held = Encoding.ASCII.GetString(bytes, start, length);
+                        _interned[slot] = held;
+                        return held;
+                    }
+                }
+
+                return _decoding.GetString(bytes, start, length);
+            }
+
+            private void AppendCarry(byte[] bytes, int offset, int count)
+            {
+                if (count <= 0)
+                {
+                    return;
+                }
+
+                int needed = _carryCount + count;
+
+                if (_carry.Length < needed)
+                {
+                    int next = _carry.Length == 0 ? 256 : _carry.Length * 2;
+                    Array.Resize(ref _carry, Math.Max(next, needed));
+                }
+
+                Buffer.BlockCopy(bytes, offset, _carry, _carryCount, count);
+                _carryCount = needed;
+            }
+
+            private static bool IsAsciiWhitespace(byte[] bytes, int start, int length)
+            {
+                int stop = start + length;
+
+                for (int i = start; i < stop; i++)
+                {
+                    byte b = bytes[i];
+
+                    if (b != (byte)' ' && b != (byte)'\t' && b != (byte)'\r' && b != (byte)'\v' && b != (byte)'\f')
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
         }
 
         /// <summary>
