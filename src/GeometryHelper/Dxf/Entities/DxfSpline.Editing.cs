@@ -1002,21 +1002,31 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Runs the spline on past one of its ends to a parameter, as AutoCAD's <c>Extend</c>: the polynomial of its end span
-        /// carried on, so that the spline keeps its curve and runs on as smoothly as it ran; below
-        /// <see cref="DxfCurve.StartParam"/> it starts earlier, above <see cref="DxfCurve.EndParam"/> it ends later. The fit
-        /// data are taken out.
+        /// Runs the spline on past one of its ends to a parameter, as AutoCAD 2021's <c>EXTEND</c>: every old control point is
+        /// kept unchanged (a curved quadratic is elevated to cubic first), the seam knot's multiplicity is lowered from degree + 1
+        /// to degree, and a C2 curvature-decay cubic span (over parameter length equal to the end second derivative's magnitude)
+        /// and/or a straight span along the resulting tangent is appended or prepended. A spline of fit data drops its fit points,
+        /// tangents and fit tolerance and sets flags 1024 and 256 of group 70 (its fit points read at its knots, as AutoCAD 2021
+        /// writes 70 1288).
         /// </summary>
         /// <param name="newParameter">The knot value to reach, below the start or above the end.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the parameter lies on the spline, or is not finite.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is closed, which has no end, has no data that make a spline, is erased, or is rational and a weight would reach nought so far on ("cannot run on: a weight would reach nought").</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline is closed, which has no end, has no data that make a spline, or is erased.</exception>
         public override void Extend(double newParameter)
         {
             Guard.Finite(newParameter, nameof(newParameter), "A parameter has to be a finite number.");
-            Clamped(out int p, out List<double> u, out List<double[]> pw);
             Open();
+            ClampedParts(
+                out int p,
+                out List<double> u,
+                out List<GeoPoint3> points,
+                out List<double> weights,
+                out bool rational
+            );
+            double start = u[p];
+            double end = u[points.Count];
 
-            if (newParameter >= u[p] && newParameter <= u[pw.Count])
+            if (newParameter >= start && newParameter <= end)
             {
                 throw new ArgumentOutOfRangeException(
                     nameof(newParameter),
@@ -1025,19 +1035,20 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            DxfNurbsEdit.Extend(p, u, pw, newParameter);
-            WriteClamped(p, u, pw);
+            bool atStart = newParameter < start;
+            double dt = atStart ? start - newParameter : newParameter - end;
+            ApplyExtend(p, u, points, weights, rational, atStart, dt);
         }
 
         /// <summary>
-        /// Runs the spline on past one of its ends to a point on its run carried on, as AutoCAD's <c>Extend</c>: as
-        /// <see cref="Extend(double)"/> to the parameter of the point there, found by Newton's steps along the polynomial of
-        /// the end span.
+        /// Runs the spline on past one of its ends to a point on its AutoCAD 2021 extension path: as
+        /// <see cref="Extend(double)"/> to the smallest positive outward parameter whose point lies within
+        /// <see cref="Tolerance.Default"/> of <paramref name="toPoint"/>.
         /// </summary>
         /// <param name="extendStart">Whether the start is moved back, else the end on.</param>
         /// <param name="toPoint">The point, within the point tolerance of the spline run on past that end.</param>
         /// <exception cref="ArgumentException">Thrown when the point is not on the spline run on, or is on the spline itself.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the spline is closed, has no data that make a spline, is erased, or is rational and a weight would reach nought so far on.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the spline is closed, has no data that make a spline, or is erased.</exception>
         public override void Extend(bool extendStart, GeoPoint3 toPoint)
         {
             if (!toPoint.IsValid)
@@ -1048,63 +1059,206 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            Clamped(out int p, out List<double> u, out List<double[]> pw);
             Open();
-            double end = extendStart ? u[0] : u[u.Count - 1];
-            double inner = end;
+            ClampedParts(
+                out int p,
+                out List<double> u,
+                out List<GeoPoint3> points,
+                out List<double> weights,
+                out bool rational
+            );
+            DxfNurbsEdit.SplineExtensionEnd ext = DxfNurbsEdit.ExtensionEnd(
+                p,
+                u,
+                points,
+                rational ? weights : null,
+                extendStart
+            );
 
-            foreach (double knot in extendStart ? (IEnumerable<double>)u : Reversed(u))
+            if (!DxfNurbsEdit.FindExtensionParameter(ext, toPoint, Tolerance.Default, out double dt, out bool onCurve))
             {
-                if (knot != end)
+                throw new ArgumentException(
+                    onCurve
+                        ? "The point "
+                            + toPoint
+                            + " is on the spline itself, not past its "
+                            + (extendStart ? "start" : "end")
+                            + "."
+                        : "The point "
+                            + toPoint
+                            + " is not on the spline run on past its "
+                            + (extendStart ? "start" : "end")
+                            + ".",
+                    nameof(toPoint)
+                );
+            }
+
+            ApplyExtend(p, u, points, weights, rational, extendStart, dt);
+        }
+
+        /// <summary>
+        /// Builds the run-on curves of AutoCAD 2021's <c>EXTEND</c> past one end of an open spline, for intersection with
+        /// boundary edges: an optional curved cubic <see cref="DxfSpline"/> over outward parameter <c>[0, curvedEndT]</c>
+        /// (clipped to reach radius <paramref name="reach"/> when the curvature-decay span is very large) and an optional
+        /// straight <see cref="DxfRay"/> from <c>E(transitionT)</c> at speed <paramref name="straightSpeed"/>. Returns
+        /// <c>false</c> for closed/periodic splines and for a multi-span degree-1 spline (3+ control points) at its end,
+        /// matching AutoCAD 2021.
+        /// </summary>
+        internal bool TryExtensionPath(
+            bool atStart,
+            double reach,
+            out DxfSpline curved,
+            out double curvedEndT,
+            out double transitionT,
+            out DxfRay straight,
+            out double straightSpeed
+        )
+        {
+            curved = null;
+            curvedEndT = 0.0;
+            transitionT = 0.0;
+            straight = null;
+            straightSpeed = 0.0;
+
+            if (Closed || FlaggedPeriodic)
+            {
+                return false;
+            }
+
+            int p;
+            List<double> u;
+            List<GeoPoint3> points;
+            List<double> weights;
+            bool rational;
+
+            try
+            {
+                ClampedParts(out p, out u, out points, out weights, out rational);
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+
+            if (p == 1 && points.Count > 2 && !atStart)
+            {
+                return false;
+            }
+
+            DxfNurbsEdit.SplineExtensionEnd ext = DxfNurbsEdit.ExtensionEnd(
+                p,
+                u,
+                points,
+                rational ? weights : null,
+                atStart
+            );
+
+            if (!ext.IsMoving)
+            {
+                return false;
+            }
+
+            transitionT = ext.Transition;
+
+            if (ext.Transition <= 0.0)
+            {
+                double speed = ext.Velocity.Length;
+
+                if (!(speed > 0.0))
                 {
-                    inner = knot;
-                    break;
+                    return false;
+                }
+
+                straight = new DxfRay { BasePoint = ext.Origin, UnitDir = ext.Velocity.Normalize() };
+                straightSpeed = speed;
+                return true;
+            }
+
+            double tCap = DxfNurbsEdit.ReachCap(ext, reach);
+
+            GeoPoint3[] bezier = DxfNurbsEdit.CurvedSpan(ext, tCap, 3);
+            curved = new DxfSpline(
+                3,
+                false,
+                false,
+                false,
+                bezier,
+                new[] { 0.0, 0.0, 0.0, 0.0, tCap, tCap, tCap, tCap },
+                null,
+                0.0,
+                0.0
+            );
+            curvedEndT = tCap;
+
+            if (tCap >= ext.Transition)
+            {
+                ext.Evaluate(ext.Transition, out GeoPoint3 pLin, out GeoVector3 vLin, out _);
+                double speed = vLin.Length;
+
+                if (speed > 0.0)
+                {
+                    straight = new DxfRay { BasePoint = pLin, UnitDir = vLin.Normalize() };
+                    straightSpeed = speed;
                 }
             }
 
-            var trial = new List<double>(u);
-            var points = new List<double[]>(pw);
+            return true;
+        }
 
-            if (DxfNurbsEdit.Multiplicity(trial, inner) < p && inner != trial[0] && inner != trial[trial.Count - 1])
+        private void ClampedParts(
+            out int p,
+            out List<double> u,
+            out List<GeoPoint3> points,
+            out List<double> weights,
+            out bool rational
+        )
+        {
+            DxfNurbsData data = NurbsData;
+
+            if (data.GetControlPoints().Count == 0)
             {
-                DxfNurbsEdit.InsertKnot(p, trial, points, inner, p - DxfNurbsEdit.Multiplicity(trial, inner));
-            }
-
-            var bezier = new double[p + 1][];
-
-            for (int j = 0; j <= p; j++)
-            {
-                bezier[j] = extendStart ? points[p - j] : points[points.Count - 1 - p + j];
-            }
-
-            double s = Nearest(bezier, toPoint, out GeoPoint3 nearest);
-
-            if (!nearest.IsEqualTo(toPoint, Tolerance.Default))
-            {
-                throw new ArgumentException(
-                    "The point "
-                        + toPoint
-                        + " is not on the spline run on past its "
-                        + (extendStart ? "start" : "end")
-                        + ".",
-                    nameof(toPoint)
+                throw new InvalidOperationException(
+                    "The SPLINE has no control points, and no fit points the reader passes a spline through."
                 );
             }
 
-            if (!(s > 1.0))
-            {
-                throw new ArgumentException(
-                    "The point "
-                        + toPoint
-                        + " is on the spline itself, not past its "
-                        + (extendStart ? "start" : "end")
-                        + ".",
-                    nameof(toPoint)
-                );
-            }
+            Nurbs();
+            p = data.Degree;
+            u = new List<double>(data.GetKnots());
+            points = new List<GeoPoint3>(data.GetControlPoints());
+            rational = data.Rational && data.GetWeights().Count > 0;
+            weights = rational ? new List<double>(data.GetWeights()) : null;
 
-            DxfNurbsEdit.Extend(p, u, pw, inner + s * (end - inner));
-            WriteClamped(p, u, pw);
+            if (u[0] != u[p] || u[points.Count] != u[points.Count + p])
+            {
+                List<double[]> pw = DxfNurbsEdit.Homogeneous(points, weights);
+                DxfNurbsEdit.Clamp(p, u, pw);
+                DxfNurbsEdit.Split(pw, out points, out List<double> splitWeights);
+                rational = splitWeights.Exists(w => w != 1.0);
+                weights = rational ? splitWeights : null;
+            }
+        }
+
+        private void ApplyExtend(
+            int p,
+            List<double> u,
+            List<GeoPoint3> points,
+            List<double> weights,
+            bool rational,
+            bool atStart,
+            double dt
+        )
+        {
+            bool fitted = HasFitRecord();
+            DxfNurbsEdit.Extend(ref p, u, points, weights, rational, atStart, dt);
+            bool closed = Closed && points[0].IsEqualTo(points[points.Count - 1], Tolerance.Default);
+            SetNurbsData(p, rational, closed, false, points, u, rational ? weights : null);
+
+            if (fitted)
+            {
+                SetString(44, null);
+                FitAtItsKnots();
+            }
         }
 
         /// <summary>The spline's data made clamped over its domain, its control points in homogeneous form.</summary>
@@ -1645,67 +1799,6 @@ namespace GeometryHelper.Dxf
             if (Closed || FlaggedPeriodic)
             {
                 throw new InvalidOperationException("A closed spline has no end to be extended.");
-            }
-        }
-
-        /// <summary>
-        /// The share along a Bézier piece of homogeneous points (0 its first, 1 its last, past 1 run on) of its point nearest a
-        /// point, from past its last by Newton's steps on the distance squared; and that point.
-        /// </summary>
-        private static double Nearest(double[][] bezier, GeoPoint3 target, out GeoPoint3 nearest)
-        {
-            GeoPoint3 Point(double s)
-            {
-                double[] q = DxfNurbsEdit.BezierAt(bezier, s);
-                return new GeoPoint3(q[0] / q[3], q[1] / q[3], q[2] / q[3]);
-            }
-
-            GeoPoint3 end = Point(1.0);
-            double h = 1E-6;
-            GeoVector3 speed = Point(1.0 - h).GetVectorTo(end).Divide(h);
-            double s = speed.Length > 0.0 ? 1.0 + end.DistanceTo(target) / speed.Length : 1.0;
-
-            for (int i = 0; i < 100; i++)
-            {
-                GeoPoint3 c = Point(s);
-                GeoPoint3 cp = Point(s + h);
-                GeoPoint3 cm = Point(s - h);
-                GeoVector3 d1 = cm.GetVectorTo(cp).Divide(2.0 * h);
-                GeoVector3 d2 = new GeoVector3(
-                    cp.X - 2.0 * c.X + cm.X,
-                    cp.Y - 2.0 * c.Y + cm.Y,
-                    cp.Z - 2.0 * c.Z + cm.Z
-                ).Divide(h * h);
-                GeoVector3 r = target.GetVectorTo(c);
-                double f = r.DotProduct(d1);
-                double g = d1.DotProduct(d1) + r.DotProduct(d2);
-
-                if (!(g > 0.0))
-                {
-                    break;
-                }
-
-                double next = s - f / g;
-
-                if (Math.Abs(next - s) <= 1E-14 * Math.Max(1.0, Math.Abs(s)))
-                {
-                    s = next;
-                    break;
-                }
-
-                s = next;
-            }
-
-            nearest = Point(s);
-            return s;
-        }
-
-        /// <summary>The knots in the other order.</summary>
-        private static IEnumerable<double> Reversed(List<double> u)
-        {
-            for (int i = u.Count - 1; i >= 0; i--)
-            {
-                yield return u[i];
             }
         }
 

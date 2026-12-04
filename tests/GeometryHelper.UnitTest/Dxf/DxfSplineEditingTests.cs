@@ -387,7 +387,11 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(1.5, longer.EndParam);
             Assert.Equal(0.0, longer.StartParam);
             SameCurve(bezier, longer, Tight);
-            Assert.True(longer.EndPoint.IsEqualTo(new GeoPoint3(45, -22.5, 0), Tight), longer.EndPoint.ToString());
+            // AutoCAD 2021 C2 curvature-decay extension over dt = 0.5: y = -22.5 + 1/48 = -22.479166666667.
+            Assert.True(
+                longer.EndPoint.IsEqualTo(new GeoPoint3(45, -22.5 + 1.0 / 48.0, 0), Tight),
+                longer.EndPoint.ToString()
+            );
 
             longer.Extend(-0.5);
             Assert.Equal(-0.5, longer.StartParam);
@@ -469,9 +473,10 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ARationalSplineRunOnUntilAWeightReachesNought_IsRefused()
+        public void ARationalSplineRunOnFarPastItsEnd_KeepsPositiveWeights()
         {
-            // The weights 1, 5, 0.01 carried on to twice the span: the last point's weight would be below nought.
+            // AutoCAD 2021 appends polynomial spans with positive end weight, so a rational spline whose weights drop
+            // sharply at the end (1, 5, 0.01) still extends cleanly past its end with all weights strictly positive.
             var spline = new DxfSpline(
                 2,
                 true,
@@ -484,11 +489,28 @@ namespace GeometryHelper.UnitTest.Dxf
                 0
             );
 
-            InvalidOperationException refused = Assert.Throws<InvalidOperationException>(() => spline.Extend(2.0));
-            Assert.Contains("weight", refused.Message);
-            Assert.Equal(1.0, spline.EndParam);
-            spline.Extend(1.0005);
-            Assert.Equal(1.0005, spline.EndParam);
+            spline.Extend(2.0);
+            Assert.Equal(2.0, spline.EndParam);
+            Assert.Equal(3, spline.Degree);
+            Assert.Equal(7, spline.NumControlPoints);
+            Assert.Equal(new[] { 0.0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2 }, spline.Knots);
+            double[] expectedWeights = { 1.0, 11.0 / 3.0, 10.01 / 3.0, 0.01, 0.01, 0.01, 0.01 };
+            Assert.Equal(expectedWeights.Length, spline.Weights.Count);
+
+            for (int i = 0; i < expectedWeights.Length; i++)
+            {
+                Assert.Equal(expectedWeights[i], spline.Weights[i], 12);
+            }
+
+            // At u=1: P=(10,0,0), V=(5000,-5000,0), A=(9988000,-9990000,0), |A|=sqrt(9988000^2+9990000^2).
+            // Since dt=1 < |A|, E(1) = P + V + A * (1/2 - 1 / (6 * |A|)).
+            double normA = Math.Sqrt(9988000.0 * 9988000.0 + 9990000.0 * 9990000.0);
+            double coeff = 0.5 - 1.0 / (6.0 * normA);
+            var expectedEnd = new GeoPoint3(10.0 + 5000.0 + 9988000.0 * coeff, -5000.0 - 9990000.0 * coeff, 0.0);
+            Assert.True(
+                spline.EndPoint.IsEqualTo(expectedEnd, new Tolerance(1E-6, 1E-6)),
+                "Expected " + expectedEnd + ", got " + spline.EndPoint
+            );
         }
 
         [Fact]
