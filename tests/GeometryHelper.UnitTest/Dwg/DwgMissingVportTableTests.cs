@@ -278,5 +278,120 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(new GeoPoint3(15.0, 25.0, 0.0), line.EndPoint);
             Assert.True(reopened.ViewportTable.Has("*Active"));
         }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1021")]
+        [InlineData("AC1015")]
+        public void ATablesLessDxfWithNonZeroLayers_WrittenAsDwg_CreatesLayersAndPreservesEntityLayers(string version)
+        {
+            const string Dxf =
+                "0\nSECTION\n2\nENTITIES\n"
+                + "0\nCIRCLE\n8\nWALL\n10\n5.0\n20\n5.0\n40\n2.0\n"
+                + "0\nLINE\n8\nGRID\n10\n0.0\n20\n0.0\n11\n10.0\n21\n0.0\n"
+                + "0\nLINE\n8\nwall\n10\n0.0\n20\n1.0\n11\n10.0\n21\n1.0\n"
+                + "0\nCIRCLE\n8\nDefpoints\n10\n1.0\n20\n1.0\n40\n0.5\n"
+                + "0\nENDSEC\n0\nEOF\n";
+
+            DxfDatabase db = DxfDatabase.Parse(Dxf);
+            byte[] dwg = DwgWriter.ToDwg(db, version);
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            string[] layers = reopened.LayerTable.Select(layer => layer.Name).ToArray();
+            Assert.Equal(new[] { "0", "WALL", "GRID", "Defpoints" }, layers);
+            Assert.False(reopened.LayerTable["Defpoints"].IsPlottable);
+
+            DxfCircle[] circles = reopened.ModelSpace.OfType<DxfCircle>().ToArray();
+            Assert.Equal(2, circles.Length);
+            Assert.Equal("WALL", circles[0].Layer);
+            Assert.Equal("Defpoints", circles[1].Layer);
+
+            DxfLine[] lines = reopened.ModelSpace.OfType<DxfLine>().ToArray();
+            Assert.Equal(2, lines.Length);
+            Assert.Equal("GRID", lines[0].Layer);
+            Assert.Equal("WALL", lines[1].Layer);
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1015")]
+        public void ATablesLessDxfWithCustomTextStyle_WrittenAsDwg_CreatesStyleAndPreservesEntityStyle(string version)
+        {
+            const string Dxf =
+                "0\nSECTION\n2\nENTITIES\n"
+                + "0\nTEXT\n8\n0\n7\nROMANS\n10\n0.0\n20\n0.0\n40\n2.5\n1\nHello\n"
+                + "0\nMTEXT\n8\n0\n7\nROMANS\n10\n0.0\n20\n5.0\n40\n2.5\n1\nWorld\n"
+                + "0\nENDSEC\n0\nEOF\n";
+
+            DxfDatabase db = DxfDatabase.Parse(Dxf);
+            byte[] dwg = DwgWriter.ToDwg(db, version);
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            Assert.Equal(new[] { "Standard", "ROMANS" }, reopened.TextStyleTable.Select(s => s.Name).ToArray());
+            DxfDBText text = Assert.Single(reopened.ModelSpace.OfType<DxfDBText>());
+            Assert.Equal("ROMANS", text.TextStyleName);
+            DxfMText mtext = Assert.Single(reopened.ModelSpace.OfType<DxfMText>());
+            Assert.Equal("ROMANS", mtext.TextStyleName);
+        }
+
+        [Fact]
+        public void ATablesLessDxfWithUnknownLinetype_WrittenAsDwg_FallsBackToByLayerAsAutoCadDoes()
+        {
+            const string Dxf =
+                "0\nSECTION\n2\nENTITIES\n"
+                + "0\nLINE\n8\n0\n6\nDASHED\n10\n0.0\n20\n0.0\n11\n10.0\n21\n0.0\n"
+                + "0\nENDSEC\n0\nEOF\n";
+
+            DxfDatabase db = DxfDatabase.Parse(Dxf);
+            byte[] dwg = DwgWriter.ToDwg(db, "AC1032");
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            Assert.False(reopened.LinetypeTable.Has("DASHED"));
+            DxfLine line = Assert.Single(reopened.ModelSpace.OfType<DxfLine>());
+            Assert.Equal("ByLayer", line.Linetype);
+        }
+
+        [Fact]
+        public void ATablesLessDxfWithBlockEntityOnCustomLayer_WrittenAsDwg_CreatesBlockEntityLayer()
+        {
+            const string Dxf =
+                "0\nSECTION\n2\nBLOCKS\n"
+                + "0\nBLOCK\n8\n0\n2\nMyBlk\n70\n0\n10\n0.0\n20\n0.0\n30\n0.0\n"
+                + "0\nCIRCLE\n8\nBLK_WALL\n10\n0.0\n20\n0.0\n40\n1.0\n"
+                + "0\nENDBLK\n8\n0\n"
+                + "0\nENDSEC\n"
+                + "0\nSECTION\n2\nENTITIES\n"
+                + "0\nLINE\n8\nENT_LAYER\n10\n0.0\n20\n0.0\n11\n5.0\n21\n0.0\n"
+                + "0\nENDSEC\n0\nEOF\n";
+
+            DxfDatabase db = DxfDatabase.Parse(Dxf);
+            byte[] dwg = DwgWriter.ToDwg(db, "AC1032");
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            Assert.Equal(new[] { "0", "BLK_WALL", "ENT_LAYER" }, reopened.LayerTable.Select(l => l.Name).ToArray());
+            DxfLine line = Assert.Single(reopened.ModelSpace.OfType<DxfLine>());
+            Assert.Equal("ENT_LAYER", line.Layer);
+        }
+
+        [Fact]
+        public void ADrawingWithExistingLayerTable_WrittenAsDwg_DoesNotSynthesiseMissingLayersIntoIt()
+        {
+            var source = new DxfDatabase("AC1032");
+            source.ModelSpace.AppendEntity(new DxfCircle(new GeoPoint3(5, 5, 0), new GeoVector3(0, 0, 1), 2));
+            string dxfText = StripVportTable(source.ToText());
+            int entitiesAt = dxfText.IndexOf("\nENTITIES\n", StringComparison.Ordinal);
+            Assert.True(entitiesAt >= 0);
+            dxfText =
+                dxfText.Substring(0, entitiesAt)
+                + Regex.Replace(dxfText.Substring(entitiesAt), @"(?m)^(\s*8\r?\n)0(\r?\n)", "${1}WALL${2}");
+
+            Assert.False(DxfDatabase.Parse(dxfText).LayerTable.Has("WALL"));
+
+            byte[] dwg = DwgWriter.ToDwg(dxfText, "AC1032");
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            Assert.True(reopened.ViewportTable.Has("*Active"));
+            Assert.False(reopened.LayerTable.Has("WALL"));
+        }
     }
 }

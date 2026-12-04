@@ -735,6 +735,15 @@ namespace GeometryHelper.Dwg
                     CloneTableRecordInto(blankRecord, table, handleMap);
                 }
 
+                if (name == "LAYER" && blankTable.Records.Count > 0)
+                {
+                    AddReferencedTableRecords(table, "LAYER", blankTable.Records[0], handleMap, ReferencedLayerOf);
+                }
+                else if (name == "STYLE" && blankTable.Records.Count > 0)
+                {
+                    AddReferencedTableRecords(table, "STYLE", blankTable.Records[0], handleMap, ReferencedStyleOf);
+                }
+
                 return table;
             }
 
@@ -780,13 +789,107 @@ namespace GeometryHelper.Dwg
             return CloneTableRecordInto(blankRecord, table, handleMap);
         }
 
+        private void AddReferencedTableRecords(
+            DwgRecord table,
+            string tableType,
+            DwgRecord template,
+            Dictionary<ulong, ulong> handleMap,
+            Func<DwgRecord, string> nameOf
+        )
+        {
+            foreach (DwgRecord entity in EachEntityRecord())
+            {
+                string referenced = nameOf(entity);
+
+                if (string.IsNullOrEmpty(referenced) || _drawing.HandleOf(tableType, referenced) != 0)
+                {
+                    continue;
+                }
+
+                CloneTableRecordInto(template, table, handleMap, referenced);
+            }
+        }
+
+        private IEnumerable<DwgRecord> EachEntityRecord()
+        {
+            foreach (DwgRecord block in _drawing.Blocks)
+            {
+                yield return block;
+
+                if (block.Entities == null)
+                {
+                    continue;
+                }
+
+                foreach (DwgRecord entity in block.Entities)
+                {
+                    foreach (DwgRecord one in SelfAndOwned(entity))
+                    {
+                        yield return one;
+                    }
+                }
+            }
+
+            foreach (DwgRecord entity in _drawing.Entities)
+            {
+                foreach (DwgRecord one in SelfAndOwned(entity))
+                {
+                    yield return one;
+                }
+            }
+        }
+
+        private static IEnumerable<DwgRecord> SelfAndOwned(DwgRecord entity)
+        {
+            yield return entity;
+
+            if (entity.Owned != null)
+            {
+                foreach (DwgRecord sub in entity.Owned)
+                {
+                    yield return sub;
+                }
+            }
+
+            if (entity.SeqEnd != null)
+            {
+                yield return entity.SeqEnd;
+            }
+        }
+
+        private static string ReferencedLayerOf(DwgRecord entity) => entity.Of("AcDbEntity").Text(8).Trim();
+
+        private static string ReferencedStyleOf(DwgRecord entity)
+        {
+            switch (entity.Type)
+            {
+                case "TEXT":
+                case "ATTRIB":
+                case "ATTDEF":
+                    return entity.Of("AcDbText").Text(7).Trim();
+                case "MTEXT":
+                    return entity.Of("AcDbMText").Text(7).Trim();
+                case "ACAD_TABLE":
+                    return entity.Of("AcDbTable").Text(7).Trim();
+                default:
+                    return string.Empty;
+            }
+        }
+
         private DwgRecord CloneTableRecordInto(
             DwgRecord blankRecord,
             DwgRecord table,
-            Dictionary<ulong, ulong> handleMap
+            Dictionary<ulong, ulong> handleMap,
+            string overrideName = null
         )
         {
-            DwgRecord copy = CloneRecord(blankRecord, ++_handseed, table.Handle, handleMap);
+            DwgRecord copy = CloneRecord(blankRecord, ++_handseed, table.Handle, handleMap, overrideName);
+
+            if (overrideName != null && copy.Type == "LAYER" && DxfLayerTableRecord.IsDefpoints(overrideName))
+            {
+                copy.Body.Add(new KeyValuePair<int, string>(290, "0"));
+            }
+
             table.Records.Add(copy);
             _drawing.RegisterRecord(copy);
             _drawing.RegisterName(copy.Type, copy.Of(null).Text(2), copy.Handle);
@@ -826,7 +929,8 @@ namespace GeometryHelper.Dwg
             DwgRecord source,
             ulong handle,
             ulong owner,
-            Dictionary<ulong, ulong> handleMap
+            Dictionary<ulong, ulong> handleMap,
+            string overrideName = null
         )
         {
             var copy = new DwgRecord
@@ -867,6 +971,12 @@ namespace GeometryHelper.Dwg
 
             foreach (KeyValuePair<int, string> group in source.Body)
             {
+                if (overrideName != null && group.Key == 2)
+                {
+                    copy.Groups.Add(new KeyValuePair<int, string>(2, overrideName));
+                    continue;
+                }
+
                 if (group.Key == 330 || group.Key == 340 || group.Key == 350 || group.Key == 390)
                 {
                     ulong target = DwgRecord.Hex(group.Value);
