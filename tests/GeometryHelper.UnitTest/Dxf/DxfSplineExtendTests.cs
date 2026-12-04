@@ -600,7 +600,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfSpline closed = new DxfCircle(new GeoPoint3(0, 0, 0), new GeoVector3(0, 0, 1), 10).Spline;
             Assert.False(closed.TryExtensionPath(false, 1000.0, out _, out _, out _, out _, out _));
 
-            // Multi-span degree-1 spline (3+ CPs, AutoCAD 2021 case M) returns false; 2-CP degree-1 returns true.
+            // Multi-span degree-1 spline (3+ CPs, AutoCAD 2021 cases M / M2): refused at its end, extended at its start.
             var d1Two = new DxfSpline(
                 1,
                 false,
@@ -626,8 +626,36 @@ namespace GeometryHelper.UnitTest.Dxf
                 1E-10,
                 1E-9
             );
+            IReadOnlyList<GeoPoint3> d1ThreeOrig = d1Three.ControlPoints;
             Assert.False(d1Three.TryExtensionPath(false, 1000.0, out _, out _, out _, out _, out _));
-            Assert.False(d1Three.TryExtensionPath(true, 1000.0, out _, out _, out _, out _, out _));
+            Assert.True(
+                d1Three.TryExtensionPath(
+                    true,
+                    1000.0,
+                    out DxfSpline d1StartCurved,
+                    out _,
+                    out _,
+                    out DxfRay d1StartRay,
+                    out _
+                )
+            );
+            Assert.Null(d1StartCurved);
+            Assert.NotNull(d1StartRay);
+
+            d1Three.Extend(true, new GeoPoint3(-5, -5, 0));
+            Assert.Equal(4, d1Three.NumControlPoints);
+            AssertPoints(
+                new[]
+                {
+                    new GeoPoint3(-5, -5, 0),
+                    new GeoPoint3(0, 0, 0),
+                    new GeoPoint3(10, 10, 0),
+                    new GeoPoint3(20, 0, 0),
+                },
+                d1Three.ControlPoints
+            );
+            AssertBitForBit(d1ThreeOrig, d1Three.ControlPoints, 1);
+            AssertNumbers(new[] { -0.5, -0.5, 0.0, 1.0, 2.0, 2.0 }, d1Three.Knots);
         }
 
         [Fact]

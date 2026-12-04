@@ -1101,7 +1101,8 @@ namespace GeometryHelper.Dxf
         /// boundary edges: an optional curved cubic <see cref="DxfSpline"/> over outward parameter <c>[0, curvedEndT]</c>
         /// (clipped to reach radius <paramref name="reach"/> when the curvature-decay span is very large) and an optional
         /// straight <see cref="DxfRay"/> from <c>E(transitionT)</c> at speed <paramref name="straightSpeed"/>. Returns
-        /// <c>false</c> for closed/periodic splines and multi-span degree-1 splines (3+ control points), matching AutoCAD 2021.
+        /// <c>false</c> for closed/periodic splines and for a multi-span degree-1 spline (3+ control points) at its end,
+        /// matching AutoCAD 2021.
         /// </summary>
         internal bool TryExtensionPath(
             bool atStart,
@@ -1139,7 +1140,7 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            if (p == 1 && points.Count > 2)
+            if (p == 1 && points.Count > 2 && !atStart)
             {
                 return false;
             }
