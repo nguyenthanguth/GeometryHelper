@@ -401,7 +401,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a direction of some length, written made of unit length; the points the file writes in the system of the
         /// normal (the text's, the block's, an arc point) stay where they are in the world, written anew in the new system, and so
-        /// do the directions its angles give (50, 51 and 53), each as the angle of the same direction in the new system.</value>
+        /// do the directions its angles 50 and 51 give, each as the angle of the same direction in the new system; the explicit
+        /// text rotation (53) is kept as it is.</value>
         /// <exception cref="ArgumentException">Thrown when the direction set has no length or is not finite.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public GeoVector3 Normal
@@ -1782,7 +1783,9 @@ namespace GeometryHelper.Dxf
         /// Moves, turns, scales or mirrors the dimension, as AutoCAD's <c>TransformBy</c> moves its points and as ezdxf's
         /// <c>transform()</c> carries them: the points the file writes in world coordinates (10, 13, 14, 15 and those of the
         /// kind) moved by the transformation, those it writes in the system of the normal (11, 12, the arc point 16) carried into
-        /// the system of the new normal, the angles 50, 51 and 53 turned with it, and the normal turned; the record written once.
+        /// the system of the new normal, the direction measured along (50) turned with it, the horizontal direction (51) updated
+        /// for an ordinate or a non-uniform transformation (left as it is under a uniform transformation of any other kind), the
+        /// explicit text rotation (53) kept as it is as AutoCAD 2021 keeps it, and the normal turned; the record written once.
         /// The block that draws the dimension is moved with it where it is the dimension's alone (flag 32 of group 70) and the
         /// record places it at no point of its own (12): each of its entities moved by the transformation, seen from the system
         /// of the normal, as <see cref="DxfEntity.TransformBy(GeoTransform3)"/> moves one; an entity of a type the library keeps
@@ -1875,11 +1878,14 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Turns the angles of the dimension where the record has them, as a change of its system turns them: the text's (53)
-        /// and the direction measured along (50) as the angle of the same direction in the new system, as ezdxf turns them, and
-        /// the level direction (51) so too; an ordinate's 51, the negative of the angle from the system's x to the user's, as the
-        /// negative of the new angle of that x, and written where it was nought too when the transformation is the entity's own
-        /// move, so that the ordinate measures along the same axes after a move or a turn.
+        /// Turns the angles of the dimension as a change of its system turns them: the direction measured along (50) as the
+        /// angle of the same direction in the new system, as ezdxf turns it; the explicit text rotation (53) is kept as it
+        /// is, as AutoCAD 2021 keeps it through ROTATE, SCALE, MIRROR and EXPLODE. The horizontal direction (51), the
+        /// negative of the angle from the system's x to the user's, is turned as the negative of the new angle of that x
+        /// for an ordinate (written where it was nought too when moving, so that the ordinate measures along the same axes),
+        /// for any other dimension under a non-uniform transformation (written in [0, 360), as AutoCAD 2021 writes 51 on a
+        /// non-uniform EXPLODE), and when changing normal on a record that holds 51; a uniform transformation of a
+        /// non-ordinate leaves 51 as it is, as AutoCAD 2021's ROTATE, SCALE and MIRROR leave it.
         /// </summary>
         private void TurnAngles(DxfDimGroups g, DxfOcsTransform ocs, bool moving)
         {
@@ -1888,7 +1894,6 @@ namespace GeometryHelper.Dxf
             foreach (
                 KeyValuePair<int, bool> angle in new[]
                 {
-                    new KeyValuePair<int, bool>(53, false),
                     new KeyValuePair<int, bool>(51, false),
                     new KeyValuePair<int, bool>(50, true),
                 }
@@ -1898,17 +1903,33 @@ namespace GeometryHelper.Dxf
                 int at = g.Find(angle.Key, part);
                 double degrees = g.Real(angle.Key, part, 0.0);
 
-                if (ordinate && angle.Key == 51)
+                if (angle.Key == 51)
                 {
-                    double level = -ocs.TransformDegrees(-degrees) + 0.0;
+                    if (ordinate)
+                    {
+                        double level = -ocs.TransformDegrees(-degrees) + 0.0;
 
-                    if (at >= 0)
-                    {
-                        g.List[at] = new KeyValuePair<int, string>(51, Numbers.Exact(level));
+                        if (at >= 0)
+                        {
+                            g.List[at] = new KeyValuePair<int, string>(51, Numbers.Exact(level));
+                        }
+                        else if (moving || !Same(level, 0.0))
+                        {
+                            g.Set(51, Numbers.Exact(level), g.Base, BaseOrder);
+                        }
                     }
-                    else if (moving || !Same(level, 0.0))
+                    else if (moving ? !ocs.ScaleUniform : at >= 0)
                     {
-                        g.Set(51, Numbers.Exact(level), g.Base, BaseOrder);
+                        double level = DxfOcsTransform.WholeTurn(-ocs.TransformDegrees(-degrees));
+
+                        if (at >= 0)
+                        {
+                            g.List[at] = new KeyValuePair<int, string>(51, Numbers.Exact(level));
+                        }
+                        else
+                        {
+                            g.Set(51, Numbers.Exact(level), g.Base, BaseOrder);
+                        }
                     }
 
                     continue;
