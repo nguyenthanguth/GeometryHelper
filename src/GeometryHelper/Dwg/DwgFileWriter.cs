@@ -216,8 +216,13 @@ namespace GeometryHelper.Dwg
         public static byte[] Write(DwgDrawing drawing, string version, out DwgFileWriter writer, ProgressSteps progress)
         {
             writer = new DwgFileWriter(drawing, version);
-            return writer.Write(progress);
+            writer.EnsureRequiredTables();
+            return writer.WriteBody(progress);
         }
+
+        /// <summary>Writes <paramref name="drawing"/> without synthesising missing tables, for testing byte-equality when synthesis does not trigger.</summary>
+        internal static byte[] WriteWithoutSynthesis(DwgDrawing drawing, string version) =>
+            new DwgFileWriter(drawing, version).WriteBody(null);
 
         /// <summary>
         /// Lists the classes of <see cref="ClassesOfFields"/> that the drawing holds objects of and its CLASSES section does not
@@ -514,11 +519,17 @@ namespace GeometryHelper.Dwg
 
         private bool NeedsRequiredTables()
         {
+            bool anyWithoutHandle = _drawing.WithoutHandle.Count > 0;
+
             foreach (string name in RequiredTables)
             {
                 DwgRecord table = _drawing.Table(name);
 
-                if (table == null || table.Handle == 0 || table.Records.Exists(r => r.Handle == 0))
+                if (
+                    table == null
+                    || table.Handle == 0
+                    || (anyWithoutHandle && table.Records.Exists(r => r.Handle == 0))
+                )
                 {
                     return true;
                 }
@@ -529,10 +540,6 @@ namespace GeometryHelper.Dwg
                 || _drawing.HandleOf("LTYPE", "ByBlock") == 0
                 || _drawing.HandleOf("LTYPE", "ByLayer") == 0
                 || _drawing.HandleOf("LTYPE", "Continuous") == 0
-                || _drawing.HandleOf("LAYER", "0") == 0
-                || _drawing.HandleOf("STYLE", "Standard") == 0
-                || _drawing.HandleOf("APPID", "ACAD") == 0
-                || _drawing.HandleOf("DIMSTYLE", "Standard") == 0
             )
             {
                 return true;
@@ -552,7 +559,7 @@ namespace GeometryHelper.Dwg
                 return true;
             }
 
-            return _drawing.Owned.TryGetValue(0, out List<DwgRecord> orphans) && orphans.Exists(e => e.Handle != 0);
+            return _drawing.Owned.TryGetValue(0, out List<DwgRecord> orphans) && orphans.Count > 0;
         }
 
         private bool HasBlockEnds(ulong blockRecord) =>
@@ -563,9 +570,10 @@ namespace GeometryHelper.Dwg
             && ends[1].Handle != 0;
 
         /// <summary>
-        /// Ensures the drawing carries the nine symbol tables, default records (including VPORT <c>*Active</c>), space
-        /// blocks and root dictionary AutoCAD 2021 expects of every DWG: a tables-less or VPORT-less DXF is given only
-        /// what it lacks, while a complete drawing is left untouched.
+        /// Ensures the drawing carries the nine symbol tables, <c>VPORT *Active</c>, space blocks, root dictionary
+        /// and handles/owners for ENTITIES records: missing tables, space blocks and root objects are taken from a
+        /// <see cref="DxfWriter"/> blank so both writers share one source of defaults; existing tables are not given
+        /// extra default records, and complete drawings are left untouched.
         /// </summary>
         private void EnsureRequiredTables()
         {
@@ -576,126 +584,157 @@ namespace GeometryHelper.Dwg
 
             PastEveryHandle();
 
-            DwgRecord vportTable = EnsureTable("VPORT");
-            DwgRecord ltypeTable = EnsureTable("LTYPE");
-            DwgRecord layerTable = EnsureTable("LAYER");
-            DwgRecord styleTable = EnsureTable("STYLE");
-            EnsureTable("VIEW");
-            EnsureTable("UCS");
-            DwgRecord appIdTable = EnsureTable("APPID");
-            DwgRecord dimStyleTable = EnsureTable("DIMSTYLE");
-            DwgRecord blockTable = EnsureTable("BLOCK_RECORD");
+            DwgDrawing blank = null;
+            DwgDrawing Blank() => blank ?? (blank = DwgDrawing.Parse(new DxfWriter { Version = _version }.ToString()));
 
-            if (_drawing.HandleOf("VPORT", "*Active") == 0)
+            bool needRoot = Root() == null;
+            Dictionary<ulong, ulong> handleMap = null;
+            ulong plotStylePlaceholder = 0;
+            ulong modelLayout = 0;
+            ulong paperLayout = 0;
+
+            if (needRoot)
             {
-                var groups = new List<KeyValuePair<int, string>>(
-                    DxfViewportTableRecord.DefaultActiveGroups.Count
-                        + DxfViewportTableRecord.DefaultActiveGroupsR2000.Count
+                DwgDrawing seed = Blank();
+                handleMap = new Dictionary<ulong, ulong>();
+
+                foreach (DwgRecord obj in seed.Objects)
+                {
+                    ulong allocated = ++_handseed;
+                    handleMap[obj.Handle] = allocated;
+
+                    if (obj.Type == "ACDBPLACEHOLDER")
+                    {
+                        plotStylePlaceholder = allocated;
+                    }
+                    else if (obj.Type == "LAYOUT")
+                    {
+                        string layoutName = obj.Of("AcDbLayout").Text(1).Trim();
+
+                        if (string.Equals(layoutName, "Model", StringComparison.OrdinalIgnoreCase))
+                        {
+                            modelLayout = allocated;
+                        }
+                        else if (string.Equals(layoutName, "Layout1", StringComparison.OrdinalIgnoreCase))
+                        {
+                            paperLayout = allocated;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                DwgRecord existingPlaceholder = _drawing.Objects.Find(r =>
+                    r.Type == "ACDBPLACEHOLDER" && r.Handle != 0
                 );
-                groups.AddRange(DxfViewportTableRecord.DefaultActiveGroups);
-                groups.AddRange(DxfViewportTableRecord.DefaultActiveGroupsR2000);
-                AddSynthesizedTableRecord(vportTable, "VPORT", "*Active", "AcDbViewportTableRecord", groups);
+
+                if (existingPlaceholder != null)
+                {
+                    plotStylePlaceholder = existingPlaceholder.Handle;
+                }
             }
 
-            EnsureLinetype(ltypeTable, "ByBlock", string.Empty);
-            EnsureLinetype(ltypeTable, "ByLayer", string.Empty);
-            EnsureLinetype(ltypeTable, "Continuous", "Solid line");
-
-            DwgRecord zeroLayer = EnsureTableRecord(
-                layerTable,
-                "LAYER",
-                "0",
-                "AcDbLayerTableRecord",
-                new KeyValuePair<int, string>(70, "0"),
-                new KeyValuePair<int, string>(62, "7"),
-                new KeyValuePair<int, string>(6, "Continuous")
-            );
-
-            EnsureTableRecord(
-                styleTable,
-                "STYLE",
-                "Standard",
-                "AcDbTextStyleTableRecord",
-                new KeyValuePair<int, string>(70, "0"),
-                new KeyValuePair<int, string>(40, "0.0"),
-                new KeyValuePair<int, string>(41, "1.0"),
-                new KeyValuePair<int, string>(50, "0.0"),
-                new KeyValuePair<int, string>(71, "0"),
-                new KeyValuePair<int, string>(42, "2.5"),
-                new KeyValuePair<int, string>(3, "txt"),
-                new KeyValuePair<int, string>(4, string.Empty)
-            );
-
-            EnsureTableRecord(
-                appIdTable,
-                "APPID",
-                "ACAD",
-                "AcDbRegAppTableRecord",
-                new KeyValuePair<int, string>(70, "0")
-            );
-
-            EnsureTableRecord(
-                dimStyleTable,
-                "DIMSTYLE",
-                "Standard",
-                "AcDbDimStyleTableRecord",
-                new KeyValuePair<int, string>(70, "0")
-            );
-
-            DwgRecord modelRecord = EnsureTableRecord(
-                blockTable,
-                "BLOCK_RECORD",
-                "*Model_Space",
-                "AcDbBlockTableRecord",
-                new KeyValuePair<int, string>(70, "0"),
-                new KeyValuePair<int, string>(280, "1"),
-                new KeyValuePair<int, string>(281, "0")
-            );
-            DwgRecord paperRecord = EnsureTableRecord(
-                blockTable,
-                "BLOCK_RECORD",
-                "*Paper_Space",
-                "AcDbBlockTableRecord",
-                new KeyValuePair<int, string>(70, "0"),
-                new KeyValuePair<int, string>(280, "1"),
-                new KeyValuePair<int, string>(281, "0")
-            );
-
-            EnsureBlockEnds(modelRecord.Handle, "*Model_Space", false);
-            EnsureBlockEnds(paperRecord.Handle, "*Paper_Space", true);
-
-            if (Root() == null)
+            foreach (string name in RequiredTables)
             {
-                EnsureRootObjects(zeroLayer, modelRecord, paperRecord);
+                EnsureTable(name, Blank, ref handleMap, plotStylePlaceholder);
             }
 
-            _drawing.ReownOrphanEntities(modelRecord.Handle, paperRecord.Handle);
+            EnsureNamedRecord(_drawing.Table("VPORT"), "VPORT", "*Active", Blank, handleMap);
+
+            DwgRecord ltypeTable = _drawing.Table("LTYPE");
+            EnsureNamedRecord(ltypeTable, "LTYPE", "ByBlock", Blank, handleMap);
+            EnsureNamedRecord(ltypeTable, "LTYPE", "ByLayer", Blank, handleMap);
+            EnsureNamedRecord(ltypeTable, "LTYPE", "Continuous", Blank, handleMap);
+
+            DwgRecord blockTable = _drawing.Table("BLOCK_RECORD");
+            DwgRecord modelRecord = EnsureNamedRecord(blockTable, "BLOCK_RECORD", "*Model_Space", Blank, handleMap);
+            DwgRecord paperRecord = EnsureNamedRecord(blockTable, "BLOCK_RECORD", "*Paper_Space", Blank, handleMap);
+
+            EnsureBlockEnds(modelRecord.Handle, "*Model_Space", Blank);
+            EnsureBlockEnds(paperRecord.Handle, "*Paper_Space", Blank);
+
+            if (needRoot)
+            {
+                DwgDrawing seed = Blank();
+                handleMap[seed.HandleOf("BLOCK_RECORD", "*Model_Space")] = modelRecord.Handle;
+                handleMap[seed.HandleOf("BLOCK_RECORD", "*Paper_Space")] = paperRecord.Handle;
+
+                foreach (DwgRecord obj in seed.Objects)
+                {
+                    ulong owner = obj.Owner == 0 ? 0 : handleMap[obj.Owner];
+                    DwgRecord copy = CloneRecord(obj, handleMap[obj.Handle], owner, handleMap);
+                    _drawing.Objects.Add(copy);
+                    _drawing.RegisterRecord(copy);
+                }
+
+                if (plotStylePlaceholder != 0)
+                {
+                    string placeholderHex = plotStylePlaceholder.ToString("X", CultureInfo.InvariantCulture);
+
+                    foreach (DwgRecord layer in _drawing.Table("LAYER").Records)
+                    {
+                        if (!layer.Of("AcDbLayerTableRecord").Has(390))
+                        {
+                            layer.Body.Add(new KeyValuePair<int, string>(390, placeholderHex));
+                        }
+                    }
+                }
+
+                EnsureLayoutLink(modelRecord, modelLayout);
+                EnsureLayoutLink(paperRecord, paperLayout);
+
+                foreach (DwgRecord cls in seed.Classes)
+                {
+                    string dxfName = cls.Of(null).Text(1).Trim();
+
+                    if (_drawing.Classes.Exists(c => c.Of(null).Text(1).Trim() == dxfName))
+                    {
+                        continue;
+                    }
+
+                    var copy = new DwgRecord { Type = cls.Type };
+                    copy.Groups.AddRange(cls.Body);
+                    copy.Body = copy.Groups;
+                    _drawing.Classes.Add(copy);
+                }
+            }
+
+            _drawing.EnsureEntityHandlesAndOwners(modelRecord.Handle, paperRecord.Handle, () => ++_handseed);
         }
 
-        private DwgRecord EnsureTable(string name)
+        private DwgRecord EnsureTable(
+            string name,
+            Func<DwgDrawing> getBlank,
+            ref Dictionary<ulong, ulong> handleMap,
+            ulong plotStylePlaceholder
+        )
         {
             DwgRecord table = _drawing.Table(name);
 
             if (table == null)
             {
-                ulong handle = ++_handseed;
-                table = new DwgRecord { Type = "TABLE", Records = new List<DwgRecord>() };
-                table.Groups.Add(new KeyValuePair<int, string>(2, name));
-                table.Groups.Add(new KeyValuePair<int, string>(5, handle.ToString("X", CultureInfo.InvariantCulture)));
-                table.Groups.Add(new KeyValuePair<int, string>(330, "0"));
-                table.Groups.Add(new KeyValuePair<int, string>(100, "AcDbSymbolTable"));
-                table.Groups.Add(new KeyValuePair<int, string>(70, "0"));
+                DwgDrawing seed = getBlank();
 
-                if (name == "DIMSTYLE")
+                if (name == "LAYER" && plotStylePlaceholder != 0 && handleMap == null)
                 {
-                    table.Groups.Add(new KeyValuePair<int, string>(100, "AcDbDimStyleTable"));
-                    table.Groups.Add(new KeyValuePair<int, string>(71, "1"));
+                    DwgRecord blankPlaceholder = seed.Objects.Find(r => r.Type == "ACDBPLACEHOLDER");
+
+                    if (blankPlaceholder != null)
+                    {
+                        handleMap = new Dictionary<ulong, ulong> { { blankPlaceholder.Handle, plotStylePlaceholder } };
+                    }
                 }
 
-                table.Split();
-                table.Type = "TABLE:" + name;
+                DwgRecord blankTable = seed.Table(name);
+                table = CloneRecord(blankTable, ++_handseed, 0, handleMap);
                 _drawing.Tables.Add(table);
                 _drawing.RegisterRecord(table);
+
+                foreach (DwgRecord blankRecord in blankTable.Records)
+                {
+                    CloneTableRecordInto(blankRecord, table, handleMap);
+                }
+
                 return table;
             }
 
@@ -721,25 +760,12 @@ namespace GeometryHelper.Dwg
             return table;
         }
 
-        private void EnsureLinetype(DwgRecord table, string name, string description) =>
-            EnsureTableRecord(
-                table,
-                "LTYPE",
-                name,
-                "AcDbLinetypeTableRecord",
-                new KeyValuePair<int, string>(70, "0"),
-                new KeyValuePair<int, string>(3, description),
-                new KeyValuePair<int, string>(72, "65"),
-                new KeyValuePair<int, string>(73, "0"),
-                new KeyValuePair<int, string>(40, "0.0")
-            );
-
-        private DwgRecord EnsureTableRecord(
+        private DwgRecord EnsureNamedRecord(
             DwgRecord table,
             string type,
             string name,
-            string marker,
-            params KeyValuePair<int, string>[] extra
+            Func<DwgDrawing> getBlank,
+            Dictionary<ulong, ulong> handleMap
         )
         {
             ulong existing = _drawing.HandleOf(type, name);
@@ -749,88 +775,36 @@ namespace GeometryHelper.Dwg
                 return _drawing.Find(existing);
             }
 
-            var groups = new List<KeyValuePair<int, string>>(extra.Length + 1)
-            {
-                new KeyValuePair<int, string>(2, name),
-            };
-            groups.AddRange(extra);
-            return AddSynthesizedTableRecord(table, type, name, marker, groups);
+            DwgDrawing seed = getBlank();
+            DwgRecord blankRecord = seed.Find(seed.HandleOf(type, name));
+            return CloneTableRecordInto(blankRecord, table, handleMap);
         }
 
-        private DwgRecord AddSynthesizedTableRecord(
+        private DwgRecord CloneTableRecordInto(
+            DwgRecord blankRecord,
             DwgRecord table,
-            string type,
-            string name,
-            string marker,
-            IList<KeyValuePair<int, string>> groups
+            Dictionary<ulong, ulong> handleMap
         )
         {
-            ulong handle = ++_handseed;
-            var record = new DwgRecord { Type = type };
-            record.Groups.Add(
-                new KeyValuePair<int, string>(
-                    type == "DIMSTYLE" ? 105 : 5,
-                    handle.ToString("X", CultureInfo.InvariantCulture)
-                )
-            );
-            record.Groups.Add(
-                new KeyValuePair<int, string>(330, table.Handle.ToString("X", CultureInfo.InvariantCulture))
-            );
-            record.Groups.Add(new KeyValuePair<int, string>(100, "AcDbSymbolTableRecord"));
-            record.Groups.Add(new KeyValuePair<int, string>(100, marker));
-            record.Groups.AddRange(groups);
-            record.Split();
-            table.Records.Add(record);
-            _drawing.RegisterRecord(record);
-            _drawing.RegisterName(type, name, record.Handle);
-            return record;
+            DwgRecord copy = CloneRecord(blankRecord, ++_handseed, table.Handle, handleMap);
+            table.Records.Add(copy);
+            _drawing.RegisterRecord(copy);
+            _drawing.RegisterName(copy.Type, copy.Of(null).Text(2), copy.Handle);
+            return copy;
         }
 
-        private void EnsureBlockEnds(ulong blockRecord, string name, bool paper)
+        private void EnsureBlockEnds(ulong blockRecord, string name, Func<DwgDrawing> getBlank)
         {
             if (HasBlockEnds(blockRecord))
             {
                 return;
             }
 
-            string ownerHex = blockRecord.ToString("X", CultureInfo.InvariantCulture);
-            var begin = new DwgRecord { Type = "BLOCK" };
-            begin.Groups.Add(
-                new KeyValuePair<int, string>(5, (++_handseed).ToString("X", CultureInfo.InvariantCulture))
-            );
-            begin.Groups.Add(new KeyValuePair<int, string>(330, ownerHex));
-            begin.Groups.Add(new KeyValuePair<int, string>(100, "AcDbEntity"));
-
-            if (paper)
-            {
-                begin.Groups.Add(new KeyValuePair<int, string>(67, "1"));
-            }
-
-            begin.Groups.Add(new KeyValuePair<int, string>(8, "0"));
-            begin.Groups.Add(new KeyValuePair<int, string>(100, "AcDbBlockBegin"));
-            begin.Groups.Add(new KeyValuePair<int, string>(2, name));
-            begin.Groups.Add(new KeyValuePair<int, string>(70, "0"));
-            begin.Groups.Add(new KeyValuePair<int, string>(10, "0.0"));
-            begin.Groups.Add(new KeyValuePair<int, string>(20, "0.0"));
-            begin.Groups.Add(new KeyValuePair<int, string>(30, "0.0"));
-            begin.Groups.Add(new KeyValuePair<int, string>(3, name));
-            begin.Groups.Add(new KeyValuePair<int, string>(1, string.Empty));
-            begin.Split();
-
-            var end = new DwgRecord { Type = "ENDBLK" };
-            end.Groups.Add(new KeyValuePair<int, string>(5, (++_handseed).ToString("X", CultureInfo.InvariantCulture)));
-            end.Groups.Add(new KeyValuePair<int, string>(330, ownerHex));
-            end.Groups.Add(new KeyValuePair<int, string>(100, "AcDbEntity"));
-
-            if (paper)
-            {
-                end.Groups.Add(new KeyValuePair<int, string>(67, "1"));
-            }
-
-            end.Groups.Add(new KeyValuePair<int, string>(8, "0"));
-            end.Groups.Add(new KeyValuePair<int, string>(100, "AcDbBlockEnd"));
-            end.Split();
-
+            DwgDrawing seed = getBlank();
+            ulong blankOwner = seed.HandleOf("BLOCK_RECORD", name);
+            DwgRecord[] pair = seed.BlockEnds[blankOwner];
+            DwgRecord begin = CloneRecord(pair[0], ++_handseed, blockRecord, null);
+            DwgRecord end = CloneRecord(pair[1], ++_handseed, blockRecord, null);
             begin.Entities = new List<DwgRecord> { end };
             _drawing.Blocks.Add(begin);
             _drawing.BlockEnds[blockRecord] = new[] { begin, end };
@@ -838,155 +812,84 @@ namespace GeometryHelper.Dwg
             _drawing.RegisterRecord(end);
         }
 
-        private void EnsureRootObjects(DwgRecord zeroLayer, DwgRecord modelRecord, DwgRecord paperRecord)
+        private static void EnsureLayoutLink(DwgRecord blockRecord, ulong layoutHandle)
         {
-            ulong rootHandle = ++_handseed;
-            ulong groupDictHandle = ++_handseed;
-            ulong layoutDictHandle = ++_handseed;
-            ulong plotStyleDictHandle = ++_handseed;
-            ulong plotStyleHandle = ++_handseed;
-            ulong modelLayoutHandle = ++_handseed;
-            ulong paperLayoutHandle = ++_handseed;
-
-            string Hex(ulong h) => h.ToString("X", CultureInfo.InvariantCulture);
-
-            DwgRecord AddObject(string type, ulong handle, ulong owner, params KeyValuePair<int, string>[] body)
-            {
-                var obj = new DwgRecord { Type = type };
-                obj.Groups.Add(new KeyValuePair<int, string>(5, Hex(handle)));
-                obj.Groups.Add(new KeyValuePair<int, string>(330, Hex(owner)));
-                obj.Groups.AddRange(body);
-                obj.Split();
-                _drawing.Objects.Add(obj);
-                _drawing.RegisterRecord(obj);
-                return obj;
-            }
-
-            AddObject(
-                "DICTIONARY",
-                rootHandle,
-                0,
-                new KeyValuePair<int, string>(100, "AcDbDictionary"),
-                new KeyValuePair<int, string>(281, "1"),
-                new KeyValuePair<int, string>(3, "ACAD_GROUP"),
-                new KeyValuePair<int, string>(350, Hex(groupDictHandle)),
-                new KeyValuePair<int, string>(3, "ACAD_LAYOUT"),
-                new KeyValuePair<int, string>(350, Hex(layoutDictHandle)),
-                new KeyValuePair<int, string>(3, "ACAD_PLOTSTYLENAME"),
-                new KeyValuePair<int, string>(350, Hex(plotStyleDictHandle))
-            );
-
-            AddObject(
-                "DICTIONARY",
-                groupDictHandle,
-                rootHandle,
-                new KeyValuePair<int, string>(100, "AcDbDictionary"),
-                new KeyValuePair<int, string>(281, "1")
-            );
-
-            AddObject(
-                "ACDBDICTIONARYWDFLT",
-                plotStyleDictHandle,
-                rootHandle,
-                new KeyValuePair<int, string>(100, "AcDbDictionary"),
-                new KeyValuePair<int, string>(281, "1"),
-                new KeyValuePair<int, string>(3, "Normal"),
-                new KeyValuePair<int, string>(350, Hex(plotStyleHandle)),
-                new KeyValuePair<int, string>(100, "AcDbDictionaryWithDefault"),
-                new KeyValuePair<int, string>(340, Hex(plotStyleHandle))
-            );
-
-            AddObject("ACDBPLACEHOLDER", plotStyleHandle, plotStyleDictHandle);
-
-            if (zeroLayer != null && !zeroLayer.Of("AcDbLayerTableRecord").Has(390))
-            {
-                zeroLayer.Body.Add(new KeyValuePair<int, string>(390, Hex(plotStyleHandle)));
-            }
-
-            AddObject(
-                "DICTIONARY",
-                layoutDictHandle,
-                rootHandle,
-                new KeyValuePair<int, string>(100, "AcDbDictionary"),
-                new KeyValuePair<int, string>(281, "1"),
-                new KeyValuePair<int, string>(3, "Layout1"),
-                new KeyValuePair<int, string>(350, Hex(paperLayoutHandle)),
-                new KeyValuePair<int, string>(3, "Model"),
-                new KeyValuePair<int, string>(350, Hex(modelLayoutHandle))
-            );
-
-            AddSynthesizedLayout(modelLayoutHandle, layoutDictHandle, "Model", 0, modelRecord, 1024, AddObject);
-            AddSynthesizedLayout(paperLayoutHandle, layoutDictHandle, "Layout1", 1, paperRecord, 688, AddObject);
-
-            foreach (
-                string[] cls in new[]
-                {
-                    new[] { "ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault" },
-                    new[] { "ACDBPLACEHOLDER", "AcDbPlaceHolder" },
-                    new[] { "LAYOUT", "AcDbLayout" },
-                }
-            )
-            {
-                if (_drawing.Classes.Exists(c => c.Of(null).Text(1).Trim() == cls[0]))
-                {
-                    continue;
-                }
-
-                var record = new DwgRecord { Type = "CLASS" };
-                record.Groups.Add(new KeyValuePair<int, string>(1, cls[0]));
-                record.Groups.Add(new KeyValuePair<int, string>(2, cls[1]));
-                record.Groups.Add(new KeyValuePair<int, string>(3, "ObjectDBX Classes"));
-                record.Groups.Add(new KeyValuePair<int, string>(90, "0"));
-                record.Groups.Add(new KeyValuePair<int, string>(280, "0"));
-                record.Groups.Add(new KeyValuePair<int, string>(281, "0"));
-                record.Split();
-                _drawing.Classes.Add(record);
-            }
-        }
-
-        private static void AddSynthesizedLayout(
-            ulong handle,
-            ulong layoutDictHandle,
-            string name,
-            int tabOrder,
-            DwgRecord blockRecord,
-            int plotFlags,
-            Func<string, ulong, ulong, KeyValuePair<int, string>[], DwgRecord> addObject
-        )
-        {
-            string blockHex = blockRecord.Handle.ToString("X", CultureInfo.InvariantCulture);
-            addObject(
-                "LAYOUT",
-                handle,
-                layoutDictHandle,
-                new[]
-                {
-                    new KeyValuePair<int, string>(100, "AcDbPlotSettings"),
-                    new KeyValuePair<int, string>(70, plotFlags.ToString(CultureInfo.InvariantCulture)),
-                    new KeyValuePair<int, string>(72, "1"),
-                    new KeyValuePair<int, string>(73, "0"),
-                    new KeyValuePair<int, string>(74, "5"),
-                    new KeyValuePair<int, string>(142, "1.0"),
-                    new KeyValuePair<int, string>(143, "1.0"),
-                    new KeyValuePair<int, string>(100, "AcDbLayout"),
-                    new KeyValuePair<int, string>(1, name),
-                    new KeyValuePair<int, string>(70, "1"),
-                    new KeyValuePair<int, string>(71, tabOrder.ToString(CultureInfo.InvariantCulture)),
-                    new KeyValuePair<int, string>(330, blockHex),
-                }
-            );
-
-            if (!blockRecord.Of(null).Has(340))
+            if (layoutHandle != 0 && !blockRecord.Of(null).Has(340))
             {
                 blockRecord.Body.Add(
-                    new KeyValuePair<int, string>(340, handle.ToString("X", CultureInfo.InvariantCulture))
+                    new KeyValuePair<int, string>(340, layoutHandle.ToString("X", CultureInfo.InvariantCulture))
                 );
             }
         }
 
-        private byte[] Write(ProgressSteps progress)
+        private static DwgRecord CloneRecord(
+            DwgRecord source,
+            ulong handle,
+            ulong owner,
+            Dictionary<ulong, ulong> handleMap
+        )
         {
-            EnsureRequiredTables();
+            var copy = new DwgRecord
+            {
+                Type = source.Type,
+                Handle = handle,
+                Owner = owner,
+                Paper = source.Paper,
+            };
+
+            if (source.Type.StartsWith("TABLE:", StringComparison.Ordinal))
+            {
+                copy.Records = new List<DwgRecord>();
+
+                foreach (KeyValuePair<int, string> group in source.Groups)
+                {
+                    if (group.Key == 5)
+                    {
+                        copy.Groups.Add(
+                            new KeyValuePair<int, string>(5, handle.ToString("X", CultureInfo.InvariantCulture))
+                        );
+                    }
+                    else if (group.Key == 330)
+                    {
+                        copy.Groups.Add(
+                            new KeyValuePair<int, string>(330, owner.ToString("X", CultureInfo.InvariantCulture))
+                        );
+                    }
+                    else
+                    {
+                        copy.Groups.Add(group);
+                    }
+                }
+
+                copy.Body = new List<KeyValuePair<int, string>>(source.Body);
+                return copy;
+            }
+
+            foreach (KeyValuePair<int, string> group in source.Body)
+            {
+                if (group.Key == 330 || group.Key == 340 || group.Key == 350 || group.Key == 390)
+                {
+                    ulong target = DwgRecord.Hex(group.Value);
+
+                    if (handleMap != null && handleMap.TryGetValue(target, out ulong mapped) && mapped != 0)
+                    {
+                        copy.Groups.Add(
+                            new KeyValuePair<int, string>(group.Key, mapped.ToString("X", CultureInfo.InvariantCulture))
+                        );
+                    }
+
+                    continue;
+                }
+
+                copy.Groups.Add(group);
+            }
+
+            copy.Body = copy.Groups;
+            return copy;
+        }
+
+        private byte[] WriteBody(ProgressSteps progress)
+        {
             ListClassesOfFields();
             ListClassOfCellStyleMaps();
             ListClassOfMultileaders();

@@ -795,8 +795,11 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        /// <summary>Attaches handled ENTITIES records that carried no group 330 owner to model or paper space.</summary>
-        public void ReownOrphanEntities(ulong modelSpace, ulong paperSpace)
+        /// <summary>
+        /// Assigns handles to ownerless ENTITIES records that lack one (and any nested vertices, attributes and
+        /// SEQENDs) and attaches every ownerless ENTITIES record to model or paper space.
+        /// </summary>
+        public void EnsureEntityHandlesAndOwners(ulong modelSpace, ulong paperSpace, Func<ulong> nextHandle)
         {
             if (!Owned.TryGetValue(0, out List<DwgRecord> orphans) || orphans.Count == 0)
             {
@@ -809,7 +812,44 @@ namespace GeometryHelper.Dwg
             {
                 if (entity.Handle == 0)
                 {
-                    continue;
+                    entity.Handle = nextHandle();
+                    RegisterRecord(entity);
+                    DecrementWithoutHandle(entity.Type);
+                }
+
+                if (entity.Owned != null)
+                {
+                    foreach (DwgRecord sub in entity.Owned)
+                    {
+                        if (sub.Handle == 0)
+                        {
+                            sub.Handle = nextHandle();
+                            sub.Owner = entity.Handle;
+                            RegisterRecord(sub);
+                            DecrementWithoutHandle(sub.Type);
+                        }
+
+                        if (sub.Container == 0)
+                        {
+                            sub.Container = entity.Handle;
+                        }
+                    }
+                }
+
+                if (entity.SeqEnd != null)
+                {
+                    if (entity.SeqEnd.Handle == 0)
+                    {
+                        entity.SeqEnd.Handle = nextHandle();
+                        entity.SeqEnd.Owner = entity.Handle;
+                        RegisterRecord(entity.SeqEnd);
+                        DecrementWithoutHandle(entity.SeqEnd.Type);
+                    }
+
+                    if (entity.SeqEnd.Container == 0)
+                    {
+                        entity.SeqEnd.Container = entity.Handle;
+                    }
                 }
 
                 ulong space = (entity.Paper || entity.Of("AcDbEntity").Int(67) == 1) ? paperSpace : modelSpace;

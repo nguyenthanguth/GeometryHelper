@@ -1821,38 +1821,33 @@ namespace GeometryHelper.Dxf
 
             Table(file, "VPORT", ViewportTable, 1);
             Record(file, "VPORT", ActiveViewport, ViewportTable, "AcDbViewportTableRecord", "*Active");
-            file.Int(70, 0);
-            file.Real(10, 0.0);
-            file.Real(20, 0.0);
-            file.Real(11, 1.0);
-            file.Real(21, 1.0);
 
             // Opened in plan, centred on what was drawn, so that the drawing is in view before the user zooms.
-            file.Real(12, any ? (_minX + _maxX) / 2.0 : 0.0);
-            file.Real(22, any ? (_minY + _maxY) / 2.0 : 0.0);
-            file.Real(13, 0.0);
-            file.Real(23, 0.0);
-            file.Real(14, 10.0);
-            file.Real(24, 10.0);
-            file.Real(15, 10.0);
-            file.Real(25, 10.0);
-            file.Point(6, 0.0, 0.0, 1.0);
-            file.Point(7, 0.0, 0.0, 0.0);
-            file.Real(40, Math.Max(width, height) > 0.0 ? Math.Max(width, height) * 1.1 : 10.0);
-            file.Real(41, 1.0);
-            file.Real(42, 50.0);
-            file.Real(43, 0.0);
-            file.Real(44, 0.0);
-            file.Real(50, 0.0);
-            file.Real(51, 0.0);
-            file.Int(71, 0);
-            file.Int(72, 100);
-            file.Int(73, 1);
-            file.Int(74, 3);
-            file.Int(75, 0);
-            file.Int(76, 0);
-            file.Int(77, 0);
-            file.Int(78, 0);
+            foreach (KeyValuePair<int, string> group in DxfViewportTableRecord.DefaultActiveGroups)
+            {
+                if (group.Key == 2)
+                {
+                    continue;
+                }
+
+                if (any && group.Key == 12)
+                {
+                    file.Real(12, (_minX + _maxX) / 2.0);
+                }
+                else if (any && group.Key == 22)
+                {
+                    file.Real(22, (_minY + _maxY) / 2.0);
+                }
+                else if (Math.Max(width, height) > 0.0 && group.Key == 40)
+                {
+                    file.Real(40, Math.Max(width, height) * 1.1);
+                }
+                else
+                {
+                    file.Str(group.Key, group.Value);
+                }
+            }
+
             file.Str(0, "ENDTAB");
 
             Table(file, "LTYPE", LinetypeTable, 3 + _linetypes.Count);

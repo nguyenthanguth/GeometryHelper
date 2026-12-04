@@ -44,6 +44,9 @@ namespace GeometryHelper.UnitTest.Dwg
             byte[] dwg = DwgWriter.ToDwg(db, version);
             DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
 
+            DxfLine line = Assert.Single(reopened.ModelSpace.OfType<DxfLine>());
+            Assert.Equal(new GeoPoint3(0.0, 0.0, 0.0), line.StartPoint);
+            Assert.Equal(new GeoPoint3(10.0, 0.0, 0.0), line.EndPoint);
             Assert.True(reopened.ViewportTable.Has("*Active"));
             DxfViewportTableRecord active = reopened.ViewportTable["*Active"];
             Assert.True(active.IconEnabled);
@@ -146,6 +149,7 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.True(reopenedDwg.ViewportTable.Has("*Active"));
             Assert.False(reopenedDwg.ViewportTable["*Active"].IconEnabled);
             Assert.False(reopenedDwg.ViewportTable["*Active"].IconAtOrigin);
+            Assert.Single(reopenedDwg.ModelSpace.OfType<DxfLine>());
         }
 
         [Fact]
@@ -170,6 +174,109 @@ namespace GeometryHelper.UnitTest.Dwg
                 Assert.False(reopenedDwg.ViewportTable["*Active"].IconEnabled);
                 Assert.False(reopenedDwg.ViewportTable["*Active"].IconAtOrigin);
             }
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1018")]
+        [InlineData("AC1015")]
+        public void ADrawingWithoutStandardDimStyle_WrittenAsDwg_WritesIdenticalBytesAndDoesNotAddStandard(
+            string version
+        )
+        {
+            var source = new DxfDatabase("AC1032");
+            source.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(50, 0, 0)));
+            source.DimStyleTable["Standard"].Name = "CustomDim";
+            string dxfText = source.ToText();
+
+            DwgDrawing drawing = DwgDrawing.Parse(dxfText);
+            Assert.Equal(0UL, drawing.HandleOf("DIMSTYLE", "Standard"));
+            Assert.NotEqual(0UL, drawing.HandleOf("DIMSTYLE", "CustomDim"));
+            int originalRecordCount = drawing.All.Count;
+            ulong sourceHandseed = DwgRecord.Hex(drawing.HeaderText("HANDSEED", "0"));
+
+            byte[] withoutSynthesis = DwgFileWriter.WriteWithoutSynthesis(DwgDrawing.Parse(dxfText), version);
+            byte[] dwg = DwgFileWriter.Write(drawing, version, out _);
+            Assert.Equal(withoutSynthesis, dwg);
+
+            DwgContainer container = DwgContainer.Read(dwg);
+            ulong writtenHandseed = DwgHeaderVariables.Read(container).Handle("HANDSEED");
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            Assert.False(reopened.DimStyleTable.Has("Standard"));
+            Assert.True(reopened.DimStyleTable.Has("CustomDim"));
+            Assert.Equal(source.DimStyleTable.Count(), reopened.DimStyleTable.Count());
+            Assert.Equal(sourceHandseed, writtenHandseed);
+            Assert.Equal(originalRecordCount, drawing.All.Count);
+        }
+
+        [Fact]
+        public void AVportLessDrawingWithoutStandardDimStyle_WrittenAsDwg_AddsOnlyVportNotMissingDefaultRecords()
+        {
+            var source = new DxfDatabase("AC1032");
+            source.DimStyleTable["Standard"].Name = "CustomDim";
+            string dxfText = StripVportTable(source.ToText());
+
+            byte[] dwg = DwgWriter.ToDwg(dxfText, "AC1032");
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            Assert.True(reopened.ViewportTable.Has("*Active"));
+            Assert.False(reopened.DimStyleTable.Has("Standard"));
+            Assert.True(reopened.DimStyleTable.Has("CustomDim"));
+            Assert.Equal(source.DimStyleTable.Count(), reopened.DimStyleTable.Count());
+        }
+
+        [Fact]
+        public void ANewDrawingAndSynthesisedActiveVport_ShareAutoCadCircleZoom1000()
+        {
+            string blank = new DxfDatabase("AC1032").ToText();
+            DwgDrawing blankDrawing = DwgDrawing.Parse(blank);
+            DwgRecord blankActive = blankDrawing.Find(blankDrawing.HandleOf("VPORT", "*Active"));
+            Assert.Equal(1000, blankActive.Of("AcDbViewportTableRecord").Int(72));
+
+            DxfDatabase minimal = DxfDatabase.Parse(MinimalEntitiesOnlyDxf);
+            minimal.ViewportTable.EnsureActive();
+            DwgDrawing ensuredDrawing = DwgDrawing.Parse(minimal.ToText());
+            DwgRecord ensuredActive = Assert.Single(ensuredDrawing.Table("VPORT").Records);
+            Assert.Equal(1000, ensuredActive.Of("AcDbViewportTableRecord").Int(72));
+
+            byte[] dwg = DwgWriter.ToDwg(DxfDatabase.Parse(MinimalEntitiesOnlyDxf), "AC1032");
+            DwgDrawing dwgDrawing = DwgDrawing.Parse(System.Text.Encoding.UTF8.GetString(DwgReader.ToDxf(dwg)));
+            DwgRecord dwgActive = dwgDrawing.Find(dwgDrawing.HandleOf("VPORT", "*Active"));
+            Assert.Equal(1000, dwgActive.Of("AcDbViewportTableRecord").Int(72));
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1021")]
+        [InlineData("AC1015")]
+        public void AnR12DxfWithHandledOwnerlessLine_WrittenAsDwg_KeepsLineAndActiveVport(string version)
+        {
+            const string R12Dxf =
+                "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$HANDLING\n70\n1\n0\nENDSEC\n"
+                + "0\nSECTION\n2\nTABLES\n"
+                + "0\nTABLE\n2\nVPORT\n70\n0\n0\nENDTAB\n"
+                + "0\nTABLE\n2\nLTYPE\n70\n1\n0\nLTYPE\n2\nCONTINUOUS\n70\n64\n3\nSolid line\n72\n65\n73\n0\n40\n0.0\n0\nENDTAB\n"
+                + "0\nTABLE\n2\nLAYER\n70\n1\n0\nLAYER\n2\n0\n70\n64\n62\n7\n6\nCONTINUOUS\n0\nENDTAB\n"
+                + "0\nTABLE\n2\nSTYLE\n70\n1\n0\nSTYLE\n2\nSTANDARD\n70\n0\n40\n0.0\n41\n1.0\n50\n0.0\n71\n0\n42\n2.5\n3\ntxt\n4\n\n0\nENDTAB\n"
+                + "0\nTABLE\n2\nVIEW\n70\n0\n0\nENDTAB\n"
+                + "0\nTABLE\n2\nUCS\n70\n0\n0\nENDTAB\n"
+                + "0\nTABLE\n2\nAPPID\n70\n1\n0\nAPPID\n2\nACAD\n70\n64\n0\nENDTAB\n"
+                + "0\nTABLE\n2\nDIMSTYLE\n70\n1\n0\nDIMSTYLE\n2\nSTANDARD\n70\n0\n0\nENDTAB\n"
+                + "0\nENDSEC\n"
+                + "0\nSECTION\n2\nBLOCKS\n0\nENDSEC\n"
+                + "0\nSECTION\n2\nENTITIES\n"
+                + "0\nLINE\n5\n42\n8\n0\n10\n1.0\n20\n2.0\n30\n0.0\n11\n15.0\n21\n25.0\n31\n0.0\n"
+                + "0\nENDSEC\n0\nEOF\n";
+
+            DxfDatabase db = DxfDatabase.Parse(R12Dxf);
+            byte[] dwg = DwgWriter.ToDwg(db, version);
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            DxfLine line = Assert.Single(reopened.ModelSpace.OfType<DxfLine>());
+            Assert.Equal(new GeoPoint3(1.0, 2.0, 0.0), line.StartPoint);
+            Assert.Equal(new GeoPoint3(15.0, 25.0, 0.0), line.EndPoint);
+            Assert.True(reopened.ViewportTable.Has("*Active"));
         }
     }
 }
