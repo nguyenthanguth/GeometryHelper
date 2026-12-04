@@ -12,19 +12,20 @@ namespace GeometryHelper.Dwg
     /// </summary>
     internal sealed class DwgRecord
     {
-        private static readonly List<KeyValuePair<int, string>> None = new List<KeyValuePair<int, string>>();
-
         /// <summary>The type, group 0, such as <c>LINE</c> or <c>LAYER</c>.</summary>
         public string Type;
 
-        /// <summary>Every group after group 0, in order.</summary>
+        /// <summary>
+        /// Every group after group 0, in order while building the record; after <see cref="Split"/>, holds <see cref="Body"/>
+        /// for every record except <c>TABLE</c> (whose full groups stay intact for reading its table name).
+        /// </summary>
         public readonly List<KeyValuePair<int, string>> Groups = new List<KeyValuePair<int, string>>();
 
         /// <summary>The groups of the record's own data: from its first subclass marker up to its extended data.</summary>
-        public List<KeyValuePair<int, string>> Body = None;
+        public List<KeyValuePair<int, string>> Body = new List<KeyValuePair<int, string>>(0);
 
         /// <summary>The extended data, groups 1001 and up.</summary>
-        public List<KeyValuePair<int, string>> XData = None;
+        public List<KeyValuePair<int, string>> XData = new List<KeyValuePair<int, string>>(0);
 
         /// <summary>The handle, group 5 (105 of a dimension style); 0 for none.</summary>
         public ulong Handle;
@@ -123,7 +124,8 @@ namespace GeometryHelper.Dwg
                 end = Groups.Count;
             }
 
-            XData = end == Groups.Count ? None : Groups.GetRange(end, Groups.Count - end);
+            XData =
+                end == Groups.Count ? new List<KeyValuePair<int, string>>(0) : Groups.GetRange(end, Groups.Count - end);
 
             if (Type == "TABLE")
             {

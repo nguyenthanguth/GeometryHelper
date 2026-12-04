@@ -101,7 +101,8 @@ namespace GeometryHelper.Dwg
         /// </summary>
         public static DwgDrawing Parse(string text, ProgressSteps progress)
         {
-            var builder = new Builder(NeedsEscapeDecode(text));
+            int source = SourceOf(text);
+            var builder = new Builder(source > 0 && source < 1021);
             int at = 0;
             int count = 0;
             progress?.Stage(0.0, 0.50);
@@ -138,9 +139,8 @@ namespace GeometryHelper.Dwg
         /// </summary>
         internal static DwgDrawing Parse(DxfFile file, ProgressSteps progress)
         {
-            string version = file.CurrentVersion();
-            bool decodeEscapes = version != null && string.CompareOrdinal(version, "AC1021") < 0;
-            var builder = new Builder(decodeEscapes);
+            int source = DxfVersions.Number(file.CurrentVersion());
+            var builder = new Builder(source > 0 && source < 1021);
             int count = 0;
             progress?.Stage(0.0, 0.50);
 
@@ -174,15 +174,14 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// Whether a DXF text names <c>$ACADVER</c> before R2007 (AC1021), in which case <c>\U+XXXX</c> and <c>\M+...</c>
-        /// escapes are turned back into their letters (as <see cref="DxfReader.Decode(string)"/> does): a DXF of R2007 and later
-        /// holds the letters themselves, so an escape typed in text is left as text.
+        /// The version number a DXF text names in its header (<c>$ACADVER</c>), 1015 for AC1015; -1 where it names none.
+        /// Used both to decide version conversion and to decode <c>\U+XXXX</c>/<c>\M+...</c> escapes for R2004 and earlier.
         /// </summary>
-        private static bool NeedsEscapeDecode(string text)
+        internal static int SourceOf(string text)
         {
             if (text.IndexOf("$ACADVER", StringComparison.Ordinal) < 0)
             {
-                return false;
+                return -1;
             }
 
             int at = 0;
@@ -193,12 +192,12 @@ namespace GeometryHelper.Dwg
 
                 if (at >= text.Length && codeLine.Trim().Length == 0)
                 {
-                    return false;
+                    return -1;
                 }
 
                 if (!int.TryParse(codeLine.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int code))
                 {
-                    return false;
+                    return -1;
                 }
 
                 string value = Line(text, ref at);
@@ -207,7 +206,7 @@ namespace GeometryHelper.Dwg
                 {
                     if (at >= text.Length)
                     {
-                        return false;
+                        return -1;
                     }
 
                     string nextCode = Line(text, ref at);
@@ -222,14 +221,14 @@ namespace GeometryHelper.Dwg
                         || verCode != 1
                     )
                     {
-                        return false;
+                        return -1;
                     }
 
-                    return string.CompareOrdinal(Line(text, ref at).Trim(), "AC1021") < 0;
+                    return DxfVersions.Number(Line(text, ref at));
                 }
             }
 
-            return false;
+            return -1;
         }
 
         private static string Line(string text, ref int at)

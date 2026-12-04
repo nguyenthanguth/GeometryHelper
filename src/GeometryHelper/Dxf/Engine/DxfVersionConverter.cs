@@ -227,13 +227,26 @@ namespace GeometryHelper.Dxf
             _length = text.Length;
             int at = 0;
             int lineNumber = 0;
-            Section section = null;
-            Record record = null;
-            bool header = false;
             bool first = true;
+            var state = new ReaderState(this);
 
             while (at < text.Length)
             {
+                if (state.ExpectSectionName)
+                {
+                    string nameLine = NextLine(text, ref at);
+                    string name = NextLine(text, ref at);
+                    lineNumber += 2;
+
+                    if (name == null || nameLine == null)
+                    {
+                        throw new FormatException("A section has no name.");
+                    }
+
+                    state.Take(2, name);
+                    continue;
+                }
+
                 int codeStart = at;
                 int codeEnd = EndOfLine(text, ref at);
                 string value = NextValue(text, ref at);
@@ -253,59 +266,22 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                if (code == 0 && value == "SECTION")
-                {
-                    string nameLine = NextLine(text, ref at);
-                    string name = NextLine(text, ref at);
-                    lineNumber += 2;
-
-                    if (name == null || nameLine == null)
-                    {
-                        throw new FormatException("A section has no name.");
-                    }
-
-                    section = new Section(name);
-                    _sections.Add(section);
-                    header = name == "HEADER";
-                    record = null;
-                    continue;
-                }
-
-                if (code == 0 && value == "ENDSEC")
-                {
-                    section = null;
-                    record = null;
-                    continue;
-                }
-
-                if (code == 0 && value == "EOF")
+                if (!state.Take(code, value))
                 {
                     break;
                 }
+            }
 
-                if (section == null)
-                {
-                    _prefix.Add(new Group(code, value));
-                    continue;
-                }
-
-                if (record == null || (header ? code == 9 : code == 0))
-                {
-                    record = new Record();
-                    section.Records.Add(record);
-                }
-
-                record.Groups.Add(new Group(code, value));
+            if (state.ExpectSectionName)
+            {
+                throw new FormatException("A section has no name.");
             }
         }
 
         /// <summary>Reads the groups of a <see cref="DxfFile"/> into sections of records without building a whole-file text string.</summary>
         private void Read(DxfFile file, ProgressSteps progress)
         {
-            Section section = null;
-            Record record = null;
-            bool header = false;
-            bool expectSectionName = false;
+            var state = new ReaderState(this);
             int count = 0;
             progress?.Stage(0.0, 0.25);
 
@@ -317,61 +293,79 @@ namespace GeometryHelper.Dxf
                         progress?.Report(read, total);
                     }
 
-                    if (expectSectionName)
-                    {
-                        expectSectionName = false;
-                        section = new Section(value);
-                        _sections.Add(section);
-                        header = value == "HEADER";
-                        record = null;
-                        return true;
-                    }
-
-                    if (code == 0 && value == "SECTION")
-                    {
-                        expectSectionName = true;
-                        return true;
-                    }
-
-                    if (code == 0 && value == "ENDSEC")
-                    {
-                        section = null;
-                        record = null;
-                        return true;
-                    }
-
-                    if (code == 0 && value == "EOF")
-                    {
-                        return false;
-                    }
-
-                    if (section == null)
-                    {
-                        if (!_forDwg)
-                        {
-                            _prefix.Add(new Group(code, value));
-                        }
-
-                        return true;
-                    }
-
-                    if (record == null || (header ? code == 9 : code == 0))
-                    {
-                        record = new Record();
-                        section.Records.Add(record);
-                    }
-
-                    record.Groups.Add(new Group(code, value));
-                    return true;
+                    return state.Take(code, value);
                 },
                 out bool firstLinePadded
             );
 
             _padded = firstLinePadded;
 
-            if (expectSectionName)
+            if (state.ExpectSectionName)
             {
                 throw new FormatException("A section has no name.");
+            }
+        }
+
+        /// <summary>Shared grouping state machine fed by both <see cref="Read(string)"/> and <see cref="Read(DxfFile, ProgressSteps)"/>.</summary>
+        private sealed class ReaderState
+        {
+            private readonly DxfVersionConverter _owner;
+            private Section _section;
+            private Record _record;
+            private bool _header;
+
+            internal ReaderState(DxfVersionConverter owner) => _owner = owner;
+
+            internal bool ExpectSectionName { get; private set; }
+
+            internal bool Take(int code, string value)
+            {
+                if (ExpectSectionName)
+                {
+                    ExpectSectionName = false;
+                    _section = new Section(value);
+                    _owner._sections.Add(_section);
+                    _header = value == "HEADER";
+                    _record = null;
+                    return true;
+                }
+
+                if (code == 0 && value == "SECTION")
+                {
+                    ExpectSectionName = true;
+                    return true;
+                }
+
+                if (code == 0 && value == "ENDSEC")
+                {
+                    _section = null;
+                    _record = null;
+                    return true;
+                }
+
+                if (code == 0 && value == "EOF")
+                {
+                    return false;
+                }
+
+                if (_section == null)
+                {
+                    if (!_owner._forDwg)
+                    {
+                        _owner._prefix.Add(new Group(code, value));
+                    }
+
+                    return true;
+                }
+
+                if (_record == null || (_header ? code == 9 : code == 0))
+                {
+                    _record = new Record();
+                    _section.Records.Add(_record);
+                }
+
+                _record.Groups.Add(new Group(code, value));
+                return true;
             }
         }
 
@@ -568,34 +562,7 @@ namespace GeometryHelper.Dxf
         {
             // About as long as the text read: a file of 11 million letters is not written in thousands of chunks.
             var text = new StringBuilder(Math.Max(1 << 16, _length + _length / 8));
-
-            foreach (Group group in _prefix)
-            {
-                Append(text, group);
-            }
-
-            foreach (Section section in _sections)
-            {
-                Append(text, 0, "SECTION");
-                Append(text, 2, section.Name);
-
-                foreach (Record record in section.Records)
-                {
-                    if (record.Dropped)
-                    {
-                        continue;
-                    }
-
-                    foreach (Group group in record.Groups)
-                    {
-                        Append(text, group);
-                    }
-                }
-
-                Append(text, 0, "ENDSEC");
-            }
-
-            Append(text, 0, "EOF");
+            WriteGroups((code, value) => Append(text, code, value), null);
             return text.ToString();
         }
 
@@ -620,46 +587,49 @@ namespace GeometryHelper.Dxf
             // wrote one, and no ENTITIES section.
             bool plain = _target != DxfVersions.R12;
             bool entities = false;
+            bool inSection = false;
+            bool expectSection = false;
+            bool inVertex = false;
 
-            foreach (Group group in _prefix)
-            {
-                plain &= group.Code == 999;
-                Put(group.Code, group.Value);
-            }
-
-            foreach (Section section in _sections)
-            {
-                entities |= section.Name.Trim() == "ENTITIES";
-                Put(0, "SECTION");
-                Put(2, section.Name);
-
-                foreach (Record record in section.Records)
+            WriteGroups(
+                (code, value) =>
                 {
-                    if (record.Dropped)
+                    if (expectSection)
                     {
-                        continue;
+                        expectSection = false;
+                        inSection = true;
+                        entities |= value.Trim() == "ENTITIES";
                     }
-
-                    if (plain && record.Groups.Count > 0 && record.Type.Trim() == "VERTEX")
+                    else if (!inSection)
                     {
-                        foreach (Group group in record.Groups)
+                        if (code == 0 && value == "SECTION")
                         {
-                            plain &=
-                                group.Code != 100
-                                || group.Value.IndexOf("AcDbFaceRecord", StringComparison.Ordinal) < 0;
+                            expectSection = true;
+                        }
+                        else if (!(code == 0 && value == "EOF"))
+                        {
+                            plain &= code == 999;
                         }
                     }
-
-                    foreach (Group group in record.Groups)
+                    else if (code == 0 && value == "ENDSEC")
                     {
-                        Put(group.Code, group.Value);
+                        inSection = false;
+                        inVertex = false;
                     }
-                }
+                    else if (code == 0)
+                    {
+                        inVertex = value.Trim() == "VERTEX";
+                    }
+                    else if (plain && inVertex && code == 100)
+                    {
+                        plain &= value.IndexOf("AcDbFaceRecord", StringComparison.Ordinal) < 0;
+                    }
 
-                Put(0, "ENDSEC");
-            }
+                    Put(code, value);
+                },
+                null
+            );
 
-            Put(0, "EOF");
             whole = plain && entities;
 
             if (_beyond && _target < 1021)
@@ -723,8 +693,6 @@ namespace GeometryHelper.Dxf
         }
 
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
-
-        private void Append(StringBuilder text, Group group) => Append(text, group.Code, group.Value);
 
         private void Append(StringBuilder text, int code, string value) =>
             text.Append(CodeLine(code)).Append(value).Append(_lineEnd);

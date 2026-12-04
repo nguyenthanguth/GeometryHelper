@@ -182,50 +182,26 @@ namespace GeometryHelper.Dwg
         {
             int target = DxfVersions.Number(named);
 
-            if (target == DxfVersions.Number(DefaultVersion))
-            {
-                return text;
-            }
-
-            int source = SourceOf(text);
-
-            if (source == target || source < DxfVersions.Number("AC1015"))
+            if (!NeedsConversion(DwgDrawing.SourceOf(text), target))
             {
                 return text;
             }
 
             var told = new List<string>();
             string converted = DxfVersionConverter.Convert(text, target, told, null, true);
+            LogConversion(named, told);
+            return converted;
+        }
 
+        private static bool NeedsConversion(int source, int target) =>
+            target != DxfVersions.Number(DefaultVersion) && source != target && source >= DxfVersions.Number("AC1015");
+
+        private static void LogConversion(string named, List<string> told)
+        {
             if (told.Count > 0)
             {
                 GeometryHelperLog.Info("DwgWriter: for " + named + ": " + string.Join(" ", told));
             }
-
-            return converted;
-        }
-
-        /// <summary>The number of the version a DXF text names in its header (<c>$ACADVER</c>), 1015 for AC1015; -1 where it names none.</summary>
-        private static int SourceOf(string text)
-        {
-            int at = text.IndexOf("$ACADVER", StringComparison.Ordinal);
-
-            if (at < 0)
-            {
-                return -1;
-            }
-
-            // $ACADVER, the code 1 line, then the value line.
-            int line = text.IndexOf('\n', at);
-            line = line < 0 ? -1 : text.IndexOf('\n', line + 1);
-
-            if (line < 0)
-            {
-                return -1;
-            }
-
-            int end = text.IndexOf('\n', line + 1);
-            return DxfVersions.Number(text.Substring(line + 1, (end < 0 ? text.Length : end) - line - 1));
         }
 
         /// <summary>
@@ -277,26 +253,17 @@ namespace GeometryHelper.Dwg
         {
             int target = DxfVersions.Number(named);
 
-            if (target == DxfVersions.Number(DefaultVersion))
-            {
-                return DwgDrawing.Parse(file, steps);
-            }
-
-            int source = DxfVersions.Number(file.CurrentVersion());
-
-            if (source == target || source < DxfVersions.Number("AC1015"))
+            if (
+                target == DxfVersions.Number(DefaultVersion)
+                || !NeedsConversion(DxfVersions.Number(file.CurrentVersion()), target)
+            )
             {
                 return DwgDrawing.Parse(file, steps);
             }
 
             var told = new List<string>();
             DwgDrawing drawing = DwgDrawing.ParseConverted(file, target, told, steps);
-
-            if (told.Count > 0)
-            {
-                GeometryHelperLog.Info("DwgWriter: for " + named + ": " + string.Join(" ", told));
-            }
-
+            LogConversion(named, told);
             return drawing;
         }
 
