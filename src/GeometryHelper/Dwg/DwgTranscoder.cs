@@ -1378,6 +1378,12 @@ namespace GeometryHelper.Dwg
 
                 if (control == null || !control.IsControl)
                 {
+                    if (table[0] == "VPORT")
+                    {
+                        GeometryHelperLog.Warn("DwgReader: the DWG file has no VPORT table; continuing without it.");
+                        continue;
+                    }
+
                     throw new FormatException("The DWG file has no table of the kind " + table[0] + ".");
                 }
 

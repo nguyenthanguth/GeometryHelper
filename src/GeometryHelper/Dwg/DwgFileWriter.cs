@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
 {
@@ -157,6 +158,19 @@ namespace GeometryHelper.Dwg
             new[] { "FIELD", "AcDbField", "1152" },
             new[] { "FIELDLIST", "AcDbFieldList", "1152" },
             new[] { "DATALINK", "AcDbDataLink", "1152" },
+        };
+
+        private static readonly string[] RequiredTables =
+        {
+            "VPORT",
+            "LTYPE",
+            "LAYER",
+            "STYLE",
+            "VIEW",
+            "UCS",
+            "APPID",
+            "DIMSTYLE",
+            "BLOCK_RECORD",
         };
 
         private static readonly Dictionary<string, string> DefaultValues = ParseDefaults();
@@ -498,8 +512,481 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        private bool NeedsRequiredTables()
+        {
+            foreach (string name in RequiredTables)
+            {
+                DwgRecord table = _drawing.Table(name);
+
+                if (table == null || table.Handle == 0 || table.Records.Exists(r => r.Handle == 0))
+                {
+                    return true;
+                }
+            }
+
+            if (
+                _drawing.HandleOf("VPORT", "*Active") == 0
+                || _drawing.HandleOf("LTYPE", "ByBlock") == 0
+                || _drawing.HandleOf("LTYPE", "ByLayer") == 0
+                || _drawing.HandleOf("LTYPE", "Continuous") == 0
+                || _drawing.HandleOf("LAYER", "0") == 0
+                || _drawing.HandleOf("STYLE", "Standard") == 0
+                || _drawing.HandleOf("APPID", "ACAD") == 0
+                || _drawing.HandleOf("DIMSTYLE", "Standard") == 0
+            )
+            {
+                return true;
+            }
+
+            ulong modelSpace = _drawing.HandleOf("BLOCK_RECORD", "*Model_Space");
+            ulong paperSpace = _drawing.HandleOf("BLOCK_RECORD", "*Paper_Space");
+
+            if (
+                modelSpace == 0
+                || paperSpace == 0
+                || !HasBlockEnds(modelSpace)
+                || !HasBlockEnds(paperSpace)
+                || Root() == null
+            )
+            {
+                return true;
+            }
+
+            return _drawing.Owned.TryGetValue(0, out List<DwgRecord> orphans) && orphans.Exists(e => e.Handle != 0);
+        }
+
+        private bool HasBlockEnds(ulong blockRecord) =>
+            _drawing.BlockEnds.TryGetValue(blockRecord, out DwgRecord[] ends)
+            && ends[0] != null
+            && ends[1] != null
+            && ends[0].Handle != 0
+            && ends[1].Handle != 0;
+
+        /// <summary>
+        /// Ensures the drawing carries the nine symbol tables, default records (including VPORT <c>*Active</c>), space
+        /// blocks and root dictionary AutoCAD 2021 expects of every DWG: a tables-less or VPORT-less DXF is given only
+        /// what it lacks, while a complete drawing is left untouched.
+        /// </summary>
+        private void EnsureRequiredTables()
+        {
+            if (!NeedsRequiredTables())
+            {
+                return;
+            }
+
+            PastEveryHandle();
+
+            DwgRecord vportTable = EnsureTable("VPORT");
+            DwgRecord ltypeTable = EnsureTable("LTYPE");
+            DwgRecord layerTable = EnsureTable("LAYER");
+            DwgRecord styleTable = EnsureTable("STYLE");
+            EnsureTable("VIEW");
+            EnsureTable("UCS");
+            DwgRecord appIdTable = EnsureTable("APPID");
+            DwgRecord dimStyleTable = EnsureTable("DIMSTYLE");
+            DwgRecord blockTable = EnsureTable("BLOCK_RECORD");
+
+            if (_drawing.HandleOf("VPORT", "*Active") == 0)
+            {
+                var groups = new List<KeyValuePair<int, string>>(
+                    DxfViewportTableRecord.DefaultActiveGroups.Count
+                        + DxfViewportTableRecord.DefaultActiveGroupsR2000.Count
+                );
+                groups.AddRange(DxfViewportTableRecord.DefaultActiveGroups);
+                groups.AddRange(DxfViewportTableRecord.DefaultActiveGroupsR2000);
+                AddSynthesizedTableRecord(vportTable, "VPORT", "*Active", "AcDbViewportTableRecord", groups);
+            }
+
+            EnsureLinetype(ltypeTable, "ByBlock", string.Empty);
+            EnsureLinetype(ltypeTable, "ByLayer", string.Empty);
+            EnsureLinetype(ltypeTable, "Continuous", "Solid line");
+
+            DwgRecord zeroLayer = EnsureTableRecord(
+                layerTable,
+                "LAYER",
+                "0",
+                "AcDbLayerTableRecord",
+                new KeyValuePair<int, string>(70, "0"),
+                new KeyValuePair<int, string>(62, "7"),
+                new KeyValuePair<int, string>(6, "Continuous")
+            );
+
+            EnsureTableRecord(
+                styleTable,
+                "STYLE",
+                "Standard",
+                "AcDbTextStyleTableRecord",
+                new KeyValuePair<int, string>(70, "0"),
+                new KeyValuePair<int, string>(40, "0.0"),
+                new KeyValuePair<int, string>(41, "1.0"),
+                new KeyValuePair<int, string>(50, "0.0"),
+                new KeyValuePair<int, string>(71, "0"),
+                new KeyValuePair<int, string>(42, "2.5"),
+                new KeyValuePair<int, string>(3, "txt"),
+                new KeyValuePair<int, string>(4, string.Empty)
+            );
+
+            EnsureTableRecord(
+                appIdTable,
+                "APPID",
+                "ACAD",
+                "AcDbRegAppTableRecord",
+                new KeyValuePair<int, string>(70, "0")
+            );
+
+            EnsureTableRecord(
+                dimStyleTable,
+                "DIMSTYLE",
+                "Standard",
+                "AcDbDimStyleTableRecord",
+                new KeyValuePair<int, string>(70, "0")
+            );
+
+            DwgRecord modelRecord = EnsureTableRecord(
+                blockTable,
+                "BLOCK_RECORD",
+                "*Model_Space",
+                "AcDbBlockTableRecord",
+                new KeyValuePair<int, string>(70, "0"),
+                new KeyValuePair<int, string>(280, "1"),
+                new KeyValuePair<int, string>(281, "0")
+            );
+            DwgRecord paperRecord = EnsureTableRecord(
+                blockTable,
+                "BLOCK_RECORD",
+                "*Paper_Space",
+                "AcDbBlockTableRecord",
+                new KeyValuePair<int, string>(70, "0"),
+                new KeyValuePair<int, string>(280, "1"),
+                new KeyValuePair<int, string>(281, "0")
+            );
+
+            EnsureBlockEnds(modelRecord.Handle, "*Model_Space", false);
+            EnsureBlockEnds(paperRecord.Handle, "*Paper_Space", true);
+
+            if (Root() == null)
+            {
+                EnsureRootObjects(zeroLayer, modelRecord, paperRecord);
+            }
+
+            _drawing.ReownOrphanEntities(modelRecord.Handle, paperRecord.Handle);
+        }
+
+        private DwgRecord EnsureTable(string name)
+        {
+            DwgRecord table = _drawing.Table(name);
+
+            if (table == null)
+            {
+                ulong handle = ++_handseed;
+                table = new DwgRecord { Type = "TABLE", Records = new List<DwgRecord>() };
+                table.Groups.Add(new KeyValuePair<int, string>(2, name));
+                table.Groups.Add(new KeyValuePair<int, string>(5, handle.ToString("X", CultureInfo.InvariantCulture)));
+                table.Groups.Add(new KeyValuePair<int, string>(330, "0"));
+                table.Groups.Add(new KeyValuePair<int, string>(100, "AcDbSymbolTable"));
+                table.Groups.Add(new KeyValuePair<int, string>(70, "0"));
+
+                if (name == "DIMSTYLE")
+                {
+                    table.Groups.Add(new KeyValuePair<int, string>(100, "AcDbDimStyleTable"));
+                    table.Groups.Add(new KeyValuePair<int, string>(71, "1"));
+                }
+
+                table.Split();
+                table.Type = "TABLE:" + name;
+                _drawing.Tables.Add(table);
+                _drawing.RegisterRecord(table);
+                return table;
+            }
+
+            if (table.Handle == 0)
+            {
+                table.Handle = ++_handseed;
+                _drawing.RegisterRecord(table);
+                _drawing.DecrementWithoutHandle("TABLE");
+            }
+
+            foreach (DwgRecord record in table.Records)
+            {
+                if (record.Handle == 0)
+                {
+                    record.Handle = ++_handseed;
+                    record.Owner = table.Handle;
+                    _drawing.RegisterRecord(record);
+                    _drawing.RegisterName(record.Type, record.Of(null).Text(2), record.Handle);
+                    _drawing.DecrementWithoutHandle(record.Type);
+                }
+            }
+
+            return table;
+        }
+
+        private void EnsureLinetype(DwgRecord table, string name, string description) =>
+            EnsureTableRecord(
+                table,
+                "LTYPE",
+                name,
+                "AcDbLinetypeTableRecord",
+                new KeyValuePair<int, string>(70, "0"),
+                new KeyValuePair<int, string>(3, description),
+                new KeyValuePair<int, string>(72, "65"),
+                new KeyValuePair<int, string>(73, "0"),
+                new KeyValuePair<int, string>(40, "0.0")
+            );
+
+        private DwgRecord EnsureTableRecord(
+            DwgRecord table,
+            string type,
+            string name,
+            string marker,
+            params KeyValuePair<int, string>[] extra
+        )
+        {
+            ulong existing = _drawing.HandleOf(type, name);
+
+            if (existing != 0)
+            {
+                return _drawing.Find(existing);
+            }
+
+            var groups = new List<KeyValuePair<int, string>>(extra.Length + 1)
+            {
+                new KeyValuePair<int, string>(2, name),
+            };
+            groups.AddRange(extra);
+            return AddSynthesizedTableRecord(table, type, name, marker, groups);
+        }
+
+        private DwgRecord AddSynthesizedTableRecord(
+            DwgRecord table,
+            string type,
+            string name,
+            string marker,
+            IList<KeyValuePair<int, string>> groups
+        )
+        {
+            ulong handle = ++_handseed;
+            var record = new DwgRecord { Type = type };
+            record.Groups.Add(
+                new KeyValuePair<int, string>(
+                    type == "DIMSTYLE" ? 105 : 5,
+                    handle.ToString("X", CultureInfo.InvariantCulture)
+                )
+            );
+            record.Groups.Add(
+                new KeyValuePair<int, string>(330, table.Handle.ToString("X", CultureInfo.InvariantCulture))
+            );
+            record.Groups.Add(new KeyValuePair<int, string>(100, "AcDbSymbolTableRecord"));
+            record.Groups.Add(new KeyValuePair<int, string>(100, marker));
+            record.Groups.AddRange(groups);
+            record.Split();
+            table.Records.Add(record);
+            _drawing.RegisterRecord(record);
+            _drawing.RegisterName(type, name, record.Handle);
+            return record;
+        }
+
+        private void EnsureBlockEnds(ulong blockRecord, string name, bool paper)
+        {
+            if (HasBlockEnds(blockRecord))
+            {
+                return;
+            }
+
+            string ownerHex = blockRecord.ToString("X", CultureInfo.InvariantCulture);
+            var begin = new DwgRecord { Type = "BLOCK" };
+            begin.Groups.Add(
+                new KeyValuePair<int, string>(5, (++_handseed).ToString("X", CultureInfo.InvariantCulture))
+            );
+            begin.Groups.Add(new KeyValuePair<int, string>(330, ownerHex));
+            begin.Groups.Add(new KeyValuePair<int, string>(100, "AcDbEntity"));
+
+            if (paper)
+            {
+                begin.Groups.Add(new KeyValuePair<int, string>(67, "1"));
+            }
+
+            begin.Groups.Add(new KeyValuePair<int, string>(8, "0"));
+            begin.Groups.Add(new KeyValuePair<int, string>(100, "AcDbBlockBegin"));
+            begin.Groups.Add(new KeyValuePair<int, string>(2, name));
+            begin.Groups.Add(new KeyValuePair<int, string>(70, "0"));
+            begin.Groups.Add(new KeyValuePair<int, string>(10, "0.0"));
+            begin.Groups.Add(new KeyValuePair<int, string>(20, "0.0"));
+            begin.Groups.Add(new KeyValuePair<int, string>(30, "0.0"));
+            begin.Groups.Add(new KeyValuePair<int, string>(3, name));
+            begin.Groups.Add(new KeyValuePair<int, string>(1, string.Empty));
+            begin.Split();
+
+            var end = new DwgRecord { Type = "ENDBLK" };
+            end.Groups.Add(new KeyValuePair<int, string>(5, (++_handseed).ToString("X", CultureInfo.InvariantCulture)));
+            end.Groups.Add(new KeyValuePair<int, string>(330, ownerHex));
+            end.Groups.Add(new KeyValuePair<int, string>(100, "AcDbEntity"));
+
+            if (paper)
+            {
+                end.Groups.Add(new KeyValuePair<int, string>(67, "1"));
+            }
+
+            end.Groups.Add(new KeyValuePair<int, string>(8, "0"));
+            end.Groups.Add(new KeyValuePair<int, string>(100, "AcDbBlockEnd"));
+            end.Split();
+
+            begin.Entities = new List<DwgRecord> { end };
+            _drawing.Blocks.Add(begin);
+            _drawing.BlockEnds[blockRecord] = new[] { begin, end };
+            _drawing.RegisterRecord(begin);
+            _drawing.RegisterRecord(end);
+        }
+
+        private void EnsureRootObjects(DwgRecord zeroLayer, DwgRecord modelRecord, DwgRecord paperRecord)
+        {
+            ulong rootHandle = ++_handseed;
+            ulong groupDictHandle = ++_handseed;
+            ulong layoutDictHandle = ++_handseed;
+            ulong plotStyleDictHandle = ++_handseed;
+            ulong plotStyleHandle = ++_handseed;
+            ulong modelLayoutHandle = ++_handseed;
+            ulong paperLayoutHandle = ++_handseed;
+
+            string Hex(ulong h) => h.ToString("X", CultureInfo.InvariantCulture);
+
+            DwgRecord AddObject(string type, ulong handle, ulong owner, params KeyValuePair<int, string>[] body)
+            {
+                var obj = new DwgRecord { Type = type };
+                obj.Groups.Add(new KeyValuePair<int, string>(5, Hex(handle)));
+                obj.Groups.Add(new KeyValuePair<int, string>(330, Hex(owner)));
+                obj.Groups.AddRange(body);
+                obj.Split();
+                _drawing.Objects.Add(obj);
+                _drawing.RegisterRecord(obj);
+                return obj;
+            }
+
+            AddObject(
+                "DICTIONARY",
+                rootHandle,
+                0,
+                new KeyValuePair<int, string>(100, "AcDbDictionary"),
+                new KeyValuePair<int, string>(281, "1"),
+                new KeyValuePair<int, string>(3, "ACAD_GROUP"),
+                new KeyValuePair<int, string>(350, Hex(groupDictHandle)),
+                new KeyValuePair<int, string>(3, "ACAD_LAYOUT"),
+                new KeyValuePair<int, string>(350, Hex(layoutDictHandle)),
+                new KeyValuePair<int, string>(3, "ACAD_PLOTSTYLENAME"),
+                new KeyValuePair<int, string>(350, Hex(plotStyleDictHandle))
+            );
+
+            AddObject(
+                "DICTIONARY",
+                groupDictHandle,
+                rootHandle,
+                new KeyValuePair<int, string>(100, "AcDbDictionary"),
+                new KeyValuePair<int, string>(281, "1")
+            );
+
+            AddObject(
+                "ACDBDICTIONARYWDFLT",
+                plotStyleDictHandle,
+                rootHandle,
+                new KeyValuePair<int, string>(100, "AcDbDictionary"),
+                new KeyValuePair<int, string>(281, "1"),
+                new KeyValuePair<int, string>(3, "Normal"),
+                new KeyValuePair<int, string>(350, Hex(plotStyleHandle)),
+                new KeyValuePair<int, string>(100, "AcDbDictionaryWithDefault"),
+                new KeyValuePair<int, string>(340, Hex(plotStyleHandle))
+            );
+
+            AddObject("ACDBPLACEHOLDER", plotStyleHandle, plotStyleDictHandle);
+
+            if (zeroLayer != null && !zeroLayer.Of("AcDbLayerTableRecord").Has(390))
+            {
+                zeroLayer.Body.Add(new KeyValuePair<int, string>(390, Hex(plotStyleHandle)));
+            }
+
+            AddObject(
+                "DICTIONARY",
+                layoutDictHandle,
+                rootHandle,
+                new KeyValuePair<int, string>(100, "AcDbDictionary"),
+                new KeyValuePair<int, string>(281, "1"),
+                new KeyValuePair<int, string>(3, "Layout1"),
+                new KeyValuePair<int, string>(350, Hex(paperLayoutHandle)),
+                new KeyValuePair<int, string>(3, "Model"),
+                new KeyValuePair<int, string>(350, Hex(modelLayoutHandle))
+            );
+
+            AddSynthesizedLayout(modelLayoutHandle, layoutDictHandle, "Model", 0, modelRecord, 1024, AddObject);
+            AddSynthesizedLayout(paperLayoutHandle, layoutDictHandle, "Layout1", 1, paperRecord, 688, AddObject);
+
+            foreach (
+                string[] cls in new[]
+                {
+                    new[] { "ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault" },
+                    new[] { "ACDBPLACEHOLDER", "AcDbPlaceHolder" },
+                    new[] { "LAYOUT", "AcDbLayout" },
+                }
+            )
+            {
+                if (_drawing.Classes.Exists(c => c.Of(null).Text(1).Trim() == cls[0]))
+                {
+                    continue;
+                }
+
+                var record = new DwgRecord { Type = "CLASS" };
+                record.Groups.Add(new KeyValuePair<int, string>(1, cls[0]));
+                record.Groups.Add(new KeyValuePair<int, string>(2, cls[1]));
+                record.Groups.Add(new KeyValuePair<int, string>(3, "ObjectDBX Classes"));
+                record.Groups.Add(new KeyValuePair<int, string>(90, "0"));
+                record.Groups.Add(new KeyValuePair<int, string>(280, "0"));
+                record.Groups.Add(new KeyValuePair<int, string>(281, "0"));
+                record.Split();
+                _drawing.Classes.Add(record);
+            }
+        }
+
+        private static void AddSynthesizedLayout(
+            ulong handle,
+            ulong layoutDictHandle,
+            string name,
+            int tabOrder,
+            DwgRecord blockRecord,
+            int plotFlags,
+            Func<string, ulong, ulong, KeyValuePair<int, string>[], DwgRecord> addObject
+        )
+        {
+            string blockHex = blockRecord.Handle.ToString("X", CultureInfo.InvariantCulture);
+            addObject(
+                "LAYOUT",
+                handle,
+                layoutDictHandle,
+                new[]
+                {
+                    new KeyValuePair<int, string>(100, "AcDbPlotSettings"),
+                    new KeyValuePair<int, string>(70, plotFlags.ToString(CultureInfo.InvariantCulture)),
+                    new KeyValuePair<int, string>(72, "1"),
+                    new KeyValuePair<int, string>(73, "0"),
+                    new KeyValuePair<int, string>(74, "5"),
+                    new KeyValuePair<int, string>(142, "1.0"),
+                    new KeyValuePair<int, string>(143, "1.0"),
+                    new KeyValuePair<int, string>(100, "AcDbLayout"),
+                    new KeyValuePair<int, string>(1, name),
+                    new KeyValuePair<int, string>(70, "1"),
+                    new KeyValuePair<int, string>(71, tabOrder.ToString(CultureInfo.InvariantCulture)),
+                    new KeyValuePair<int, string>(330, blockHex),
+                }
+            );
+
+            if (!blockRecord.Of(null).Has(340))
+            {
+                blockRecord.Body.Add(
+                    new KeyValuePair<int, string>(340, handle.ToString("X", CultureInfo.InvariantCulture))
+                );
+            }
+        }
+
         private byte[] Write(ProgressSteps progress)
         {
+            EnsureRequiredTables();
             ListClassesOfFields();
             ListClassOfCellStyleMaps();
             ListClassOfMultileaders();

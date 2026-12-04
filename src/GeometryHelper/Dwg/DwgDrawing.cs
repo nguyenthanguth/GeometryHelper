@@ -750,5 +750,72 @@ namespace GeometryHelper.Dwg
         /// <summary>The record of <paramref name="handle"/>; null where there is none.</summary>
         public DwgRecord Find(ulong handle) =>
             handle != 0 && ByHandle.TryGetValue(handle, out DwgRecord record) ? record : null;
+
+        /// <summary>Adds a record with a handle to <see cref="All"/> and <see cref="ByHandle"/>.</summary>
+        public void RegisterRecord(DwgRecord record)
+        {
+            All.Add(record);
+
+            if (!ByHandle.ContainsKey(record.Handle))
+            {
+                ByHandle[record.Handle] = record;
+            }
+        }
+
+        /// <summary>Records the handle of a table record under its table and name (first wins, case-insensitive).</summary>
+        public void RegisterName(string table, string name, ulong handle)
+        {
+            if (!_names.TryGetValue(table, out Dictionary<string, ulong> names))
+            {
+                names = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
+                _names[table] = names;
+            }
+
+            string key = (name ?? string.Empty).Trim();
+
+            if (!names.TryGetValue(key, out ulong existing) || existing == 0)
+            {
+                names[key] = handle;
+            }
+        }
+
+        /// <summary>Reduces the count of handleless records of <paramref name="type"/> when one is given a handle.</summary>
+        public void DecrementWithoutHandle(string type)
+        {
+            if (WithoutHandle.TryGetValue(type, out int count))
+            {
+                if (count <= 1)
+                {
+                    WithoutHandle.Remove(type);
+                }
+                else
+                {
+                    WithoutHandle[type] = count - 1;
+                }
+            }
+        }
+
+        /// <summary>Attaches handled ENTITIES records that carried no group 330 owner to model or paper space.</summary>
+        public void ReownOrphanEntities(ulong modelSpace, ulong paperSpace)
+        {
+            if (!Owned.TryGetValue(0, out List<DwgRecord> orphans) || orphans.Count == 0)
+            {
+                return;
+            }
+
+            Owned.Remove(0);
+
+            foreach (DwgRecord entity in orphans)
+            {
+                if (entity.Handle == 0)
+                {
+                    continue;
+                }
+
+                ulong space = (entity.Paper || entity.Of("AcDbEntity").Int(67) == 1) ? paperSpace : modelSpace;
+                entity.Owner = space;
+                Own(space, entity);
+            }
+        }
     }
 }
