@@ -239,7 +239,9 @@ saved in, the group 330 of the same XRECORD (`view.Layout = db.Layouts[1]` write
 
 `db.ViewportTable` holds the tiled viewports of model space as AutoCAD's `ViewportTable`, each a
 [`DxfViewportTableRecord`](xref:GeometryHelper.Dxf.DxfViewportTableRecord); `db.ViewportTable["*Active"]` is the one
-model space is shown through, where AutoCAD keeps the drawing's snap and grid. `SnapEnabled` and `GridEnabled` are
+model space is shown through, where AutoCAD keeps the drawing's UCS icon, snap and grid. `IconEnabled` and
+`IconAtOrigin` are UCSICON (bits 1 and 2 of group 74: on and at the UCS origin; a record with no group 74 reads as 1,
+on and not at the origin, as AutoCAD 2021 opens and saves it), `SnapEnabled` and `GridEnabled` are
 SNAPMODE and GRIDMODE (groups 75 and 76), `SnapIncrements` and `GridIncrements` SNAPUNIT and GRIDUNIT (14 and 24, 15 and
 25), `SnapBase` SNAPBASE (13 and 23), `SnapAngle` SNAPANG in radians (50, written in degrees), `IsometricSnapEnabled`
 and `SnapPair` SNAPSTYL and SNAPISOPAIR (77 and 78), and `GridDisplay` and `GridMajor` GRIDDISPLAY and GRIDMAJOR (60 and

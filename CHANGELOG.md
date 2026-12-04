@@ -8,6 +8,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** `DxfDimension.TransformBy` (and changing `DxfDimension.Normal`) no longer turns an explicit text rotation (group 53), matching AutoCAD 2021 across `ROTATE`, `SCALE`, `MIRROR`, `ROTATE3D`, `MIRROR3D` and `EXPLODE` (a text rotation of 25 degrees now stays 25 degrees under X-mirror, X-mirror with 30-degree turn, Y-mirror and 30-degree turn instead of becoming 155, 185, 335 and 55 degrees). On a non-uniform transformation (`!DxfOcsTransform.ScaleUniform`), `DxfDimension.TransformBy` now writes the transformed horizontal direction (group 51) in `[0, 360)` as AutoCAD 2021 does (`150` degrees for `(-1, 2, R30)` once restored to normal `(0, 0, 1)`, `180` for `(-2, 1)` and `330` for `(2, 1, R30)`), while leaving group 51 unchanged on uniform transformations of non-ordinate dimensions (matching AutoCAD 2021's `ROTATE`, `SCALE` and `MIRROR`) and keeping `DxfOrdinateDimension`'s existing axis tracking. One new test file, `DxfDimensionTransformAnglesTests` (20 tests).
 
+**NEW.** `DxfViewportTableRecord.IconEnabled` and `DxfViewportTableRecord.IconAtOrigin` read and write the VPORT table record's UCSICON bits (group 74: bit 1 shown, bit 2 at the UCS origin), matching AutoCAD's `ViewportTableRecord` across DXF and DWG round trips. Setting either to the value already in the record changes no byte; a DXF record that omits group 74 reads as `1` (shown, not at origin) and `DwgObjectWriter` now also defaults a missing group 74 to `1` instead of `3`, matching AutoCAD 2021 (measured on `accoreconsole.exe`). Thirteen new test cases in `DxfViewportTableRecordTests`.
+
 **FIXED.** A dimension inside a block made with a base point away from the origin lost its picture offset (group 12, DWG `clone_ins_pt`) and had flag 32 of group 70 forced on when opened from a DWG file: a block made with base point (10 000, 2 000) had its dimensions read with `DimBlockPosition` at (0, 0, 0) instead of (-10 000, -2 000, 0) and group 70 as 32 instead of 0. `DwgObjectReader` now reads `clone_ins_pt` (converted from OCS at the dimension's elevation into world coordinates as AutoCAD 2021 writes group 12 in DXF) and reads bit 32 of group 70 from the DWG flag bit 2, and `DwgObjectWriter` writes both back the same way so DWG round trips preserve them. `DxfDimension.DimBlockPosition` and `DxfDimension.PicturePlacing` (now internal for OpenCAD2D, alongside `HasFlatNormal`, `ClearDimBlockPosition`, and `RecordedMeasurement`) also match AutoCAD 2021 on tilted and elevated dimensions: group 12 is read in world coordinates and projected onto the dimension's elevation plane along its normal, avoiding applying the elevation twice. Nine new tests (`DwgDimensionBlockPositionTests`).
 
 **CHANGED.** Writing a `DxfDatabase` as a DWG (`DwgWriter.Write` and internal `DwgWriter.ToDwg(DxfDatabase, ...)`) no longer builds a whole-drawing DXF string via `ToText()` (nor a whole-file `MemoryStream` copy when edited, nor an intermediate whole-drawing string when converting to an older DWG version). `DxfFile` now streams `(code, value)` pairs directly from its byte slices into a single-pass `DwgDrawing` builder (and directly through `DxfVersionConverter` for older targets AC1015 to AC1027), sharing short repeated ASCII values and avoiding duplicate record group lists. The written DWG bytes are bit-for-bit identical across all versions and entity kinds, while removing the .NET string length ceiling (~1.07 billion characters: a 1.15 billion-character drawing that throws `OutOfMemoryException` in `ToText()` now writes a valid AC1032 DWG in 491 ms). On a 200 MB DXF drawing (344 021 polylines, median of 3 runs on .NET 8), managed allocations drop from 10.2 GB to 7.0 GB (unedited) and from 10.8 GB to 7.0 GB (edited), peak managed heap drops from 4.5 GB to 2.8 GB (unedited) and 2.9 GB (edited), and edited save time drops from 7.37 s to 4.38 s (unedited 6.38 s to 5.93 s). One new test file, `DwgWriterDatabaseStreamingTests` (59 tests, including 16 golden SHA-256 checks against 13.17.3 and 1 opt-in >1.1 GB ceiling test gated on `GH_DWG_CEILING_TEST=1`).
@@ -1480,8 +1482,6 @@ as R12.
 **FIXED.** ARRAYRECT and ARRAYPOLAR ask for the levels as for the rows: after the number, `Specify the distance between levels or [Total/Expression] <1.0000>:`, with Total asking `Enter total distance between start and end levels <2.0000>:`; Total of columns and rows asks `Enter total distance between start and end columns` and `... rows` where it said `Specify the distance between first and last column`, takes no Expression, and says `Requires numeric distance or two points.` to text; a distance of nought at any of them is `Value must be nonzero.` and the same prompt is asked again. `ArrayRowsAndLevelsTests` (7).
 **FIXED.** A DWG opened with a token (`CadDocument.Open(path, progress, cancellationToken)`, which Esc and Stop of the window stop) is given up where it is stopped, and not at the end of its reading. The token was looked at once, before the file was read, so a DWG of 300 000 entities (6 MB, 1.6 s to read) stopped 100 ms in answered 1 351 ms late, one stopped 400 ms in 1 180 ms late and one stopped at 1 000 ms 545 ms late (the end of the reading, where the walk of its handles saw it): the window held, and the command line said nothing, until the file was read. The token is now looked at before each page of a section of the file is unpacked (of a file of R2004 to R2018 or of R2007; the sections of one of R2000 lie in the file as they are), before each object is read, before each entity and object is written as DXF, and every 4 096 records as that DXF is walked, so that the same stops are answered 1 ms late (31 ms at the very end, in the passes that come after the walk). A file opened with a token not stopped is the document it was: the DXF the DWG is made into and the display of it are the same, and the DXF is read from the bytes it was written in, where a copy of it was made to be read. `DwgReader.ToDxf` told a stop as a broken file (`FormatException`); it lets the `OperationCanceledException` through. `DisplaySpeed26Tests` (14, of which the 5 of a DWG stopped at 0, 20, 50, 62 and 80 per cent of its reading were red on the older code, where it ran on to 100) and `DxfSpeed26Tests` (10).
 
-
-
 **CHANGED.** The display of a drawing of a million entities (`d1m.dxf` of `BigDrawing`: lines, circles, arcs, polylines, texts and INSERTs) keeps 358 MB of objects where it kept 391 and makes 363 MB of garbage where it made 404 (.NET 8; 366 and 371 where 399 and 412 under .NET Framework 4.8), by four changes that leave every display list, pixel and saved byte as it was. A chain (`DisplayPolyline2`) is an object of 72 bytes where it was 80, 6 MB at 780 000 chains: its four flags (closed, sampled and which corner of its box each end of a chain of two is at) were four bools, which an object makes room for as one word, so that one byte in their place would have left it at 80 (measured: 80 bytes with four bools, 80 with one byte, 72 with none); they are kept in the look the chain already shares with the others of its style and layer, which is now one look for each of the flags a chain of that style and layer has (at most 16), shared by all of them. The extended data of an object in no file, which only a table record made in code has, is kept outside the object (`DxfDBObject`), so that an object of a record is 8 bytes smaller (a LINE's 24 bytes where it was 32, 8 MB at a million). A LINE, an ARC, a CIRCLE and an LWPOLYLINE that the display draws have no object made for them to keep, 20 MB: the display reads them through one object of each class aimed at each record in turn (`DxfEntity.Glance`), held by no record, so that the object a reader that keeps one is given later is the only one anything else has, one for one record as it was; a reader that asks for it (`FindEntity`, a walk of the block, an edit) is given it made then, as before. An object made for each record and let go of was tried first and kept as an alternative to this: it made a REGEN of a million entities 7 to 10 per cent slower, where one aimed at each makes none; a TEXT, whose object keeps the contexts it read, was tried the same way and left as it was (a REGEN 6 per cent slower for 8 MB). The walk of the records for a display (`DxfBlockTableRecord.WalkedItems`) gives the list of the space itself where the block has no linked columns, where it gave a copy of it, 8 MB on each display and REGEN at a million entities. Cold display of the million entities 1.25 s where 1.29, REGEN 0.57 s where 0.58 (medians of 9 runs alternated with the older build, .NET 8; .NET Framework 4.8 2.27 s where 2.33 and 1.00 s where 1.01 in 7; .NET 10 1.30 s where 1.28 and 0.55 s as before in 10, within its noise of 1.23 to 1.58). The 953 drawings of AutoCAD kept beside the checks (812 DXF and 141 DWG: every space's display list item for item and field for field, a REGEN of the first, the bytes saved and the pixels of two views, plain and with everything selected, under .NET 8 and .NET Framework 4.8) and the drawings of 100 000 and 1 000 000 entities are identical to the older build's. `DisplaySpeed26Tests` (3 more of them red on the older code by bytes allocated: 80 bytes a chain, 417 a line, 449 a circle) and `DxfSpeed26Tests` (10).
 
 **FIXED.** A point typed after an object snap override (`END`, `MID`, `CEN`, `QUA`, `NOD`, `INS`, `NEA`, `PER`, `TAN`, typed or chosen from the Shift+right-click menu) is snapped as AutoCAD 2021's console snaps it (probed through the standard input of accoreconsole over a line from (0, 0) to (100, 0) at 0.131 to the pixel, its aperture 1.31): the objects within the aperture of the point are looked at and the snap point of any of them nearest the point is the answer, wherever it lies on the object (`END` then 50,1.3 gives (0, 0) or (100, 0); between two lines (0, 0) to (100, 0) and (0, 1) to (90, 1), 50,0.3 gives (90, 1), the end nearest); where none lies within the aperture it says `No Endpoint found for specified point.` (`Midpoint`, `Center`, `Quadrant`, `Node`, `Insert`, `Perpendicular`; `No found for specified point.` for NEArest and TANgent) and then the words of the prompt, `Invalid point.` at a point, `Point or option keyword required.` at a prompt with options, `*Invalid selection*` with the options listed at `Select objects:` (and no window started) and at a prompt for one object, and asks again with the override spent. The window took the snap for the next click alone and left a typed point as typed, so 50,1.4 was a point on nothing. `CadCommandSession.SnapOverride` and `SnapAperture` (the window sets the aperture, 10 pixels over the zoom, with the cursor). INTersection, EXTension, PARallel, APParent and GCEnter leave the point as typed (INT asks `and` for a second object in AutoCAD); the corner of a window and the point of a fence are not snapped by a typed point yet. `TypedSnapTests` (13), `TypedSnapInterfaceTests` (4).
@@ -1596,16 +1596,19 @@ verdict is that of the file before (32 files at 0 errors, 16 at 2, 8 at 10); the
 and a REGEN 0.97 s where 1.08 (best of six runs alternated with the older build, medians 2.48 s where 2.64 and 0.99 s where 1.12); under .NET 8 the cold
 display takes 1.22 s where 1.27 (best of ten, medians 1.33 s where 1.36) and a REGEN 0.40 s as before, under .NET 10 1.20 s where 1.22 and 0.38 s where
 0.39, within the noise of a machine that other work shares. What changed, each measured alone first:
+
 - A chain of two vertices, which is its box and two flags and keeps no array, is made of its four numbers: a LINE, and the run of two vertices a closed
   polyline with an arc leaves before its arc, were each given an array of 56 bytes for the constructor to drop (31 MB of the cold display of 1 000 000
   entities). 200 000 lines are displayed with 50.0 MB of garbage where 60.7 (262 bytes a line where 318), 200 000 closed polylines with an arc with 142 MB where
   171, and 20 000 INSERTs of a block of 20 entities with 49 MB where 61 (.NET 8).
+
 - A closed loop of arcs in space (`GeoPolygonArc3`, which a closed polyline with a bulge is read as) whose arcs share one normal keeps no array of normals:
   its edges read the normal from one the loop holds, a loop of four edges with one arc is built with 264 bytes where it took 360 (under .NET Framework 4.8),
   and the 200 000 of the drawing hold 18 MB less. `Normals` makes the list when it is asked for and keeps it, the same one for every call and every thread, and
   `GetNormalAt`, `GetEdgeAt`, `Equals`, `Clone` and `Translate` read the normal of an edge without making it. A loop whose arcs have normals of their own (a
   bulge about (0, 0, 1) and one about (0, 0, -1)), one with two corners on each other, and one whose arcs are given normals that differ in the last bit, keep the array as before.
   The display draws a loop through `GetNormalAt`.
+
 - The style of a TEXT and the block of an INSERT are read as the one string the records before them spelled the same, among the last four the thread read, where
   each made a string of its own: 200 000 texts in the style Standard are displayed with 67 MB where 75 (a REGEN with 50 where 57). Only a name of printable ASCII of
   64 letters or fewer is shared; any other is read as it was.
@@ -1712,18 +1715,22 @@ one after the last group) is read and written whole, as before.
 of 15 runs alternated with the older build in three passes, .NET 8; median 0.88 s where 1.09), and a REGEN of it takes 0.39 s where 0.45 and makes 276 MB where 306.
 Under .NET 10 the cold display takes 0.75 s where 0.90 (452 MB where 516) and a REGEN 0.36 s where 0.41; under .NET Framework 4.8 the cold display takes
 2.48 s where 2.65 (460 MB where 541) and a REGEN 1.08 s where 1.24. What changed, each measured alone first:
+
 - A closed polyline with a bulge, which is read as a loop of arcs in space (`GeoPolygonArc3`), is built with 360 bytes where it took 448, and its `Area` makes no
   garbage where it made 176. The vertices are walked by place where they stand in a list or an array (a walk of them as a sequence made an enumerator),
   `GeoPlane3.ContainsAll` tests the points of an array or a list the same way, and the area is measured in two arrays of the thread's own, 64 edges and
   fewer, where a polygon of the plane and two arrays were made for each call; a loop of more edges, or one that has two corners on one point once laid out
   (as a point tolerance finer than the planar one allows), is laid out whole as before. A cold display of 200 000 polylines of four vertices with
   a bulge takes 0.26 s where it took 0.34 and makes 169 MB where 219 (.NET 8).
+
 - The layer of an entity is found among the eight the builder drew last, by the string its record gave for it, which the entities of one look share. Three
   tables were asked for its name before (the shared spelling, the layer, its bit in the list) and the last hit of each missed whenever layers took
   turns: 200 000 lines on three layers in turn are redrawn in 18 ms where they took 25 (on one layer 17 ms where 20), and the cold display of
   1 000 000 entities is 80 to 100 ms quicker (.NET 8).
+
 - A LINE, an ARC, a CIRCLE and a LWPOLYLINE go to their shapes at once, where the cases of `Draw` tested each against seventeen classes, four of them
   unsealed: 10 ns an entity, 2 ms of the 20 of a REGEN of 200 000 lines, and within the noise at 1 000 000 entities.
+
 - The words of a TEXT are cleaned and trimmed with no builder, no buffer and no array for each `Trim`: they are made again only where they hold a carriage
   return or the code of a degree, a plus-minus or a diameter sign. 200 000 texts are displayed with 65 MB of garbage where 95 (150 bytes a text) and redrawn
   with 50 MB where 80, in 0.10 s where 0.11 and 0.085 s where 0.10 (.NET 8).
@@ -6777,10 +6784,13 @@ method, 500 000 calls with ordinary and degenerate shapes, found these:
   box flat on one axis where it passes the rectangle across it, the arc upright through (50, 0, 0) and (50, 100, 0) the
   box 100 by 100 by 0 at those two points, and a box flat on two axes or three nowhere; a triangle, a polygon, a face or
   a plane against a box flat or empty answers false, and so does a boolean with a flat box, with no result.
+
 - Two ellipses, one a circle of radius 0.0001 standing upright in the plane of the other within the planar tolerance,
   threw "The major axis needs a direction"; the small one is now laid out by its minor axis.
+
 - `GeoFace2.TrySplitBy` of a face whose boundary or a hole encloses no area at the global tolerance threw; it is not cut,
   and comes back whole on the left.
+
 - `TryChamferAt` of a polygon, 2D or 3D, threw where the cut left fewer than three corners, the triangle (0, 0), (100, 0),
   (0, 100) cut 100 back each way from the origin; it is false, and the polygon stays.
 
@@ -6795,14 +6805,18 @@ dense sampling of the two curves finds:
   smaller curve: a piece of the circle of radius a million, 1.5 million long, every 0.31 against an ellipse of radius 10.
   Only the share of it near the other curve is looked at now. The ellipse of radii 10 and 5 about (1 000 000, 0) crosses
   that circle at (999 999.9999875, 5) and (999 999.9999875, -5).
+
 - A curve no larger than the point tolerance, as a circle of radius 1E-4 or 1E-12 at the tolerance 0.001, was looked for
   as such a stretch, the other curve every 3E-14 of its length for the circle of 1E-12. It lies along nothing, and is
   not looked for one: the polyline (0, 0), (100, 0), (0, 100) meets the spline of either circle about (100, 0) once.
+
 - A part of such a curve that is not straight was cut until straight against each part of the other curve near it: a
   line through a circle of radius 1E-4 measured 2 048 parts of it, a cubic through it twenty times took 7.9 s. It is
   measured as it is against a straight part, and the other curve is cut instead.
+
 - A curve through a circle of radius 1E-12 a hundred from the origin, where the numbers are rounded to 1E-11, was read
   as running along it at every meeting and met it nowhere; it meets it once.
+
 - An ellipse of radius 1E-12 standing upright in the plane of a `GeoSpline3`, in it only within the planar tolerance,
   threw "The major axis needs a direction", as the fuzz found once the calls before it were answered; it is laid out by
   its minor axis, and a curve through it meets it once.
@@ -8227,7 +8241,6 @@ frame where they gave nothing and threw, so `UpdateExt` takes it into the extent
 threw; `IntersectWith` crosses its frame. `TransformBy` moves it where the transformation keeps it upright and refuses
 it with `ArgumentException` where not, an INSERT exploded places it where its placing keeps it upright, and the actions
 of a dynamic block still refuse it. `DxfReader` reads none, as before.
-
 
 ## Earlier releases
 
