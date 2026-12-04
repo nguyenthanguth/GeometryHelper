@@ -2780,8 +2780,17 @@ namespace GeometryHelper.Dxf
             v = new GeoVector3(bx / length, by / length, bz / length);
         }
 
+        /// <summary>A unit vector along a three-number extrusion, or the world z axis where it has no length.</summary>
+        internal static GeoVector3 UnitNormal(double[] normal)
+        {
+            double length = Math.Sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+            return length > 0.0
+                ? new GeoVector3(normal[0] / length, normal[1] / length, normal[2] / length)
+                : new GeoVector3(0.0, 0.0, 1.0);
+        }
+
         /// <summary>A point of the system of an extrusion in the world, as the reader takes one there; the point itself for the extrusion (0, 0, 1).</summary>
-        private protected static GeoPoint3 OcsToWorld(GeoVector3 normal, GeoPoint3 point)
+        internal static GeoPoint3 OcsToWorld(GeoVector3 normal, GeoPoint3 point)
         {
             if (normal.X == 0.0 && normal.Y == 0.0 && normal.Z == 1.0)
             {
