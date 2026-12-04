@@ -2841,10 +2841,12 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Explodes a nested INSERT that could not hold <paramref name="outerPlacing"/> (sheared): dimensions inside it
-        /// are transformed once by the composed transform <c>outerPlacing * innerPlacing</c> so horizontal direction (51)
-        /// reflects the full transform instead of losing an inner uniform mirror or turn; other entities keep the
-        /// two-step placing path so sheared curves still fall back to <see cref="PlacedAlone"/>.
+        /// Explodes a nested INSERT that could not hold <paramref name="outerPlacing"/> (sheared). A dimension in it is
+        /// transformed once by the composed transform <c>outerPlacing * innerPlacing</c>, so its horizontal direction (51)
+        /// reflects the whole placing and not an inner uniform mirror or turn alone. Every other entity, a nested INSERT
+        /// included, is placed by the INSERT's own placing first and by this one's after, as before, so each placing
+        /// is applied: a circle two levels down, in a block turned 30 degrees inside a block turned 30 degrees, stays
+        /// with the line beside it.
         /// </summary>
         private void PlaceShearedNested(
             DxfBlockReference nested,
@@ -2858,17 +2860,19 @@ namespace GeometryHelper.Dxf
             DxfBlockTableRecord innerBlock = nested.BlockToExplode(file);
             DxfFile innerFile = file ?? innerBlock.File;
             GeoTransform3 combined = outerPlacing.Multiply(nested.PlacedFrom(innerBlock.Origin));
-            var batch = new List<DxfEntity>();
+            var others = new List<DxfEntity>();
 
-            void FlushBatch()
+            void FlushOthers()
             {
-                if (batch.Count == 0)
+                if (others.Count == 0)
                 {
                     return;
                 }
 
-                PlaceParts(batch, outerOrigin, file, depth, into);
-                batch.Clear();
+                var innerParts = new List<DxfEntity>();
+                nested.PlaceParts(others, innerBlock.Origin, innerFile, depth, innerParts);
+                PlaceParts(innerParts, outerOrigin, file, depth, into);
+                others.Clear();
             }
 
             foreach (DxfEntity inner in innerBlock)
@@ -2878,7 +2882,7 @@ namespace GeometryHelper.Dxf
                     try
                     {
                         DxfEntity copy = TransformExploded(inner, combined);
-                        FlushBatch();
+                        FlushOthers();
                         into.Add(copy);
                         continue;
                     }
@@ -2887,42 +2891,11 @@ namespace GeometryHelper.Dxf
                         // Fall through to the two-step path when the composed transform cannot be applied directly.
                     }
                 }
-                else if (inner is DxfBlockReference deeper && depth < 64)
-                {
-                    FlushBatch();
 
-                    try
-                    {
-                        into.Add(TransformExploded(deeper, combined));
-                    }
-                    catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
-                    {
-                        PlaceShearedNested(deeper, combined, outerOrigin, innerFile, depth + 1, into);
-                    }
-
-                    continue;
-                }
-                else if (depth > 1 && !(inner is DxfUnknownEntity))
-                {
-                    try
-                    {
-                        DxfEntity copy = TransformExploded(inner, combined);
-                        FlushBatch();
-                        into.Add(copy);
-                        continue;
-                    }
-                    catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
-                    {
-                        // Fall through when the entity cannot hold the composed transform directly.
-                    }
-                }
-
-                var innerParts = new List<DxfEntity>();
-                nested.PlaceParts(new[] { inner }, innerBlock.Origin, innerFile, depth, innerParts);
-                batch.AddRange(innerParts);
+                others.Add(inner);
             }
 
-            FlushBatch();
+            FlushOthers();
         }
 
         /// <summary>The block the INSERT explodes: its block found in a file where the INSERT is a copy in none.</summary>

@@ -482,11 +482,10 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void NestedShearedMirroredInsertExplodedByGeometryHelper_ComposesTransformsForHorizontalDirectionAndKeeps53()
         {
-            // When GeometryHelper auto-explodes a sheared nested mirrored insert (inner (-1, 1, 1, R30) inside
-            // outer (2, 1, 1, R0)), composing outer * inner maps (1, 0, 0) to (-sqrt(3), -0.5, 0) at 196.1021 deg?
-            // Check exact vector: inner (-1, 1, R30) maps (1, 0) -> (-cos30, -sin30) = (-0.866025, -0.5);
-            // outer (2, 1, R0) maps (-cos30, -sin30) -> (-2*cos30, -sin30) = (-1.732051, -0.5), angle 196.102114 deg,
-            // so 50 = 196.102114 deg and 51 = 360 - 196.102114 = 163.897886 deg, while 53 stays 25 deg.
+            // GeometryHelper's own number, not AutoCAD's, which refuses to explode a sheared nested insert ("Cannot explode
+            // that block."). The mirrored inner insert (-1, 1, 1, R30) inside the outer (2, 1, 1, R0) puts the dimension's
+            // (1, 0, 0) at (-2 * cos 30, -sin 30) = (-1.732051, -0.5), 196.102114 deg, so 50 = 196.102114 deg and
+            // 51 = 360 - 196.102114 = 163.897886 deg, while 53 stays 25 deg.
             var db = new DxfDatabase("AC1032");
             var picture = new DxfBlockTableRecord { Name = "*D" };
             db.BlockTable.Add(picture);

@@ -89,14 +89,16 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Whether the transformation scales alike in all three directions (x, y and z of the system) and keeps them
-        /// pairwise square, matching AutoCAD's <c>AcGeMatrix3d::isUniScaledOrtho()</c>: a scaling of (2, 2, 1) is
-        /// uniform in the plane (<see cref="ScaleUniform"/>) but not in 3D.
+        /// pairwise square, as AutoCAD 2021's EXPLODE does (measured: an insert scaled (2, 2, 1) and turned 30 degrees writes
+        /// a horizontal direction (group 51) of 330 degrees, one scaled (2, 2, 2) and turned 30 degrees gives 0): a scaling of
+        /// (2, 2, 1) is uniform in the plane (<see cref="ScaleUniform"/>) but not in 3D.
         /// </summary>
         internal bool ScaleUniform3D { get; }
 
         /// <summary>
-        /// Whether a transformation scales alike in all three world axes and keeps them pairwise square, matching
-        /// AutoCAD's <c>AcGeMatrix3d::isUniScaledOrtho()</c>.
+        /// Whether a transformation scales alike in all three world axes and keeps them pairwise square, as AutoCAD 2021's
+        /// EXPLODE does (measured: scaled (2, 2, 1) and turned 30 degrees writes group 51 of 330 degrees, scaled (2, 2, 2) and
+        /// turned 30 degrees gives 0).
         /// </summary>
         internal static bool IsUniform3D(GeoTransform3 transform)
         {

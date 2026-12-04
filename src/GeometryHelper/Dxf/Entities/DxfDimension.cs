@@ -664,7 +664,7 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Takes out the horizontal direction (group 51) when a non-ordinate dimension is exploded from a 3D-uniform insert.</summary>
+        /// <summary>Removes group 51 (the horizontal direction) from the record.</summary>
         internal void ClearHorizontalRotation()
         {
             DxfDimGroups now = Own();
