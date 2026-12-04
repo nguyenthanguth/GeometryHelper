@@ -12,7 +12,7 @@ namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
     /// PDFDEFINITIONs and PDFUNDERLAYs made in code as AutoCAD 2021's API makes them, and read back from DXF and from DWG: the
-    /// dictionary ACAD_PDFDEFINITIONS (and legacy ACAD_PDFUNDERLAYS on read), the groups of the record in AutoCAD's order and
+    /// dictionary ACAD_PDFDEFINITIONS (legacy ACAD_PDFUNDERLAYS moved into it on read), the groups of the record in AutoCAD's order and
     /// their defaults, the clip boundary kept as AutoCAD keeps it, the classes listed, and the definitions erased with the
     /// underlays that show them.
     /// </summary>
@@ -412,7 +412,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void GetPdfDictionary_FindsAutoCadsAcadPdfDefinitionsWithUnloadedEntries_AndKeepsLegacyAcadPdfUnderlays()
+        public void GetPdfDictionary_FindsAutoCadsAcadPdfDefinitionsWithUnloadedEntries_AndMovesLegacyAcadPdfUnderlaysIntoIt()
         {
             // A drawing written by AutoCAD 2021 stores PDFDEFINITIONs under ACAD_PDFDEFINITIONS.
             var acad = new DxfDatabase("AC1032");
@@ -437,7 +437,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.False(((DxfPdfDefinition)foundDwg.GetAt("sample - Page_1")).IsLoaded);
             Assert.Equal("sample - Page_1", acadFromDwg.ModelSpace.OfType<DxfPdfUnderlay>().Single().Name);
 
-            // Older GeometryHelper and OpenCAD2D drawings stored them under ACAD_PDFUNDERLAYS and are still read.
+            // Older GeometryHelper and OpenCAD2D drawings stored them under ACAD_PDFUNDERLAYS; reading moves them into ACAD_PDFDEFINITIONS.
             var legacy = new DxfDatabase("AC1032");
             var legacyDict = new DxfDBDictionary();
             legacy.NamedObjectsDictionary.SetAt("ACAD_PDFUNDERLAYS", legacyDict);
