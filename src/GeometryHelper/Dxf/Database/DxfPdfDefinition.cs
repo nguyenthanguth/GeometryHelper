@@ -235,9 +235,9 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the dictionary of the PDF underlays of a drawing: ACAD_PDFDEFINITIONS of the named object dictionary (falling
-        /// back to ACAD_PDFUNDERLAYS for drawings older releases of this library wrote), each <see cref="DxfPdfDefinition"/>
-        /// under its name; null where the drawing has none.
+        /// Gets the dictionary of the PDF underlays of a drawing: ACAD_PDFDEFINITIONS of the named object dictionary (any legacy
+        /// ACAD_PDFUNDERLAYS written by older releases of this library is moved into ACAD_PDFDEFINITIONS when the drawing is
+        /// read), each <see cref="DxfPdfDefinition"/> under its name; null where the drawing has none.
         /// </summary>
         /// <param name="database">The drawing.</param>
         /// <returns>The dictionary, or null.</returns>
@@ -251,17 +251,12 @@ namespace GeometryHelper.Dxf
 
             DxfDBDictionary root = database.NamedObjectsDictionary;
 
-            if (root == null)
+            if (root == null || !root.Contains(DictionaryName))
             {
                 return null;
             }
 
-            if (root.Contains(DictionaryName) && root.GetAt(DictionaryName) is DxfDBDictionary current)
-            {
-                return current;
-            }
-
-            return root.Contains(LegacyDictionaryName) ? root.GetAt(LegacyDictionaryName) as DxfDBDictionary : null;
+            return root.GetAt(DictionaryName) as DxfDBDictionary;
         }
 
         /// <summary>
@@ -298,6 +293,94 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Moves any entries of the legacy ACAD_PDFUNDERLAYS dictionary (written by older releases of this library) into
+        /// AutoCAD 2021's ACAD_PDFDEFINITIONS when a drawing is read, renaming clashing keys as <see cref="SuggestName"/> does,
+        /// updating every <see cref="DxfPdfUnderlay"/> that pointed to a moved definition, and dropping the old dictionary.
+        /// </summary>
+        internal static void MigrateLegacyDictionary(DxfDatabase database)
+        {
+            if (!database.File.Supports(1024) || !database.File.HasRootDictionaryEntry(LegacyDictionaryName))
+            {
+                return;
+            }
+
+            DxfDBDictionary root = database.NamedObjectsDictionary;
+
+            if (
+                root == null
+                || !root.Contains(LegacyDictionaryName)
+                || !(root.GetAt(LegacyDictionaryName) is DxfDBDictionary legacy)
+            )
+            {
+                return;
+            }
+
+            if (!root.Contains(DictionaryName))
+            {
+                root.SetName(LegacyDictionaryName, DictionaryName);
+                return;
+            }
+
+            if (
+                !(root.GetAt(DictionaryName) is DxfDBDictionary current)
+                || string.Equals(legacy.Handle, current.Handle, StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                return;
+            }
+
+            var movedByOldHandle = new Dictionary<string, DxfPdfDefinition>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfDBDictionaryEntry entry in legacy)
+            {
+                if (!(entry.Value is DxfPdfDefinition oldDefinition))
+                {
+                    continue;
+                }
+
+                string key = string.IsNullOrWhiteSpace(entry.Key)
+                    ? SuggestName(current, oldDefinition.SourceFileName, oldDefinition.ItemName)
+                    : UniqueName(current, entry.Key);
+
+                var moved = new DxfPdfDefinition(oldDefinition.SourceFileName, oldDefinition.ItemName);
+                current.SetAt(key, moved);
+
+                IReadOnlyList<DxfTypedValue> xdata = oldDefinition.XData;
+
+                if (xdata.Count > 0)
+                {
+                    moved.XData = xdata;
+                }
+
+                if (!string.IsNullOrEmpty(oldDefinition.Handle))
+                {
+                    movedByOldHandle[oldDefinition.Handle] = moved;
+                }
+            }
+
+            if (movedByOldHandle.Count > 0)
+            {
+                foreach (DxfBlockTableRecord block in database.BlockTable)
+                {
+                    foreach (DxfEntity entity in block)
+                    {
+                        if (
+                            entity is DxfPdfUnderlay underlay
+                            && !entity.IsErased
+                            && !string.IsNullOrEmpty(underlay.DefinitionHandle)
+                            && movedByOldHandle.TryGetValue(underlay.DefinitionHandle, out DxfPdfDefinition target)
+                        )
+                        {
+                            underlay.SetDefinition(target);
+                        }
+                    }
+                }
+            }
+
+            root.Remove(LegacyDictionaryName);
+        }
+
+        /// <summary>
         /// Gives a name for a definition of a page in a dictionary of PDF underlays, as the External References palette names
         /// one: the file's name without its folder or extension, then <c> - Page_</c> and the page, <c>sample - Page_1</c> for
         /// page <c>1</c> of <c>C:\plans\sample.pdf</c>; where the dictionary has that name, letters of either case the same,
@@ -328,7 +411,11 @@ namespace GeometryHelper.Dxf
             string name = path.Substring(path.LastIndexOfAny(new[] { '\\', '/' }) + 1);
             int dot = name.LastIndexOf('.');
             name = (dot > 0 ? name.Substring(0, dot) : name) + " - Page_" + itemName;
+            return UniqueName(pdfDictionary, name);
+        }
 
+        private static string UniqueName(DxfDBDictionary pdfDictionary, string name)
+        {
             if (!pdfDictionary.Contains(name))
             {
                 return name;

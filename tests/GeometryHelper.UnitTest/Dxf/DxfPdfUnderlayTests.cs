@@ -452,6 +452,124 @@ namespace GeometryHelper.UnitTest.Dxf
             var readLegacy = (DxfPdfDefinition)foundLegacy.GetAt("sample - Page_2");
             Assert.False(readLegacy.IsLoaded);
             Assert.Equal("sample - Page_2", legacyFromDxf.ModelSpace.OfType<DxfPdfUnderlay>().Single().Name);
+            Assert.True(legacyFromDxf.NamedObjectsDictionary.Contains("ACAD_PDFDEFINITIONS"));
+            Assert.False(legacyFromDxf.NamedObjectsDictionary.Contains("ACAD_PDFUNDERLAYS"));
+            Assert.DoesNotContain("ACAD_PDFUNDERLAYS", legacyFromDxf.ToText());
+        }
+
+        [Fact]
+        public void ReadingADrawingWithBothLegacyAndCurrentPdfDictionaries_MigratesEntriesIntoAcadPdfDefinitions_InDxfAndDwg()
+        {
+            const string currentPdf = @"D:\plans\current.pdf";
+            const string legacyPdf = @"D:\plans\legacy.pdf";
+            const string extraPdf = @"D:\plans\extra.pdf";
+
+            var source = new DxfDatabase("AC1032");
+            var currentDict = new DxfDBDictionary();
+            source.NamedObjectsDictionary.SetAt("ACAD_PDFDEFINITIONS", currentDict);
+            var currentDef = new DxfPdfDefinition(currentPdf, "1");
+            currentDict.SetAt("plan - Page_1", currentDef);
+            var currentUnderlay = new DxfPdfUnderlay(currentDef) { Position = new GeoPoint3(10, 0, 0) };
+            source.ModelSpace.AppendEntity(currentUnderlay);
+
+            var legacyDict = new DxfDBDictionary();
+            source.NamedObjectsDictionary.SetAt("ACAD_PDFUNDERLAYS", legacyDict);
+            var legacyClashingDef = new DxfPdfDefinition(legacyPdf, "1") { IsLoaded = false };
+            legacyDict.SetAt("plan - Page_1", legacyClashingDef);
+            legacyClashingDef.XData = new[] { new DxfTypedValue(1001, "MYAPP"), new DxfTypedValue(1000, "KEEP") };
+            var legacyUnderlay = new DxfPdfUnderlay(legacyClashingDef) { Position = new GeoPoint3(20, 0, 0) };
+            source.ModelSpace.AppendEntity(legacyUnderlay);
+
+            var block = new DxfBlockTableRecord { Name = "PDF_BLK" };
+            source.BlockTable.Add(block);
+            block.AppendEntity(new DxfPdfUnderlay(legacyClashingDef));
+
+            var legacyExtraDef = new DxfPdfDefinition(extraPdf, "2");
+            legacyDict.SetAt("extra - Page_2", legacyExtraDef);
+            source.PaperSpace.AppendEntity(new DxfPdfUnderlay(legacyExtraDef));
+
+            string rawDxf = source.ToText();
+            Assert.Contains("ACAD_PDFDEFINITIONS", rawDxf);
+            Assert.Contains("ACAD_PDFUNDERLAYS", rawDxf);
+            byte[] rawDwg = Written(source);
+
+            foreach (
+                DxfDatabase reopened in new[]
+                {
+                    DxfDatabase.Parse(rawDxf),
+                    DwgReader.Open(new MemoryStream(rawDwg, false)),
+                }
+            )
+            {
+                Assert.True(reopened.NamedObjectsDictionary.Contains("ACAD_PDFDEFINITIONS"));
+                Assert.False(reopened.NamedObjectsDictionary.Contains("ACAD_PDFUNDERLAYS"));
+
+                DxfDBDictionary dict = DxfPdfDefinition.GetPdfDictionary(reopened);
+                Assert.NotNull(dict);
+                Assert.Same(dict, DxfPdfDefinition.CreatePdfDictionary(reopened));
+                Assert.Equal(3, dict.Count);
+
+                var readCurrent = (DxfPdfDefinition)dict.GetAt("plan - Page_1");
+                Assert.Equal(currentPdf, readCurrent.SourceFileName);
+                Assert.Equal("1", readCurrent.ItemName);
+                Assert.True(readCurrent.IsLoaded);
+                Assert.Equal(1, readCurrent.GetEntityCount());
+
+                var readLegacy = (DxfPdfDefinition)dict.GetAt("plan - Page_1_1");
+                Assert.Equal(legacyPdf, readLegacy.SourceFileName);
+                Assert.Equal("1", readLegacy.ItemName);
+                Assert.False(readLegacy.IsLoaded);
+                Assert.Equal(
+                    new[] { new DxfTypedValue(1001, "MYAPP"), new DxfTypedValue(1000, "KEEP") },
+                    readLegacy.GetXDataForApplication("MYAPP")
+                );
+                Assert.Equal(2, readLegacy.GetEntityCount());
+
+                var readExtra = (DxfPdfDefinition)dict.GetAt("extra - Page_2");
+                Assert.Equal(extraPdf, readExtra.SourceFileName);
+                Assert.Equal("2", readExtra.ItemName);
+                Assert.True(readExtra.IsLoaded);
+                Assert.Equal(1, readExtra.GetEntityCount());
+
+                DxfPdfUnderlay[] modelUnderlays = reopened
+                    .ModelSpace.OfType<DxfPdfUnderlay>()
+                    .OrderBy(u => u.Position.X)
+                    .ToArray();
+                Assert.Equal(2, modelUnderlays.Length);
+                Assert.Equal("plan - Page_1", modelUnderlays[0].Name);
+                Assert.Equal(currentPdf, modelUnderlays[0].Path);
+                Assert.Equal("plan - Page_1_1", modelUnderlays[1].Name);
+                Assert.Equal(legacyPdf, modelUnderlays[1].Path);
+
+                DxfPdfUnderlay blockUnderlay = reopened.BlockTable["PDF_BLK"].OfType<DxfPdfUnderlay>().Single();
+                Assert.Equal("plan - Page_1_1", blockUnderlay.Name);
+                Assert.Equal(legacyPdf, blockUnderlay.Path);
+
+                DxfPdfUnderlay paperUnderlay = reopened.PaperSpace.OfType<DxfPdfUnderlay>().Single();
+                Assert.Equal("extra - Page_2", paperUnderlay.Name);
+                Assert.Equal(extraPdf, paperUnderlay.Path);
+
+                // Saved DXF holds only ACAD_PDFDEFINITIONS.
+                string resavedDxf = reopened.ToText();
+                Assert.Contains("ACAD_PDFDEFINITIONS", resavedDxf);
+                Assert.DoesNotContain("ACAD_PDFUNDERLAYS", resavedDxf);
+
+                // Saved DWG reopens with only ACAD_PDFDEFINITIONS and all three entries intact.
+                DxfDatabase resavedDwg = DwgReader.Open(new MemoryStream(Written(reopened), false));
+                Assert.True(resavedDwg.NamedObjectsDictionary.Contains("ACAD_PDFDEFINITIONS"));
+                Assert.False(resavedDwg.NamedObjectsDictionary.Contains("ACAD_PDFUNDERLAYS"));
+                DxfDBDictionary dwgDict = DxfPdfDefinition.GetPdfDictionary(resavedDwg);
+                Assert.Equal(3, dwgDict.Count);
+                Assert.False(((DxfPdfDefinition)dwgDict.GetAt("plan - Page_1_1")).IsLoaded);
+                Assert.Equal(
+                    new[] { "plan - Page_1", "plan - Page_1_1" },
+                    resavedDwg
+                        .ModelSpace.OfType<DxfPdfUnderlay>()
+                        .OrderBy(u => u.Position.X)
+                        .Select(u => u.Name)
+                        .ToArray()
+                );
+            }
         }
     }
 }
