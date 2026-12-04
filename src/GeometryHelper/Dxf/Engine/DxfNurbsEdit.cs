@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using GeometryHelper.Geometry;
+using GeometryHelper.Internal.Nurbs;
 
 namespace GeometryHelper.Dxf
 {
@@ -436,21 +437,18 @@ namespace GeometryHelper.Dxf
             internal readonly GeoVector3 Velocity;
             internal readonly GeoVector3 Acceleration;
             internal readonly double Transition;
-            internal readonly double KnotTolerance;
 
             internal SplineExtensionEnd(
                 GeoPoint3 origin,
                 GeoVector3 velocity,
                 GeoVector3 acceleration,
-                double transition,
-                double knotTolerance
+                double transition
             )
             {
                 Origin = origin;
                 Velocity = velocity;
                 Acceleration = acceleration;
                 Transition = transition;
-                KnotTolerance = knotTolerance;
             }
 
             internal bool IsMoving => Transition > 0.0 || Velocity.Length > 0.0;
@@ -504,14 +502,17 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // Absolute |A| threshold matching AutoCAD 2021 (measured on [0, 1e4]/[0, 1e5]/[0, 1e6]: 6.7e-9 > 1e-10 curves,
+        // 6.7e-11 <= 1e-10 goes straight).
+        private const double CurvatureTolerance = 1E-10;
+
         /// <summary>Evaluates the extension end data of a clamped spline at its start or end.</summary>
         internal static SplineExtensionEnd ExtensionEnd(
             int p,
             IReadOnlyList<double> u,
             IReadOnlyList<GeoPoint3> points,
             IReadOnlyList<double> weights,
-            bool atStart,
-            double knotTolerance
+            bool atStart
         )
         {
             var nurbs = new DxfNurbs(p, u, points, weights);
@@ -530,15 +531,38 @@ namespace GeometryHelper.Dxf
             }
 
             double endKnot = atStart ? u[p] : u[points.Count];
-            double tol = Math.Max(1E-10, Math.Max(knotTolerance, 1E-12 * Math.Max(1.0, Math.Abs(endKnot))));
             double normA = acceleration.Length;
 
-            if (normA <= tol)
+            if (normA <= CurvatureTolerance || (atStart ? endKnot - normA == endKnot : endKnot + normA == endKnot))
             {
-                return new SplineExtensionEnd(origin, velocity, new GeoVector3(0.0, 0.0, 0.0), 0.0, tol);
+                return new SplineExtensionEnd(origin, velocity, new GeoVector3(0.0, 0.0, 0.0), 0.0);
             }
 
-            return new SplineExtensionEnd(origin, velocity, acceleration, normA, tol);
+            return new SplineExtensionEnd(origin, velocity, acceleration, normA);
+        }
+
+        /// <summary>
+        /// Parameter cap <c>tCap &lt;= end.Transition</c> beyond which every point on the extension path lies at least
+        /// <paramref name="reach"/> away from <see cref="SplineExtensionEnd.Origin"/>.
+        /// </summary>
+        internal static double ReachCap(SplineExtensionEnd end, double reach)
+        {
+            double tCap = end.Transition;
+
+            if (end.Transition > 0.0 && reach > 0.0 && !double.IsInfinity(reach) && !double.IsNaN(reach))
+            {
+                double vLen = end.Velocity.Length;
+                double tBound =
+                    (3.0 * vLen + Math.Sqrt(9.0 * vLen * vLen + 12.0 * end.Transition * reach))
+                    / (2.0 * end.Transition);
+
+                if (tBound > 0.0 && tBound < tCap)
+                {
+                    tCap = tBound;
+                }
+            }
+
+            return tCap;
         }
 
         /// <summary>
@@ -568,48 +592,36 @@ namespace GeometryHelper.Dxf
 
             if (end.Transition > 0.0)
             {
-                double span = end.Transition;
-                var candidates = new List<double> { 0.0, span };
-                double[] pCoord = { end.Origin.X, end.Origin.Y, end.Origin.Z };
-                double[] vCoord = { end.Velocity.X, end.Velocity.Y, end.Velocity.Z };
-                double[] aCoord = { end.Acceleration.X, end.Acceleration.Y, end.Acceleration.Z };
-                double[] qCoord = { target.X, target.Y, target.Z };
+                double tCap = ReachCap(end, end.Origin.DistanceTo(target) + 2.0 * tolerance.EqualPoint + 1E-6);
+                GeoPoint3[] bezier = CurvedSpan(end, tCap, 3);
+                var curved = new NurbsCurve(
+                    3,
+                    3,
+                    new[]
+                    {
+                        bezier[0].X,
+                        bezier[0].Y,
+                        bezier[0].Z,
+                        bezier[1].X,
+                        bezier[1].Y,
+                        bezier[1].Z,
+                        bezier[2].X,
+                        bezier[2].Y,
+                        bezier[2].Z,
+                        bezier[3].X,
+                        bezier[3].Y,
+                        bezier[3].Z,
+                    },
+                    new[] { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 },
+                    null
+                );
+                double s = curved.ClosestParameter(new[] { target.X, target.Y, target.Z }, out double dist);
+                double t = s * tCap;
 
-                // Solve E_c(s * span) = target_c in dimensionless s in [0, 1] on each axis, plus turning points.
-                for (int c = 0; c < 3; c++)
+                if (t > 0.0 && dist <= tolerance.EqualPoint)
                 {
-                    double a3 = -aCoord[c] * span * span / 6.0;
-                    double a2 = 0.5 * aCoord[c] * span * span;
-                    double a1 = vCoord[c] * span;
-                    double a0 = pCoord[c] - qCoord[c];
-
-                    foreach (double s in RealCubicRoots(a3, a2, a1, a0))
-                    {
-                        if (s >= -1E-6 && s <= 1.0 + 1E-6)
-                        {
-                            candidates.Add(Math.Max(0.0, Math.Min(1.0, s)) * span);
-                        }
-                    }
-
-                    foreach (double s in RealQuadraticRoots(3.0 * a3, 2.0 * a2, a1))
-                    {
-                        if (s > 0.0 && s < 1.0)
-                        {
-                            candidates.Add(s * span);
-                        }
-                    }
-                }
-
-                foreach (double start in candidates)
-                {
-                    double t = RefineExtensionRoot(end, target, start, span);
-                    end.Evaluate(t, out GeoPoint3 at, out _, out _);
-
-                    if (t > 0.0 && at.DistanceTo(target) <= tolerance.EqualPoint && t < best)
-                    {
-                        best = t;
-                        found = true;
-                    }
+                    best = t;
+                    found = true;
                 }
             }
 
@@ -664,11 +676,10 @@ namespace GeometryHelper.Dxf
             List<double> weights,
             bool rational,
             bool atStart,
-            double dt,
-            double knotTolerance
+            double dt
         )
         {
-            SplineExtensionEnd end = ExtensionEnd(p, u, points, rational ? weights : null, atStart, knotTolerance);
+            SplineExtensionEnd end = ExtensionEnd(p, u, points, rational ? weights : null, atStart);
             bool curved = end.Transition > 0.0;
             int outP = curved && p < 3 ? 3 : p;
 
@@ -700,7 +711,7 @@ namespace GeometryHelper.Dxf
                 spanLengths.Add(dt);
                 spanPoints.Add(StraightBezier(end.Origin, tip, p));
             }
-            else if (dt <= end.Transition + end.KnotTolerance)
+            else if (dt <= end.Transition + 1E-12 * Math.Max(1.0, end.Transition))
             {
                 spanLengths.Add(dt);
                 spanPoints.Add(CurvedSpan(end, dt, p));
@@ -861,188 +872,6 @@ namespace GeometryHelper.Dxf
             ElevateDegree(3, knots, Homogeneous(cubic, null), degree - 3, out _, out List<double[]> qw);
             Split(qw, out List<GeoPoint3> elevated, out _);
             return elevated.ToArray();
-        }
-
-        private static double RefineExtensionRoot(SplineExtensionEnd end, GeoPoint3 target, double t, double span)
-        {
-            t = Math.Max(0.0, Math.Min(span, t));
-
-            for (int i = 0; i < 25; i++)
-            {
-                end.Evaluate(t, out GeoPoint3 at, out GeoVector3 d1, out GeoVector3 d2);
-                GeoVector3 r = target.GetVectorTo(at);
-                double f = r.DotProduct(d1);
-                double g = d1.DotProduct(d1) + r.DotProduct(d2);
-                double step;
-
-                if (g > 1E-30)
-                {
-                    step = f / g;
-                }
-                else
-                {
-                    break;
-                }
-
-                double next = Math.Max(0.0, Math.Min(span, t - step));
-                double curDist = r.Length;
-                double alpha = 1.0;
-
-                while (alpha > 1E-6)
-                {
-                    double trial = Math.Max(0.0, Math.Min(span, t - alpha * step));
-                    end.Evaluate(trial, out GeoPoint3 atTrial, out _, out _);
-
-                    if (atTrial.DistanceTo(target) <= curDist + 1E-15)
-                    {
-                        next = trial;
-                        break;
-                    }
-
-                    alpha *= 0.5;
-                }
-
-                if (Math.Abs(next - t) <= 1E-15 * Math.Max(1.0, span))
-                {
-                    return next;
-                }
-
-                t = next;
-            }
-
-            return t;
-        }
-
-        private static double CubeRoot(double x) => x < 0.0 ? -Math.Pow(-x, 1.0 / 3.0) : Math.Pow(x, 1.0 / 3.0);
-
-        private static List<double> RealQuadraticRoots(double a, double b, double c)
-        {
-            var roots = new List<double>(2);
-            double scale = Math.Max(Math.Abs(a), Math.Max(Math.Abs(b), Math.Abs(c)));
-
-            if (!(scale > 0.0))
-            {
-                return roots;
-            }
-
-            a /= scale;
-            b /= scale;
-            c /= scale;
-
-            if (Math.Abs(a) <= 1E-14)
-            {
-                if (Math.Abs(b) > 1E-14)
-                {
-                    roots.Add(-c / b);
-                }
-
-                return roots;
-            }
-
-            double disc = b * b - 4.0 * a * c;
-
-            if (disc < -1E-12)
-            {
-                return roots;
-            }
-
-            if (disc <= 0.0)
-            {
-                roots.Add(-0.5 * b / a);
-                return roots;
-            }
-
-            double sq = Math.Sqrt(disc);
-            double q = -0.5 * (b + (b >= 0.0 ? sq : -sq));
-
-            if (Math.Abs(q) > 1E-30)
-            {
-                roots.Add(q / a);
-                roots.Add(c / q);
-            }
-            else
-            {
-                roots.Add(0.0);
-                roots.Add(-b / a);
-            }
-
-            return roots;
-        }
-
-        private static List<double> RealCubicRoots(double a, double b, double c, double d)
-        {
-            double scale = Math.Max(Math.Max(Math.Abs(a), Math.Abs(b)), Math.Max(Math.Abs(c), Math.Abs(d)));
-
-            if (!(scale > 0.0))
-            {
-                return new List<double>();
-            }
-
-            a /= scale;
-            b /= scale;
-            c /= scale;
-            d /= scale;
-
-            if (Math.Abs(a) <= 1E-14)
-            {
-                return RealQuadraticRoots(b, c, d);
-            }
-
-            double bn = b / a;
-            double cn = c / a;
-            double dn = d / a;
-            double shift = bn / 3.0;
-            double p = cn - bn * shift;
-            double q = (2.0 * bn * bn * bn - 9.0 * bn * cn + 27.0 * dn) / 27.0;
-            double halfQ = 0.5 * q;
-            double thirdP = p / 3.0;
-            double disc = halfQ * halfQ + thirdP * thirdP * thirdP;
-            var roots = new List<double>(3);
-
-            if (disc > 1E-15)
-            {
-                double sq = Math.Sqrt(disc);
-                roots.Add(CubeRoot(-halfQ + sq) + CubeRoot(-halfQ - sq) - shift);
-            }
-            else if (p >= 0.0)
-            {
-                roots.Add(-CubeRoot(q) - shift);
-            }
-            else
-            {
-                double r = 2.0 * Math.Sqrt(-thirdP);
-                double denom = Math.Sqrt(-thirdP * thirdP * thirdP);
-                double cos = denom > 0.0 ? Math.Max(-1.0, Math.Min(1.0, -halfQ / denom)) : 0.0;
-                double phi = Math.Acos(cos);
-
-                for (int k = 0; k < 3; k++)
-                {
-                    roots.Add(r * Math.Cos((phi + 2.0 * Math.PI * k) / 3.0) - shift);
-                }
-            }
-
-            // Polish each root with two Newton steps on the normalized cubic.
-            for (int i = 0; i < roots.Count; i++)
-            {
-                double x = roots[i];
-
-                for (int iter = 0; iter < 2; iter++)
-                {
-                    double fx = ((a * x + b) * x + c) * x + d;
-                    double dfx = (3.0 * a * x + 2.0 * b) * x + c;
-
-                    if (Math.Abs(dfx) <= 1E-30)
-                    {
-                        break;
-                    }
-
-                    x -= fx / dfx;
-                }
-
-                roots[i] = x;
-            }
-
-            return roots;
         }
 
         /// <summary>

@@ -492,7 +492,25 @@ namespace GeometryHelper.UnitTest.Dxf
             spline.Extend(2.0);
             Assert.Equal(2.0, spline.EndParam);
             Assert.Equal(3, spline.Degree);
-            Assert.All(spline.Weights, w => Assert.True(w > 0.0));
+            Assert.Equal(7, spline.NumControlPoints);
+            Assert.Equal(new[] { 0.0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2 }, spline.Knots);
+            double[] expectedWeights = { 1.0, 11.0 / 3.0, 10.01 / 3.0, 0.01, 0.01, 0.01, 0.01 };
+            Assert.Equal(expectedWeights.Length, spline.Weights.Count);
+
+            for (int i = 0; i < expectedWeights.Length; i++)
+            {
+                Assert.Equal(expectedWeights[i], spline.Weights[i], 12);
+            }
+
+            // At u=1: P=(10,0,0), V=(5000,-5000,0), A=(9988000,-9990000,0), |A|=sqrt(9988000^2+9990000^2).
+            // Since dt=1 < |A|, E(1) = P + V + A * (1/2 - 1 / (6 * |A|)).
+            double normA = Math.Sqrt(9988000.0 * 9988000.0 + 9990000.0 * 9990000.0);
+            double coeff = 0.5 - 1.0 / (6.0 * normA);
+            var expectedEnd = new GeoPoint3(10.0 + 5000.0 + 9988000.0 * coeff, -5000.0 - 9990000.0 * coeff, 0.0);
+            Assert.True(
+                spline.EndPoint.IsEqualTo(expectedEnd, new Tolerance(1E-6, 1E-6)),
+                "Expected " + expectedEnd + ", got " + spline.EndPoint
+            );
         }
 
         [Fact]

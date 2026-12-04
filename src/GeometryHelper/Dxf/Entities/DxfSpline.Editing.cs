@@ -1072,8 +1072,7 @@ namespace GeometryHelper.Dxf
                 u,
                 points,
                 rational ? weights : null,
-                extendStart,
-                GetDouble(42, 0.0)
+                extendStart
             );
 
             if (!DxfNurbsEdit.FindExtensionParameter(ext, toPoint, Tolerance.Default, out double dt, out bool onCurve))
@@ -1101,7 +1100,8 @@ namespace GeometryHelper.Dxf
         /// Builds the run-on curves of AutoCAD 2021's <c>EXTEND</c> past one end of an open spline, for intersection with
         /// boundary edges: an optional curved cubic <see cref="DxfSpline"/> over outward parameter <c>[0, curvedEndT]</c>
         /// (clipped to reach radius <paramref name="reach"/> when the curvature-decay span is very large) and an optional
-        /// straight <see cref="DxfRay"/> from <c>E(transitionT)</c> at speed <paramref name="straightSpeed"/>.
+        /// straight <see cref="DxfRay"/> from <c>E(transitionT)</c> at speed <paramref name="straightSpeed"/>. Returns
+        /// <c>false</c> for closed/periodic splines and multi-span degree-1 splines (3+ control points), matching AutoCAD 2021.
         /// </summary>
         internal bool TryExtensionPath(
             bool atStart,
@@ -1139,13 +1139,17 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            if (p == 1 && points.Count > 2)
+            {
+                return false;
+            }
+
             DxfNurbsEdit.SplineExtensionEnd ext = DxfNurbsEdit.ExtensionEnd(
                 p,
                 u,
                 points,
                 rational ? weights : null,
-                atStart,
-                GetDouble(42, 0.0)
+                atStart
             );
 
             if (!ext.IsMoving)
@@ -1169,20 +1173,7 @@ namespace GeometryHelper.Dxf
                 return true;
             }
 
-            double tCap = ext.Transition;
-
-            if (reach > 0.0 && !double.IsInfinity(reach) && !double.IsNaN(reach))
-            {
-                double vLen = ext.Velocity.Length;
-                double tBound =
-                    (3.0 * vLen + Math.Sqrt(9.0 * vLen * vLen + 12.0 * ext.Transition * reach))
-                    / (2.0 * ext.Transition);
-
-                if (tBound > 0.0 && tBound < tCap)
-                {
-                    tCap = tBound;
-                }
-            }
+            double tCap = DxfNurbsEdit.ReachCap(ext, reach);
 
             GeoPoint3[] bezier = DxfNurbsEdit.CurvedSpan(ext, tCap, 3);
             curved = new DxfSpline(
@@ -1258,7 +1249,7 @@ namespace GeometryHelper.Dxf
         )
         {
             bool fitted = HasFitRecord();
-            DxfNurbsEdit.Extend(ref p, u, points, weights, rational, atStart, dt, GetDouble(42, 0.0));
+            DxfNurbsEdit.Extend(ref p, u, points, weights, rational, atStart, dt);
             bool closed = Closed && points[0].IsEqualTo(points[points.Count - 1], Tolerance.Default);
             SetNurbsData(p, rational, closed, false, points, u, rational ? weights : null);
 

@@ -599,6 +599,88 @@ namespace GeometryHelper.UnitTest.Dxf
             // Closed spline returns false.
             DxfSpline closed = new DxfCircle(new GeoPoint3(0, 0, 0), new GeoVector3(0, 0, 1), 10).Spline;
             Assert.False(closed.TryExtensionPath(false, 1000.0, out _, out _, out _, out _, out _));
+
+            // Multi-span degree-1 spline (3+ CPs, AutoCAD 2021 case M) returns false; 2-CP degree-1 returns true.
+            var d1Two = new DxfSpline(
+                1,
+                false,
+                false,
+                false,
+                new[] { new GeoPoint3(0, 0, 0), new GeoPoint3(20, 0, 0) },
+                new[] { 0.0, 0, 1, 1 },
+                null,
+                1E-10,
+                1E-9
+            );
+            Assert.True(d1Two.TryExtensionPath(false, 1000.0, out _, out _, out _, out DxfRay d1Ray, out _));
+            Assert.NotNull(d1Ray);
+
+            var d1Three = new DxfSpline(
+                1,
+                false,
+                false,
+                false,
+                new[] { new GeoPoint3(0, 0, 0), new GeoPoint3(10, 10, 0), new GeoPoint3(20, 0, 0) },
+                new[] { 0.0, 0, 1, 2, 2 },
+                null,
+                1E-10,
+                1E-9
+            );
+            Assert.False(d1Three.TryExtensionPath(false, 1000.0, out _, out _, out _, out _, out _));
+            Assert.False(d1Three.TryExtensionPath(true, 1000.0, out _, out _, out _, out _, out _));
+        }
+
+        [Fact]
+        public void CubicCvOnLargeKnotDomains_MatchesAutoCad2021CurvatureThreshold()
+        {
+            // AutoCAD 2021 (accoreconsole): cubic CV (0,0),(5,10),(15,10),(20,0) on [0, 1e4], [0, 1e5], [0, 1e6]
+            // extended to x=40 gives 10, 10 (transition knot 100000.0000000067) and 7 CPs respectively.
+            DxfSpline c1e4 = CubicCv(1E4);
+            c1e4.Extend(false, new GeoPoint3(40.0, -40.000004472136, 0));
+            Assert.Equal(10, c1e4.NumControlPoints);
+            Assert.Equal(10000.0 + 6.708203932499369E-7, c1e4.Knots[7], 11);
+
+            DxfSpline c1e5 = CubicCv(1E5);
+            c1e5.Extend(false, new GeoPoint3(40.0, -40.000000044721, 0));
+            Assert.Equal(10, c1e5.NumControlPoints);
+            Assert.Equal(100000.0 + 6.708203932499369E-9, c1e5.Knots[7], 11);
+            Assert.True(c1e5.EndPoint.IsEqualTo(new GeoPoint3(40.0, -40.0, 0), new Tolerance(1E-6, 1E-6)));
+
+            DxfSpline c1e6 = CubicCv(1E6);
+            c1e6.Extend(false, new GeoPoint3(40.0, -40.0, 0));
+            Assert.Equal(7, c1e6.NumControlPoints);
+            Assert.True(c1e6.EndPoint.IsEqualTo(new GeoPoint3(40.0, -40.0, 0), Exact));
+        }
+
+        [Fact]
+        public void FitSplineParsedFromDxfWithFlags1064_WritesExactFlags1288AfterExtend()
+        {
+            // Build an AC1027 DXF containing a planar fit spline with exact group 70 = 1064 as AutoCAD 2021 writes it,
+            // parse it, extend it, and assert the written group 70 is exactly 1288 (planar + method-by-knots + fit).
+            DxfSpline seed = FitSpline();
+            var dbSeed = new DxfDatabase("AC1027");
+            dbSeed.ModelSpace.AppendEntity(seed);
+            string dxf1064 = dbSeed
+                .ToText()
+                .Replace("\n 70\n1056\n", "\n 70\n1064\n")
+                .Replace("\n  70\n1056\n", "\n  70\n1064\n");
+            Assert.Contains("\n1064\n", dxf1064);
+
+            DxfDatabase parsed = DxfDatabase.Parse(dxf1064);
+            DxfSpline spline = Assert.IsType<DxfSpline>(Assert.Single(parsed.ModelSpace));
+            Assert.Equal(1064, Flags70(spline));
+
+            spline.Extend(false, new GeoPoint3(25, -7.5, 0));
+
+            Assert.Equal(1288, Flags70(spline));
+            Assert.Equal(8, spline.NumControlPoints);
+            Assert.Equal(0, RawGroupCount(spline, 11));
+            Assert.Equal(0, RawGroupCount(spline, 44));
+
+            // Round-trip through DXF text keeps exact 70 = 1288.
+            DxfDatabase roundTripped = DxfDatabase.Parse(parsed.ToText());
+            DxfSpline afterRoundTrip = Assert.IsType<DxfSpline>(Assert.Single(roundTripped.ModelSpace));
+            Assert.Equal(1288, Flags70(afterRoundTrip));
         }
 
         [Fact]
