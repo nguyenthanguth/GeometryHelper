@@ -58,6 +58,7 @@ namespace GeometryHelper.Dxf
             _paper = new DxfBlockTableRecord(file, DxfSpaceKind.Paper);
             _blockTable = new DxfBlockTable(this, file.TableItem("BLOCK_RECORD"));
             _blockTable.Load();
+            DxfPdfDefinition.MigrateLegacyDictionary(this);
         }
 
         /// <summary>
