@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -26,6 +27,7 @@ namespace GeometryHelper.Dxf
 
         // The lengths to the knots, worked out at the first asking: the spline's data are fixed once made.
         private double[] _knotLengths;
+        private double[] _exactKnotLengths;
 
         // How near the halves of a piece agree with the whole for a length worked out loosely, as for cuts.
         private const double Loose = 1E-9;
@@ -134,7 +136,14 @@ namespace GeometryHelper.Dxf
         internal double End => _u[_points.Length];
 
         /// <summary>The length of the whole spline.</summary>
-        internal double Length => LengthTo(End);
+        internal double Length
+        {
+            get
+            {
+                double[] lengths = ExactKnotLengths();
+                return lengths[lengths.Length - 1];
+            }
+        }
 
         /// <summary>Whether the spline, clamped at its ends, has a periodic form, as <see cref="DxfNurbsEdit.IsPeriodicForm"/> reads one.</summary>
         internal bool HasPeriodicForm()
@@ -231,21 +240,22 @@ namespace GeometryHelper.Dxf
         internal double LengthTo(double t)
         {
             t = Math.Max(Start, Math.Min(End, t));
-            double length = 0.0;
-            double from = Start;
+            double[] lengths = ExactKnotLengths();
 
-            for (int k = _p + 1; k <= _points.Length && from < t; k++)
+            if (t <= Start)
             {
-                double to = Math.Min(_u[k], t);
-
-                if (to > from)
-                {
-                    length += Integrate(from, to, 0);
-                    from = to;
-                }
+                return 0.0;
             }
 
-            return length;
+            if (t >= End)
+            {
+                return lengths[lengths.Length - 1];
+            }
+
+            int span = Span(t);
+            double a = _u[span];
+            double prefix = lengths[span - _p];
+            return t > a ? prefix + IntegrateSpan(span, a, t, 0, new BasisScratch(_p, 1)) : prefix;
         }
 
         /// <summary>
@@ -418,27 +428,79 @@ namespace GeometryHelper.Dxf
             return lengths;
         }
 
-        /// <summary>The parameter at a length from the start, found by halving and Newton's steps until it no longer moves.</summary>
+        /// <summary>The exact cumulative lengths from the start to each knot of the domain, worked out once per spline.</summary>
+        private double[] ExactKnotLengths()
+        {
+            double[] kept = Volatile.Read(ref _exactKnotLengths);
+
+            if (kept != null)
+            {
+                return kept;
+            }
+
+            var lengths = new double[_points.Length - _p + 1];
+            var scratch = new BasisScratch(_p, 1);
+
+            for (int k = _p; k < _points.Length; k++)
+            {
+                double a = _u[k];
+                double b = _u[k + 1];
+                lengths[k - _p + 1] = lengths[k - _p] + (b > a ? IntegrateSpan(k, a, b, 0, scratch) : 0.0);
+            }
+
+            Volatile.Write(ref _exactKnotLengths, lengths);
+            return lengths;
+        }
+
+        /// <summary>The parameter at a length from the start, found in its single knot span by halving and Newton's steps until it no longer moves.</summary>
         internal double ParameterAtLength(double length)
         {
-            double low = Start;
-            double high = End;
+            double[] lengths = ExactKnotLengths();
 
             if (length <= 0.0)
             {
-                return low;
+                return Start;
             }
 
-            if (length >= Length)
+            if (length >= lengths[lengths.Length - 1])
             {
-                return high;
+                return End;
             }
 
-            double t = low + (high - low) * length / Length;
+            int lo = 0;
+            int hi = lengths.Length - 1;
+
+            while (hi - lo > 1)
+            {
+                int middle = (lo + hi) / 2;
+
+                if (lengths[middle] <= length)
+                {
+                    lo = middle;
+                }
+                else
+                {
+                    hi = middle;
+                }
+            }
+
+            double a = _u[_p + lo];
+            double low = a;
+            double high = _u[_p + hi];
+            double target = length - lengths[lo];
+
+            if (target <= 0.0)
+            {
+                return a;
+            }
+
+            int span = _p + lo;
+            var scratch = new BasisScratch(_p, 1);
+            double t = a + (high - a) * target / (lengths[hi] - lengths[lo]);
 
             for (int i = 0; i < 200; i++)
             {
-                double f = LengthTo(t) - length;
+                double f = (t > a ? IntegrateSpan(span, a, t, 0, scratch) : 0.0) - target;
 
                 if (f > 0.0)
                 {
@@ -449,8 +511,7 @@ namespace GeometryHelper.Dxf
                     low = t;
                 }
 
-                Evaluate(t, out _, out GeoVector3 d, out _);
-                double speed = d.Length;
+                double speed = SpeedInSpan(span, t, scratch);
                 double next = speed > 0.0 ? t - f / speed : 0.5 * (low + high);
 
                 if (!(next > low && next < high))
@@ -540,6 +601,92 @@ namespace GeometryHelper.Dxf
             return d.Length;
         }
 
+        private double SpeedInSpan(int span, double t, BasisScratch scratch)
+        {
+            Derivatives(span, t, 1, scratch);
+            double[,] ders = scratch.Ders;
+            double ax = 0,
+                ay = 0,
+                az = 0,
+                aw = 0,
+                dx = 0,
+                dy = 0,
+                dz = 0,
+                dw = 0;
+
+            for (int j = 0; j <= _p; j++)
+            {
+                int i = span - _p + j;
+                double w = _w[i];
+                GeoPoint3 c = _points[i];
+                double n0 = ders[0, j] * w;
+                double n1 = ders[1, j] * w;
+                ax += n0 * c.X;
+                ay += n0 * c.Y;
+                az += n0 * c.Z;
+                aw += n0;
+                dx += n1 * c.X;
+                dy += n1 * c.Y;
+                dz += n1 * c.Z;
+                dw += n1;
+            }
+
+            double px = ax / aw,
+                py = ay / aw,
+                pz = az / aw;
+            double fx = (dx - dw * px) / aw,
+                fy = (dy - dw * py) / aw,
+                fz = (dz - dw * pz) / aw;
+            return Math.Sqrt(fx * fx + fy * fy + fz * fz);
+        }
+
+        private double IntegrateSpan(int span, double a, double b, int depth, BasisScratch scratch, double loose = 0.0)
+        {
+            double whole = GaussSpan(span, a, b, scratch);
+            double middle = 0.5 * (a + b);
+            double halves = GaussSpan(span, a, middle, scratch) + GaussSpan(span, middle, b, scratch);
+
+            if (depth > 30 || Math.Abs(whole - halves) <= Math.Max(loose, 1E-15 * Math.Max(1.0, Math.Abs(halves))))
+            {
+                return halves;
+            }
+
+            return IntegrateSpan(span, a, middle, depth + 1, scratch, loose)
+                + IntegrateSpan(span, middle, b, depth + 1, scratch, loose);
+        }
+
+        private double GaussSpan(int span, double a, double b, BasisScratch scratch)
+        {
+            double h = 0.5 * (b - a);
+            double m = 0.5 * (a + b);
+            double sum = 0.0;
+
+            for (int i = 0; i < Nodes.Length; i++)
+            {
+                sum += NodeWeights[i] * SpeedInSpan(span, m + h * Nodes[i], scratch);
+            }
+
+            return h * sum;
+        }
+
+        private sealed class BasisScratch
+        {
+            internal readonly double[,] Ndu;
+            internal readonly double[] Left;
+            internal readonly double[] Right;
+            internal readonly double[,] Ders;
+            internal readonly double[,] A;
+
+            internal BasisScratch(int degree, int order)
+            {
+                Ndu = new double[degree + 1, degree + 1];
+                Left = new double[degree + 1];
+                Right = new double[degree + 1];
+                Ders = new double[order + 1, degree + 1];
+                A = new double[2, degree + 1];
+            }
+        }
+
         private double Integrate(double a, double b, int depth, double loose = 0.0)
         {
             double whole = Gauss(a, b);
@@ -609,10 +756,18 @@ namespace GeometryHelper.Dxf
         /// <summary>The basis functions of a span and their derivatives up to an order, The NURBS Book's A2.3.</summary>
         private double[,] Derivatives(int span, double t, int order)
         {
+            var scratch = new BasisScratch(_p, order);
+            Derivatives(span, t, order, scratch);
+            return scratch.Ders;
+        }
+
+        /// <summary>Computes the basis functions of a span and their derivatives up to an order into reusable scratch arrays.</summary>
+        private void Derivatives(int span, double t, int order, BasisScratch scratch)
+        {
             int p = _p;
-            var ndu = new double[p + 1, p + 1];
-            var left = new double[p + 1];
-            var right = new double[p + 1];
+            double[,] ndu = scratch.Ndu;
+            double[] left = scratch.Left;
+            double[] right = scratch.Right;
             ndu[0, 0] = 1.0;
 
             for (int j = 1; j <= p; j++)
@@ -632,14 +787,14 @@ namespace GeometryHelper.Dxf
                 ndu[j, j] = saved;
             }
 
-            var ders = new double[order + 1, p + 1];
+            double[,] ders = scratch.Ders;
 
             for (int j = 0; j <= p; j++)
             {
                 ders[0, j] = ndu[j, p];
             }
 
-            var a = new double[2, p + 1];
+            double[,] a = scratch.A;
 
             for (int r = 0; r <= p; r++)
             {
@@ -692,8 +847,6 @@ namespace GeometryHelper.Dxf
 
                 factor *= p - k;
             }
-
-            return ders;
         }
     }
 }
