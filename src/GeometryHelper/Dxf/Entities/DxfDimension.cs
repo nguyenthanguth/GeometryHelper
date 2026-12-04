@@ -162,6 +162,33 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The measurement as AutoCAD 2021 writes it in group 42 with the dimension's block: <see cref="Measurement"/> scaled by
+        /// <see cref="Dimlfac"/> for a length (a negative factor taken as its magnitude in paper space and 1 in model space, not
+        /// rounded by <see cref="Dimrnd"/>), and <see cref="Measurement"/> itself for an angular dimension.
+        /// </summary>
+        internal double RecordedMeasurement
+        {
+            get
+            {
+                double measured = Measurement;
+
+                if (double.IsNaN(measured) || double.IsInfinity(measured) || IsAngular)
+                {
+                    return measured;
+                }
+
+                return DxfDimFormat.ScaleLength(measured, Dimlfac, InPaperSpace);
+            }
+        }
+
+        private bool IsAngular => this is DxfLineAngularDimension2 || this is DxfPoint3AngularDimension;
+
+        private bool InPaperSpace =>
+            Owner is DxfBlockTableRecord owner
+            && owner.IsLayout
+            && !string.Equals(owner.Name, "*Model_Space", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
         /// Gets or sets the text the dimension writes (group 1), as AutoCAD's <c>DimensionText</c>: empty or <c>&lt;&gt;</c> for the
         /// measurement, <c>&lt;&gt; TYP</c> for the measurement and TYP after it, a single space for none; each escape of four
         /// digits read as the letter it stands for, as AutoCAD 2021 reads it, <c>&lt;&gt; \U+0110</c> giving &lt;&gt; Đ; empty
@@ -1744,12 +1771,7 @@ namespace GeometryHelper.Dxf
         public string FormatMeasurement(double measurement, string dimensionText)
         {
             Guard.Finite(measurement, nameof(measurement), "The measurement has to be a finite number.");
-            bool angular = this is DxfLineAngularDimension2 || this is DxfPoint3AngularDimension;
-            bool paperSpace =
-                Owner is DxfBlockTableRecord owner
-                && owner.IsLayout
-                && !string.Equals(owner.Name, "*Model_Space", StringComparison.OrdinalIgnoreCase);
-            return DxfDimFormat.Text(dimensionText, measurement, angular, paperSpace, name => Get(V(name)));
+            return DxfDimFormat.Text(dimensionText, measurement, IsAngular, InPaperSpace, name => Get(V(name)));
         }
 
         #endregion
@@ -2143,16 +2165,23 @@ namespace GeometryHelper.Dxf
                 .AsReadOnly();
         }
 
+        /// <summary>Whether the dimension lies in the world XY plane (<see cref="Normal"/> is (0, 0, 1) within <see cref="Tolerance.EqualVector"/>).</summary>
+        internal bool HasFlatNormal => IsFlatNormal(Normal);
+
+        private static bool IsFlatNormal(GeoVector3 normal)
+        {
+            double slack = Tolerance.Default.EqualVector;
+            return Math.Abs(normal.X) <= slack && Math.Abs(normal.Y) <= slack && Math.Abs(normal.Z - 1.0) <= slack;
+        }
+
         /// <summary>The transformation that places the entities of the block that draws the dimension where the dimension draws them (<see cref="Explode"/>, <see cref="GeometricExtents"/>).</summary>
         internal GeoTransform3 PicturePlacing(DxfBlockTableRecord block)
         {
             GeoVector3 normal = Normal;
-            double slack = Tolerance.Default.EqualVector;
-            bool flat = Math.Abs(normal.X) <= slack && Math.Abs(normal.Y) <= slack && Math.Abs(normal.Z - 1.0) <= slack;
             GeoPoint3 at = DimBlockPosition;
             GeoVector3 origin = block.Origin.ToVector();
 
-            if (flat)
+            if (IsFlatNormal(normal))
             {
                 return GeoTransform3.Translation(at.ToVector().Subtract(origin));
             }

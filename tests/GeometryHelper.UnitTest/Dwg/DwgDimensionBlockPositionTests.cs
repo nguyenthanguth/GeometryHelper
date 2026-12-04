@@ -297,5 +297,100 @@ namespace GeometryHelper.UnitTest.Dwg
             dim.ClearDimBlockPosition();
             Assert.Equal(text, source.ToText());
         }
+
+        [Fact]
+        public void HasFlatNormal_DistinguishesWorldPlanFromTiltedAndFlippedNormals()
+        {
+            DxfDatabase flatDb = DrawingWithPlacedDimInBlock(
+                GeoPoint3.Origin,
+                new GeoVector3(0.0, 0.0, 1.0),
+                new GeoPoint3(50.0, 20.0, 0.0),
+                32,
+                GeoPoint3.Origin,
+                new GeoPoint3(100.0, 0.0, 0.0)
+            );
+            Assert.True(flatDb.BlockTable["HOLDER"].OfType<DxfDimension>().Single().HasFlatNormal);
+
+            DxfDatabase tiltedDb = DrawingWithPlacedDimInBlock(
+                GeoPoint3.Origin,
+                new GeoVector3(0.0, 0.6, 0.8),
+                new GeoPoint3(50.0, 20.0, 0.0),
+                32,
+                GeoPoint3.Origin,
+                new GeoPoint3(100.0, 0.0, 0.0)
+            );
+            Assert.False(tiltedDb.BlockTable["HOLDER"].OfType<DxfDimension>().Single().HasFlatNormal);
+
+            DxfDatabase flippedDb = DrawingWithPlacedDimInBlock(
+                GeoPoint3.Origin,
+                new GeoVector3(0.0, 0.0, -1.0),
+                new GeoPoint3(50.0, 20.0, 0.0),
+                32,
+                GeoPoint3.Origin,
+                new GeoPoint3(100.0, 0.0, 0.0)
+            );
+            Assert.False(flippedDb.BlockTable["HOLDER"].OfType<DxfDimension>().Single().HasFlatNormal);
+        }
+
+        [Fact]
+        public void RecordedMeasurement_AppliesDimlfacAsAutoCad2021Does_WithoutDimrndAndNeverOnAngles()
+        {
+            var db = new DxfDatabase("AC1027");
+            var picture = new DxfBlockTableRecord { Name = "*D" };
+            db.BlockTable.Add(picture);
+
+            var modelLinear = new DxfRotatedDimension(
+                0.0,
+                new GeoPoint3(0.0, 0.0, 0.0),
+                new GeoPoint3(102.0, 0.0, 0.0),
+                new GeoPoint3(50.0, 20.0, 0.0),
+                string.Empty,
+                null
+            )
+            {
+                DimBlock = picture,
+            };
+            db.ModelSpace.AppendEntity(modelLinear);
+            modelLinear.Dimlfac = 0.5;
+            modelLinear.Dimrnd = 5.0;
+            Assert.Equal(51.0, modelLinear.RecordedMeasurement, 9);
+
+            // Negative DIMLFAC acts as 1 in model space, and as its magnitude in paper space.
+            modelLinear.Dimlfac = -2.0;
+            Assert.Equal(102.0, modelLinear.RecordedMeasurement, 9);
+
+            var paperLinear = new DxfRotatedDimension(
+                0.0,
+                new GeoPoint3(0.0, 0.0, 0.0),
+                new GeoPoint3(100.0, 0.0, 0.0),
+                new GeoPoint3(50.0, 20.0, 0.0),
+                string.Empty,
+                null
+            )
+            {
+                DimBlock = picture,
+            };
+            db.PaperSpace.AppendEntity(paperLinear);
+            paperLinear.Dimlfac = -2.0;
+            Assert.Equal(200.0, paperLinear.RecordedMeasurement, 9);
+            paperLinear.Dimlfac = 0.5;
+            Assert.Equal(50.0, paperLinear.RecordedMeasurement, 9);
+
+            // Angular dimensions ignore DIMLFAC.
+            var angular = new DxfPoint3AngularDimension(
+                new GeoPoint3(0.0, 0.0, 0.0),
+                new GeoPoint3(100.0, 0.0, 0.0),
+                new GeoPoint3(0.0, 100.0, 0.0),
+                new GeoPoint3(50.0, 50.0, 0.0),
+                string.Empty,
+                null
+            )
+            {
+                DimBlock = picture,
+            };
+            db.ModelSpace.AppendEntity(angular);
+            angular.Dimlfac = 0.5;
+            Assert.Equal(Math.PI / 2.0, angular.RecordedMeasurement, 9);
+        }
     }
 }
