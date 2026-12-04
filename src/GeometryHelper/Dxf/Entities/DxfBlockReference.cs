@@ -2745,9 +2745,7 @@ namespace GeometryHelper.Dxf
                 {
                     try
                     {
-                        DxfEntity copy = entity.TransformedCopy(placing, false);
-                        (copy as DxfMText)?.Unlink();
-                        slots.Add(copy);
+                        slots.Add(TransformExploded(entity, placing));
                         continue;
                     }
                     catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
@@ -2804,7 +2802,7 @@ namespace GeometryHelper.Dxf
 
                 if (at < 0)
                 {
-                    PlaceParts(exploded[~at].Parts(file, depth + 1), origin, file, depth + 1, into);
+                    PlaceShearedNested(exploded[~at], placing, origin, file, depth + 1, into);
                     continue;
                 }
 
@@ -2818,6 +2816,113 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Transforms a block entity into its exploded placement: resets group 51 (<see cref="DxfDimension.HorizontalRotation"/>)
+        /// to 0 on non-ordinate dimensions exploded from a 3D-uniform insert, matching AutoCAD 2021, and unlinks any MTEXT
+        /// columns.
+        /// </summary>
+        private static DxfEntity TransformExploded(DxfEntity entity, GeoTransform3 placing)
+        {
+            DxfEntity copy = entity.TransformedCopy(placing, false);
+
+            if (
+                copy is DxfDimension dimension
+                && !(dimension is DxfOrdinateDimension)
+                && DxfOcsTransform.IsUniform3D(placing)
+            )
+            {
+                dimension.ClearHorizontalRotation();
+            }
+
+            (copy as DxfMText)?.Unlink();
+            return copy;
+        }
+
+        /// <summary>
+        /// Explodes a nested INSERT that could not hold <paramref name="outerPlacing"/> (sheared): dimensions inside it
+        /// are transformed once by the composed transform <c>outerPlacing * innerPlacing</c> so horizontal direction (51)
+        /// reflects the full transform instead of losing an inner uniform mirror or turn; other entities keep the
+        /// two-step placing path so sheared curves still fall back to <see cref="PlacedAlone"/>.
+        /// </summary>
+        private void PlaceShearedNested(
+            DxfBlockReference nested,
+            GeoTransform3 outerPlacing,
+            GeoPoint3 outerOrigin,
+            DxfFile file,
+            int depth,
+            List<DxfEntity> into
+        )
+        {
+            DxfBlockTableRecord innerBlock = nested.BlockToExplode(file);
+            DxfFile innerFile = file ?? innerBlock.File;
+            GeoTransform3 combined = outerPlacing.Multiply(nested.PlacedFrom(innerBlock.Origin));
+            var batch = new List<DxfEntity>();
+
+            void FlushBatch()
+            {
+                if (batch.Count == 0)
+                {
+                    return;
+                }
+
+                PlaceParts(batch, outerOrigin, file, depth, into);
+                batch.Clear();
+            }
+
+            foreach (DxfEntity inner in innerBlock)
+            {
+                if (inner is DxfDimension)
+                {
+                    try
+                    {
+                        DxfEntity copy = TransformExploded(inner, combined);
+                        FlushBatch();
+                        into.Add(copy);
+                        continue;
+                    }
+                    catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
+                    {
+                        // Fall through to the two-step path when the composed transform cannot be applied directly.
+                    }
+                }
+                else if (inner is DxfBlockReference deeper && depth < 64)
+                {
+                    FlushBatch();
+
+                    try
+                    {
+                        into.Add(TransformExploded(deeper, combined));
+                    }
+                    catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
+                    {
+                        PlaceShearedNested(deeper, combined, outerOrigin, innerFile, depth + 1, into);
+                    }
+
+                    continue;
+                }
+                else if (depth > 1 && !(inner is DxfUnknownEntity))
+                {
+                    try
+                    {
+                        DxfEntity copy = TransformExploded(inner, combined);
+                        FlushBatch();
+                        into.Add(copy);
+                        continue;
+                    }
+                    catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
+                    {
+                        // Fall through when the entity cannot hold the composed transform directly.
+                    }
+                }
+
+                var innerParts = new List<DxfEntity>();
+                nested.PlaceParts(new[] { inner }, innerBlock.Origin, innerFile, depth, innerParts);
+                batch.AddRange(innerParts);
+            }
+
+            FlushBatch();
         }
 
         /// <summary>The block the INSERT explodes: its block found in a file where the INSERT is a copy in none.</summary>

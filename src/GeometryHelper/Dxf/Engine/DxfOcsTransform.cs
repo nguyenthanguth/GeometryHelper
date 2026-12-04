@@ -22,9 +22,9 @@ namespace GeometryHelper.Dxf
             _old = new Axes(extrusion);
             GeoVector3 x = m.Transform(_old.ToWorld(new GeoVector3(1.0, 0.0, 0.0)));
             GeoVector3 y = m.Transform(_old.ToWorld(new GeoVector3(0.0, 1.0, 0.0)));
-            double xx = x.DotProduct(x);
-            double yy = y.DotProduct(y);
+            GeoVector3 zAxis = m.Transform(_old.Z);
             ScaleUniform = IsUniform(x, y);
+            ScaleUniform3D = ScaleUniform && IsUniform(x, zAxis) && IsUniform(y, zAxis);
             GeoVector3 z = Cross(x, y);
             double length = z.Length;
 
@@ -45,6 +45,7 @@ namespace GeometryHelper.Dxf
             _new = new Axes(newExtrusion);
             NewExtrusion = _new.Z;
             ScaleUniform = true;
+            ScaleUniform3D = true;
         }
 
         /// <summary>
@@ -74,6 +75,7 @@ namespace GeometryHelper.Dxf
             _new = new Axes(newExtrusion);
             NewExtrusion = _new.Z;
             ScaleUniform = other.ScaleUniform;
+            ScaleUniform3D = other.ScaleUniform3D;
         }
 
         /// <summary>The extrusion of the new system, of unit length.</summary>
@@ -84,6 +86,25 @@ namespace GeometryHelper.Dxf
         /// <see cref="Tolerance.Default"/>: a shear whose axes come out of one length, as S(2, 1) R(45°), is not.
         /// </summary>
         internal bool ScaleUniform { get; }
+
+        /// <summary>
+        /// Whether the transformation scales alike in all three directions (x, y and z of the system) and keeps them
+        /// pairwise square, matching AutoCAD's <c>AcGeMatrix3d::isUniScaledOrtho()</c>: a scaling of (2, 2, 1) is
+        /// uniform in the plane (<see cref="ScaleUniform"/>) but not in 3D.
+        /// </summary>
+        internal bool ScaleUniform3D { get; }
+
+        /// <summary>
+        /// Whether a transformation scales alike in all three world axes and keeps them pairwise square, matching
+        /// AutoCAD's <c>AcGeMatrix3d::isUniScaledOrtho()</c>.
+        /// </summary>
+        internal static bool IsUniform3D(GeoTransform3 transform)
+        {
+            GeoVector3 x = transform.Transform(new GeoVector3(1.0, 0.0, 0.0));
+            GeoVector3 y = transform.Transform(new GeoVector3(0.0, 1.0, 0.0));
+            GeoVector3 z = transform.Transform(new GeoVector3(0.0, 0.0, 1.0));
+            return IsUniform(x, y) && IsUniform(y, z) && IsUniform(x, z);
+        }
 
         /// <summary>
         /// Whether a transformation leans the frame of a text: the images of its direction and of its upright (the normal crossed
