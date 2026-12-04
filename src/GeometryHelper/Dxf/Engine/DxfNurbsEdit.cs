@@ -425,124 +425,624 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Runs a clamped spline on past one of its ends to a parameter, the polynomial of its end span carried on: the knot
-        /// that starts the span raised to the degree, which leaves that span a Bézier piece, whose points are then those of the
-        /// same polynomial over the longer span, found by de Casteljau's rule at the share past the end.
+        /// The position, outward velocity, second derivative and curvature-decay span of one end of an open spline, as
+        /// AutoCAD 2021 extends a spline (<c>EXTEND</c>): for outward parameter <c>t</c> from 0 to <see cref="Transition"/>,
+        /// <c>E(t) = P + V t + (1/2) A t^2 - (1/(6 T)) A t^3</c> decays <c>E''</c> linearly at unit rate to zero; past
+        /// <see cref="Transition"/> (and from 0 when <see cref="Transition"/> is 0) it runs straight along <c>E'(T)</c>.
         /// </summary>
-        internal static void Extend(int p, List<double> u, List<double[]> pw, double to)
+        internal readonly struct SplineExtensionEnd
         {
-            bool atEnd = to > u[u.Count - 1];
-            double end = atEnd ? u[u.Count - 1] : u[0];
-            double inner = end;
+            internal readonly GeoPoint3 Origin;
+            internal readonly GeoVector3 Velocity;
+            internal readonly GeoVector3 Acceleration;
+            internal readonly double Transition;
+            internal readonly double KnotTolerance;
 
-            // The other knot of the end span: the last below the end, or the first above the start.
-            for (int i = atEnd ? u.Count - 1 : 0; atEnd ? i >= 0 : i < u.Count; i += atEnd ? -1 : 1)
+            internal SplineExtensionEnd(
+                GeoPoint3 origin,
+                GeoVector3 velocity,
+                GeoVector3 acceleration,
+                double transition,
+                double knotTolerance
+            )
             {
-                if (u[i] != end)
+                Origin = origin;
+                Velocity = velocity;
+                Acceleration = acceleration;
+                Transition = transition;
+                KnotTolerance = knotTolerance;
+            }
+
+            internal bool IsMoving => Transition > 0.0 || Velocity.Length > 0.0;
+
+            internal void Evaluate(double t, out GeoPoint3 point, out GeoVector3 first, out GeoVector3 second)
+            {
+                if (Transition <= 0.0)
                 {
-                    inner = u[i];
-                    break;
+                    point = Origin.Add(Velocity.Multiply(t));
+                    first = Velocity;
+                    second = new GeoVector3(0.0, 0.0, 0.0);
+                    return;
                 }
-            }
 
-            int times = p - Multiplicity(u, inner);
-
-            if (inner != end && times > 0 && inner != u[0] && inner != u[u.Count - 1])
-            {
-                InsertKnot(p, u, pw, inner, times);
-            }
-
-            int n = pw.Count;
-            var bezier = new double[p + 1][];
-
-            for (int j = 0; j <= p; j++)
-            {
-                bezier[j] = atEnd ? pw[n - 1 - p + j] : pw[p - j];
-            }
-
-            // Over [inner, end] the piece runs from share 0 to 1; over [inner, to] it is the left part at the share of to.
-            double s = (to - inner) / (end - inner);
-            double[][] left = LeftPart(bezier, s);
-
-            // A rational spline whose weight, carried on, would reach nought there has no point: it cannot run on so far.
-            foreach (double[] q in left)
-            {
-                if (!(q[3] > 0.0))
+                if (t <= Transition)
                 {
-                    throw new InvalidOperationException(
-                        "The spline cannot run on so far: a weight would reach nought."
+                    double t2 = t * t;
+                    double cA = 0.5 * t2 - t2 * t / (6.0 * Transition);
+                    double cAp = t - 0.5 * t2 / Transition;
+                    double cApp = 1.0 - t / Transition;
+                    point = new GeoPoint3(
+                        Origin.X + Velocity.X * t + Acceleration.X * cA,
+                        Origin.Y + Velocity.Y * t + Acceleration.Y * cA,
+                        Origin.Z + Velocity.Z * t + Acceleration.Z * cA
                     );
+                    first = new GeoVector3(
+                        Velocity.X + Acceleration.X * cAp,
+                        Velocity.Y + Acceleration.Y * cAp,
+                        Velocity.Z + Acceleration.Z * cAp
+                    );
+                    second = new GeoVector3(Acceleration.X * cApp, Acceleration.Y * cApp, Acceleration.Z * cApp);
+                    return;
+                }
+
+                double span = Transition;
+                double rem = t - span;
+                double pCoeff = span * span / 3.0;
+                double vCoeff = 0.5 * span;
+                GeoVector3 vLin = new GeoVector3(
+                    Velocity.X + Acceleration.X * vCoeff,
+                    Velocity.Y + Acceleration.Y * vCoeff,
+                    Velocity.Z + Acceleration.Z * vCoeff
+                );
+                point = new GeoPoint3(
+                    Origin.X + Velocity.X * span + Acceleration.X * pCoeff + vLin.X * rem,
+                    Origin.Y + Velocity.Y * span + Acceleration.Y * pCoeff + vLin.Y * rem,
+                    Origin.Z + Velocity.Z * span + Acceleration.Z * pCoeff + vLin.Z * rem
+                );
+                first = vLin;
+                second = new GeoVector3(0.0, 0.0, 0.0);
+            }
+        }
+
+        /// <summary>Evaluates the extension end data of a clamped spline at its start or end.</summary>
+        internal static SplineExtensionEnd ExtensionEnd(
+            int p,
+            IReadOnlyList<double> u,
+            IReadOnlyList<GeoPoint3> points,
+            IReadOnlyList<double> weights,
+            bool atStart,
+            double knotTolerance
+        )
+        {
+            var nurbs = new DxfNurbs(p, u, points, weights);
+            GeoPoint3 origin;
+            GeoVector3 velocity;
+            GeoVector3 acceleration;
+
+            if (atStart)
+            {
+                nurbs.Evaluate(u[p], out origin, out GeoVector3 first, out acceleration);
+                velocity = first.Negate();
+            }
+            else
+            {
+                nurbs.EvaluateArriving(u[points.Count], out origin, out velocity, out acceleration);
+            }
+
+            double endKnot = atStart ? u[p] : u[points.Count];
+            double tol = Math.Max(1E-10, Math.Max(knotTolerance, 1E-12 * Math.Max(1.0, Math.Abs(endKnot))));
+            double normA = acceleration.Length;
+
+            if (normA <= tol)
+            {
+                return new SplineExtensionEnd(origin, velocity, new GeoVector3(0.0, 0.0, 0.0), 0.0, tol);
+            }
+
+            return new SplineExtensionEnd(origin, velocity, acceleration, normA, tol);
+        }
+
+        /// <summary>
+        /// Finds the smallest positive outward parameter along an extension end whose point lies within
+        /// <paramref name="tolerance"/> of <paramref name="target"/>; false when the point lies off the extension or at the
+        /// end itself (with <paramref name="onCurve"/> true when it lies at the end or back along a straight ray).
+        /// </summary>
+        internal static bool FindExtensionParameter(
+            SplineExtensionEnd end,
+            GeoPoint3 target,
+            Tolerance tolerance,
+            out double dt,
+            out bool onCurve
+        )
+        {
+            dt = 0.0;
+            onCurve = false;
+
+            if (target.IsEqualTo(end.Origin, tolerance))
+            {
+                onCurve = true;
+                return false;
+            }
+
+            double best = double.PositiveInfinity;
+            bool found = false;
+
+            if (end.Transition > 0.0)
+            {
+                double span = end.Transition;
+                var candidates = new List<double> { 0.0, span };
+                double[] pCoord = { end.Origin.X, end.Origin.Y, end.Origin.Z };
+                double[] vCoord = { end.Velocity.X, end.Velocity.Y, end.Velocity.Z };
+                double[] aCoord = { end.Acceleration.X, end.Acceleration.Y, end.Acceleration.Z };
+                double[] qCoord = { target.X, target.Y, target.Z };
+
+                // Solve E_c(s * span) = target_c in dimensionless s in [0, 1] on each axis, plus turning points.
+                for (int c = 0; c < 3; c++)
+                {
+                    double a3 = -aCoord[c] * span * span / 6.0;
+                    double a2 = 0.5 * aCoord[c] * span * span;
+                    double a1 = vCoord[c] * span;
+                    double a0 = pCoord[c] - qCoord[c];
+
+                    foreach (double s in RealCubicRoots(a3, a2, a1, a0))
+                    {
+                        if (s >= -1E-6 && s <= 1.0 + 1E-6)
+                        {
+                            candidates.Add(Math.Max(0.0, Math.Min(1.0, s)) * span);
+                        }
+                    }
+
+                    foreach (double s in RealQuadraticRoots(3.0 * a3, 2.0 * a2, a1))
+                    {
+                        if (s > 0.0 && s < 1.0)
+                        {
+                            candidates.Add(s * span);
+                        }
+                    }
+                }
+
+                foreach (double start in candidates)
+                {
+                    double t = RefineExtensionRoot(end, target, start, span);
+                    end.Evaluate(t, out GeoPoint3 at, out _, out _);
+
+                    if (t > 0.0 && at.DistanceTo(target) <= tolerance.EqualPoint && t < best)
+                    {
+                        best = t;
+                        found = true;
+                    }
                 }
             }
 
-            for (int j = 0; j <= p; j++)
+            end.Evaluate(end.Transition, out GeoPoint3 pLin, out GeoVector3 vLin, out _);
+            double speed = vLin.Length;
+
+            if (speed > 0.0)
             {
-                if (atEnd)
+                double s = pLin.GetVectorTo(target).DotProduct(vLin) / (speed * speed);
+
+                if (s >= (end.Transition > 0.0 ? -1E-9 : 0.0))
                 {
-                    pw[n - 1 - p + j] = left[j];
+                    double tRay = end.Transition + Math.Max(0.0, s);
+                    end.Evaluate(tRay, out GeoPoint3 atRay, out _, out _);
+
+                    if (tRay > 0.0 && atRay.DistanceTo(target) <= tolerance.EqualPoint && tRay < best)
+                    {
+                        best = tRay;
+                        found = true;
+                    }
+                }
+                else if (end.Transition <= 0.0)
+                {
+                    GeoPoint3 back = pLin.Add(vLin.Multiply(s));
+
+                    if (back.DistanceTo(target) <= tolerance.EqualPoint)
+                    {
+                        onCurve = true;
+                    }
+                }
+            }
+
+            if (!found)
+            {
+                return false;
+            }
+
+            dt = best;
+            return true;
+        }
+
+        /// <summary>
+        /// Extends a clamped open spline past one end by outward parameter <paramref name="dt"/>, matching AutoCAD 2021:
+        /// keeps every old control point unchanged (elevating degree 2 to 3 only when the end has curvature), lowers the
+        /// seam knot multiplicity from p + 1 to p, and appends or prepends the C2 curvature-decay cubic span and/or straight
+        /// span.
+        /// </summary>
+        internal static void Extend(
+            ref int p,
+            List<double> u,
+            List<GeoPoint3> points,
+            List<double> weights,
+            bool rational,
+            bool atStart,
+            double dt,
+            double knotTolerance
+        )
+        {
+            SplineExtensionEnd end = ExtensionEnd(p, u, points, rational ? weights : null, atStart, knotTolerance);
+            bool curved = end.Transition > 0.0;
+            int outP = curved && p < 3 ? 3 : p;
+
+            if (outP > p)
+            {
+                List<double[]> pw = Homogeneous(points, rational ? weights : null);
+                ElevateDegree(p, u, pw, outP - p, out List<double> uh, out List<double[]> qw);
+                Split(qw, out List<GeoPoint3> elevatedPoints, out List<double> elevatedWeights);
+                u.Clear();
+                u.AddRange(uh);
+                points.Clear();
+                points.AddRange(elevatedPoints);
+
+                if (rational)
+                {
+                    weights.Clear();
+                    weights.AddRange(elevatedWeights);
+                }
+
+                p = outP;
+            }
+
+            var spanLengths = new List<double>(2);
+            var spanPoints = new List<GeoPoint3[]>(2);
+
+            if (!curved)
+            {
+                end.Evaluate(dt, out GeoPoint3 tip, out _, out _);
+                spanLengths.Add(dt);
+                spanPoints.Add(StraightBezier(end.Origin, tip, p));
+            }
+            else if (dt <= end.Transition + end.KnotTolerance)
+            {
+                spanLengths.Add(dt);
+                spanPoints.Add(CurvedSpan(end, dt, p));
+            }
+            else
+            {
+                GeoPoint3[] transition = CurvedSpan(end, end.Transition, p);
+                end.Evaluate(dt, out GeoPoint3 tip, out _, out _);
+                spanLengths.Add(end.Transition);
+                spanPoints.Add(transition);
+                spanLengths.Add(dt - end.Transition);
+                spanPoints.Add(StraightBezier(transition[p], tip, p));
+            }
+
+            if (!atStart)
+            {
+                double uCur = u[u.Count - 1];
+                u.RemoveAt(u.Count - 1);
+                double wEnd = rational ? weights[weights.Count - 1] : 1.0;
+
+                for (int s = 0; s < spanPoints.Count; s++)
+                {
+                    uCur += spanLengths[s];
+                    int repeats = s == spanPoints.Count - 1 ? p + 1 : p;
+
+                    for (int r = 0; r < repeats; r++)
+                    {
+                        u.Add(uCur);
+                    }
+
+                    GeoPoint3[] bezier = spanPoints[s];
+
+                    for (int k = 1; k <= p; k++)
+                    {
+                        points.Add(bezier[k]);
+
+                        if (rational)
+                        {
+                            weights.Add(wEnd);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                double uStart = u[0];
+                u.RemoveAt(0);
+                var prefixKnots = new List<double>(spanPoints.Count * p + 1);
+                double uLow = uStart - dt;
+
+                for (int r = 0; r <= p; r++)
+                {
+                    prefixKnots.Add(uLow);
+                }
+
+                if (spanPoints.Count == 2)
+                {
+                    double uMid = uStart - spanLengths[0];
+
+                    for (int r = 0; r < p; r++)
+                    {
+                        prefixKnots.Add(uMid);
+                    }
+                }
+
+                u.InsertRange(0, prefixKnots);
+                var prefixPoints = new List<GeoPoint3>(spanPoints.Count * p);
+
+                for (int s = spanPoints.Count - 1; s >= 0; s--)
+                {
+                    GeoPoint3[] bezier = spanPoints[s];
+
+                    for (int k = p; k >= 1; k--)
+                    {
+                        prefixPoints.Add(bezier[k]);
+                    }
+                }
+
+                points.InsertRange(0, prefixPoints);
+
+                if (rational)
+                {
+                    double wStart = weights[0];
+
+                    if (wStart != 1.0)
+                    {
+                        for (int i = 0; i < weights.Count; i++)
+                        {
+                            weights[i] /= wStart;
+                        }
+                    }
+
+                    var prefixWeights = new List<double>(prefixPoints.Count);
+
+                    for (int i = 0; i < prefixPoints.Count; i++)
+                    {
+                        prefixWeights.Add(1.0);
+                    }
+
+                    weights.InsertRange(0, prefixWeights);
+                }
+            }
+        }
+
+        /// <summary>The Bézier control points of a straight segment of degree <paramref name="degree"/>.</summary>
+        internal static GeoPoint3[] StraightBezier(GeoPoint3 from, GeoPoint3 to, int degree)
+        {
+            var bezier = new GeoPoint3[degree + 1];
+            bezier[0] = from;
+            bezier[degree] = to;
+
+            for (int k = 1; k < degree; k++)
+            {
+                double f = (double)k / degree;
+                bezier[k] = new GeoPoint3(
+                    from.X + f * (to.X - from.X),
+                    from.Y + f * (to.Y - from.Y),
+                    from.Z + f * (to.Z - from.Z)
+                );
+            }
+
+            return bezier;
+        }
+
+        /// <summary>
+        /// The Bézier control points of the curvature-decay cubic <c>E(t)</c> over <c>[0, dt]</c>, elevated to
+        /// <paramref name="degree"/> when above 3.
+        /// </summary>
+        internal static GeoPoint3[] CurvedSpan(SplineExtensionEnd end, double dt, int degree)
+        {
+            double dt2 = dt * dt;
+            double dt3 = dt2 * dt;
+            GeoPoint3 q0 = end.Origin;
+            GeoPoint3 q1 = new GeoPoint3(
+                q0.X + (dt / 3.0) * end.Velocity.X,
+                q0.Y + (dt / 3.0) * end.Velocity.Y,
+                q0.Z + (dt / 3.0) * end.Velocity.Z
+            );
+            GeoPoint3 q2 = new GeoPoint3(
+                q0.X + (2.0 * dt / 3.0) * end.Velocity.X + (dt2 / 6.0) * end.Acceleration.X,
+                q0.Y + (2.0 * dt / 3.0) * end.Velocity.Y + (dt2 / 6.0) * end.Acceleration.Y,
+                q0.Z + (2.0 * dt / 3.0) * end.Velocity.Z + (dt2 / 6.0) * end.Acceleration.Z
+            );
+            double cA3 = 0.5 * dt2 - dt3 / (6.0 * end.Transition);
+            GeoPoint3 q3 = new GeoPoint3(
+                q0.X + dt * end.Velocity.X + cA3 * end.Acceleration.X,
+                q0.Y + dt * end.Velocity.Y + cA3 * end.Acceleration.Y,
+                q0.Z + dt * end.Velocity.Z + cA3 * end.Acceleration.Z
+            );
+            var cubic = new[] { q0, q1, q2, q3 };
+
+            if (degree == 3)
+            {
+                return cubic;
+            }
+
+            var knots = new List<double> { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 };
+            ElevateDegree(3, knots, Homogeneous(cubic, null), degree - 3, out _, out List<double[]> qw);
+            Split(qw, out List<GeoPoint3> elevated, out _);
+            return elevated.ToArray();
+        }
+
+        private static double RefineExtensionRoot(SplineExtensionEnd end, GeoPoint3 target, double t, double span)
+        {
+            t = Math.Max(0.0, Math.Min(span, t));
+
+            for (int i = 0; i < 25; i++)
+            {
+                end.Evaluate(t, out GeoPoint3 at, out GeoVector3 d1, out GeoVector3 d2);
+                GeoVector3 r = target.GetVectorTo(at);
+                double f = r.DotProduct(d1);
+                double g = d1.DotProduct(d1) + r.DotProduct(d2);
+                double step;
+
+                if (g > 1E-30)
+                {
+                    step = f / g;
                 }
                 else
                 {
-                    pw[p - j] = left[j];
+                    break;
                 }
+
+                double next = Math.Max(0.0, Math.Min(span, t - step));
+                double curDist = r.Length;
+                double alpha = 1.0;
+
+                while (alpha > 1E-6)
+                {
+                    double trial = Math.Max(0.0, Math.Min(span, t - alpha * step));
+                    end.Evaluate(trial, out GeoPoint3 atTrial, out _, out _);
+
+                    if (atTrial.DistanceTo(target) <= curDist + 1E-15)
+                    {
+                        next = trial;
+                        break;
+                    }
+
+                    alpha *= 0.5;
+                }
+
+                if (Math.Abs(next - t) <= 1E-15 * Math.Max(1.0, span))
+                {
+                    return next;
+                }
+
+                t = next;
             }
 
-            for (int i = 0; i < u.Count; i++)
-            {
-                if (u[i] == end)
-                {
-                    u[i] = to;
-                }
-            }
+            return t;
         }
 
-        /// <summary>The points of a Bézier piece over [0, s] of its parameter, s past 1 running it on: the first of each row of de Casteljau's triangle.</summary>
-        internal static double[][] LeftPart(double[][] bezier, double s)
-        {
-            int p = bezier.Length - 1;
-            var row = new double[p + 1][];
+        private static double CubeRoot(double x) => x < 0.0 ? -Math.Pow(-x, 1.0 / 3.0) : Math.Pow(x, 1.0 / 3.0);
 
-            for (int j = 0; j <= p; j++)
+        private static List<double> RealQuadraticRoots(double a, double b, double c)
+        {
+            var roots = new List<double>(2);
+            double scale = Math.Max(Math.Abs(a), Math.Max(Math.Abs(b), Math.Abs(c)));
+
+            if (!(scale > 0.0))
             {
-                row[j] = (double[])bezier[j].Clone();
+                return roots;
             }
 
-            var left = new double[p + 1][];
-            left[0] = (double[])row[0].Clone();
+            a /= scale;
+            b /= scale;
+            c /= scale;
 
-            for (int level = 1; level <= p; level++)
+            if (Math.Abs(a) <= 1E-14)
             {
-                for (int j = 0; j <= p - level; j++)
+                if (Math.Abs(b) > 1E-14)
                 {
-                    row[j] = Mix(1.0 - s, row[j], row[j + 1]);
+                    roots.Add(-c / b);
                 }
 
-                left[level] = (double[])row[0].Clone();
+                return roots;
             }
 
-            return left;
+            double disc = b * b - 4.0 * a * c;
+
+            if (disc < -1E-12)
+            {
+                return roots;
+            }
+
+            if (disc <= 0.0)
+            {
+                roots.Add(-0.5 * b / a);
+                return roots;
+            }
+
+            double sq = Math.Sqrt(disc);
+            double q = -0.5 * (b + (b >= 0.0 ? sq : -sq));
+
+            if (Math.Abs(q) > 1E-30)
+            {
+                roots.Add(q / a);
+                roots.Add(c / q);
+            }
+            else
+            {
+                roots.Add(0.0);
+                roots.Add(-b / a);
+            }
+
+            return roots;
         }
 
-        /// <summary>The point of a Bézier piece in homogeneous form at a share of its parameter, by de Casteljau's rule.</summary>
-        internal static double[] BezierAt(double[][] bezier, double s)
+        private static List<double> RealCubicRoots(double a, double b, double c, double d)
         {
-            int p = bezier.Length - 1;
-            var row = new double[p + 1][];
+            double scale = Math.Max(Math.Max(Math.Abs(a), Math.Abs(b)), Math.Max(Math.Abs(c), Math.Abs(d)));
 
-            for (int j = 0; j <= p; j++)
+            if (!(scale > 0.0))
             {
-                row[j] = (double[])bezier[j].Clone();
+                return new List<double>();
             }
 
-            for (int level = 1; level <= p; level++)
+            a /= scale;
+            b /= scale;
+            c /= scale;
+            d /= scale;
+
+            if (Math.Abs(a) <= 1E-14)
             {
-                for (int j = 0; j <= p - level; j++)
+                return RealQuadraticRoots(b, c, d);
+            }
+
+            double bn = b / a;
+            double cn = c / a;
+            double dn = d / a;
+            double shift = bn / 3.0;
+            double p = cn - bn * shift;
+            double q = (2.0 * bn * bn * bn - 9.0 * bn * cn + 27.0 * dn) / 27.0;
+            double halfQ = 0.5 * q;
+            double thirdP = p / 3.0;
+            double disc = halfQ * halfQ + thirdP * thirdP * thirdP;
+            var roots = new List<double>(3);
+
+            if (disc > 1E-15)
+            {
+                double sq = Math.Sqrt(disc);
+                roots.Add(CubeRoot(-halfQ + sq) + CubeRoot(-halfQ - sq) - shift);
+            }
+            else if (p >= 0.0)
+            {
+                roots.Add(-CubeRoot(q) - shift);
+            }
+            else
+            {
+                double r = 2.0 * Math.Sqrt(-thirdP);
+                double denom = Math.Sqrt(-thirdP * thirdP * thirdP);
+                double cos = denom > 0.0 ? Math.Max(-1.0, Math.Min(1.0, -halfQ / denom)) : 0.0;
+                double phi = Math.Acos(cos);
+
+                for (int k = 0; k < 3; k++)
                 {
-                    row[j] = Mix(1.0 - s, row[j], row[j + 1]);
+                    roots.Add(r * Math.Cos((phi + 2.0 * Math.PI * k) / 3.0) - shift);
                 }
             }
 
-            return row[0];
+            // Polish each root with two Newton steps on the normalized cubic.
+            for (int i = 0; i < roots.Count; i++)
+            {
+                double x = roots[i];
+
+                for (int iter = 0; iter < 2; iter++)
+                {
+                    double fx = ((a * x + b) * x + c) * x + d;
+                    double dfx = (3.0 * a * x + 2.0 * b) * x + c;
+
+                    if (Math.Abs(dfx) <= 1E-30)
+                    {
+                        break;
+                    }
+
+                    x -= fx / dfx;
+                }
+
+                roots[i] = x;
+            }
+
+            return roots;
         }
 
         /// <summary>
