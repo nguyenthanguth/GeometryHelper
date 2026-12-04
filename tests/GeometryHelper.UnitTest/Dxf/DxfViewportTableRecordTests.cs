@@ -1,4 +1,7 @@
 using System;
+using System.IO;
+using System.Text.RegularExpressions;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -18,6 +21,8 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfViewportTableRecord active = new DxfDatabase("AC1032").ViewportTable["*Active"];
 
             Assert.Equal("*Active", active.Name);
+            Assert.True(active.IconEnabled);
+            Assert.True(active.IconAtOrigin);
             Assert.False(active.SnapEnabled);
             Assert.False(active.GridEnabled);
             Assert.Equal(new GeoVector2(10.0, 10.0), active.SnapIncrements);
@@ -83,6 +88,8 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfViewportTableRecord active = db.ViewportTable["*Active"];
             string before = db.ToText();
 
+            active.IconEnabled = true;
+            active.IconAtOrigin = true;
             active.SnapEnabled = false;
             active.GridEnabled = false;
             active.SnapIncrements = new GeoVector2(10.0, 10.0);
@@ -118,6 +125,90 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(active.GridEnabled);
             Assert.Throws<InvalidOperationException>(() => active.GridDisplay = 1);
             Assert.Throws<InvalidOperationException>(() => active.GridMajor = 10);
+        }
+
+        [Theory]
+        [InlineData("AC1032", false, false, 0)]
+        [InlineData("AC1032", true, false, 1)]
+        [InlineData("AC1032", false, true, 2)]
+        [InlineData("AC1032", true, true, 3)]
+        [InlineData("AC1021", false, false, 0)]
+        [InlineData("AC1021", true, false, 1)]
+        [InlineData("AC1021", false, true, 2)]
+        [InlineData("AC1021", true, true, 3)]
+        [InlineData("AC1015", false, false, 0)]
+        [InlineData("AC1015", true, false, 1)]
+        [InlineData("AC1015", false, true, 2)]
+        [InlineData("AC1015", true, true, 3)]
+        public void UcsIconBits_RoundTripThroughDxfAndDwg_AcrossVersions(
+            string version,
+            bool on,
+            bool atOrigin,
+            int expected74
+        )
+        {
+            var db = new DxfDatabase(version);
+            DxfViewportTableRecord active = db.ViewportTable["*Active"];
+            active.IconEnabled = on;
+            active.IconAtOrigin = atOrigin;
+
+            string savedDxf = db.ToText();
+            string vport = savedDxf.Substring(savedDxf.IndexOf("*Active", StringComparison.Ordinal), 900);
+            Assert.Contains("\n 73\n1\n 74\n" + expected74 + "\n 75\n", vport, StringComparison.Ordinal);
+
+            DxfDatabase fromDxf = DxfDatabase.Parse(savedDxf);
+            DxfViewportTableRecord dxfActive = fromDxf.ViewportTable["*Active"];
+            Assert.Equal(on, dxfActive.IconEnabled);
+            Assert.Equal(atOrigin, dxfActive.IconAtOrigin);
+            Assert.Equal(savedDxf, fromDxf.ToText());
+
+            using (var stream = new MemoryStream())
+            {
+                DwgWriter.Write(db, stream);
+                stream.Position = 0;
+                DxfDatabase fromDwg = DwgReader.Open(stream);
+                DxfViewportTableRecord dwgActive = fromDwg.ViewportTable["*Active"];
+                Assert.Equal(on, dwgActive.IconEnabled);
+                Assert.Equal(atOrigin, dwgActive.IconAtOrigin);
+            }
+        }
+
+        [Fact]
+        public void MissingGroup74InActiveVport_ReadsAndWritesUcsIcon1_AsAutoCad2021Does()
+        {
+            string dxf = new DxfDatabase("AC1032").ToText();
+            int activeStart = dxf.IndexOf("*Active", StringComparison.Ordinal);
+            string without74 =
+                dxf.Substring(0, activeStart)
+                + Regex.Replace(dxf.Substring(activeStart), @"(?m)^ 74\r?\n\s*3\r?\n", string.Empty, RegexOptions.None);
+            DxfDatabase db = DxfDatabase.Parse(without74);
+            DxfViewportTableRecord active = db.ViewportTable["*Active"];
+
+            // AutoCAD 2021 opens a DXF *Active VPORT with no group 74 as UCSICON = 1 (On, not at origin)
+            // and saves it to DWG with group 74 = 1.
+            Assert.True(active.IconEnabled);
+            Assert.False(active.IconAtOrigin);
+
+            // Setting the values the getter already gives changes no byte.
+            active.IconEnabled = true;
+            active.IconAtOrigin = false;
+            Assert.Equal(without74, db.ToText());
+
+            using (var stream = new MemoryStream())
+            {
+                DwgWriter.Write(db, stream);
+                stream.Position = 0;
+                DxfDatabase read = DwgReader.Open(stream);
+                DxfViewportTableRecord dwgActive = read.ViewportTable["*Active"];
+                Assert.True(dwgActive.IconEnabled);
+                Assert.False(dwgActive.IconAtOrigin);
+            }
+
+            // Setting IconAtOrigin inserts group 74 = 3 in place between 73 and 75.
+            active.IconAtOrigin = true;
+            string updated = db.ToText();
+            string vport = updated.Substring(updated.IndexOf("*Active", StringComparison.Ordinal), 900);
+            Assert.Contains("\n 73\n1\n 74\n3\n 75\n", vport, StringComparison.Ordinal);
         }
     }
 }

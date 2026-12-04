@@ -515,7 +515,7 @@ namespace GeometryHelper.Dwg
             _data.Bit((mode & 8) != 0);
             _data.BitShort(vport.Int(72, 1000));
             _data.Bit(vport.Int(73, 1) != 0);
-            int icon = vport.Int(74, 3);
+            int icon = vport.Int(74, 1);
             _data.Bit((icon & 1) != 0);
             _data.Bit((icon & 2) != 0);
             _data.Bit(vport.Int(76) != 0);
