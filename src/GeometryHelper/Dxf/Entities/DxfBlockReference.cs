@@ -2745,9 +2745,7 @@ namespace GeometryHelper.Dxf
                 {
                     try
                     {
-                        DxfEntity copy = entity.TransformedCopy(placing, false);
-                        (copy as DxfMText)?.Unlink();
-                        slots.Add(copy);
+                        slots.Add(TransformExploded(entity, placing));
                         continue;
                     }
                     catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
@@ -2804,7 +2802,7 @@ namespace GeometryHelper.Dxf
 
                 if (at < 0)
                 {
-                    PlaceParts(exploded[~at].Parts(file, depth + 1), origin, file, depth + 1, into);
+                    PlaceShearedNested(exploded[~at], placing, origin, file, depth + 1, into);
                     continue;
                 }
 
@@ -2818,6 +2816,86 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Transforms a block entity into its exploded placement: resets group 51 (<see cref="DxfDimension.HorizontalRotation"/>)
+        /// to 0 on non-ordinate dimensions exploded from a 3D-uniform insert, matching AutoCAD 2021, and unlinks any MTEXT
+        /// columns.
+        /// </summary>
+        private static DxfEntity TransformExploded(DxfEntity entity, GeoTransform3 placing)
+        {
+            DxfEntity copy = entity.TransformedCopy(placing, false);
+
+            if (
+                copy is DxfDimension dimension
+                && !(dimension is DxfOrdinateDimension)
+                && DxfOcsTransform.IsUniform3D(placing)
+            )
+            {
+                dimension.ClearHorizontalRotation();
+            }
+
+            (copy as DxfMText)?.Unlink();
+            return copy;
+        }
+
+        /// <summary>
+        /// Explodes a nested INSERT that could not hold <paramref name="outerPlacing"/> (sheared). A dimension in it is
+        /// transformed once by the composed transform <c>outerPlacing * innerPlacing</c>, so its horizontal direction (51)
+        /// reflects the whole placing and not an inner uniform mirror or turn alone. Every other entity, a nested INSERT
+        /// included, is placed by the INSERT's own placing first and by this one's after, as before, so each placing
+        /// is applied: a circle two levels down, in a block turned 30 degrees inside a block turned 30 degrees, stays
+        /// with the line beside it.
+        /// </summary>
+        private void PlaceShearedNested(
+            DxfBlockReference nested,
+            GeoTransform3 outerPlacing,
+            GeoPoint3 outerOrigin,
+            DxfFile file,
+            int depth,
+            List<DxfEntity> into
+        )
+        {
+            DxfBlockTableRecord innerBlock = nested.BlockToExplode(file);
+            DxfFile innerFile = file ?? innerBlock.File;
+            GeoTransform3 combined = outerPlacing.Multiply(nested.PlacedFrom(innerBlock.Origin));
+            var others = new List<DxfEntity>();
+
+            void FlushOthers()
+            {
+                if (others.Count == 0)
+                {
+                    return;
+                }
+
+                var innerParts = new List<DxfEntity>();
+                nested.PlaceParts(others, innerBlock.Origin, innerFile, depth, innerParts);
+                PlaceParts(innerParts, outerOrigin, file, depth, into);
+                others.Clear();
+            }
+
+            foreach (DxfEntity inner in innerBlock)
+            {
+                if (inner is DxfDimension)
+                {
+                    try
+                    {
+                        DxfEntity copy = TransformExploded(inner, combined);
+                        FlushOthers();
+                        into.Add(copy);
+                        continue;
+                    }
+                    catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
+                    {
+                        // Fall through to the two-step path when the composed transform cannot be applied directly.
+                    }
+                }
+
+                others.Add(inner);
+            }
+
+            FlushOthers();
         }
 
         /// <summary>The block the INSERT explodes: its block found in a file where the INSERT is a copy in none.</summary>

@@ -664,6 +664,19 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Removes group 51 (the horizontal direction) from the record.</summary>
+        internal void ClearHorizontalRotation()
+        {
+            DxfDimGroups now = Own();
+
+            if (now.Find(51, now.Base) < 0)
+            {
+                return;
+            }
+
+            Write(g => g.Set(51, null, g.Base, BaseOrder));
+        }
+
         /// <summary>Takes out the block's placement (groups 12, 22, 32) when the picture is drawn anew at the dimension's own points.</summary>
         internal void ClearDimBlockPosition()
         {
@@ -1883,9 +1896,10 @@ namespace GeometryHelper.Dxf
         /// is, as AutoCAD 2021 keeps it through ROTATE, SCALE, MIRROR and EXPLODE. The horizontal direction (51), the
         /// negative of the angle from the system's x to the user's, is turned as the negative of the new angle of that x
         /// for an ordinate (written where it was nought too when moving, so that the ordinate measures along the same axes),
-        /// for any other dimension under a non-uniform transformation (written in [0, 360), as AutoCAD 2021 writes 51 on a
-        /// non-uniform EXPLODE), and when changing normal on a record that holds 51; a uniform transformation of a
-        /// non-ordinate leaves 51 as it is, as AutoCAD 2021's ROTATE, SCALE and MIRROR leave it.
+        /// for any other dimension under a 3D non-uniform transformation (written in [0, 360), as AutoCAD 2021 writes 51
+        /// on a non-uniform EXPLODE, including when |sx| == |sy| != |sz|), and when changing normal on a record that holds
+        /// 51; a 3D-uniform transformation of a non-ordinate leaves 51 as it is, as AutoCAD 2021's ROTATE, SCALE and
+        /// MIRROR leave it.
         /// </summary>
         private void TurnAngles(DxfDimGroups g, DxfOcsTransform ocs, bool moving)
         {
@@ -1918,7 +1932,7 @@ namespace GeometryHelper.Dxf
                             g.Set(51, Numbers.Exact(level), g.Base, BaseOrder);
                         }
                     }
-                    else if (moving ? !ocs.ScaleUniform : at >= 0)
+                    else if (moving ? !ocs.ScaleUniform3D : at >= 0)
                     {
                         double level = DxfOcsTransform.WholeTurn(-ocs.TransformDegrees(-degrees));
 

@@ -453,6 +453,42 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void AnInsertExploded_HoldingAShearedNestedInsertThreeLevelsDeep_KeepsEveryPlacingOnCurvesAndLines()
+        {
+            // INNER holds a CIRCLE at (10, 0) of radius 5 and a LINE from (0, 0) to (10, 0). MID holds INNER turned by 30
+            // degrees; OUTER holds MID at (100, 0) turned by 30 degrees. OUTER inserted stretched 2 by 1 by 1 shears MID, which
+            // no INSERT holds, so it is exploded one level more. The point (10, 0) of INNER turns by 60 degrees to
+            // (5, 8.6603), moves to (105, 8.6603) and stretches to (210, 8.6603): the line ends there and the circle, now an
+            // ellipse, is centred there, as the reader places them. (AutoCAD refuses to explode such an insert.)
+            var db = new DxfDatabase("AC1032");
+            var inner = new DxfBlockTableRecord { Name = "INNER" };
+            db.BlockTable.Add(inner);
+            inner.AppendEntity(new DxfCircle(new GeoPoint3(10.0, 0.0, 0.0), new GeoVector3(0.0, 0.0, 1.0), 5.0));
+            inner.AppendEntity(new DxfLine(GeoPoint3.Origin, new GeoPoint3(10.0, 0.0, 0.0)));
+            var mid = new DxfBlockTableRecord { Name = "MID" };
+            db.BlockTable.Add(mid);
+            mid.AppendEntity(new DxfBlockReference(GeoPoint3.Origin, inner) { Rotation = 30.0 * (Math.PI / 180.0) });
+            var outer = new DxfBlockTableRecord { Name = "OUTER" };
+            db.BlockTable.Add(outer);
+            outer.AppendEntity(
+                new DxfBlockReference(new GeoPoint3(100.0, 0.0, 0.0), mid) { Rotation = 30.0 * (Math.PI / 180.0) }
+            );
+            var insert = new DxfBlockReference(GeoPoint3.Origin, outer)
+            {
+                ScaleFactors = new GeoVector3(2.0, 1.0, 1.0),
+            };
+            db.ModelSpace.AppendEntity(insert);
+
+            IReadOnlyList<DxfEntity> parts = insert.Explode();
+
+            DxfEllipse ellipse = parts.OfType<DxfEllipse>().Single();
+            DxfLine line = parts.OfType<DxfLine>().Single();
+            var wanted = new GeoPoint3(210.0, 10.0 * Math.Sin(60.0 * (Math.PI / 180.0)), 0.0);
+            Near(wanted, ellipse.Center);
+            Near(wanted, line.EndPoint);
+        }
+
+        [Fact]
         public void AnInsertExploded_GivesItsBlocksAttdefsPlacedInBlockOrder_AndNoneOfItsAttribs()
         {
             // As AutoCAD's BlockReference.Explode: BOLT's CIRCLE, LINE and ATTDEF MARK, the ATTDEF placed as the rest are; the
