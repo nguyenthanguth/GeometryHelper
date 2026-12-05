@@ -166,15 +166,20 @@ namespace GeometryHelper.Geometry
                 throw new ArgumentNullException(nameof(transform));
             }
 
-            GeoVector2 moved = transform.Transform(XAxis);
+            GeoVector2 movedX = transform.Transform(XAxis);
+            GeoVector2 movedY = transform.Transform(YAxis);
 
-            // The axis keeps a direction however short the transformation leaves it: only one of no length has none.
-            if (!moved.TryGetNormal(out GeoVector2 unit, default(Tolerance)))
+            // Both axes keep directions however short the transformation leaves them: only a singular map leaves none.
+            if (
+                !movedX.TryGetNormal(out GeoVector2 unitX, default(Tolerance))
+                || !movedY.TryGetNormal(out GeoVector2 unitY, default(Tolerance))
+                || !(Math.Abs(unitX.CrossProduct(unitY)) > 0.0)
+            )
             {
                 throw new InvalidOperationException("This transformation leaves the coordinate system with no axes.");
             }
 
-            return new GeoCoordinateSystem2(transform.Transform(Origin), unit);
+            return new GeoCoordinateSystem2(transform.Transform(Origin), unitX);
         }
 
         /// <summary>

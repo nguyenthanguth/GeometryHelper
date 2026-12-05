@@ -64,18 +64,7 @@ namespace GeometryHelper.Geometry
         /// <param name="through">Another point on the line; the direction runs from the first to this one.</param>
         /// <exception cref="ArgumentException">Thrown when the two points coincide, or either is not a finite point.</exception>
         public GeoXLine2(GeoPoint2 origin, GeoPoint2 through)
-            : this(origin, Toward(origin, through)) { }
-
-        /// <summary>
-        /// The direction from one point to another, each refused by its own name where it is not a finite point.
-        /// </summary>
-        private static GeoVector2 Toward(GeoPoint2 origin, GeoPoint2 through)
-        {
-            Guard.Argument(origin.IsValid, nameof(origin), Guard.NotFinitePoint);
-            Guard.Argument(through.IsValid, nameof(through), Guard.NotFinitePoint);
-
-            return origin.GetVectorTo(through);
-        }
+            : this(origin, GeoRay2.Toward(origin, through)) { }
 
         /// <summary>
         /// Initializes a line from a direction that is already normalized.
@@ -403,8 +392,19 @@ namespace GeometryHelper.Geometry
         /// <remarks>
         /// Looking along X, the point (5, 3) is to the left of the line through the origin and the point (5, -3) to the right.
         /// </remarks>
+        /// <exception cref="InvalidOperationException">Thrown when this line has no direction or a non-finite coordinate.</exception>
+        /// <exception cref="ArgumentException">Thrown when the point has a coordinate that is not a finite number.</exception>
         public LineSide GetSide(GeoPoint2 point, Tolerance tolerance)
         {
+            Guard.FiniteShape(Origin.IsValid && Direction.IsValid);
+
+            if (!Guard.IsUnit(Direction))
+            {
+                throw new InvalidOperationException("A line with no direction has no sides.");
+            }
+
+            Guard.Argument(point.IsValid, nameof(point), Guard.NotFinitePoint);
+
             double offset = Direction.CrossProduct(Origin.GetVectorTo(point));
 
             if (Math.Abs(offset) <= tolerance.EqualPoint)
@@ -467,6 +467,11 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public bool IsSameLineAs(GeoXLine2 other, Tolerance tolerance)
         {
+            if (!IsValid || !other.IsValid)
+            {
+                return false;
+            }
+
             // The directions are of unit length, so their cross product is the sine of the angle between them. Written as what
             // has to hold, so that a NaN fails it.
             return Math.Abs(Direction.CrossProduct(other.Direction)) <= tolerance.EqualVector
