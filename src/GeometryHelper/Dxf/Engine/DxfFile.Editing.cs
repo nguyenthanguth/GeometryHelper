@@ -1289,8 +1289,9 @@ namespace GeometryHelper.Dxf
         {
             List<Rec> records = RecordsOf(item);
             bool changed = false;
+            bool common = code != 39;
 
-            if (WithGroup(records[0], code, value, true, out Rec head))
+            if (WithGroup(records[0], code, value, true, out Rec head, common))
             {
                 records[0] = head;
                 changed = true;
@@ -1308,7 +1309,7 @@ namespace GeometryHelper.Dxf
 
                 if (look && records[i].Type == "VERTEX" && !(colour && IsFaceRecord(records[i])))
                 {
-                    if (WithGroup(records[i], code, value, true, out next))
+                    if (WithGroup(records[i], code, value, true, out next, common))
                     {
                         records[i] = next;
                         changed = true;
@@ -1319,7 +1320,7 @@ namespace GeometryHelper.Dxf
 
                 bool belongs = polyline || records[i].Type == "SEQEND";
 
-                if (following && belongs && WithGroup(records[i], code, value, false, out next))
+                if (following && belongs && WithGroup(records[i], code, value, false, out next, common))
                 {
                     records[i] = next;
                     changed = true;
@@ -1340,17 +1341,20 @@ namespace GeometryHelper.Dxf
         /// A record with the first group of a code, before its extended data and outside the groups of an application
         /// (102), given a value: in place, its code line and line end kept and a whole number padded as the old one was; put
         /// where AutoCAD writes it, where asked to and there is none; or taken out, the value being null. False where nothing
-        /// changes.
+        /// changes. When <paramref name="common"/> is true, the search stops at the entity's own subclass marker
+        /// (<see cref="BodyAt"/>) so groups inside an entity's body (such as a table cell's colour 62) are not read or overwritten.
         /// </summary>
-        private bool WithGroup(Rec record, int code, string value, bool insert, out Rec changed)
+        private bool WithGroup(Rec record, int code, string value, bool insert, out Rec changed, bool common = false)
         {
             changed = record;
             List<Pair> pairs = PairsOf(record);
             int data = DataAt(record, pairs);
+            int body = common ? BodyAt(record, pairs, data) : -1;
+            int scanEnd = body >= 0 ? body : data;
             int at = -1;
             bool braced = false;
 
-            for (int i = 1; i < data && at < 0; i++)
+            for (int i = 1; i < scanEnd && at < 0; i++)
             {
                 if (pairs[i].Code == 102)
                 {
@@ -2846,6 +2850,14 @@ namespace GeometryHelper.Dxf
         private string NewHandle()
         {
             KnowHandles();
+
+            if (_nextHandle == 0 || _nextHandle == ulong.MaxValue)
+            {
+                throw new InvalidOperationException(
+                    "The file has reached the greatest handle a DXF holds (FFFFFFFFFFFFFFFF) and has no handle left to give."
+                );
+            }
+
             _headerStale = true;
             return (_nextHandle++).ToString("X", CultureInfo.InvariantCulture);
         }
@@ -2897,7 +2909,8 @@ namespace GeometryHelper.Dxf
                 && TryHex(seed[0].Value, out ulong read)
                     ? read
                     : 0;
-            _nextHandle = Math.Max(Math.Max(_seed > 0 ? _seed - 1 : 0, _mostHandle), mostPointed) + 1;
+            ulong highest = Math.Max(Math.Max(_seed > 0 ? _seed - 1 : 0, _mostHandle), mostPointed);
+            _nextHandle = highest == ulong.MaxValue ? 0 : highest + 1;
             _handlesKnown = true;
         }
 
@@ -3674,6 +3687,11 @@ namespace GeometryHelper.Dxf
             {
                 Pair pair = pairs[i];
 
+                if (pair.Code == 999)
+                {
+                    continue;
+                }
+
                 if (pair.Code == 102)
                 {
                     braced = Text(record, pair).Trim().StartsWith("{", StringComparison.Ordinal);
@@ -3721,6 +3739,11 @@ namespace GeometryHelper.Dxf
             for (int i = 1; i < pairs.Count; i++)
             {
                 Pair pair = pairs[i];
+
+                if (pair.Code == 999)
+                {
+                    continue;
+                }
 
                 if (pair.Code == 102)
                 {
@@ -3779,11 +3802,17 @@ namespace GeometryHelper.Dxf
                 else if (!braced && record.Type == "SORTENTSTABLE" && pair.Code == 331)
                 {
                     drop[i] = true;
+                    int next = i + 1;
 
-                    if (i + 1 < pairs.Count && pairs[i + 1].Code == 5)
+                    while (next < pairs.Count && pairs[next].Code == 999)
                     {
-                        drop[i + 1] = true;
-                        i++;
+                        next++;
+                    }
+
+                    if (next < pairs.Count && pairs[next].Code == 5)
+                    {
+                        drop[next] = true;
+                        i = next;
                     }
                 }
                 else if (
@@ -3793,10 +3822,16 @@ namespace GeometryHelper.Dxf
                 )
                 {
                     drop[i] = true;
+                    int prev = i - 1;
 
-                    if (pairs[i - 1].Code == 3)
+                    while (prev > 0 && pairs[prev].Code == 999)
                     {
-                        drop[i - 1] = true;
+                        prev--;
+                    }
+
+                    if (prev > 0 && pairs[prev].Code == 3)
+                    {
+                        drop[prev] = true;
                     }
                 }
                 else

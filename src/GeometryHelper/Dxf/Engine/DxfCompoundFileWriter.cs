@@ -298,8 +298,9 @@ namespace GeometryHelper.Dxf
         )
         {
             byte[] letters = Encoding.Unicode.GetBytes(name);
-            Array.Copy(letters, 0, file, offset, Math.Min(letters.Length, 62));
-            PutU16(file, offset + 64, type == 0 ? 0 : letters.Length + 2);
+            int count = Math.Min(letters.Length, 62);
+            Array.Copy(letters, 0, file, offset, count);
+            PutU16(file, offset + 64, type == 0 ? 0 : count + 2);
             file[offset + 66] = type;
             file[offset + 67] = (byte)(type == 0 ? 0 : 1);
             PutU32(file, offset + 68, left);

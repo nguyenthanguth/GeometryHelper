@@ -806,9 +806,12 @@ namespace GeometryHelper.Dxf
 
             // The visibility as IsHidden reads it: from the first group 60 of the part all entities have, outside the groups of
             // the applications, before the first subclass marker other than AcDbEntity and the extended data; -1 while none of
-            // those is met, 1 for an entity that is shown and 0 for one that is hidden.
+            // those is met, 1 for an entity that is shown and 0 for one that is hidden. The other common entity properties
+            // (layer, linetype, colour, lineweight, true colour) likewise stop at the first subclass marker other than AcDbEntity.
             int shown = -1;
             bool braced = false;
+            bool inBody = false;
+            bool inData = false;
 
             while (walk.Next(out int code, out int start, out int end))
             {
@@ -821,39 +824,44 @@ namespace GeometryHelper.Dxf
                     reading.Feed(this, record, code, start, end);
                 }
 
-                if (shown < 0)
+                if (code == 1001)
                 {
-                    if (code == 1001)
+                    inData = true;
+
+                    if (shown < 0)
                     {
                         shown = 1;
                     }
-                    else if (code == 102)
+
+                    continue;
+                }
+
+                if (inData)
+                {
+                    continue;
+                }
+
+                if (code == 102)
+                {
+                    braced = StartsWithBrace(record, start, end);
+                    continue;
+                }
+
+                if (braced)
+                {
+                    continue;
+                }
+
+                if (code == 100 && !ValueIs(record, new Pair(code, 0, start, end, 0), "AcDbEntity"))
+                {
+                    inBody = true;
+
+                    if (shown < 0)
                     {
-                        braced = StartsWithBrace(record, start, end);
+                        shown = 1;
                     }
-                    else if (!braced)
-                    {
-                        if (code == 100 && !ValueIs(record, new Pair(code, 0, start, end, 0), "AcDbEntity"))
-                        {
-                            shown = 1;
-                        }
-                        else if (code == 60)
-                        {
-                            shown =
-                                (
-                                    DxfFastNumber.TryWhole(record.Bytes, start, end, out int off)
-                                    || int.TryParse(
-                                        Text(record, start, end).Trim(),
-                                        NumberStyles.Integer,
-                                        CultureInfo.InvariantCulture,
-                                        out off
-                                    )
-                                )
-                                && off == 1
-                                    ? 0
-                                    : 1;
-                        }
-                    }
+
+                    continue;
                 }
 
                 switch (code)
@@ -874,22 +882,37 @@ namespace GeometryHelper.Dxf
                         }
 
                         break;
-                    case 8:
-                        spans.SetFirst(ref spans.Layer, start, end);
-                        break;
-                    case 6:
-                        spans.SetFirst(ref spans.Linetype, start, end);
-                        break;
                     case 39:
                         spans.SetFirst(ref spans.Thickness, start, end);
                         break;
-                    case 62:
+                    case 60 when !inBody && shown < 0:
+                        shown =
+                            (
+                                DxfFastNumber.TryWhole(record.Bytes, start, end, out int off)
+                                || int.TryParse(
+                                    Text(record, start, end).Trim(),
+                                    NumberStyles.Integer,
+                                    CultureInfo.InvariantCulture,
+                                    out off
+                                )
+                            )
+                            && off == 1
+                                ? 0
+                                : 1;
+                        break;
+                    case 8 when !inBody:
+                        spans.SetFirst(ref spans.Layer, start, end);
+                        break;
+                    case 6 when !inBody:
+                        spans.SetFirst(ref spans.Linetype, start, end);
+                        break;
+                    case 62 when !inBody:
                         spans.SetFirst(ref spans.Colour, start, end);
                         break;
-                    case 370:
+                    case 370 when !inBody:
                         spans.SetFirst(ref spans.Lineweight, start, end);
                         break;
-                    case 420:
+                    case 420 when !inBody:
                         spans.SetFirst(ref spans.TrueColour, start, end);
                         break;
                 }

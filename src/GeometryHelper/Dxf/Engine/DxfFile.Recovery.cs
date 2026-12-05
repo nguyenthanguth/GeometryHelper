@@ -47,6 +47,9 @@ namespace GeometryHelper.Dxf
                 bool counted = r == 0 && (type == "LWPOLYLINE" || type == "HATCH");
                 List<int> codes = counted ? new List<int>() : null;
                 List<string> values = counted ? new List<string>() : null;
+                bool braced = false;
+                bool inBody = false;
+                bool inData = false;
 
                 while (walk.Next(out int code, out int start, out int end))
                 {
@@ -72,9 +75,27 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
-                    if (r == 0)
+                    if (r == 0 && !inData)
                     {
-                        Take(audited, type, code, record, start, end);
+                        if (code == 1001)
+                        {
+                            inData = true;
+                        }
+                        else if (code == 102)
+                        {
+                            braced = StartsWithBrace(record, start, end);
+                        }
+                        else if (!braced)
+                        {
+                            if (code == 100 && !ValueIs(record, new Pair(code, 0, start, end, 0), "AcDbEntity"))
+                            {
+                                inBody = true;
+                            }
+                            else
+                            {
+                                Take(audited, type, code, record, start, end, !inBody);
+                            }
+                        }
                     }
 
                     if (counted)
@@ -107,14 +128,14 @@ namespace GeometryHelper.Dxf
             return audited;
         }
 
-        private void Take(Audited audited, string type, int code, Rec record, int start, int end)
+        private void Take(Audited audited, string type, int code, Rec record, int start, int end, bool common)
         {
             switch (code)
             {
-                case 8 when audited.Layer == null:
+                case 8 when common && audited.Layer == null:
                     audited.Layer = DxfReader.NameOf(Text(record, start, end));
                     break;
-                case 6 when audited.Linetype == null:
+                case 6 when common && audited.Linetype == null:
                     audited.Linetype = DxfReader.NameOf(Text(record, start, end));
                     break;
                 case 7

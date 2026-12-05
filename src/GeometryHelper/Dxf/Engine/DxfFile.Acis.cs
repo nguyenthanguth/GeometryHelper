@@ -67,26 +67,31 @@ namespace GeometryHelper.Dxf
 
                 ulong handle = 0;
                 int size = -1;
+                string property = null;
                 var hex = new StringBuilder();
                 EachGroup(record, (code, start, end) =>
                 {
                     string text = Text(record, start, end).Trim();
 
-                    if (code == 320)
+                    if (code == 2)
+                    {
+                        property = text;
+                    }
+                    else if (code == 320 && (property == null || property == "AcDbDs::ID"))
                     {
                         TryHex(text, out handle);
                     }
-                    else if (code == 94)
+                    else if (code == 94 && property == "ASM_Data")
                     {
                         int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out size);
                     }
-                    else if (code == 310)
+                    else if (code == 310 && property == "ASM_Data")
                     {
                         hex.Append(text);
                     }
                 });
 
-                if (handle != 0 && size > 0 && hex.Length >= 2 * size && !data.ContainsKey(handle))
+                if (handle != 0 && size > 0 && (long)hex.Length >= 2L * size && !data.ContainsKey(handle))
                 {
                     byte[] bytes = DwgObjectWriter.Unhex(hex.ToString());
                     Array.Resize(ref bytes, size);
@@ -221,10 +226,12 @@ namespace GeometryHelper.Dxf
             return false;
         }
 
-        /// <summary>The handle an ACDSRECORD names (group 320); 0 for any other record or one that names none.</summary>
+        /// <summary>The handle an ASM_Data ACDSRECORD names (group 320); 0 for any other record or one that names none.</summary>
         private ulong AcisHandleOf(Rec record)
         {
             ulong handle = 0;
+            bool hasAsm = false;
+            string property = null;
 
             if (record.Type != "ACDSRECORD")
             {
@@ -233,12 +240,19 @@ namespace GeometryHelper.Dxf
 
             EachGroup(record, (code, start, end) =>
             {
-                if (code == 320)
+                string text = Text(record, start, end).Trim();
+
+                if (code == 2)
                 {
-                    TryHex(Text(record, start, end).Trim(), out handle);
+                    property = text;
+                    hasAsm |= text == "ASM_Data";
+                }
+                else if (code == 320 && (property == null || property == "AcDbDs::ID"))
+                {
+                    TryHex(text, out handle);
                 }
             });
-            return handle;
+            return hasAsm ? handle : 0;
         }
 
         /// <summary>The record of an entity's SAB, as AutoCAD writes it: the handle (320) and the bytes in lines of 127 (94 and 310).</summary>

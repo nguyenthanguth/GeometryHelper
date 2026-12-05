@@ -25,7 +25,7 @@ namespace GeometryHelper.Dxf
             }
             catch (DecoderFallbackException)
             {
-                return Encoding.GetEncoding("iso-8859-1").GetString(bytes);
+                return Encoding.GetEncoding("iso-8859-1").GetString(bytes, start, bytes.Length - start);
             }
         }
 
@@ -360,6 +360,25 @@ namespace GeometryHelper.Dxf
 
             while (at + 1 < lines.Length)
             {
+                if (lines[at].Trim().Length == 0)
+                {
+                    bool restBlank = true;
+
+                    for (int k = at + 1; k < lines.Length; k++)
+                    {
+                        if (lines[k].Trim().Length != 0)
+                        {
+                            restBlank = false;
+                            break;
+                        }
+                    }
+
+                    if (restBlank)
+                    {
+                        break;
+                    }
+                }
+
                 if (!int.TryParse(lines[at].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int code))
                 {
                     throw new FormatException(

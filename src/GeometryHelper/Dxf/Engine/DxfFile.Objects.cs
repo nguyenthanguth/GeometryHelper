@@ -227,6 +227,7 @@ namespace GeometryHelper.Dxf
             int closeEnd = -1;
             int data = -1;
             int count = 0;
+            string existing = null;
             var walk = new PairWalk(head);
 
             while (walk.Next(out Pair pair))
@@ -242,6 +243,12 @@ namespace GeometryHelper.Dxf
                 {
                     data = i;
                     break;
+                }
+
+                if (open >= 0 && pair.Code == 360 && existing == null)
+                {
+                    existing = Text(head, pair).Trim();
+                    continue;
                 }
 
                 if (pair.Code != 102)
@@ -264,17 +271,30 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if ((dictionary == null) == (open < 0))
-            {
-                return;
-            }
-
             byte[] bytes;
 
             if (dictionary == null)
             {
+                if (open < 0)
+                {
+                    return;
+                }
+
                 // An unterminated group is not cut, the record written again as it is.
                 bytes = close < 0 ? Spliced(head, head.End, head.End, null) : Spliced(head, openStart, closeEnd, null);
+            }
+            else if (open >= 0)
+            {
+                if (close < 0 || string.Equals(existing, dictionary, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                var b = new Builder(this);
+                b.Group(102, "{ACAD_XDICTIONARY");
+                b.Group(360, dictionary);
+                b.Group(102, "}");
+                bytes = Spliced(head, openStart, closeEnd, b.ToArray());
             }
             else
             {

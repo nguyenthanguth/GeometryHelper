@@ -674,26 +674,20 @@ namespace GeometryHelper.Dxf
                     // The groups one at a time, none kept: a record of megabytes (a table's) is not made into a list of its groups
                     // for each reading of the file.
                     _recordsWalked++;
-                    var walk = new PairWalk(record);
-                    walk.Next(out _);
-                    bool more = walk.Next(out Pair pair);
-                    bool handled = more && pair.Code == 5;
-                    string holder = null;
+                    bool handled = HandleOf(record, out ulong own);
 
-                    if (
-                        handled
-                        && TryHex(record.Bytes, pair.ValueStart, pair.ValueEnd, out ulong own)
-                        && leftAside.Contains(own)
-                    )
+                    if (handled && leftAside.Contains(own))
                     {
                         continue;
                     }
 
-                    Pair head = pair;
+                    string holder = null;
+                    var walk = new PairWalk(record);
+                    walk.Next(out _);
                     bool braced = false;
                     bool owner = false;
 
-                    for (; more; more = walk.Next(out pair))
+                    while (walk.Next(out Pair pair))
                     {
                         if (pair.Code == 102)
                         {
@@ -726,7 +720,8 @@ namespace GeometryHelper.Dxf
                             && !found.ContainsKey(given)
                         )
                         {
-                            holder = holder ?? (handled ? Text(record, head).Trim() : string.Empty);
+                            holder = holder
+                                ?? (handled ? own.ToString("X", CultureInfo.InvariantCulture) : string.Empty);
                             found.Add(given, holder);
                         }
 
@@ -741,7 +736,7 @@ namespace GeometryHelper.Dxf
                             && !named.ContainsKey(owned)
                         )
                         {
-                            holder = holder ?? Text(record, head).Trim();
+                            holder = holder ?? own.ToString("X", CultureInfo.InvariantCulture);
                             named.Add(owned, holder);
                         }
                     }
@@ -1134,7 +1129,7 @@ namespace GeometryHelper.Dxf
                 // and one it has taken out elsewhere.
                 bool named = r == 0 || sheet || PairsOf(record).Exists(p => p.Code == 67);
 
-                if (named && WithGroup(record, 67, sheet ? "1" : null, true, out Rec spaced))
+                if (named && WithGroup(record, 67, sheet ? "1" : null, true, out Rec spaced, common: true))
                 {
                     record = spaced;
                 }

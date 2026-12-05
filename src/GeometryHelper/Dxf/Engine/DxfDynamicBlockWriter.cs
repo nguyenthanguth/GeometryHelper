@@ -1289,6 +1289,12 @@ namespace GeometryHelper.Dxf
             else
             {
                 graph.Write();
+
+                if (items.Exists(i => i?.Type == "BLOCKPROPERTIESTABLE"))
+                {
+                    graph.Unname("AcadBPTGraphNodeId");
+                }
+
                 DxfBlockVisibility.Unlist(block, handles);
             }
 
@@ -2032,6 +2038,10 @@ namespace GeometryHelper.Dxf
                     new DxfTypedValue(1001, application),
                     new DxfTypedValue(1071, Int(id)),
                 };
+
+            /// <summary>Takes an application's extended data off the graph's record.</summary>
+            internal void Unname(string application) =>
+                DxfDBObject.OfObject(_item).XData = new[] { new DxfTypedValue(1001, application) };
 
             /// <summary>The first of a name, then of the name with 1, 2 and on after it, that no element of the graph has, as AutoCAD names its parameters and actions.</summary>
             internal string FreeName(string name)
