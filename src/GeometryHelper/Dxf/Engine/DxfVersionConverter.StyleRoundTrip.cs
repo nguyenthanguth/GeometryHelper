@@ -191,9 +191,35 @@ namespace GeometryHelper.Dxf
             _added.Add(dictionaryRecord);
             _added.Add(xrecordRecord);
 
-            style.Groups.InsertRange(
-                2,
-                new[] { new Group(102, "{ACAD_XDICTIONARY"), new Group(360, dictionary), new Group(102, "}") }
+            AttachExtensionDictionary(style, dictionary);
+        }
+
+        /// <summary>
+        /// Inserts <c>{ACAD_XDICTIONARY</c> after the record's handle (5/105) and any leading 999 comments,
+        /// before reactors, owner (330) and subclass markers (100).
+        /// </summary>
+        private static void AttachExtensionDictionary(Record record, string dictionaryHandle)
+        {
+            List<Group> groups = record.Groups;
+            int at = 1;
+
+            for (int i = 1; i < groups.Count && groups[i].Code != 100; i++)
+            {
+                if (groups[i].Code == 5 || groups[i].Code == 105)
+                {
+                    at = i + 1;
+                    break;
+                }
+            }
+
+            while (at < groups.Count && groups[at].Code == 999)
+            {
+                at++;
+            }
+
+            groups.InsertRange(
+                at,
+                new[] { new Group(102, "{ACAD_XDICTIONARY"), new Group(360, dictionaryHandle), new Group(102, "}") }
             );
         }
 
@@ -302,28 +328,76 @@ namespace GeometryHelper.Dxf
 
         // The record of the header that holds the seed, found once: the cells of a table going down take a handle each.
         private Record _seed;
+        private ulong? _nextHandle;
+
+        /// <summary>The lowest handle strictly above every handle currently kept in the drawing (at least 1).</summary>
+        private ulong NextFreeHandle()
+        {
+            if (_nextHandle.HasValue)
+            {
+                return _nextHandle.Value;
+            }
+
+            ulong highest = 0;
+
+            foreach (string name in new[] { "TABLES", "BLOCKS", "ENTITIES", "OBJECTS" })
+            {
+                Section section = Find(name);
+
+                if (section == null)
+                {
+                    continue;
+                }
+
+                foreach (Record record in section.Records)
+                {
+                    string text = record.Dropped ? null : HandleOf(record);
+
+                    if (
+                        text != null
+                        && ulong.TryParse(
+                            text,
+                            NumberStyles.AllowHexSpecifier,
+                            CultureInfo.InvariantCulture,
+                            out ulong handle
+                        )
+                        && handle > highest
+                    )
+                    {
+                        highest = handle;
+                    }
+                }
+            }
+
+            foreach (Record record in _added)
+            {
+                string text = HandleOf(record);
+
+                if (
+                    text != null
+                    && ulong.TryParse(
+                        text,
+                        NumberStyles.AllowHexSpecifier,
+                        CultureInfo.InvariantCulture,
+                        out ulong handle
+                    )
+                    && handle > highest
+                )
+                {
+                    highest = handle;
+                }
+            }
+
+            ulong next = highest < ulong.MaxValue ? highest + 1 : ulong.MaxValue;
+            _nextHandle = next;
+            return next;
+        }
 
         /// <summary>The next handle of the drawing (<c>$HANDSEED</c>, which moves on); null where the header has none.</summary>
         private string NewHandle()
         {
-            Record seed = _seed
-                ?? (_seed = Find("HEADER")?.Records.Find(r => r.Groups[0].Value == "$HANDSEED" && r.Groups.Count > 1));
-
-            if (
-                seed == null
-                || !ulong.TryParse(
-                    seed.Groups[1].Value.Trim(),
-                    NumberStyles.AllowHexSpecifier,
-                    CultureInfo.InvariantCulture,
-                    out ulong next
-                )
-            )
-            {
-                return null;
-            }
-
-            seed.Groups[1] = new Group(seed.Groups[1].Code, (next + 1).ToString("X", CultureInfo.InvariantCulture));
-            return next.ToString("X", CultureInfo.InvariantCulture);
+            string[] handles = NewHandles(1);
+            return handles == null ? null : handles[0];
         }
 
         /// <summary>The next <paramref name="count"/> handles of the drawing, the seed read and written once; null where the header has no seed.</summary>
@@ -338,9 +412,22 @@ namespace GeometryHelper.Dxf
                     seed.Groups[1].Value.Trim(),
                     NumberStyles.AllowHexSpecifier,
                     CultureInfo.InvariantCulture,
-                    out ulong next
+                    out ulong parsed
                 )
             )
+            {
+                return null;
+            }
+
+            if (count <= 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            ulong floor = NextFreeHandle();
+            ulong next = parsed > floor ? parsed : floor;
+
+            if ((ulong)count > ulong.MaxValue - next)
             {
                 return null;
             }
@@ -352,10 +439,9 @@ namespace GeometryHelper.Dxf
                 handles[i] = (next + (ulong)i).ToString("X", CultureInfo.InvariantCulture);
             }
 
-            seed.Groups[1] = new Group(
-                seed.Groups[1].Code,
-                (next + (ulong)count).ToString("X", CultureInfo.InvariantCulture)
-            );
+            ulong after = next + (ulong)count;
+            _nextHandle = after;
+            seed.Groups[1] = new Group(seed.Groups[1].Code, after.ToString("X", CultureInfo.InvariantCulture));
             return handles;
         }
 

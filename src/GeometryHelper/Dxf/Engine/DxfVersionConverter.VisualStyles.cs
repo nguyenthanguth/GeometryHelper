@@ -97,17 +97,13 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            var made = new List<Group>
-            {
-                new Group(2, name),
-                Whole(70, int.Parse(type.Trim(), CultureInfo.InvariantCulture)),
-            };
+            var made = new List<Group> { new Group(2, name), Whole(70, WholeValue(type)) };
             int form = Style(_target);
 
             if (form >= 1)
             {
                 made.Add(Whole(177, form == 1 ? 2 : 3));
-                made.Add(Whole(291, int.Parse(flag.Trim(), CultureInfo.InvariantCulture)));
+                made.Add(Whole(291, WholeValue(flag)));
 
                 if (form == 2)
                 {
@@ -186,7 +182,7 @@ namespace GeometryHelper.Dxf
 
             if (form == 0)
             {
-                made.Add(Whole(291, int.Parse(flag.Trim(), CultureInfo.InvariantCulture)));
+                made.Add(Whole(291, WholeValue(flag)));
                 made.Add(new Group(45, "0.0"));
             }
             else if (form == 2)
@@ -494,17 +490,55 @@ namespace GeometryHelper.Dxf
             return groups;
         }
 
-        /// <summary>Takes the extension dictionary of a style, which holds the properties of R2013 on in R2010 and before, out of the record, and what it owns with it.</summary>
+        /// <summary>
+        /// Takes the round-trip entry (<c>ACAD_XREC_ROUNDTRIP</c>) out of a style's extension dictionary; removes the
+        /// extension dictionary itself only when it held nothing else, preserving any other application entries.
+        /// </summary>
         private void ForgetDictionary(Record record)
         {
             int at = record.Groups.FindIndex(g => g.Code == 102 && g.Value == "{ACAD_XDICTIONARY");
 
-            if (at < 0 || at + 2 >= record.Groups.Count || record.Groups[at + 1].Code != 360)
+            if (
+                at < 0
+                || at + 2 >= record.Groups.Count
+                || record.Groups[at + 1].Code != 360
+                || record.Groups[at + 2].Code != 102
+                || record.Groups[at + 2].Value != "}"
+            )
             {
                 return;
             }
 
-            _owning.Add(record.Groups[at + 1].Value.Trim());
+            string handle = record.Groups[at + 1].Value.Trim();
+            Record dictionary = ObjectAt(handle);
+
+            if (dictionary == null || dictionary.Type != "DICTIONARY")
+            {
+                return;
+            }
+
+            int entry = dictionary.Groups.FindIndex(g => g.Code == 3 && g.Value == "ACAD_XREC_ROUNDTRIP");
+
+            if (entry < 0)
+            {
+                return;
+            }
+
+            if (dictionary.Groups.Exists(g => g.Code == 3 && g.Value != "ACAD_XREC_ROUNDTRIP"))
+            {
+                if (
+                    entry + 1 < dictionary.Groups.Count
+                    && (dictionary.Groups[entry + 1].Code == 350 || dictionary.Groups[entry + 1].Code == 360)
+                )
+                {
+                    _owning.Add(dictionary.Groups[entry + 1].Value.Trim());
+                    dictionary.Groups.RemoveRange(entry, 2);
+                }
+
+                return;
+            }
+
+            _owning.Add(handle);
             record.Groups.RemoveRange(at, 3);
         }
 
