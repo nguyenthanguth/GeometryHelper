@@ -168,9 +168,11 @@ namespace GeometryHelper.Dwg
 
                     if (2 + length + 2 <= data.Length)
                     {
-                        container.TemplateDescription = (wide ? Encoding.Unicode : Encoding.GetEncoding(28591))
-                            .GetString(data, 2, length)
-                            .TrimEnd('\0');
+                        container.TemplateDescription = (
+                            wide
+                                ? Encoding.Unicode.GetString(data, 2, length)
+                                : Dxf.DxfReader.TextDecoding.OfPage(container.CodePage).GetString(data, 2, length)
+                        ).TrimEnd('\0');
                         container.Measurement = data[2 + length] | (data[3 + length] << 8);
                     }
                 }

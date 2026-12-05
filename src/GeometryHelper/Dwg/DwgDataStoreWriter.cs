@@ -91,9 +91,16 @@ namespace GeometryHelper.Dwg
                 Segment("schdat", 5, SchemaDataBody(), 0xE, 0, false),
             };
 
+            var pageCounts = new int[records.Count];
+
             foreach (int[] page in pages)
             {
-                segments.Add(Segment("blob01", segments.Count, Page(records, page, pages), 0, 0, true));
+                pageCounts[page[0]]++;
+            }
+
+            foreach (int[] page in pages)
+            {
+                segments.Add(Segment("blob01", segments.Count, Page(records, page, pageCounts[page[0]]), 0, 0, true));
             }
 
             segments.Add(Segment("search", search, Search(records), 0, 0, false));
@@ -218,15 +225,14 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>A page of a record: the record's size, where the page starts in it, its place and count, its size and bytes.</summary>
-        private static byte[] Page(IList<KeyValuePair<ulong, byte[]>> records, int[] page, List<int[]> pages)
+        private static byte[] Page(IList<KeyValuePair<ulong, byte[]>> records, int[] page, int pageCount)
         {
             byte[] bytes = records[page[0]].Value;
-            int of = pages.FindAll(p => p[0] == page[0]).Count;
             var body = new MemoryStream();
             Long64(body, bytes.Length);
             Long64(body, page[1]);
             Long(body, page[1] / PageMost);
-            Long(body, of);
+            Long(body, pageCount);
             Long64(body, page[2]);
             body.Write(bytes, page[1], page[2]);
             return body.ToArray();

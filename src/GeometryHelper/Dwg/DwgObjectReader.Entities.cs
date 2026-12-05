@@ -2214,16 +2214,16 @@ namespace GeometryHelper.Dwg
                 ReadFlagged(groups, flags, 0x20, 140, 'D');
                 ReadFlagged(groups, flags, 0x40, 69, 'C');
                 ReadFlagged(groups, flags, 0x400, 279, 'S');
-                ReadFlagged(groups, flags, 0x400, 289, 'S');
+                ReadFlagged(groups, flags, 0x4000, 289, 'S');
                 ReadFlagged(groups, flags, 0x80, 65, 'C');
                 ReadFlagged(groups, flags, 0x800, 275, 'S');
-                ReadFlagged(groups, flags, 0x800, 285, 'S');
+                ReadFlagged(groups, flags, 0x8000, 285, 'S');
                 ReadFlagged(groups, flags, 0x100, 66, 'C');
                 ReadFlagged(groups, flags, 0x1000, 276, 'S');
-                ReadFlagged(groups, flags, 0x1000, 286, 'S');
+                ReadFlagged(groups, flags, 0x10000, 286, 'S');
                 ReadFlagged(groups, flags, 0x200, 68, 'C');
                 ReadFlagged(groups, flags, 0x2000, 278, 'S');
-                ReadFlagged(groups, flags, 0x2000, 288, 'S');
+                ReadFlagged(groups, flags, 0x20000, 288, 'S');
             }
             else
             {

@@ -427,7 +427,7 @@ namespace GeometryHelper.Dwg
             );
             PastEveryHandle();
             var table = new DwgRecord { Type = DwgObjectWriter.ViewportHeaderControl, Records = new List<DwgRecord>() };
-            table.Handle = _drawing.Find(0xB) == null ? 0xB : ++_handseed;
+            table.Handle = _drawing.Find(0xB) == null && !_written.Contains(0xB) ? 0xB : ++_handseed;
             _viewportHeaders = table.Handle;
             _written.Add(table.Handle);
             records.Add(table);
@@ -1239,7 +1239,8 @@ namespace GeometryHelper.Dwg
                 container.Add("AcDb:Preview", DwgPreview.Build(null, 0), 9, 0x400, false);
             }
 
-            container.Add("AcDb:AppInfo", AppInfo(), 10, 0x180, false);
+            byte[] appInfo = AppInfo();
+            container.Add("AcDb:AppInfo", appInfo, 10, Math.Max(0x180, (appInfo.Length + 0x7F) & ~0x7F), false);
             byte[] summary = DwgSummaryInfo.Write(_drawing, _number >= 1021);
             container.Add("AcDb:SummaryInfo", summary, 12, DwgSummaryInfo.PageSize(summary), false);
             container.Add(
@@ -1410,12 +1411,84 @@ namespace GeometryHelper.Dwg
 
         internal static int CodePageNumber(string name)
         {
-            switch (name.ToUpperInvariant())
+            if (string.IsNullOrEmpty(name))
             {
+                return 30;
+            }
+
+            switch (name.Trim().ToUpperInvariant())
+            {
+                case "ASCII":
+                    return 1;
+                case "ISO8859-1":
+                case "ISO8859_1":
+                    return 2;
+                case "ISO8859-2":
+                case "ISO8859_2":
+                    return 3;
+                case "ISO8859-3":
+                case "ISO8859_3":
+                    return 4;
+                case "ISO8859-4":
+                case "ISO8859_4":
+                    return 5;
+                case "ISO8859-5":
+                case "ISO8859_5":
+                    return 6;
+                case "ISO8859-6":
+                case "ISO8859_6":
+                    return 7;
+                case "ISO8859-7":
+                case "ISO8859_7":
+                    return 8;
+                case "ISO8859-8":
+                case "ISO8859_8":
+                    return 9;
+                case "ISO8859-9":
+                case "ISO8859_9":
+                    return 10;
+                case "DOS437":
+                    return 11;
+                case "DOS850":
+                    return 12;
+                case "DOS852":
+                    return 13;
+                case "DOS855":
+                    return 14;
+                case "DOS857":
+                    return 15;
+                case "DOS860":
+                    return 16;
+                case "DOS861":
+                    return 17;
+                case "DOS863":
+                    return 18;
+                case "DOS864":
+                    return 19;
+                case "DOS865":
+                    return 20;
+                case "DOS869":
+                    return 21;
+                case "DOS932":
+                    return 22;
+                case "MACINTOSH":
+                    return 23;
+                case "BIG5":
+                    return 24;
+                case "KSC5601":
+                    return 25;
+                case "JOHAB":
+                    return 26;
+                case "DOS866":
+                    return 27;
                 case "ANSI_1250":
                     return 28;
                 case "ANSI_1251":
                     return 29;
+                case "ANSI_1252":
+                    return 30;
+                case "GB2312":
+                    return 31;
                 case "ANSI_1253":
                     return 32;
                 case "ANSI_1254":
@@ -1436,6 +1509,10 @@ namespace GeometryHelper.Dwg
                     return 40;
                 case "ANSI_950":
                     return 41;
+                case "ANSI_1361":
+                    return 42;
+                case "ANSI_1200":
+                    return 43;
                 case "ANSI_1258":
                     return 44;
                 default:
@@ -1769,8 +1846,26 @@ namespace GeometryHelper.Dwg
         private static void Julian(string value, out int day, out int milliseconds)
         {
             double julian = DwgRecord.Double(value);
+
+            if (double.IsNaN(julian) || double.IsInfinity(julian) || julian < 0.0 || julian >= int.MaxValue)
+            {
+                day = 0;
+                milliseconds = 0;
+                return;
+            }
+
             day = (int)Math.Floor(julian);
             milliseconds = (int)Math.Round((julian - day) * 86400000.0);
+
+            if (milliseconds >= 86400000)
+            {
+                day = day < int.MaxValue ? day + 1 : day;
+                milliseconds = 0;
+            }
+            else if (milliseconds < 0)
+            {
+                milliseconds = 0;
+            }
         }
 
         private byte[] Template()
@@ -1780,11 +1875,50 @@ namespace GeometryHelper.Dwg
             string description = _drawing.TemplateDescription ?? string.Empty;
 
             // The description: from R2007 a count of UTF-16 characters, its closing nought among them, then the characters;
-            // before, a count of bytes (Latin-1 here), nought for none, then the bytes and their closing nought.
-            byte[] text =
-                _number >= 1021 ? Encoding.Unicode.GetBytes(description + "\0")
-                : description.Length == 0 ? new byte[0]
-                : Encoding.GetEncoding(28591).GetBytes(description + "\0");
+            // before, a count of bytes in the drawing's code page, nought for none, then the bytes and their closing nought.
+            // Clamped to 16-bit ushort.MaxValue units so count never wraps and corrupts $MEASUREMENT.
+            byte[] text;
+
+            if (_number >= 1021)
+            {
+                if (description.Length >= ushort.MaxValue)
+                {
+                    GeometryHelperLog.Warn(
+                        "DwgWriter: template description ("
+                            + description.Length.ToString(CultureInfo.InvariantCulture)
+                            + " chars) exceeds 16-bit DWG limit "
+                            + (ushort.MaxValue - 1).ToString(CultureInfo.InvariantCulture)
+                            + " and was truncated."
+                    );
+                    description = description.Substring(0, ushort.MaxValue - 1);
+                }
+
+                text = Encoding.Unicode.GetBytes(description + "\0");
+            }
+            else if (description.Length == 0)
+            {
+                text = new byte[0];
+            }
+            else
+            {
+                byte[] raw = _drawing.PageBytes(description);
+                int len = Math.Min(raw.Length, ushort.MaxValue - 1);
+
+                if (raw.Length > ushort.MaxValue - 1)
+                {
+                    GeometryHelperLog.Warn(
+                        "DwgWriter: template description ("
+                            + raw.Length.ToString(CultureInfo.InvariantCulture)
+                            + " bytes) exceeds 16-bit DWG limit "
+                            + (ushort.MaxValue - 1).ToString(CultureInfo.InvariantCulture)
+                            + " and was truncated."
+                    );
+                }
+
+                text = new byte[len + 1];
+                Buffer.BlockCopy(raw, 0, text, 0, len);
+            }
+
             int count = _number >= 1021 ? text.Length / 2 : text.Length;
             template.WriteByte((byte)count);
             template.WriteByte((byte)(count >> 8));
@@ -1948,6 +2082,16 @@ namespace GeometryHelper.Dwg
                             CultureInfo.InvariantCulture,
                             out long wide
                         );
+
+                        if (wide < 0)
+                        {
+                            wide = 0;
+                        }
+                        else if (wide > 0x00FFFFFFFFFFFFFFL)
+                        {
+                            wide = 0x00FFFFFFFFFFFFFFL;
+                        }
+
                         data.BitLongLong(wide);
                         break;
                     case "RC":
@@ -2167,8 +2311,11 @@ namespace GeometryHelper.Dwg
                 case "CMATERIAL":
                 case "INTERFEREOBJVS":
                 case "INTERFEREVPVS":
-                case "CPSNID":
+                case "DRAGVS":
                     handle = DwgRecord.Hex(Value(name, "0"));
+                    break;
+                case "CPSNID":
+                    handle = DwgRecord.Hex(Value("CEPSNID", Value("CPSNID", "0")));
                     break;
                 case "_VPORTENTITIES":
                     handle = _viewportHeaders;

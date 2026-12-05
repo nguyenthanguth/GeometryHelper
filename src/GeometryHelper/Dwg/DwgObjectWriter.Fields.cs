@@ -126,7 +126,7 @@ namespace GeometryHelper.Dwg
             Take(groups, ref at, 7);
             DwgCellValue own = TakeFieldValue(groups, ref at, true);
             string shown = Take(groups, ref at, 301);
-            int length = DwgRecord.Int(Take(groups, ref at, 98, shown.Length.ToString()));
+            int length = Whole(groups, ref at, 98, shown.Length);
 
             if (own.Old)
             {

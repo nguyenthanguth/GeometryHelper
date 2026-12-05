@@ -145,6 +145,17 @@ namespace GeometryHelper.Dwg
         private static int Key(byte[] input, int at) =>
             ((input[at] << 8) ^ (input[at + 1] << 4) ^ input[at + 2] ^ (input[at] >> 4)) & 0xFFFF;
 
+        /// <summary>Packs <paramref name="data"/> as one literal run and the closing opcode, with a length that does not depend on the byte values.</summary>
+        public static byte[] Store(byte[] data)
+        {
+            var output = new System.IO.MemoryStream(data.Length + 16);
+            FirstLiteral(output, data, 0, data.Length);
+            output.WriteByte(0x11);
+            output.WriteByte(0);
+            output.WriteByte(0);
+            return output.ToArray();
+        }
+
         /// <summary>The run of literal bytes a page starts with: 1 to 3 as 0x12 to 0x14, 4 to 18 as 1 to 15, more as 0 and a long length.</summary>
         private static void FirstLiteral(System.IO.Stream output, byte[] input, int from, int count)
         {
@@ -237,16 +248,19 @@ namespace GeometryHelper.Dwg
         private void Run()
         {
             int op = Next();
+            bool afterLongLiteral = false;
 
             if (op > 0x11)
             {
-                Literal(op - 0x11);
+                int count = op - 0x11;
+                Literal(count);
+                afterLongLiteral = count >= 4;
                 op = Next();
             }
-
-            if ((op & 0xF0) == 0)
+            else if ((op & 0xF0) == 0)
             {
                 Literal(LiteralCount(op) + 3);
+                afterLongLiteral = true;
                 op = Next();
             }
 
@@ -255,7 +269,20 @@ namespace GeometryHelper.Dwg
                 int length;
                 int offset;
 
-                if (op < 0x10 || op >= 0x40)
+                if (op < 0x10)
+                {
+                    if (afterLongLiteral)
+                    {
+                        // Under LZO1X, op < 0x10 after a literal run of 4+ bytes is a 3-byte match at distance >= 0x801,
+                        // not a 2-byte match at distance +1. AutoCAD never emits it, so refuse it rather than decode wrongly.
+                        throw Broken();
+                    }
+
+                    length = 2;
+                    int second = Next();
+                    offset = (((op >> 2) & 3) | (second << 2)) + 1;
+                }
+                else if (op >= 0x40)
                 {
                     length = (op >> 4) - 1;
                     int second = Next();
@@ -280,6 +307,7 @@ namespace GeometryHelper.Dwg
 
                 Back(offset, length);
                 int literal = op & 3;
+                afterLongLiteral = false;
 
                 if (literal == 0)
                 {
@@ -288,6 +316,7 @@ namespace GeometryHelper.Dwg
                     if ((op & 0xF0) == 0)
                     {
                         literal = LiteralCount(op) + 3;
+                        afterLongLiteral = true;
                     }
                 }
 
