@@ -36,6 +36,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
         // The SHA-256 (24 hex) of the file each run of 120 edits saves, as the library gave it before the work of dxfver14.
         // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000.
+        // AC1015/AC1018 pins updated when R2000/R2004 table append padded group 177 as DxfVersionConverter/AutoCAD does (audit14 #42).
         private static readonly string[] RunsLines =
         {
             "AC1032 seed 1 E563434FD17EA62C43967B31",
@@ -50,14 +51,14 @@ namespace GeometryHelper.UnitTest.Dxf
             "AC1021 seed 2 0982BB907363ED2B0015BC37",
             "AC1021 seed 3 6A565180C5535039A49A91DE",
             "AC1021 seed 4 D04227209A20A3D727D52A9C",
-            "AC1018 seed 1 CAE21AA9F76102C8DE11D260",
-            "AC1018 seed 2 4089E1569CCB99A388DE935A",
-            "AC1018 seed 3 228BED3F9EAF0F8E080A26D1",
-            "AC1018 seed 4 C1556AC7B2DA90E1C23765D7",
-            "AC1015 seed 1 140BC4EF48208EB9DD3EFF4E",
-            "AC1015 seed 2 46C9A6F37F274F5CF72990FA",
-            "AC1015 seed 3 B25FBE07873C1F25020FB1EB",
-            "AC1015 seed 4 85CB380B7E398AE963A19731",
+            "AC1018 seed 1 501DC60E9F90C5E3BECDFB58",
+            "AC1018 seed 2 2B97459034C3EC37BC3C9548",
+            "AC1018 seed 3 C0FECA36FCC7718D1146EB7A",
+            "AC1018 seed 4 66B1C3D2867FCE9BC62942BF",
+            "AC1015 seed 1 88F0A2054F9E44F0A02F565E",
+            "AC1015 seed 2 51A8A3E4145991B189C4BE74",
+            "AC1015 seed 3 1E33ADD8214CF97B63D1A703",
+            "AC1015 seed 4 1C88CF33B972861239B99258",
         };
 
         [Fact]

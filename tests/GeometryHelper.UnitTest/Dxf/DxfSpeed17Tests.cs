@@ -16,6 +16,7 @@ namespace GeometryHelper.UnitTest.Dxf
     {
         // The SHA-256 (24 hex) of the file each run of 120 edits saves, as the library gave it before the work of tables7.
         // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000.
+        // AC1018 pins updated when R2000/R2004 table append padded group 177 as DxfVersionConverter/AutoCAD does (audit14 #42).
         private static readonly string[] RunsBefore =
         {
             "AC1032 seed 1 text 9E430BB89D0D3B9F9F295FF1",
@@ -54,18 +55,18 @@ namespace GeometryHelper.UnitTest.Dxf
             "AC1021 seed 4 text D0D2A50A568D7FEF7D8C2C9E",
             "AC1021 seed 4 content 7C39B77720BA03DB84937284",
             "AC1021 seed 4 blocks 4B5F584228F4B442D42A9990",
-            "AC1018 seed 1 text E1F768E138E70F16CF5E7460",
-            "AC1018 seed 1 content E1F768E138E70F16CF5E7460",
-            "AC1018 seed 1 blocks B60A5DEAF991481ADDDB4146",
-            "AC1018 seed 2 text B1FFC7A1C662B7D393F52FDF",
-            "AC1018 seed 2 content B1FFC7A1C662B7D393F52FDF",
-            "AC1018 seed 2 blocks 0C083CF5800D9CF7C5FCCC7F",
-            "AC1018 seed 3 text 75E45B41530180417374F823",
-            "AC1018 seed 3 content 75E45B41530180417374F823",
-            "AC1018 seed 3 blocks 6FAB5B85B0A76D9F4C2DC99A",
-            "AC1018 seed 4 text 847DCA71AD9E3D2D8A6554E7",
-            "AC1018 seed 4 content 847DCA71AD9E3D2D8A6554E7",
-            "AC1018 seed 4 blocks CBA63EB69E7FF536B6F9995A",
+            "AC1018 seed 1 text 451C4B457F13C0A19FD4AF04",
+            "AC1018 seed 1 content 451C4B457F13C0A19FD4AF04",
+            "AC1018 seed 1 blocks 47DB04E735A88E6FD2FE9554",
+            "AC1018 seed 2 text 7CB383ED20544B3EE2C26294",
+            "AC1018 seed 2 content 7CB383ED20544B3EE2C26294",
+            "AC1018 seed 2 blocks 533AF10330BC183AAA0D9B41",
+            "AC1018 seed 3 text 5DCE368BCA159D2193B7F962",
+            "AC1018 seed 3 content 5DCE368BCA159D2193B7F962",
+            "AC1018 seed 3 blocks 63E8DDC5C2D933ED46960EF5",
+            "AC1018 seed 4 text 02D06DC452B99233440D1C17",
+            "AC1018 seed 4 content 02D06DC452B99233440D1C17",
+            "AC1018 seed 4 blocks EED194D463892B9DAC7D72C6",
         };
 
         [Fact]

@@ -320,7 +320,12 @@ namespace GeometryHelper.Dxf
                 int next = left.FindIndex(c => !c.IsFull && c.Start.DistanceTo(at) <= tolerance);
                 bool turned = false;
 
-                if (next >= 0)
+                if (next < 0)
+                {
+                    next = left.FindIndex(c => !c.IsFull && c.End.DistanceTo(at) <= tolerance);
+                    turned = true;
+                }
+                else if (!left[next].IsLine && left[next].Start.DistanceTo(left[next].End) <= tolerance)
                 {
                     double ds = left[next].Start.DistanceTo(at);
                     double de = left[next].End.DistanceTo(at);
@@ -329,11 +334,6 @@ namespace GeometryHelper.Dxf
                     {
                         turned = true;
                     }
-                }
-                else
-                {
-                    next = left.FindIndex(c => !c.IsFull && c.End.DistanceTo(at) <= tolerance);
-                    turned = true;
                 }
 
                 if (next < 0)
@@ -366,6 +366,8 @@ namespace GeometryHelper.Dxf
                 double gap = arc.Start.DistanceTo(arc.End);
                 double join = arc.End.DistanceTo(after.Start) + before.End.DistanceTo(arc.Start);
 
+                // The 0.5 cut-off is deliberate: a second closed lobe touching at one point satisfies join >= gap by
+                // the triangle inequality, whereas a chain bridging the arc's two distinct ends has join << gap.
                 if (!(join < 0.5 * gap))
                 {
                     throw new ArgumentException(what + " has edges left over after it closes.");

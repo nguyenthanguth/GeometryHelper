@@ -13,7 +13,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** ACIS region booleans:
 - Thin-ellipse tessellation uses the true major radius (capped at 65 536 chords) instead of `a * ratio^2`.
-- Nearly full arcs bridged by other edges are preserved while self-touching figure-8 holes (including near-closed arc lobes) remain refused, matching AutoCAD 2021 `REGION`.
+- Nearly full arcs bridged by other edges are preserved while self-touching figure-8 holes (including near-closed arc lobes) are refused as one loop (AutoCAD 2021 `REGION` splits them into two).
 - Chord lookup uses a multi-scale single-cell grid so large boundaries with small holes stay linear.
 
 **FIXED.** DXF geometry entities (`LINE`, `SOLID`, `LWPOLYLINE`, `POLYLINE`, `SPLINE`, `HATCH`, `ELLIPSE`, `MESH`):
@@ -24,7 +24,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 **FIXED.** DXF text, attributes, tolerances and tables:
 - `DxfAttributeDefinition`/`DxfAttributeReference` caret-encode group `1`; `DxfDBText` resets multiline flag `71` when dropping embedded MTEXT and scales height codes across 250-character chunks; `DxfMText` handles `\\H`, uppercase `X` and scientific exponents in height scaling, literal caret-space strings in `Contents`, and column breaks across chunk boundaries.
 - `DxfTolerance` pure rotations no longer emit spurious `DSTYLE` overrides.
-- `DxfTable` converts pre-populated cells on R2000/R2004 append with the same pre-R2007 cell layout and `177` padding as the version converter (keeping header handles `342`/`343` before cells) and ignores non-ASCII digits in format marks.
+- `DxfTable` converts pre-populated cells on R2000/R2004 append with the same pre-R2007 cell layout and `177` padding as the version converter (keeping header handles `342`/`343` before cells), tables edited in R2000 and R2004 drawings now save group `177` padded as AutoCAD writes it, and cell format marks ignore non-ASCII digits.
 
 **FIXED.** DXF viewports, block references, leaders, OLE, PDF underlays and property copies:
 - `DxfViewport` clears legacy R2000 frozen-layer group `341`, rejects zero-scale transforms, and (with `DxfMText` background fill) writes color-book group `431` only for true-color values.

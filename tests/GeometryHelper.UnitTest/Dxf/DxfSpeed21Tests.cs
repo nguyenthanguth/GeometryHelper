@@ -16,6 +16,7 @@ namespace GeometryHelper.UnitTest.Dxf
     {
         // The SHA-256 (24 hex) of the file each run of 120 edits saves, as the library gave it before the work of tables9.
         // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000.
+        // AC1018 pins updated when R2000/R2004 table append padded group 177 as DxfVersionConverter/AutoCAD does (audit14 #42).
         private static readonly string[] RunsBefore =
         {
             "AC1032 seed 1 text plain 70C9AA00E653207696291FF6",
@@ -66,22 +67,22 @@ namespace GeometryHelper.UnitTest.Dxf
             "AC1021 seed 4 text content CA9183280F6EAA7C42A02AA5",
             "AC1021 seed 4 blocks plain 5E41EDC011A8050CA0EC2964",
             "AC1021 seed 4 blocks content 809731D466BB98AE3F3D8089",
-            "AC1018 seed 1 text plain 78526E785A4FA346ED3F40E8",
-            "AC1018 seed 1 text content 78526E785A4FA346ED3F40E8",
-            "AC1018 seed 1 blocks plain C19EA480E94E8651D05EF89C",
-            "AC1018 seed 1 blocks content C19EA480E94E8651D05EF89C",
-            "AC1018 seed 2 text plain 2B03CF555FF9AA1FD46AA870",
-            "AC1018 seed 2 text content 2B03CF555FF9AA1FD46AA870",
-            "AC1018 seed 2 blocks plain A8A5DAAB31524BD6AAC7F750",
-            "AC1018 seed 2 blocks content A8A5DAAB31524BD6AAC7F750",
-            "AC1018 seed 3 text plain 884006DF5941151E3ED0034A",
-            "AC1018 seed 3 text content 884006DF5941151E3ED0034A",
-            "AC1018 seed 3 blocks plain A5233BE09FAEC27D43872D70",
-            "AC1018 seed 3 blocks content A5233BE09FAEC27D43872D70",
-            "AC1018 seed 4 text plain B20E3229105112D15B0A8F9E",
-            "AC1018 seed 4 text content B20E3229105112D15B0A8F9E",
-            "AC1018 seed 4 blocks plain F3577C24CC419DBA88B67C4B",
-            "AC1018 seed 4 blocks content F3577C24CC419DBA88B67C4B",
+            "AC1018 seed 1 text plain C5D979B4B2EAB61C3A3955B6",
+            "AC1018 seed 1 text content C5D979B4B2EAB61C3A3955B6",
+            "AC1018 seed 1 blocks plain 008E2D1F11696C87A32BCB87",
+            "AC1018 seed 1 blocks content 008E2D1F11696C87A32BCB87",
+            "AC1018 seed 2 text plain D8B80FE27DF30828894C45CB",
+            "AC1018 seed 2 text content D8B80FE27DF30828894C45CB",
+            "AC1018 seed 2 blocks plain 5506B8E4E5126BF1CF74538F",
+            "AC1018 seed 2 blocks content 5506B8E4E5126BF1CF74538F",
+            "AC1018 seed 3 text plain 77F2892CD14A218B488656C2",
+            "AC1018 seed 3 text content 77F2892CD14A218B488656C2",
+            "AC1018 seed 3 blocks plain 67273B42F4A65DF2FE5DE412",
+            "AC1018 seed 3 blocks content 67273B42F4A65DF2FE5DE412",
+            "AC1018 seed 4 text plain 3E01FA735567FE6D3880B3D0",
+            "AC1018 seed 4 text content 3E01FA735567FE6D3880B3D0",
+            "AC1018 seed 4 blocks plain 98C45441A269FEB39D3F24C9",
+            "AC1018 seed 4 blocks content 98C45441A269FEB39D3F24C9",
         };
 
         [Fact]

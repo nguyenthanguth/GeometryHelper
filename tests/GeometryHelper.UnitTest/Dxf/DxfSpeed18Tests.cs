@@ -16,6 +16,7 @@ namespace GeometryHelper.UnitTest.Dxf
     {
         // The SHA-256 (24 hex) of the file each run of 120 edits saves, as the library gave it before the work of tables8.
         // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000.
+        // AC1018 pins updated when R2000/R2004 table append padded group 177 as DxfVersionConverter/AutoCAD does (audit14 #42).
         private static readonly string[] RunsBefore =
         {
             "AC1032 seed 1 text plain 6833F7759BEB5BD9DDD816C5",
@@ -70,10 +71,10 @@ namespace GeometryHelper.UnitTest.Dxf
             "AC1018 seed 1 text content 59F98CAB2D68A9FE4EEB224A",
             "AC1018 seed 1 blocks plain F5B49400631C721E6E168AFB",
             "AC1018 seed 1 blocks content F5B49400631C721E6E168AFB",
-            "AC1018 seed 2 text plain 88AE326BF62CEFFA88B55A7B",
-            "AC1018 seed 2 text content 88AE326BF62CEFFA88B55A7B",
-            "AC1018 seed 2 blocks plain 53D65663F92FCAB51FD62EF1",
-            "AC1018 seed 2 blocks content 53D65663F92FCAB51FD62EF1",
+            "AC1018 seed 2 text plain D3C652EBA7D9E8B09522FCD8",
+            "AC1018 seed 2 text content D3C652EBA7D9E8B09522FCD8",
+            "AC1018 seed 2 blocks plain 3691D019868D3347D1DA9460",
+            "AC1018 seed 2 blocks content 3691D019868D3347D1DA9460",
             "AC1018 seed 3 text plain 88792A5CA39532CCEE73E81B",
             "AC1018 seed 3 text content 88792A5CA39532CCEE73E81B",
             "AC1018 seed 3 blocks plain 6D56D579318396F8D9BEB311",

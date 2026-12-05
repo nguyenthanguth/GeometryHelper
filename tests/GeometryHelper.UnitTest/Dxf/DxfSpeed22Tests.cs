@@ -15,6 +15,7 @@ namespace GeometryHelper.UnitTest.Dxf
     {
         // The SHA-256 (24 hex) of the file each run of 120 edits saves, as the library gave it before the work of tables10.
         // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000.
+        // AC1018 pins updated when R2000/R2004 table append padded group 177 as DxfVersionConverter/AutoCAD does (audit14 #42).
         private static readonly string[] RunsBefore =
         {
             "AC1032 from 9000 seed 1 text plain 5A521F19F5467F045AB5C7D9",
@@ -53,18 +54,18 @@ namespace GeometryHelper.UnitTest.Dxf
             "AC1018 from 9000 seed 1 text content 6214031368CEA136AB975A55",
             "AC1018 from 9000 seed 1 blocks plain A5F549EA6A8BA52BB3DCDFB6",
             "AC1018 from 9000 seed 1 blocks content A5F549EA6A8BA52BB3DCDFB6",
-            "AC1018 from 9000 seed 2 text plain 202356616DA0476C45646F92",
-            "AC1018 from 9000 seed 2 text content 202356616DA0476C45646F92",
-            "AC1018 from 9000 seed 2 blocks plain 559360D64E8ADA62E30ADB80",
-            "AC1018 from 9000 seed 2 blocks content 559360D64E8ADA62E30ADB80",
+            "AC1018 from 9000 seed 2 text plain 58A06D1A5DDEC79EB97953CB",
+            "AC1018 from 9000 seed 2 text content 58A06D1A5DDEC79EB97953CB",
+            "AC1018 from 9000 seed 2 blocks plain A0164BFB5D8A037B7ACF0AAF",
+            "AC1018 from 9000 seed 2 blocks content A0164BFB5D8A037B7ACF0AAF",
             "AC1018 from 70000 seed 1 text plain D510891BF7FCDC26C312BA60",
             "AC1018 from 70000 seed 1 text content D510891BF7FCDC26C312BA60",
             "AC1018 from 70000 seed 1 blocks plain EB2D4E0DD9E5AB6A71D576CC",
             "AC1018 from 70000 seed 1 blocks content EB2D4E0DD9E5AB6A71D576CC",
-            "AC1018 from 70000 seed 2 text plain 2BA7322042C3AC6FC0D83E1D",
-            "AC1018 from 70000 seed 2 text content 2BA7322042C3AC6FC0D83E1D",
-            "AC1018 from 70000 seed 2 blocks plain 1E9C67924E7A76BCC22C9CED",
-            "AC1018 from 70000 seed 2 blocks content 1E9C67924E7A76BCC22C9CED",
+            "AC1018 from 70000 seed 2 text plain EE5CEA647B607AAB26B53049",
+            "AC1018 from 70000 seed 2 text content EE5CEA647B607AAB26B53049",
+            "AC1018 from 70000 seed 2 blocks plain D4399B305C5B78C7FB8175A9",
+            "AC1018 from 70000 seed 2 blocks content D4399B305C5B78C7FB8175A9",
         };
 
         // The SHA-256 (24 hex) of what each search of a file of random records gave before the work of tables10.
