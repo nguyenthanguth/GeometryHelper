@@ -368,7 +368,8 @@ namespace GeometryHelper.Dwg
                 {
                     // An attribute of several lines (2, or 4 for a definition) holds an MTEXT of its own after its text's
                     // style: the MTEXT's entity data as the attribute's, its groups those after 101, no annotative data.
-                    _data.RawChar(attribute.Int(71, kind == 2 ? 4 : 2));
+                    int attrType = attribute.Int(71, kind == 2 ? 4 : 2);
+                    _data.RawChar(attrType == 2 || attrType == 4 ? attrType : (kind == 2 ? 4 : 2));
                     H(5, style);
                     WriteEmbeddedEntity();
                     var groups = _record.Body.GetRange(embedded + 1, _record.Body.Count - embedded - 1);
@@ -480,12 +481,24 @@ namespace GeometryHelper.Dwg
             }
 
             double length = Math.Sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+
+            if (length < 1E-12 || double.IsNaN(length) || double.IsInfinity(length))
+            {
+                return new[] { cos, sin, 0.0 };
+            }
+
             double[] z = { normal[0] / length, normal[1] / length, normal[2] / length };
             double[] x =
                 Math.Abs(z[0]) < 1.0 / 64.0 && Math.Abs(z[1]) < 1.0 / 64.0
                     ? new[] { z[2], 0.0, -z[0] }
                     : new[] { -z[1], z[0], 0.0 };
             double size = Math.Sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+
+            if (size < 1E-12 || double.IsNaN(size) || double.IsInfinity(size))
+            {
+                return new[] { cos, sin, 0.0 };
+            }
+
             x = new[] { x[0] / size, x[1] / size, x[2] / size };
             double[] y = { z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0] };
             return new[] { x[0] * cos + y[0] * sin, x[1] * cos + y[1] * sin, x[2] * cos + y[2] * sin };
@@ -690,7 +703,17 @@ namespace GeometryHelper.Dwg
             double start = vertex.Double(40, polyline.Double(40));
             double end = vertex.Double(41, polyline.Double(41));
 
-            if (start == end && start != 0.0)
+            if (double.IsNaN(start) || double.IsInfinity(start) || start < 0.0)
+            {
+                start = 0.0;
+            }
+
+            if (double.IsNaN(end) || double.IsInfinity(end) || end < 0.0)
+            {
+                end = 0.0;
+            }
+
+            if (start > 0.0 && BitConverter.DoubleToInt64Bits(start) == BitConverter.DoubleToInt64Bits(end))
             {
                 _data.BitDouble(-start);
             }
@@ -1034,7 +1057,7 @@ namespace GeometryHelper.Dwg
 
             for (int i = 0; i < 4; i++)
             {
-                _data.RawPoint2(solid.Point(10 + i));
+                _data.RawPoint2(i == 3 && !solid.Has(13) ? solid.Point(12) : solid.Point(10 + i));
             }
 
             Extrusion(solid.Point(210, 0, 0, 1));

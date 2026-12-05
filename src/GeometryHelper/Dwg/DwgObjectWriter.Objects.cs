@@ -359,21 +359,12 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private DwgRecord RoundTripOfVisualStyle(DwgRecord style)
         {
-            if (style.Type != "VISUALSTYLE" || IsListedVisualStyle(style) || style.XDictionary == 0)
+            if (style.Type != "VISUALSTYLE" || IsListedVisualStyle(style))
             {
                 return null;
             }
 
-            DwgRecord dictionary = _drawing.Find(style.XDictionary);
-
-            if (dictionary == null || dictionary.Type != "DICTIONARY")
-            {
-                return null;
-            }
-
-            DwgGroups entries = dictionary.Of("AcDbDictionary");
-            int at = entries.Each(3).FindIndex(name => name.Trim() == "ACAD_XREC_ROUNDTRIP");
-            DwgRecord record = at < 0 ? null : _drawing.Find(DwgRecord.Hex(entries.Each(360)[at]));
+            DwgRecord record = FindExtensionDictionaryEntry(style, "ACAD_XREC_ROUNDTRIP");
             return
                 record != null
                 && record.Type == "XRECORD"
@@ -588,10 +579,12 @@ namespace GeometryHelper.Dwg
             WriteColour(top.Int(62, 256), top.Has(420) ? top.Int(420) : -1);
             _data.BitDouble(Radians(top.Double(51, 90.0)));
             _data.BitDouble(Radians(top.Double(52, 90.0)));
-            _data.RawChar(elements.Count);
+            int elementCount = Math.Min(elements.Count, 255);
+            _data.RawChar(elementCount);
 
-            foreach (List<KeyValuePair<int, string>> element in elements)
+            for (int e = 0; e < elementCount; e++)
             {
+                List<KeyValuePair<int, string>> element = elements[e];
                 var one = new DwgGroups(element, null);
                 _data.BitDouble(one.Double(49));
                 WriteColour(one.Int(62, 256), one.Has(420) ? one.Int(420) : -1);
@@ -668,8 +661,13 @@ namespace GeometryHelper.Dwg
                 if ((code >= 310 && code <= 319) || code == 1004)
                 {
                     byte[] chunk = Unhex(value);
-                    bytes.Add((byte)chunk.Length);
-                    bytes.AddRange(chunk);
+                    int chunkLen = Math.Min(chunk.Length, 255);
+                    bytes.Add((byte)chunkLen);
+
+                    for (int k = 0; k < chunkLen; k++)
+                    {
+                        bytes.Add(chunk[k]);
+                    }
                 }
                 else if (
                     (code >= 0 && code <= 9)
@@ -681,24 +679,33 @@ namespace GeometryHelper.Dwg
                     || (code >= 1000 && code <= 1003)
                 )
                 {
-                    string text = value;
-
                     if (R2007Plus)
                     {
+                        string text = value.Length > ushort.MaxValue ? value.Substring(0, ushort.MaxValue) : value;
                         bytes.Add((byte)text.Length);
                         bytes.Add((byte)(text.Length >> 8));
                         bytes.AddRange(Encoding.Unicode.GetBytes(text));
                     }
                     else
                     {
-                        byte[] encoded = _drawing.PageBytes(text);
-                        bytes.Add((byte)encoded.Length);
-                        bytes.Add((byte)(encoded.Length >> 8));
+                        byte[] encoded = _drawing.PageBytes(value);
+                        int len = Math.Min(encoded.Length, ushort.MaxValue);
+                        bytes.Add((byte)len);
+                        bytes.Add((byte)(len >> 8));
                         bytes.Add((byte)DwgFileWriter.CodePageNumber(_drawing.CodePage));
-                        bytes.AddRange(encoded);
+
+                        for (int k = 0; k < len; k++)
+                        {
+                            bytes.Add(encoded[k]);
+                        }
                     }
                 }
-                else if (code >= 10 && code <= 39)
+                else if (
+                    (code >= 10 && code <= 19)
+                    || (code >= 110 && code <= 119)
+                    || (code >= 210 && code <= 219)
+                    || (code >= 1010 && code <= 1019)
+                )
                 {
                     double x = DwgRecord.Double(value);
                     double y =
@@ -711,10 +718,9 @@ namespace GeometryHelper.Dwg
                 }
                 else if (
                     (code >= 40 && code <= 59)
-                    || (code >= 110 && code <= 149)
-                    || (code >= 210 && code <= 239)
+                    || (code >= 140 && code <= 149)
                     || (code >= 460 && code <= 469)
-                    || (code >= 1010 && code <= 1059)
+                    || (code >= 1040 && code <= 1059)
                 )
                 {
                     bytes.AddRange(BitConverter.GetBytes(DwgRecord.Double(value)));

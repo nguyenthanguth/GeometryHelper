@@ -73,16 +73,16 @@ namespace GeometryHelper.Dwg
             _data.BitShort(own.Int(176));
             _data.Bit(own.Int(293) != 0);
 
+            var arrows = new List<KeyValuePair<int, ulong>>();
+
+            while (own.At(94))
+            {
+                int index = own.Int(94);
+                arrows.Add(new KeyValuePair<int, ulong>(index, own.Handle(345)));
+            }
+
             if (!R2010Plus)
             {
-                var arrows = new List<KeyValuePair<int, ulong>>();
-
-                while (own.At(94))
-                {
-                    int index = own.Int(94);
-                    arrows.Add(new KeyValuePair<int, ulong>(index, own.Handle(345)));
-                }
-
                 _data.BitLong(arrows.Count);
 
                 foreach (KeyValuePair<int, ulong> arrow in arrows)
@@ -346,10 +346,11 @@ namespace GeometryHelper.Dwg
         private void WriteMultiLeaderStyle()
         {
             var style = new Cursor(_record.Of("AcDbMLeaderStyle"));
+            int styleVersion = style.Int(179, 2);
 
             if (R2010Plus)
             {
-                _data.BitShort(style.Int(179, 2));
+                _data.BitShort(styleVersion);
             }
 
             _data.BitShort(style.Int(170, 1));
@@ -422,6 +423,8 @@ namespace GeometryHelper.Dwg
                 _data.BitShort(
                     method == 0xC0 ? 256
                     : method == 0xC1 ? 0
+                    : method == 0xC2 ? Dxf.DxfColor.OfRgb(raw & 0xFFFFFF, null).ColorIndex
+                    : method == 0xC8 ? 257
                     : raw & 0xFF
                 );
                 return;

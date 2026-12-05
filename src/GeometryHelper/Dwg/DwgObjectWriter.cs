@@ -818,7 +818,7 @@ namespace GeometryHelper.Dwg
                 groups = new List<KeyValuePair<int, string>>(groups);
                 groups.RemoveRange(kept.At, kept.Count);
 
-                if (kept.At + 1 >= groups.Count || groups[kept.At].Key == 1001)
+                if (kept.At >= groups.Count || groups[kept.At].Key == 1001)
                 {
                     groups.RemoveAt(kept.At - 1);
                 }
@@ -867,6 +867,12 @@ namespace GeometryHelper.Dwg
                 }
 
                 byte[] bytes = values.ToArray();
+
+                if (bytes.Length == 0 || bytes.Length > short.MaxValue)
+                {
+                    continue;
+                }
+
                 _data.BitShort(bytes.Length);
                 _data.Handle(5, application);
                 _data.Bytes(bytes);
@@ -887,7 +893,7 @@ namespace GeometryHelper.Dwg
 
                     if (R2007Plus)
                     {
-                        string text = value;
+                        string text = value.Length > ushort.MaxValue ? value.Substring(0, ushort.MaxValue) : value;
                         values.WriteByte((byte)text.Length);
                         values.WriteByte((byte)(text.Length >> 8));
                         byte[] utf16 = Encoding.Unicode.GetBytes(text);
@@ -897,10 +903,11 @@ namespace GeometryHelper.Dwg
                     {
                         // A length of two bytes, then the code page, one byte (30 for ANSI_1252), as AutoCAD writes it.
                         byte[] bytes = _drawing.PageBytes(value);
-                        values.WriteByte((byte)bytes.Length);
-                        values.WriteByte((byte)(bytes.Length >> 8));
+                        int len = Math.Min(bytes.Length, ushort.MaxValue);
+                        values.WriteByte((byte)len);
+                        values.WriteByte((byte)(len >> 8));
                         values.WriteByte((byte)DwgFileWriter.CodePageNumber(_drawing.CodePage));
-                        values.Write(bytes, 0, bytes.Length);
+                        values.Write(bytes, 0, len);
                     }
 
                     break;
@@ -915,8 +922,9 @@ namespace GeometryHelper.Dwg
                 case 1004:
                     values.WriteByte(4);
                     byte[] chunk = Unhex(value);
-                    values.WriteByte((byte)chunk.Length);
-                    values.Write(chunk, 0, chunk.Length);
+                    int chunkLen = Math.Min(chunk.Length, 255);
+                    values.WriteByte((byte)chunkLen);
+                    values.Write(chunk, 0, chunkLen);
                     break;
                 case 1005:
                     values.WriteByte(5);
@@ -1407,6 +1415,7 @@ namespace GeometryHelper.Dwg
                 rgb >= 0 ? unchecked((int)0xC2000000) | (rgb & 0xFFFFFF)
                 : index == 256 ? unchecked((int)0xC0000000)
                 : index == 0 ? unchecked((int)0xC1000000)
+                : index == 257 ? unchecked((int)0xC8000000)
                 : unchecked((int)0xC3000000) | (index & 0xFF);
             _data.BitLong(value);
             int split = string.IsNullOrEmpty(bookName) ? -1 : bookName.IndexOf('$');
@@ -1556,31 +1565,69 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// The colour of a layer in the record AutoCAD keeps it in for a release that has no true colour: the extension
-        /// dictionary holding <c>ACAD_XREC_ROUNDTRIP</c> alone, whose XRECORD is <c>COLORACI</c> and an index, <c>COLORTRUE</c>
-        /// and the colour and, for a colour of a book, <c>COLORNAME</c> and its name. Null for a layer with none.
+        /// Looks up <paramref name="entryName"/> in the extension dictionary of <paramref name="owner"/>, pairing each
+        /// group 3 with its following handle (hard owner 360 or soft owner 350). When <paramref name="requireSoleEntry"/> is
+        /// true, returns null if the dictionary holds any other entries.
         /// </summary>
-        private RoundTripColour RoundTripColourOfLayer(DwgRecord layer)
+        private DwgRecord FindExtensionDictionaryEntry(DwgRecord owner, string entryName, bool requireSoleEntry = false)
         {
-            if (layer.Type != "LAYER" || layer.XDictionary == 0)
+            if (owner == null || owner.XDictionary == 0)
             {
                 return null;
             }
 
-            DwgRecord dictionary = _drawing.Find(layer.XDictionary);
+            DwgRecord dictionary = _drawing.Find(owner.XDictionary);
 
             if (dictionary == null || dictionary.Type != "DICTIONARY")
             {
                 return null;
             }
 
-            DwgGroups entries = dictionary.Of("AcDbDictionary");
-            List<string> names = entries.Each(3);
-            List<string> handles = entries.Each(360);
-            DwgRecord record =
-                names.Count == 1 && handles.Count == 1 && names[0].Trim() == "ACAD_XREC_ROUNDTRIP"
-                    ? _drawing.Find(DwgRecord.Hex(handles[0]))
-                    : null;
+            IEnumerable<KeyValuePair<int, string>> groups = dictionary.Of("AcDbDictionary").All;
+            ulong found = 0;
+            int count = 0;
+            string pending = null;
+
+            foreach (KeyValuePair<int, string> group in groups)
+            {
+                if (group.Key == 3)
+                {
+                    pending = group.Value.Trim();
+                }
+                else if (pending != null && (group.Key == 360 || group.Key == 350))
+                {
+                    count++;
+
+                    if (pending == entryName)
+                    {
+                        found = DwgRecord.Hex(group.Value);
+                    }
+
+                    pending = null;
+                }
+            }
+
+            if (found == 0 || (requireSoleEntry && count != 1))
+            {
+                return null;
+            }
+
+            return _drawing.Find(found);
+        }
+
+        /// <summary>
+        /// The colour of a layer in the record AutoCAD keeps it in for a release that has no true colour: the extension
+        /// dictionary holding <c>ACAD_XREC_ROUNDTRIP</c> alone, whose XRECORD is <c>COLORACI</c> and an index, <c>COLORTRUE</c>
+        /// and the colour and, for a colour of a book, <c>COLORNAME</c> and its name. Null for a layer with none.
+        /// </summary>
+        private RoundTripColour RoundTripColourOfLayer(DwgRecord layer)
+        {
+            if (layer.Type != "LAYER")
+            {
+                return null;
+            }
+
+            DwgRecord record = FindExtensionDictionaryEntry(layer, "ACAD_XREC_ROUNDTRIP", true);
 
             if (record == null || record.Type != "XRECORD")
             {

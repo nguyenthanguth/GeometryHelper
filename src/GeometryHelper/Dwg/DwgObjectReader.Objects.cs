@@ -654,16 +654,20 @@ namespace GeometryHelper.Dwg
                     values.RawChar();
                     _object.Add(code, values.Bytes(length));
                 }
-                else if (code >= 10 && code <= 39)
+                else if (
+                    (code >= 10 && code <= 19)
+                    || (code >= 110 && code <= 119)
+                    || (code >= 210 && code <= 219)
+                    || (code >= 1010 && code <= 1019)
+                )
                 {
                     _object.AddPoint(code, values.RawPoint3());
                 }
                 else if (
                     (code >= 40 && code <= 59)
-                    || (code >= 110 && code <= 149)
-                    || (code >= 210 && code <= 239)
+                    || (code >= 140 && code <= 149)
                     || (code >= 460 && code <= 469)
-                    || (code >= 1010 && code <= 1059)
+                    || (code >= 1040 && code <= 1059)
                 )
                 {
                     _object.Add(code, values.RawDouble());

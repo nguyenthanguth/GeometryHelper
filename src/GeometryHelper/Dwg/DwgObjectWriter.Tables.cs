@@ -129,9 +129,11 @@ namespace GeometryHelper.Dwg
             _data.BitLong(entries.Count);
             List<string> styles = type == 0x44 ? _record.Of("AcDbDimStyleTable").Each(340) : null;
 
+            int styleCount = styles != null ? Math.Min(styles.Count, 255) : 0;
+
             if (type == 0x44)
             {
-                _data.RawChar(styles.Count);
+                _data.RawChar(styleCount);
             }
 
             foreach (DwgRecord entry in entries)
@@ -141,9 +143,9 @@ namespace GeometryHelper.Dwg
 
             if (styles != null)
             {
-                foreach (string style in styles)
+                for (int i = 0; i < styleCount; i++)
                 {
-                    H(5, DwgRecord.Hex(style));
+                    H(5, DwgRecord.Hex(styles[i]));
                 }
             }
 
@@ -282,7 +284,7 @@ namespace GeometryHelper.Dwg
             _data.BitShort(values);
             RoundTripColour kept = layer.Has(420) || !R2004Plus ? null : RoundTripColourOfLayer(_record);
             WriteColour(
-                Math.Abs(colour),
+                colour == int.MinValue ? 7 : Math.Abs(colour),
                 layer.Has(420) ? layer.Int(420) : kept?.Rgb ?? -1,
                 layer.Has(430) ? layer.Text(430) : kept?.Name
             );
@@ -344,14 +346,16 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            _data.RawChar(dashes.Count);
+            int dashCount = Math.Min(dashes.Count, 255);
+            _data.RawChar(dashCount);
             int size = R2007Plus ? 512 : 256;
             var area = new byte[size];
             int areaUsed = 0;
             bool hasText = false;
 
-            foreach (Dictionary<int, string> dash in dashes)
+            for (int d = 0; d < dashCount; d++)
             {
+                Dictionary<int, string> dash = dashes[d];
                 int kind = Value(dash, 74);
                 int shape = Value(dash, 75);
 

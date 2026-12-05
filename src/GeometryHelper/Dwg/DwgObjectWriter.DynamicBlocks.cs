@@ -14,7 +14,7 @@ namespace GeometryHelper.Dwg
         private List<KeyValuePair<int, string>> Sequence() => _record.Body.FindAll(group => group.Key != 100);
 
         private static int Whole(List<KeyValuePair<int, string>> groups, ref int at, int code, int otherwise = 0) =>
-            DwgRecord.Int(Take(groups, ref at, code, otherwise.ToString()));
+            at < groups.Count && groups[at].Key == code ? DwgRecord.Int(groups[at++].Value) : otherwise;
 
         /// <summary>
         /// A real of the groups. AutoCAD's DXF gives double.MaxValue, which it keeps for a value not set yet, as
@@ -677,9 +677,16 @@ namespace GeometryHelper.Dwg
             List<KeyValuePair<int, string>> groups = Sequence();
             int at = 0;
             WriteBlockAction(groups, ref at);
-            int rows = Whole(groups, ref at, 92);
-            int columns = Whole(groups, ref at, 93);
+            int rows = Math.Max(0, Whole(groups, ref at, 92));
+            int columns = Math.Max(0, Whole(groups, ref at, 93));
             Take(groups, ref at, 301);
+
+            if ((long)rows * columns > groups.Count - at || columns > groups.Count - at)
+            {
+                rows = 0;
+                columns = 0;
+            }
+
             _data.BitLong(rows);
             _data.BitLong(columns);
 

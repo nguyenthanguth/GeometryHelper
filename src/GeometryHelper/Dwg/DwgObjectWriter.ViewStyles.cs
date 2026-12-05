@@ -87,21 +87,12 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private DwgRecord NameRecordOfViewStyle(DwgRecord style)
         {
-            if ((style.Type != "ACDBDETAILVIEWSTYLE" && style.Type != "ACDBSECTIONVIEWSTYLE") || style.XDictionary == 0)
+            if (style.Type != "ACDBDETAILVIEWSTYLE" && style.Type != "ACDBSECTIONVIEWSTYLE")
             {
                 return null;
             }
 
-            DwgRecord dictionary = _drawing.Find(style.XDictionary);
-
-            if (dictionary == null || dictionary.Type != "DICTIONARY")
-            {
-                return null;
-            }
-
-            DwgGroups entries = dictionary.Of("AcDbDictionary");
-            int at = entries.Each(3).FindIndex(name => name.Trim() == "ACAD_XREC_ROUNDTRIP");
-            DwgRecord record = at < 0 ? null : _drawing.Find(DwgRecord.Hex(entries.Each(360)[at]));
+            DwgRecord record = FindExtensionDictionaryEntry(style, "ACAD_XREC_ROUNDTRIP");
             return
                 record != null
                 && record.Type == "XRECORD"

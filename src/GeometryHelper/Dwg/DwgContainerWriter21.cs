@@ -292,7 +292,7 @@ namespace GeometryHelper.Dwg
                     page.Stored = plain;
                     int aligned = (plain.Length + 7) & ~7;
                     int blocks = (aligned + 250) / 251;
-                    var bytes = new byte[section.PageSize + Math.Max(32, Round32(4 * blocks))];
+                    var bytes = new byte[Math.Max(section.PageSize, aligned) + Math.Max(32, Round32(4 * blocks))];
                     Array.Copy(plain, bytes, plain.Length);
                     var block = new byte[255];
                     var padded = new byte[251];
@@ -397,7 +397,7 @@ namespace GeometryHelper.Dwg
             byte[] stored = DwgLz21.Compress(data) ?? data;
             int slot = SystemPageSize(data.Length);
             int aligned = (stored.Length + 7) & ~7;
-            int repeat = Math.Max(1, (slot / 255 * 239) / aligned);
+            int repeat = Math.Min(1024, Math.Max(1, (slot / 255 * 239) / aligned));
             var copies = new byte[aligned * repeat];
 
             for (int i = 0; i < repeat; i++)

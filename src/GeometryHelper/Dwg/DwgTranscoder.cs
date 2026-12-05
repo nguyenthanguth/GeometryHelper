@@ -83,6 +83,7 @@ namespace GeometryHelper.Dwg
         private readonly ProgressSteps _progress;
         private readonly CancellationToken _stop;
         private readonly bool _doubleByte;
+        private readonly bool _shiftJis;
         private readonly int _version;
 
         /// <summary>The bytes of a text before R2007 read one to a letter, for the name of a file.</summary>
@@ -107,10 +108,28 @@ namespace GeometryHelper.Dwg
             _written = new DwgHandleSet(container.ObjectMap.Count);
 
             // A DXF is some six times its DWG (1.2 to 11.9 in 182 drawings, 6 in the two of 300 000 entities): seven times the file is made at once, so that its array is not grown in most.
-            _dxf = new DwgDxfWriter((int)Math.Min(container.Objects.LongLength * 7, 512L << 20));
+            _version = DwgContainer.NumberOf(_container.Version);
+            string page = _container.CodePage;
+            _shiftJis =
+                string.Equals(page, "ANSI_932", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(page, "DOS932", StringComparison.OrdinalIgnoreCase);
+            _doubleByte =
+                _shiftJis
+                || string.Equals(page, "ANSI_936", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(page, "GB2312", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(page, "ANSI_949", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(page, "KSC5601", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(page, "ANSI_950", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(page, "BIG5", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(page, "ANSI_1361", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(page, "JOHAB", StringComparison.OrdinalIgnoreCase);
+            _dxf = new DwgDxfWriter(
+                (int)Math.Min(container.Objects.LongLength * 7, 512L << 20),
+                _version < 1021 && _doubleByte,
+                _version < 1021 && _shiftJis
+            );
             _progress = progress;
             _stop = stop;
-            _version = DwgContainer.NumberOf(_container.Version);
             _header = DwgHeaderVariables.Read(_container);
             _classes = DwgClass.ReadAll(_container.Classes, _container.Version);
 
@@ -122,9 +141,6 @@ namespace GeometryHelper.Dwg
                     one.DxfName = Encoding.ASCII.GetBytes("ACDBDATATABLE");
                 }
             }
-            string page = _container.CodePage;
-
-            _doubleByte = page == "ANSI_932" || page == "ANSI_936" || page == "ANSI_949" || page == "ANSI_950";
             progress?.Stage(0.05, 0.6);
             int broken = ReadObjects(progress, out string firstFault);
 
@@ -2034,7 +2050,12 @@ namespace GeometryHelper.Dwg
                     continue;
                 }
 
-                buffer = buffer ?? new DwgDxfWriter(RenderChunk * 160);
+                buffer = buffer
+                    ?? new DwgDxfWriter(
+                        RenderChunk * 160,
+                        _version < 1021 && _doubleByte,
+                        _version < 1021 && _shiftJis
+                    );
                 worker._dxf = buffer;
 
                 try

@@ -102,13 +102,26 @@ namespace GeometryHelper.Dwg
             WriteAssocValue(groups, ref at, 1);
             _data.Bit(Whole(groups, ref at, 290) != 0);
             _data.Bit(Whole(groups, ref at, 290) != 0);
-            int count = Whole(groups, ref at, 90);
-            _data.BitLong(count);
+            int count = Math.Max(0, Whole(groups, ref at, 90));
+            var owned = new List<KeyValuePair<ulong, int>>();
 
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < count && at < groups.Count; i++)
             {
-                H(3, DwgRecord.Hex(Take(groups, ref at, 360, "0")));
-                _data.BitLong(Whole(groups, ref at, 90));
+                ulong handle = DwgRecord.Hex(Take(groups, ref at, 360, "0"));
+                int flag = Whole(groups, ref at, 90);
+
+                if (_written.Contains(handle))
+                {
+                    owned.Add(new KeyValuePair<ulong, int>(handle, flag));
+                }
+            }
+
+            _data.BitLong(owned.Count);
+
+            foreach (KeyValuePair<ulong, int> item in owned)
+            {
+                H(3, item.Key);
+                _data.BitLong(item.Value);
             }
         }
 
@@ -302,10 +315,11 @@ namespace GeometryHelper.Dwg
                 Take(groups, ref at, 290);
             }
 
-            int nodes = Whole(groups, ref at, 90);
+            int nodes = Math.Max(0, Whole(groups, ref at, 90));
+            List<ConstraintNodeData> taken = version2 ? TakeConstraintNodes(groups, ref at, nodes, true) : null;
             _data.BitLong(actions.Count);
             _data.BitLong(next);
-            _data.BitLong(nodes);
+            _data.BitLong(version2 ? taken.Count : nodes);
             H(3, own);
 
             foreach (ulong action in actions)
@@ -315,7 +329,7 @@ namespace GeometryHelper.Dwg
 
             if (version2)
             {
-                WriteConstraintNodes1(TakeConstraintNodes(groups, ref at, nodes, true));
+                WriteConstraintNodes1(taken);
                 return;
             }
 

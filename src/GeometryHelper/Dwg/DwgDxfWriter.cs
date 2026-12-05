@@ -21,11 +21,15 @@ namespace GeometryHelper.Dwg
 
         private byte[] _buffer;
         private int _length;
+        private readonly bool _doubleByte;
+        private readonly bool _shiftJis;
 
         /// <summary>A writer with room for <paramref name="capacity"/> bytes made at once, where the DXF will be about that long: its array is then not grown, and the arrays it grew through let go of, as it fills.</summary>
-        public DwgDxfWriter(int capacity = 1 << 16)
+        public DwgDxfWriter(int capacity = 1 << 16, bool doubleByte = false, bool shiftJis = false)
         {
             _buffer = new byte[Math.Max(capacity, 1 << 12)];
+            _doubleByte = doubleByte;
+            _shiftJis = shiftJis;
         }
 
         /// <summary>
@@ -115,7 +119,7 @@ namespace GeometryHelper.Dwg
         public void Write(int code, byte[] text)
         {
             Code(code);
-            byte[] escaped = Escape(text);
+            byte[] escaped = Escape(text, _doubleByte, _shiftJis);
             Reserve(escaped.Length);
             Buffer.BlockCopy(escaped, 0, _buffer, _length, escaped.Length);
             _length += escaped.Length;
@@ -138,20 +142,31 @@ namespace GeometryHelper.Dwg
         /// where <paramref name="utf8"/> is true, inside a character of UTF-8 (and then <paramref name="doubleByte"/> is not read: a
         /// header of a double-byte code page, ANSI_949, does not make a letter of three bytes two).
         /// </summary>
-        public void WriteChunks(int pieceCode, int lastCode, byte[] text, int size, bool doubleByte, bool utf8 = false)
+        public void WriteChunks(
+            int pieceCode,
+            int lastCode,
+            byte[] text,
+            int size,
+            bool doubleByte,
+            bool utf8 = false,
+            bool shiftJis = false
+        )
         {
-            byte[] escaped = Escape(text);
+            bool useDoubleByte = doubleByte && !utf8;
+            bool useShiftJis = shiftJis || _shiftJis;
+            byte[] escaped = Escape(text, useDoubleByte, useShiftJis);
             int from = 0;
 
             while (escaped.Length - from > size)
             {
                 int to = from;
 
-                while (true)
+                while (to < escaped.Length)
                 {
                     byte b = escaped[to];
                     int step =
-                        b == (byte)'^' || (doubleByte && !utf8 && b > 0x80) ? 2
+                        b == (byte)'^' ? 2
+                        : useDoubleByte && IsLeadByte(b, useShiftJis) ? 2
                         : !utf8 || b < 0xC0 ? 1
                         : b < 0xE0 ? 2
                         : b < 0xF0 ? 3
@@ -163,6 +178,11 @@ namespace GeometryHelper.Dwg
                     }
 
                     to += step;
+                }
+
+                if (to == from)
+                {
+                    to += Math.Min(Math.Max(size, 1), escaped.Length - from);
                 }
 
                 Code(pieceCode);
@@ -249,12 +269,24 @@ namespace GeometryHelper.Dwg
         }
 
         [MethodImpl(DwgJit.Hot)]
-        private static byte[] Escape(byte[] text)
+        private static bool IsLeadByte(byte b, bool shiftJis) =>
+            shiftJis ? (b >= 0x81 && b <= 0x9F) || (b >= 0xE0 && b <= 0xFC) : b >= 0x81 && b <= 0xFE;
+
+        [MethodImpl(DwgJit.Hot)]
+        private static byte[] Escape(byte[] text, bool doubleByte, bool shiftJis)
         {
             int extra = 0;
 
-            foreach (byte b in text)
+            for (int i = 0; i < text.Length; i++)
             {
+                byte b = text[i];
+
+                if (doubleByte && IsLeadByte(b, shiftJis) && i + 1 < text.Length && text[i + 1] >= 0x31)
+                {
+                    i++;
+                    continue;
+                }
+
                 if (b < 0x20 || b == (byte)'^')
                 {
                     extra++;
@@ -268,9 +300,16 @@ namespace GeometryHelper.Dwg
 
             var escaped = new List<byte>(text.Length + extra);
 
-            foreach (byte b in text)
+            for (int i = 0; i < text.Length; i++)
             {
-                if (b == (byte)'^')
+                byte b = text[i];
+
+                if (doubleByte && IsLeadByte(b, shiftJis) && i + 1 < text.Length && text[i + 1] >= 0x31)
+                {
+                    escaped.Add(b);
+                    escaped.Add(text[++i]);
+                }
+                else if (b == (byte)'^')
                 {
                     escaped.Add(b);
                     escaped.Add((byte)' ');
