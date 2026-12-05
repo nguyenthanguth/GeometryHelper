@@ -313,17 +313,35 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public GeoTriangle2[] TriangulateSurface(double chordTolerance, Tolerance tolerance)
         {
-            if (tolerance == null)
-            {
-                throw new ArgumentNullException(nameof(tolerance));
-            }
-
-            if (!(Radius > 0.0))
+            if (!(Radius > 0.0) || !Center.IsValid)
             {
                 return Array.Empty<GeoTriangle2>();
             }
 
-            return Triangulation2.Fan(Center, ToPolygonByChordTolerance(chordTolerance).Vertices, tolerance);
+            int segmentCount = Math.Max(3, Internal.Tessellation.SegmentsForArc(Radius, Math.PI * 2.0, chordTolerance));
+            var rim = new System.Collections.Generic.List<GeoPoint2>(segmentCount);
+
+            for (int i = 0; i < segmentCount; i++)
+            {
+                GeoPoint2 point = GetPointAtParameter((double)i / segmentCount);
+
+                if (rim.Count == 0 || !point.IsEqualTo(rim[rim.Count - 1], tolerance))
+                {
+                    rim.Add(point);
+                }
+            }
+
+            if (rim.Count > 1 && rim[rim.Count - 1].IsEqualTo(rim[0], tolerance))
+            {
+                rim.RemoveAt(rim.Count - 1);
+            }
+
+            if (rim.Count < 3)
+            {
+                return Array.Empty<GeoTriangle2>();
+            }
+
+            return Triangulation2.Fan(Center, rim, tolerance);
         }
 
         /// <summary>
@@ -375,8 +393,11 @@ namespace GeometryHelper.Geometry
         /// that are not kept, as for <see cref="GeoPolylineArc2.Flatten(double)"/>.
         /// </remarks>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the tolerance is negative or not a number, or needs more than 1 048 576 corners.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
         public GeoPolygon2 ToPolygonByChordTolerance(double chordTolerance)
         {
+            RequirePositiveRadius();
+
             return ToPolygon(Math.Max(3, Internal.Tessellation.SegmentsForArc(Radius, Math.PI * 2.0, chordTolerance)));
         }
 
@@ -391,8 +412,11 @@ namespace GeometryHelper.Geometry
         /// short edge at the end.
         /// </remarks>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the spacing is not a positive number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
         public GeoPolygon2 ToPolygonBySpacing(double spacing)
         {
+            RequirePositiveRadius();
+
             return ToPolygon(Math.Max(3, Internal.Tessellation.SegmentsForSpacing(Length, Math.PI * 2.0, spacing)));
         }
 
@@ -402,9 +426,11 @@ namespace GeometryHelper.Geometry
         /// <param name="segmentCount">How many edges the polygon should have; at least three.</param>
         /// <returns>A polygon inscribed in the circle.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when fewer than three edges are asked for.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
         public GeoPolygon2 ToPolygon(int segmentCount)
         {
             Internal.Tessellation.RequireSegmentCount(segmentCount, 3);
+            RequirePositiveRadius();
 
             GeoPoint2[] vertices = new GeoPoint2[segmentCount];
 
@@ -432,8 +458,11 @@ namespace GeometryHelper.Geometry
         /// <param name="chordTolerance">The largest gap allowed between a piece and the circle, in drawing units. Zero picks the automatic share of the radius.</param>
         /// <returns>A chain with its first point repeated at the end.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the tolerance is negative or not a number, or needs more than 1 048 576 corners.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
         public GeoPolyline2 ToPolylineByChordTolerance(double chordTolerance)
         {
+            RequirePositiveRadius();
+
             return ToPolyline(Math.Max(3, Internal.Tessellation.SegmentsForArc(Radius, Math.PI * 2.0, chordTolerance)));
         }
 
@@ -443,8 +472,11 @@ namespace GeometryHelper.Geometry
         /// <param name="spacing">The largest distance allowed between two points, measured along the circumference.</param>
         /// <returns>A chain with its first point repeated at the end.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the spacing is not a positive number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
         public GeoPolyline2 ToPolylineBySpacing(double spacing)
         {
+            RequirePositiveRadius();
+
             return ToPolyline(Math.Max(3, Internal.Tessellation.SegmentsForSpacing(Length, Math.PI * 2.0, spacing)));
         }
 
@@ -454,9 +486,11 @@ namespace GeometryHelper.Geometry
         /// <param name="segmentCount">How many pieces the chain should have; at least three.</param>
         /// <returns>A chain with its first point repeated at the end.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when fewer than three pieces are asked for.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
         public GeoPolyline2 ToPolyline(int segmentCount)
         {
             Internal.Tessellation.RequireSegmentCount(segmentCount, 3);
+            RequirePositiveRadius();
 
             GeoPoint2[] points = new GeoPoint2[segmentCount + 1];
 
@@ -468,6 +502,16 @@ namespace GeometryHelper.Geometry
             points[segmentCount] = points[0];
 
             return new GeoPolyline2(points);
+        }
+
+        private void RequirePositiveRadius()
+        {
+            Guard.FiniteShape(IsValid);
+
+            if (!(Radius > 0.0))
+            {
+                throw new InvalidOperationException("A circle of radius zero has no circumference to approximate.");
+            }
         }
 
         #endregion

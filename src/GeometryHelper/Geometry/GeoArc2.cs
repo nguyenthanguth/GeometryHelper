@@ -61,9 +61,9 @@ namespace GeometryHelper.Geometry
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius is not a positive number, or an angle is not a number.</exception>
         public GeoArc2(GeoPoint2 center, double radius, double startAngle, double endAngle, bool clockwise)
         {
-            RequirePositive(radius, nameof(radius));
-            RequireNumber(startAngle, nameof(startAngle));
-            RequireNumber(endAngle, nameof(endAngle));
+            Guard.Positive(radius, nameof(radius), "An arc must have a positive radius.");
+            Guard.Finite(startAngle, nameof(startAngle), "An angle must be a number.");
+            Guard.Finite(endAngle, nameof(endAngle), "An angle must be a number.");
 
             Center = center;
             Radius = radius;
@@ -247,7 +247,7 @@ namespace GeometryHelper.Geometry
         /// <exception cref="InvalidOperationException">Thrown when the two points are the same, so there is no chord to bulge.</exception>
         public static GeoArc2 FromBulge(GeoPoint2 start, GeoPoint2 end, double bulge)
         {
-            if (double.IsNaN(bulge) || bulge == 0.0)
+            if (!Guard.IsFinite(bulge) || bulge == 0.0)
             {
                 throw new ArgumentOutOfRangeException(
                     nameof(bulge),
@@ -278,13 +278,30 @@ namespace GeometryHelper.Geometry
             if (magnitude <= 0.5)
             {
                 radius = Math.Abs(chordLength / (2.0 * Math.Sin(sweep * 0.5)));
-                apothem =
-                    Math.Sqrt(Math.Max(0.0, radius * radius - chordLength * chordLength * 0.25)) * Math.Sign(bulge);
+                double distance;
+
+                if (radius <= 1E150)
+                {
+                    distance = Math.Sqrt(Math.Max(0.0, radius * radius - chordLength * chordLength * 0.25));
+                }
+                else
+                {
+                    double ratio = chordLength * 0.5 / radius;
+                    distance = radius * Math.Sqrt(Math.Max(0.0, 1.0 - ratio * ratio));
+                }
+
+                apothem = distance * Math.Sign(bulge);
             }
-            else
+            else if (magnitude <= 1E300)
             {
                 radius = chordLength * (1.0 / magnitude + magnitude) * 0.25;
                 apothem = chordLength * (1.0 - bulge) * ((1.0 + bulge) / (4.0 * bulge));
+            }
+            else
+            {
+                double quarterChord = chordLength * 0.25;
+                radius = quarterChord * (1.0 / magnitude + magnitude);
+                apothem = quarterChord * (1.0 - bulge) * (1.0 / bulge + 1.0);
             }
 
             GeoVector2 unit = chord.Multiply(1.0 / chordLength);
@@ -293,7 +310,7 @@ namespace GeometryHelper.Geometry
             GeoPoint2 middleOfChord = new GeoPoint2((start.X + end.X) * 0.5, (start.Y + end.Y) * 0.5);
             GeoPoint2 center = middleOfChord.Add(toCenter);
 
-            return new GeoArc2(center, radius, AngleOf(center, start), sweep, sweep < 0.0, true);
+            return new GeoArc2(center, radius, Wrap(AngleOf(center, start)), sweep, sweep < 0.0, true);
         }
 
         #endregion
@@ -394,6 +411,11 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public double GetParameterAtPoint(GeoPoint2 point, Tolerance tolerance)
         {
+            if (!point.IsValid || !Center.IsValid)
+            {
+                return double.NaN;
+            }
+
             GeoVector2 fromCenter = Center.GetVectorTo(point);
 
             if (fromCenter.Length <= tolerance.EqualPoint)
@@ -470,9 +492,18 @@ namespace GeometryHelper.Geometry
         /// <param name="center">The point to turn about.</param>
         public GeoArc2 RotateBy(double angleRad, GeoPoint2 center)
         {
+            Guard.Finite(angleRad, nameof(angleRad), "An angle must be a number.");
+
             GeoVector2 fromCenter = center.GetVectorTo(Center).RotateBy(angleRad);
 
-            return new GeoArc2(center.Add(fromCenter), Radius, StartAngle + angleRad, SweptAngle, IsClockwise, true);
+            return new GeoArc2(
+                center.Add(fromCenter),
+                Radius,
+                Wrap(StartAngle + angleRad),
+                SweptAngle,
+                IsClockwise,
+                true
+            );
         }
 
         /// <summary>
@@ -597,7 +628,7 @@ namespace GeometryHelper.Geometry
             return new GeoArc2(
                 center,
                 Radius * alongX.Length,
-                AngleOf(center, start),
+                Wrap(AngleOf(center, start)),
                 sweep,
                 sweep < 0.0,
                 true
@@ -968,6 +999,7 @@ namespace GeometryHelper.Geometry
                 && Math.Abs(Radius - other.Radius) <= tolerance.EqualPoint
                 && StartPoint.IsEqualTo(other.StartPoint, tolerance)
                 && EndPoint.IsEqualTo(other.EndPoint, tolerance)
+                && MidPoint.IsEqualTo(other.MidPoint, tolerance)
                 && Math.Sign(SweptAngle) == Math.Sign(other.SweptAngle);
         }
 
@@ -1024,6 +1056,11 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         private static double Wrap(double angle)
         {
+            if (!Guard.IsFinite(angle))
+            {
+                return double.NaN;
+            }
+
             double wrapped = angle % FullTurn;
 
             if (wrapped < 0.0)
@@ -1032,22 +1069,6 @@ namespace GeometryHelper.Geometry
             }
 
             return wrapped < FullTurn ? wrapped : 0.0;
-        }
-
-        private static void RequirePositive(double value, string name)
-        {
-            if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0.0)
-            {
-                throw new ArgumentOutOfRangeException(name, "An arc must have a positive radius.");
-            }
-        }
-
-        private static void RequireNumber(double value, string name)
-        {
-            if (double.IsNaN(value) || double.IsInfinity(value))
-            {
-                throw new ArgumentOutOfRangeException(name, "An angle must be a number.");
-            }
         }
 
         #endregion

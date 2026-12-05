@@ -95,7 +95,7 @@ namespace GeometryHelper
         private static volatile Held _global = new Held(Default);
 
         [ThreadStatic]
-        private static Held _scoped;
+        private static Scope _scoped;
 
         /// <summary>
         /// Tolerance applied for overloads without explicit tolerance. It starts as <see cref="Default"/>.
@@ -116,7 +116,7 @@ namespace GeometryHelper
         /// </remarks>
         public static Tolerance Global
         {
-            get => (_scoped ?? _global).Value;
+            get => _scoped != null ? _scoped.Value : _global.Value;
             set => _global = new Held(value);
         }
 
@@ -140,8 +140,8 @@ namespace GeometryHelper
         /// </remarks>
         public static IDisposable Use(Tolerance tolerance)
         {
-            var scope = new Scope(_scoped);
-            _scoped = new Held(tolerance);
+            var scope = new Scope(tolerance, _scoped);
+            _scoped = scope;
             return scope;
         }
 
@@ -150,14 +150,22 @@ namespace GeometryHelper
         /// </summary>
         private sealed class Scope : IDisposable
         {
-            private readonly Held _previous;
+            internal readonly Tolerance Value;
+            private Scope _previous;
+            private Scope _next;
             private readonly int _thread;
             private bool _disposed;
 
-            internal Scope(Held previous)
+            internal Scope(Tolerance value, Scope previous)
             {
+                Value = value;
                 _previous = previous;
                 _thread = Thread.CurrentThread.ManagedThreadId;
+
+                if (previous != null)
+                {
+                    previous._next = this;
+                }
             }
 
             public void Dispose()
@@ -174,7 +182,23 @@ namespace GeometryHelper
                     );
                 }
 
-                _scoped = _previous;
+                if (_scoped == this)
+                {
+                    _scoped = _previous;
+                }
+
+                if (_previous != null)
+                {
+                    _previous._next = _next;
+                }
+
+                if (_next != null)
+                {
+                    _next._previous = _previous;
+                }
+
+                _previous = null;
+                _next = null;
                 _disposed = true;
             }
         }
@@ -238,7 +262,7 @@ namespace GeometryHelper
             EqualVector = equalVector;
             EqualAngleRad = equalAngleRad;
             EqualPlanar = equalPlanar;
-            EqualAngleSin = Math.Sin(equalAngleRad);
+            EqualAngleSin = equalAngleRad >= Math.PI * 0.5 ? 1.0 : Math.Sin(equalAngleRad);
         }
 
         /// <summary>
