@@ -185,7 +185,11 @@ namespace GeometryHelper.Dxf
                             continue;
                         }
 
-                        if (IsHard(code) || (viewport && code == 331))
+                        // The DIMSTYLE table head lists its own entries in group 340 from R2000 on; that is table membership, not a reference.
+                        if (
+                            (IsHard(code) && !(section.Name == "TABLES" && type == "TABLE" && code == 340))
+                            || (viewport && code == 331)
+                        )
                         {
                             if (TryHex(record.Bytes, pairs[i].ValueStart, pairs[i].ValueEnd, out handle) && handle != 0)
                             {

@@ -362,6 +362,10 @@ namespace GeometryHelper.Dxf
                                 b.Group(pair.Key, pair.Value);
                             }
                         }));
+
+                    // Listed and counted in CLASSES, as AutoCAD 2021 discards a drawing missing TABLESTYLE in CLASSES.
+                    styled.AddClass("TABLESTYLE", "AcDbTableStyle", 4095);
+                    styled.CountClass("TABLESTYLE");
                     break;
                 case DxfMLeaderStyle mleaderStyle:
                     DxfFile leadered = Resident();
@@ -644,6 +648,33 @@ namespace GeometryHelper.Dxf
                 Write(entries);
             }
 
+            if (Item.Type == "ACDBDICTIONARYWDFLT")
+            {
+                IReadOnlyList<DxfTypedValue> groups = file.GroupsOf(Item);
+
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    if (
+                        groups[i].TypeCode == 340
+                        && string.Equals(groups[i].Value.Trim(), found.Handle, StringComparison.OrdinalIgnoreCase)
+                    )
+                    {
+                        List<Entry> remaining = Entries();
+
+                        if (remaining.Count > 0)
+                        {
+                            file.SetValueAt(Item, i, remaining[0].Handle);
+                        }
+                        else
+                        {
+                            file.RemoveGroupAt(Item, i);
+                        }
+
+                        break;
+                    }
+                }
+            }
+
             if (value?.Item != null && !value.IsErased)
             {
                 EraseOwned(file, value.Item);
@@ -671,6 +702,7 @@ namespace GeometryHelper.Dxf
         public void SetName(string oldName, string newName)
         {
             CheckKey(newName, nameof(newName));
+            string trimmed = newName.Trim();
             Node found = Find(oldName);
 
             if (found == null)
@@ -678,17 +710,17 @@ namespace GeometryHelper.Dxf
                 throw new KeyNotFoundException("The dictionary has no entry named " + oldName + ".");
             }
 
-            if (string.Equals(found.Name, newName, StringComparison.Ordinal))
+            if (string.Equals(found.Name, trimmed, StringComparison.Ordinal))
             {
                 return;
             }
 
-            Node other = Find(newName);
+            Node other = Find(trimmed);
 
             if (other != null && other != found)
             {
                 throw new ArgumentException(
-                    "The dictionary has an entry named " + newName + " already, letters of either case the same.",
+                    "The dictionary has an entry named " + trimmed + " already, letters of either case the same.",
                     nameof(newName)
                 );
             }
@@ -697,11 +729,11 @@ namespace GeometryHelper.Dxf
             Index index = Indexed();
             List<Entry> entries = index.Entries();
             int at = index.Nodes.IndexOf(found);
-            entries[at] = new Entry(newName, entries[at].Handle, entries[at].Code);
+            entries[at] = new Entry(trimmed, entries[at].Handle, entries[at].Code);
             Write(entries);
 
             // An anonymous group given a name is anonymous no longer, as DxfGroup.Name makes it.
-            if (!newName.StartsWith("*", StringComparison.Ordinal) && ObjectOf(entries[at].Handle) is DxfGroup group)
+            if (!trimmed.StartsWith("*", StringComparison.Ordinal) && ObjectOf(entries[at].Handle) is DxfGroup group)
             {
                 group.Named();
             }
@@ -754,6 +786,25 @@ namespace GeometryHelper.Dxf
             + ", "
             + Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
             + " entries";
+
+        /// <summary>Returns <paramref name="baseName"/> if not in this dictionary, else <c>baseName_1</c>, <c>baseName_2</c> and on until free.</summary>
+        internal string UniqueName(string baseName)
+        {
+            if (!Contains(baseName))
+            {
+                return baseName;
+            }
+
+            for (long n = 1; ; n++)
+            {
+                string next = baseName + "_" + n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+                if (!Contains(next))
+                {
+                    return next;
+                }
+            }
+        }
 
         /// <summary>The entries of the record, each its name as written, the handle it names and the code it names it by, in their order.</summary>
         private List<Entry> Entries()

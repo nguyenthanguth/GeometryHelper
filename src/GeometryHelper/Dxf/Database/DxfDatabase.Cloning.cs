@@ -346,36 +346,108 @@ namespace GeometryHelper.Dxf
         private void MapDataHandles(DxfEntity entity, DxfEntity copy, Dictionary<DxfItem, DxfEntity> copyOf)
         {
             IReadOnlyList<DxfTypedValue> data = entity.XData;
-            List<DxfTypedValue> copied = null;
+            bool anyHandle = false;
 
             for (int k = 0; k < data.Count; k++)
             {
-                if (data[k].TypeCode != 1005)
+                if (data[k].TypeCode == 1005)
                 {
-                    continue;
+                    anyHandle = true;
+                    break;
                 }
-
-                DxfItem named = ItemByHandle(data[k].Value.Trim());
-
-                if (named == null || !copyOf.TryGetValue(named, out DxfEntity made) || !made.IsResident)
-                {
-                    continue;
-                }
-
-                copied = copied ?? new List<DxfTypedValue>(copy.XData);
-
-                if (copied.Count != data.Count || copied[k].TypeCode != 1005)
-                {
-                    return;
-                }
-
-                copied[k] = new DxfTypedValue(1005, made.Handle);
             }
 
-            if (copied != null)
+            if (!anyHandle)
+            {
+                return;
+            }
+
+            var copied = new List<DxfTypedValue>(copy.XData);
+            List<KeyValuePair<string, List<DxfTypedValue>>> sourceApps = SplitByApplication(data);
+            List<KeyValuePair<string, int>> copySpans = ApplicationSpans(copied);
+            bool changed = false;
+
+            foreach (KeyValuePair<string, List<DxfTypedValue>> sourceApp in sourceApps)
+            {
+                int spanIndex = copySpans.FindIndex(s =>
+                    string.Equals(s.Key, sourceApp.Key, StringComparison.OrdinalIgnoreCase)
+                );
+
+                if (spanIndex < 0)
+                {
+                    continue;
+                }
+
+                int copyStart = copySpans[spanIndex].Value;
+                int copyEnd = spanIndex + 1 < copySpans.Count ? copySpans[spanIndex + 1].Value : copied.Count;
+                List<DxfTypedValue> srcGroups = sourceApp.Value;
+
+                if (copyEnd - copyStart != srcGroups.Count)
+                {
+                    continue;
+                }
+
+                for (int i = 1; i < srcGroups.Count; i++)
+                {
+                    if (srcGroups[i].TypeCode != 1005 || copied[copyStart + i].TypeCode != 1005)
+                    {
+                        continue;
+                    }
+
+                    DxfItem named = ItemByHandle(srcGroups[i].Value.Trim());
+
+                    if (named == null || !copyOf.TryGetValue(named, out DxfEntity made) || !made.IsResident)
+                    {
+                        continue;
+                    }
+
+                    copied[copyStart + i] = new DxfTypedValue(1005, made.Handle);
+                    changed = true;
+                }
+            }
+
+            if (changed)
             {
                 copy.XData = copied;
             }
+        }
+
+        private static List<KeyValuePair<string, List<DxfTypedValue>>> SplitByApplication(
+            IReadOnlyList<DxfTypedValue> groups
+        )
+        {
+            var apps = new List<KeyValuePair<string, List<DxfTypedValue>>>();
+            List<DxfTypedValue> current = null;
+
+            foreach (DxfTypedValue group in groups)
+            {
+                if (group.TypeCode == 1001)
+                {
+                    current = new List<DxfTypedValue> { group };
+                    apps.Add(new KeyValuePair<string, List<DxfTypedValue>>(group.Value.Trim(), current));
+                }
+                else if (current != null)
+                {
+                    current.Add(group);
+                }
+            }
+
+            return apps;
+        }
+
+        private static List<KeyValuePair<string, int>> ApplicationSpans(List<DxfTypedValue> groups)
+        {
+            var spans = new List<KeyValuePair<string, int>>();
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                if (groups[i].TypeCode == 1001)
+                {
+                    spans.Add(new KeyValuePair<string, int>(groups[i].Value.Trim(), i));
+                }
+            }
+
+            return spans;
         }
 
         /// <summary>

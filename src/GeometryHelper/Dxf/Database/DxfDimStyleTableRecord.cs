@@ -45,6 +45,9 @@ namespace GeometryHelper.Dxf
         // The sections whose records name a dimension style.
         private static readonly string[] Naming = { "ENTITIES", "BLOCKS" };
 
+        /// <summary>Whether a group of a record of a type names a dimension style by its name.</summary>
+        internal static bool NamesDimStyle(string type, int code) => code == 3 && Users.Contains(type);
+
         private readonly Dictionary<DxfDimVariable, object> _values = new Dictionary<DxfDimVariable, object>();
 
         /// <summary>
@@ -804,6 +807,7 @@ namespace GeometryHelper.Dxf
 
             DxfFile file = Item.File;
             var children = new List<KeyValuePair<DxfItem, string>>();
+            var existing = new List<KeyValuePair<DxfItem, string>>();
 
             foreach (DxfItem other in file.TableItems("DIMSTYLE"))
             {
@@ -822,6 +826,26 @@ namespace GeometryHelper.Dxf
                 if (other != Item && IsChild(otherName, old))
                 {
                     children.Add(new KeyValuePair<DxfItem, string>(other, name + otherName.Substring(old.Length)));
+                }
+                else if (other != Item)
+                {
+                    existing.Add(new KeyValuePair<DxfItem, string>(other, otherName));
+                }
+            }
+
+            foreach (KeyValuePair<DxfItem, string> child in children)
+            {
+                foreach (KeyValuePair<DxfItem, string> kept in existing)
+                {
+                    if (string.Equals(kept.Value, child.Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new ArgumentException(
+                            "The dimension style table has a child style named "
+                                + child.Value
+                                + " already, letters of either case the same.",
+                            "value"
+                        );
+                    }
                 }
             }
 

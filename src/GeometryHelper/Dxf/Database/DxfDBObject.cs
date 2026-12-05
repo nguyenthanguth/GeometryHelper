@@ -375,10 +375,11 @@ namespace GeometryHelper.Dxf
             if (dictionary != null)
             {
                 var below = (DxfDBDictionary)OfObject(copy);
+                var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { handle };
 
                 foreach (DxfDBDictionaryEntry entry in dictionary)
                 {
-                    CopyData(below, entry.Key, entry.Value, mapped, made);
+                    CopyData(below, entry.Key, entry.Value, mapped, made, visited);
                 }
             }
 
@@ -386,9 +387,17 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Whether an entry of an extension dictionary is user data: an XRECORD, or a dictionary every entry of which is.</summary>
-        private static bool IsPlainData(DxfDBObject value)
+        private static bool IsPlainData(DxfDBObject value) =>
+            IsPlainData(value, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+        private static bool IsPlainData(DxfDBObject value, HashSet<string> visited)
         {
             if (value == null)
+            {
+                return false;
+            }
+
+            if (value.Handle != null && !visited.Add(value.Handle))
             {
                 return false;
             }
@@ -405,7 +414,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfDBDictionaryEntry entry in dictionary)
             {
-                if (!IsPlainData(entry.Value))
+                if (!IsPlainData(entry.Value, visited))
                 {
                     return false;
                 }
@@ -420,9 +429,17 @@ namespace GeometryHelper.Dxf
             string name,
             DxfDBObject value,
             Dictionary<string, string> mapped,
-            List<DxfItem> made
+            List<DxfItem> made,
+            HashSet<string> visited = null
         )
         {
+            visited = visited ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (value == null || (value.Handle != null && !visited.Add(value.Handle)))
+            {
+                return;
+            }
+
             IReadOnlyList<DxfTypedValue> groups = value.Item.File.GroupsOf(value.Item);
             var dictionary = value as DxfDBDictionary;
             int start = 0;
@@ -450,7 +467,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfDBDictionaryEntry entry in dictionary)
                 {
-                    CopyData(below, entry.Key, entry.Value, mapped, made);
+                    CopyData(below, entry.Key, entry.Value, mapped, made, visited);
                 }
             }
         }
@@ -686,10 +703,10 @@ namespace GeometryHelper.Dxf
         private static double Read(List<DxfTypedValue> data, int at) =>
             at >= 0 && Numbers.TryRead(data[at].Value, out double value) && Guard.IsFinite(value) ? value : 0.0;
 
-        /// <summary>A group of extended data given a number, where it differs to the bit from the one it has.</summary>
+        /// <summary>A group of extended data given a number, where it is finite and differs to the bit from the one it has.</summary>
         private static bool Moved(List<DxfTypedValue> data, int at, double now, double was)
         {
-            if (BitConverter.DoubleToInt64Bits(now) == BitConverter.DoubleToInt64Bits(was))
+            if (!Guard.IsFinite(now) || BitConverter.DoubleToInt64Bits(now) == BitConverter.DoubleToInt64Bits(was))
             {
                 return false;
             }
@@ -857,7 +874,8 @@ namespace GeometryHelper.Dxf
                 }
 
                 List<KeyValuePair<string, List<DxfTypedValue>>> given = Applications(value, nameof(value));
-                List<KeyValuePair<string, List<DxfTypedValue>>> merged = Applications(XData, nameof(value));
+                List<KeyValuePair<string, List<DxfTypedValue>>> merged = Applications(XData, null);
+                bool adding = false;
 
                 foreach (KeyValuePair<string, List<DxfTypedValue>> application in given)
                 {
@@ -872,13 +890,18 @@ namespace GeometryHelper.Dxf
                             merged.RemoveAt(at);
                         }
                     }
-                    else if (at >= 0)
-                    {
-                        merged[at] = application;
-                    }
                     else
                     {
-                        merged.Add(application);
+                        adding = true;
+
+                        if (at >= 0)
+                        {
+                            merged[at] = application;
+                        }
+                        else
+                        {
+                            merged.Add(application);
+                        }
                     }
                 }
 
@@ -887,6 +910,16 @@ namespace GeometryHelper.Dxf
                 foreach (KeyValuePair<string, List<DxfTypedValue>> application in merged)
                 {
                     groups.AddRange(application.Value);
+                }
+
+                if (adding && XDataBytes(groups) > MaxXDataBytes)
+                {
+                    throw new ArgumentException(
+                        "Extended data is limited to "
+                            + MaxXDataBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " bytes on one object, as AutoCAD limits it.",
+                        nameof(value)
+                    );
                 }
 
                 if (_item == null)
@@ -1119,6 +1152,72 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
+        private const int MaxXDataBytes = 16383;
+
+        /// <summary>Whether a DXF group code is a valid extended-data code as AutoCAD 2021 accepts it.</summary>
+        private static bool IsValidXDataCode(int code) =>
+            (code >= 1000 && code <= 1005)
+            || (code >= 1010 && code <= 1013)
+            || (code >= 1020 && code <= 1023)
+            || (code >= 1030 && code <= 1033)
+            || (code >= 1040 && code <= 1042)
+            || code == 1070
+            || code == 1071;
+
+        /// <summary>The byte size AutoCAD counts for an object's extended data against its 16 383-byte limit.</summary>
+        private static int XDataBytes(IReadOnlyList<DxfTypedValue> groups)
+        {
+            int size = 0;
+
+            foreach (DxfTypedValue group in groups)
+            {
+                int code = group.TypeCode;
+
+                if (code == 1000 || code == 1003)
+                {
+                    size += System.Text.Encoding.UTF8.GetByteCount(group.Value) + 2;
+                }
+                else if (code == 1001)
+                {
+                    size += 4;
+                }
+                else if (code == 1002)
+                {
+                    size += 2;
+                }
+                else if (code == 1004)
+                {
+                    size += (group.Value.Trim().Length + 1) / 2 + 2;
+                }
+                else if (code == 1005)
+                {
+                    size += 10;
+                }
+                else if (code >= 1010 && code <= 1013)
+                {
+                    size += 9;
+                }
+                else if ((code >= 1020 && code <= 1023) || (code >= 1030 && code <= 1033))
+                {
+                    size += 8;
+                }
+                else if (code >= 1040 && code <= 1042)
+                {
+                    size += 9;
+                }
+                else if (code == 1070)
+                {
+                    size += 3;
+                }
+                else if (code == 1071)
+                {
+                    size += 5;
+                }
+            }
+
+            return size;
+        }
+
         /// <summary>The data of extended data, application by application, each with its 1001 first; checked where a parameter is named.</summary>
         private static List<KeyValuePair<string, List<DxfTypedValue>>> Applications(
             IReadOnlyList<DxfTypedValue> groups,
@@ -1127,10 +1226,11 @@ namespace GeometryHelper.Dxf
         {
             var applications = new List<KeyValuePair<string, List<DxfTypedValue>>>();
             List<DxfTypedValue> current = null;
+            int braceDepth = 0;
 
             foreach (DxfTypedValue group in groups)
             {
-                if (group.Value == null || group.TypeCode < 1000 || group.TypeCode > 1071)
+                if (group.Value == null || !IsValidXDataCode(group.TypeCode))
                 {
                     if (parameter == null)
                     {
@@ -1138,23 +1238,37 @@ namespace GeometryHelper.Dxf
                     }
 
                     throw new ArgumentException(
-                        "Extended data has groups from 1000 to 1071 alone: " + group + " is not one.",
+                        "Extended data uses only DXF extended-data group codes: " + group + " is not one.",
                         parameter
                     );
                 }
 
                 if (group.TypeCode == 1001)
                 {
-                    string name = group.Value.Trim();
-
-                    if (name.Length == 0 && parameter != null)
+                    if (parameter != null && braceDepth != 0)
                     {
                         throw new ArgumentException(
-                            "The group 1001 that opens an application's extended data names it, and this one names none.",
+                            "Extended data has an unmatched '{' in group 1002 before application " + group.Value + ".",
                             parameter
                         );
                     }
 
+                    string name = group.Value.Trim();
+
+                    if (parameter != null)
+                    {
+                        if (name.Length == 0)
+                        {
+                            throw new ArgumentException(
+                                "The group 1001 that opens an application's extended data names it, and this one names none.",
+                                parameter
+                            );
+                        }
+
+                        DxfSymbolTable.CheckName(name, parameter);
+                    }
+
+                    braceDepth = 0;
                     current = new List<DxfTypedValue> { group };
                     applications.Add(new KeyValuePair<string, List<DxfTypedValue>>(name, current));
                     continue;
@@ -1175,7 +1289,38 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
+                if (parameter != null && group.TypeCode == 1002)
+                {
+                    string control = group.Value.Trim();
+
+                    if (control == "{")
+                    {
+                        braceDepth++;
+                    }
+                    else if (control == "}")
+                    {
+                        if (braceDepth == 0)
+                        {
+                            throw new ArgumentException("Extended data has an unmatched '}' in group 1002.", parameter);
+                        }
+
+                        braceDepth--;
+                    }
+                    else
+                    {
+                        throw new ArgumentException(
+                            "Extended data group 1002 must be '{' or '}': '" + group.Value + "' is neither.",
+                            parameter
+                        );
+                    }
+                }
+
                 current.Add(group);
+            }
+
+            if (parameter != null && braceDepth != 0)
+            {
+                throw new ArgumentException("Extended data has an unmatched '{' in group 1002.", parameter);
             }
 
             return applications;

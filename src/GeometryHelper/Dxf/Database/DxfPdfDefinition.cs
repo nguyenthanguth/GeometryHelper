@@ -49,6 +49,9 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(itemName));
             }
 
+            DxfTypedValue.CheckSingleLine(sourceFileName, nameof(sourceFileName));
+            DxfTypedValue.CheckSingleLine(itemName, nameof(itemName));
+
             _made = new List<KeyValuePair<int, string>>
             {
                 new KeyValuePair<int, string>(1, sourceFileName),
@@ -75,6 +78,8 @@ namespace GeometryHelper.Dxf
                 {
                     throw new ArgumentNullException(nameof(value));
                 }
+
+                DxfTypedValue.CheckSingleLine(value, nameof(value));
 
                 if (!string.Equals(value, SourceFileName, StringComparison.Ordinal))
                 {
@@ -340,7 +345,7 @@ namespace GeometryHelper.Dxf
 
                 string key = string.IsNullOrWhiteSpace(entry.Key)
                     ? SuggestName(current, oldDefinition.SourceFileName, oldDefinition.ItemName)
-                    : UniqueName(current, entry.Key);
+                    : current.UniqueName(entry.Key);
 
                 var moved = new DxfPdfDefinition(oldDefinition.SourceFileName, oldDefinition.ItemName);
                 current.SetAt(key, moved);
@@ -411,25 +416,7 @@ namespace GeometryHelper.Dxf
             string name = path.Substring(path.LastIndexOfAny(new[] { '\\', '/' }) + 1);
             int dot = name.LastIndexOf('.');
             name = (dot > 0 ? name.Substring(0, dot) : name) + " - Page_" + itemName;
-            return UniqueName(pdfDictionary, name);
-        }
-
-        private static string UniqueName(DxfDBDictionary pdfDictionary, string name)
-        {
-            if (!pdfDictionary.Contains(name))
-            {
-                return name;
-            }
-
-            for (long n = 1; ; n++)
-            {
-                string next = name + "_" + n.ToString(CultureInfo.InvariantCulture);
-
-                if (!pdfDictionary.Contains(next))
-                {
-                    return next;
-                }
-            }
+            return pdfDictionary.UniqueName(name);
         }
 
         /// <summary>Gives the definition as a line for debugging: its type, its handle, its path and its page.</summary>

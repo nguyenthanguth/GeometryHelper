@@ -438,6 +438,11 @@ namespace GeometryHelper.Dxf
         /// <summary>The colour of an index: BYBLOCK for 0, BYLAYER for 256 and beyond, the index's below; turned off, as a layer's below nought, the same.</summary>
         internal static DxfColor OfIndex(int index)
         {
+            if (index == int.MinValue)
+            {
+                return ByLayer;
+            }
+
             index = Math.Abs(index);
 
             if (index == 0)
@@ -461,7 +466,7 @@ namespace GeometryHelper.Dxf
         {
             rgb &= 0xFFFFFF;
 
-            if (index.HasValue && Math.Abs(index.Value) <= 256)
+            if (index.HasValue && index.Value >= -256 && index.Value <= 256)
             {
                 return new DxfColor(DxfColorMethod.ByColor, (short)Math.Abs(index.Value), rgb, name);
             }

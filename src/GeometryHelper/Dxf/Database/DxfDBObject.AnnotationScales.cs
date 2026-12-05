@@ -275,6 +275,7 @@ namespace GeometryHelper.Dxf
 
             string type = ContextTypeOf(kind);
             file.AddClass(type, ClassOf(type), 1153);
+            file.CountClass(type);
 
             if (kind == "MULTILEADER")
             {
@@ -313,6 +314,7 @@ namespace GeometryHelper.Dxf
             TextContext(groups, true);
             string type = DxfDBText.AttributeContextType;
             file.AddClass(type, ClassOf(type), 1153);
+            file.CountClass(type);
             WriteContext(EnsureContextDictionary(_item), type, scale, true, groups);
         }
 
@@ -848,6 +850,7 @@ namespace GeometryHelper.Dxf
             IReadOnlyList<DxfTypedValue> groups = source.File.ObjectGroupsOf(source);
             string type = source.Type;
             owner.File.AddClass(type, ClassOf(type), 1153);
+            owner.File.CountClass(type);
 
             scales.Add(NextContextKey(scales), type, b =>
             {
@@ -955,6 +958,7 @@ namespace GeometryHelper.Dxf
             DxfFile file = insert.File;
             DxfDBDictionary scales = EnsureContextDictionary(insert);
             file.AddClass(DxfBlockReference.ContextType, "AcDbBlkRefObjectContextData", 1153);
+            file.CountClass(DxfBlockReference.ContextType);
             var groups = new List<KeyValuePair<int, string>>
             {
                 Pair(50, RecordNumber(insert, 50, 0.0)),

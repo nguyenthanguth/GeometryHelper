@@ -322,7 +322,15 @@ namespace GeometryHelper.Dxf
                     throw new InvalidOperationException("The view " + Name + " is in no file, and is given no layout.");
                 }
 
-                if (value != null && !Item.File.Database.Layouts.Any(l => l.Handle == value.Handle))
+                if (
+                    value != null
+                    && (
+                        value.Item == null
+                        || value.IsErased
+                        || value.Item.File != Item.File
+                        || !Item.File.Database.Layouts.Any(l => ReferenceEquals(l, value))
+                    )
+                )
                 {
                     throw new ArgumentException("The layout is not one of the drawing's.", nameof(value));
                 }

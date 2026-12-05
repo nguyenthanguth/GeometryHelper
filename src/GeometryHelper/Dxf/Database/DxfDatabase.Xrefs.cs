@@ -559,28 +559,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 RenameRecords(File, table, kept);
-
-                if (table == "LAYER")
-                {
-                    File.Rename(
-                        new[] { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" },
-                        (type, code) => code == 8 && type != "XRECORD",
-                        1003,
-                        map
-                    );
-
-                    foreach (string layer in kept.Values)
-                    {
-                        if (LayerTable.Has(layer) && LayerTable[layer].GetXDataForApplication(XrefOverrides) != null)
-                        {
-                            LayerTable[layer].XData = new[] { new DxfTypedValue(1001, XrefOverrides) };
-                        }
-                    }
-                }
-                else if (table == "LTYPE")
-                {
-                    File.Rename(new[] { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" }, NamesLinetype, -1, map);
-                }
+                RenameDependentReferences(table, map, kept.Values);
             }
 
             foreach (DxfBlockTableRecord block in BlockTable)
@@ -636,7 +615,18 @@ namespace GeometryHelper.Dxf
             }
 
             RenameRecords(File, table, map);
+            RenameDependentReferences(table, map, map.Values);
 
+            return map.Count;
+        }
+
+        /// <summary>Updates entity, object and header references after dependent records of a table were renamed or merged.</summary>
+        private void RenameDependentReferences(
+            string table,
+            Dictionary<string, string> map,
+            IEnumerable<string> keptLayers
+        )
+        {
             if (table == "LAYER")
             {
                 File.Rename(
@@ -646,7 +636,7 @@ namespace GeometryHelper.Dxf
                     map
                 );
 
-                foreach (string layer in map.Values)
+                foreach (string layer in keptLayers)
                 {
                     if (LayerTable.Has(layer) && LayerTable[layer].GetXDataForApplication(XrefOverrides) != null)
                     {
@@ -658,8 +648,27 @@ namespace GeometryHelper.Dxf
             {
                 File.Rename(new[] { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" }, NamesLinetype, -1, map);
             }
+            else if (table == "STYLE")
+            {
+                File.Rename(new[] { "ENTITIES", "BLOCKS", "OBJECTS" }, DxfTextStyleTableRecord.NamesStyle, -1, map);
+                RenameHeaderReference("$TEXTSTYLE", 7, map);
+                RenameHeaderReference("$DIMTXSTY", 7, map);
+            }
+            else if (table == "DIMSTYLE")
+            {
+                File.Rename(new[] { "ENTITIES", "BLOCKS" }, DxfDimStyleTableRecord.NamesDimStyle, -1, map);
+                RenameHeaderReference("$DIMSTYLE", 2, map);
+            }
+        }
 
-            return map.Count;
+        private void RenameHeaderReference(string variable, int code, Dictionary<string, string> map)
+        {
+            string current = Name(variable, code, string.Empty);
+
+            if (current.Length > 0 && map.TryGetValue(current, out string renamed))
+            {
+                File.SetHeader(variable, new[] { new DxfTypedValue(code, renamed) });
+            }
         }
 
         // The application whose extended data says which properties of a layer of an external reference the drawing changed.

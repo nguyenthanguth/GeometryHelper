@@ -430,7 +430,7 @@ namespace GeometryHelper.Dxf
         {
             List<Pair> pairs = PairsOf(record);
             int data = DataAt(record, pairs);
-            bool drawing = record.Type == "INSERT" || record.Type == "DIMENSION" || record.Type == "ACAD_TABLE";
+            bool drawing = DxfBlockTableRecord.NamesBlockEntity(record.Type);
             bool styled = record.Type == "DIMSTYLE";
             bool braced = false;
 

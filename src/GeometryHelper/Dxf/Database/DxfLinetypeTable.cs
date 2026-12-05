@@ -324,7 +324,7 @@ namespace GeometryHelper.Dxf
         public void SetDashLengthAt(int index, double value)
         {
             Guard.Finite(value, nameof(value), "The length of a dash has to be a finite number.");
-            Change(index, d => d.Length = value);
+            Change(index, d => d.Length = value, false);
         }
 
         /// <summary>
@@ -369,7 +369,12 @@ namespace GeometryHelper.Dxf
         {
             if (
                 value != null
-                && (value.Item == null || value.Handle == null || (Item != null && value.Item.File != Item.File))
+                && (
+                    value.Item == null
+                    || value.IsErased
+                    || value.Handle == null
+                    || (Item != null && value.Item.File != Item.File)
+                )
             )
             {
                 throw new ArgumentException(
@@ -719,12 +724,12 @@ namespace GeometryHelper.Dxf
             {
                 Dash dash = _dashes[i];
 
-                if (_styles[i] != null && _styles[i].Item.File != file)
+                if (_styles[i] != null && (_styles[i].IsErased || _styles[i].Item.File != file))
                 {
                     throw new ArgumentException(
                         "The dash "
                             + i.ToString(CultureInfo.InvariantCulture)
-                            + " is drawn in a text style of another file.",
+                            + " is drawn in a text style that is erased or of another file.",
                         "value"
                     );
                 }
@@ -807,27 +812,28 @@ namespace GeometryHelper.Dxf
         /// its 340 where it names a style, its 46, 50, 44 and 45, and its 9 where it has a text; each value the change leaves as
         /// it was keeping its text. Nothing where the dash is as it was.
         /// </summary>
-        private void Change(int index, Action<Dash.Values> change)
+        private void Change(int index, Action<Dash.Values> change, bool complexChange = true)
         {
             List<Dash> dashes = Dashes();
             Dash dash = DashAt(index);
-            Dash.Values values = dash.Read();
-            change(values);
             bool markers = Item == null || Item.File.HasMarkers;
-            Dash written = dash.Written(values, markers);
 
-            if (written.Same(dash))
-            {
-                return;
-            }
-
-            if (!markers && written.IsComplex)
+            if (!markers && complexChange)
             {
                 throw new InvalidOperationException(
                     "A DXF of version "
                         + (Item.File.Version ?? "R12")
                         + " has no complex linetypes, which came with R13 (AC1012)."
                 );
+            }
+
+            Dash.Values values = dash.Read();
+            change(values);
+            Dash written = dash.Written(values, markers);
+
+            if (written.Same(dash))
+            {
+                return;
             }
 
             dashes[index] = written;
@@ -914,28 +920,13 @@ namespace GeometryHelper.Dxf
             internal Dash Written(Values values, bool markers)
             {
                 bool text = values.Text.Length > 0;
-                bool complex =
-                    text
-                    || values.Shape != 0
-                    || values.Style != null
-                    || values.Absolute
-                    || values.Scale != 0.0
-                    || values.Rotation != 0.0
-                    || values.X != 0.0
-                    || values.Y != 0.0
-                    || IsComplex;
+                bool complex = text || values.Shape != 0;
                 var dash = new Dash();
                 dash.Real(this, 49, values.Length);
 
                 if (markers || Text(74) != null)
                 {
-                    int flags =
-                        (values.Absolute ? 1 : 0)
-                        | (
-                            text ? 2
-                            : values.Shape != 0 ? 4
-                            : 0
-                        );
+                    int flags = !complex ? 0 : (values.Absolute ? 1 : 0) | (text ? 2 : 4);
                     dash.Whole(this, 74, flags);
                 }
 
