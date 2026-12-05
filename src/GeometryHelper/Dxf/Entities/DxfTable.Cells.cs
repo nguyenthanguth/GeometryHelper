@@ -784,18 +784,20 @@ namespace GeometryHelper.Dxf
             thousands = '\0';
             mark = '\0';
             string bare = format ?? string.Empty;
-            Match group = Regex.Match(bare, @"%th(?:(\d{1,5})|\[\\?(.)\])");
-            Match point = Regex.Match(bare, @"%ds(\d{1,5})");
+            Match group = Regex.Match(bare, @"%th(?:(\d{1,5})|\[\\?(.)\])", RegexOptions.ECMAScript);
+            Match point = Regex.Match(bare, @"%ds(\d{1,5})", RegexOptions.ECMAScript);
 
             if (group.Success)
             {
-                thousands = group.Groups[1].Success ? (char)int.Parse(group.Groups[1].Value) : group.Groups[2].Value[0];
+                thousands = group.Groups[1].Success
+                    ? (char)int.Parse(group.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture)
+                    : group.Groups[2].Value[0];
                 bare = bare.Replace(group.Value, string.Empty);
             }
 
             if (point.Success)
             {
-                mark = (char)int.Parse(point.Groups[1].Value);
+                mark = (char)int.Parse(point.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
                 bare = bare.Replace(point.Value, string.Empty);
             }
 

@@ -542,6 +542,8 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
+                bool sawCcw = false;
+
                 for (int i = 1; i < moved.Count; i++)
                 {
                     int code = moved[i].Key;
@@ -604,6 +606,7 @@ namespace GeometryHelper.Dxf
                     }
                     else if (code == 73 && reflects && (Type == 2 || Type == 3))
                     {
+                        sawCcw = true;
                         moved[i] = G(73, Ccw ? 0 : 1);
                     }
                     else if ((code == 50 || code == 51) && (Type == 2 || (Type == 3 && !whole)))
@@ -613,6 +616,11 @@ namespace GeometryHelper.Dxf
                             code == 50 ? (Ccw ? newStart : 360.0 - newEnd) : (Ccw ? newEnd : 360.0 - newStart);
                         moved[i] = G(code, value);
                     }
+                }
+
+                if (reflects && (Type == 2 || Type == 3) && !sawCcw)
+                {
+                    moved.Add(G(73, Ccw ? 0 : 1));
                 }
 
                 return moved;

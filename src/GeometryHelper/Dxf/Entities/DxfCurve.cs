@@ -92,6 +92,16 @@ namespace GeometryHelper.Dxf
         {
             get
             {
+                switch (this)
+                {
+                    case DxfPolyline lw:
+                        return lw.Closed;
+                    case DxfPolyline2d p2:
+                        return p2.Closed;
+                    case DxfPolyline3d p3:
+                        return p3.Closed;
+                }
+
                 object shape = GetGeCurve();
                 return shape is GeoCircle3
                     || shape is GeoEllipse3

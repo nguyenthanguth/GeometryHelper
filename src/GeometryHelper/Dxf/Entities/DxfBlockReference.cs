@@ -1698,13 +1698,20 @@ namespace GeometryHelper.Dxf
                 Inverse = inverse,
                 Clip = clip,
             };
-            DxfItem made = ExtensionDictionary.Add(FilterEntry, "DICTIONARY", b =>
+            DxfDBDictionary filters = ExtensionDictionary.Contains(FilterEntry)
+                ? ExtensionDictionary.GetAt(FilterEntry) as DxfDBDictionary
+                : null;
+
+            if (filters == null)
             {
-                b.Group(100, "AcDbDictionary");
-                b.Group(280, "1");
-                b.Group(281, "1");
-            });
-            var filters = (DxfDBDictionary)DxfDBObject.OfObject(made);
+                DxfItem made = ExtensionDictionary.Add(FilterEntry, "DICTIONARY", b =>
+                {
+                    b.Group(100, "AcDbDictionary");
+                    b.Group(280, "1");
+                    b.Group(281, "1");
+                });
+                filters = (DxfDBDictionary)DxfDBObject.OfObject(made);
+            }
             List<KeyValuePair<int, string>> groups = state.Groups();
             filters.Add(SpatialEntry, "SPATIAL_FILTER", b =>
             {
@@ -3087,13 +3094,33 @@ namespace GeometryHelper.Dxf
             Group(8, "0");
             Group(2, "EXPLODED");
 
-            foreach (int code in new[] { 10, 20, 30, 41, 42, 43, 50, 210, 220, 230 })
+            if (Shown(out _) != null)
             {
-                string value = GetString(code);
-
-                if (value != null)
+                GeoVector3 normal = Normal;
+                GeoPoint3 pos = WorldToOcs(normal, Position);
+                GeoVector3 scale = ScaleFactors;
+                double degrees = Rotation * (180.0 / Math.PI);
+                Group(10, Numbers.Exact(pos.X + 0.0));
+                Group(20, Numbers.Exact(pos.Y + 0.0));
+                Group(30, Numbers.Exact(pos.Z + 0.0));
+                Group(41, Numbers.Exact(scale.X + 0.0));
+                Group(42, Numbers.Exact(scale.Y + 0.0));
+                Group(43, Numbers.Exact(scale.Z + 0.0));
+                Group(50, Numbers.Exact(degrees + 0.0));
+                Group(210, Numbers.Exact(normal.X + 0.0));
+                Group(220, Numbers.Exact(normal.Y + 0.0));
+                Group(230, Numbers.Exact(normal.Z + 0.0));
+            }
+            else
+            {
+                foreach (int code in new[] { 10, 20, 30, 41, 42, 43, 50, 210, 220, 230 })
                 {
-                    Group(code, value);
+                    string value = GetString(code);
+
+                    if (value != null)
+                    {
+                        Group(code, value);
+                    }
                 }
             }
 

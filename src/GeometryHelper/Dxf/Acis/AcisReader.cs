@@ -78,116 +78,153 @@ namespace GeometryHelper.Dxf
                 text.Append(lines[i]).Append(' ');
             }
 
-            foreach (string piece in text.ToString().Split('#'))
-            {
-                Record record = SatRecord(piece);
+            string all = text.ToString();
+            int at = 0;
 
-                if (record != null)
+            while (at < all.Length)
+            {
+                SkipWhite(all, ref at);
+
+                if (at >= all.Length)
                 {
-                    records.Add(record);
+                    break;
                 }
+
+                if (all[at] == '#')
+                {
+                    at++;
+                    continue;
+                }
+
+                var record = new Record();
+                string name = SatWord(all, ref at, out bool ended);
+
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                record.Name = name;
+
+                while (!ended && at < all.Length)
+                {
+                    SkipWhite(all, ref at);
+
+                    if (at >= all.Length)
+                    {
+                        break;
+                    }
+
+                    if (all[at] == '#')
+                    {
+                        at++;
+                        break;
+                    }
+
+                    string word = SatWord(all, ref at, out ended);
+
+                    if (word.Length == 0)
+                    {
+                        break;
+                    }
+
+                    if (
+                        word[0] == '$'
+                        && int.TryParse(
+                            word.Substring(1),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int pointer
+                        )
+                    )
+                    {
+                        record.Tokens.Add(new Token('p', pointer, null));
+                    }
+                    else if (
+                        word[0] == '@'
+                        && int.TryParse(
+                            word.Substring(1),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int length
+                        )
+                    )
+                    {
+                        if (length < 0)
+                        {
+                            return null;
+                        }
+
+                        // A text: its length, then that many letters after one space (or tab), keeping any '#' inside.
+                        int start = at < all.Length && (all[at] == ' ' || all[at] == '\t') ? at + 1 : at;
+                        int count = Math.Min(length, all.Length - start);
+                        record.Tokens.Add(new Token('s', 0.0, all.Substring(start, count)));
+                        at = start + count;
+                    }
+                    else if (Numbers.TryRead(word, out double number))
+                    {
+                        record.Tokens.Add(new Token('d', number, null));
+                    }
+                    else
+                    {
+                        switch (word)
+                        {
+                            case "forward":
+                            case "forward_v":
+                            case "single":
+                            case "out":
+                            case "I":
+                                record.Tokens.Add(new Token('b', 0.0, null));
+                                break;
+                            case "reversed":
+                            case "reverse_v":
+                            case "double":
+                            case "in":
+                            case "F":
+                                record.Tokens.Add(new Token('b', 1.0, null));
+                                break;
+                            default:
+                                record.Tokens.Add(new Token('s', 0.0, word));
+                                break;
+                        }
+                    }
+                }
+
+                records.Add(record);
             }
 
             return records;
         }
 
-        private static Record SatRecord(string piece)
+        private static bool IsSatWhite(char c) => c == ' ' || c == '\t' || c == '\r' || c == '\n';
+
+        private static void SkipWhite(string text, ref int at)
         {
-            string trimmed = piece.Trim();
-
-            if (trimmed.Length == 0)
+            while (at < text.Length && IsSatWhite(text[at]))
             {
-                return null;
+                at++;
             }
-
-            var record = new Record();
-            int at = 0;
-            record.Name = Word(trimmed, ref at);
-
-            while (at < trimmed.Length)
-            {
-                string word = Word(trimmed, ref at);
-
-                if (word.Length == 0)
-                {
-                    break;
-                }
-
-                if (
-                    word[0] == '$'
-                    && int.TryParse(
-                        word.Substring(1),
-                        NumberStyles.Integer,
-                        CultureInfo.InvariantCulture,
-                        out int pointer
-                    )
-                )
-                {
-                    record.Tokens.Add(new Token('p', pointer, null));
-                }
-                else if (
-                    word[0] == '@'
-                    && int.TryParse(
-                        word.Substring(1),
-                        NumberStyles.Integer,
-                        CultureInfo.InvariantCulture,
-                        out int length
-                    )
-                )
-                {
-                    // A text: its length, then that many letters after one space.
-                    int start = Math.Min(at + 1, trimmed.Length);
-                    int count = Math.Min(length, trimmed.Length - start);
-                    record.Tokens.Add(new Token('s', 0.0, trimmed.Substring(start, count)));
-                    at = start + count;
-                }
-                else if (Numbers.TryRead(word, out double number))
-                {
-                    record.Tokens.Add(new Token('d', number, null));
-                }
-                else
-                {
-                    switch (word)
-                    {
-                        case "forward":
-                        case "forward_v":
-                        case "single":
-                        case "out":
-                        case "I":
-                            record.Tokens.Add(new Token('b', 0.0, null));
-                            break;
-                        case "reversed":
-                        case "reverse_v":
-                        case "double":
-                        case "in":
-                        case "F":
-                            record.Tokens.Add(new Token('b', 1.0, null));
-                            break;
-                        default:
-                            record.Tokens.Add(new Token('s', 0.0, word));
-                            break;
-                    }
-                }
-            }
-
-            return record;
         }
 
-        private static string Word(string text, ref int at)
+        private static string SatWord(string text, ref int at, out bool ended)
         {
-            while (at < text.Length && text[at] == ' ')
-            {
-                at++;
-            }
-
+            ended = false;
             int start = at;
 
-            while (at < text.Length && text[at] != ' ')
+            while (at < text.Length && !IsSatWhite(text[at]) && text[at] != '#')
             {
                 at++;
             }
 
-            return text.Substring(start, at - start);
+            string word = text.Substring(start, at - start);
+
+            if (at < text.Length && text[at] == '#')
+            {
+                at++;
+                ended = true;
+            }
+
+            return word;
         }
 
         /// <summary>The body in SAB bytes; null where they hold no planar body or are not SAB as AutoCAD writes it.</summary>
@@ -252,7 +289,18 @@ namespace GeometryHelper.Dxf
                     case 0x0E:
                     case 0x0D:
                     {
+                        if (at >= sab.Length)
+                        {
+                            throw new FormatException("Truncated SAB name.");
+                        }
+
                         int length = sab[at++];
+
+                        if (length > sab.Length - at)
+                        {
+                            throw new FormatException("Truncated SAB name.");
+                        }
+
                         string part = Encoding.ASCII.GetString(sab, at, length);
                         at += length;
                         name.Append(part);
@@ -282,6 +330,7 @@ namespace GeometryHelper.Dxf
                         break;
                     case 0x04:
                     case 0x15:
+                    case 0x17:
                     case 0x03:
                     case 0x02:
                     case 0x0C:
@@ -289,10 +338,18 @@ namespace GeometryHelper.Dxf
                         int size =
                             tag == 0x02 ? 1
                             : tag == 0x03 ? 2
+                            : tag == 0x17 ? 8
                             : 4;
+
+                        if (size > sab.Length - at)
+                        {
+                            throw new FormatException("Truncated SAB integer.");
+                        }
+
                         long value =
                             size == 1 ? sab[at]
                             : size == 2 ? BitConverter.ToInt16(sab, at)
+                            : size == 8 ? BitConverter.ToInt64(sab, at)
                             : BitConverter.ToInt32(sab, at);
                         at += size;
 
@@ -304,18 +361,44 @@ namespace GeometryHelper.Dxf
                         break;
                     }
                     case 0x06:
+                    {
+                        if (8 > sab.Length - at)
+                        {
+                            throw new FormatException("Truncated SAB double.");
+                        }
+
+                        double number = BitConverter.ToDouble(sab, at);
+
+                        if (double.IsNaN(number) || double.IsInfinity(number))
+                        {
+                            throw new FormatException("Non-finite SAB double.");
+                        }
+
                         if (!head)
                         {
-                            record.Tokens.Add(new Token('d', BitConverter.ToDouble(sab, at), null));
+                            record.Tokens.Add(new Token('d', number, null));
                         }
 
                         at += 8;
                         break;
+                    }
                     case 0x13:
                     case 0x14:
+                        if (24 > sab.Length - at)
+                        {
+                            throw new FormatException("Truncated SAB vector.");
+                        }
+
                         for (int i = 0; i < 3; i++)
                         {
-                            record.Tokens.Add(new Token('d', BitConverter.ToDouble(sab, at + 8 * i), null));
+                            double number = BitConverter.ToDouble(sab, at + 8 * i);
+
+                            if (double.IsNaN(number) || double.IsInfinity(number))
+                            {
+                                throw new FormatException("Non-finite SAB vector.");
+                            }
+
+                            record.Tokens.Add(new Token('d', number, null));
                         }
 
                         at += 24;
@@ -332,17 +415,31 @@ namespace GeometryHelper.Dxf
                             tag == 0x07 ? 1
                             : tag == 0x08 ? 2
                             : 4;
-                        int length =
+
+                        if (lengthBytes > sab.Length - at)
+                        {
+                            throw new FormatException("Truncated SAB string length.");
+                        }
+
+                        uint rawLength =
                             lengthBytes == 1 ? sab[at]
                             : lengthBytes == 2 ? BitConverter.ToUInt16(sab, at)
-                            : (int)BitConverter.ToUInt32(sab, at);
-                        at += lengthBytes + length;
+                            : BitConverter.ToUInt32(sab, at);
+                        at += lengthBytes;
+
+                        if (rawLength > (uint)(sab.Length - at))
+                        {
+                            throw new FormatException("Truncated SAB string.");
+                        }
+
+                        int length = (int)rawLength;
 
                         if (!head)
                         {
-                            record.Tokens.Add(new Token('s', 0.0, Encoding.ASCII.GetString(sab, at - length, length)));
+                            record.Tokens.Add(new Token('s', 0.0, Encoding.ASCII.GetString(sab, at, length)));
                         }
 
+                        at += length;
                         break;
                     }
                     case 0x0F:
@@ -388,12 +485,33 @@ namespace GeometryHelper.Dxf
 
             try
             {
+                var seenLumps = new HashSet<Record>();
+
                 for (Record lump = At(Field(body, o)); lump != null; lump = At(Field(lump, o)))
                 {
+                    if (!seenLumps.Add(lump))
+                    {
+                        return null;
+                    }
+
+                    var seenShells = new HashSet<Record>();
+
                     for (Record shell = At(Field(lump, o + 1)); shell != null; shell = At(Field(shell, o)))
                     {
+                        if (!seenShells.Add(shell))
+                        {
+                            return null;
+                        }
+
+                        var seenFaces = new HashSet<Record>();
+
                         for (Record face = At(Field(shell, o + 2)); face != null; face = At(Field(face, o)))
                         {
+                            if (!seenFaces.Add(face))
+                            {
+                                return null;
+                            }
+
                             AcisFace read = Face(face, o, history, At, Field);
 
                             if (read == null)
@@ -405,23 +523,23 @@ namespace GeometryHelper.Dxf
                         }
                     }
                 }
+
+                if (faces.Count == 0)
+                {
+                    return null;
+                }
+
+                // AutoCAD moves and turns a body by a transform record it keeps beside the geometry (a scale it writes into the geometry);
+                // the record has no history pointer, so its own fields start one place sooner than the others'.
+                Record transform = At(Field(body, o + 2));
+                return transform != null && transform.Name == "transform"
+                    ? Moved(new AcisBody(faces), transform, history ? 2 : 1)
+                    : new AcisBody(faces);
             }
             catch (Exception e) when (e is InvalidOperationException || e is NotSupportedException)
             {
                 return null;
             }
-
-            if (faces.Count == 0)
-            {
-                return null;
-            }
-
-            // AutoCAD moves and turns a body by a transform record it keeps beside the geometry (a scale it writes into the geometry);
-            // the record has no history pointer, so its own fields start one place sooner than the others'.
-            Record transform = At(Field(body, o + 2));
-            return transform != null && transform.Name == "transform"
-                ? Moved(new AcisBody(faces), transform, history ? 2 : 1)
-                : new AcisBody(faces);
         }
 
         /// <summary>
@@ -452,12 +570,33 @@ namespace GeometryHelper.Dxf
             var items = new List<AcisWire>();
             int skipped = 0;
 
+            var seenLumps = new HashSet<Record>();
+
             for (Record lump = At(Field(body, o)); lump != null; lump = At(Field(lump, o)))
             {
+                if (!seenLumps.Add(lump))
+                {
+                    return null;
+                }
+
+                var seenShells = new HashSet<Record>();
+
                 for (Record shell = At(Field(lump, o + 1)); shell != null; shell = At(Field(shell, o)))
                 {
+                    if (!seenShells.Add(shell))
+                    {
+                        return null;
+                    }
+
+                    var seenFaces = new HashSet<Record>();
+
                     for (Record face = At(Field(shell, o + 2)); face != null; face = At(Field(face, o)))
                     {
+                        if (!seenFaces.Add(face))
+                        {
+                            return null;
+                        }
+
                         Record surface = At(Field(face, o + 4));
                         bool planar = surface != null && surface.Name == "plane-surface";
                         AcisVec normal = default(AcisVec);
@@ -472,8 +611,14 @@ namespace GeometryHelper.Dxf
                             }
                         }
 
+                        var seenLoops = new HashSet<Record>();
+
                         for (Record loop = At(Field(face, o + 1)); loop != null; loop = At(Field(loop, o)))
                         {
+                            if (!seenLoops.Add(loop))
+                            {
+                                return null;
+                            }
                             Record first = At(Field(loop, o + 1));
                             Record coedge = first;
                             int guard = 0;
@@ -576,11 +721,27 @@ namespace GeometryHelper.Dxf
             double Number(int index) => transform.Tokens.Count > o + index ? transform.Tokens[o + index].Number : 0.0;
 
             double scale = Number(12);
+
+            if (double.IsNaN(scale) || double.IsInfinity(scale))
+            {
+                return false;
+            }
+
             bool identity = Math.Abs(scale - 1.0) < 1E-15;
 
-            for (int i = 0; i < 12 && identity; i++)
+            for (int i = 0; i < 12; i++)
             {
-                identity = Math.Abs(Number(i) - (i < 9 && i % 4 == 0 ? 1.0 : 0.0)) < 1E-15;
+                double value = Number(i);
+
+                if (double.IsNaN(value) || double.IsInfinity(value))
+                {
+                    return false;
+                }
+
+                if (identity)
+                {
+                    identity = Math.Abs(value - (i < 9 && i % 4 == 0 ? 1.0 : 0.0)) < 1E-15;
+                }
             }
 
             if (identity)
@@ -637,11 +798,23 @@ namespace GeometryHelper.Dxf
             }
 
             var loops = new List<AcisLoop>();
+            var seenLoops = new HashSet<Record>();
 
             for (Record loop = at(field(face, o + 1)); loop != null; loop = at(field(loop, o)))
             {
+                if (!seenLoops.Add(loop))
+                {
+                    return null;
+                }
+
                 var curves = new List<AcisCurve>();
                 Record first = at(field(loop, o + 1));
+
+                if (first == null)
+                {
+                    return null;
+                }
+
                 Record coedge = first;
 
                 do
@@ -672,7 +845,7 @@ namespace GeometryHelper.Dxf
                 loops.Add(new AcisLoop(curves, turn.Dot(normal) < 0.0));
             }
 
-            return new AcisFace(origin, normal, loops);
+            return loops.Count == 0 ? null : new AcisFace(origin, normal, loops);
         }
 
         private static AcisVec Vec(Record record, int index, Func<Record, int, Token> field) =>
@@ -711,10 +884,12 @@ namespace GeometryHelper.Dxf
 
             AcisVec start = PointOf(startVertex, o, at, field);
             AcisVec end = PointOf(endVertex, o, at, field);
+            bool edgeReversed = field(edge, senseAt).Number != 0.0;
             AcisCurve read;
 
             if (curve.Name == "straight-curve")
             {
+                // The edge always runs from startVertex to endVertex regardless of the underlying straight-curve's direction.
                 read = AcisCurve.Line(start, end);
             }
             else if (curve.Name == "ellipse-curve")
@@ -723,11 +898,13 @@ namespace GeometryHelper.Dxf
                 AcisVec normal = Vec(curve, o + 3, field);
                 AcisVec major = Vec(curve, o + 6, field);
                 double ratio = field(curve, o + 9).Number;
+                AcisVec edgeNormal = edgeReversed ? -normal : normal;
                 double t0;
                 double t1;
 
                 if (history)
                 {
+                    // For a reversed edge, ACIS parameterizes the edge as C(-s) on [t0, t1], which is the ellipse with -normal and [t0, t1].
                     t0 = field(edge, o + 1).Number;
                     t1 = field(edge, o + 3).Number;
                 }
@@ -746,35 +923,50 @@ namespace GeometryHelper.Dxf
                         t0 = -Math.PI;
                         t1 = Math.PI;
                     }
-
-                    // AutoCAD's R2000 data of the result of a boolean gives an arc the bounds of its whole ellipse, or none, and
-                    // lets the two vertices of the edge cut it: the arc runs from one to the other along the curve.
-                    if (Math.Abs(t1 - t0 - 2.0 * Math.PI) < 1E-9 && start.DistanceTo(end) > 1E-9 * (1.0 + major.Length))
+                    else if (edgeReversed)
                     {
-                        AcisCurve whole = AcisCurve.Ellipse(centre, normal, major, ratio, 0.0, 1.0);
-                        t0 = whole.ParameterOf(start);
-                        t1 = whole.ParameterOf(end);
+                        double r0 = -t1;
+                        double r1 = -t0;
+                        t0 = r0;
+                        t1 = r1;
+                    }
 
-                        while (t1 <= t0)
+                    // In R2000 an edge carries no parameter bounds of its own: whenever the edge's two vertices are distinct
+                    // and the curve bounds do not match those vertices, trim the arc to start..end along edgeNormal.
+                    double scale = 1.0 + major.Length;
+
+                    if (start.DistanceTo(end) > 1E-9 * scale)
+                    {
+                        AcisCurve candidate = AcisCurve.Ellipse(centre, edgeNormal, major, ratio, t0, t1);
+
+                        if (
+                            !finite0
+                            || !finite1
+                            || Math.Abs(t1 - t0 - 2.0 * Math.PI) < 1E-9
+                            || candidate.Start.DistanceTo(start) > 1E-6 * scale
+                            || candidate.End.DistanceTo(end) > 1E-6 * scale
+                        )
                         {
-                            t1 += 2.0 * Math.PI;
+                            AcisCurve whole = AcisCurve.Ellipse(centre, edgeNormal, major, ratio, 0.0, 1.0);
+                            t0 = whole.ParameterOf(start);
+                            t1 = whole.ParameterOf(end);
+
+                            while (t1 <= t0)
+                            {
+                                t1 += 2.0 * Math.PI;
+                            }
                         }
                     }
                 }
 
-                read = AcisCurve.Ellipse(centre, normal, major, ratio, t0, t1);
+                read = AcisCurve.Ellipse(centre, edgeNormal, major, ratio, t0, t1);
             }
             else
             {
                 throw new InvalidOperationException();
             }
 
-            // The edge's own sense says whether it runs against its curve; the coedge's whether the loop runs against the edge.
-            if (field(edge, senseAt).Number != 0.0)
-            {
-                read = read.Reversed();
-            }
-
+            // The coedge's sense says whether the loop runs against the edge.
             return alongLoop && field(coedge, o + 4).Number != 0.0 ? read.Reversed().MarkedAgainstEdge() : read;
         }
 

@@ -81,7 +81,7 @@ namespace GeometryHelper.Dxf
                 database.BlockTable.Add(picture);
                 DxfDimGroups g = Own();
                 g.Set(2, picture.Name, g.Base, Order);
-                g.Set(343, picture.Handle, g.Sub, Order);
+                g.Set(343, picture.Handle, Head(g), Order);
                 g.Write(Order);
             }
 
@@ -128,13 +128,13 @@ namespace GeometryHelper.Dxf
 
             if (styles != null && styles.Contains(current) && styles[current] != null)
             {
-                g.Set(342, styles[current].Handle, g.Sub, Order);
+                g.Set(342, styles[current].Handle, Head(g), Order);
             }
 
-            g.Set(343, picture.Handle, g.Sub, Order);
+            g.Set(343, picture.Handle, Head(g), Order);
 
             // The version number of the table's record (280) is AutoCAD's from R2010: a table made for an older drawing has none.
-            int version = file.Supports(1024) ? -1 : g.Find(280, g.Sub);
+            int version = file.Supports(1024) ? -1 : g.Find(280, Head(g));
 
             if (version >= 0)
             {
@@ -143,14 +143,30 @@ namespace GeometryHelper.Dxf
 
             if (!file.Supports(1021))
             {
-                // Before R2007 a cell holds its text alone, in 1.
+                // Before R2007 a cell uses the pre-R2007 form (177, text in 3/1 right after 145, then overrides, no 92 or
+                // CELL_VALUE), converted by the same CellDown rules as DxfVersionConverter.
                 var layout = new Layout(g);
+                var converted = new List<KeyValuePair<int, string>>();
 
                 for (int k = layout.CellStart.Count - 1; k >= 0; k--)
                 {
+                    int from = layout.CellStart[k];
                     int to = k + 1 < layout.CellStart.Count ? layout.CellStart[k + 1] : layout.CellsEnd;
-                    g.List.RemoveRange(layout.CellStart[k], to - layout.CellStart[k]);
-                    g.List.InsertRange(layout.CellStart[k], NewCell(false));
+                    converted.Clear();
+
+                    if (
+                        DxfVersionConverter.TryCellDown(
+                            g.List.GetRange(from, to - from),
+                            k + 1 == layout.CellStart.Count,
+                            file.IsPadded,
+                            h => file.ObjectItem(h)?.Type == "FIELD",
+                            converted
+                        )
+                    )
+                    {
+                        g.List.RemoveRange(from, to - from);
+                        g.List.InsertRange(from, converted);
+                    }
                 }
             }
 
@@ -158,6 +174,13 @@ namespace GeometryHelper.Dxf
             _freshPicture = picture.Name;
             file.AddClass("ACAD_TABLE", "AcDbTable", 1025, entity: true);
             file.CountClass("ACAD_TABLE");
+        }
+
+        /// <summary>The AcDbTable header range before the first cell (171), so setting 342/343 never lands inside a cell's group 2 text chunk.</summary>
+        private static DxfDimGroups.Range Head(DxfDimGroups g)
+        {
+            int firstCell = g.Find(171, g.Sub);
+            return new DxfDimGroups.Range(g.Sub.From, firstCell < 0 ? g.Sub.To : firstCell);
         }
 
         /// <summary>A table made in code, now in its drawing: its first row merged across as AutoCAD's title, and drawn in its block.</summary>

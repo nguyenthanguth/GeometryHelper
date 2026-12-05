@@ -107,21 +107,28 @@ namespace GeometryHelper.Dxf
             {
                 string wanted = database.MLeaderstyle;
                 string handle = null;
+                string fallback = null;
 
                 foreach (DxfDBDictionaryEntry entry in Styles(database))
                 {
-                    if (
-                        handle == null
-                        && entry.Value?.Handle != null
-                        && (
-                            string.Equals(entry.Key, wanted, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(entry.Key, "Standard", StringComparison.OrdinalIgnoreCase)
-                        )
-                    )
+                    if (entry.Value?.Handle == null)
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(entry.Key, wanted, StringComparison.OrdinalIgnoreCase))
                     {
                         handle = entry.Value.Handle;
+                        break;
+                    }
+
+                    if (fallback == null && string.Equals(entry.Key, "Standard", StringComparison.OrdinalIgnoreCase))
+                    {
+                        fallback = entry.Value.Handle;
                     }
                 }
+
+                handle = handle ?? fallback;
 
                 if (handle == null)
                 {
@@ -253,11 +260,14 @@ namespace GeometryHelper.Dxf
             bool flat = Math.Abs(planeX.Z) <= 1E-12 && Math.Abs(planeY.Z) <= 1E-12;
 
             // Past ezdxf, which looks at the lengths of the axes only: a shear keeps them as long as each other but no longer square.
-            double square = 1E-9 * x.DotProduct(x);
+            double xx = x.DotProduct(x);
+            double square = 1E-9 * xx;
 
             if (
-                !Close(x.DotProduct(x), y.DotProduct(y))
-                || (!flat && !Close(x.DotProduct(x), z.DotProduct(z)))
+                !(xx > 0.0)
+                || double.IsInfinity(xx)
+                || !Close(xx, y.DotProduct(y))
+                || (!flat && !Close(xx, z.DotProduct(z)))
                 || Math.Abs(x.DotProduct(y)) > square
                 || (!flat && (Math.Abs(x.DotProduct(z)) > square || Math.Abs(y.DotProduct(z)) > square))
             )
@@ -484,15 +494,20 @@ namespace GeometryHelper.Dxf
                 MovePoint(leader.Head, 10, transform.Transform, LeaderOrder, 0, -1);
                 GeoVector3 dogleg = PointOf(leader.Head, 11, new GeoPoint3(1.0, 0.0, 0.0)).ToVector();
                 double length = Num(Text(leader.Head, 40), 1.0);
-                GeoVector3 turned = transform.Transform(
-                    dogleg.Length > 0.0 ? dogleg.Multiply(length / dogleg.Length) : new GeoVector3(length, 0.0, 0.0)
+                GeoVector3 dir =
+                    dogleg.Length > 0.0 ? dogleg.Multiply(1.0 / dogleg.Length) : new GeoVector3(1.0, 0.0, 0.0);
+                GeoVector3 turned = transform.Transform(dir);
+                double turnedLength = turned.Length;
+                PutPoint(
+                    leader.Head,
+                    11,
+                    Pt(turnedLength > 0.0 ? turned.Multiply(1.0 / turnedLength) : dogleg),
+                    LeaderOrder
                 );
-                double newLength = turned.Length;
-                PutPoint(leader.Head, 11, Pt(newLength > 0.0 ? turned.Multiply(1.0 / newLength) : dogleg), LeaderOrder);
 
                 if (Text(leader.Head, 40) != null && !unscaled)
                 {
-                    PutNumber(leader.Head, 40, newLength, 0.0, LeaderOrder);
+                    PutNumber(leader.Head, 40, length * turnedLength, 0.0, LeaderOrder);
                 }
 
                 MoveAll(leader.Head, new[] { 12, 13 }, transform);

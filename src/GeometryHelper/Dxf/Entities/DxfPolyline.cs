@@ -60,6 +60,7 @@ namespace GeometryHelper.Dxf
             internal int CountFrom;
             internal int CountTo;
             internal int Count;
+            internal double Constant;
             internal Placed Placed;
         }
 
@@ -283,7 +284,14 @@ namespace GeometryHelper.Dxf
                 vertex.Add(new KeyValuePair<int, string>(91, "0"));
             }
 
-            if (startWidth != 0.0 || endWidth != 0.0)
+            double constant = Own().Constant;
+            bool breaksConstant = constant != 0.0 && (!Same(startWidth, constant) || !Same(endWidth, constant));
+
+            if (!breaksConstant && constant != 0.0)
+            {
+                // Matches ConstantWidth (43): keep 43 and leave per-vertex 40/41 off.
+            }
+            else if (startWidth != 0.0 || endWidth != 0.0)
             {
                 vertex.Add(new KeyValuePair<int, string>(40, Numbers.Exact(startWidth + 0.0)));
                 vertex.Add(new KeyValuePair<int, string>(41, Numbers.Exact(endWidth + 0.0)));
@@ -292,6 +300,16 @@ namespace GeometryHelper.Dxf
             if (bulge != 0.0)
             {
                 vertex.Add(new KeyValuePair<int, string>(42, Numbers.Exact(bulge + 0.0)));
+            }
+
+            if (breaksConstant)
+            {
+                vertices = Vertices();
+                DistributeConstantWidth(vertices, constant);
+                vertices.Insert(index, vertex);
+                Write(vertices);
+                SetString(43, null);
+                return;
             }
 
             if (!Splice(index, 0, vertex))
@@ -428,13 +446,28 @@ namespace GeometryHelper.Dxf
             set
             {
                 Guard.NonNegative(value, nameof(value), "A width has to be a finite number, nought or more.");
+                List<List<KeyValuePair<int, string>>> vertices = Read();
+                double constant = GetDouble(43, 0.0);
+                bool already = Same(value, constant);
 
-                if (Same(value, ConstantWidth))
+                if (already)
+                {
+                    foreach (List<KeyValuePair<int, string>> vertex in vertices)
+                    {
+                        if (!Same(Value(vertex, 40, constant), value) || !Same(Value(vertex, 41, constant), value))
+                        {
+                            already = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (already)
                 {
                     return;
                 }
 
-                List<List<KeyValuePair<int, string>>> vertices = Vertices();
+                vertices = Vertices();
 
                 foreach (List<KeyValuePair<int, string>> vertex in vertices)
                 {
@@ -1679,6 +1712,7 @@ namespace GeometryHelper.Dxf
             int countAt = -1;
             Reading reading = Own();
             int count = reading.Count;
+            double constant = 0.0;
             bool joined = true;
 
             for (int i = 0; i < groups.Count; i++)
@@ -1706,6 +1740,11 @@ namespace GeometryHelper.Dxf
                     stray++;
                 }
 
+                if (group.TypeCode == 43)
+                {
+                    constant = Numbers.TryRead(group.Value, out double cw) && Guard.IsFinite(cw) ? cw : 0.0;
+                }
+
                 if (group.TypeCode == 90)
                 {
                     counts++;
@@ -1722,6 +1761,7 @@ namespace GeometryHelper.Dxf
             }
 
             reading.Count = count;
+            reading.Constant = constant;
 
             // The vertices are spliced in place only where their groups are one run of bytes, none of their codes stands
             // outside it, and one count stands before it; any other record is written whole, as the reader would read it.
@@ -1910,9 +1950,10 @@ namespace GeometryHelper.Dxf
         private void SetWidth(int index, int code, double value, string parameter)
         {
             Guard.NonNegative(value, parameter, "A width has to be a finite number, nought or more.");
-            double constant = GetDouble(43, 0.0);
+            List<List<KeyValuePair<int, string>>> read = Read();
+            double constant = Own().Constant;
 
-            if (Same(value, Value(VertexAt(Read(), index), code, constant)))
+            if (Same(value, Value(VertexAt(read, index), code, constant)))
             {
                 return;
             }
@@ -1923,7 +1964,7 @@ namespace GeometryHelper.Dxf
             if (constant == 0.0)
             {
                 // No constant width to give the others: the vertex alone is written.
-                vertex = new List<KeyValuePair<int, string>>(Read()[index]);
+                vertex = new List<KeyValuePair<int, string>>(read[index]);
                 Widths(vertex, code, value);
                 SetVertex(index, vertex);
                 return;
@@ -1933,23 +1974,30 @@ namespace GeometryHelper.Dxf
             vertex = vertices[index];
 
             // The widths are no longer one: the constant width goes to each vertex that had none of its own.
-            if (constant != 0.0)
-            {
-                foreach (List<KeyValuePair<int, string>> each in vertices)
-                {
-                    foreach (int width in new[] { 40, 41 })
-                    {
-                        if (Text(each, width) == null)
-                        {
-                            Put(each, width, constant, 0.0, false);
-                        }
-                    }
-                }
-            }
+            DistributeConstantWidth(vertices, constant);
 
             Widths(vertex, code, value);
             Write(vertices);
             SetString(43, null);
+        }
+
+        private static void DistributeConstantWidth(List<List<KeyValuePair<int, string>>> vertices, double constant)
+        {
+            if (constant == 0.0)
+            {
+                return;
+            }
+
+            foreach (List<KeyValuePair<int, string>> each in vertices)
+            {
+                foreach (int width in new[] { 40, 41 })
+                {
+                    if (Text(each, width) == null)
+                    {
+                        Put(each, width, constant, 0.0, false);
+                    }
+                }
+            }
         }
 
         /// <summary>Gives a vertex a width at one end, the other end written as nought where it had none, both taken out where both are nought.</summary>

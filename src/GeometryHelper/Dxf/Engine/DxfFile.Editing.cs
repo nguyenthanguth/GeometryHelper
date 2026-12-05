@@ -62,6 +62,9 @@ namespace GeometryHelper.Dxf
         // How many changes the records have had, so that what is worked out of them all, as the layers in use, is kept until the next.
         private int _editCount;
         private Writing _writing;
+
+        /// <summary>Whether the file pads group codes and whole numbers as AutoCAD does.</summary>
+        internal bool IsPadded => Style.Padded;
         private bool _handlesKnown;
         private ulong _nextHandle;
         private ulong _seed;
