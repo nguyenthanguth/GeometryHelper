@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using Xunit;
@@ -71,6 +73,261 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.True(readLw.Decoded);
             Assert.Equal(2, (int)readLw.Body.First(g => g.Code == 90).Value);
             Assert.Equal(1.5, (double)readLw.Body.First(g => g.Code == 10).Value, 6);
+        }
+
+        [Fact]
+        public void Row59Part3_MultileaderContextWithBothTextAndBlockContentReadsCleanly()
+        {
+            // Build an AC1032 MULTILEADER (class 500) whose context data sets BOTH has_content_text = true
+            // AND has_content_block = true. ReadMultiLeaderContext must read both blocks without misaligning.
+            var classes = new List<DwgClass>
+            {
+                new DwgClass
+                {
+                    Number = 500,
+                    DxfName = Encoding.ASCII.GetBytes("MULTILEADER"),
+                    IsEntity = true,
+                },
+            };
+
+            var data = new DwgBitWriter();
+            var handles = new DwgBitWriter();
+            data.ObjectType(500);
+            data.Handle(0, 0x200);
+            data.BitShort(0); // EED
+            data.Bit(false); // proxy
+            data.Bits2(2); // model space
+            data.BitLong(0); // reactors
+            data.Bit(true); // no xdic
+            data.Bit(false); // hasBinary
+            data.BitShort(256); // color
+            data.BitDouble(1.0); // ltscale
+            data.Bits2(0); // lt
+            data.Bits2(0); // plotstyle
+            data.RawChar(0); // material
+            data.Bits2(0); // shadow
+            data.Bit(false);
+            data.Bit(false);
+            data.Bit(false);
+            data.BitShort(0); // invisibility
+            data.RawChar(29); // lw
+            handles.Handle(5, 0x10); // layer
+
+            // ReadMultiLeader (R2018): version = 2
+            data.BitShort(2);
+            // ReadMultiLeaderContext: 0 leader roots
+            data.BitLong(0);
+            data.BitDouble(1.0); // 40 overall scale
+            data.Point3(new[] { 0.0, 0.0, 0.0 }); // 10 content base
+            data.BitDouble(2.5); // 41 text height
+            data.BitDouble(1.0); // 140 arrowhead size
+            data.BitDouble(0.5); // 145 landing gap
+            data.BitShort(1); // 174
+            data.BitShort(1); // 175
+            data.BitShort(0); // 176
+            data.BitShort(0); // 177
+
+            // has_content_text = true
+            data.Bit(true);
+            // T() reads from string stream (empty string when _strings == null)
+            data.Point3(new[] { 0.0, 0.0, 1.0 }); // 11 normal
+            handles.Handle(5, 0x20); // 340 text style
+            data.Point3(new[] { 1.0, 2.0, 0.0 }); // 12 location
+            data.Point3(new[] { 1.0, 0.0, 0.0 }); // 13 direction
+            data.BitDouble(0.0); // 42 rotation
+            data.BitDouble(0.0); // 43 width
+            data.BitDouble(0.0); // 44 height
+            data.BitDouble(1.0); // 45 line spacing factor
+            data.BitShort(1); // 170 line spacing style
+            WriteR2004Colour(data, 256); // 90 text colour
+            data.BitShort(1); // 171 alignment
+            data.BitShort(1); // 172 flow direction
+            WriteR2004Colour(data, 256); // 91 bg fill colour
+            data.BitDouble(1.5); // 141 bg scale
+            data.BitLong(0); // 92 bg transparency
+            data.Bit(false); // 291 bg fill
+            data.Bit(false); // 292 bg mask
+            data.BitShort(0); // 173 column type
+            data.Bit(false); // 293 text height auto
+            data.BitDouble(0.0); // 142 column width
+            data.BitDouble(0.0); // 143 column gutter
+            data.Bit(false); // 294 column flow reversed
+            data.BitLong(0); // 0 column heights
+            data.Bit(false); // 295 word break
+
+            // has_content_block = true (BOTH text AND block!)
+            data.Bit(true);
+            handles.Handle(5, 0x77); // 341 block handle
+            data.Point3(new[] { 0.0, 0.0, 1.0 }); // 14 block normal
+            data.Point3(new[] { 5.0, 6.0, 0.0 }); // 15 block location
+            data.Point3(new[] { 1.0, 1.0, 1.0 }); // 16 block scale
+            data.BitDouble(0.0); // 46 block rotation
+            WriteR2004Colour(data, 256); // 93 block colour
+
+            for (int i = 0; i < 16; i++)
+            {
+                data.BitDouble(i % 5 == 0 ? 1.0 : 0.0); // 47 identity transform
+            }
+
+            // Remaining context fields
+            data.Point3(new[] { 0.0, 0.0, 0.0 }); // 110 base point
+            data.Point3(new[] { 1.0, 0.0, 0.0 }); // 111 base dir
+            data.Point3(new[] { 0.0, 1.0, 0.0 }); // 112 base vertical
+            data.Bit(false); // 297 normal reversed
+            data.BitShort(9); // 273 top (R2010+)
+            data.BitShort(9); // 272 bottom (R2010+)
+
+            // Remaining ReadMultiLeader fields
+            handles.Handle(5, 0x30); // 340 leader style
+            data.BitLong(0); // 90 property override flags
+            data.BitShort(1); // 170 leader type
+            WriteR2004Colour(data, 256); // 91 leader line colour
+            handles.Handle(5, 0x0); // 341 linetype
+            data.BitLong(-1); // 171 lineweight
+            data.Bit(true); // 290 enable landing
+            data.Bit(true); // 291 enable dogleg
+            data.BitDouble(8.0); // 41 dogleg length
+            handles.Handle(5, 0x0); // 342 arrowhead
+            data.BitDouble(1.0); // 42 arrowhead size
+            data.BitShort(2); // 172 content type
+            handles.Handle(5, 0x20); // 343 text style
+            data.BitShort(1); // 173 text left attachment
+            data.BitShort(1); // 95 text right attachment
+            data.BitShort(1); // 174 text angle type
+            data.BitShort(1); // 175 text alignment type
+            WriteR2004Colour(data, 256); // 92 text colour
+            data.Bit(false); // 292 enable frame text
+            handles.Handle(5, 0x77); // 344 block content
+            WriteR2004Colour(data, 256); // 93 block colour
+            data.Point3(new[] { 1.0, 1.0, 1.0 }); // 10 block scale
+            data.BitDouble(0.0); // 43 block rotation
+            data.BitShort(0); // 176 block connection type
+            data.Bit(false); // 293 is annotative
+            data.BitLong(0); // 0 block attribute labels
+            data.Bit(false); // 294 text dir negative
+            data.BitShort(0); // 178 IPE align
+            data.BitShort(1); // 179 text attachment point
+            data.BitDouble(1.0); // 45 scale
+            data.BitShort(0); // 271 text attachment direction (R2010+)
+            data.BitShort(9); // 272 bottom (R2010+)
+            data.BitShort(9); // 273 top (R2010+)
+            data.Bit(false); // 295 extend leader to text (R2013+)
+
+            byte[] obj = BuildR2010Object(data, handles);
+            DwgObject read = new DwgObjectReader(obj, classes, "AC1032").Read(0x200, 0);
+
+            Assert.True(read.Decoded);
+            Assert.Contains(read.Body, g => g.Code == 290 && g.Value is int v && v == 1);
+            Assert.Contains(read.Body, g => g.Code == 296 && g.Value is int v && v == 1);
+            Assert.Contains(read.Body, g => g.Code == 341 && g.Value is ulong h && h == 0x77UL);
+        }
+
+        [Fact]
+        public void Row60Part1_ReadR15HandlesNonContiguousSectionLocators()
+        {
+            // Take a metric AC1015 DWG (sections 0..5, section 4 = Template/Measurement = 1) and rewrite its R15 file
+            // header to declare only 4 sections with non-contiguous IDs {0, 1, 2, 4} (omitting section 3).
+            // ReadR15 must still record section 4 and read Measurement == 1.
+            var db = new DxfDatabase("AC1015");
+            string metricDxf = db.ToText()
+                .Replace("\r\n", "\n")
+                .Replace("$MEASUREMENT\n 70\n0", "$MEASUREMENT\n 70\n1")
+                .Replace("$MEASUREMENT\n  70\n     0", "$MEASUREMENT\n  70\n     1");
+            byte[] valid = DwgWriter.ToDwg(metricDxf, "AC1015");
+            Assert.Equal(1, DwgContainer.Read(valid).Measurement);
+
+            int origCount = BitConverter.ToInt32(valid, 0x15);
+            var kept = new List<(byte Num, uint Seeker, uint Size)>();
+
+            for (int i = 0; i < origCount; i++)
+            {
+                int at = 0x19 + (i * 9);
+                byte num = valid[at];
+                uint seeker = BitConverter.ToUInt32(valid, at + 1);
+                uint size = BitConverter.ToUInt32(valid, at + 5);
+
+                if (num == 0 || num == 1 || num == 2 || num == 4)
+                {
+                    kept.Add((num, seeker, size));
+                }
+            }
+
+            Assert.Equal(4, kept.Count);
+            byte[] patched = (byte[])valid.Clone();
+            BitConverter.GetBytes(kept.Count).CopyTo(patched, 0x15);
+
+            for (int i = 0; i < kept.Count; i++)
+            {
+                int at = 0x19 + (i * 9);
+                patched[at] = kept[i].Num;
+                BitConverter.GetBytes(kept[i].Seeker).CopyTo(patched, at + 1);
+                BitConverter.GetBytes(kept[i].Size).CopyTo(patched, at + 5);
+            }
+
+            int crcAt = 0x19 + (kept.Count * 9);
+            int[] masks = { 0, 0, 0, 0xA598, 0x8101, 0x3CC4, 0x8461 };
+            int crc = DwgCrc.Of(patched, 0, crcAt, 0) ^ masks[kept.Count];
+            patched[crcAt] = (byte)crc;
+            patched[crcAt + 1] = (byte)(crc >> 8);
+            // Copy the 16-byte FileHeaderEnd sentinel right after the new CRC.
+            int origSentinelAt = 0x19 + (origCount * 9) + 2;
+            Buffer.BlockCopy(valid, origSentinelAt, patched, crcAt + 2, 16);
+
+            DwgContainer read = DwgContainer.Read(patched);
+            Assert.Equal(1, read.Measurement);
+        }
+
+        [Fact]
+        public void Row60Part2_DwgReaderOpenChecksCancellationBeforeReadingFile()
+        {
+            string missingPath = Path.Combine(
+                Path.GetTempPath(),
+                "gh-row60-never-exists-" + Guid.NewGuid().ToString("N") + ".dwg"
+            );
+
+            using (var cts = new CancellationTokenSource())
+            {
+                cts.Cancel();
+                Assert.Throws<OperationCanceledException>(() => DwgReader.Open(missingPath, null, null, cts.Token));
+            }
+        }
+
+        [Fact]
+        public void Row60Part3_SummaryInfoReadPreservesLastCharWhenTrailingNulIsAbsent()
+        {
+            foreach (bool unicode in new[] { true, false })
+            {
+                var ms = new MemoryStream();
+                // 8 texts: Title = "ABC" WITHOUT trailing NUL terminator, remaining 7 empty (length 0).
+                ms.WriteByte(3);
+                ms.WriteByte(0);
+                byte[] titleBytes = unicode ? Encoding.Unicode.GetBytes("ABC") : Encoding.ASCII.GetBytes("ABC");
+                ms.Write(titleBytes, 0, titleBytes.Length);
+
+                for (int i = 1; i < 8; i++)
+                {
+                    ms.WriteByte(0);
+                    ms.WriteByte(0);
+                }
+
+                // 6 x 32-bit dates/times + 16-bit custom count (0) + 2 x 32-bit trailing zeros.
+                ms.Write(new byte[(6 * 4) + 2 + 8], 0, (6 * 4) + 2 + 8);
+
+                DwgSummaryInfo.Fields fields = DwgSummaryInfo.Read(ms.ToArray(), unicode);
+                Assert.NotNull(fields);
+                Assert.Equal("ABC", Encoding.UTF8.GetString(fields.Texts[0]));
+            }
+        }
+
+        [Fact]
+        public void Row60Part4_R2004ReadSectionMapRejectsNegativeSectionCount()
+        {
+            byte[] valid = DwgWriter.ToDwg(new DxfDatabase("AC1032"), "AC1032");
+            byte[] crafted = BuildAc1032WithNegativeSectionMapCount(valid);
+
+            // DwgContainer.SectionsOf calls ReadSectionMap directly: on base, negative count returned an empty list!
+            FormatException ex = Assert.Throws<FormatException>(() => DwgContainer.SectionsOf(crafted, out _));
+            Assert.Contains("section map", ex.Message, StringComparison.OrdinalIgnoreCase);
         }
 
         [Fact]
@@ -146,6 +403,131 @@ namespace GeometryHelper.UnitTest.Dwg
 
             Assert.Equal(0x100UL, pline.Owned[0].Owner);
             Assert.Equal(0x100UL, pline.SeqEnd.Owner);
+        }
+
+        [Fact]
+        public void Row61_Acis4EmptyAttributeNameAndShiftedOverflow()
+        {
+            // (1) ACIS 4.00 int64_attrib with empty attribute name (length == 0) must lift cleanly to SAB.
+            var emptyNameSat = new[]
+            {
+                "400 0 1 0",
+                "7 OpenCAD 8 ACIS 4.0 1 0",
+                "1 9.9999999999999995e-007 1e-010",
+                "int64_attrib-name_attrib-gen-attrib $-1 $-1 $-1 $-1 copy keep_all ignore 0 42 #",
+            };
+            byte[] sab = DwgSat.ToSab(emptyNameSat, AcisFormat.For("AC1021"), string.Empty);
+            Assert.NotNull(sab);
+            string back = DwgSat.ToSat(sab);
+            Assert.NotNull(back);
+            Assert.Contains("@0  42", back);
+
+            // (2) ACIS 4.00 pointer $2147483647 must not overflow int to $-2147483648 when shifted by +1.
+            var overflowPointerSat = new[]
+            {
+                "400 0 1 0",
+                "7 OpenCAD 8 ACIS 4.0 1 0",
+                "1 9.9999999999999995e-007 1e-010",
+                "point $2147483647 0 0 0 #",
+            };
+            Assert.Null(DwgSat.ToSab(overflowPointerSat, AcisFormat.For("AC1021"), string.Empty));
+        }
+
+        private static void WriteR2004Colour(DwgBitWriter data, int index)
+        {
+            int rgb =
+                index == 256 ? unchecked((int)0xC0000000)
+                : index == 0 ? unchecked((int)0xC1000000)
+                : unchecked((int)0xC3000000) | (index & 0xFF);
+            data.BitShort(index);
+            data.BitLong(rgb);
+            data.RawChar(0);
+        }
+
+        private static byte[] BuildR2010Object(DwgBitWriter data, DwgBitWriter handles)
+        {
+            data.Bit(false);
+            long dataBits = data.Position;
+            data.Append(handles);
+            data.PadToByte(false);
+            byte[] body = data.ToArray();
+            long handleBits = (body.Length * 8L) - dataBits;
+            var whole = new DwgBitWriter();
+            whole.ModularShort(body.Length);
+            whole.ModularChar(handleBits);
+            whole.Bytes(body);
+            byte[] withoutCrc = whole.ToArray();
+            int crc = DwgCrc.Of(withoutCrc, 0, withoutCrc.Length, 0xC0C1);
+            whole.RawChar(crc & 0xFF);
+            whole.RawChar((crc >> 8) & 0xFF);
+            return whole.ToArray();
+        }
+
+        private static byte[] BuildAc1032WithNegativeSectionMapCount(byte[] valid)
+        {
+            var copy = (byte[])valid.Clone();
+            var mask = new byte[0x6C];
+            uint seed = 1;
+
+            for (int i = 0; i < mask.Length; i++)
+            {
+                seed = (seed * 0x343FD) + 0x269EC3;
+                mask[i] = (byte)(seed >> 16);
+            }
+
+            var head = new byte[0x6C];
+
+            for (int i = 0; i < head.Length; i++)
+            {
+                head[i] = (byte)(copy[0x80 + i] ^ mask[i]);
+            }
+
+            long pageMapAt = BitConverter.ToInt64(head, 0x54) + 0x100;
+            uint sectionMapId = BitConverter.ToUInt32(head, 0x5C);
+            int pmPlain = BitConverter.ToInt32(copy, (int)pageMapAt + 4);
+            int pmComp = BitConverter.ToInt32(copy, (int)pageMapAt + 8);
+            var pmData = new byte[pmPlain];
+            DwgLz77.Decompress(copy, pageMapAt + 20, pmComp, pmData);
+
+            long smAt = -1;
+            long run = 0x100;
+
+            for (int i = 0; i + 8 <= pmData.Length; i += 8)
+            {
+                int num = BitConverter.ToInt32(pmData, i);
+                int sz = BitConverter.ToInt32(pmData, i + 4);
+
+                if (num == (int)sectionMapId)
+                {
+                    smAt = run;
+                    break;
+                }
+
+                run += sz;
+
+                if (num < 0)
+                {
+                    i += 16;
+                }
+            }
+
+            Assert.True(smAt >= 0x100);
+
+            // Write a valid compressed 20-byte SectionMap system page whose count is -1 (0xFFFFFFFF) at smAt.
+            var badSm = new byte[20];
+            BitConverter.GetBytes(-1).CopyTo(badSm, 0);
+            byte[] packed = DwgLz77.Compress(badSm, 0, badSm.Length);
+            var smHead = new byte[20];
+            BitConverter.GetBytes(0x4163003Bu).CopyTo(smHead, 0);
+            BitConverter.GetBytes(badSm.Length).CopyTo(smHead, 4);
+            BitConverter.GetBytes(packed.Length).CopyTo(smHead, 8);
+            BitConverter.GetBytes(2u).CopyTo(smHead, 12);
+            uint sumSeed = DwgCrc.OfPage(smHead, 0, 20, 0);
+            BitConverter.GetBytes(DwgCrc.OfPage(packed, 0, packed.Length, sumSeed)).CopyTo(smHead, 16);
+
+            Buffer.BlockCopy(smHead, 0, copy, (int)smAt, 20);
+            Buffer.BlockCopy(packed, 0, copy, (int)smAt + 20, packed.Length);
+            return copy;
         }
 
         private static byte[] BuildR2004Object(int type, DwgBitWriter payload, DwgBitWriter handles)

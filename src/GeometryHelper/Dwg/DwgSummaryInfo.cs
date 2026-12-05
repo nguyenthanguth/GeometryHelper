@@ -145,8 +145,12 @@ namespace GeometryHelper.Dwg
                 throw new IndexOutOfRangeException();
             }
 
-            // The count includes the end mark, which is not part of the text.
-            int body = size - (unicode ? 2 : 1);
+            // The count normally includes a trailing NUL; keep all units if a writer omitted it.
+            int unit = unicode ? 2 : 1;
+            bool hasTerminator = unicode
+                ? data[at + size - 2] == 0 && data[at + size - 1] == 0
+                : data[at + size - 1] == 0;
+            int body = hasTerminator ? size - unit : size;
             byte[] text = unicode ? Encoding.UTF8.GetBytes(Encoding.Unicode.GetString(data, at, body)) : new byte[body];
 
             if (!unicode)
@@ -162,8 +166,8 @@ namespace GeometryHelper.Dwg
         {
             byte[] bytes = unicode ? Encoding.Unicode.GetBytes(text ?? string.Empty) : drawing.PageBytes(text);
             int unit = unicode ? 2 : 1;
-            // AutoCAD 2021 reads the 16-bit character count as signed (refuses count >= 32768 with ErrorStatus=53).
-            int maxBody = (short.MaxValue - 1) * unit;
+            // The 16-bit character count includes the NUL terminator, so at most 65 534 units of text fit without wrapping.
+            int maxBody = (ushort.MaxValue - 1) * unit;
             int written = Math.Min(bytes.Length, maxBody);
 
             if (

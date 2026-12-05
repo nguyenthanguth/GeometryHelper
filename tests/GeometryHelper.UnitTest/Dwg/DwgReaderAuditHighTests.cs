@@ -396,23 +396,58 @@ namespace GeometryHelper.UnitTest.Dwg
         [Fact]
         public void Row20_SummaryInfoTruncatesStringsExceeding16BitCountToKeepFollowingFieldsAligned()
         {
-            var db = new DxfDatabase("AC1032")
+            foreach (bool unicode in new[] { true, false })
             {
-                SummaryInfo = new DxfDatabaseSummaryInfoBuilder
+                string version = unicode ? "AC1032" : "AC1018";
+
+                // 40 000 and 65 534 characters fit inside the unsigned 16-bit count (with NUL) and must be preserved verbatim.
+                foreach (int exactLength in new[] { 40000, 65534 })
                 {
-                    Comments = new string('X', 65536),
-                    CustomPropertyTable = { new KeyValuePair<string, string>("Key", "Value") },
-                }.ToDatabaseSummaryInfo(),
-            };
+                    var exactDb = new DxfDatabase(version)
+                    {
+                        SummaryInfo = new DxfDatabaseSummaryInfoBuilder
+                        {
+                            Comments = new string('A', exactLength),
+                            CustomPropertyTable = { new KeyValuePair<string, string>("Key", "Value") },
+                        }.ToDatabaseSummaryInfo(),
+                    };
 
-            DwgDrawing drawing = DwgDrawing.Parse(db.ToText());
-            byte[] written = DwgSummaryInfo.Write(drawing, true);
-            DwgSummaryInfo.Fields fields = DwgSummaryInfo.Read(written, true);
+                    DwgSummaryInfo.Fields exactFields = DwgSummaryInfo.Read(
+                        DwgSummaryInfo.Write(DwgDrawing.Parse(exactDb.ToText()), unicode),
+                        unicode
+                    );
 
-            Assert.NotNull(fields);
-            Assert.Single(fields.Custom);
-            Assert.Equal("Key", Encoding.UTF8.GetString(fields.Custom[0].Key));
-            Assert.Equal("Value", Encoding.UTF8.GetString(fields.Custom[0].Value));
+                    Assert.NotNull(exactFields);
+                    Assert.Equal(exactLength, exactFields.Texts[4].Length);
+                    Assert.Single(exactFields.Custom);
+                    Assert.Equal("Key", Encoding.UTF8.GetString(exactFields.Custom[0].Key));
+                    Assert.Equal("Value", Encoding.UTF8.GetString(exactFields.Custom[0].Value));
+                }
+
+                // 65 535 and 65 536 characters would wrap the 16-bit count (including NUL); clamp to 65 534 so custom properties stay aligned.
+                foreach (int overLength in new[] { 65535, 65536 })
+                {
+                    var overDb = new DxfDatabase(version)
+                    {
+                        SummaryInfo = new DxfDatabaseSummaryInfoBuilder
+                        {
+                            Comments = new string('X', overLength),
+                            CustomPropertyTable = { new KeyValuePair<string, string>("Key", "Value") },
+                        }.ToDatabaseSummaryInfo(),
+                    };
+
+                    DwgSummaryInfo.Fields overFields = DwgSummaryInfo.Read(
+                        DwgSummaryInfo.Write(DwgDrawing.Parse(overDb.ToText()), unicode),
+                        unicode
+                    );
+
+                    Assert.NotNull(overFields);
+                    Assert.Equal(65534, overFields.Texts[4].Length);
+                    Assert.Single(overFields.Custom);
+                    Assert.Equal("Key", Encoding.UTF8.GetString(overFields.Custom[0].Key));
+                    Assert.Equal("Value", Encoding.UTF8.GetString(overFields.Custom[0].Value));
+                }
+            }
         }
 
         [Fact]

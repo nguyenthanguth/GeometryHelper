@@ -181,7 +181,7 @@ namespace GeometryHelper.Dwg
 
                     if (2 + length + 2 <= data.Length)
                     {
-                        container.TemplateDescription = (wide ? Encoding.Unicode : Encoding.GetEncoding(28591))
+                        container.TemplateDescription = (wide ? Encoding.Unicode : DwgTranscoder.Latin1)
                             .GetString(data, 2, length)
                             .TrimEnd('\0');
                         container.Measurement = data[2 + length] | (data[3 + length] << 8);
@@ -330,6 +330,12 @@ namespace GeometryHelper.Dwg
             }
 
             int count = (int)U32(data, 0);
+
+            if (count < 0)
+            {
+                throw new FormatException("The DWG section map is cut short.");
+            }
+
             int at = 20;
 
             for (int i = 0; i < count; i++)

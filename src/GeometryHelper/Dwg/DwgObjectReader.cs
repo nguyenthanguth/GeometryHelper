@@ -796,7 +796,7 @@ namespace GeometryHelper.Dwg
                             }
 
                             // A length of two bytes, then the code page, one byte.
-                            int length = values.RawShort() & 0xFFFF;
+                            int length = values.RawShort();
                             values.RawChar();
                             _object.XData.Add(new DwgGroup(1000, values.Bytes(length)));
                             break;

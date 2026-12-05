@@ -161,6 +161,7 @@ namespace GeometryHelper.Dwg
                 throw new ArgumentNullException(nameof(path));
             }
 
+            stop.ThrowIfCancellationRequested();
             ProgressSteps steps = ProgressSteps.Of(progress);
             steps?.Within(0.0, 0.9);
             byte[] dxf = ToDxfBuffer(File.ReadAllBytes(path), out int length, options?.SupportFolders, steps, stop);

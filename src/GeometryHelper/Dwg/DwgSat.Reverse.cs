@@ -535,12 +535,6 @@ namespace GeometryHelper.Dwg
                     {
                         Whole('i');
                     }
-                    else if (
-                        long.TryParse(word, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long _)
-                    )
-                    {
-                        Whole('L');
-                    }
                     else if (!Number('d'))
                     {
                         return;

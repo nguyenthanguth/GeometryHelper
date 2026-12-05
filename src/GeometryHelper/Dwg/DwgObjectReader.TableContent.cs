@@ -137,9 +137,7 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        private static readonly Encoding RawBytes = Encoding.GetEncoding(28591);
-
-        private Encoding TextEncoding => R2007Plus ? Encoding.UTF8 : RawBytes;
+        private Encoding TextEncoding => R2007Plus ? Encoding.UTF8 : DwgTranscoder.Latin1;
 
         private string Text() => TextEncoding.GetString(T());
 
@@ -153,6 +151,7 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private void ReadTable2010(ulong block)
         {
+            long tableStart = _data.Position;
             int version = _data.RawChar();
             H();
             _data.BitLong();
@@ -216,9 +215,11 @@ namespace GeometryHelper.Dwg
                 _object.Add(142, column.Size);
             }
 
-            if ((long)content.Rows.Count * content.Columns.Count > 1_000_000L)
+            long tableBits = _data.Position - tableStart;
+
+            if ((long)content.Rows.Count * content.Columns.Count > Math.Max(1024L, tableBits))
             {
-                throw new FormatException("The table names more cells than can be read.");
+                throw new FormatException("The table names more cells than its data can hold.");
             }
 
             Dictionary<int, DwgCellStyle> styles = StylesOf(content.TableStyle);

@@ -85,8 +85,8 @@ namespace GeometryHelper.Dwg
         private readonly bool _doubleByte;
         private readonly int _version;
 
-        /// <summary>The bytes of a text before R2007 read one to a letter, for the name of a file.</summary>
-        private static readonly Encoding Latin1 = Encoding.GetEncoding("iso-8859-1");
+        /// <summary>The bytes of a text before R2007 read one to a letter, for raw single-byte round-trips.</summary>
+        internal static readonly Encoding Latin1 = Encoding.GetEncoding("iso-8859-1");
 
         /// <summary>The folders the files of shapes are looked for in, in their order; null or empty for none.</summary>
         private IList<string> _supportFolders;
@@ -907,10 +907,11 @@ namespace GeometryHelper.Dwg
                 map.Owner = held?.Owner ?? dictionary.Handle;
                 map.Reactors.AddRange(held?.Reactors ?? new List<ulong> { dictionary.Handle });
 
+                _byHandle[map.Handle] = map;
+
                 if (held != null)
                 {
                     _objects[_objects.IndexOf(held)] = map;
-                    _byHandle[map.Handle] = map;
                 }
                 else
                 {

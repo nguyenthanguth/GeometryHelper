@@ -197,7 +197,7 @@ namespace GeometryHelper.Dwg
                         byte[] bytes = _data.Bytes(size);
                         value.Text = R2007Plus
                             ? Encoding.Unicode.GetString(bytes, 0, Math.Max(0, size - 2))
-                            : RawBytes.GetString(bytes, 0, Math.Max(0, size - 1));
+                            : DwgTranscoder.Latin1.GetString(bytes, 0, Math.Max(0, size - 1));
                         break;
                     case 8:
                         value.Bytes = _data.Bytes(Count(_data.BitLong()));

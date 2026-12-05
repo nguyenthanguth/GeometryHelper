@@ -339,8 +339,8 @@ namespace GeometryHelper.Dwg
                 );
             }
 
-            var seekers = new long[count];
-            var sizes = new long[count];
+            var seekers = new long[16];
+            var sizes = new long[16];
 
             for (int i = 0; i < count; i++)
             {
@@ -348,7 +348,7 @@ namespace GeometryHelper.Dwg
                 long seeker = (uint)reader.RawLong();
                 long size = (uint)reader.RawLong();
 
-                if (number < count)
+                if (number < seekers.Length)
                 {
                     seekers[number] = seeker;
                     sizes[number] = size;
@@ -391,7 +391,7 @@ namespace GeometryHelper.Dwg
                 Measurement = -1,
             };
 
-            if (count > 4 && sizes[4] >= 2)
+            if (sizes[4] >= 2)
             {
                 long templateAt = seekers[4];
                 int length = file[templateAt] | (file[templateAt + 1] << 8);
