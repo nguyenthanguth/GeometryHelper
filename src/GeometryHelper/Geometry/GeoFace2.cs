@@ -454,16 +454,11 @@ namespace GeometryHelper.Geometry
         {
             get
             {
-                GeoPoint2 reference = Boundary.Centroid;
-
-                if (_holes.Length == 0)
-                {
-                    return reference;
-                }
-
-                double area = Boundary.Area;
-                double dx = 0.0;
-                double dy = 0.0;
+                double boundaryArea = Boundary.Area;
+                GeoPoint2 boundaryCentroid = Boundary.Centroid;
+                double area = boundaryArea;
+                double x = boundaryCentroid.X * area;
+                double y = boundaryCentroid.Y * area;
                 double rounding = Boundary.GetAreaRounding();
                 double whole = area;
 
@@ -472,8 +467,8 @@ namespace GeometryHelper.Geometry
                     double holeArea = hole.Area;
                     GeoPoint2 holeCentroid = hole.Centroid;
                     area -= holeArea;
-                    dx -= (holeCentroid.X - reference.X) * holeArea;
-                    dy -= (holeCentroid.Y - reference.Y) * holeArea;
+                    x -= holeCentroid.X * holeArea;
+                    y -= holeCentroid.Y * holeArea;
                     rounding += hole.GetAreaRounding();
                     whole += holeArea;
                 }
@@ -481,10 +476,34 @@ namespace GeometryHelper.Geometry
                 // An area no larger than the rounding (or driven negative by overlapping holes) is none.
                 if (!(area > rounding + GeoPolygon2.HalfUlp * (_holes.Length + 1) * whole))
                 {
-                    return reference;
+                    return boundaryCentroid;
                 }
 
-                return new GeoPoint2(reference.X + dx / area, reference.Y + dy / area);
+                // Only switch to coordinates shifted to the boundary centroid when far from the origin or under heavy
+                // area cancellation, keeping ordinary faces bit-for-bit identical to the direct formula.
+                if (_holes.Length > 0)
+                {
+                    double span = Math.Sqrt(boundaryArea);
+                    double far = Math.Max(Math.Abs(boundaryCentroid.X), Math.Abs(boundaryCentroid.Y));
+
+                    if (far > 1E5 * span || (whole > 16.0 * area && far > 16.0 * span))
+                    {
+                        double dx = 0.0;
+                        double dy = 0.0;
+
+                        foreach (GeoPolygon2 hole in _holes)
+                        {
+                            double holeArea = hole.Area;
+                            GeoPoint2 holeCentroid = hole.Centroid;
+                            dx -= (holeCentroid.X - boundaryCentroid.X) * holeArea;
+                            dy -= (holeCentroid.Y - boundaryCentroid.Y) * holeArea;
+                        }
+
+                        return new GeoPoint2(boundaryCentroid.X + dx / area, boundaryCentroid.Y + dy / area);
+                    }
+                }
+
+                return new GeoPoint2(x / area, y / area);
             }
         }
 

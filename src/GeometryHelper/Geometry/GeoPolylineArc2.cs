@@ -342,7 +342,7 @@ namespace GeometryHelper.Geometry
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the tolerance is negative or not a number, or needs more than 1 048 576 pieces for one arc.</exception>
         public GeoPolyline2 Flatten(double chordTolerance)
         {
-            RequireChordTolerance(chordTolerance);
+            Internal.Tessellation.RequireChordTolerance(chordTolerance);
 
             var points = new List<GeoPoint2>(VertexCount * 2);
 
@@ -380,21 +380,6 @@ namespace GeometryHelper.Geometry
             }
 
             return new GeoPolylineArc2(edges);
-        }
-
-        /// <summary>
-        /// Refuses a negative or NaN chord tolerance, matching <see cref="Internal.Tessellation.SegmentsForChordTolerance"/>
-        /// even when the chain or loop has no arc edges.
-        /// </summary>
-        internal static void RequireChordTolerance(double chordTolerance)
-        {
-            if (double.IsNaN(chordTolerance) || chordTolerance < 0.0)
-            {
-                throw new ArgumentOutOfRangeException(
-                    nameof(chordTolerance),
-                    "The chord tolerance must be zero (automatic) or a positive distance."
-                );
-            }
         }
 
         /// <summary>
@@ -795,7 +780,24 @@ namespace GeometryHelper.Geometry
         {
             try
             {
-                return GeoPolygonArc2.FromEdges(_vertices, _bulges, default(Tolerance));
+                int count = _vertices.Length;
+                double closingThreshold = Math.Max(
+                    Tolerance.Global.EqualPoint,
+                    1E-12 * GeoPolyline2.MaxCoordinate(_vertices)
+                );
+
+                // A chain whose last vertex lands within the tolerance (or arithmetic rounding) of its first closes
+                // there, while inner edges and arcs are kept however short.
+                if (count > 1 && _vertices[count - 1].DistanceTo(_vertices[0]) <= closingThreshold)
+                {
+                    count--;
+                }
+
+                return GeoPolygonArc2.FromEdges(
+                    new ArraySegment<GeoPoint2>(_vertices, 0, count),
+                    new ArraySegment<double>(_bulges, 0, count),
+                    default(Tolerance)
+                );
             }
             catch (ArgumentException exception)
             {

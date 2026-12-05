@@ -340,24 +340,33 @@ namespace GeometryHelper.Geometry
         public GeoPolygon2 ToPolygon()
         {
             int count = _vertices.Length;
+
+            // A chain closed by arithmetic lands a rounding off its start, where there is no side.
+            if (_vertices[count - 1].DistanceTo(_vertices[0]) <= 1E-12 * MaxCoordinate(_vertices))
+            {
+                count--;
+            }
+
+            return new GeoPolygon2(new ArraySegment<GeoPoint2>(_vertices, 0, count), default(Tolerance));
+        }
+
+        /// <summary>
+        /// Gets the largest coordinate magnitude across all vertices, at least one, for scaling rounding thresholds.
+        /// </summary>
+        internal static double MaxCoordinate(GeoPoint2[] vertices)
+        {
             double far = 1.0;
 
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < vertices.Length; i++)
             {
-                double reach = Math.Max(Math.Abs(_vertices[i].X), Math.Abs(_vertices[i].Y));
+                double reach = Math.Max(Math.Abs(vertices[i].X), Math.Abs(vertices[i].Y));
                 if (reach > far)
                 {
                     far = reach;
                 }
             }
 
-            // A chain closed by arithmetic lands a rounding off its start, where there is no side.
-            if (_vertices[count - 1].DistanceTo(_vertices[0]) <= 1E-12 * far)
-            {
-                count--;
-            }
-
-            return new GeoPolygon2(new ArraySegment<GeoPoint2>(_vertices, 0, count), default(Tolerance));
+            return far;
         }
 
         /// <summary>

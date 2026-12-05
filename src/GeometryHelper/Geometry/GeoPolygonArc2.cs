@@ -373,10 +373,27 @@ namespace GeometryHelper.Geometry
             {
                 GeoEdge2 edge = new GeoEdge2(vertices[i], vertices[(i + 1) % count], bulges[i]);
 
-                if (TryCircularSegment(edge, out double segmentArea, out _, out _, out _, out _))
+                if (!edge.IsArc)
                 {
-                    area += segmentArea;
+                    continue;
                 }
+
+                // Keep the direct formula bit-for-bit on ordinary arcs; only switch to the cancellation-free series
+                // when |bulge| < 2.5E-4 (|swept| < 1E-3), where swept - sin(swept) loses more than 22 bits.
+                if (Math.Abs(bulges[i]) < 2.5E-4)
+                {
+                    if (TryCircularSegment(edge, out double segmentArea, out _, out _, out _, out _))
+                    {
+                        area += segmentArea;
+                    }
+
+                    continue;
+                }
+
+                GeoArc2 arc = edge.ToArc();
+                double swept = arc.SweptAngle;
+
+                area += arc.Radius * arc.Radius * 0.5 * (swept - Math.Sin(swept));
             }
 
             return area;
@@ -584,7 +601,7 @@ namespace GeometryHelper.Geometry
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the tolerance is negative or not a number, or needs more than 1 048 576 pieces for one arc.</exception>
         public GeoPolygon2 Flatten(double chordTolerance)
         {
-            GeoPolylineArc2.RequireChordTolerance(chordTolerance);
+            Internal.Tessellation.RequireChordTolerance(chordTolerance);
 
             var points = new List<GeoPoint2>(VertexCount * 2);
 
@@ -995,49 +1012,77 @@ namespace GeometryHelper.Geometry
                 GeoPoint2 reference = _vertices[0];
                 GeoPoint2 straightCentroid = straight.Centroid;
 
+                double refFar = Math.Max(Math.Abs(reference.X), Math.Abs(reference.Y));
+                double span = 0.0;
+                bool hasShallowArc = false;
+
+                for (int i = 0; i < _vertices.Length; i++)
+                {
+                    if (i > 0)
+                    {
+                        double reach = Math.Max(
+                            Math.Abs(_vertices[i].X - reference.X),
+                            Math.Abs(_vertices[i].Y - reference.Y)
+                        );
+                        if (reach > span)
+                        {
+                            span = reach;
+                        }
+                    }
+
+                    double b = Math.Abs(_bulges[i]);
+                    if (b > 0.0 && b < 1E-3 && GetEdgeAt(i).IsArc)
+                    {
+                        hasShallowArc = true;
+                    }
+                }
+
+                // Switch to the shifted chord-midpoint path only for shallow arcs (where swept - sin(swept) and
+                // centre + reach cancel) or loops far from the origin; ordinary loops keep base arithmetic bit-for-bit.
+                if (hasShallowArc || refFar > 1E5 * span)
+                {
+                    return ShiftedCentroid(straight, straightCentroid);
+                }
+
                 double weight = straight.SignedArea;
-                double x = (straightCentroid.X - reference.X) * weight;
-                double y = (straightCentroid.Y - reference.Y) * weight;
+                double x = straightCentroid.X * weight;
+                double y = straightCentroid.Y * weight;
                 double rounding = straight.GetAreaRounding();
                 double whole = Math.Abs(weight);
                 int pieces = 1;
 
                 for (int i = 0; i < EdgeCount; i++)
                 {
-                    GeoEdge2 edge = GetEdgeAt(i);
-
-                    if (
-                        !TryCircularSegment(
-                            edge,
-                            out double area,
-                            out double radius,
-                            out double halfSwept,
-                            out double sweptMinusSin,
-                            out double chordLength
-                        )
-                    )
+                    if (!GetEdgeAt(i).IsArc)
                     {
                         continue;
                     }
 
-                    if (!(Math.Abs(area) > 0.0) || !(Math.Abs(sweptMinusSin) > 0.0))
+                    GeoArc2 arc = GetEdgeAt(i).ToArc();
+                    double swept = arc.SweptAngle;
+                    double area = arc.Radius * arc.Radius * 0.5 * (swept - Math.Sin(swept));
+
+                    if (Math.Abs(area) <= double.Epsilon)
                     {
                         continue;
                     }
 
-                    // Measure the segment centroid directly from its chord midpoint, shifted to the loop's first vertex,
-                    // so shallow arcs with huge radii and loops far from the origin lose no precision.
-                    double dx = edge.EndPoint.X - edge.StartPoint.X;
-                    double dy = edge.EndPoint.Y - edge.StartPoint.Y;
-                    double sign = edge.Bulge < 0.0 ? -1.0 : 1.0;
-                    double offset = CentroidOffsetFromChord(radius, halfSwept, sweptMinusSin);
-                    double scale = sign * offset / chordLength;
+                    // The centroid of a circular segment lies on the line from the centre through the
+                    // middle of the arc, this far along it.
+                    double reach =
+                        4.0 * arc.Radius * Math.Pow(Math.Sin(swept * 0.5), 3.0) / (3.0 * (swept - Math.Sin(swept)));
 
-                    double midX = 0.5 * ((edge.StartPoint.X - reference.X) + (edge.EndPoint.X - reference.X));
-                    double midY = 0.5 * ((edge.StartPoint.Y - reference.Y) + (edge.EndPoint.Y - reference.Y));
+                    // An arc of any radius points somewhere; read within the global vector tolerance, one of radius
+                    // 1E-5 or less was left out of the sum.
+                    GeoVector2 along = arc.Center.GetVectorTo(arc.MidPoint);
 
-                    x += (midX + dy * scale) * area;
-                    y += (midY - dx * scale) * area;
+                    if (!along.TryGetNormal(out GeoVector2 unit, default(Tolerance)))
+                    {
+                        continue;
+                    }
+
+                    x += (arc.Center.X + unit.X * reach) * area;
+                    y += (arc.Center.Y + unit.Y * reach) * area;
                     weight += area;
                     whole += Math.Abs(area);
                     pieces++;
@@ -1049,8 +1094,72 @@ namespace GeometryHelper.Geometry
                     return straightCentroid;
                 }
 
-                return new GeoPoint2(reference.X + x / weight, reference.Y + y / weight);
+                if (whole > 16.0 * Math.Abs(weight) && refFar > 16.0 * span)
+                {
+                    return ShiftedCentroid(straight, straightCentroid);
+                }
+
+                return new GeoPoint2(x / weight, y / weight);
             }
+        }
+
+        private GeoPoint2 ShiftedCentroid(GeoPolygon2 straight, GeoPoint2 straightCentroid)
+        {
+            GeoPoint2 reference = _vertices[0];
+            double weight = straight.SignedArea;
+            double x = (straightCentroid.X - reference.X) * weight;
+            double y = (straightCentroid.Y - reference.Y) * weight;
+            double rounding = straight.GetAreaRounding();
+            double whole = Math.Abs(weight);
+            int pieces = 1;
+
+            for (int i = 0; i < EdgeCount; i++)
+            {
+                GeoEdge2 edge = GetEdgeAt(i);
+
+                if (
+                    !TryCircularSegment(
+                        edge,
+                        out double area,
+                        out double radius,
+                        out double halfSwept,
+                        out double sweptMinusSin,
+                        out double chordLength
+                    )
+                )
+                {
+                    continue;
+                }
+
+                if (!(Math.Abs(area) > 0.0) || !(Math.Abs(sweptMinusSin) > 0.0))
+                {
+                    continue;
+                }
+
+                // Measure the segment centroid directly from its chord midpoint, shifted to the loop's first vertex,
+                // so shallow arcs with huge radii and loops far from the origin lose no precision.
+                double dx = edge.EndPoint.X - edge.StartPoint.X;
+                double dy = edge.EndPoint.Y - edge.StartPoint.Y;
+                double sign = edge.Bulge < 0.0 ? -1.0 : 1.0;
+                double offset = CentroidOffsetFromChord(radius, halfSwept, sweptMinusSin);
+                double scale = sign * offset / chordLength;
+
+                double midX = 0.5 * ((edge.StartPoint.X - reference.X) + (edge.EndPoint.X - reference.X));
+                double midY = 0.5 * ((edge.StartPoint.Y - reference.Y) + (edge.EndPoint.Y - reference.Y));
+
+                x += (midX + dy * scale) * area;
+                y += (midY - dx * scale) * area;
+                weight += area;
+                whole += Math.Abs(area);
+                pieces++;
+            }
+
+            if (!(Math.Abs(weight) > rounding + GeoPolygon2.HalfUlp * (pieces + 4) * whole))
+            {
+                return straightCentroid;
+            }
+
+            return new GeoPoint2(reference.X + x / weight, reference.Y + y / weight);
         }
 
         /// <summary>
@@ -1070,34 +1179,106 @@ namespace GeometryHelper.Geometry
         public bool IsSimple(Tolerance tolerance)
         {
             int count = EdgeCount;
+            double slack = tolerance.EqualPoint;
+
+            var edges = new GeoEdge2[count];
+            var isArc = new bool[count];
+            var minX = new double[count];
+            var minY = new double[count];
+            var maxX = new double[count];
+            var maxY = new double[count];
 
             for (int i = 0; i < count; i++)
             {
-                GeoEdge2 one = GetEdgeAt(i);
+                GeoEdge2 edge = GetEdgeAt(i);
+                bool arc = edge.IsArc;
+                edges[i] = edge;
+                isArc[i] = arc;
+
+                GeoPoint2 start = edge.StartPoint;
+                GeoPoint2 end = edge.EndPoint;
+                double loX = Math.Min(start.X, end.X);
+                double loY = Math.Min(start.Y, end.Y);
+                double hiX = Math.Max(start.X, end.X);
+                double hiY = Math.Max(start.Y, end.Y);
+
+                if (arc)
+                {
+                    double bulge = Math.Abs(edge.Bulge);
+                    double reach = 0.5 * start.DistanceTo(end) * bulge;
+
+                    if (bulge <= 1.0)
+                    {
+                        loX -= reach;
+                        loY -= reach;
+                        hiX += reach;
+                        hiY += reach;
+                    }
+                    else
+                    {
+                        double midX = 0.5 * (start.X + end.X);
+                        double midY = 0.5 * (start.Y + end.Y);
+                        loX = midX - reach;
+                        loY = midY - reach;
+                        hiX = midX + reach;
+                        hiY = midY + reach;
+                    }
+                }
+
+                minX[i] = loX;
+                minY[i] = loY;
+                maxX[i] = hiX;
+                maxY[i] = hiY;
+            }
+
+            for (int i = 0; i < count; i++)
+            {
+                GeoEdge2 one = edges[i];
 
                 for (int j = i + 1; j < count; j++)
                 {
-                    GeoEdge2 other = GetEdgeAt(j);
                     bool iThenJ = j == i + 1;
                     bool jThenI = i == 0 && j == count - 1;
 
                     if (iThenJ || jThenI)
                     {
-                        GeoEdge2 incoming = iThenJ ? one : other;
-                        GeoEdge2 outgoing = iThenJ ? other : one;
+                        int incIndex = iThenJ ? i : j;
+                        int outIndex = iThenJ ? j : i;
+                        GeoEdge2 incoming = edges[incIndex];
+                        GeoEdge2 outgoing = edges[outIndex];
                         GeoPoint2 shared = incoming.EndPoint;
 
                         // Neighbours share one vertex and must meet nowhere else: the far end of either lying on the
                         // other catches collinear folding back and overlapping concentric arcs alike.
+                        GeoPoint2 outEnd = outgoing.EndPoint;
                         if (
-                            incoming.DistanceTo(outgoing.EndPoint, default(Tolerance)) <= tolerance.EqualPoint
-                            || outgoing.DistanceTo(incoming.StartPoint, default(Tolerance)) <= tolerance.EqualPoint
+                            !(
+                                outEnd.X < minX[incIndex] - slack
+                                || outEnd.X > maxX[incIndex] + slack
+                                || outEnd.Y < minY[incIndex] - slack
+                                || outEnd.Y > maxY[incIndex] + slack
+                            )
+                            && incoming.DistanceTo(outEnd, default(Tolerance)) <= slack
                         )
                         {
                             return false;
                         }
 
-                        if (incoming.IsArc || outgoing.IsArc)
+                        GeoPoint2 incStart = incoming.StartPoint;
+                        if (
+                            !(
+                                incStart.X < minX[outIndex] - slack
+                                || incStart.X > maxX[outIndex] + slack
+                                || incStart.Y < minY[outIndex] - slack
+                                || incStart.Y > maxY[outIndex] + slack
+                            )
+                            && outgoing.DistanceTo(incStart, default(Tolerance)) <= slack
+                        )
+                        {
+                            return false;
+                        }
+
+                        if (isArc[incIndex] || isArc[outIndex])
                         {
                             foreach (GeoPoint2 meeting in ArcChain2.Meetings(incoming, outgoing, tolerance))
                             {
@@ -1107,8 +1288,21 @@ namespace GeometryHelper.Geometry
                                 }
                             }
                         }
+
+                        continue;
                     }
-                    else if (ArcChain2.Gap(one, other, default(Tolerance)) <= tolerance.EqualPoint)
+
+                    if (
+                        maxX[i] + slack < minX[j]
+                        || maxX[j] + slack < minX[i]
+                        || maxY[i] + slack < minY[j]
+                        || maxY[j] + slack < minY[i]
+                    )
+                    {
+                        continue;
+                    }
+
+                    if (ArcChain2.Gap(one, edges[j], default(Tolerance)) <= slack)
                     {
                         return false;
                     }

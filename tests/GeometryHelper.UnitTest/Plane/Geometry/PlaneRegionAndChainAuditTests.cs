@@ -58,29 +58,30 @@ namespace GeometryHelper.UnitTest.Plane
         [Fact]
         public void FarFromOriginLoopWithArc_CentroidKeepsPrecision()
         {
-            const double offset = 1E10;
+            const double offset = 1E12;
+            const double height = 39.5;
             var loop = new GeoPolygonArc2(
                 new[]
                 {
                     new GeoPoint2(offset, 0),
                     new GeoPoint2(offset + 100, 0),
-                    new GeoPoint2(offset + 100, 100),
-                    new GeoPoint2(offset, 100),
+                    new GeoPoint2(offset + 100, height),
+                    new GeoPoint2(offset, height),
                 },
-                new[] { 1.0, 0.0, 0.0, 0.0 }
+                new[] { -1.0, 0.0, 0.0, 0.0 }
             );
 
-            // Square 100x100 (area 10000, y = 50) + semicircle radius 50 below bottom edge
-            // (area 0.5 * pi * 2500, y = -4 * 50 / (3 * pi)).
-            double squareArea = 10000.0;
+            // Rectangle 100 x 39.5 (area 3950, y = 19.75) minus inward semicircle of radius 50 on bottom
+            // (area 0.5 * pi * 2500 = 3926.99..., centroid y = 4 * 50 / (3 * pi)).
+            double rectArea = 100.0 * height;
             double semiArea = 0.5 * Math.PI * 50.0 * 50.0;
-            double semiY = -4.0 * 50.0 / (3.0 * Math.PI);
-            double expectedY = (squareArea * 50.0 + semiArea * semiY) / (squareArea + semiArea);
+            double semiY = 4.0 * 50.0 / (3.0 * Math.PI);
+            double expectedY = (rectArea * (height * 0.5) - semiArea * semiY) / (rectArea - semiArea);
 
             GeoPoint2 centroid = loop.Centroid;
 
-            Assert.Equal(offset + 50.0, centroid.X, 6);
-            Assert.Equal(expectedY, centroid.Y, 6);
+            Assert.Equal(offset + 50.0, centroid.X, 4);
+            Assert.Equal(expectedY, centroid.Y, 4);
         }
 
         #endregion
@@ -127,13 +128,14 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
-        public void NeighbourArcPassingThroughPreviousStart_IsNotSimple()
+        public void ClosingArcPassingThroughMiddleVertex_IsNotSimple()
         {
-            // Three edges (all pairwise neighbours): edge 0 is (0,0)->(10,0), edge 1 is CW semicircle
-            // (10,0)->(0,10) passing directly through (0,0) = edge0.StartPoint, edge 2 bulges outside.
+            // Three edges (all pairwise neighbours): edge 0 is (0,0)->(10,0), edge 1 is (10,0)->(10,10),
+            // and closing edge 2 is CW semicircle (10,10)->(0,0) passing directly through V1 = (10,0).
+            // Base exempted both StartPoint and EndPoint of edge i for every neighbour pair, exempting V1 in all three pairs.
             var loop = new GeoPolygonArc2(
-                new[] { new GeoPoint2(0, 0), new GeoPoint2(10, 0), new GeoPoint2(0, 10) },
-                new[] { 0.0, -1.0, 0.5 }
+                new[] { new GeoPoint2(0, 0), new GeoPoint2(10, 0), new GeoPoint2(10, 10) },
+                new[] { 0.0, 0.0, -1.0 }
             );
 
             Assert.False(loop.IsSimple(Tol));
@@ -278,6 +280,36 @@ namespace GeometryHelper.UnitTest.Plane
 
             var widenedChain = new GeoPolylineArc2(smallLine);
             Assert.Equal(4, widenedChain.EdgeCount);
+        }
+
+        [Fact]
+        public void ToPolygonArc2_DropsClosingVertexWithinToleranceWhileKeepingShortInnerEdges()
+        {
+            var roundingGap = new GeoPolylineArc2(
+                new[] { new GeoPoint2(0, 0), new GeoPoint2(10, 0), new GeoPoint2(10, 10), new GeoPoint2(1E-13, 0) },
+                new[] { 0.0, 0.0, 0.0 }
+            );
+            Assert.Equal(3, roundingGap.ToPolygonArc2().VertexCount);
+
+            var smallGap = new GeoPolylineArc2(
+                new[] { new GeoPoint2(0, 0), new GeoPoint2(10, 0), new GeoPoint2(10, 10), new GeoPoint2(1E-6, 0) },
+                new[] { 0.0, 0.0, 0.0 }
+            );
+            Assert.Equal(3, smallGap.ToPolygonArc2().VertexCount);
+
+            var rotated = new GeoPolylineArc2(
+                new[]
+                {
+                    new GeoPoint2(100, 100),
+                    new GeoPoint2(110, 100),
+                    new GeoPoint2(110, 110),
+                    new GeoPoint2(100, 100),
+                },
+                new[] { 0.0, 0.3, 0.0 }
+            )
+                .RotateBy(0.7, new GeoPoint2(3, 7))
+                .RotateBy(-0.7, new GeoPoint2(3, 7));
+            Assert.Equal(3, rotated.ToPolygonArc2().VertexCount);
         }
 
         #endregion
