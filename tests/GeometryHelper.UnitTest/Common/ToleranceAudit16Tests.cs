@@ -32,17 +32,24 @@ namespace GeometryHelper.UnitTest.Common
             var outerTolerance = new Tolerance(0.2, 0.02);
             var innerTolerance = new Tolerance(0.5, 0.05);
 
-            IDisposable outer = Tolerance.Use(outerTolerance);
-            IDisposable inner = Tolerance.Use(innerTolerance);
+            // An enclosing guard scope guarantees this thread is restored even if an older build leaks inner/outer.
+            using (Tolerance.Use(baseline))
+            {
+                IDisposable outer = Tolerance.Use(outerTolerance);
+                IDisposable inner = Tolerance.Use(innerTolerance);
 
-            try
-            {
-                outer.Dispose();
-                Assert.Equal(innerTolerance, Tolerance.Global);
-            }
-            finally
-            {
-                inner.Dispose();
+                try
+                {
+                    outer.Dispose();
+                    Assert.Equal(innerTolerance, Tolerance.Global);
+                }
+                finally
+                {
+                    inner.Dispose();
+                    outer.Dispose();
+                }
+
+                Assert.Equal(baseline, Tolerance.Global);
             }
 
             Assert.Equal(baseline, Tolerance.Global);

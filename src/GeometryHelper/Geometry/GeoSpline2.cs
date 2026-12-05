@@ -917,7 +917,7 @@ namespace GeometryHelper.Geometry
         /// transformation that squeezes the plane onto a point, which is refused.
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the transformation carries every control point to one point.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the transformation carries every control point to one point or puts a control point beyond finite numbers.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation has an entry that is not a finite number.</exception>
         public GeoSpline2 TransformBy(GeoTransform2 transform)
         {

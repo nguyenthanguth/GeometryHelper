@@ -392,8 +392,8 @@ namespace GeometryHelper.Geometry
         /// corners is refused. Corners closer together than the point tolerance are merged by the polygon, so chords shorter than
         /// that are not kept, as for <see cref="GeoPolylineArc2.Flatten(double)"/>.
         /// </remarks>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the tolerance is negative or not a number, or needs more than 1 048 576 corners.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the circle has radius zero, or the tolerance is negative, not a number, or needs more than 1 048 576 corners.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has a non-finite centre.</exception>
         public GeoPolygon2 ToPolygonByChordTolerance(double chordTolerance)
         {
             RequirePositiveRadius();
@@ -411,8 +411,8 @@ namespace GeometryHelper.Geometry
         /// step: the vertices are spread evenly and no two are further apart than asked, which leaves no
         /// short edge at the end.
         /// </remarks>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the spacing is not a positive number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the circle has radius zero or the spacing is not a positive number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has a non-finite centre.</exception>
         public GeoPolygon2 ToPolygonBySpacing(double spacing)
         {
             RequirePositiveRadius();
@@ -425,8 +425,8 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="segmentCount">How many edges the polygon should have; at least three.</param>
         /// <returns>A polygon inscribed in the circle.</returns>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when fewer than three edges are asked for.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when fewer than three edges are asked for or the circle has radius zero.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has a non-finite centre.</exception>
         public GeoPolygon2 ToPolygon(int segmentCount)
         {
             Internal.Tessellation.RequireSegmentCount(segmentCount, 3);
@@ -457,8 +457,8 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="chordTolerance">The largest gap allowed between a piece and the circle, in drawing units. Zero picks the automatic share of the radius.</param>
         /// <returns>A chain with its first point repeated at the end.</returns>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the tolerance is negative or not a number, or needs more than 1 048 576 corners.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the circle has radius zero, or the tolerance is negative, not a number, or needs more than 1 048 576 corners.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has a non-finite centre.</exception>
         public GeoPolyline2 ToPolylineByChordTolerance(double chordTolerance)
         {
             RequirePositiveRadius();
@@ -471,8 +471,8 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="spacing">The largest distance allowed between two points, measured along the circumference.</param>
         /// <returns>A chain with its first point repeated at the end.</returns>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the spacing is not a positive number.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the circle has radius zero or the spacing is not a positive number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has a non-finite centre.</exception>
         public GeoPolyline2 ToPolylineBySpacing(double spacing)
         {
             RequirePositiveRadius();
@@ -485,8 +485,8 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="segmentCount">How many pieces the chain should have; at least three.</param>
         /// <returns>A chain with its first point repeated at the end.</returns>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when fewer than three pieces are asked for.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the circle has radius zero or a non-finite centre.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when fewer than three pieces are asked for or the circle has radius zero.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the circle has a non-finite centre.</exception>
         public GeoPolyline2 ToPolyline(int segmentCount)
         {
             Internal.Tessellation.RequireSegmentCount(segmentCount, 3);
@@ -510,7 +510,11 @@ namespace GeometryHelper.Geometry
 
             if (!(Radius > 0.0))
             {
-                throw new InvalidOperationException("A circle of radius zero has no circumference to approximate.");
+                throw new ArgumentOutOfRangeException(
+                    nameof(Radius),
+                    Radius,
+                    "A circle of radius zero has no circumference to approximate."
+                );
             }
         }
 

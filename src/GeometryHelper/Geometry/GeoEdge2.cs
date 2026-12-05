@@ -417,9 +417,7 @@ namespace GeometryHelper.Geometry
 
             // The middle stands half the chord times the bulge off the chord's middle, to the right of the chord for a
             // positive bulge: worked out from the chord, so however little the edge bows.
-            GeoVector2 chord = StartPoint.GetVectorTo(EndPoint);
-            GeoVector2 right = new GeoVector2(chord.Y, -chord.X);
-            GeoVector2 toMiddle = chord.Multiply(0.5).Add(right.Multiply(Bulge * 0.5));
+            GeoVector2 toMiddle = VectorToArcMidPoint();
 
             if (!Core.Arc2.TryBulgeThrough(start.GetVectorTo(end), transform.Transform(toMiddle), out double bulge))
             {
@@ -525,16 +523,18 @@ namespace GeometryHelper.Geometry
                 return false;
             }
 
-            return ChordMidPoint().IsEqualTo(other.ChordMidPoint(), tolerance);
+            return ArcMidPoint().IsEqualTo(other.ArcMidPoint(), tolerance);
         }
 
-        private GeoPoint2 ChordMidPoint()
+        private GeoPoint2 ArcMidPoint() => StartPoint.Add(VectorToArcMidPoint());
+
+        private GeoVector2 VectorToArcMidPoint()
         {
             double dx = EndPoint.X - StartPoint.X;
             double dy = EndPoint.Y - StartPoint.Y;
             double halfBulge = Bulge * 0.5;
 
-            return new GeoPoint2(StartPoint.X + dx * 0.5 + dy * halfBulge, StartPoint.Y + dy * 0.5 - dx * halfBulge);
+            return new GeoVector2(dx * 0.5 + dy * halfBulge, dy * 0.5 - dx * halfBulge);
         }
 
         /// <summary>

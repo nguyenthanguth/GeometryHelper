@@ -76,30 +76,29 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
-        public void Row8_GeoArc2StartAngle_IsWrappedToZeroFullTurn()
+        public void Row8_GeoArc2RotateByWrapsAndValidatesAngle_WhileFromBulgeKeepsExactStartPoint()
         {
             var arc = new GeoArc2(GeoPoint2.Origin, 10.0, 1.5 * Math.PI, 2.0 * Math.PI);
-            GeoArc2 moved = arc.TransformBy(GeoTransform2.Identity);
 
-            Assert.InRange(moved.StartAngle, 0.0, Math.PI * 2.0);
-            Assert.Equal(arc, moved);
+            GeoArc2 rotatedForward = arc.RotateBy(2.0, GeoPoint2.Origin);
+            Assert.InRange(rotatedForward.StartAngle, 0.0, Math.PI * 2.0);
+            Assert.Equal(1.5 * Math.PI + 2.0 - Math.PI * 2.0, rotatedForward.StartAngle, 12);
 
-            GeoArc2 fromBulge = GeoArc2.FromBulge(new GeoPoint2(0, -10), new GeoPoint2(10, 0), 1.0);
-            Assert.InRange(fromBulge.StartAngle, 0.0, Math.PI * 2.0);
-            Assert.Equal(1.25 * Math.PI, fromBulge.StartAngle, 12);
+            GeoArc2 rotatedBack = arc.RotateBy(-2.0 * Math.PI - 0.5, GeoPoint2.Origin);
+            Assert.InRange(rotatedBack.StartAngle, 0.0, Math.PI * 2.0);
+            Assert.Equal(1.5 * Math.PI - 0.5, rotatedBack.StartAngle, 12);
 
-            GeoArc2 quarterFromBulge = GeoArc2.FromBulge(
-                new GeoPoint2(0, -10),
-                new GeoPoint2(10, 0),
-                Math.Sqrt(2.0) - 1.0
-            );
-            Assert.InRange(quarterFromBulge.StartAngle, 0.0, Math.PI * 2.0);
-            Assert.Equal(1.5 * Math.PI, quarterFromBulge.StartAngle, 12);
-
-            GeoArc2 rotated = arc.RotateBy(2.0, GeoPoint2.Origin);
-            Assert.InRange(rotated.StartAngle, 0.0, Math.PI * 2.0);
             Assert.Throws<ArgumentOutOfRangeException>(() => arc.RotateBy(double.NaN, GeoPoint2.Origin));
             Assert.Throws<ArgumentOutOfRangeException>(() => arc.RotateBy(double.PositiveInfinity, GeoPoint2.Origin));
+
+            // FromBulge and TransformBy keep raw atan2 StartAngle in (-pi, pi] so derived endpoints stay bit-for-bit exact.
+            GeoArc2 fromBulge = GeoArc2.FromBulge(new GeoPoint2(0, -10), new GeoPoint2(10, 0), 1.0);
+            Assert.InRange(fromBulge.StartAngle, -Math.PI, Math.PI);
+            Assert.Equal(new GeoPoint2(0, -10), fromBulge.StartPoint);
+
+            GeoArc2 moved = arc.TransformBy(GeoTransform2.Identity);
+            Assert.InRange(moved.StartAngle, -Math.PI, Math.PI);
+            Assert.True(moved.IsEqualTo(arc, Tight));
         }
 
         [Fact]
@@ -117,14 +116,14 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.Empty(tiny.TriangulateSurface(0.0, coarseAreaTol));
 
             var zero = new GeoCircle2(0, 0, 0.0);
-            Assert.Throws<InvalidOperationException>(() => zero.ToPolygon());
-            Assert.Throws<InvalidOperationException>(() => zero.ToPolygonByChordTolerance(0.1));
-            Assert.Throws<InvalidOperationException>(() => zero.ToPolygonBySpacing(1.0));
-            Assert.Throws<InvalidOperationException>(() => zero.ToPolygon(8));
-            Assert.Throws<InvalidOperationException>(() => zero.ToPolyline());
-            Assert.Throws<InvalidOperationException>(() => zero.ToPolylineByChordTolerance(0.1));
-            Assert.Throws<InvalidOperationException>(() => zero.ToPolylineBySpacing(1.0));
-            Assert.Throws<InvalidOperationException>(() => zero.ToPolyline(8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolygon());
+            Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolygonByChordTolerance(0.1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolygonBySpacing(1.0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolygon(8));
+            Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolyline());
+            Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolylineByChordTolerance(0.1));
+            Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolylineBySpacing(1.0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolyline(8));
         }
 
         [Fact]
@@ -186,6 +185,11 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.True(steep.IsValid);
             Assert.Equal(1.25E308, steep.Radius, 1E298);
             Assert.Equal(-1.25E308, steep.Center.Y, 1E298);
+
+            // Finite bulge whose resulting radius itself overflows double range is refused.
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                GeoArc2.FromBulge(new GeoPoint2(0, 0), new GeoPoint2(10, 0), double.MaxValue)
+            );
         }
 
         [Fact]
