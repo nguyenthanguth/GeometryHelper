@@ -393,7 +393,17 @@ namespace GeometryHelper.Dwg
 
             if (count > 4 && sizes[4] >= 2)
             {
-                container.Measurement = file[seekers[4]] | (file[seekers[4] + 1] << 8);
+                long templateAt = seekers[4];
+                int length = file[templateAt] | (file[templateAt + 1] << 8);
+
+                if (2L + length + 2 <= sizes[4])
+                {
+                    container.TemplateDescription = Dxf
+                        .DxfReader.TextDecoding.OfPage(container.CodePage)
+                        .GetString(file, (int)templateAt + 2, length)
+                        .TrimEnd('\0');
+                    container.Measurement = file[templateAt + 2 + length] | (file[templateAt + 3 + length] << 8);
+                }
             }
 
             // The image seeker of the file header, at 0x0D.
@@ -447,7 +457,13 @@ namespace GeometryHelper.Dwg
         /// size 2 ends the map. Every offset is to lie inside the <paramref name="objects"/> bytes the objects are in. From
         /// R2004 on the map is a section of its own, the same in form.
         /// </summary>
-        private static List<KeyValuePair<ulong, long>> ReadObjectMap(byte[] file, long seeker, long size, long objects)
+        private static List<KeyValuePair<ulong, long>> ReadObjectMap(
+            byte[] file,
+            long seeker,
+            long size,
+            long objects,
+            bool allowZero = false
+        )
         {
             var map = new List<KeyValuePair<ulong, long>>();
             long at = seeker;
@@ -483,7 +499,7 @@ namespace GeometryHelper.Dwg
                     handle += (ulong)reader.ModularChar(false);
                     offset += reader.ModularChar();
 
-                    if (offset <= 0 || offset >= objects)
+                    if (offset < (allowZero ? 0 : 1) || offset >= objects)
                     {
                         throw new FormatException(
                             "The DWG object map places the object "
@@ -501,7 +517,7 @@ namespace GeometryHelper.Dwg
             throw new FormatException("The DWG object map does not end with its empty page.");
         }
 
-        private static bool Matches(byte[] file, long at, byte[] sentinel)
+        internal static bool Matches(byte[] file, long at, byte[] sentinel)
         {
             if (at < 0 || at + sentinel.Length > file.LongLength)
             {

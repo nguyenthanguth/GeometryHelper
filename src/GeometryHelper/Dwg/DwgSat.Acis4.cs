@@ -115,6 +115,14 @@ namespace GeometryHelper.Dwg
                         return null;
                     }
 
+                    if (length == 0)
+                    {
+                        lifted.Add(new RawToken(false, "copy"));
+                        lifted.Add(new RawToken(true, string.Empty));
+                        i++;
+                        continue;
+                    }
+
                     string text = raw[i + 2].Value;
                     int next = i + 3;
 
@@ -167,7 +175,7 @@ namespace GeometryHelper.Dwg
             );
             return target < 0
                 ? pointer
-                : new RawToken(false, "$" + (target + 1).ToString(CultureInfo.InvariantCulture));
+                : new RawToken(false, "$" + ((long)target + 1).ToString(CultureInfo.InvariantCulture));
         }
 
         /// <summary>
@@ -488,14 +496,21 @@ namespace GeometryHelper.Dwg
 
             for (long i = 0; i < knots; i++)
             {
-                sum += curve[first + (int)(2 * i) + 1].Whole;
+                long mult = curve[first + (int)(2 * i) + 1].Whole;
+
+                if (mult < 0 || mult > curve.Count - sum)
+                {
+                    return false;
+                }
+
+                sum += mult;
             }
 
             int size = rational ? 4 : 3;
             long points = sum - degree + 1;
             int firstPoint = first + (int)(2 * knots);
 
-            if (points < 2 || firstPoint + points * size > curve.Count)
+            if (points < 2 || points > (curve.Count - firstPoint) / size)
             {
                 return false;
             }

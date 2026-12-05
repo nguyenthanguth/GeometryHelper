@@ -17,10 +17,12 @@ namespace GeometryHelper.Dwg
         private const uint BlobMark = 0xBB106BB1;
 
         private readonly byte[] _store;
+        private long _budget;
 
         private DwgDataStore(byte[] store)
         {
             _store = store;
+            _budget = Math.Min(int.MaxValue, store.LongLength * 2L);
         }
 
         /// <summary>The version of the store, group 70 of the DXF section ACDSDATA (2).</summary>
@@ -47,9 +49,11 @@ namespace GeometryHelper.Dwg
 
             read.Flags = Int(store, 8);
             read.Version = Int(store, 12);
-            long indexAt = Int(store, 24);
+            long indexAt = (long)BitConverter.ToUInt64(store, 24);
             int count = Int(store, 32);
+            int schemaIndex = Int(store, 36);
             int dataIndex = Int(store, 40);
+            read.Need(indexAt, 0x30);
             read.Need(indexAt + 0x30, count * 12L);
             var segments = new long[count];
 
@@ -63,6 +67,13 @@ namespace GeometryHelper.Dwg
                 return read;
             }
 
+            int asmSchema = read.FindAsmSchema(segments, schemaIndex);
+
+            if (asmSchema < 0)
+            {
+                return read;
+            }
+
             long at = read.Segment(segments, dataIndex) + 0x30;
             read.Need(at, 8);
             int entries = Int(store, (int)at);
@@ -72,8 +83,9 @@ namespace GeometryHelper.Dwg
             {
                 int segment = Int(store, (int)(at + 8 + i * 12));
                 long local = (uint)Int(store, (int)(at + 12 + i * 12));
+                int schema = Int(store, (int)(at + 16 + i * 12));
 
-                if (segment == 0)
+                if (segment == 0 || schema != asmSchema)
                 {
                     continue;
                 }
@@ -101,11 +113,12 @@ namespace GeometryHelper.Dwg
             int pages = Int(_store, (int)at + 8);
             Need(at + 32, pages * 8L);
 
-            if (total < 0 || total > _store.Length)
+            if (total < 0 || total > _store.LongLength || total > _budget)
             {
                 throw new FormatException("The data store of the DWG names more data than it holds.");
             }
 
+            _budget -= total;
             var bytes = new byte[total];
 
             for (int i = 0; i < pages; i++)
@@ -115,15 +128,60 @@ namespace GeometryHelper.Dwg
                 long from = (long)BitConverter.ToUInt64(_store, (int)page + 8);
                 long size = (long)BitConverter.ToUInt64(_store, (int)page + 24);
 
-                if (from < 0 || size < 0 || from + size > total)
+                if (from < 0 || size < 0 || from > total || size > total - from)
                 {
                     throw new FormatException("A page of the data store of the DWG runs past its record.");
                 }
 
-                Array.Copy(Bytes(page + 32, size), 0, bytes, from, size);
+                Need(page + 32, size);
+                Array.Copy(_store, page + 32, bytes, from, size);
             }
 
             return bytes;
+        }
+
+        private int FindAsmSchema(long[] segments, int schemaIndex)
+        {
+            if (schemaIndex <= 0 || schemaIndex >= segments.Length)
+            {
+                return 0;
+            }
+
+            long start = Segment(segments, schemaIndex);
+            long namesAt = start + ((long)(uint)Int(_store, (int)start + 0x20) << 4);
+            Need(namesAt, 4);
+            int count = Int(_store, (int)namesAt);
+
+            if (count <= 0)
+            {
+                return 0;
+            }
+
+            long pos = namesAt + 4;
+
+            for (int i = 0; i < count; i++)
+            {
+                if (pos >= _store.LongLength)
+                {
+                    return 0;
+                }
+
+                int end = Array.IndexOf(_store, (byte)0, (int)pos);
+
+                if (end < 0)
+                {
+                    return 0;
+                }
+
+                if (System.Text.Encoding.ASCII.GetString(_store, (int)pos, end - (int)pos) == "AcDb3DSolid_ASM_Data")
+                {
+                    return i;
+                }
+
+                pos = end + 1L;
+            }
+
+            return -1;
         }
 
         private long Segment(long[] segments, int index)
@@ -133,12 +191,21 @@ namespace GeometryHelper.Dwg
                 throw new FormatException("The data store of the DWG names a segment it has not.");
             }
 
-            return segments[index];
+            long start = segments[index];
+            Need(start, 0x30);
+            return start;
         }
 
         private byte[] Bytes(long at, long size)
         {
             Need(at, size);
+
+            if (size > _budget)
+            {
+                throw new FormatException("The data store of the DWG names more data than it holds.");
+            }
+
+            _budget -= size;
             var bytes = new byte[size];
             Array.Copy(_store, at, bytes, 0, size);
             return bytes;
@@ -146,7 +213,7 @@ namespace GeometryHelper.Dwg
 
         private void Need(long at, long size)
         {
-            if (at < 0 || size < 0 || at + size > _store.Length)
+            if (at < 0 || size < 0 || at > _store.LongLength || size > _store.LongLength - at)
             {
                 throw new FormatException("The data store of the DWG names data beyond its end.");
             }

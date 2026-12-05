@@ -58,7 +58,9 @@ namespace GeometryHelper.Dwg
 
                 end = DwgBitReader.StringStream(data, 32, bits - 1, out strings);
                 reader = new DwgBitReader(data, 32, end);
-                reader.BitLong();
+                reader.BitShort();
+                reader.RawChar();
+                reader.RawChar();
                 reader.Bit();
             }
             else if (number >= 1018)
@@ -221,6 +223,8 @@ namespace GeometryHelper.Dwg
             { 0x50, "ACDBPLACEHOLDER" },
             { 0x51, "VBA_PROJECT" },
             { 0x52, "LAYOUT" },
+            { 0x1F2, "ACAD_PROXY_ENTITY" },
+            { 0x1F3, "ACAD_PROXY_OBJECT" },
         };
 
         private readonly byte[] _file;
@@ -371,7 +375,12 @@ namespace GeometryHelper.Dwg
             {
                 _object.Name = name;
                 _object.IsEntity =
-                    type < 0x2A || (type >= 0x2B && type <= 0x2F) || type == 0x4A || type == 0x4D || type == 0x4E;
+                    type < 0x2A
+                    || (type >= 0x2B && type <= 0x2F)
+                    || type == 0x4A
+                    || type == 0x4D
+                    || type == 0x4E
+                    || type == 0x1F2;
             }
             else if (_classes.TryGetValue(type, out ofClass))
             {
@@ -424,15 +433,22 @@ namespace GeometryHelper.Dwg
 
         /// <summary>A count read from the file, refused where the object cannot hold that many values of even one bit each.</summary>
         [MethodImpl(DwgJit.Hot)]
-        private int Count(long count)
+        private int Count(long count) => Count(count, 1);
+
+        /// <summary>A count read from the file, refused where the object cannot hold that many values of <paramref name="minBitsPerItem"/> bits each.</summary>
+        [MethodImpl(DwgJit.Hot)]
+        private int Count(long count, int minBitsPerItem)
         {
-            if (count < 0 || count > _data.Remaining + _handles.Remaining)
+            if (count < 0 || count > (_data.Remaining + _handles.Remaining) / minBitsPerItem)
             {
                 throw new FormatException("The object names more values than it has room for.");
             }
 
             return (int)count;
         }
+
+        /// <summary>A bounded initial collection capacity so an inflated count never pre-allocates before values are read.</summary>
+        private static int InitialCapacity(int count) => Math.Min(count, 1024);
 
         [MethodImpl(DwgJit.Hot)]
         private void ReadReactors(int count, bool noDictionary)
@@ -595,7 +611,31 @@ namespace GeometryHelper.Dwg
             // A colour of a book sets 0x8000 too, but its true colour is in its DBCOLOR, not here.
             if ((value & 0x8000) != 0 && !colour.HasBook)
             {
-                colour.Rgb = _data.BitLong() & 0xFFFFFF;
+                int raw = _data.BitLong();
+
+                switch ((raw >> 24) & 0xFF)
+                {
+                    case 0xC0:
+                        colour.Index = 256;
+                        break;
+                    case 0xC1:
+                        colour.Index = 0;
+                        break;
+                    case 0xC3:
+                        colour.Index = raw & 0xFF;
+                        break;
+                    case 0xC8:
+                        break;
+                    default:
+                        colour.Rgb = raw & 0xFFFFFF;
+
+                        if (colour.Index == 0 || colour.Index == 256)
+                        {
+                            colour.Index = GeometryHelper.Dxf.DxfColor.OfRgb(colour.Rgb, null).ColorIndex;
+                        }
+
+                        break;
+                }
             }
 
             if ((value & 0x2000) != 0)
@@ -756,7 +796,7 @@ namespace GeometryHelper.Dwg
                             }
 
                             // A length of two bytes, then the code page, one byte.
-                            int length = values.RawShort();
+                            int length = values.RawShort() & 0xFFFF;
                             values.RawChar();
                             _object.XData.Add(new DwgGroup(1000, values.Bytes(length)));
                             break;

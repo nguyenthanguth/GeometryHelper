@@ -162,8 +162,22 @@ namespace GeometryHelper.Dwg
         {
             byte[] bytes = unicode ? Encoding.Unicode.GetBytes(text ?? string.Empty) : drawing.PageBytes(text);
             int unit = unicode ? 2 : 1;
-            Whole16(section, Math.Min(ushort.MaxValue, bytes.Length / unit + 1));
-            section.Write(bytes, 0, bytes.Length);
+            // AutoCAD 2021 reads the 16-bit character count as signed (refuses count >= 32768 with ErrorStatus=53).
+            int maxBody = (short.MaxValue - 1) * unit;
+            int written = Math.Min(bytes.Length, maxBody);
+
+            if (
+                unicode
+                && written == maxBody
+                && written >= 2
+                && char.IsHighSurrogate((char)(bytes[written - 2] | (bytes[written - 1] << 8)))
+            )
+            {
+                written -= 2;
+            }
+
+            Whole16(section, written / unit + 1);
+            section.Write(bytes, 0, written);
             section.Write(new byte[unit], 0, unit);
         }
 

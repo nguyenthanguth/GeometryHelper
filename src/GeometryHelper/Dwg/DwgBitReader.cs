@@ -490,7 +490,7 @@ namespace GeometryHelper.Dwg
         [MethodImpl(DwgJit.Hot)]
         public byte[] Text()
         {
-            int count = BitShort();
+            int count = BitShort() & 0xFFFF;
 
             if (count <= 0)
             {
@@ -515,7 +515,7 @@ namespace GeometryHelper.Dwg
         /// first. The text is returned as UTF-8, up to the first zero character; a lone half of a pair becomes U+FFFD.
         /// </summary>
         [MethodImpl(DwgJit.Hot)]
-        public byte[] TextUnicode() => Utf16(BitShort());
+        public byte[] TextUnicode() => Utf16(BitShort() & 0xFFFF);
 
         /// <summary>The text of an XRECORD or of extended data from R2007: a raw short giving the count of UTF-16 characters, then the characters; as <see cref="TextUnicode"/>.</summary>
         public byte[] TextUnicodeRaw() => Utf16(RawShort() & 0xFFFF);

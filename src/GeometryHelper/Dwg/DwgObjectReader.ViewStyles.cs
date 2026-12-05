@@ -143,7 +143,7 @@ namespace GeometryHelper.Dwg
             int arrowPosition = _data.BitLong();
             double overshoot = _data.BitDouble();
             int count = Count(_data.BitLong());
-            var angles = new List<double>(count);
+            var angles = new List<double>(InitialCapacity(count));
 
             for (int i = 0; i < count; i++)
             {

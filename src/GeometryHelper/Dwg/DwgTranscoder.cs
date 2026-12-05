@@ -46,7 +46,7 @@ namespace GeometryHelper.Dwg
             + "SHADEDGE 70;SHADEDIF 70;TILEMODE 70;MAXACTVP 70;PINSBASE 10;PLIMCHECK 70;PEXTMIN 10;PEXTMAX 10;PLIMMIN 10;"
             + "PLIMMAX 10;UNITMODE 70;VISRETAIN 70;PLINEGEN 70;PSLTSCALE 70;TREEDEPTH 70;CMLSTYLE 2;CMLJUST 70;"
             + "CMLSCALE 40;PROXYGRAPHICS 70;MEASUREMENT 70;CELWEIGHT 370;ENDCAPS 280;JOINSTYLE 280;LWDISPLAY 290;"
-            + "INSUNITS 70;HYPERLINKBASE 1;STYLESHEET 1;XEDIT 290;CEPSNTYPE 380;PSTYLEMODE 290;FINGERPRINTGUID 2;"
+            + "INSUNITS 70;HYPERLINKBASE 1;STYLESHEET 1;XEDIT 290;CEPSNTYPE 380;CEPSNID 390;PSTYLEMODE 290;FINGERPRINTGUID 2;"
             + "VERSIONGUID 2;EXTNAMES 290;PSVPSCALE 40;OLESTARTUP 290;SORTENTS 280 1018;INDEXCTL 280 1018;"
             + "HIDETEXT 280 1018;XCLIPFRAME 280 1018;HALOGAP 280 1018;OBSCOLOR 70 1018;OBSLTYPE 280 1018;"
             + "INTERSECTIONDISPLAY 280 1018;INTERSECTIONCOLOR 70 1018;DIMASSOC 280 1018;PROJECTNAME 1 1018;"
@@ -55,7 +55,7 @@ namespace GeometryHelper.Dwg
             + "LOFTMAG2 40 1021;LOFTPARAM 70 1021;LOFTNORMALS 280 1021;LATITUDE 40 1021;LONGITUDE 40 1021;"
             + "NORTHDIRECTION 40 1021;TIMEZONE 70 1021;LIGHTGLYPHDISPLAY 280 1021;TILEMODELIGHTSYNCH 280 1021;"
             + "CMATERIAL 347 1021;SOLIDHIST 280 1021;SHOWHIST 280 1021;DWFFRAME 280 1021;DGNFRAME 280 1021;"
-            + "REALWORLDSCALE 290 1021;INTERFERECOLOR 62 1021;INTERFEREOBJVS 345 1021;INTERFEREVPVS 346 1021;"
+            + "REALWORLDSCALE 290 1021;INTERFERECOLOR 62 1021;INTERFEREOBJVS 345 1021;INTERFEREVPVS 346 1021;DRAGVS 349 1021;"
             + "CSHADOW 280 1021;SHADOWPLANELOCATION 40 1021";
 
         /// <summary>The tables in the order DXF writes them, each with the header's name for the handle of its control object.</summary>
@@ -146,13 +146,19 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        private static volatile int _decodeThreads;
+
         /// <summary>
         /// How many threads decode the objects of a file: 0 to let the size of the file and the machine decide (one thread
         /// for a file of fewer than <see cref="ParallelFrom"/> objects, else as many as the machine has up to
         /// <see cref="MostThreads"/>), 1 for the calling thread alone, or the number asked for whatever the file's size. The
         /// DXF made is the same bytes for each; it is set by the tests and the benchmarks.
         /// </summary>
-        internal static int DecodeThreads { get; set; }
+        internal static int DecodeThreads
+        {
+            get => _decodeThreads;
+            set => _decodeThreads = value;
+        }
 
         /// <summary>The fewest objects a file holds for its objects to be decoded on several threads.</summary>
         private const int ParallelFrom = 4096;
@@ -466,10 +472,21 @@ namespace GeometryHelper.Dwg
             int number = 0;
             int anonymous = 0;
             var seen = new HashSet<ulong>();
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             if (control == null)
             {
                 return;
+            }
+
+            foreach (ulong handle in control.Entries)
+            {
+                DwgObject existing = Find(handle);
+
+                if (existing != null && existing.RecordName != null)
+                {
+                    usedNames.Add(Encoding.ASCII.GetString(existing.RecordName));
+                }
             }
 
             foreach (ulong handle in control.Entries)
@@ -482,7 +499,7 @@ namespace GeometryHelper.Dwg
                 }
 
                 byte[] old = block.RecordName;
-                byte[] name;
+                string candidate;
 
                 if (Same(old, "*Paper_Space"))
                 {
@@ -491,21 +508,26 @@ namespace GeometryHelper.Dwg
                         continue;
                     }
 
-                    name = Encoding.ASCII.GetBytes("*Paper_Space" + number.ToString(CultureInfo.InvariantCulture));
-                    number++;
+                    do
+                    {
+                        candidate = "*Paper_Space" + number.ToString(CultureInfo.InvariantCulture);
+                        number++;
+                    } while (!usedNames.Add(candidate));
                 }
                 else if ((block.BlockFlags & 1) != 0 && old.Length == 2 && old[0] == (byte)'*')
                 {
-                    anonymous++;
-                    name = Encoding.ASCII.GetBytes(
-                        "*" + (char)old[1] + anonymous.ToString(CultureInfo.InvariantCulture)
-                    );
+                    do
+                    {
+                        anonymous++;
+                        candidate = "*" + (char)old[1] + anonymous.ToString(CultureInfo.InvariantCulture);
+                    } while (!usedNames.Add(candidate));
                 }
                 else
                 {
                     continue;
                 }
 
+                byte[] name = Encoding.ASCII.GetBytes(candidate);
                 block.RecordName = name;
                 Rename(block.Body, old, name);
                 Rename(block.BlockBody, old, name);
@@ -633,6 +655,7 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private void LeaveOutIncompleteGraphs()
         {
+            var dropped = new HashSet<ulong>();
             bool left = true;
 
             while (left)
@@ -647,6 +670,7 @@ namespace GeometryHelper.Dwg
                     }
 
                     one.Decoded = false;
+                    dropped.Add(one.Handle);
                     left = true;
 
                     // The expressions a graph owns go with it.
@@ -657,8 +681,36 @@ namespace GeometryHelper.Dwg
                             if (owned.Owner == one.Handle)
                             {
                                 owned.Decoded = false;
+                                dropped.Add(owned.Handle);
                             }
                         }
+                    }
+                }
+            }
+
+            if (dropped.Count == 0)
+            {
+                return;
+            }
+
+            // Drop dangling entries from any DICTIONARY that pointed to a graph or network left out above.
+            foreach (DwgObject one in _objects)
+            {
+                if (!one.Decoded || one.Name != "DICTIONARY" || one.Body.Count == 0)
+                {
+                    continue;
+                }
+
+                for (int i = one.Body.Count - 2; i >= 0; i--)
+                {
+                    if (
+                        one.Body[i].Code == 3
+                        && (one.Body[i + 1].Code == 350 || one.Body[i + 1].Code == 360)
+                        && one.Body[i + 1].Value is ulong target
+                        && dropped.Contains(target)
+                    )
+                    {
+                        one.Body.RemoveRange(i, 2);
                     }
                 }
             }
@@ -737,13 +789,31 @@ namespace GeometryHelper.Dwg
         /// (<c>ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP</c>), which a DWG does not hold: the two are added, with the
         /// next handles of the drawing, after the objects read, where the style has no extension dictionary.
         /// </summary>
+        private ulong NextFreeHandle(ref ulong next)
+        {
+            if (next == 0)
+            {
+                next = 1;
+            }
+
+            while (_byHandle.ContainsKey(next))
+            {
+                next++;
+            }
+
+            return next++;
+        }
+
         private void AddCellStyleMaps()
         {
             var added = new List<DwgObject>();
-            ulong next = _header.Handle("HANDSEED");
+            ulong initial = _header.Handle("HANDSEED");
+            ulong next = initial;
 
-            foreach (DwgObject style in _objects)
+            for (int i = 0, count = _objects.Count; i < count; i++)
             {
+                DwgObject style = _objects[i];
+
                 if (style.CellStyleMap == null)
                 {
                     continue;
@@ -755,10 +825,10 @@ namespace GeometryHelper.Dwg
                     // the map read of the style takes that one's place, or is put into the dictionary.
                     DwgObject held = Find(style.XDictionary);
 
-                    if (!TakePlaceOfMap(style) && held != null && held.Decoded && held.Name == "DICTIONARY")
+                    if (!TakePlaceOfMap(style, added) && held != null && held.Decoded && held.Name == "DICTIONARY")
                     {
                         DwgObject into = style.CellStyleMap;
-                        into.Handle = next++;
+                        into.Handle = NextFreeHandle(ref next);
                         into.Owner = held.Handle;
                         into.Reactors.Add(held.Handle);
                         held.Add(3, "ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP");
@@ -773,11 +843,11 @@ namespace GeometryHelper.Dwg
                 {
                     Name = "DICTIONARY",
                     Decoded = true,
-                    Handle = next++,
+                    Handle = NextFreeHandle(ref next),
                     Owner = style.Handle,
                 };
                 DwgObject map = style.CellStyleMap;
-                map.Handle = next++;
+                map.Handle = NextFreeHandle(ref next);
                 map.Owner = dictionary.Handle;
                 map.Reactors.Add(dictionary.Handle);
                 dictionary.Reactors.Add(style.Handle);
@@ -797,7 +867,7 @@ namespace GeometryHelper.Dwg
                 _byHandle[one.Handle] = one;
             }
 
-            if (added.Count > 0)
+            if (next != initial)
             {
                 _header.Set("HANDSEED", next);
             }
@@ -808,7 +878,7 @@ namespace GeometryHelper.Dwg
         /// handle, owner and reactors, where that one is not read or not in the file (AutoCAD's DWG of a DXF names one it
         /// does not hold); false where the dictionary names none.
         /// </summary>
-        private bool TakePlaceOfMap(DwgObject style)
+        private bool TakePlaceOfMap(DwgObject style, List<DwgObject> added)
         {
             DwgObject dictionary = Find(style.XDictionary);
             List<DwgGroup> entries = dictionary?.Body ?? new List<DwgGroup>();
@@ -840,13 +910,13 @@ namespace GeometryHelper.Dwg
                 if (held != null)
                 {
                     _objects[_objects.IndexOf(held)] = map;
+                    _byHandle[map.Handle] = map;
                 }
                 else
                 {
-                    _objects.Add(map);
+                    added.Add(map);
                 }
 
-                _byHandle[map.Handle] = map;
                 return true;
             }
 
@@ -881,11 +951,14 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>Whether a viewport shows the paper itself: its view centre is its centre and its view height its height.</summary>
-        private static bool ShowsThePaper(DwgObject viewport)
+        private static bool ShowsThePaper(DwgObject viewport) => ShowsThePaper(viewport, Tolerance.Default);
+
+        private static bool ShowsThePaper(DwgObject viewport, Tolerance tolerance)
         {
-            return Number(viewport, 12) == Number(viewport, 10)
-                && Number(viewport, 22) == Number(viewport, 20)
-                && Number(viewport, 45) == Number(viewport, 41);
+            double tol = tolerance.EqualPoint;
+            return Math.Abs(Number(viewport, 12) - Number(viewport, 10)) <= tol
+                && Math.Abs(Number(viewport, 22) - Number(viewport, 20)) <= tol
+                && Math.Abs(Number(viewport, 45) - Number(viewport, 41)) <= tol;
         }
 
         /// <summary>The handle a LAYOUT gives its block under group 330.</summary>
@@ -969,7 +1042,10 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
-            string named = (_version >= 1021 ? Encoding.UTF8 : Latin1).GetString(file);
+            string named =
+                _version >= 1021
+                    ? Encoding.UTF8.GetString(file)
+                    : Dxf.DxfReader.TextDecoding.OfPage(_container.CodePage).GetString(file, 0, file.Length);
 
             // The entities are written on several threads, and the files of shapes are read once each, by whichever asks first.
             lock (_shapeFiles)
@@ -989,7 +1065,8 @@ namespace GeometryHelper.Dwg
         {
             try
             {
-                string name = System.IO.Path.GetFileName(named);
+                int slash = named.LastIndexOfAny(new[] { '\\', '/' });
+                string name = slash >= 0 ? named.Substring(slash + 1) : named;
 
                 if (!System.IO.Path.HasExtension(name))
                 {
@@ -997,10 +1074,18 @@ namespace GeometryHelper.Dwg
                 }
 
                 var paths = new List<string>();
+                bool isUnc =
+                    named.StartsWith("\\\\", StringComparison.Ordinal)
+                    || named.StartsWith("//", StringComparison.Ordinal);
 
-                if (System.IO.Path.IsPathRooted(named))
+                if (!isUnc && System.IO.Path.IsPathRooted(named))
                 {
                     paths.Add(named);
+
+                    if (!System.IO.Path.HasExtension(named))
+                    {
+                        paths.Add(named + ".shx");
+                    }
                 }
 
                 foreach (string folder in _supportFolders)
@@ -1128,7 +1213,11 @@ namespace GeometryHelper.Dwg
 
                 if (named != null)
                 {
-                    _dxf.Write(2, named);
+                    byte[] bytes =
+                        _version >= 1021
+                            ? Encoding.UTF8.GetBytes(named)
+                            : Dxf.DxfReader.TextDecoding.OfPage(_container.CodePage).Encode(named);
+                    _dxf.Write(2, bytes);
                 }
                 else
                 {
@@ -1232,8 +1321,20 @@ namespace GeometryHelper.Dwg
                         value = _container.CodePage;
                         break;
                     case "MEASUREMENT":
-                        value = _container.Measurement;
+                        value = _container.Measurement >= 0 ? (object)_container.Measurement : null;
                         break;
+                    case "CEPSNID":
+                    {
+                        ulong psn = _header.Handle("CPSNID");
+                        value = psn != 0 ? (object)psn : null;
+                        break;
+                    }
+                    case "DRAGVS":
+                    {
+                        ulong drag = _header.Handle("DRAGVS");
+                        value = drag != 0 ? (object)drag : null;
+                        break;
+                    }
                     default:
                         value = _header.Get(name);
                         break;
@@ -1246,7 +1347,7 @@ namespace GeometryHelper.Dwg
 
                 _dxf.Write(9, "$" + name);
 
-                if (value is ulong handle && name != "HANDSEED" && (code < 330 || code > 369))
+                if (value is ulong handle && name != "HANDSEED" && (code < 330 || code > 369) && code != 390)
                 {
                     _dxf.Write(code, NameOf(handle) ?? NameWhereNoneIsNamed(name));
                 }
@@ -1410,6 +1511,18 @@ namespace GeometryHelper.Dwg
                     _dxf.Write(102, "}");
                 }
 
+                if (control.HasReactors)
+                {
+                    _dxf.Write(102, "{ACAD_REACTORS");
+
+                    foreach (ulong reactor in control.Reactors)
+                    {
+                        _dxf.WriteHandle(330, reactor);
+                    }
+
+                    _dxf.Write(102, "}");
+                }
+
                 _dxf.WriteHandle(330, 0);
                 _dxf.Write(100, "AcDbSymbolTable");
                 _dxf.Write(70, control.BlockFlags);
@@ -1434,7 +1547,7 @@ namespace GeometryHelper.Dwg
         [MethodImpl(DwgJit.Hot)]
         private void WriteEntity(DwgObject entity, ulong owner, bool paper, bool nested)
         {
-            if (!_written.Add(entity.Handle))
+            if (!entity.Decoded || !_written.Add(entity.Handle))
             {
                 return;
             }
@@ -1442,19 +1555,25 @@ namespace GeometryHelper.Dwg
             _stop.ThrowIfCancellationRequested();
             _progress?.Report(_written.Count, _objects.Count);
 
-            if (!entity.Decoded)
-            {
-                return;
-            }
-
             Emit(entity, owner, paper);
 
-            if (nested || (entity.Owned != null ? entity.Owned.Count == 0 : entity.First == 0))
+            if (nested)
             {
                 return;
             }
 
-            WriteOwned(entity, entity.Handle, paper, true);
+            bool hasOwned = entity.Owned != null ? entity.Owned.Count > 0 : entity.First != 0;
+
+            if (!hasOwned && entity.SeqEnd == 0)
+            {
+                return;
+            }
+
+            if (hasOwned)
+            {
+                WriteOwned(entity, entity.Handle, paper, true);
+            }
+
             DwgObject end = Find(entity.SeqEnd);
 
             if (end != null && end.IsEntity)
@@ -1620,6 +1739,11 @@ namespace GeometryHelper.Dwg
         [MethodImpl(DwgJit.Hot)]
         private void WriteChain(ulong first, ulong last, ulong owner, bool paper, bool nested)
         {
+            if (first == 0 && last == 0)
+            {
+                return;
+            }
+
             ulong at = first;
 
             // An entity is written once, so a chain that turns back on itself ends there.
@@ -1717,7 +1841,14 @@ namespace GeometryHelper.Dwg
                     DwgObject begin = Find(block.BlockEntity);
                     DwgObject end = Find(block.EndBlock);
 
-                    if (begin == null || end == null || !begin.IsEntity || !end.IsEntity)
+                    if (
+                        begin == null
+                        || end == null
+                        || !begin.IsEntity
+                        || !end.IsEntity
+                        || !begin.Decoded
+                        || !end.Decoded
+                    )
                     {
                         continue;
                     }

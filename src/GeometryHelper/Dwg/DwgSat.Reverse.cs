@@ -78,16 +78,23 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
-            return Print(
-                sat.Records,
-                sat.Records.Count,
-                form.Version,
-                form.Version == Acis4Version ? form.Roots : sat.Roots,
-                form.Flags,
-                sat.Strings,
-                sat.Reals,
-                form.Version == Acis4Version
-            );
+            try
+            {
+                return Print(
+                    sat.Records,
+                    sat.Records.Count,
+                    form.Version,
+                    form.Version == Acis4Version ? form.Roots : sat.Roots,
+                    form.Flags,
+                    sat.Strings,
+                    sat.Reals,
+                    form.Version == Acis4Version
+                );
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
         }
 
         /// <summary>The head and the records of a SAT, the records as the values of SAB.</summary>
@@ -134,13 +141,12 @@ namespace GeometryHelper.Dwg
 
                 if (length > 0)
                 {
-                    at++;
-
-                    if (at + length > sat.Length)
+                    if (at >= sat.Length || length > sat.Length - at - 1)
                     {
                         return null;
                     }
 
+                    at++;
                     read.Strings.Add(sat.Substring(at, length));
                     at += length;
                 }
@@ -299,7 +305,8 @@ namespace GeometryHelper.Dwg
                             CultureInfo.InvariantCulture,
                             out int length
                         )
-                        || digits + 1 + length > text.Length
+                        || digits >= text.Length
+                        || length > text.Length - digits - 1
                     )
                     {
                         return null;
@@ -424,7 +431,7 @@ namespace GeometryHelper.Dwg
 
                 if (
                     word == null
-                    || !IsWhole(word)
+                    || (kind != 'L' && !IsWhole(word))
                     || !long.TryParse(word, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long value)
                 )
                 {
@@ -527,6 +534,12 @@ namespace GeometryHelper.Dwg
                     else if (IsWhole(word))
                     {
                         Whole('i');
+                    }
+                    else if (
+                        long.TryParse(word, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long _)
+                    )
+                    {
+                        Whole('L');
                     }
                     else if (!Number('d'))
                     {
@@ -673,6 +686,11 @@ namespace GeometryHelper.Dwg
                         }
 
                         long count = _last;
+
+                        if (count < 0 || count > _raw.Count - _at)
+                        {
+                            return false;
+                        }
 
                         for (long n = 0; n < count; n++)
                         {
@@ -825,7 +843,7 @@ namespace GeometryHelper.Dwg
 
             private bool Points(long count, int size)
             {
-                if (count < 0 || count * size > _raw.Count - _at)
+                if (count < 0 || count > (_raw.Count - _at) / size)
                 {
                     return false;
                 }
@@ -952,7 +970,15 @@ namespace GeometryHelper.Dwg
                     return false;
                 }
 
-                return Points((uSum - u + 1) * (vSum - v + 1), 3 + (rational ? 1 : 0));
+                long uCount = uSum - u + 1;
+                long vCount = vSum - v + 1;
+
+                if (uCount <= 0 || vCount <= 0 || uCount > (_raw.Count - _at) / vCount)
+                {
+                    return false;
+                }
+
+                return Points(uCount * vCount, 3 + (rational ? 1 : 0));
             }
         }
 
@@ -1674,6 +1700,11 @@ namespace GeometryHelper.Dwg
                             break;
                         case 'N':
                         case 'n':
+                            if (token.Text.Length > byte.MaxValue)
+                            {
+                                return null;
+                            }
+
                             bytes.Add(token.Kind == 'N' ? (byte)0x0D : (byte)0x0E);
                             bytes.Add((byte)token.Text.Length);
                             bytes.AddRange(Encoding.ASCII.GetBytes(token.Text));
@@ -1706,7 +1737,7 @@ namespace GeometryHelper.Dwg
 
         private static void Put(List<byte> bytes, int value) => bytes.AddRange(BitConverter.GetBytes(value));
 
-        /// <summary>A text: the tag 0x07 and a length of a byte, or 0x08 and a length of two bytes past 255.</summary>
+        /// <summary>A text: tag 0x07 (1-byte length), 0x08 (2-byte length), or 0x09 (4-byte length past 65535).</summary>
         private static void PutText(List<byte> bytes, string text)
         {
             if (text.Length < 256)
@@ -1714,10 +1745,15 @@ namespace GeometryHelper.Dwg
                 bytes.Add(0x07);
                 bytes.Add((byte)text.Length);
             }
-            else
+            else if (text.Length <= ushort.MaxValue)
             {
                 bytes.Add(0x08);
                 bytes.AddRange(BitConverter.GetBytes((ushort)text.Length));
+            }
+            else
+            {
+                bytes.Add(0x09);
+                Put(bytes, text.Length);
             }
 
             bytes.AddRange(Encoding.ASCII.GetBytes(text));
