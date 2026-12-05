@@ -99,9 +99,9 @@ namespace GeometryHelper.Dwg
             );
             byte[] handles = Join21(file, pages, Need21(sections, "AcDb:Handles"), seed, ref budget, stop);
             container.Objects = Join21(file, pages, Need21(sections, "AcDb:AcDbObjects"), seed, ref budget, stop);
-            container.ObjectMap = ReadObjectMap(handles, 0, handles.LongLength, container.Objects.LongLength);
+            container.ObjectMap = ReadObjectMap(handles, 0, handles.LongLength, container.Objects.LongLength, true);
 
-            if (sections.TryGetValue("AcDb:Preview", out Descriptor21 preview))
+            if (sections.TryGetValue("AcDb:Preview", out Descriptor21 preview) && preview.Encrypted != 1)
             {
                 try
                 {
@@ -111,7 +111,7 @@ namespace GeometryHelper.Dwg
                 catch (FormatException) { }
             }
 
-            if (sections.TryGetValue("AcDb:SummaryInfo", out Descriptor21 summary))
+            if (sections.TryGetValue("AcDb:SummaryInfo", out Descriptor21 summary) && summary.Encrypted != 1)
             {
                 try
                 {
@@ -383,7 +383,7 @@ namespace GeometryHelper.Dwg
                     pageCount > (data.Length - at) / 56
                     || one.Size < 0
                     || one.PageSize <= 0
-                    || one.PageSize > MaxPageSize
+                    || one.PageSize > PageLimit(one.Name)
                 )
                 {
                     throw new FormatException("The DWG section map is broken at the section " + one.Name + ".");
@@ -452,6 +452,10 @@ namespace GeometryHelper.Dwg
             }
 
             long total = section.Size;
+            long pagesWork = 0;
+            var seenOffsets = new HashSet<long>();
+
+            int pageLimit = PageLimit(section.Name);
 
             foreach (Page21 page in section.Pages)
             {
@@ -460,26 +464,38 @@ namespace GeometryHelper.Dwg
                 if (
                     page.Offset < 0
                     || page.Size <= 0
-                    || page.Size > MaxPageSize
+                    || page.Size > pageLimit
                     || page.Compressed <= 0
                     || page.Compressed > page.Size
                     || page.Offset > budget
+                    || !seenOffsets.Add(page.Offset)
                 )
                 {
                     throw new FormatException("The DWG section " + section.Name + " has a broken page.");
                 }
 
+                pagesWork += page.Size;
+
+                if (pagesWork > budget)
+                {
+                    throw new FormatException(
+                        "The DWG section " + section.Name + " names a size beyond what the file can hold."
+                    );
+                }
+
                 total = Math.Max(total, page.Offset + page.Size);
             }
 
-            if (total > budget)
+            long charge = Math.Max(total, pagesWork);
+
+            if (charge > budget)
             {
                 throw new FormatException(
                     "The DWG section " + section.Name + " names a size beyond what the file can hold."
                 );
             }
 
-            budget -= total;
+            budget -= charge;
             var data = new byte[total];
 
             foreach (Page21 page in section.Pages)
@@ -495,8 +511,9 @@ namespace GeometryHelper.Dwg
 
                 long aligned = (page.Compressed + 7) & ~7L;
                 long blocks = (aligned + 250) / 251;
+                long stored = section.Encoding == 4 ? blocks * 255 : aligned + (4 * blocks);
 
-                if (blocks * 255 > place[1])
+                if (place[0] < 0 || stored > place[1])
                 {
                     throw new FormatException("The DWG section " + section.Name + " has a page larger than its place.");
                 }
@@ -510,7 +527,7 @@ namespace GeometryHelper.Dwg
                 else
                 {
                     // Not interleaved: the data blocks one after another, the parity after them all.
-                    if (PagesStart + place[0] + (blocks * 255) > file.LongLength)
+                    if (PagesStart + place[0] > file.LongLength - stored)
                     {
                         throw new FormatException(
                             "The DWG file is cut short: a page of it ends past the end of the file."

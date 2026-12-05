@@ -53,7 +53,14 @@ namespace GeometryHelper.Dwg
                 var line = new StringBuilder();
                 bool named = false;
 
-                for (; end < record.Body.Count && record.Body[end].Key != 100; end++)
+                for (
+                    ;
+                    end < record.Body.Count
+                        && record.Body[end].Key != 100
+                        && record.Body[end].Key != 101
+                        && record.Body[end].Key != 102;
+                    end++
+                )
                 {
                     KeyValuePair<int, string> group = record.Body[end];
 
@@ -124,7 +131,12 @@ namespace GeometryHelper.Dwg
         {
             int at = record.XData.FindIndex(g => g.Key == 1001 && g.Value.Trim() == "ACAD_OBJECT_CHANGE_GUID");
 
-            if (at < 0 || at + 12 >= record.XData.Count)
+            if (
+                at < 0
+                || at + 12 >= record.XData.Count
+                || record.XData[at + 1].Key != 1070
+                || record.XData[at + 1].Value.Trim() != "1"
+            )
             {
                 return null;
             }

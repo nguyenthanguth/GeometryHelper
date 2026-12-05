@@ -33,6 +33,12 @@ namespace GeometryHelper.Dwg
         /// <summary>The largest page a section may name; AutoCAD's are 0x7400 bytes, and a few small sections use less.</summary>
         private const int MaxPageSize = 1 << 20;
 
+        /// <summary>The largest single-page preview or summary section accepted (AutoCAD stores a BMP preview in one page).</summary>
+        private const int MaxPreviewPageSize = 16 << 20;
+
+        private static int PageLimit(string name) =>
+            name == "AcDb:Preview" || name == "AcDb:SummaryInfo" ? MaxPreviewPageSize : MaxPageSize;
+
         private static byte[] MakeHeaderMask()
         {
             var mask = new byte[0x6C];
@@ -88,7 +94,14 @@ namespace GeometryHelper.Dwg
                 throw new FormatException("The DWG file header has a wrong check sum.");
             }
 
-            long pageMapAt = U64(head, 0x54) + 0x100;
+            long rawPageMapAt = U64(head, 0x54);
+
+            if (rawPageMapAt < 0 || rawPageMapAt > file.LongLength - 0x100)
+            {
+                throw new FormatException("The DWG page map lies outside the file.");
+            }
+
+            long pageMapAt = rawPageMapAt + 0x100;
             uint sectionMapId = U32(head, 0x5C);
             long budget = Math.Min(int.MaxValue, (file.LongLength * Expansion) + Allowance);
 
@@ -128,7 +141,7 @@ namespace GeometryHelper.Dwg
             );
             byte[] handles = Join(file, pages, Need(sections, "AcDb:Handles"), ref budget, stop);
             container.Objects = Join(file, pages, Need(sections, "AcDb:AcDbObjects"), ref budget, stop);
-            container.ObjectMap = ReadObjectMap(handles, 0, handles.LongLength, container.Objects.LongLength);
+            container.ObjectMap = ReadObjectMap(handles, 0, handles.LongLength, container.Objects.LongLength, true);
 
             if (sections.TryGetValue("AcDb:AcDsPrototype_1b", out Descriptor store))
             {
@@ -232,7 +245,7 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private static byte[] SystemPage(byte[] file, long at, uint type, string name, ref long budget)
         {
-            if (at < 0x100 || at + 0x14 > file.LongLength)
+            if (at < 0x100 || at > file.LongLength - 0x14)
             {
                 throw new FormatException("The DWG " + name + " lies outside the file.");
             }
@@ -242,7 +255,7 @@ namespace GeometryHelper.Dwg
             uint kind = U32(file, at + 12);
             uint sum = U32(file, at + 16);
 
-            if (U32(file, at) != type || kind != 2 || at + 0x14 + compressed > file.LongLength || size > budget)
+            if (U32(file, at) != type || kind != 2 || compressed > file.LongLength - at - 0x14 || size > budget)
             {
                 throw new FormatException("The DWG " + name + " is broken.");
             }
@@ -319,6 +332,12 @@ namespace GeometryHelper.Dwg
             }
 
             int count = (int)U32(data, 0);
+
+            if (count < 0)
+            {
+                throw new FormatException("The DWG section map is cut short.");
+            }
+
             int at = 20;
 
             for (int i = 0; i < count; i++)
@@ -346,7 +365,7 @@ namespace GeometryHelper.Dwg
                     || pageCount > (data.Length - at) / 16
                     || one.Size < 0
                     || one.PageSize <= 0
-                    || one.PageSize > MaxPageSize
+                    || one.PageSize > PageLimit(one.Name)
                 )
                 {
                     throw new FormatException("The DWG section map is broken at the section " + one.Name + ".");
@@ -397,14 +416,36 @@ namespace GeometryHelper.Dwg
                 );
             }
 
-            if (section.Size > budget)
+            long pagesWork = 0;
+            var seenStarts = new HashSet<long>();
+
+            foreach (long[] entry in section.Pages)
+            {
+                if (!seenStarts.Add(entry[1]))
+                {
+                    throw new FormatException("The DWG section " + section.Name + " has a broken page.");
+                }
+
+                pagesWork += section.PageSize;
+
+                if (pagesWork > budget)
+                {
+                    throw new FormatException(
+                        "The DWG section " + section.Name + " names a size beyond what the file can hold."
+                    );
+                }
+            }
+
+            long charge = Math.Max(section.Size, pagesWork);
+
+            if (charge > budget)
             {
                 throw new FormatException(
                     "The DWG section " + section.Name + " names a size beyond what the file can hold."
                 );
             }
 
-            budget -= section.Size;
+            budget -= charge;
             var data = new byte[section.Size];
             var page = new byte[section.PageSize];
 
@@ -421,7 +462,7 @@ namespace GeometryHelper.Dwg
 
                 long at = place[0];
 
-                if (at + 32 > file.LongLength)
+                if (at < 0 || at > file.LongLength - 32)
                 {
                     throw new FormatException("The DWG section " + section.Name + " has a page outside the file.");
                 }
@@ -445,11 +486,12 @@ namespace GeometryHelper.Dwg
 
                 if (
                     U32(head, 0) != DataPageType
-                    || size > place[1]
-                    || at + 32 + size > file.LongLength
+                    || place[1] < 32
+                    || size > place[1] - 32
+                    || size > file.LongLength - at - 32
                     || start != entry[1]
                     || start < 0
-                    || start >= section.Size
+                    || (section.Size == 0 ? start != 0 : start >= section.Size)
                 )
                 {
                     throw new FormatException("The DWG section " + section.Name + " has a broken page.");

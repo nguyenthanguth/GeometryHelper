@@ -110,11 +110,11 @@ namespace GeometryHelper.Dwg
             _object.Add(90, _data.BitLong());
             int count = Count(_data.BitLong());
             _object.Add(90, count);
-            var owned = new bool[count];
+            var owned = new List<bool>(InitialCapacity(count));
 
             for (int i = 0; i < count; i++)
             {
-                owned[i] = _data.Bit();
+                owned.Add(_data.Bit());
             }
 
             int pending = Count(_data.BitLong());
@@ -277,7 +277,7 @@ namespace GeometryHelper.Dwg
 
             _object.Add(90, next);
             _object.Add(90, nodes);
-            var kept = new List<KeyValuePair<int, List<DwgGroup>>>(nodes);
+            var kept = new List<KeyValuePair<int, List<DwgGroup>>>(InitialCapacity(nodes));
 
             for (int i = 0; i < nodes; i++)
             {
@@ -476,11 +476,11 @@ namespace GeometryHelper.Dwg
             }
 
             int classes = Count(_data.BitShort());
-            var names = new byte[classes][];
+            var names = new List<byte[]>(InitialCapacity(classes));
 
             for (int i = 0; i < classes; i++)
             {
-                names[i] = T();
+                names.Add(T());
             }
 
             int nodes = Count(_data.BitLong());
@@ -496,8 +496,8 @@ namespace GeometryHelper.Dwg
             _object.Add(90, second);
             _object.Add(290, 0);
             _object.Add(90, nodes);
-            var ids = new int[nodes];
-            var kinds = new string[nodes];
+            var ids = new List<int>(InitialCapacity(nodes));
+            var kinds = new List<string>(InitialCapacity(nodes));
 
             for (int i = 0; i < nodes; i++)
             {
@@ -515,8 +515,8 @@ namespace GeometryHelper.Dwg
                     throw new FormatException("A constraint group names a class its table does not hold.");
                 }
 
-                ids[i] = _data.BitLong();
-                kinds[i] = Encoding.ASCII.GetString(names[number - 1]);
+                ids.Add(_data.BitLong());
+                kinds.Add(Encoding.ASCII.GetString(names[number - 1]));
                 _object.Add(1, names[number - 1]);
                 _object.Add(90, ids[i]);
             }

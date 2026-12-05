@@ -79,7 +79,7 @@ namespace GeometryHelper.Dwg
                 _object.Add(1, "CELLSTYLE_BEGIN");
                 _object.Add(90, (int)one[1]);
                 _object.Add(91, (int)one[2]);
-                _object.Add(300, Encoding.UTF8.GetBytes((string)one[3]));
+                _object.Add(300, TextBytes((string)one[3]));
                 _object.Add(309, "CELLSTYLE_END");
             }
         }
@@ -92,7 +92,7 @@ namespace GeometryHelper.Dwg
         private void ReadCellStyleMapObject()
         {
             int count = Count(_data.BitLong());
-            var styles = new List<object[]>(count);
+            var styles = new List<object[]>(InitialCapacity(count));
 
             for (int i = 0; i < count; i++)
             {
@@ -137,7 +137,11 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        private string Text() => Encoding.UTF8.GetString(T());
+        private Encoding TextEncoding => R2007Plus ? Encoding.UTF8 : DwgTranscoder.Latin1;
+
+        private string Text() => TextEncoding.GetString(T());
+
+        private byte[] TextBytes(string text) => TextEncoding.GetBytes(text);
 
         /// <summary>
         /// An ACAD_TABLE of R2010 and later after its block reference: a version and two values of no known use, its
@@ -147,6 +151,7 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private void ReadTable2010(ulong block)
         {
+            long tableStart = _data.Position;
             int version = _data.RawChar();
             H();
             _data.BitLong();
@@ -208,6 +213,13 @@ namespace GeometryHelper.Dwg
             foreach (DwgTableLine column in content.Columns)
             {
                 _object.Add(142, column.Size);
+            }
+
+            long tableBits = _data.Position - tableStart;
+
+            if ((long)content.Rows.Count * content.Columns.Count > Math.Max(1024L, tableBits))
+            {
+                throw new FormatException("The table names more cells than its data can hold.");
             }
 
             Dictionary<int, DwgCellStyle> styles = StylesOf(content.TableStyle);
@@ -700,7 +712,7 @@ namespace GeometryHelper.Dwg
             _object.Add(283, filled ? 1 : 0);
             _object.Add(90, format.DataType);
             _object.Add(91, format.UnitType);
-            _object.Add(1, Encoding.UTF8.GetBytes(format.FormatString));
+            _object.Add(1, TextBytes(format.FormatString));
 
             // The borders of R2007 (top, inside horizontal, bottom, left, inside vertical, right) by the lines of R2010, of
             // AutoCAD's GridLineType; a border not given is by block, of the default lineweight, shown.
@@ -776,7 +788,24 @@ namespace GeometryHelper.Dwg
 
             for (int i = 0; i < merged; i++)
             {
-                content.Merged.Add(new[] { _data.BitLong(), _data.BitLong(), _data.BitLong(), _data.BitLong() });
+                int top = _data.BitLong();
+                int left = _data.BitLong();
+                int bottom = _data.BitLong();
+                int right = _data.BitLong();
+
+                if (
+                    top < 0
+                    || left < 0
+                    || bottom < top
+                    || right < left
+                    || bottom >= content.Rows.Count
+                    || right >= content.Columns.Count
+                )
+                {
+                    throw new FormatException("The table has a merged range outside its cells.");
+                }
+
+                content.Merged.Add(new[] { top, left, bottom, right });
             }
 
             content.TableStyle = H();
@@ -968,8 +997,8 @@ namespace GeometryHelper.Dwg
             }
 
             _object.Add(100, "AcDbLinkedData");
-            _object.Add(1, Encoding.UTF8.GetBytes(content.Name));
-            _object.Add(300, Encoding.UTF8.GetBytes(content.Description));
+            _object.Add(1, TextBytes(content.Name));
+            _object.Add(300, TextBytes(content.Description));
             _object.Add(100, "AcDbLinkedTableData");
             _object.Add(90, content.Columns.Count);
 
@@ -977,7 +1006,7 @@ namespace GeometryHelper.Dwg
             {
                 _object.Add(300, "COLUMN");
                 _object.Add(1, "LINKEDTABLEDATACOLUMN_BEGIN");
-                _object.Add(300, Encoding.UTF8.GetBytes(column.Name));
+                _object.Add(300, TextBytes(column.Name));
                 _object.Add(91, column.Custom);
                 AddCustomData(column.Items);
                 _object.Add(309, "LINKEDTABLEDATACOLUMN_END");
@@ -1042,7 +1071,7 @@ namespace GeometryHelper.Dwg
             _object.Add(300, "CELL");
             _object.Add(1, "LINKEDTABLEDATACELL_BEGIN");
             _object.Add(90, cell.State);
-            _object.Add(300, Encoding.UTF8.GetBytes(cell.Tooltip));
+            _object.Add(300, TextBytes(cell.Tooltip));
             _object.Add(91, cell.Custom);
             AddCustomData(cell.Items);
             _object.Add(92, cell.Linked ? 1 : 0);
@@ -1104,7 +1133,7 @@ namespace GeometryHelper.Dwg
 
             foreach (KeyValuePair<string, DwgCellValue> item in items)
             {
-                _object.Add(300, Encoding.UTF8.GetBytes(item.Key));
+                _object.Add(300, TextBytes(item.Key));
                 _object.Add(301, "DATAMAP_VALUE");
                 AddValue(item.Value);
             }
@@ -1189,7 +1218,7 @@ namespace GeometryHelper.Dwg
             _object.Add(91, format.Flags);
             _object.Add(92, format.DataType);
             _object.Add(93, format.UnitType);
-            _object.Add(300, Encoding.UTF8.GetBytes(format.FormatString));
+            _object.Add(300, TextBytes(format.FormatString));
             _object.Add(40, format.Rotation);
             _object.Add(140, format.Scale);
             _object.Add(94, format.Alignment);
@@ -1211,21 +1240,21 @@ namespace GeometryHelper.Dwg
             int version = _data.BitShort();
             int columns = Count(_data.BitLong());
             int rows = Count(_data.BitLong());
-            string name = Text();
+            byte[] name = T();
             var groups = new List<DwgGroup>
             {
                 new DwgGroup(100, _object.Name == "ACDBDATATABLE" ? "ACDBDATATABLE" : "AcDbDataTable"),
                 new DwgGroup(70, version),
                 new DwgGroup(90, columns),
                 new DwgGroup(91, rows),
-                new DwgGroup(1, Encoding.UTF8.GetBytes(name)),
+                new DwgGroup(1, name),
             };
 
             for (int c = 0; c < columns; c++)
             {
                 int kind = _data.BitLong();
                 groups.Add(new DwgGroup(92, kind));
-                groups.Add(new DwgGroup(2, Encoding.UTF8.GetBytes(Text())));
+                groups.Add(new DwgGroup(2, T()));
 
                 for (int r = 0; r < rows; r++)
                 {

@@ -144,27 +144,23 @@ namespace GeometryHelper.Dwg
                 }
 
                 _object.Add(295, _data.Bit() ? 1 : 0);
-                _data.Bit();
-                _object.Add(296, 0);
             }
-            else
+
+            bool block = _data.Bit();
+            _object.Add(296, block ? 1 : 0);
+
+            if (block)
             {
-                bool block = _data.Bit();
-                _object.Add(296, block ? 1 : 0);
+                _object.Add(341, H());
+                _object.AddPoint(14, _data.Point3());
+                _object.AddPoint(15, _data.Point3());
+                _object.AddPoint(16, _data.Point3());
+                _object.Add(46, _data.BitDouble());
+                _object.Add(93, ReadColour().Raw);
 
-                if (block)
+                for (int i = 0; i < 16; i++)
                 {
-                    _object.Add(341, H());
-                    _object.AddPoint(14, _data.Point3());
-                    _object.AddPoint(15, _data.Point3());
-                    _object.AddPoint(16, _data.Point3());
-                    _object.Add(46, _data.BitDouble());
-                    _object.Add(93, ReadColour().Raw);
-
-                    for (int i = 0; i < 16; i++)
-                    {
-                        _object.Add(47, _data.BitDouble());
-                    }
+                    _object.Add(47, _data.BitDouble());
                 }
             }
 
