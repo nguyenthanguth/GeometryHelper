@@ -86,8 +86,9 @@ namespace GeometryHelper.Dxf
     /// 0.05 down, in a gap of 0.2, is <c>SetTextAt(1, "GAS")</c>, <c>SetShapeStyleAt(1, standard)</c>,
     /// <c>SetShapeScaleAt(1, 0.1)</c> and <c>SetShapeOffsetAt(1, new GeoVector2(-0.1, -0.05))</c> on its second dash, written as
     /// AutoCAD writes it: <c>49 -0.2, 74 2, 75 0, 340</c> the handle of Standard<c>, 46 0.1, 50 0.0, 44 -0.1, 45 -0.05, 9 GAS</c>.
-    /// A dash given a shape or a text and no scale is drawn at the scale 1. A file of R12 has no complex linetypes, which came
-    /// with R13 (AC1012), and refuses them.
+    /// Style, scale, rotation, offset and orientation set on a simple dash are held by the record wrapper and take effect once
+    /// the dash is given a text or a shape. A dash given a shape or a text and no scale is drawn at the scale 1. A file of R12
+    /// has no complex linetypes, which came with R13 (AC1012), and refuses them.
     /// </para>
     /// </remarks>
     public sealed class DxfLinetypeTableRecord : DxfSymbolTableRecord

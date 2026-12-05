@@ -476,7 +476,7 @@ namespace GeometryHelper.Dxf
 
             var groups = new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
             groups.AddRange(data);
-            XData = groups;
+            WriteXData(groups, false);
         }
 
         /// <summary>
@@ -564,7 +564,7 @@ namespace GeometryHelper.Dxf
             );
             var groups = new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
             groups.AddRange(data);
-            XData = groups;
+            WriteXData(groups, false);
         }
 
         /// <summary>

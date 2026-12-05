@@ -501,7 +501,7 @@ namespace GeometryHelper.Dxf
             DxfSpline spline = Spline;
             var offset = (DxfSpline)spline.GetOffsetCurvesGivenPlaneNormal(GetNormal(), offsetDist)[0];
             offset.SetPropertiesFrom(this);
-            offset.XData = XData;
+            offset.WriteXData(XData, false);
             return new DxfCurve[] { offset };
         }
 

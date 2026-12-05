@@ -1042,7 +1042,7 @@ namespace GeometryHelper.Dxf
 
                 if (annotative != null && Database != null && Database.BlockTable.Has(_blockCopies[block]))
                 {
-                    Database.BlockTable[_blockCopies[block]].XData = annotative;
+                    Database.BlockTable[_blockCopies[block]].WriteXData(annotative, false);
                 }
 
                 bool? scales = null;

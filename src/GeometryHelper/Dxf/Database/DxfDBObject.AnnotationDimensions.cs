@@ -164,7 +164,7 @@ namespace GeometryHelper.Dxf
 
             file.AddClass(kind.Type, kind.Marker, 1153);
             file.CountClass(kind.Type);
-            XData = AnnotativeOn();
+            WriteXData(AnnotativeOn(), false);
             WriteContext(
                 EnsureContextDictionary(_item),
                 kind.Type,

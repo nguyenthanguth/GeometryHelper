@@ -868,11 +868,11 @@ namespace GeometryHelper.Dxf
             {
                 if (data.Index == 0)
                 {
-                    XData = data.Groups;
+                    WriteXData(data.Groups, false);
                 }
                 else
                 {
-                    FollowerAt(data.Index).XData = data.Groups;
+                    FollowerAt(data.Index).WriteXData(data.Groups, false);
                 }
             }
         }

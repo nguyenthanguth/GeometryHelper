@@ -180,6 +180,76 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void Row14_FileReadUnmatchedXDataBrace_SurvivesInternalRewritesAndUnchangedAppWrites()
+        {
+            // Mirrors rv2-probe/Xd.cs: AutoCAD 2021 opens drawings whose XData carries an unmatched 1002 '{'
+            // (probe14_brace_audit), so the library's own XData rewrites and copies must keep that data as-is.
+            var db = new DxfDatabase("AC1032");
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0));
+            db.ModelSpace.AppendEntity(line);
+            var circle = new DxfCircle(new GeoPoint3(0, 0, 0), new GeoVector3(0, 0, 1), 5);
+            db.ModelSpace.AppendEntity(circle);
+            var data = new[]
+            {
+                new DxfTypedValue(1001, "MYAPP"),
+                new DxfTypedValue(1002, "{"),
+                new DxfTypedValue(1000, "UNCLOSEDMARK"),
+                new DxfTypedValue(1011, "1"),
+                new DxfTypedValue(1021, "2"),
+                new DxfTypedValue(1031, "3"),
+                new DxfTypedValue(1002, "}"),
+            };
+            line.XData = data;
+            circle.XData = data;
+
+            string text = db.ToText().Replace("\r\n", "\n").Replace("\n1002\n}\n", "\n");
+            Assert.DoesNotContain("\n1002\n}\n", text, StringComparison.Ordinal);
+
+            DxfDatabase read = DxfDatabase.Parse(text);
+            DxfLine l = read.ModelSpace.OfType<DxfLine>().Single();
+            DxfCircle c = read.ModelSpace.OfType<DxfCircle>().Single();
+
+            l.XDataTransformBy(GeoTransform3.Translation(new GeoVector3(5, 0, 0)));
+            Assert.Equal("6", l.GetXDataForApplication("MYAPP").Single(g => g.TypeCode == 1011).Value.Trim());
+
+            IReadOnlyList<DxfCurve> split = c.GetSplitCurves(new[] { 0.0, Math.PI });
+            Assert.Equal(2, split.Count);
+            var splitTarget = new DxfDatabase("AC1032");
+            foreach (DxfCurve piece in split)
+            {
+                splitTarget.ModelSpace.AppendEntity(piece);
+                Assert.NotNull(piece.GetXDataForApplication("MYAPP"));
+            }
+
+            l.TransformBy(GeoTransform3.Translation(new GeoVector3(5, 0, 0)));
+            Assert.Equal("11", l.GetXDataForApplication("MYAPP").Single(g => g.TypeCode == 1011).Value.Trim());
+
+            var other = new DxfDatabase("AC1032");
+            var cp = (DxfLine)l.Clone();
+            other.ModelSpace.AppendEntity(cp);
+            Assert.NotNull(cp.GetXDataForApplication("MYAPP"));
+
+            // Public setter passing back the unchanged file-read app alongside a new valid app succeeds.
+            var combined = new List<DxfTypedValue>(l.XData)
+            {
+                new DxfTypedValue(1001, "ADDEDAPP"),
+                new DxfTypedValue(1000, "ok"),
+            };
+            l.XData = combined;
+            Assert.NotNull(l.GetXDataForApplication("ADDEDAPP"));
+
+            // Public setter modifying an app while leaving an unmatched brace still throws.
+            Assert.Throws<ArgumentException>(() =>
+                l.XData = new[]
+                {
+                    new DxfTypedValue(1001, "MYAPP"),
+                    new DxfTypedValue(1002, "{"),
+                    new DxfTypedValue(1000, "MODIFIED"),
+                }
+            );
+        }
+
+        [Fact]
         public void Row15_PlotSettingsSetterAndCopyFrom_DoNotOverwriteAcDbLayoutGroups()
         {
             // An R2000 layout whose AcDbPlotSettings lacks group 1 and group 76, while AcDbLayout has both.

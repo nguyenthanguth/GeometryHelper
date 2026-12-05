@@ -157,7 +157,7 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                XData = groups;
+                WriteXData(groups, false);
             }
         }
 
@@ -354,7 +354,7 @@ namespace GeometryHelper.Dxf
 
                 if (xdata.Count > 0)
                 {
-                    moved.XData = xdata;
+                    moved.WriteXData(xdata, false);
                 }
 
                 if (!string.IsNullOrEmpty(oldDefinition.Handle))

@@ -408,7 +408,7 @@ namespace GeometryHelper.Dxf
 
             if (changed)
             {
-                copy.XData = copied;
+                copy.WriteXData(copied, false);
             }
         }
 

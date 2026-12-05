@@ -78,7 +78,7 @@ namespace GeometryHelper.Dxf
         {
             var data = new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
             data.AddRange(NewOleData(WcsWidth, WcsHeight));
-            XData = data;
+            WriteXData(data, false);
         }
 
         private DxfOle2Frame(DxfItem item)
@@ -1010,7 +1010,7 @@ namespace GeometryHelper.Dxf
                     if (at == code)
                     {
                         groups[i + 1] = new DxfTypedValue(kind, text);
-                        XData = groups;
+                        WriteXData(groups, false);
                         return;
                     }
 
@@ -1026,7 +1026,7 @@ namespace GeometryHelper.Dxf
                     new DxfTypedValue(kind, text),
                 }
             );
-            XData = groups;
+            WriteXData(groups, false);
         }
 
         /// <summary>The extended data AutoCAD 2021 writes for a picture pasted of a size, from OLEBEGIN to OLEEND.</summary>

@@ -283,7 +283,7 @@ namespace GeometryHelper.Dxf
             }
             else
             {
-                XData = AnnotativeOn();
+                WriteXData(AnnotativeOn(), false);
             }
 
             DxfDBDictionary scales = EnsureContextDictionary(_item);

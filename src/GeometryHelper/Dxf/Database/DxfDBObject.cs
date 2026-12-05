@@ -82,7 +82,7 @@ namespace GeometryHelper.Dxf
             if (PendingXData.TryGetValue(this, out List<DxfTypedValue> data))
             {
                 PendingXData.Remove(this);
-                XData = data;
+                WriteXData(data, false);
             }
         }
 
@@ -607,7 +607,7 @@ namespace GeometryHelper.Dxf
 
             if (data != null)
             {
-                XData = data;
+                WriteXData(data, false);
             }
         }
 
@@ -860,86 +860,114 @@ namespace GeometryHelper.Dxf
 
                 return _item.File.XDataOf(_item);
             }
-            set
+            set => WriteXData(value, true);
+        }
+
+        /// <summary>
+        /// Writes extended data application by application, as <see cref="XData"/> does. When <paramref name="validate"/> is
+        /// true (the public setter), checks DXF extended-data group codes, leading 1001, and for each application changed or
+        /// added by the caller checks its APPID name, balanced 1002 braces and the 32 767 xdsize-unit cap; when false (the
+        /// library's own rewrites and copies of file-read data), preserves pre-existing file data such as an unmatched 1002 '{'
+        /// that AutoCAD 2021 opens.
+        /// </summary>
+        internal void WriteXData(IReadOnlyList<DxfTypedValue> value, bool validate)
+        {
+            if (value == null)
             {
-                if (value == null)
+                throw new ArgumentNullException(nameof(value));
+            }
+
+            // The data it has changes nothing, whatever the file holds, an application of no name among it.
+            if (SameData(value, XData))
+            {
+                return;
+            }
+
+            List<KeyValuePair<string, List<DxfTypedValue>>> merged = Applications(XData, null);
+            List<KeyValuePair<string, List<DxfTypedValue>>> given = Applications(
+                value,
+                validate ? nameof(value) : null,
+                false
+            );
+            bool adding = false;
+
+            foreach (KeyValuePair<string, List<DxfTypedValue>> application in given)
+            {
+                int at = merged.FindIndex(a =>
+                    string.Equals(a.Key, application.Key, StringComparison.OrdinalIgnoreCase)
+                );
+
+                if (application.Value.Count == 1)
                 {
-                    throw new ArgumentNullException(nameof(value));
-                }
-
-                // The data it has changes nothing, whatever the file holds, an application of no name among it.
-                if (SameData(value, XData))
-                {
-                    return;
-                }
-
-                List<KeyValuePair<string, List<DxfTypedValue>>> given = Applications(value, nameof(value));
-                List<KeyValuePair<string, List<DxfTypedValue>>> merged = Applications(XData, null);
-                bool adding = false;
-
-                foreach (KeyValuePair<string, List<DxfTypedValue>> application in given)
-                {
-                    int at = merged.FindIndex(a =>
-                        string.Equals(a.Key, application.Key, StringComparison.OrdinalIgnoreCase)
-                    );
-
-                    if (application.Value.Count == 1)
+                    if (validate && application.Key.Length == 0)
                     {
-                        if (at >= 0)
-                        {
-                            merged.RemoveAt(at);
-                        }
-                    }
-                    else
-                    {
-                        adding = true;
-
-                        if (at >= 0)
-                        {
-                            merged[at] = application;
-                        }
-                        else
-                        {
-                            merged.Add(application);
-                        }
-                    }
-                }
-
-                var groups = new List<DxfTypedValue>();
-
-                foreach (KeyValuePair<string, List<DxfTypedValue>> application in merged)
-                {
-                    groups.AddRange(application.Value);
-                }
-
-                if (adding && XDataSize(groups) > MaxXDataSize)
-                {
-                    throw new ArgumentException(
-                        "Extended data is limited to "
-                            + MaxXDataSize.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                            + " bytes on one object, as AutoCAD 2021 limits it.",
-                        nameof(value)
-                    );
-                }
-
-                if (_item == null)
-                {
-                    if (HasNoRecord)
-                    {
-                        throw new InvalidOperationException(
-                            "The "
-                                + GetType().Name
-                                + " has no record in its file to hold extended data: a file of R12 with no block of model or paper space has none."
+                        throw new ArgumentException(
+                            "The group 1001 that opens an application's extended data names it, and this one names none.",
+                            nameof(value)
                         );
                     }
 
-                    PendingXData.Remove(this);
-                    PendingXData.Add(this, groups);
-                    return;
+                    if (at >= 0)
+                    {
+                        merged.RemoveAt(at);
+                    }
+                }
+                else
+                {
+                    bool unchanged = at >= 0 && SameData(application.Value, merged[at].Value);
+
+                    if (validate && !unchanged)
+                    {
+                        CheckApplication(application.Key, application.Value, nameof(value));
+                    }
+
+                    adding |= !unchanged;
+
+                    if (at >= 0)
+                    {
+                        merged[at] = application;
+                    }
+                    else
+                    {
+                        merged.Add(application);
+                    }
+                }
+            }
+
+            var groups = new List<DxfTypedValue>();
+
+            foreach (KeyValuePair<string, List<DxfTypedValue>> application in merged)
+            {
+                groups.AddRange(application.Value);
+            }
+
+            if (validate && adding && XDataSize(groups) > MaxXDataSize)
+            {
+                throw new ArgumentException(
+                    "Extended data is limited to "
+                        + MaxXDataSize.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " xdsize units on one object, as AutoCAD 2021 limits it.",
+                    nameof(value)
+                );
+            }
+
+            if (_item == null)
+            {
+                if (HasNoRecord)
+                {
+                    throw new InvalidOperationException(
+                        "The "
+                            + GetType().Name
+                            + " has no record in its file to hold extended data: a file of R12 with no block of model or paper space has none."
+                    );
                 }
 
-                _item.File.SetXData(_item, groups);
+                PendingXData.Remove(this);
+                PendingXData.Add(this, groups);
+                return;
             }
+
+            _item.File.SetXData(_item, groups);
         }
 
         /// <summary>
@@ -1165,7 +1193,7 @@ namespace GeometryHelper.Dxf
             || code == 1071;
 
         /// <summary>
-        /// The byte size AutoCAD 2021 reports via <c>(xdsize)</c> for an object's extended data against its 32 767-byte
+        /// The size AutoCAD 2021 reports via <c>(xdsize)</c> for an object's extended data against its 32 767 xdsize-unit
         /// DXF limit (UTF-16 strings count <c>2 * length + 3</c>; per-code costs measured in AutoCAD 2021 <c>accoreconsole</c>).
         /// </summary>
         private static long XDataSize(IReadOnlyList<DxfTypedValue> groups)
@@ -1209,15 +1237,66 @@ namespace GeometryHelper.Dxf
             return size;
         }
 
+        /// <summary>Checks one application's APPID name and balanced 1002 '{'/'}' control strings.</summary>
+        private static void CheckApplication(string name, IReadOnlyList<DxfTypedValue> groups, string parameter)
+        {
+            if (name.Length == 0)
+            {
+                throw new ArgumentException(
+                    "The group 1001 that opens an application's extended data names it, and this one names none.",
+                    parameter
+                );
+            }
+
+            DxfSymbolTable.CheckName(name, parameter);
+            int braceDepth = 0;
+
+            for (int i = 1; i < groups.Count; i++)
+            {
+                if (groups[i].TypeCode != 1002)
+                {
+                    continue;
+                }
+
+                string control = groups[i].Value.Trim();
+
+                if (control == "{")
+                {
+                    braceDepth++;
+                }
+                else if (control == "}")
+                {
+                    if (braceDepth == 0)
+                    {
+                        throw new ArgumentException("Extended data has an unmatched '}' in group 1002.", parameter);
+                    }
+
+                    braceDepth--;
+                }
+                else
+                {
+                    throw new ArgumentException(
+                        "Extended data group 1002 must be '{' or '}': '" + groups[i].Value + "' is neither.",
+                        parameter
+                    );
+                }
+            }
+
+            if (braceDepth != 0)
+            {
+                throw new ArgumentException("Extended data has an unmatched '{' in group 1002.", parameter);
+            }
+        }
+
         /// <summary>The data of extended data, application by application, each with its 1001 first; checked where a parameter is named.</summary>
         internal static List<KeyValuePair<string, List<DxfTypedValue>>> Applications(
             IReadOnlyList<DxfTypedValue> groups,
-            string parameter
+            string parameter,
+            bool checkApplications = true
         )
         {
             var applications = new List<KeyValuePair<string, List<DxfTypedValue>>>();
             List<DxfTypedValue> current = null;
-            int braceDepth = 0;
 
             foreach (DxfTypedValue group in groups)
             {
@@ -1236,30 +1315,7 @@ namespace GeometryHelper.Dxf
 
                 if (group.TypeCode == 1001)
                 {
-                    if (parameter != null && braceDepth != 0)
-                    {
-                        throw new ArgumentException(
-                            "Extended data has an unmatched '{' in group 1002 before application " + group.Value + ".",
-                            parameter
-                        );
-                    }
-
                     string name = group.Value.Trim();
-
-                    if (parameter != null)
-                    {
-                        if (name.Length == 0)
-                        {
-                            throw new ArgumentException(
-                                "The group 1001 that opens an application's extended data names it, and this one names none.",
-                                parameter
-                            );
-                        }
-
-                        DxfSymbolTable.CheckName(name, parameter);
-                    }
-
-                    braceDepth = 0;
                     current = new List<DxfTypedValue> { group };
                     applications.Add(new KeyValuePair<string, List<DxfTypedValue>>(name, current));
                     continue;
@@ -1280,38 +1336,15 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                if (parameter != null && group.TypeCode == 1002)
-                {
-                    string control = group.Value.Trim();
-
-                    if (control == "{")
-                    {
-                        braceDepth++;
-                    }
-                    else if (control == "}")
-                    {
-                        if (braceDepth == 0)
-                        {
-                            throw new ArgumentException("Extended data has an unmatched '}' in group 1002.", parameter);
-                        }
-
-                        braceDepth--;
-                    }
-                    else
-                    {
-                        throw new ArgumentException(
-                            "Extended data group 1002 must be '{' or '}': '" + group.Value + "' is neither.",
-                            parameter
-                        );
-                    }
-                }
-
                 current.Add(group);
             }
 
-            if (parameter != null && braceDepth != 0)
+            if (parameter != null && checkApplications)
             {
-                throw new ArgumentException("Extended data has an unmatched '{' in group 1002.", parameter);
+                foreach (KeyValuePair<string, List<DxfTypedValue>> application in applications)
+                {
+                    CheckApplication(application.Key, application.Value, parameter);
+                }
             }
 
             return applications;
