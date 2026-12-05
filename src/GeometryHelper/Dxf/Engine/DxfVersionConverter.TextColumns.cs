@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using GeometryHelper.Export;
+using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
@@ -250,13 +251,54 @@ namespace GeometryHelper.Dxf
             double total = columns > 0 ? columns * columnWidth + (columns - 1) * columnGutter : 0.0;
             string attachment = ValueOf(groups, start, stop, 71, "1");
             string defined = ValueOf(groups, start, stop, 46, "0.0");
+            string dirX;
+            string dirY;
+            string dirZ;
+
+            if (groups.FindIndex(start, stop - start, g => g.Code == 11 || g.Code == 21 || g.Code == 31) >= 0)
+            {
+                dirX = ValueOf(groups, start, stop, 11, "1.0");
+                dirY = ValueOf(groups, start, stop, 21, "0.0");
+                dirZ = ValueOf(groups, start, stop, 31, "0.0");
+            }
+            else if (
+                groups.FindIndex(start, stop - start, g => g.Code == 50) is int rotAt
+                && rotAt >= 0
+                && Numbers.TryRead(groups[rotAt].Value, out double degrees)
+            )
+            {
+                double nx = Numbers.TryRead(ValueOf(groups, start, stop, 210, "0.0"), out double gx) ? gx : 0.0;
+                double ny = Numbers.TryRead(ValueOf(groups, start, stop, 220, "0.0"), out double gy) ? gy : 0.0;
+                double nz = Numbers.TryRead(ValueOf(groups, start, stop, 230, "1.0"), out double gz) ? gz : 1.0;
+                var normal = new GeoVector3(nx, ny, nz);
+
+                if (normal.Length <= 1E-12)
+                {
+                    normal = new GeoVector3(0.0, 0.0, 1.0);
+                }
+
+                double radians = degrees * (Math.PI / 180.0);
+                GeoVector3 dir = new DxfOcsTransform.Axes(normal).ToWorld(
+                    new GeoVector3(Math.Cos(radians), Math.Sin(radians), 0.0)
+                );
+                dirX = dir.X.ToString("0.0###############", CultureInfo.InvariantCulture);
+                dirY = dir.Y.ToString("0.0###############", CultureInfo.InvariantCulture);
+                dirZ = dir.Z.ToString("0.0###############", CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                dirX = "1.0";
+                dirY = "0.0";
+                dirZ = "0.0";
+            }
+
             var embedded = new List<Group>
             {
                 new Group(101, "Embedded Object"),
                 Whole(70, Whole(attachment, 1)),
-                new Group(10, ValueOf(groups, start, stop, 11, "1.0")),
-                new Group(20, ValueOf(groups, start, stop, 21, "0.0")),
-                new Group(30, ValueOf(groups, start, stop, 31, "0.0")),
+                new Group(10, dirX),
+                new Group(20, dirY),
+                new Group(30, dirZ),
                 new Group(11, ValueOf(groups, start, stop, 10, "0.0")),
                 new Group(21, ValueOf(groups, start, stop, 20, "0.0")),
                 new Group(31, ValueOf(groups, start, stop, 30, "0.0")),

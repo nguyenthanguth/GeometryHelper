@@ -61,6 +61,9 @@ namespace GeometryHelper.Dxf
         // Whether an attribute was written with its flags as the extended data of AcDbAttr, which the table of applications then holds.
         private bool _attributeApplication;
 
+        // Whether R12 conversion emitted extended data under application ACAD (MVIEW, HATCH or ASC_BOUNDS).
+        private bool _acadApplication;
+
         #region The header
 
         // The variables of R12 in the order AutoCAD writes them, and the value of those a later version has not.
@@ -323,7 +326,7 @@ namespace GeometryHelper.Dxf
         {
             var names = new Dictionary<string, List<string>>(StringComparer.Ordinal);
 
-            foreach (string kind in new[] { "LAYER", "LTYPE", "STYLE", "VIEW", "UCS", "DIMSTYLE" })
+            foreach (string kind in new[] { "LAYER", "LTYPE", "STYLE", "VIEW", "UCS", "DIMSTYLE", "APPID" })
             {
                 names[kind] =
                     tables == null
@@ -411,6 +414,7 @@ namespace GeometryHelper.Dxf
                         case "STYLE":
                         case "VIEW":
                         case "UCS":
+                        case "APPID":
                         case "DIMSTYLE":
                             return type;
                         case "BLOCK":
@@ -579,7 +583,7 @@ namespace GeometryHelper.Dxf
                     // noughts for y and z, then y and z again.
                     if (group.Code == 1001)
                     {
-                        made.Groups.Add(new Group(1001, group.Value.ToUpperInvariant()));
+                        made.Groups.Add(new Group(1001, R12Name(group.Value, "APPID")));
                     }
                     else if (group.Code == 1003)
                     {
@@ -642,7 +646,7 @@ namespace GeometryHelper.Dxf
 
                 if (IsName(type, group.Code))
                 {
-                    value = type == "APPID" ? value.ToUpperInvariant() : R12Name(value, NameKind(type, group.Code));
+                    value = R12Name(value, NameKind(type, group.Code));
                 }
 
                 if (type == "BLOCK" && (group.Code == 2 || group.Code == 3))
@@ -870,32 +874,46 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            if (!records.TryGetValue("APPID", out List<Record> appList))
+            {
+                records["APPID"] = appList = new List<Record>();
+            }
+
+            // Ensure ACAD is present in the APPID table whenever R12 output emits 1001 ACAD extended data.
+            if (
+                _acadApplication
+                && !appList.Any(a => string.Equals(Name(a), "ACAD", StringComparison.OrdinalIgnoreCase))
+            )
+            {
+                var acad = new Record();
+                acad.Groups.Add(new Group(0, "APPID"));
+                acad.Groups.Add(new Group(2, "ACAD"));
+                acad.Groups.Add(Whole(70, 0));
+                appList.Insert(0, acad);
+            }
+
             // The extended data of AcDbAttr has its application in the table, or AutoCAD discards the drawing: "Invalid application
             // name in 1001 group". AutoCAD writes it last, as it is.
             if (
                 _attributeApplication
-                && records.TryGetValue("APPID", out List<Record> applications)
-                && !applications.Any(a => string.Equals(Name(a), "AcDbAttr", StringComparison.OrdinalIgnoreCase))
+                && !appList.Any(a => string.Equals(Name(a), "AcDbAttr", StringComparison.OrdinalIgnoreCase))
             )
             {
                 var application = new Record();
                 application.Groups.Add(new Group(0, "APPID"));
                 application.Groups.Add(new Group(2, "AcDbAttr"));
                 application.Groups.Add(Whole(70, 0));
-                applications.Add(application);
+                appList.Add(application);
             }
 
             // The application the extended data of a broken multileader names is in the table, as AutoCAD registers it.
-            if (
-                records.TryGetValue("APPID", out List<Record> listed)
-                && !listed.Any(a => string.Equals(Name(a), "ACAD_MLEADERVER", StringComparison.OrdinalIgnoreCase))
-            )
+            if (!appList.Any(a => string.Equals(Name(a), "ACAD_MLEADERVER", StringComparison.OrdinalIgnoreCase)))
             {
                 var version = new Record();
                 version.Groups.Add(new Group(0, "APPID"));
                 version.Groups.Add(new Group(2, "ACAD_MLEADERVER"));
                 version.Groups.Add(Whole(70, 0));
-                listed.Add(version);
+                appList.Add(version);
             }
 
             tables.Records.Clear();
@@ -1036,23 +1054,26 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The highest number of an anonymous block of the drawing, <c>*D3</c>, <c>*U25</c>: the next one made is numbered above it.</summary>
-        private static int HighestAnonymous(Section blocks)
+        private int HighestAnonymous(Section blocks)
         {
             int highest = 0;
 
             foreach (Record record in blocks.Records.Where(r => r.Type == "BLOCK"))
             {
-                string name = Name(record);
-
-                if (
-                    name != null
-                    && name.Length > 2
-                    && name[0] == '*'
-                    && char.IsLetter(name[1])
-                    && int.TryParse(name.Substring(2), NumberStyles.None, CultureInfo.InvariantCulture, out int number)
-                )
+                if (DxfR12Explosion.AnonymousNumber(Name(record), out int number))
                 {
                     highest = Math.Max(highest, number);
+                }
+            }
+
+            if (_plan != null)
+            {
+                foreach (string renamed in _plan.Renamed.Values)
+                {
+                    if (DxfR12Explosion.AnonymousNumber(renamed, out int number))
+                    {
+                        highest = Math.Max(highest, number);
+                    }
                 }
             }
 
@@ -1134,7 +1155,7 @@ namespace GeometryHelper.Dxf
 
                     if (piece.Direct)
                     {
-                        // A curve made a polyline or a line stands where the entity stood, with its handle.
+                        // A curve made a polyline or a line stands where the entity stood, with its handle and space flag.
                         List<Record> parts = R12Parts(content);
 
                         if (parts.Count > 0)
@@ -1144,6 +1165,14 @@ namespace GeometryHelper.Dxf
                             if (at >= 0)
                             {
                                 parts[0].Groups[at] = new Group(5, handle);
+                            }
+
+                            if (
+                                record.Groups.Exists(g => g.Code == 67 && g.Value.Trim() == "1")
+                                && !parts[0].Groups.Exists(g => g.Code == 67)
+                            )
+                            {
+                                parts[0].Groups.Insert(at >= 0 ? at + 1 : 1, Whole(67, 1));
                             }
                         }
 
@@ -1631,6 +1660,11 @@ namespace GeometryHelper.Dxf
         /// <summary>A number as C's <c>%#.6g</c> writes it, six figures with their trailing zeros: 40 is <c>40.0000</c>, 0 is <c>0.00000</c>, 1534567.5 is <c>1.53457e+06</c>.</summary>
         internal static string SixFigures(double value)
         {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+            {
+                return "0.00000";
+            }
+
             if (value == 0.0)
             {
                 return BitConverter.DoubleToInt64Bits(value) < 0 ? "-0.00000" : "0.00000";
@@ -1692,6 +1726,7 @@ namespace GeometryHelper.Dxf
             int icon = ((status >> 5) & 1) | (((status >> 6) & 1) << 1);
 
             made.Groups.Add(new Group(1001, "ACAD"));
+            _acadApplication = true;
             made.Groups.Add(new Group(1000, "MVIEW"));
             made.Groups.Add(new Group(1002, "{"));
             made.Groups.Add(Whole(1070, 16));

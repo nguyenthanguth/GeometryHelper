@@ -19,13 +19,39 @@ namespace GeometryHelper.Dxf
             List<Group> groups = record.Groups;
             int at = groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbAssocAction") + 1;
 
-            // The version, the status, the network and the body, three numbers, then the four of the version 2.
-            if (at <= 0 || at + 11 > groups.Count || !Number(groups[at].Value, out int version) || version < 2)
+            // The version, the status, the network and the body, three numbers (the third is the dependency count),
+            // any dependency pointers (360/330), then the four 90 groups added in version 2.
+            if (
+                at <= 0
+                || at + 7 > groups.Count
+                || !Number(groups[at].Value, out int version)
+                || version < 2
+                || groups[at + 6].Code != 90
+                || !Number(groups[at + 6].Value, out int deps)
+                || deps < 0
+            )
             {
                 return;
             }
 
-            for (int i = at + 7; i < at + 11; i++)
+            int tail = at + 7;
+
+            if (tail + deps + 4 > groups.Count)
+            {
+                return;
+            }
+
+            for (int i = 0; i < deps; i++)
+            {
+                if (groups[tail + i].Code != 360 && groups[tail + i].Code != 330)
+                {
+                    return;
+                }
+            }
+
+            tail += deps;
+
+            for (int i = tail; i < tail + 4; i++)
             {
                 if (groups[i].Code != 90)
                 {
@@ -37,7 +63,7 @@ namespace GeometryHelper.Dxf
 
             if (record.Type == "ACDBASSOC2DCONSTRAINTGROUP")
             {
-                own = GroupDown(record, at + 11);
+                own = GroupDown(record, tail + 4);
 
                 if (own == null)
                 {
@@ -49,11 +75,11 @@ namespace GeometryHelper.Dxf
 
             if (own == null)
             {
-                groups.RemoveRange(at + 7, 4);
+                groups.RemoveRange(tail, 4);
             }
             else
             {
-                groups.RemoveRange(at + 7, groups.Count - at - 7);
+                groups.RemoveRange(tail, groups.Count - tail);
                 groups.AddRange(own);
             }
         }
@@ -264,7 +290,7 @@ namespace GeometryHelper.Dxf
             List<Group> groups = record.Groups;
             int at = groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbAssocAction") + 1;
 
-            // The version, the status, the network and the body, then three numbers.
+            // The version, the status, the network and the body, then three numbers and any dependency pointers (360/330).
             if (at <= 0 || at + 7 > groups.Count || !Number(groups[at].Value, out int version) || version != 1)
             {
                 return;
@@ -278,11 +304,27 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            if (!Number(groups[at + 6].Value, out int deps) || deps < 0 || at + 7 + deps > groups.Count)
+            {
+                return;
+            }
+
+            int tail = at + 7;
+
+            for (int i = 0; i < deps; i++)
+            {
+                if (groups[tail + i].Code != 360 && groups[tail + i].Code != 330)
+                {
+                    return;
+                }
+            }
+
+            tail += deps;
             List<Group> own = null;
 
             if (record.Type == "ACDBASSOC2DCONSTRAINTGROUP")
             {
-                own = GroupUp(record, at + 7);
+                own = GroupUp(record, tail);
 
                 if (own == null)
                 {
@@ -300,11 +342,11 @@ namespace GeometryHelper.Dxf
 
             if (own == null)
             {
-                groups.InsertRange(at + 7, more);
+                groups.InsertRange(tail, more);
             }
             else
             {
-                groups.RemoveRange(at + 7, groups.Count - at - 7);
+                groups.RemoveRange(tail, groups.Count - tail);
                 groups.AddRange(more);
                 groups.AddRange(own);
             }
