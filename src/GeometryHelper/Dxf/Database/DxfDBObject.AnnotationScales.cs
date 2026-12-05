@@ -573,8 +573,8 @@ namespace GeometryHelper.Dxf
         /// its sizes read at the context the library reads it at (<see cref="HasContext"/>'s 1:1, else the default) are multiplied
         /// by to be the sizes at <paramref name="at"/> (the paper size over the scale), or, for a hatch, the number the lines of
         /// its pattern, which the record holds at the default's scale, are multiplied by. 1 for an object not annotative or of
-        /// no context of a kind it knows. An object not shown at the scale is drawn as it is read where
-        /// <paramref name="allVisible"/> is true (ANNOALLVISIBLE), and not at all where it is false.
+        /// no context of a kind it knows. An object not shown at the scale is drawn at its default context's scale where
+        /// <paramref name="allVisible"/> is true (ANNOALLVISIBLE, matching AutoCAD 2021), and not at all where it is false.
         /// </summary>
         internal bool TryFactorAt(DxfAnnotationScale at, bool allVisible, out double factor)
         {
@@ -621,27 +621,23 @@ namespace GeometryHelper.Dxf
                 return true;
             }
 
-            if (!HasContext(at))
-            {
-                return allVisible;
-            }
-
-            factor = (hatch ? contexts.DefaultRatio : contexts.ShownRatio) / at.Scale;
-
-            if (!Guard.IsFinite(factor) || factor <= 0.0)
-            {
-                factor = 1.0;
-            }
-
-            return true;
+            return TryContextsFactorAt(
+                contexts,
+                hatch ? contexts.DefaultRatio : contexts.ShownRatio,
+                at,
+                allVisible,
+                out factor
+            );
         }
 
         /// <summary>
         /// How an INSERT of an annotative block that holds contexts is drawn at a scale, the presenter's reading of AutoCAD's:
         /// false where it is not shown at the scale and <paramref name="allVisible"/> is false; otherwise true, with
-        /// <paramref name="factor"/> the number its record's factors, those of its default context's scale, are multiplied by to
-        /// be those at the scale (the default's scale over the scale's: 2 for an INSERT at 1:50 drawn at 1:100). 1 for one that
-        /// is not annotative or holds no context.
+        /// <paramref name="factor"/> the number the factors the library reads it at (<see cref="DxfBlockReference.ScaleFactors"/>,
+        /// at 1:1 where present else at the default) are multiplied by to be those at <paramref name="at"/> (or at its default
+        /// context's scale where it lacks <paramref name="at"/> and <paramref name="allVisible"/> is true, matching AutoCAD 2021):
+        /// 2 for an INSERT at 1:50 drawn at 1:100, and 50 for one of default 1:50 with 1:1 drawn at 1:50 or at unsupported 1:2.
+        /// 1 for one that is not annotative or holds no context.
         /// </summary>
         internal bool TryInsertFactorAt(DxfAnnotationScale at, bool allVisible, out double factor)
         {
@@ -655,6 +651,13 @@ namespace GeometryHelper.Dxf
             )
             {
                 return true;
+            }
+
+            ShownContexts contexts = ContextsOfType(DxfBlockReference.ContextType, DxfBlockReference.ContextType);
+
+            if (contexts != null)
+            {
+                return TryContextsFactorAt(contexts, contexts.ShownRatio, at, allVisible, out factor);
             }
 
             List<ScaleContext> held = ScaleContexts();
@@ -672,14 +675,45 @@ namespace GeometryHelper.Dxf
             ScaleContext first = held.Find(c => c.IsDefault);
             string scale = string.IsNullOrEmpty(first.Scale) ? held[0].Scale : first.Scale;
             DxfFile own = _item.CopiedContexts != null ? _item.File.Origin : _item.File;
-            factor = ScaleRatioOf(own, scale) / at.Scale;
+            factor = ScaleRatioFactor(ScaleRatioOf(own, scale), at.Scale);
+            return true;
+        }
 
-            if (!Guard.IsFinite(factor) || factor <= 0.0)
+        /// <summary>
+        /// Computes the display multiplier for an annotative entity with <paramref name="contexts"/> at scale
+        /// <paramref name="at"/>: false when <paramref name="at"/> is unsupported and <paramref name="allVisible"/> is false,
+        /// else true scaling from <paramref name="fromRatio"/> to <paramref name="at"/> (when supported) or to
+        /// <see cref="ShownContexts.DefaultRatio"/> (when unsupported and <paramref name="allVisible"/> is true).
+        /// </summary>
+        private bool TryContextsFactorAt(
+            ShownContexts contexts,
+            double fromRatio,
+            DxfAnnotationScale at,
+            bool allVisible,
+            out double factor
+        )
+        {
+            double target = at.Scale;
+
+            if (!HasContext(at))
             {
-                factor = 1.0;
+                if (!allVisible)
+                {
+                    factor = 1.0;
+                    return false;
+                }
+
+                target = contexts.DefaultRatio;
             }
 
+            factor = ScaleRatioFactor(fromRatio, target);
             return true;
+        }
+
+        private static double ScaleRatioFactor(double fromRatio, double toRatio)
+        {
+            double factor = fromRatio / toRatio;
+            return Guard.IsFinite(factor) && factor > 0.0 ? factor : 1.0;
         }
 
         /// <summary>
