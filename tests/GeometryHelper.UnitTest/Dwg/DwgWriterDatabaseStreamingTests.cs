@@ -74,8 +74,8 @@ namespace GeometryHelper.UnitTest.Dwg
             return database;
         }
 
-        // Updated R2004+ hashes after AcDb:AppInfo moved to a single contiguous page (pageSize >= AppInfo().Length,
-        // audit15 #23); AC1015 hashes remain identical to main f39c2102.
+        // R2004+ hashes updated after AcDb:AppInfo page grew from 384 to 512 bytes so its XML fits in one contiguous
+        // page (audit15 #23); all other sections and all AC1015 hashes remain identical to main f39c2102.
         [Theory]
         [InlineData("curves_AC1032", "AC1032", "8082208C8C897A063009DFE37610ABBA6821C4C49AEB42BFB014668743860031")]
         [InlineData("curves_AC1032", "AC1024", "3C6C4DA1B1B0A4179939D05F5945AF6507A7C7D641A37D6CD811CBDB150DA7B9")]
@@ -89,11 +89,7 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("hatch_AC1015", "AC1015", "3759FB608FDF55FF46C58446DE6153B8B3108A3E17245B27A5C60430CA415AE6")]
         [InlineData("table_AC1032", "AC1032", "E3AED4E11CC27E4D63989C75F23801670C58B66A35E66E176E8754B5F8FF4C56")]
         [InlineData("table_AC1032", "AC1024", "E0F0F71F4BA9D79336B961A672D1F6CDE2804A8D8FD3A5C22CC5EEAB75C88ABE")]
-        public void GoldenSha256FromMainF39c2102_MatchesIdentically(
-            string name,
-            string targetVersion,
-            string expectedSha256
-        )
+        public void GoldenSha256_MatchesIdentically(string name, string targetVersion, string expectedSha256)
         {
             DxfDatabase database = Fixture(name);
             Assert.Equal(expectedSha256, Sha256(DwgWriter.ToDwg(database, targetVersion)));
@@ -105,10 +101,7 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("AC1024", "A9949B36375A14B1F901FAF4B71736DDE9C1FBCFBD16DE67BC53D4DF7D57B3B7")]
         [InlineData("AC1018", "2BEFE7E98FC7C0FA10E9FBEF2FA2BE323EE9BE3FB8FA1C546ED70559263D8F22")]
         [InlineData("AC1015", "7C3A0DEEE33EAAAB687201C28B32D6F57FA0346F6A612963A91B59B976A37455")]
-        public void EditedCurvesGoldenSha256FromMainF39c2102_MatchesIdentically(
-            string targetVersion,
-            string expectedSha256
-        )
+        public void EditedCurvesGoldenSha256_MatchesIdentically(string targetVersion, string expectedSha256)
         {
             DxfDatabase database = EditedCurves();
             Assert.Equal(expectedSha256, Sha256(DwgWriter.ToDwg(database, targetVersion)));

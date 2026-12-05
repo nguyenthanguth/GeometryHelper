@@ -482,7 +482,7 @@ namespace GeometryHelper.Dwg
 
             double length = Math.Sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
 
-            if (length < 1E-12 || double.IsNaN(length) || double.IsInfinity(length))
+            if (!(length > 0.0) || double.IsInfinity(length))
             {
                 return new[] { cos, sin, 0.0 };
             }
@@ -494,7 +494,7 @@ namespace GeometryHelper.Dwg
                     : new[] { -z[1], z[0], 0.0 };
             double size = Math.Sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
 
-            if (size < 1E-12 || double.IsNaN(size) || double.IsInfinity(size))
+            if (!(size > 0.0) || double.IsInfinity(size))
             {
                 return new[] { cos, sin, 0.0 };
             }

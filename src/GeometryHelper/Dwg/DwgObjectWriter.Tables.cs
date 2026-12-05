@@ -131,6 +131,11 @@ namespace GeometryHelper.Dwg
 
             int styleCount = styles != null ? Math.Min(styles.Count, 255) : 0;
 
+            if (styles != null && styles.Count > 255)
+            {
+                WarnTruncated("DIMSTYLE table entry count", styles.Count, 255);
+            }
+
             if (type == 0x44)
             {
                 _data.RawChar(styleCount);
@@ -347,6 +352,11 @@ namespace GeometryHelper.Dwg
             }
 
             int dashCount = Math.Min(dashes.Count, 255);
+
+            if (dashes.Count > 255)
+            {
+                WarnTruncated("dash count", dashes.Count, 255);
+            }
             _data.RawChar(dashCount);
             int size = R2007Plus ? 512 : 256;
             var area = new byte[size];

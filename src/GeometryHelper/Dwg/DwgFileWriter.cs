@@ -1411,12 +1411,84 @@ namespace GeometryHelper.Dwg
 
         internal static int CodePageNumber(string name)
         {
-            switch (name.ToUpperInvariant())
+            if (string.IsNullOrEmpty(name))
             {
+                return 30;
+            }
+
+            switch (name.Trim().ToUpperInvariant())
+            {
+                case "ASCII":
+                    return 1;
+                case "ISO8859-1":
+                case "ISO8859_1":
+                    return 2;
+                case "ISO8859-2":
+                case "ISO8859_2":
+                    return 3;
+                case "ISO8859-3":
+                case "ISO8859_3":
+                    return 4;
+                case "ISO8859-4":
+                case "ISO8859_4":
+                    return 5;
+                case "ISO8859-5":
+                case "ISO8859_5":
+                    return 6;
+                case "ISO8859-6":
+                case "ISO8859_6":
+                    return 7;
+                case "ISO8859-7":
+                case "ISO8859_7":
+                    return 8;
+                case "ISO8859-8":
+                case "ISO8859_8":
+                    return 9;
+                case "ISO8859-9":
+                case "ISO8859_9":
+                    return 10;
+                case "DOS437":
+                    return 11;
+                case "DOS850":
+                    return 12;
+                case "DOS852":
+                    return 13;
+                case "DOS855":
+                    return 14;
+                case "DOS857":
+                    return 15;
+                case "DOS860":
+                    return 16;
+                case "DOS861":
+                    return 17;
+                case "DOS863":
+                    return 18;
+                case "DOS864":
+                    return 19;
+                case "DOS865":
+                    return 20;
+                case "DOS869":
+                    return 21;
+                case "DOS932":
+                    return 22;
+                case "MACINTOSH":
+                    return 23;
+                case "BIG5":
+                    return 24;
+                case "KSC5601":
+                    return 25;
+                case "JOHAB":
+                    return 26;
+                case "DOS866":
+                    return 27;
                 case "ANSI_1250":
                     return 28;
                 case "ANSI_1251":
                     return 29;
+                case "ANSI_1252":
+                    return 30;
+                case "GB2312":
+                    return 31;
                 case "ANSI_1253":
                     return 32;
                 case "ANSI_1254":
@@ -1437,6 +1509,10 @@ namespace GeometryHelper.Dwg
                     return 40;
                 case "ANSI_950":
                     return 41;
+                case "ANSI_1361":
+                    return 42;
+                case "ANSI_1200":
+                    return 43;
                 case "ANSI_1258":
                     return 44;
                 default:
@@ -1807,6 +1883,13 @@ namespace GeometryHelper.Dwg
             {
                 if (description.Length >= ushort.MaxValue)
                 {
+                    GeometryHelperLog.Warn(
+                        "DwgWriter: template description ("
+                            + description.Length.ToString(CultureInfo.InvariantCulture)
+                            + " chars) exceeds 16-bit DWG limit "
+                            + (ushort.MaxValue - 1).ToString(CultureInfo.InvariantCulture)
+                            + " and was truncated."
+                    );
                     description = description.Substring(0, ushort.MaxValue - 1);
                 }
 
@@ -1820,6 +1903,18 @@ namespace GeometryHelper.Dwg
             {
                 byte[] raw = _drawing.PageBytes(description);
                 int len = Math.Min(raw.Length, ushort.MaxValue - 1);
+
+                if (raw.Length > ushort.MaxValue - 1)
+                {
+                    GeometryHelperLog.Warn(
+                        "DwgWriter: template description ("
+                            + raw.Length.ToString(CultureInfo.InvariantCulture)
+                            + " bytes) exceeds 16-bit DWG limit "
+                            + (ushort.MaxValue - 1).ToString(CultureInfo.InvariantCulture)
+                            + " and was truncated."
+                    );
+                }
+
                 text = new byte[len + 1];
                 Buffer.BlockCopy(raw, 0, text, 0, len);
             }
@@ -2216,8 +2311,11 @@ namespace GeometryHelper.Dwg
                 case "CMATERIAL":
                 case "INTERFEREOBJVS":
                 case "INTERFEREVPVS":
-                case "CPSNID":
+                case "DRAGVS":
                     handle = DwgRecord.Hex(Value(name, "0"));
+                    break;
+                case "CPSNID":
+                    handle = DwgRecord.Hex(Value("CEPSNID", Value("CPSNID", "0")));
                     break;
                 case "_VPORTENTITIES":
                     handle = _viewportHeaders;

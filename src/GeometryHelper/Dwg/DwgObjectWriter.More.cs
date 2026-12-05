@@ -80,7 +80,13 @@ namespace GeometryHelper.Dwg
             DwgGroups line = _record.Of("AcDbMline");
             var cursor = new Cursor(line);
             int count = Math.Max(0, line.Int(72));
-            int lines = Math.Max(0, Math.Min(255, line.Int(73)));
+            int rawLines = line.Int(73);
+            int lines = Math.Max(0, Math.Min(255, rawLines));
+
+            if (rawLines > 255)
+            {
+                WarnTruncated("element line count", rawLines, 255);
+            }
             _data.BitDouble(line.Double(40, 1.0));
             _data.RawChar(line.Int(70));
             _data.Point3(line.Point(10));
@@ -227,32 +233,75 @@ namespace GeometryHelper.Dwg
             _data.Point3(filter.Point(210, 0.0, 0.0, 1.0));
             _data.Point3(filter.Point(11));
             _data.BitShort(filter.Int(71, 1));
-            bool front = filter.Int(72) != 0;
+            bool front = false;
+            bool back = false;
+            bool wantFront = false;
+            bool wantBack = false;
+            double frontDist = 0.0;
+            double backDist = 0.0;
+            var matrices = new List<double>();
+
+            foreach (KeyValuePair<int, string> group in filter.All)
+            {
+                switch (group.Key)
+                {
+                    case 72:
+                        front = DwgRecord.Int(group.Value) != 0;
+                        wantFront = front;
+                        break;
+                    case 73:
+                        back = DwgRecord.Int(group.Value) != 0;
+                        wantBack = back;
+                        wantFront = false;
+                        break;
+                    case 41:
+                        if (wantBack)
+                        {
+                            backDist = DwgRecord.Double(group.Value);
+                            wantBack = false;
+                        }
+
+                        break;
+                    case 40:
+                        if (wantFront)
+                        {
+                            frontDist = DwgRecord.Double(group.Value);
+                            wantFront = false;
+                        }
+                        else if (wantBack)
+                        {
+                            backDist = DwgRecord.Double(group.Value);
+                            wantBack = false;
+                        }
+                        else
+                        {
+                            matrices.Add(DwgRecord.Double(group.Value));
+                        }
+
+                        break;
+                }
+            }
+
             _data.BitShort(front ? 1 : 0);
 
             if (front)
             {
-                _data.BitDouble(filter.Double(40));
+                _data.BitDouble(frontDist);
             }
 
-            bool back = filter.Int(73) != 0;
             _data.BitShort(back ? 1 : 0);
 
             if (back)
             {
-                _data.BitDouble(filter.Double(41));
+                _data.BitDouble(backDist);
             }
-
-            List<string> matrices = filter.Each(40);
-            int matrixStart = front && matrices.Count > 0 ? 1 : 0;
-            int matrixCount = matrices.Count - matrixStart;
 
             for (int i = 0; i < 24; i++)
             {
-                int at = matrixCount - 24 + i;
+                int at = matrices.Count - 24 + i;
                 int cell = i % 12;
                 _data.BitDouble(
-                    at >= 0 ? DwgRecord.Double(matrices[matrixStart + at])
+                    at >= 0 ? matrices[at]
                     : cell == 0 || cell == 5 || cell == 10 ? 1.0
                     : 0.0
                 );

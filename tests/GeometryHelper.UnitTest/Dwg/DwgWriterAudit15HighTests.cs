@@ -395,5 +395,61 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(0x82, chunkOut[split + 5]);
             Assert.Equal(0xA0, chunkOut[split + 6]);
         }
+
+        [Fact]
+        public void Row17Part2_ToDwgFromString_DowngradeDoesNotDecodeLiteralUnicodeEscape()
+        {
+            // An AC1032 DXF text string holding a literal "\U+0041" saved to AC1018 via DwgWriter.ToDwg(string, version)
+            // must preserve "\U+0041" rather than decoding it to "A" after InVersion rewrites $ACADVER to AC1018.
+            var db = new DxfDatabase("AC1032");
+            db.ModelSpace.AppendEntity(
+                new DxfDBText
+                {
+                    Position = GeoPoint3.Origin,
+                    Height = 2.5,
+                    TextString = @"\U+0041",
+                }
+            );
+            byte[] dwg = DwgWriter.ToDwg(db.ToText(), "AC1018");
+            // Check the DWG binary via DwgReader.ToDxf (DxfReader.Open on AC1018 DXF legitimately decodes \U+ escapes).
+            List<DwgAnswerKey.Record> records = DwgAnswerKey.Parse(DwgReader.ToDxf(dwg));
+            DwgAnswerKey.Record text = Assert.Single(records, r => r.Type == "TEXT");
+            Assert.Contains(text.Groups, g => g.Key == 1 && g.Value == @"\U+0041");
+        }
+
+        [Fact]
+        public void Row19_DwgBitWriter_OverlongTextClampsPayloadToMatch16BitCount()
+        {
+            // (1) TV Text: 65535 bytes + NUL would wrap BitShort(65536) to 0 while still writing 65536 payload bytes.
+            var tv = new DwgBitWriter();
+            tv.Text(new byte[65535]);
+            tv.BitLong(12345);
+            var tvReader = new DwgBitReader(tv.ToArray());
+            int tvCount = (ushort)tvReader.BitShort();
+            Assert.Equal(65535, tvCount);
+            byte[] tvPayload = tvReader.Bytes(tvCount);
+            Assert.Equal(0, tvPayload[tvCount - 1]);
+            Assert.Equal(12345, tvReader.BitLong());
+
+            // (2) TU TextUnicode: 65536 chars would wrap BitShort(65536) to 0 while still writing 131072 bytes.
+            var tu = new DwgBitWriter();
+            tu.TextUnicode(new string('A', 65536));
+            tu.BitLong(23456);
+            var tuReader = new DwgBitReader(tu.ToArray());
+            int tuCount = (ushort)tuReader.BitShort();
+            Assert.Equal(65535, tuCount);
+            tuReader.Bytes(tuCount * 2);
+            Assert.Equal(23456, tuReader.BitLong());
+
+            // (3) TextUnicodeRaw: 65536 chars would wrap RawShort(65536) to 0 while still writing 131072 bytes.
+            var raw = new DwgBitWriter();
+            raw.TextUnicodeRaw(new string('B', 65536));
+            raw.BitLong(34567);
+            var rawReader = new DwgBitReader(raw.ToArray());
+            int rawCount = (ushort)rawReader.RawShort();
+            Assert.Equal(65535, rawCount);
+            rawReader.Bytes(rawCount * 2);
+            Assert.Equal(34567, rawReader.BitLong());
+        }
     }
 }

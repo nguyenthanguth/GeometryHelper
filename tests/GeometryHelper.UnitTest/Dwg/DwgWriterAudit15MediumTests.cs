@@ -14,7 +14,7 @@ using Xunit;
 namespace GeometryHelper.UnitTest.Dwg
 {
     /// <summary>
-    /// Regression tests for the MEDIUM writer-side findings of audit15 (#23, #26, #29, #31, #32, #42-#48).
+    /// Regression tests for the MEDIUM writer-side findings of audit15 (#23, #26, #31, #32, #42-#48, #49, #53).
     /// </summary>
     public class DwgWriterAudit15MediumTests
     {
@@ -63,41 +63,18 @@ namespace GeometryHelper.UnitTest.Dwg
 
             Assert.Equal(5, length);
             Assert.Equal(Encoding.ASCII.GetBytes("ABCCC"), decompressed);
-        }
 
-        [Fact]
-        public void Row29_DwgContainerWriter21_LargeCompressibleSystemPage_CapsRepeatTo1024SoReaderAcceptsIt()
-        {
-            // Verify MakeSystemPage on a 20 KB highly-compressible system page: uncapped repeat would be ~2509 (> MaxRepeat 1024).
-            System.Reflection.MethodInfo make = typeof(DwgContainerWriter21).GetMethod(
-                "MakeSystemPage",
-                System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic
+            // Reviewer's probe: after a 4-byte literal run (0x01 => 4 literals 'A','B','C','D'),
+            // op < 0x10 is NOT a 2-byte match at distance 1 (under LZO1X it is a 3-byte match at distance >= 0x801).
+            // Must throw FormatException rather than silently decoding to "ABCDDD".
+            byte[] afterFour = { 0x01, (byte)'A', (byte)'B', (byte)'C', (byte)'D', 0x00, 0x00, 0x11, 0x00, 0x00 };
+            Assert.Throws<FormatException>(() => DwgLz77.Decompress(afterFour, 0, afterFour.Length, new byte[16]));
+
+            // Same after initial op 0x15 (4 literals): op < 0x10 must also throw FormatException.
+            byte[] afterFourInit = { 0x15, (byte)'A', (byte)'B', (byte)'C', (byte)'D', 0x00, 0x00, 0x11, 0x00, 0x00 };
+            Assert.Throws<FormatException>(() =>
+                DwgLz77.Decompress(afterFourInit, 0, afterFourInit.Length, new byte[16])
             );
-            Assert.NotNull(make);
-            object page = make.Invoke(null, new object[] { new byte[20000] });
-            int repeat = (int)page.GetType().GetField("Repeat").GetValue(page);
-            Assert.InRange(repeat, 1, 1024);
-
-            // Also verify DwgContainer.Read accepts an AC1021 container whose AcDb:AcDbObjects has 300 pages
-            // (using valid Header/Classes/Handles sections from a minimal R2004 drawing, which has no extra 4-byte unknown field).
-            byte[] seed = DwgWriter.ToDwg(new DxfDatabase("AC1018").ToText(), "AC1018");
-            Dictionary<string, byte[]> sections = DwgContainer
-                .SectionsOf(seed, out _)
-                .ToDictionary(kv => kv.Key, kv => kv.Value);
-            var writer = new DwgContainerWriter21(30);
-            writer.Add("AcDb:Header", sections["AcDb:Header"], 0x800, 4);
-            writer.Add("AcDb:Classes", sections["AcDb:Classes"], DwgContainerWriter21.LargePage, 4);
-            writer.Add("AcDb:Handles", sections["AcDb:Handles"], DwgContainerWriter21.LargePage, 4);
-            writer.Add(
-                "AcDb:AcDbObjects",
-                new byte[300 * DwgContainerWriter21.LargePage],
-                DwgContainerWriter21.LargePage,
-                4
-            );
-
-            byte[] dwg = writer.ToArray();
-            DwgContainer container = DwgContainer.Read(dwg);
-            Assert.Equal("AC1021", container.Version);
         }
 
         [Fact]
@@ -228,9 +205,10 @@ namespace GeometryHelper.UnitTest.Dwg
                 tableRec.Body.Add(new KeyValuePair<int, string>(301, "Col1Fmt"));
                 tableRec.Body.Add(new KeyValuePair<int, string>(90, "0"));
                 // Missing 170 for both column default variants -> WriteVariant defaults to -9999!
-                // Next group is 290..294 (flags), 302, 340, then 92=1 (1 row), 90=0, 170=1, 300="RowVal".
+                // Next group is 290=1, 291=1, 292..294=0 (flags), 302, 340, then 92=1 (1 row), 90=0, 170=1, 300="RowVal".
+                // Under base Whole(..., -9999), NegativeSign=U+2212 turned -9999 into "−9999" -> 0 != -9999 -> at++ ate 290 and 291.
                 tableRec.Body.Add(new KeyValuePair<int, string>(290, "1"));
-                tableRec.Body.Add(new KeyValuePair<int, string>(291, "0"));
+                tableRec.Body.Add(new KeyValuePair<int, string>(291, "1"));
                 tableRec.Body.Add(new KeyValuePair<int, string>(292, "0"));
                 tableRec.Body.Add(new KeyValuePair<int, string>(293, "0"));
                 tableRec.Body.Add(new KeyValuePair<int, string>(294, "0"));
@@ -260,6 +238,11 @@ namespace GeometryHelper.UnitTest.Dwg
                     "AC1032"
                 );
                 DwgObject decoded = reader.Read(0x9999, 0);
+                // Column flag groups 290 and 291 immediately follow the two missing variants and must remain 1 (not eaten by at++).
+                DwgGroup flag290 = decoded.Body.First(g => g.Code == 290);
+                DwgGroup flag291 = decoded.Body.First(g => g.Code == 291);
+                Assert.Equal(1, Convert.ToInt32(flag290.Value, CultureInfo.InvariantCulture));
+                Assert.Equal(1, Convert.ToInt32(flag291.Value, CultureInfo.InvariantCulture));
                 Assert.Contains(decoded.Body, g =>
                     g.Code == 300 && g.Value is byte[] b && Encoding.UTF8.GetString(b) == "RowVal"
                 );
@@ -331,6 +314,32 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.False(double.IsNaN(readMt.Direction.X));
             Assert.False(double.IsNaN(readMt.Direction.Y));
             Assert.False(double.IsNaN(readMt.Direction.Z));
+
+            // (3) MTEXT with a small finite non-zero normal (1E-13, 0, 0) and angle 30 deg must normalise to (1, 0, 0)
+            // and write direction (0, cos 30, sin 30), NOT take the unrotated (cos 30, sin 30, 0) fallback.
+            var dbSmall = new DxfDatabase("AC1032");
+            dbSmall.ModelSpace.AppendEntity(
+                new DxfMText
+                {
+                    Contents = "SmallNorm",
+                    Location = GeoPoint3.Origin,
+                    TextHeight = 2.5,
+                }
+            );
+            string mtSmallDxf = ReplaceFirst(
+                dbSmall.ToText(),
+                @"(100\r?\nAcDbMText\r?\n.*?1\r?\nSmallNorm\r?\n)",
+                "${1}50\r\n30.0\r\n210\r\n1E-13\r\n220\r\n0.0\r\n230\r\n0.0\r\n"
+            );
+            byte[] mtSmallDwg = DwgWriter.ToDwg(mtSmallDxf, "AC1032");
+            DxfDatabase afterSmall = DwgReader.Open(new MemoryStream(mtSmallDwg, false));
+            DxfMText readSmall = Assert.Single(afterSmall.ModelSpace.OfType<DxfMText>());
+            Assert.True(
+                new GeoVector3(0.0, Math.Cos(Math.PI / 6.0), Math.Sin(Math.PI / 6.0)).IsEqualTo(
+                    readSmall.Direction,
+                    Tol
+                )
+            );
         }
 
         [Fact]
@@ -338,11 +347,11 @@ namespace GeometryHelper.UnitTest.Dwg
         {
             byte[] tcDwg = DwgAnswerKey.Dwg("table_AC1021");
             string tcDxf = Encoding.UTF8.GetString(DwgReader.ToDxf(tcDwg));
-            // Inject an unwritten field handle (330 = FFFF) after the last TABLEROW_END's field count (92 = 0).
+            // Inject an unwritten field handle (360 = FFFF) after the last TABLEROW_END's field count (92 = 0).
             tcDxf = ReplaceFirst(
                 tcDxf,
                 @"(TABLEROW_END\r?\n)92\r?\n0\r?\n(100\r?\nAcDbFormattedTableData)",
-                "${1}92\r\n1\r\n330\r\nFFFF\r\n${2}"
+                "${1}92\r\n1\r\n360\r\nFFFF\r\n${2}"
             );
 
             byte[] outDwg = DwgWriter.ToDwg(tcDxf, "AC1021");
@@ -390,6 +399,53 @@ namespace GeometryHelper.UnitTest.Dwg
             DxfDatabase afterH = DwgReader.Open(new MemoryStream(dwgH, false));
             DxfHatch readH = Assert.Single(afterH.ModelSpace.OfType<DxfHatch>());
             Assert.Equal(0, readH.NumberOfLoops);
+        }
+
+        [Fact]
+        public void Row49_HeaderDragVsAndCepsnid_AreWrittenToDwgHeader()
+        {
+            byte[] seed = DwgAnswerKey.Dwg("matvis_AC1024");
+            string dxf = Encoding.UTF8.GetString(DwgReader.ToDxf(seed));
+            List<DwgAnswerKey.Record> records = DwgAnswerKey.Parse(Encoding.UTF8.GetBytes(dxf));
+            DwgAnswerKey.Record vs = records.First(r => r.Type == "VISUALSTYLE");
+            string vsHandleHex = vs.Groups.First(g => g.Key == 5).Value;
+            ulong vsHandle = Convert.ToUInt64(vsHandleHex, 16);
+            DwgAnswerKey.Record ps = records.First(r => r.Type == "ACDBPLACEHOLDER");
+            string psHandleHex = ps.Groups.First(g => g.Key == 5).Value;
+            ulong psHandle = Convert.ToUInt64(psHandleHex, 16);
+
+            // Inject $DRAGVS (349), $CEPSNTYPE=3 (380), and $CEPSNID (390) into the DXF header.
+            dxf = ReplaceFirst(
+                dxf,
+                @"(\$CEPSNTYPE\r?\n\s*380\r?\n)\d+(\r?\n)",
+                "${1}3${2}  9\r\n$CEPSNID\r\n390\r\n"
+                    + psHandleHex
+                    + "\r\n  9\r\n$DRAGVS\r\n349\r\n"
+                    + vsHandleHex
+                    + "\r\n"
+            );
+
+            byte[] outDwg = DwgWriter.ToDwg(dxf, "AC1032");
+            DwgHeaderVariables header = DwgHeaderVariables.Read(DwgContainer.Read(outDwg));
+            Assert.Equal(vsHandle, header.Handle("DRAGVS"));
+            Assert.Equal(psHandle, header.Handle("CPSNID"));
+        }
+
+        [Fact]
+        public void Row53Part3_CodePageNumber_MapsNonAnsiCodePagesInsteadOfForcingAnsi1252()
+        {
+            Assert.Equal(31, DwgFileWriter.CodePageNumber("GB2312"));
+            Assert.Equal(24, DwgFileWriter.CodePageNumber("BIG5"));
+            Assert.Equal(25, DwgFileWriter.CodePageNumber("KSC5601"));
+            Assert.Equal(22, DwgFileWriter.CodePageNumber("DOS932"));
+            Assert.Equal(27, DwgFileWriter.CodePageNumber("DOS866"));
+            Assert.Equal(2, DwgFileWriter.CodePageNumber("ISO8859-1"));
+            Assert.Equal(42, DwgFileWriter.CodePageNumber("ANSI_1361"));
+
+            var db = new DxfDatabase("AC1018");
+            string dxf = ReplaceFirst(db.ToText(), @"(\$DWGCODEPAGE\r?\n\s*3\r?\n)[^\r\n]+", "${1}GB2312");
+            byte[] dwg = DwgWriter.ToDwg(dxf, "AC1018");
+            Assert.Equal("GB2312", DwgContainer.Read(dwg).CodePage);
         }
     }
 }

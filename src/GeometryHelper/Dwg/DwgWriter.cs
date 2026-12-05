@@ -305,7 +305,8 @@ namespace GeometryHelper.Dwg
         {
             string named = Check(version);
             ProgressSteps steps = ProgressSteps.Of(progress);
-            DwgDrawing drawing = DwgDrawing.Parse(InVersion(text, named), steps);
+            int source = DwgDrawing.SourceOf(text);
+            DwgDrawing drawing = DwgDrawing.Parse(InVersion(text, named), steps, source > 0 && source < 1021);
             return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
         }
 

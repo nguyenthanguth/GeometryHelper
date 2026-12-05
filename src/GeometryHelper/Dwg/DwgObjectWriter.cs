@@ -868,8 +868,14 @@ namespace GeometryHelper.Dwg
 
                 byte[] bytes = values.ToArray();
 
-                if (bytes.Length == 0 || bytes.Length > short.MaxValue)
+                if (bytes.Length == 0)
                 {
+                    continue;
+                }
+
+                if (bytes.Length > short.MaxValue)
+                {
+                    WarnTruncated("extended data block size", bytes.Length, short.MaxValue);
                     continue;
                 }
 
@@ -893,7 +899,14 @@ namespace GeometryHelper.Dwg
 
                     if (R2007Plus)
                     {
-                        string text = value.Length > ushort.MaxValue ? value.Substring(0, ushort.MaxValue) : value;
+                        string text = value;
+
+                        if (text.Length > ushort.MaxValue)
+                        {
+                            WarnTruncated("extended data string length", text.Length, ushort.MaxValue);
+                            text = text.Substring(0, ushort.MaxValue);
+                        }
+
                         values.WriteByte((byte)text.Length);
                         values.WriteByte((byte)(text.Length >> 8));
                         byte[] utf16 = Encoding.Unicode.GetBytes(text);
@@ -904,6 +917,12 @@ namespace GeometryHelper.Dwg
                         // A length of two bytes, then the code page, one byte (30 for ANSI_1252), as AutoCAD writes it.
                         byte[] bytes = _drawing.PageBytes(value);
                         int len = Math.Min(bytes.Length, ushort.MaxValue);
+
+                        if (bytes.Length > ushort.MaxValue)
+                        {
+                            WarnTruncated("extended data string length", bytes.Length, ushort.MaxValue);
+                        }
+
                         values.WriteByte((byte)len);
                         values.WriteByte((byte)(len >> 8));
                         values.WriteByte((byte)DwgFileWriter.CodePageNumber(_drawing.CodePage));
@@ -923,6 +942,12 @@ namespace GeometryHelper.Dwg
                     values.WriteByte(4);
                     byte[] chunk = Unhex(value);
                     int chunkLen = Math.Min(chunk.Length, 255);
+
+                    if (chunk.Length > 255)
+                    {
+                        WarnTruncated("extended data binary chunk", chunk.Length, 255);
+                    }
+
                     values.WriteByte((byte)chunkLen);
                     values.Write(chunk, 0, chunkLen);
                     break;
@@ -969,6 +994,23 @@ namespace GeometryHelper.Dwg
                     values.WriteByte((byte)(l >> 24));
                     break;
             }
+        }
+
+        private void WarnTruncated(string what, long actual, int limit)
+        {
+            GeometryHelperLog.Warn(
+                "DwgWriter: "
+                    + _record.Type
+                    + " "
+                    + _record.Handle.ToString("X", CultureInfo.InvariantCulture)
+                    + " "
+                    + what
+                    + " ("
+                    + actual.ToString(CultureInfo.InvariantCulture)
+                    + ") exceeds DWG limit "
+                    + limit.ToString(CultureInfo.InvariantCulture)
+                    + " and was truncated."
+            );
         }
 
         private static void BigEndian(System.IO.Stream values, ulong handle)

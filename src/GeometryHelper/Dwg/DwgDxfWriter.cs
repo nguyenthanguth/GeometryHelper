@@ -210,6 +210,9 @@ namespace GeometryHelper.Dwg
                 case int number:
                     Write(code, (long)number);
                     break;
+                case uint number:
+                    Write(code, (long)number);
+                    break;
                 case long number:
                     Write(code, number);
                     break;

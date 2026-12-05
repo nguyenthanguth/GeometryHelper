@@ -683,6 +683,7 @@ namespace GeometryHelper.Dwg
 
             if ((long)rows * columns > groups.Count - at || columns > groups.Count - at)
             {
+                WarnTruncated("lookup table cell count", (long)rows * columns, Math.Max(0, groups.Count - at));
                 rows = 0;
                 columns = 0;
             }

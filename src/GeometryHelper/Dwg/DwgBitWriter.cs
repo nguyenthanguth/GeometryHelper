@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Text;
 
 namespace GeometryHelper.Dwg
@@ -364,8 +365,22 @@ namespace GeometryHelper.Dwg
                 return;
             }
 
-            BitShort(text.Length + 1);
-            Bytes(text);
+            int count = text.Length;
+
+            if (count > ushort.MaxValue - 1)
+            {
+                GeometryHelperLog.Warn(
+                    "DwgWriter: text length ("
+                        + count.ToString(CultureInfo.InvariantCulture)
+                        + " bytes) exceeds 16-bit DWG limit "
+                        + (ushort.MaxValue - 1).ToString(CultureInfo.InvariantCulture)
+                        + " and was truncated."
+                );
+                count = ushort.MaxValue - 1;
+            }
+
+            BitShort(count + 1);
+            Bytes(text, 0, count);
             RawChar(0);
         }
 
@@ -376,16 +391,44 @@ namespace GeometryHelper.Dwg
         public void TextUnicode(string text)
         {
             text = text ?? string.Empty;
-            BitShort(text.Length);
-            Bytes(Encoding.Unicode.GetBytes(text));
+            int count = ClampUtf16(text);
+            string value = count == text.Length ? text : text.Substring(0, count);
+            BitShort(count);
+            Bytes(Encoding.Unicode.GetBytes(value));
         }
 
         /// <summary>The text of an XRECORD or of extended data from R2007: a raw short of the count of UTF-16 characters, then the characters, no closing zero.</summary>
         public void TextUnicodeRaw(string text)
         {
             text = text ?? string.Empty;
-            RawShort(text.Length);
-            Bytes(Encoding.Unicode.GetBytes(text));
+            int count = ClampUtf16(text);
+            string value = count == text.Length ? text : text.Substring(0, count);
+            RawShort(count);
+            Bytes(Encoding.Unicode.GetBytes(value));
+        }
+
+        private static int ClampUtf16(string text)
+        {
+            if (text.Length <= ushort.MaxValue)
+            {
+                return text.Length;
+            }
+
+            int count = ushort.MaxValue;
+
+            if (char.IsHighSurrogate(text[count - 1]))
+            {
+                count--;
+            }
+
+            GeometryHelperLog.Warn(
+                "DwgWriter: Unicode text length ("
+                    + text.Length.ToString(CultureInfo.InvariantCulture)
+                    + " chars) exceeds 16-bit DWG limit "
+                    + ushort.MaxValue.ToString(CultureInfo.InvariantCulture)
+                    + " and was truncated."
+            );
+            return count;
         }
 
         /// <summary>OT from R2010: 00 and a byte below 0x100, 01 and a byte for 0x1F0 to 0x2EF, else 10 and a raw short.</summary>

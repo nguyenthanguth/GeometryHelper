@@ -102,7 +102,12 @@ namespace GeometryHelper.Dwg
         public static DwgDrawing Parse(string text, ProgressSteps progress)
         {
             int source = SourceOf(text);
-            var builder = new Builder(source > 0 && source < 1021);
+            return Parse(text, progress, source > 0 && source < 1021);
+        }
+
+        internal static DwgDrawing Parse(string text, ProgressSteps progress, bool decodeEscapes)
+        {
+            var builder = new Builder(decodeEscapes);
             int at = 0;
             int count = 0;
             progress?.Stage(0.0, 0.50);

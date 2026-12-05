@@ -580,6 +580,11 @@ namespace GeometryHelper.Dwg
             _data.BitDouble(Radians(top.Double(51, 90.0)));
             _data.BitDouble(Radians(top.Double(52, 90.0)));
             int elementCount = Math.Min(elements.Count, 255);
+
+            if (elements.Count > 255)
+            {
+                WarnTruncated("element count", elements.Count, 255);
+            }
             _data.RawChar(elementCount);
 
             for (int e = 0; e < elementCount; e++)
@@ -662,6 +667,11 @@ namespace GeometryHelper.Dwg
                 {
                     byte[] chunk = Unhex(value);
                     int chunkLen = Math.Min(chunk.Length, 255);
+
+                    if (chunk.Length > 255)
+                    {
+                        WarnTruncated("binary chunk length", chunk.Length, 255);
+                    }
                     bytes.Add((byte)chunkLen);
 
                     for (int k = 0; k < chunkLen; k++)
@@ -681,7 +691,14 @@ namespace GeometryHelper.Dwg
                 {
                     if (R2007Plus)
                     {
-                        string text = value.Length > ushort.MaxValue ? value.Substring(0, ushort.MaxValue) : value;
+                        string text = value;
+
+                        if (text.Length > ushort.MaxValue)
+                        {
+                            WarnTruncated("string length", text.Length, ushort.MaxValue);
+                            text = text.Substring(0, ushort.MaxValue);
+                        }
+
                         bytes.Add((byte)text.Length);
                         bytes.Add((byte)(text.Length >> 8));
                         bytes.AddRange(Encoding.Unicode.GetBytes(text));
@@ -690,6 +707,12 @@ namespace GeometryHelper.Dwg
                     {
                         byte[] encoded = _drawing.PageBytes(value);
                         int len = Math.Min(encoded.Length, ushort.MaxValue);
+
+                        if (encoded.Length > ushort.MaxValue)
+                        {
+                            WarnTruncated("string length", encoded.Length, ushort.MaxValue);
+                        }
+
                         bytes.Add((byte)len);
                         bytes.Add((byte)(len >> 8));
                         bytes.Add((byte)DwgFileWriter.CodePageNumber(_drawing.CodePage));

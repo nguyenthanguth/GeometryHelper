@@ -248,15 +248,19 @@ namespace GeometryHelper.Dwg
         private void Run()
         {
             int op = Next();
+            bool afterLongLiteral = false;
 
             if (op > 0x11)
             {
-                Literal(op - 0x11);
+                int count = op - 0x11;
+                Literal(count);
+                afterLongLiteral = count >= 4;
                 op = Next();
             }
             else if ((op & 0xF0) == 0)
             {
                 Literal(LiteralCount(op) + 3);
+                afterLongLiteral = true;
                 op = Next();
             }
 
@@ -267,6 +271,13 @@ namespace GeometryHelper.Dwg
 
                 if (op < 0x10)
                 {
+                    if (afterLongLiteral)
+                    {
+                        // Under LZO1X, op < 0x10 after a literal run of 4+ bytes is a 3-byte match at distance >= 0x801,
+                        // not a 2-byte match at distance +1. AutoCAD never emits it, so refuse it rather than decode wrongly.
+                        throw Broken();
+                    }
+
                     length = 2;
                     int second = Next();
                     offset = (((op >> 2) & 3) | (second << 2)) + 1;
@@ -296,6 +307,7 @@ namespace GeometryHelper.Dwg
 
                 Back(offset, length);
                 int literal = op & 3;
+                afterLongLiteral = false;
 
                 if (literal == 0)
                 {
@@ -304,6 +316,7 @@ namespace GeometryHelper.Dwg
                     if ((op & 0xF0) == 0)
                     {
                         literal = LiteralCount(op) + 3;
+                        afterLongLiteral = true;
                     }
                 }
 
