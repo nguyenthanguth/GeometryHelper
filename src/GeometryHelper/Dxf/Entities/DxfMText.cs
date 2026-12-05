@@ -1318,7 +1318,7 @@ namespace GeometryHelper.Dxf
                     Set(
                         new KeyValuePair<int, string>(63, index),
                         new KeyValuePair<int, string>(421, null),
-                        new KeyValuePair<int, string>(431, value.IsByColor ? value.ColorName : null)
+                        new KeyValuePair<int, string>(431, null)
                     );
                     return;
                 }

@@ -76,75 +76,116 @@ namespace GeometryHelper.Dxf
         /// <summary>Everything the pieces of the answer are traced back to: the input curves, their chords and an index over the chords.</summary>
         private sealed class Sources
         {
+            private sealed class Grid
+            {
+                internal readonly double CellSize;
+                internal readonly Dictionary<long, List<int>> Cells = new Dictionary<long, List<int>>(
+                    PackedKeys.Instance
+                );
+
+                internal Grid(double cellSize)
+                {
+                    CellSize = cellSize;
+                }
+
+                internal long Cell(double v) => (long)Math.Floor(v / CellSize);
+
+                internal static long Key(long x, long y) => (x << 32) ^ (y & 0xFFFFFFFFL);
+            }
+
             internal readonly List<AcisCurve> Curves = new List<AcisCurve>();
             internal readonly List<Chord> Chords = new List<Chord>();
             internal readonly List<AcisVec> Ends = new List<AcisVec>();
-            private Dictionary<long, List<int>> _cells;
+            private List<Grid> _grids;
             private List<int> _long;
-            private double _cell;
             private int[] _stamp;
             private int _stamped;
 
-            /// <summary>Builds the index over the chords: a grid of cells a few chords wide; a chord crossing more than 64 cells goes to a list every query reads.</summary>
+            /// <summary>Builds a multi-scale grid index over the chords so both fine arcs and medium/long polygon edges resolve in O(1) cell lookups.</summary>
             internal void Index(double tolerance)
             {
-                if (Chords.Count == 0)
-                {
-                    _cell = Math.Max(1.0, 20.0 * tolerance);
-                }
-                else
-                {
-                    var spans = new double[Chords.Count];
-
-                    for (int i = 0; i < Chords.Count; i++)
-                    {
-                        Chord chord = Chords[i];
-                        spans[i] = Math.Max(Math.Abs(chord.A.X - chord.B.X), Math.Abs(chord.A.Y - chord.B.Y));
-                    }
-
-                    Array.Sort(spans);
-                    _cell = Math.Max(4.0 * spans[spans.Length / 2], 20.0 * tolerance);
-                }
-
-                _cells = new Dictionary<long, List<int>>(PackedKeys.Instance);
-                _long = new List<int>();
+                _grids = new List<Grid>();
                 _stamp = new int[Chords.Count];
                 double pad = tolerance * (1.0 + 1E-9);
+                var remaining = new List<int>(Chords.Count);
 
                 for (int i = 0; i < Chords.Count; i++)
                 {
-                    Chord chord = Chords[i];
-                    long x0 = Cell(Math.Min(chord.A.X, chord.B.X) - pad);
-                    long x1 = Cell(Math.Max(chord.A.X, chord.B.X) + pad);
-                    long y0 = Cell(Math.Min(chord.A.Y, chord.B.Y) - pad);
-                    long y1 = Cell(Math.Max(chord.A.Y, chord.B.Y) + pad);
+                    remaining.Add(i);
+                }
 
-                    if ((x1 - x0) >= 64 || (y1 - y0) >= 64 || (x1 - x0 + 1) * (y1 - y0 + 1) > 64)
+                for (int level = 0; level < 4 && remaining.Count > 16; level++)
+                {
+                    var spans = new double[remaining.Count];
+
+                    for (int k = 0; k < remaining.Count; k++)
                     {
-                        _long.Add(i);
-                        continue;
+                        Chord chord = Chords[remaining[k]];
+                        spans[k] = Math.Max(Math.Abs(chord.A.X - chord.B.X), Math.Abs(chord.A.Y - chord.B.Y));
                     }
 
-                    for (long x = x0; x <= x1; x++)
+                    Array.Sort(spans);
+                    double cellSize = Math.Max(4.0 * spans[spans.Length / 2], 20.0 * tolerance);
+                    var grid = new Grid(cellSize);
+                    var overflow = new List<int>();
+
+                    foreach (int i in remaining)
                     {
-                        for (long y = y0; y <= y1; y++)
+                        Chord chord = Chords[i];
+                        double minX = (Math.Min(chord.A.X, chord.B.X) - pad) / cellSize;
+                        double maxX = (Math.Max(chord.A.X, chord.B.X) + pad) / cellSize;
+                        double minY = (Math.Min(chord.A.Y, chord.B.Y) - pad) / cellSize;
+                        double maxY = (Math.Max(chord.A.Y, chord.B.Y) + pad) / cellSize;
+
+                        if (
+                            !(Math.Abs(minX) < 4E18)
+                            || !(Math.Abs(maxX) < 4E18)
+                            || !(Math.Abs(minY) < 4E18)
+                            || !(Math.Abs(maxY) < 4E18)
+                        )
                         {
-                            long key = Key(x, y);
+                            overflow.Add(i);
+                            continue;
+                        }
 
-                            if (!_cells.TryGetValue(key, out List<int> list))
+                        long x0 = (long)Math.Floor(minX);
+                        long x1 = (long)Math.Floor(maxX);
+                        long y0 = (long)Math.Floor(minY);
+                        long y1 = (long)Math.Floor(maxY);
+
+                        if ((x1 - x0) >= 64 || (y1 - y0) >= 64 || (x1 - x0 + 1) * (y1 - y0 + 1) > 64)
+                        {
+                            overflow.Add(i);
+                            continue;
+                        }
+
+                        for (long x = x0; x <= x1; x++)
+                        {
+                            for (long y = y0; y <= y1; y++)
                             {
-                                _cells.Add(key, list = new List<int>());
-                            }
+                                long key = Grid.Key(x, y);
 
-                            list.Add(i);
+                                if (!grid.Cells.TryGetValue(key, out List<int> list))
+                                {
+                                    grid.Cells.Add(key, list = new List<int>());
+                                }
+
+                                list.Add(i);
+                            }
                         }
                     }
+
+                    if (grid.Cells.Count == 0)
+                    {
+                        break;
+                    }
+
+                    _grids.Add(grid);
+                    remaining = overflow;
                 }
+
+                _long = remaining;
             }
-
-            private long Cell(double v) => (long)Math.Floor(v / _cell);
-
-            private static long Key(long x, long y) => (x << 32) ^ (y & 0xFFFFFFFFL);
 
             /// <summary>The chord an edge lies on: the one whose farther end is nearest it, within the tolerance; -1 where none.</summary>
             internal int Find(GeoPoint2 u, GeoPoint2 v, double tolerance, out bool forward)
@@ -153,8 +194,6 @@ namespace GeometryHelper.Dxf
                 int best = -1;
                 double bestScore = tolerance;
                 bool along = true;
-                long cx = Cell(u.X);
-                long cy = Cell(u.Y);
 
                 void Try(int i)
                 {
@@ -180,13 +219,26 @@ namespace GeometryHelper.Dxf
                     Try(i);
                 }
 
-                // Every non-long chord within tolerance of u was indexed into every cell covering its box expanded by pad,
-                // so it is guaranteed to lie in u's cell.
-                if (_cells.TryGetValue(Key(cx, cy), out List<int> list))
+                // Every indexed chord within tolerance of u was inserted into every cell covering its box expanded by pad,
+                // so it is guaranteed to lie in u's cell at its grid level.
+                foreach (Grid grid in _grids)
                 {
-                    foreach (int i in list)
+                    double ux = u.X / grid.CellSize;
+                    double uy = u.Y / grid.CellSize;
+
+                    if (
+                        Math.Abs(ux) < 4E18
+                        && Math.Abs(uy) < 4E18
+                        && grid.Cells.TryGetValue(
+                            Grid.Key((long)Math.Floor(ux), (long)Math.Floor(uy)),
+                            out List<int> list
+                        )
+                    )
                     {
-                        Try(i);
+                        foreach (int i in list)
+                        {
+                            Try(i);
+                        }
                     }
                 }
 
@@ -415,6 +467,11 @@ namespace GeometryHelper.Dxf
                 bool circle = Math.Abs(curve.Ratio - 1.0) < 1E-12;
                 double radius = curve.Major.Length * Math.Max(1.0, curve.Ratio);
                 int steps = Steps(radius, sagitta);
+
+                if (!circle)
+                {
+                    steps = Math.Min(steps, 1 << 16);
+                }
                 double step = 2.0 * Math.PI / steps;
 
                 // The circle's parameter is the angle of its point from its major axis, turning

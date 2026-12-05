@@ -260,10 +260,10 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public async Task Audit30_LargeDiagonalSquareWithSmallCircle_BooleanFinishesQuickly()
+        public void Audit30_LargeDiagonalSquareWithSmallCircles_BooleanFinishesWithinSpeedGuard()
         {
             var tol = new Tolerance(1E-6, 1E-5);
-            double s = 100000.0;
+            double s = 200000.0;
             var diamond = new DxfCurve[]
             {
                 new DxfLine(new GeoPoint3(0.0, -s, 0.0), new GeoPoint3(s, 0.0, 0.0)),
@@ -272,18 +272,44 @@ namespace GeometryHelper.UnitTest.Dxf
                 new DxfLine(new GeoPoint3(-s, 0.0, 0.0), new GeoPoint3(0.0, -s, 0.0)),
             };
             DxfRegionShape big = DxfRegionShape.Create(diamond, null, tol);
-            DxfRegionShape small = DxfRegionShape.Create(
-                new DxfCurve[] { new DxfCircle(new GeoPoint3(0.0, 0.0, 0.0), new GeoVector3(0.0, 0.0, 1.0), 10.0) },
-                null,
-                tol
-            );
+            DxfRegionShape[] holes =
+            {
+                DxfRegionShape.Create(
+                    new DxfCurve[] { new DxfCircle(new GeoPoint3(0.0, 0.0, 0.0), new GeoVector3(0.0, 0.0, 1.0), 10.0) },
+                    null,
+                    tol
+                ),
+                DxfRegionShape.Create(
+                    new DxfCurve[]
+                    {
+                        new DxfCircle(new GeoPoint3(100.0, 0.0, 0.0), new GeoVector3(0.0, 0.0, 1.0), 10.0),
+                    },
+                    null,
+                    tol
+                ),
+                DxfRegionShape.Create(
+                    new DxfCurve[]
+                    {
+                        new DxfCircle(new GeoPoint3(-100.0, 0.0, 0.0), new GeoVector3(0.0, 0.0, 1.0), 10.0),
+                    },
+                    null,
+                    tol
+                ),
+                DxfRegionShape.Create(
+                    new DxfCurve[]
+                    {
+                        new DxfCircle(new GeoPoint3(0.0, 100.0, 0.0), new GeoVector3(0.0, 0.0, 1.0), 10.0),
+                    },
+                    null,
+                    tol
+                ),
+            };
 
-            Task<DxfRegionShape> task = Task.Run(() => DxfRegionShape.Subtract(new[] { big }, new[] { small }, tol));
-            Task finished = await Task.WhenAny(task, Task.Delay(5000));
-            Assert.Same(task, finished);
-            DxfRegionShape result = await task;
+            DxfRegionShape result = null;
+            SpeedGuard.AssertWithin(2.0, () => result = DxfRegionShape.Subtract(new[] { big }, holes, tol));
+
             Assert.NotNull(result);
-            Assert.Equal(2.0 * s * s - Math.PI * 100.0, result.Area, 2);
+            Assert.Equal(2.0 * s * s - 4.0 * Math.PI * 100.0, result.Area, 2);
         }
 
         [Fact]
@@ -381,6 +407,25 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.NotNull(united);
             Assert.True(united.Area > 314.0, "Expected nearly-full circle + fin area, got " + united.Area);
+
+            // Figure-8 hole touching itself at its start vertex must still be refused.
+            var outerBox = new[]
+            {
+                AcisCurve.Line(new AcisVec(-20, -20, 0), new AcisVec(20, -20, 0)),
+                AcisCurve.Line(new AcisVec(20, -20, 0), new AcisVec(20, 20, 0)),
+                AcisCurve.Line(new AcisVec(20, 20, 0), new AcisVec(-20, 20, 0)),
+                AcisCurve.Line(new AcisVec(-20, 20, 0), new AcisVec(-20, -20, 0)),
+            };
+            var figure8Hole = new[]
+            {
+                AcisCurve.Line(new AcisVec(0, 0, 0), new AcisVec(5, 0, 0)),
+                AcisCurve.Line(new AcisVec(5, 0, 0), new AcisVec(5, 5, 0)),
+                AcisCurve.Line(new AcisVec(5, 5, 0), new AcisVec(0, 0, 0)),
+                AcisCurve.Line(new AcisVec(0, 0, 0), new AcisVec(-5, 0, 0)),
+                AcisCurve.Line(new AcisVec(-5, 0, 0), new AcisVec(-5, -5, 0)),
+                AcisCurve.Line(new AcisVec(-5, -5, 0), new AcisVec(0, 0, 0)),
+            };
+            Assert.Throws<ArgumentException>(() => AcisBody.Create(outerBox, new[] { figure8Hole }, 1E-6));
         }
 
         [Fact]

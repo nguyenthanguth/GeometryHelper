@@ -300,8 +300,14 @@ namespace GeometryHelper.Dxf
             while (true)
             {
                 AcisVec at = chain[chain.Count - 1].End;
+                bool nearFullArc =
+                    left.Count > 0
+                    && (
+                        (chain.Count == 1 && !chain[0].IsLine)
+                        || (left.Count == 1 && !left[0].IsLine && left[0].Start.DistanceTo(left[0].End) <= tolerance)
+                    );
 
-                if (left.Count == 0 && at.DistanceTo(chain[0].Start) <= tolerance)
+                if (!nearFullArc && at.DistanceTo(chain[0].Start) <= tolerance)
                 {
                     break;
                 }

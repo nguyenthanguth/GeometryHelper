@@ -120,6 +120,15 @@ namespace GeometryHelper.UnitTest.Dxf
             dst.SetPropertiesFrom(src);
 
             Assert.Equal(new DxfTransparency(128), dst.Transparency);
+
+            // R2000 target does not support transparency: must not throw, drops transparency while copying other properties.
+            var r2000 = new DxfDatabase("AC1015");
+            var dst2000 = new DxfLine(new GeoPoint3(0.0, 10.0, 0.0), new GeoPoint3(10.0, 10.0, 0.0));
+            r2000.ModelSpace.AppendEntity(dst2000);
+            src.ColorIndex = 1;
+            dst2000.SetPropertiesFrom(src);
+            Assert.Equal(1, dst2000.ColorIndex);
+            Assert.True(dst2000.Transparency.IsByLayer);
         }
 
         [Fact]
@@ -310,10 +319,11 @@ namespace GeometryHelper.UnitTest.Dxf
             {
                 Text = "{\\Fgdt;j}%%v0.05",
                 Location = new GeoPoint3(0.0, 0.0, 0.0),
-                Direction = new GeoVector3(1.0, 0.0, 0.0),
+                Direction = new GeoVector3(1.0, 1.0, 0.0),
             };
             db.ModelSpace.AppendEntity(tol);
 
+            // Pure 2D Z-rotation of 45-degree Direction yields movedX.Length = 0.99999999999999978 (1-2 ULP off 1.0).
             tol.TransformBy(
                 GeoTransform3.RotationAxis(new GeoPoint3(0.0, 0.0, 0.0), new GeoVector3(0.0, 0.0, 1.0), 0.3)
             );
@@ -586,6 +596,9 @@ namespace GeometryHelper.UnitTest.Dxf
             mtext.BackgroundFill = true;
             mtext.BackgroundFillColor = bookColor;
             Assert.Equal(bookColor.ColorName, mtext.BackgroundFillColor.ColorName);
+
+            mtext.BackgroundFillColor = null;
+            Assert.Equal(DxfColor.ByLayer, mtext.BackgroundFillColor);
         }
 
         [Fact]

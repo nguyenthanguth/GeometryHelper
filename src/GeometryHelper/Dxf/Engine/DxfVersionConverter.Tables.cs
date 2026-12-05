@@ -181,7 +181,64 @@ namespace GeometryHelper.Dxf
         /// as its handle where the words would stand. False where the cell is not made of these: a 92 of a link, a value that is
         /// none of those, or groups after the value of the last cell, which may be the table's own.
         /// </summary>
-        private bool CellDown(List<Group> cell, bool last, List<Group> made, List<CellData> data, List<Group> text)
+        /// <summary>
+        /// Converts one R2007+ cell group list into the pre-R2007 form using <see cref="CellDownCore"/> so callers such as
+        /// <see cref="DxfTable"/> appending into an R2000/R2004 drawing share the exact converter rules without duplicating them.
+        /// </summary>
+        internal static bool TryCellDown(
+            IReadOnlyList<KeyValuePair<int, string>> cell,
+            bool last,
+            Func<string, bool> isField,
+            List<KeyValuePair<int, string>> made
+        )
+        {
+            var source = new List<Group>(cell.Count);
+
+            for (int i = 0; i < cell.Count; i++)
+            {
+                source.Add(new Group(cell[i].Key, cell[i].Value));
+            }
+
+            var converted = new List<Group>(cell.Count);
+            var text = new List<Group>(2);
+
+            if (
+                !CellDownCore(
+                    source,
+                    last,
+                    isField,
+                    (code, value) => new Group(code, value.ToString(CultureInfo.InvariantCulture)),
+                    converted,
+                    null,
+                    text,
+                    null
+                )
+            )
+            {
+                return false;
+            }
+
+            for (int i = 0; i < converted.Count; i++)
+            {
+                made.Add(new KeyValuePair<int, string>(converted[i].Code, converted[i].Value));
+            }
+
+            return true;
+        }
+
+        private bool CellDown(List<Group> cell, bool last, List<Group> made, List<CellData> data, List<Group> text) =>
+            CellDownCore(cell, last, h => ObjectAt(h)?.Type == "FIELD", Whole, made, data, text, FieldValue);
+
+        private static bool CellDownCore(
+            List<Group> cell,
+            bool last,
+            Func<string, bool> isField,
+            Func<int, int, Group> wholeGroup,
+            List<Group> made,
+            List<CellData> data,
+            List<Group> text,
+            Func<string, List<Group>> fieldValue
+        )
         {
             if (!Has(cell, NewCellHead))
             {
@@ -222,7 +279,7 @@ namespace GeometryHelper.Dxf
                 {
                     // A field the drawing does not hold is no field: AutoCAD keeps none of it either and writes the cell with no
                     // words (the handle would be a null one in the file, and the cell would then be read as one with words).
-                    if (ObjectAt(cell[i].Value)?.Type == "FIELD")
+                    if (isField != null && isField(cell[i].Value))
                     {
                         field = i;
                     }
@@ -265,7 +322,7 @@ namespace GeometryHelper.Dxf
                 made.Add(cell[g]);
             }
 
-            made.Add(Whole(177, (short)(flags & 0xFFFF)));
+            made.Add(wholeGroup(177, (short)(flags & 0xFFFF)));
             made.Add(cell[7]);
             made.Add(cell[8]);
 
@@ -305,16 +362,20 @@ namespace GeometryHelper.Dxf
                 made.Add(cell[i]);
             }
 
-            data.Add(
-                new CellData(
-                    flags & 0xFFFF,
-                    field >= 0 ? string.Empty : whole,
-                    block,
-                    field < 0 && (type == 4 || text.Count > 0),
-                    field < 0 ? kept : FieldValue(cell[field].Value),
-                    MaskOverrides(cell, NewCellHead.Length, at, end)
-                )
-            );
+            if (data != null)
+            {
+                data.Add(
+                    new CellData(
+                        flags & 0xFFFF,
+                        field >= 0 ? string.Empty : whole,
+                        block,
+                        field < 0 && (type == 4 || text.Count > 0),
+                        field < 0 ? kept : fieldValue(cell[field].Value),
+                        MaskOverrides(cell, NewCellHead.Length, at, end)
+                    )
+                );
+            }
+
             return true;
         }
 

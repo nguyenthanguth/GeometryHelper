@@ -494,11 +494,6 @@ namespace GeometryHelper.Dxf
                 file.Requires(1012, "visibility of an entity", "R13 (AC1012)");
             }
 
-            if (!transparency.IsInvalid && !transparency.Equals(Transparency))
-            {
-                file.Requires(1018, "transparency", "R2004 (AC1018)");
-            }
-
             Layer = layer;
             ColorIndex = colour;
             TrueColor = trueColour;
@@ -514,7 +509,7 @@ namespace GeometryHelper.Dxf
             LineWeight = weight;
             Visible = visible;
 
-            if (!transparency.IsInvalid)
+            if (!transparency.IsInvalid && file.Supports(1018))
             {
                 Transparency = transparency;
             }

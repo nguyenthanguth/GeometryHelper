@@ -445,15 +445,104 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void Audit42_TableAppendedToR2004Database_PreservesPrePopulatedCellText()
         {
+            string longText = new string('A', 300);
+
+            DxfTable MakeTable()
+            {
+                var t = new DxfTable(new GeoPoint3(0.0, 0.0, 0.0), 3, 2, 10.0, 40.0);
+                t.SetTextString(0, 0, "Title");
+                t.SetTextString(1, 1, longText);
+                t.SetTextString(2, 0, "Plain");
+                t.SetTextHeight(2, 0, 7.0);
+                return t;
+            }
+
             var r2004 = new DxfDatabase("AC1018");
-            var table = new DxfTable(new GeoPoint3(0.0, 0.0, 0.0), 3, 2, 10.0, 40.0);
-            table.SetTextString(0, 0, "Title");
-            table.SetTextString(1, 1, "Cell11");
+            DxfTable appended = MakeTable();
+            r2004.ModelSpace.AppendEntity(appended);
 
-            r2004.ModelSpace.AppendEntity(table);
+            Assert.Equal("Title", appended.TextString(0, 0));
+            Assert.Equal(longText, appended.TextString(1, 1));
+            Assert.Equal("Plain", appended.TextString(2, 0));
+            Assert.Equal(7.0, appended.TextHeight(2, 0));
 
-            Assert.Equal("Title", table.TextString(0, 0));
-            Assert.Equal("Cell11", table.TextString(1, 1));
+            // Compare written cell groups against the identical table made in R2018 and converted down via CellDown.
+            var r2018 = new DxfDatabase("AC1032");
+            DxfTable source = MakeTable();
+            r2018.ModelSpace.AppendEntity(source);
+
+            string convertedDxf;
+            using (var stream = new System.IO.MemoryStream())
+            {
+                r2018.Save(stream, "AC1018");
+                convertedDxf = System.Text.Encoding.UTF8.GetString(stream.ToArray());
+            }
+
+            List<KeyValuePair<int, string>> CellGroups(string dxf)
+            {
+                string[] lines = dxf.Replace("\r\n", "\n").Split('\n');
+                bool inTable = false;
+                bool inCells = false;
+                var result = new List<KeyValuePair<int, string>>();
+
+                for (int i = 0; i + 1 < lines.Length; i += 2)
+                {
+                    if (!int.TryParse(lines[i].Trim(), out int code))
+                    {
+                        continue;
+                    }
+
+                    string val = lines[i + 1];
+
+                    if (code == 0)
+                    {
+                        if (inTable)
+                        {
+                            break;
+                        }
+
+                        inTable = val.Trim() == "ACAD_TABLE";
+                        continue;
+                    }
+
+                    if (!inTable)
+                    {
+                        continue;
+                    }
+
+                    if (code == 171)
+                    {
+                        inCells = true;
+                    }
+
+                    if (inCells)
+                    {
+                        result.Add(new KeyValuePair<int, string>(code, val));
+                    }
+                }
+
+                return result;
+            }
+
+            List<KeyValuePair<int, string>> actualCells = CellGroups(r2004.ToText());
+            List<KeyValuePair<int, string>> expectedCells = CellGroups(convertedDxf);
+            Assert.NotEmpty(actualCells);
+            Assert.Equal(expectedCells.Count, actualCells.Count);
+
+            for (int i = 0; i < expectedCells.Count; i++)
+            {
+                int code = expectedCells[i].Key;
+                Assert.Equal(code, actualCells[i].Key);
+
+                if (code == 1 || code == 3)
+                {
+                    Assert.Equal(expectedCells[i].Value, actualCells[i].Value);
+                }
+                else
+                {
+                    Assert.Equal(expectedCells[i].Value.Trim(), actualCells[i].Value.Trim());
+                }
+            }
         }
     }
 }

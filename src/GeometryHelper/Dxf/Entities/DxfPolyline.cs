@@ -60,6 +60,7 @@ namespace GeometryHelper.Dxf
             internal int CountFrom;
             internal int CountTo;
             internal int Count;
+            internal double Constant;
             internal Placed Placed;
         }
 
@@ -283,7 +284,7 @@ namespace GeometryHelper.Dxf
                 vertex.Add(new KeyValuePair<int, string>(91, "0"));
             }
 
-            double constant = GetDouble(43, 0.0);
+            double constant = Own().Constant;
             bool breaksConstant = constant != 0.0 && (!Same(startWidth, constant) || !Same(endWidth, constant));
 
             if (!breaksConstant && constant != 0.0)
@@ -1711,6 +1712,7 @@ namespace GeometryHelper.Dxf
             int countAt = -1;
             Reading reading = Own();
             int count = reading.Count;
+            double constant = 0.0;
             bool joined = true;
 
             for (int i = 0; i < groups.Count; i++)
@@ -1738,6 +1740,11 @@ namespace GeometryHelper.Dxf
                     stray++;
                 }
 
+                if (group.TypeCode == 43)
+                {
+                    constant = Numbers.TryRead(group.Value, out double cw) && Guard.IsFinite(cw) ? cw : 0.0;
+                }
+
                 if (group.TypeCode == 90)
                 {
                     counts++;
@@ -1754,6 +1761,7 @@ namespace GeometryHelper.Dxf
             }
 
             reading.Count = count;
+            reading.Constant = constant;
 
             // The vertices are spliced in place only where their groups are one run of bytes, none of their codes stands
             // outside it, and one count stands before it; any other record is written whole, as the reader would read it.
@@ -1942,9 +1950,10 @@ namespace GeometryHelper.Dxf
         private void SetWidth(int index, int code, double value, string parameter)
         {
             Guard.NonNegative(value, parameter, "A width has to be a finite number, nought or more.");
-            double constant = GetDouble(43, 0.0);
+            List<List<KeyValuePair<int, string>>> read = Read();
+            double constant = Own().Constant;
 
-            if (Same(value, Value(VertexAt(Read(), index), code, constant)))
+            if (Same(value, Value(VertexAt(read, index), code, constant)))
             {
                 return;
             }
@@ -1955,7 +1964,7 @@ namespace GeometryHelper.Dxf
             if (constant == 0.0)
             {
                 // No constant width to give the others: the vertex alone is written.
-                vertex = new List<KeyValuePair<int, string>>(Read()[index]);
+                vertex = new List<KeyValuePair<int, string>>(read[index]);
                 Widths(vertex, code, value);
                 SetVertex(index, vertex);
                 return;

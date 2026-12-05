@@ -81,7 +81,7 @@ namespace GeometryHelper.Dxf
                 database.BlockTable.Add(picture);
                 DxfDimGroups g = Own();
                 g.Set(2, picture.Name, g.Base, Order);
-                g.Set(343, picture.Handle, g.Sub, Order);
+                g.Set(343, picture.Handle, Head(g), Order);
                 g.Write(Order);
             }
 
@@ -128,13 +128,13 @@ namespace GeometryHelper.Dxf
 
             if (styles != null && styles.Contains(current) && styles[current] != null)
             {
-                g.Set(342, styles[current].Handle, g.Sub, Order);
+                g.Set(342, styles[current].Handle, Head(g), Order);
             }
 
-            g.Set(343, picture.Handle, g.Sub, Order);
+            g.Set(343, picture.Handle, Head(g), Order);
 
             // The version number of the table's record (280) is AutoCAD's from R2010: a table made for an older drawing has none.
-            int version = file.Supports(1024) ? -1 : g.Find(280, g.Sub);
+            int version = file.Supports(1024) ? -1 : g.Find(280, Head(g));
 
             if (version >= 0)
             {
@@ -143,113 +143,29 @@ namespace GeometryHelper.Dxf
 
             if (!file.Supports(1021))
             {
-                // Before R2007 a cell holds its text alone in 2/1 with override flags in 177 and no 92 or 301 CELL_VALUE block.
+                // Before R2007 a cell uses the pre-R2007 form (177, text in 3/1 right after 145, then overrides, no 92 or
+                // CELL_VALUE), converted by the same CellDown rules as DxfVersionConverter.
                 var layout = new Layout(g);
+                var converted = new List<KeyValuePair<int, string>>();
 
                 for (int k = layout.CellStart.Count - 1; k >= 0; k--)
                 {
                     int from = layout.CellStart[k];
                     int to = k + 1 < layout.CellStart.Count ? layout.CellStart[k + 1] : layout.CellsEnd;
-                    var converted = new List<KeyValuePair<int, string>>(to - from);
-                    var valueText = new List<KeyValuePair<int, string>>();
-                    var fallbackText = new List<KeyValuePair<int, string>>();
-                    bool inValue = false;
-                    bool isBlock = false;
-                    bool hasText = false;
+                    converted.Clear();
 
-                    for (int i = from; i < to; i++)
-                    {
-                        KeyValuePair<int, string> pair = g.List[i];
-
-                        if (pair.Key == 301 && pair.Value.Trim() == "CELL_VALUE")
-                        {
-                            inValue = true;
-                            continue;
-                        }
-
-                        if (inValue)
-                        {
-                            if (pair.Key == 2 || pair.Key == 1)
-                            {
-                                valueText.Add(pair);
-                            }
-                            else if (pair.Key == 303)
-                            {
-                                fallbackText.Add(new KeyValuePair<int, string>(2, pair.Value));
-                            }
-                            else if (pair.Key == 302)
-                            {
-                                fallbackText.Add(new KeyValuePair<int, string>(1, pair.Value));
-                            }
-                            else if (pair.Key == 304 && pair.Value.Trim() == "ACVALUE_END")
-                            {
-                                inValue = false;
-                            }
-
-                            continue;
-                        }
-
-                        if (pair.Key == 92)
-                        {
-                            continue;
-                        }
-
-                        if (
-                            pair.Key == 171
-                            && int.TryParse(
-                                pair.Value.Trim(),
-                                NumberStyles.Integer,
-                                CultureInfo.InvariantCulture,
-                                out int cellType
-                            )
-                            && cellType == (int)DxfTableCellType.BlockCell
+                    if (
+                        DxfVersionConverter.TryCellDown(
+                            g.List.GetRange(from, to - from),
+                            k + 1 == layout.CellStart.Count,
+                            h => file.ObjectItem(h)?.Type == "FIELD",
+                            converted
                         )
-                        {
-                            isBlock = true;
-                        }
-
-                        if (pair.Key == 91)
-                        {
-                            int flags = int.TryParse(
-                                pair.Value.Trim(),
-                                NumberStyles.Integer,
-                                CultureInfo.InvariantCulture,
-                                out int parsed
-                            )
-                                ? parsed & 0xFFFF
-                                : 0;
-                            converted.Add(
-                                new KeyValuePair<int, string>(177, flags.ToString(CultureInfo.InvariantCulture))
-                            );
-                            continue;
-                        }
-
-                        if (pair.Key == 1)
-                        {
-                            hasText = true;
-                        }
-
-                        converted.Add(pair);
-                    }
-
-                    if (!isBlock && !hasText)
+                    )
                     {
-                        if (valueText.Count > 0)
-                        {
-                            converted.AddRange(valueText);
-                        }
-                        else if (fallbackText.Count > 0)
-                        {
-                            converted.AddRange(fallbackText);
-                        }
-                        else
-                        {
-                            converted.Add(new KeyValuePair<int, string>(1, string.Empty));
-                        }
+                        g.List.RemoveRange(from, to - from);
+                        g.List.InsertRange(from, converted);
                     }
-
-                    g.List.RemoveRange(from, to - from);
-                    g.List.InsertRange(from, converted);
                 }
             }
 
@@ -257,6 +173,13 @@ namespace GeometryHelper.Dxf
             _freshPicture = picture.Name;
             file.AddClass("ACAD_TABLE", "AcDbTable", 1025, entity: true);
             file.CountClass("ACAD_TABLE");
+        }
+
+        /// <summary>The AcDbTable header range before the first cell (171), so setting 342/343 never lands inside a cell's group 2 text chunk.</summary>
+        private static DxfDimGroups.Range Head(DxfDimGroups g)
+        {
+            int firstCell = g.Find(171, g.Sub);
+            return new DxfDimGroups.Range(g.Sub.From, firstCell < 0 ? g.Sub.To : firstCell);
         }
 
         /// <summary>A table made in code, now in its drawing: its first row merged across as AutoCAD's title, and drawn in its block.</summary>
