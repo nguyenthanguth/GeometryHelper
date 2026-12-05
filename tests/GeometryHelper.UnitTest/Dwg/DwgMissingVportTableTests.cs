@@ -369,7 +369,85 @@ namespace GeometryHelper.UnitTest.Dwg
             DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
 
             Assert.Equal(new[] { "0", "BLK_WALL", "ENT_LAYER" }, reopened.LayerTable.Select(l => l.Name).ToArray());
-            DxfLine line = Assert.Single(reopened.ModelSpace.OfType<DxfLine>());
+            Assert.True(reopened.BlockTable.Has("MyBlk"));
+            DxfCircle blockCircle = Assert.IsType<DxfCircle>(Assert.Single(reopened.BlockTable["MyBlk"]));
+            Assert.Equal("BLK_WALL", blockCircle.Layer);
+            Assert.Equal(1.0, blockCircle.Radius);
+            DxfLine line = Assert.IsType<DxfLine>(Assert.Single(reopened.ModelSpace));
+            Assert.Equal("ENT_LAYER", line.Layer);
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1015")]
+        public void AnR12DxfWithBlockAndInsert_WrittenAsDwg_PreservesBlockAndModelSpace(string version)
+        {
+            const string R12BlockDxf =
+                "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n0\nENDSEC\n"
+                + "0\nSECTION\n2\nTABLES\n"
+                + "0\nTABLE\n2\nLAYER\n70\n1\n0\nLAYER\n2\n0\n70\n0\n62\n7\n6\nCONTINUOUS\n0\nENDTAB\n"
+                + "0\nENDSEC\n"
+                + "0\nSECTION\n2\nBLOCKS\n"
+                + "0\nBLOCK\n8\n0\n2\nBOLT\n70\n0\n10\n0.0\n20\n0.0\n30\n0.0\n"
+                + "0\nCIRCLE\n8\n0\n10\n0.0\n20\n0.0\n30\n0.0\n40\n1.0\n"
+                + "0\nENDBLK\n8\n0\n"
+                + "0\nENDSEC\n"
+                + "0\nSECTION\n2\nENTITIES\n"
+                + "0\nINSERT\n8\n0\n2\nBOLT\n10\n10.0\n20\n10.0\n30\n0.0\n"
+                + "0\nLINE\n8\n0\n10\n0.0\n20\n0.0\n30\n0.0\n11\n20.0\n21\n0.0\n31\n0.0\n"
+                + "0\nENDSEC\n0\nEOF\n";
+
+            DxfDatabase db = DxfDatabase.Parse(R12BlockDxf);
+            byte[] dwg = DwgWriter.ToDwg(db, version);
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            Assert.True(reopened.BlockTable.Has("BOLT"));
+            DxfCircle boltCircle = Assert.IsType<DxfCircle>(Assert.Single(reopened.BlockTable["BOLT"]));
+            Assert.Equal(new GeoPoint3(0.0, 0.0, 0.0), boltCircle.Center);
+            Assert.Equal(1.0, boltCircle.Radius);
+
+            DxfEntity[] modelEntities = reopened.ModelSpace.ToArray();
+            Assert.Equal(2, modelEntities.Length);
+            DxfBlockReference insert = Assert.IsType<DxfBlockReference>(modelEntities[0]);
+            Assert.Equal("BOLT", insert.Name);
+            Assert.Equal(new GeoPoint3(10.0, 10.0, 0.0), insert.Position);
+            DxfLine line = Assert.IsType<DxfLine>(modelEntities[1]);
+            Assert.Equal(new GeoPoint3(0.0, 0.0, 0.0), line.StartPoint);
+            Assert.Equal(new GeoPoint3(20.0, 0.0, 0.0), line.EndPoint);
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1015")]
+        public void ATablesLessDxfWithBlockAndInsert_WrittenAsDwg_PreservesBlockLayerAndModelSpace(string version)
+        {
+            const string Dxf =
+                "0\nSECTION\n2\nBLOCKS\n"
+                + "0\nBLOCK\n8\n0\n2\nMyBlk\n70\n0\n10\n0.0\n20\n0.0\n30\n0.0\n"
+                + "0\nCIRCLE\n8\nBLK_WALL\n10\n0.0\n20\n0.0\n40\n1.0\n"
+                + "0\nENDBLK\n8\n0\n"
+                + "0\nENDSEC\n"
+                + "0\nSECTION\n2\nENTITIES\n"
+                + "0\nINSERT\n8\n0\n2\nMyBlk\n10\n10.0\n20\n10.0\n30\n0.0\n"
+                + "0\nLINE\n8\nENT_LAYER\n10\n0.0\n20\n0.0\n11\n5.0\n21\n0.0\n"
+                + "0\nENDSEC\n0\nEOF\n";
+
+            DxfDatabase db = DxfDatabase.Parse(Dxf);
+            byte[] dwg = DwgWriter.ToDwg(db, version);
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            Assert.Equal(new[] { "0", "BLK_WALL", "ENT_LAYER" }, reopened.LayerTable.Select(l => l.Name).ToArray());
+            Assert.True(reopened.BlockTable.Has("MyBlk"));
+            DxfCircle blockCircle = Assert.IsType<DxfCircle>(Assert.Single(reopened.BlockTable["MyBlk"]));
+            Assert.Equal("BLK_WALL", blockCircle.Layer);
+            Assert.Equal(1.0, blockCircle.Radius);
+
+            DxfEntity[] modelEntities = reopened.ModelSpace.ToArray();
+            Assert.Equal(2, modelEntities.Length);
+            DxfBlockReference insert = Assert.IsType<DxfBlockReference>(modelEntities[0]);
+            Assert.Equal("MyBlk", insert.Name);
+            Assert.Equal(new GeoPoint3(10.0, 10.0, 0.0), insert.Position);
+            DxfLine line = Assert.IsType<DxfLine>(modelEntities[1]);
             Assert.Equal("ENT_LAYER", line.Layer);
         }
 

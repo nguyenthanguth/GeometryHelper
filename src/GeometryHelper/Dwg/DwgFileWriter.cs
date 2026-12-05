@@ -559,6 +559,16 @@ namespace GeometryHelper.Dwg
                 return true;
             }
 
+            foreach (DwgRecord block in _drawing.Blocks)
+            {
+                string blockName = BlockNameOf(block);
+
+                if (blockName.Length > 0 && (_drawing.HandleOf("BLOCK_RECORD", blockName) == 0 || block.Owner == 0))
+                {
+                    return true;
+                }
+            }
+
             return _drawing.Owned.TryGetValue(0, out List<DwgRecord> orphans) && orphans.Count > 0;
         }
 
@@ -570,10 +580,10 @@ namespace GeometryHelper.Dwg
             && ends[1].Handle != 0;
 
         /// <summary>
-        /// Ensures the drawing carries the nine symbol tables, <c>VPORT *Active</c>, space blocks, root dictionary
-        /// and handles/owners for ENTITIES records: missing tables, space blocks and root objects are taken from a
-        /// <see cref="DxfWriter"/> blank so both writers share one source of defaults; existing tables are not given
-        /// extra default records, and complete drawings are left untouched.
+        /// Ensures the drawing carries the nine symbol tables, <c>VPORT *Active</c>, space and user block records,
+        /// root dictionary and handles/owners for BLOCKS and ENTITIES records: missing tables, block records, space
+        /// blocks and root objects are taken from a <see cref="DxfWriter"/> blank so both writers share one source of
+        /// defaults; existing tables are not given extra default records, and complete drawings are left untouched.
         /// </summary>
         private void EnsureRequiredTables()
         {
@@ -649,6 +659,8 @@ namespace GeometryHelper.Dwg
             DwgRecord blockTable = _drawing.Table("BLOCK_RECORD");
             DwgRecord modelRecord = EnsureNamedRecord(blockTable, "BLOCK_RECORD", "*Model_Space", Blank, handleMap);
             DwgRecord paperRecord = EnsureNamedRecord(blockTable, "BLOCK_RECORD", "*Paper_Space", Blank, handleMap);
+
+            EnsureUserBlockRecords(blockTable, Blank);
 
             EnsureBlockEnds(modelRecord.Handle, "*Model_Space", Blank);
             EnsureBlockEnds(paperRecord.Handle, "*Paper_Space", Blank);
@@ -894,6 +906,57 @@ namespace GeometryHelper.Dwg
             _drawing.RegisterRecord(copy);
             _drawing.RegisterName(copy.Type, copy.Of(null).Text(2), copy.Handle);
             return copy;
+        }
+
+        private void EnsureUserBlockRecords(DwgRecord blockTable, Func<DwgDrawing> getBlank)
+        {
+            DwgRecord blankModel = null;
+            bool movedFromZero = false;
+
+            foreach (DwgRecord block in _drawing.Blocks)
+            {
+                string name = BlockNameOf(block);
+
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                ulong recordHandle = _drawing.HandleOf("BLOCK_RECORD", name);
+
+                if (recordHandle == 0)
+                {
+                    if (blankModel == null)
+                    {
+                        DwgDrawing seed = getBlank();
+                        blankModel = seed.Find(seed.HandleOf("BLOCK_RECORD", "*Model_Space"));
+                    }
+
+                    // Omit handleMap so the *Model_Space layout link (340) is not copied onto user block records.
+                    recordHandle = CloneTableRecordInto(blankModel, blockTable, null, name).Handle;
+                }
+
+                if (block.Owner == 0 || (block.Owner != recordHandle && _drawing.Find(block.Owner) == null))
+                {
+                    if (block.Owner == 0)
+                    {
+                        movedFromZero = true;
+                    }
+
+                    _drawing.AttachBlockToRecord(block, recordHandle, () => ++_handseed);
+                }
+            }
+
+            if (movedFromZero && _drawing.Owned.TryGetValue(0, out List<DwgRecord> orphans))
+            {
+                orphans.RemoveAll(entity => entity.Container != 0);
+            }
+        }
+
+        private static string BlockNameOf(DwgRecord block)
+        {
+            string name = block.Of("AcDbBlockBegin").Text(2).Trim();
+            return name.Length > 0 ? name : block.Of(null).Text(2).Trim();
         }
 
         private void EnsureBlockEnds(ulong blockRecord, string name, Func<DwgDrawing> getBlank)
