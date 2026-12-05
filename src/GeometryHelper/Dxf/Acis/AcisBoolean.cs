@@ -88,27 +88,38 @@ namespace GeometryHelper.Dxf
             /// <summary>Builds the index over the chords: a grid of cells a few chords wide; a chord crossing more than 64 cells goes to a list every query reads.</summary>
             internal void Index(double tolerance)
             {
-                double sum = 0.0;
-
-                foreach (Chord chord in Chords)
+                if (Chords.Count == 0)
                 {
-                    sum += Math.Max(Math.Abs(chord.A.X - chord.B.X), Math.Abs(chord.A.Y - chord.B.Y));
+                    _cell = Math.Max(1.0, 20.0 * tolerance);
+                }
+                else
+                {
+                    var spans = new double[Chords.Count];
+
+                    for (int i = 0; i < Chords.Count; i++)
+                    {
+                        Chord chord = Chords[i];
+                        spans[i] = Math.Max(Math.Abs(chord.A.X - chord.B.X), Math.Abs(chord.A.Y - chord.B.Y));
+                    }
+
+                    Array.Sort(spans);
+                    _cell = Math.Max(4.0 * spans[spans.Length / 2], 20.0 * tolerance);
                 }
 
-                _cell = Math.Max(Chords.Count == 0 ? 1.0 : 4.0 * sum / Chords.Count, 20.0 * tolerance);
                 _cells = new Dictionary<long, List<int>>(PackedKeys.Instance);
                 _long = new List<int>();
                 _stamp = new int[Chords.Count];
+                double pad = tolerance * (1.0 + 1E-9);
 
                 for (int i = 0; i < Chords.Count; i++)
                 {
                     Chord chord = Chords[i];
-                    long x0 = Cell(Math.Min(chord.A.X, chord.B.X) - tolerance);
-                    long x1 = Cell(Math.Max(chord.A.X, chord.B.X) + tolerance);
-                    long y0 = Cell(Math.Min(chord.A.Y, chord.B.Y) - tolerance);
-                    long y1 = Cell(Math.Max(chord.A.Y, chord.B.Y) + tolerance);
+                    long x0 = Cell(Math.Min(chord.A.X, chord.B.X) - pad);
+                    long x1 = Cell(Math.Max(chord.A.X, chord.B.X) + pad);
+                    long y0 = Cell(Math.Min(chord.A.Y, chord.B.Y) - pad);
+                    long y1 = Cell(Math.Max(chord.A.Y, chord.B.Y) + pad);
 
-                    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 64)
+                    if ((x1 - x0) >= 64 || (y1 - y0) >= 64 || (x1 - x0 + 1) * (y1 - y0 + 1) > 64)
                     {
                         _long.Add(i);
                         continue;
@@ -142,10 +153,8 @@ namespace GeometryHelper.Dxf
                 int best = -1;
                 double bestScore = tolerance;
                 bool along = true;
-                long x0 = Cell(Math.Min(u.X, v.X) - tolerance);
-                long x1 = Cell(Math.Max(u.X, v.X) + tolerance);
-                long y0 = Cell(Math.Min(u.Y, v.Y) - tolerance);
-                long y1 = Cell(Math.Max(u.Y, v.Y) + tolerance);
+                long cx = Cell(u.X);
+                long cy = Cell(u.Y);
 
                 void Try(int i)
                 {
@@ -171,17 +180,13 @@ namespace GeometryHelper.Dxf
                     Try(i);
                 }
 
-                for (long x = x0; x <= x1; x++)
+                // Every non-long chord within tolerance of u was indexed into every cell covering its box expanded by pad,
+                // so it is guaranteed to lie in u's cell.
+                if (_cells.TryGetValue(Key(cx, cy), out List<int> list))
                 {
-                    for (long y = y0; y <= y1; y++)
+                    foreach (int i in list)
                     {
-                        if (_cells.TryGetValue(Key(x, y), out List<int> list))
-                        {
-                            foreach (int i in list)
-                            {
-                                Try(i);
-                            }
-                        }
+                        Try(i);
                     }
                 }
 
@@ -408,7 +413,7 @@ namespace GeometryHelper.Dxf
             if (!curve.IsLine)
             {
                 bool circle = Math.Abs(curve.Ratio - 1.0) < 1E-12;
-                double radius = circle ? curve.Major.Length : curve.Major.Length * curve.Ratio * curve.Ratio;
+                double radius = curve.Major.Length * Math.Max(1.0, curve.Ratio);
                 int steps = Steps(radius, sagitta);
                 double step = 2.0 * Math.PI / steps;
 
@@ -648,7 +653,7 @@ namespace GeometryHelper.Dxf
                     made = Arc(sources.Curves[curve], ring, run, from, to, frame);
                 }
 
-                if (made != null && (made.IsFull || made.Start.DistanceTo(made.End) > point * 0.01))
+                if (made != null && (made.IsFull || made.Length > point * 0.01))
                 {
                     curves.Add(made);
                 }

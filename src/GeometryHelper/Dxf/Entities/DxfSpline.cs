@@ -198,14 +198,27 @@ namespace GeometryHelper.Dxf
 
                 if (count == 0)
                 {
+                    if (ReadsAsFit(out DxfNurbsData refit) && refit.GetControlPoints().Count < value + 1)
+                    {
+                        throw new ArgumentException(
+                            "A spline of degree "
+                                + value.ToString(CultureInfo.InvariantCulture)
+                                + " has "
+                                + (value + 1).ToString(CultureInfo.InvariantCulture)
+                                + " control points at least, and this one has "
+                                + refit.GetControlPoints().Count.ToString(CultureInfo.InvariantCulture)
+                                + ".",
+                            nameof(value)
+                        );
+                    }
+
                     SetInt(71, value, 3);
                     return;
                 }
 
-                TakeRefit();
-                count = Points(10).Count;
+                int effectiveCount = ReadsAsFit(out DxfNurbsData fitData) ? fitData.GetControlPoints().Count : count;
 
-                if (count < value + 1)
+                if (effectiveCount < value + 1)
                 {
                     throw new ArgumentException(
                         "A spline of degree "
@@ -213,11 +226,14 @@ namespace GeometryHelper.Dxf
                             + " has "
                             + (value + 1).ToString(CultureInfo.InvariantCulture)
                             + " control points at least, and this one has "
-                            + count.ToString(CultureInfo.InvariantCulture)
+                            + effectiveCount.ToString(CultureInfo.InvariantCulture)
                             + ".",
                         nameof(value)
                     );
                 }
+
+                TakeRefit();
+                count = Points(10).Count;
 
                 double start = 0.0;
                 double end = 1.0;
@@ -386,8 +402,20 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                TakeRefit();
                 CheckNurbs(Degree, value.Count, Knots, Weights.Count, nameof(value));
+
+                foreach (GeoPoint3 p in value)
+                {
+                    if (!p.IsValid)
+                    {
+                        throw new ArgumentException(
+                            "A point has to be of finite numbers: " + p + " is not.",
+                            nameof(value)
+                        );
+                    }
+                }
+
+                TakeRefit();
                 List<List<KeyValuePair<int, string>>> points = Points(10);
                 var written = new List<List<KeyValuePair<int, string>>>(value.Count);
 
@@ -427,8 +455,8 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                TakeRefit();
                 CheckNurbs(Degree, NumControlPoints, value, Weights.Count, nameof(value));
+                TakeRefit();
                 WriteNumbers(40, KnotCodes, value, 72);
                 TakeFitOut();
             }
@@ -458,13 +486,13 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                TakeRefit();
                 foreach (double weight in value)
                 {
                     Guard.Positive(weight, nameof(value), "A weight has to be a finite number above nought.");
                 }
 
                 CheckNurbs(Degree, NumControlPoints, Knots, value.Count, nameof(value));
+                TakeRefit();
                 WriteWeights(value);
             }
         }
@@ -1425,7 +1453,7 @@ namespace GeometryHelper.Dxf
             SetNurbsData(
                 spline.Degree,
                 spline.IsRational,
-                Closed,
+                spline.IsClosed(Tolerance.Default),
                 false,
                 spline.ControlPoints,
                 spline.Knots,
@@ -1474,12 +1502,40 @@ namespace GeometryHelper.Dxf
                 if (GetString(code) != null || GetString(code + 10) != null || GetString(code + 20) != null)
                 {
                     GeoVector3 given = Direction(code);
-                    GeoVector3 moved = transform.Transform(given);
+                    GeoVector3 moved;
 
-                    // A tangent keeps its length, the speed AutoCAD fits by (its D32 c5-tan5: (5, 0, 0) scaled by 2 stayed so).
-                    if (code != 210 && moved.Length > 0.0)
+                    if (code == 210)
                     {
-                        moved = moved * (given.Length / moved.Length);
+                        if (given.Length > 0.0)
+                        {
+                            try
+                            {
+                                moved = DxfOcsTransform.OfImage(given, transform).NewExtrusion;
+                            }
+                            catch (ArgumentException)
+                            {
+                                moved = transform.Transform(given);
+
+                                if (moved.Length > 0.0)
+                                {
+                                    moved = moved.Divide(moved.Length);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            moved = given;
+                        }
+                    }
+                    else
+                    {
+                        moved = transform.Transform(given);
+
+                        // A tangent keeps its length, the speed AutoCAD fits by (its D32 c5-tan5: (5, 0, 0) scaled by 2 stayed so).
+                        if (moved.Length > 0.0)
+                        {
+                            moved = moved * (given.Length / moved.Length);
+                        }
                     }
 
                     directions.AddRange(
@@ -1958,7 +2014,7 @@ namespace GeometryHelper.Dxf
             return points[index];
         }
 
-        private static int CheckIndex(List<List<KeyValuePair<int, string>>> points, int index)
+        private static int CheckIndex<T>(IReadOnlyCollection<T> points, int index)
         {
             if (index < 0 || index >= points.Count)
             {

@@ -283,7 +283,14 @@ namespace GeometryHelper.Dxf
                 vertex.Add(new KeyValuePair<int, string>(91, "0"));
             }
 
-            if (startWidth != 0.0 || endWidth != 0.0)
+            double constant = GetDouble(43, 0.0);
+            bool breaksConstant = constant != 0.0 && (!Same(startWidth, constant) || !Same(endWidth, constant));
+
+            if (!breaksConstant && constant != 0.0)
+            {
+                // Matches ConstantWidth (43): keep 43 and leave per-vertex 40/41 off.
+            }
+            else if (startWidth != 0.0 || endWidth != 0.0)
             {
                 vertex.Add(new KeyValuePair<int, string>(40, Numbers.Exact(startWidth + 0.0)));
                 vertex.Add(new KeyValuePair<int, string>(41, Numbers.Exact(endWidth + 0.0)));
@@ -292,6 +299,16 @@ namespace GeometryHelper.Dxf
             if (bulge != 0.0)
             {
                 vertex.Add(new KeyValuePair<int, string>(42, Numbers.Exact(bulge + 0.0)));
+            }
+
+            if (breaksConstant)
+            {
+                vertices = Vertices();
+                DistributeConstantWidth(vertices, constant);
+                vertices.Insert(index, vertex);
+                Write(vertices);
+                SetString(43, null);
+                return;
             }
 
             if (!Splice(index, 0, vertex))
@@ -428,13 +445,28 @@ namespace GeometryHelper.Dxf
             set
             {
                 Guard.NonNegative(value, nameof(value), "A width has to be a finite number, nought or more.");
+                List<List<KeyValuePair<int, string>>> vertices = Read();
+                double constant = GetDouble(43, 0.0);
+                bool already = Same(value, constant);
 
-                if (Same(value, ConstantWidth))
+                if (already)
+                {
+                    foreach (List<KeyValuePair<int, string>> vertex in vertices)
+                    {
+                        if (!Same(Value(vertex, 40, constant), value) || !Same(Value(vertex, 41, constant), value))
+                        {
+                            already = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (already)
                 {
                     return;
                 }
 
-                List<List<KeyValuePair<int, string>>> vertices = Vertices();
+                vertices = Vertices();
 
                 foreach (List<KeyValuePair<int, string>> vertex in vertices)
                 {
@@ -1933,23 +1965,30 @@ namespace GeometryHelper.Dxf
             vertex = vertices[index];
 
             // The widths are no longer one: the constant width goes to each vertex that had none of its own.
-            if (constant != 0.0)
-            {
-                foreach (List<KeyValuePair<int, string>> each in vertices)
-                {
-                    foreach (int width in new[] { 40, 41 })
-                    {
-                        if (Text(each, width) == null)
-                        {
-                            Put(each, width, constant, 0.0, false);
-                        }
-                    }
-                }
-            }
+            DistributeConstantWidth(vertices, constant);
 
             Widths(vertex, code, value);
             Write(vertices);
             SetString(43, null);
+        }
+
+        private static void DistributeConstantWidth(List<List<KeyValuePair<int, string>>> vertices, double constant)
+        {
+            if (constant == 0.0)
+            {
+                return;
+            }
+
+            foreach (List<KeyValuePair<int, string>> each in vertices)
+            {
+                foreach (int width in new[] { 40, 41 })
+                {
+                    if (Text(each, width) == null)
+                    {
+                        Put(each, width, constant, 0.0, false);
+                    }
+                }
+            }
         }
 
         /// <summary>Gives a vertex a width at one end, the other end written as nought where it had none, both taken out where both are nought.</summary>

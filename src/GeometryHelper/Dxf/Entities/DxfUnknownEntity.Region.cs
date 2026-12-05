@@ -47,13 +47,18 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(database));
             }
 
-            AcisFormat format = AcisFormat.For(database.Version);
+            return CreateRegionForVersion(shape, database.Version);
+        }
+
+        private static DxfUnknownEntity CreateRegionForVersion(DxfRegionShape shape, string version)
+        {
+            AcisFormat format = AcisFormat.For(version);
 
             if (format == null)
             {
                 throw new NotSupportedException(
                     "A drawing of "
-                        + (database.Version ?? "no version")
+                        + (version ?? "no version")
                         + " has no regions to write: R2000 (AC1015) brought them."
                 );
             }
@@ -63,7 +68,7 @@ namespace GeometryHelper.Dxf
             var region = new DxfUnknownEntity(DxfFile.Detached("REGION", groups));
             region._madeShape = shape;
             region._pendingSab = sab;
-            region._madeFor = database.Version;
+            region._madeFor = version;
             return region;
         }
 
@@ -169,6 +174,11 @@ namespace GeometryHelper.Dxf
                 throw new InvalidOperationException("Only a REGION has a shape: this is a " + DxfName + ".");
             }
 
+            WriteRegion(shape.Body, FormatToWrite(), false);
+        }
+
+        private AcisFormat FormatToWrite()
+        {
             AcisFormat format = AcisFormat.For(RegionVersion);
 
             if (format == null)
@@ -180,7 +190,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            WriteRegion(shape.Body, format, false);
+            return format;
         }
 
         /// <summary>
@@ -199,12 +209,16 @@ namespace GeometryHelper.Dxf
 
             var parts = new List<DxfEntity>();
             DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
+            string version = database?.Version ?? RegionVersion;
 
-            if (shape.Body.Faces.Count > 1 && database != null && AcisFormat.For(database.Version) != null)
+            if (shape.Body.Faces.Count > 1 && AcisFormat.For(version) != null)
             {
                 foreach (AcisFace face in shape.Body.Faces)
                 {
-                    DxfUnknownEntity one = CreateRegion(new DxfRegionShape(new AcisBody(new[] { face })), database);
+                    DxfUnknownEntity one = CreateRegionForVersion(
+                        new DxfRegionShape(new AcisBody(new[] { face })),
+                        version
+                    );
                     GiveLook(one);
                     parts.Add(one);
                 }
@@ -318,9 +332,23 @@ namespace GeometryHelper.Dxf
             var lines = new List<string>();
             var line = new StringBuilder();
             bool binary = false;
+            bool hasMarker = false;
+            bool inModeler = false;
 
             foreach (DxfTypedValue group in groups)
             {
+                if (group.TypeCode == 100)
+                {
+                    hasMarker = true;
+                    inModeler = string.Equals(group.Value.Trim(), "AcDbModelerGeometry", StringComparison.Ordinal);
+                    continue;
+                }
+
+                if (hasMarker && !inModeler)
+                {
+                    continue;
+                }
+
                 if (group.TypeCode == 2)
                 {
                     binary = true;
@@ -365,7 +393,7 @@ namespace GeometryHelper.Dxf
                 throw new NotSupportedException(NotReadable());
             }
 
-            WriteRegion(body.Transformed(transform), AcisFormat.For(RegionVersion), false);
+            WriteRegion(body.Transformed(transform), FormatToWrite(), false);
         }
 
         /// <summary>
@@ -399,29 +427,44 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            bool hasBinary = false;
+
             if (sab != null && !again)
             {
-                return;
+                foreach (DxfTypedValue group in GetOwnGroups(0))
+                {
+                    if (group.TypeCode == 2)
+                    {
+                        hasBinary = true;
+                        break;
+                    }
+                }
+
+                if (hasBinary)
+                {
+                    return;
+                }
             }
 
+            bool rewriteAll = again || (sab != null && !hasBinary);
             var groups = new List<KeyValuePair<int, string>>();
 
             foreach (DxfTypedValue group in written)
             {
                 // Where the data is of the form the entity has, only its lines are written anew: the marker and the GUID stay.
-                if (again || group.TypeCode == 1 || group.TypeCode == 3)
+                if (rewriteAll || group.TypeCode == 1 || group.TypeCode == 3)
                 {
                     groups.Add(new KeyValuePair<int, string>(group.TypeCode, group.Value));
                 }
             }
 
-            ReplaceGroups(0, again ? new[] { 1, 2, 3, 70, 290 } : new[] { 1, 3 }, groups.ToArray());
+            ReplaceGroups(0, rewriteAll ? new[] { 1, 2, 3, 70, 290 } : new[] { 1, 3 }, groups.ToArray());
         }
 
         /// <summary>A copy of a REGION keeps the data of the original, in a drawing of the version it came from: a record of its own for R2013 and R2018 (the copy's data is carried with it until it is added), a GUID of its own.</summary>
         private protected override void Copied(DxfEntity original)
         {
-            if (DxfName != "REGION")
+            if (!IsAcisBody(DxfName))
             {
                 return;
             }
@@ -445,7 +488,7 @@ namespace GeometryHelper.Dxf
 
             foreach (char c in line)
             {
-                char put = c > ' ' ? (char)(159 - c) : c;
+                char put = c > ' ' && c < 127 ? (char)(159 - c) : c;
                 text.Append(put);
 
                 if (put == '^')
@@ -465,7 +508,7 @@ namespace GeometryHelper.Dxf
             for (int i = 0; i < value.Length; i++)
             {
                 char c = value[i];
-                text.Append(c > ' ' ? (char)(159 - c) : c);
+                text.Append(c > ' ' && c < 127 ? (char)(159 - c) : c);
 
                 if (c == '^' && i + 1 < value.Length && value[i + 1] == ' ')
                 {

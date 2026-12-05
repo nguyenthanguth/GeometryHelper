@@ -981,14 +981,19 @@ namespace GeometryHelper.Dxf
 
             if (begin < 0)
             {
-                groups.InsertRange(end, NewOleData(WcsWidth, WcsHeight));
+                List<DxfTypedValue> added = NewOleData(WcsWidth, WcsHeight);
+                groups.InsertRange(end, added);
                 begin = end;
+                end += added.Count;
             }
 
-            int close = groups.FindIndex(begin + 1, g =>
-                g.TypeCode == 1000 && string.Equals(g.Value?.Trim(), "OLEEND", StringComparison.Ordinal)
-            );
-            close = close < 0 ? groups.Count : close;
+            int close =
+                begin + 1 < end
+                    ? groups.FindIndex(begin + 1, end - begin - 1, g =>
+                        g.TypeCode == 1000 && string.Equals(g.Value?.Trim(), "OLEEND", StringComparison.Ordinal)
+                    )
+                    : -1;
+            close = close < 0 ? end : close;
 
             for (int i = begin + 1; i + 1 < close; i++)
             {

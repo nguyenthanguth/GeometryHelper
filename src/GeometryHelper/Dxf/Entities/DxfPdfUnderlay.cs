@@ -301,6 +301,11 @@ namespace GeometryHelper.Dxf
             DxfPdfDefinition before = Definition;
             SetString(340, definition.Handle);
 
+            if (!IsResident)
+            {
+                _definition = definition;
+            }
+
             if (IsResident && before != null && before.IsResident && !before.IsErased)
             {
                 Item.File.SetReactor(before.Item, Item.Handle, false);

@@ -152,17 +152,18 @@ namespace GeometryHelper.Dxf
             }
 
             int size = DxfLeaderGroups.Whole(groups[i].Value, -1);
-            i += 1 + Math.Max(size, 0);
+            long next = (long)i + 1L + Math.Max(size, 0);
 
-            if (size < 0 || i >= n || groups[i].TypeCode != 94)
+            if (size < 0 || next >= n || groups[(int)next].TypeCode != 94)
             {
                 return null;
             }
 
+            i = (int)next;
             int count = DxfLeaderGroups.Whole(groups[i].Value, -1);
             i++;
 
-            if (count <= 0 || i + 2 * count > n)
+            if (count <= 0 || (long)i + 2L * count > n)
             {
                 return null;
             }

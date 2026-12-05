@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using GeometryHelper.Geometry;
 
@@ -111,9 +112,12 @@ namespace GeometryHelper.Dxf
             GeoVector3 x = transform.Transform(new GeoVector3(1.0, 0.0, 0.0));
             GeoVector3 y = transform.Transform(new GeoVector3(0.0, 1.0, 0.0));
             GeoVector3 z = transform.Transform(new GeoVector3(0.0, 0.0, 1.0));
+            double xx = x.DotProduct(x);
 
             if (
-                !DxfOcsTransform.IsUniform(x, y)
+                !(xx > 0.0)
+                || double.IsInfinity(xx)
+                || !DxfOcsTransform.IsUniform(x, y)
                 || !DxfOcsTransform.IsUniform(y, z)
                 || !DxfOcsTransform.IsUniform(x, z)
             )
@@ -166,9 +170,16 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < holes.Count; i++)
             {
-                List<AcisCurve> chain = Chain(holes[i], tolerance, "Hole " + (i + 1).ToString());
+                string name = "Hole " + (i + 1).ToString(CultureInfo.InvariantCulture);
+                List<AcisCurve> chain = Chain(holes[i], tolerance, name);
+                AcisVec holeTurn = Turn(chain);
 
-                if (Turn(chain).Dot(normal) > 0.0)
+                if (holeTurn.Length < tolerance * tolerance)
+                {
+                    throw new ArgumentException(name + " encloses no area.", nameof(holes));
+                }
+
+                if (holeTurn.Dot(normal) > 0.0)
                 {
                     chain = Turned(chain, true);
                 }
@@ -186,7 +197,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            return new AcisBody(new[] { new AcisFace(Centre(outerChain), normal, loops) });
+            return new AcisBody(new[] { new AcisFace(Centre(outerChain, normal), normal, loops) });
         }
 
         private static void InPlane(AcisCurve curve, AcisVec origin, AcisVec normal, double tolerance)
@@ -243,8 +254,8 @@ namespace GeometryHelper.Dxf
             return turned;
         }
 
-        /// <summary>A point of the plane near the middle of a loop: that of the bounding box of its ends and, for a whole ellipse, its centre.</summary>
-        private static AcisVec Centre(IReadOnlyList<AcisCurve> chain)
+        /// <summary>A point of the plane near the middle of a loop: the bounding box midpoint of its ends (or centre for a whole ellipse), projected onto the plane.</summary>
+        private static AcisVec Centre(IReadOnlyList<AcisCurve> chain, AcisVec normal)
         {
             var points = new List<AcisVec>();
 
@@ -253,11 +264,12 @@ namespace GeometryHelper.Dxf
                 points.Add(curve.IsFull ? curve.Center : curve.Start);
             }
 
-            return new AcisVec(
+            var mid = new AcisVec(
                 (points.Min(p => p.X) + points.Max(p => p.X)) * 0.5,
                 (points.Min(p => p.Y) + points.Max(p => p.Y)) * 0.5,
                 (points.Min(p => p.Z) + points.Max(p => p.Z)) * 0.5
             );
+            return mid - normal * (mid - points[0]).Dot(normal);
         }
 
         /// <summary>
@@ -289,7 +301,7 @@ namespace GeometryHelper.Dxf
             {
                 AcisVec at = chain[chain.Count - 1].End;
 
-                if (at.DistanceTo(chain[0].Start) <= tolerance)
+                if (left.Count == 0 && at.DistanceTo(chain[0].Start) <= tolerance)
                 {
                     break;
                 }
@@ -305,6 +317,11 @@ namespace GeometryHelper.Dxf
 
                 if (next < 0)
                 {
+                    if (at.DistanceTo(chain[0].Start) <= tolerance)
+                    {
+                        break;
+                    }
+
                     throw new ArgumentException(what + " does not close: no edge leaves " + at.X + ", " + at.Y + ".");
                 }
 

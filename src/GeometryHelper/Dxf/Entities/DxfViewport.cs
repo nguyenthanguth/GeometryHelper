@@ -106,7 +106,7 @@ namespace GeometryHelper.Dxf
             }
         );
 
-        private static readonly int[] FrozenCodes = { 331 };
+        private static readonly int[] FrozenCodes = { 331, 341 };
 
         private static readonly GeoPoint3 Origin = new GeoPoint3(0.0, 0.0, 0.0);
 
@@ -1876,7 +1876,7 @@ namespace GeometryHelper.Dxf
                         421,
                         rgb ? value.ColorValue.ToString(CultureInfo.InvariantCulture) : null
                     ),
-                    new KeyValuePair<int, string>(431, null)
+                    new KeyValuePair<int, string>(431, rgb ? value.ColorName : null)
                 );
             }
         }
@@ -2055,6 +2055,15 @@ namespace GeometryHelper.Dxf
                     + transform[1, 0] * transform[1, 0]
                     + transform[2, 0] * transform[2, 0]
             );
+
+            if (!(scale > 0.0) || double.IsInfinity(scale))
+            {
+                throw new ArgumentException(
+                    "A viewport is moved and scaled alike in every direction, as AutoCAD moves and scales one: the transformation collapses it.",
+                    nameof(transform)
+                );
+            }
+
             double slack = Tolerance.Default.EqualVector * Math.Max(1.0, scale);
 
             for (int c = 0; c < 3; c++)

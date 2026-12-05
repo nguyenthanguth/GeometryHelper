@@ -517,7 +517,7 @@ namespace GeometryHelper.Dxf
                 )
             );
 
-            if (!Same(scale, 1.0))
+            if (Math.Abs(scale - 1.0) > 1E-9 * Math.Max(1.0, scale))
             {
                 DxfDimStyleTableRecord data = GetDimstyleData();
                 WriteScaled(data.Dimtxt * scale, data.Dimgap * scale);

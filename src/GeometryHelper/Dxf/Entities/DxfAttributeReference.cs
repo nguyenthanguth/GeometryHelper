@@ -469,7 +469,7 @@ namespace GeometryHelper.Dxf
                 new DxfTypedValue(20, Numbers.Exact(position.Y + 0.0)),
                 new DxfTypedValue(30, Numbers.Exact(position.Z + 0.0)),
                 new DxfTypedValue(40, "2.5"),
-                new DxfTypedValue(1, value),
+                new DxfTypedValue(1, DxfReader.InCaretForm(value)),
             };
 
             if (style != null)

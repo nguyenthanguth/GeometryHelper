@@ -457,6 +457,7 @@ namespace GeometryHelper.Dxf
             double scale = entity.LinetypeScale;
             DxfLineWeight weight = entity.LineWeight;
             bool visible = entity.Visible;
+            DxfTransparency transparency = entity.Transparency;
             DxfFile file = Item.File;
             bool bookChanges = !string.Equals(book, file.CommonValueOf(Item, 430), StringComparison.Ordinal);
 
@@ -493,6 +494,11 @@ namespace GeometryHelper.Dxf
                 file.Requires(1012, "visibility of an entity", "R13 (AC1012)");
             }
 
+            if (!transparency.IsInvalid && !transparency.Equals(Transparency))
+            {
+                file.Requires(1018, "transparency", "R2004 (AC1018)");
+            }
+
             Layer = layer;
             ColorIndex = colour;
             TrueColor = trueColour;
@@ -507,6 +513,11 @@ namespace GeometryHelper.Dxf
             LinetypeScale = scale;
             LineWeight = weight;
             Visible = visible;
+
+            if (!transparency.IsInvalid)
+            {
+                Transparency = transparency;
+            }
         }
 
         /// <summary>
@@ -2260,26 +2271,41 @@ namespace GeometryHelper.Dxf
             var look = new Look(this);
             double thickness = GetThickness();
 
-            // The vertices in cells as wide as the tolerance, made at the first question: a point is within the tolerance of a
-            // vertex only of its own cell or of one next to it, so each question looks at those 27 cells alone.
+            // The vertices in cells as wide as the tolerance, shifted by the first vertex so large coordinates do not overflow long.
             Dictionary<(long, long, long), List<GeoPoint3>> cells = null;
+            GeoPoint3 origin = vertices != null && vertices.Count > 0 ? vertices[0] : GeoPoint3.Origin;
+            bool useLinear = false;
 
-            (long, long, long) Cell(GeoPoint3 point) =>
-                (
-                    (long)Math.Floor(point.X / tolerance),
-                    (long)Math.Floor(point.Y / tolerance),
-                    (long)Math.Floor(point.Z / tolerance)
-                );
+            bool TryCell(GeoPoint3 point, out (long, long, long) key)
+            {
+                double dx = (point.X - origin.X) / tolerance;
+                double dy = (point.Y - origin.Y) / tolerance;
+                double dz = (point.Z - origin.Z) / tolerance;
+
+                if (!(Math.Abs(dx) < 4E18) || !(Math.Abs(dy) < 4E18) || !(Math.Abs(dz) < 4E18))
+                {
+                    key = default((long, long, long));
+                    return false;
+                }
+
+                key = ((long)Math.Floor(dx), (long)Math.Floor(dy), (long)Math.Floor(dz));
+                return true;
+            }
 
             bool OnVertex(GeoPoint3 point)
             {
-                if (cells == null)
+                if (!useLinear && cells == null)
                 {
                     cells = new Dictionary<(long, long, long), List<GeoPoint3>>();
 
                     foreach (GeoPoint3 vertex in vertices)
                     {
-                        (long, long, long) key = Cell(vertex);
+                        if (!TryCell(vertex, out (long, long, long) key))
+                        {
+                            useLinear = true;
+                            cells = null;
+                            break;
+                        }
 
                         if (!cells.TryGetValue(key, out List<GeoPoint3> cell))
                         {
@@ -2290,7 +2316,22 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                (long x, long y, long z) = Cell(point);
+                if (useLinear || !TryCell(point, out (long, long, long) cellKey))
+                {
+                    foreach (GeoPoint3 vertex in vertices)
+                    {
+                        if (vertex.DistanceTo(point) <= tolerance)
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+
+                long x = cellKey.Item1;
+                long y = cellKey.Item2;
+                long z = cellKey.Item3;
 
                 for (long i = x - 1; i <= x + 1; i++)
                 {
