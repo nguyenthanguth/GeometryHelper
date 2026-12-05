@@ -38,16 +38,75 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets the total cumulative length of all segments in the polyline.
         /// </summary>
-        public double Length
+        public double Length => PathLength(_vertices, closed: false);
+
+        internal static double PathLength(GeoPoint2[] vertices, bool closed)
         {
-            get
+            double total = 0.0;
+            int edges = closed ? vertices.Length : vertices.Length - 1;
+
+            for (int i = 0; i < edges; i++)
             {
-                double total = 0.0;
-                for (int i = 0; i < EdgeCount; i++)
+                total += vertices[i].DistanceTo(vertices[(i + 1) % vertices.Length]);
+            }
+
+            return total;
+        }
+
+        internal static GeoPoint2[] TranslateVertices(GeoPoint2[] vertices, GeoVector2 vector)
+        {
+            var moved = new GeoPoint2[vertices.Length];
+
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                moved[i] = vertices[i].Add(vector);
+            }
+
+            return moved;
+        }
+
+        internal static GeoPoint2[] RotateVertices(GeoPoint2[] vertices, double angleRad, GeoPoint2 center)
+        {
+            var rotated = new GeoPoint2[vertices.Length];
+
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                rotated[i] = vertices[i].RotateBy(angleRad, center);
+            }
+
+            return rotated;
+        }
+
+        internal static bool EqualVertices(GeoPoint2[] first, GeoPoint2[] second)
+        {
+            if (first.Length != second.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < first.Length; i++)
+            {
+                if (!first[i].Equals(second[i]))
                 {
-                    total += GetEdgeAt(i).Length;
+                    return false;
                 }
-                return total;
+            }
+
+            return true;
+        }
+
+        internal static int HashVertices(GeoPoint2[] vertices)
+        {
+            unchecked
+            {
+                int hash = 17;
+
+                foreach (var v in vertices)
+                {
+                    hash = hash * 31 + v.GetHashCode();
+                }
+
+                return hash;
             }
         }
 
@@ -248,15 +307,9 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public GeoPolyline2 Translate(GeoVector2 vector)
         {
-            GeoPoint2[] moved = new GeoPoint2[_vertices.Length];
-            for (int i = 0; i < _vertices.Length; i++)
-            {
-                moved[i] = _vertices[i].Add(vector);
-            }
-
             // The vertices stand apart already, however near; only one landing on the very same point as the one before
             // it would go.
-            return new GeoPolyline2(moved, default(Tolerance));
+            return new GeoPolyline2(TranslateVertices(_vertices, vector), default(Tolerance));
         }
 
         /// <summary>
@@ -268,12 +321,7 @@ namespace GeometryHelper.Geometry
         /// <remarks>The chain is turned leg for leg, as <see cref="Translate(GeoVector2)"/> moves it.</remarks>
         public GeoPolyline2 RotateBy(double angleRad, GeoPoint2 center)
         {
-            GeoPoint2[] rotated = new GeoPoint2[_vertices.Length];
-            for (int i = 0; i < _vertices.Length; i++)
-            {
-                rotated[i] = _vertices[i].RotateBy(angleRad, center);
-            }
-            return new GeoPolyline2(rotated, default(Tolerance));
+            return new GeoPolyline2(RotateVertices(_vertices, angleRad, center), default(Tolerance));
         }
 
         /// <summary>
@@ -283,18 +331,28 @@ namespace GeometryHelper.Geometry
         /// <returns>A new GeoPolygon2 instance.</returns>
         /// <remarks>
         /// The polygon has the chain's vertices, however short a leg; a last vertex on the first, or off it by no more than
-        /// the rounding of its coordinates, 1E-12 of the largest of them and of one at the least, is the chain written
-        /// closed, and goes. At a millionth, the chain round the triangle (0, 0), (10, 0), (10, 10) with every corner cut by
-        /// 0.0003 is the polygon of its six corners, where it was put back together within the global tolerance of a
-        /// thousandth and came back three. The chain round the square 10 across from (100, 100) ending 1E-12 off its
-        /// start is that square, and ending 0.0001 off, a polygon of five corners.
+        /// the rounding of the chain's coordinates, 1E-12 of the largest coordinate of any vertex and of one at the least, is
+        /// the chain written closed, and goes. At a millionth, the chain round the triangle (0, 0), (10, 0), (10, 10) with
+        /// every corner cut by 0.0003 is the polygon of its six corners, where it was put back together within the global
+        /// tolerance of a thousandth and came back three. The chain round the square 10 across from (100, 100) ending 1E-12
+        /// off its start is that square, and ending 0.0001 off, a polygon of five corners.
         /// </remarks>
         public GeoPolygon2 ToPolygon()
         {
             int count = _vertices.Length;
+            double far = 1.0;
+
+            for (int i = 0; i < count; i++)
+            {
+                double reach = Math.Max(Math.Abs(_vertices[i].X), Math.Abs(_vertices[i].Y));
+                if (reach > far)
+                {
+                    far = reach;
+                }
+            }
 
             // A chain closed by arithmetic lands a rounding off its start, where there is no side.
-            if (_vertices[count - 1].DistanceTo(_vertices[0]) <= Core.Stub2.Rounding(_vertices[0]))
+            if (_vertices[count - 1].DistanceTo(_vertices[0]) <= 1E-12 * far)
             {
                 count--;
             }
@@ -546,7 +604,9 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Translates a polyline by a vector.
         /// </summary>
-        public static GeoPolyline2 operator +(GeoPolyline2 polyline, GeoVector2 vector) => polyline.Translate(vector);
+        /// <exception cref="ArgumentNullException">Thrown when the polyline is null.</exception>
+        public static GeoPolyline2 operator +(GeoPolyline2 polyline, GeoVector2 vector) =>
+            (polyline ?? throw new ArgumentNullException(nameof(polyline))).Translate(vector);
 
         /// <summary>
         /// Gets the curve parallel to this polyline at a distance to its left, with sharp corners, using
@@ -596,24 +656,14 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Translates a polyline backwards by a vector.
         /// </summary>
-        public static GeoPolyline2 operator -(GeoPolyline2 polyline, GeoVector2 vector) => polyline.Translate(-vector);
+        /// <exception cref="ArgumentNullException">Thrown when the polyline is null.</exception>
+        public static GeoPolyline2 operator -(GeoPolyline2 polyline, GeoVector2 vector) =>
+            (polyline ?? throw new ArgumentNullException(nameof(polyline))).Translate(-vector);
 
         /// <summary>
         /// Indicates whether the current polyline is equal to another polyline.
         /// </summary>
-        public bool Equals(GeoPolyline2 other)
-        {
-            if (other == null || other.VertexCount != VertexCount)
-                return false;
-            for (int i = 0; i < _vertices.Length; i++)
-            {
-                if (!_vertices[i].Equals(other._vertices[i]))
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
+        public bool Equals(GeoPolyline2 other) => other != null && EqualVertices(_vertices, other._vertices);
 
         /// <summary>
         /// Indicates whether this instance and a specified object are equal.
@@ -623,18 +673,7 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Returns the hash code for this instance.
         /// </summary>
-        public override int GetHashCode()
-        {
-            unchecked
-            {
-                int hash = 17;
-                foreach (var v in _vertices)
-                {
-                    hash = hash * 31 + v.GetHashCode();
-                }
-                return hash;
-            }
-        }
+        public override int GetHashCode() => HashVertices(_vertices);
 
         /// <summary>
         /// Compares two GeoPolyline2 instances for equality.

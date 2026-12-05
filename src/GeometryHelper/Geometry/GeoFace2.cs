@@ -454,29 +454,37 @@ namespace GeometryHelper.Geometry
         {
             get
             {
+                GeoPoint2 reference = Boundary.Centroid;
+
+                if (_holes.Length == 0)
+                {
+                    return reference;
+                }
+
                 double area = Boundary.Area;
-                double x = Boundary.Centroid.X * area;
-                double y = Boundary.Centroid.Y * area;
+                double dx = 0.0;
+                double dy = 0.0;
                 double rounding = Boundary.GetAreaRounding();
                 double whole = area;
 
-                foreach (GeoPolygon2 hole in Holes)
+                foreach (GeoPolygon2 hole in _holes)
                 {
                     double holeArea = hole.Area;
+                    GeoPoint2 holeCentroid = hole.Centroid;
                     area -= holeArea;
-                    x -= hole.Centroid.X * holeArea;
-                    y -= hole.Centroid.Y * holeArea;
+                    dx -= (holeCentroid.X - reference.X) * holeArea;
+                    dy -= (holeCentroid.Y - reference.Y) * holeArea;
                     rounding += hole.GetAreaRounding();
                     whole += holeArea;
                 }
 
-                // An area no larger than the rounding is none: that of each loop's area and of taking the holes off.
-                if (Math.Abs(area) <= rounding + GeoPolygon2.HalfUlp * (Holes.Count + 1) * whole)
+                // An area no larger than the rounding (or driven negative by overlapping holes) is none.
+                if (!(area > rounding + GeoPolygon2.HalfUlp * (_holes.Length + 1) * whole))
                 {
-                    return Boundary.Centroid;
+                    return reference;
                 }
 
-                return new GeoPoint2(x / area, y / area);
+                return new GeoPoint2(reference.X + dx / area, reference.Y + dy / area);
             }
         }
 
@@ -519,7 +527,7 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public bool IsEqualTo(GeoFace2 other, Tolerance tolerance)
         {
-            if (other is null || Holes.Count != other.Holes.Count)
+            if (other is null || _holes.Length != other._holes.Length)
             {
                 return false;
             }
@@ -529,29 +537,84 @@ namespace GeometryHelper.Geometry
                 return false;
             }
 
-            bool[] matched = new bool[Holes.Count];
+            int count = _holes.Length;
 
-            foreach (GeoPolygon2 hole in Holes)
+            if (count == 0)
             {
-                bool found = false;
+                return true;
+            }
 
-                for (int i = 0; i < other.Holes.Count; i++)
-                {
-                    if (!matched[i] && hole.IsEqualTo(other.Holes[i], tolerance))
-                    {
-                        matched[i] = true;
-                        found = true;
-                        break;
-                    }
-                }
+            if (count == 1)
+            {
+                return _holes[0].IsEqualTo(other._holes[0], tolerance);
+            }
 
-                if (!found)
+            // Maximum bipartite matching (Kuhn's augmenting path): independent of hole order and symmetric.
+            int[] owner = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                owner[i] = -1;
+            }
+
+            // 0 = unchecked, 1 = not equal, 2 = equal.
+            byte[,] compatible = new byte[count, count];
+
+            for (int left = 0; left < count; left++)
+            {
+                bool[] visited = new bool[count];
+
+                if (!TryMatchHole(left, _holes, other._holes, tolerance, owner, compatible, visited))
                 {
                     return false;
                 }
             }
 
             return true;
+        }
+
+        private static bool TryMatchHole(
+            int left,
+            GeoPolygon2[] leftHoles,
+            GeoPolygon2[] rightHoles,
+            Tolerance tolerance,
+            int[] owner,
+            byte[,] compatible,
+            bool[] visited
+        )
+        {
+            for (int right = 0; right < rightHoles.Length; right++)
+            {
+                if (visited[right])
+                {
+                    continue;
+                }
+
+                byte state = compatible[left, right];
+
+                if (state == 0)
+                {
+                    state = leftHoles[left].IsEqualTo(rightHoles[right], tolerance) ? (byte)2 : (byte)1;
+                    compatible[left, right] = state;
+                }
+
+                if (state != 2)
+                {
+                    continue;
+                }
+
+                visited[right] = true;
+
+                if (
+                    owner[right] < 0
+                    || TryMatchHole(owner[right], leftHoles, rightHoles, tolerance, owner, compatible, visited)
+                )
+                {
+                    owner[right] = left;
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

@@ -41,18 +41,7 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets the total perimeter length of the polygon.
         /// </summary>
-        public double Length
-        {
-            get
-            {
-                double total = 0.0;
-                for (int i = 0; i < EdgeCount; i++)
-                {
-                    total += GetEdgeAt(i).Length;
-                }
-                return total;
-            }
-        }
+        public double Length => GeoPolyline2.PathLength(_vertices, closed: true);
 
         /// <summary>
         /// Initializes a new polygon from a list of vertices. Duplicate vertex at the end to close the loop will be automatically removed.
@@ -171,22 +160,25 @@ namespace GeometryHelper.Geometry
         /// precision: from the origin, the products of coordinates seven kilometres out are near 5E13, whose last digit
         /// is worth a hundredth, and a polygon a tenth of a millimetre across came out with no area at all.
         /// </remarks>
-        public double SignedArea
+        public double SignedArea => SignedAreaOf(_vertices, _vertices.Length);
+
+        /// <summary>
+        /// Gets the signed area of the first <paramref name="count"/> vertices of an array, measured from the first
+        /// vertex so that coordinates far from the origin lose no precision.
+        /// </summary>
+        internal static double SignedAreaOf(GeoPoint2[] vertices, int count)
         {
-            get
+            double twice = 0.0;
+            GeoPoint2 reference = vertices[0];
+
+            for (int i = 1; i + 1 < count; i++)
             {
-                double area = 0.0;
-                GeoPoint2 reference = _vertices[0];
-
-                for (int i = 1; i + 1 < _vertices.Length; i++)
-                {
-                    GeoPoint2 p1 = _vertices[i];
-                    GeoPoint2 p2 = _vertices[i + 1];
-                    area += (p1.X - reference.X) * (p2.Y - reference.Y) - (p2.X - reference.X) * (p1.Y - reference.Y);
-                }
-
-                return area * 0.5;
+                GeoPoint2 p1 = vertices[i];
+                GeoPoint2 p2 = vertices[i + 1];
+                twice += (p1.X - reference.X) * (p2.Y - reference.Y) - (p2.X - reference.X) * (p1.Y - reference.Y);
             }
+
+            return twice * 0.5;
         }
 
         /// <summary>
@@ -292,24 +284,53 @@ namespace GeometryHelper.Geometry
         {
             get
             {
-                double signedArea = SignedArea;
-
                 // Measured from the first vertex, as the area is, so that coordinates far out cost no precision.
                 GeoPoint2 reference = _vertices[0];
+                int n = _vertices.Length;
+
+                // Only scale extreme spans where cubic terms (x1 + x2) * (x1 * y2) would overflow or underflow;
+                // ordinary polygons stay on the exact unscaled arithmetic path.
+                double maxSpan = 0.0;
+                for (int i = 1; i < n; i++)
+                {
+                    double reach = Math.Max(
+                        Math.Abs(_vertices[i].X - reference.X),
+                        Math.Abs(_vertices[i].Y - reference.Y)
+                    );
+                    if (reach > maxSpan)
+                    {
+                        maxSpan = reach;
+                    }
+                }
+
+                bool scaled = (maxSpan > 1E90 || (maxSpan > 0.0 && maxSpan < 1E-90)) && Guard.IsFinite(maxSpan);
+                double scale = scaled ? maxSpan : 1.0;
+
+                double twiceArea = 0.0;
                 double cx = 0.0;
                 double cy = 0.0;
                 double products = 0.0;
                 double run = 0.0;
-                int n = _vertices.Length;
+
                 for (int i = 0; i < n; i++)
                 {
                     double x1 = _vertices[i].X - reference.X;
                     double y1 = _vertices[i].Y - reference.Y;
                     double x2 = _vertices[(i + 1) % n].X - reference.X;
                     double y2 = _vertices[(i + 1) % n].Y - reference.Y;
+
+                    if (scaled)
+                    {
+                        x1 /= scale;
+                        y1 /= scale;
+                        x2 /= scale;
+                        y2 /= scale;
+                    }
+
                     double across = x1 * y2;
                     double back = x2 * y1;
                     double factor = across - back;
+                    twiceArea += factor;
                     cx += (x1 + x2) * factor;
                     cy += (y1 + y2) * factor;
                     products += Math.Abs(across) + Math.Abs(back);
@@ -319,10 +340,24 @@ namespace GeometryHelper.Geometry
                 // An area no larger than the rounding is none: that of the products the area sums, and that of the
                 // coordinates, which can stand corners meant to lie on one line a digit off it, every corner within the run
                 // round the polygon of the first. Such corners weigh nothing.
-                double far = Math.Max(Math.Abs(reference.X), Math.Abs(reference.Y)) + run;
+                double refMax = Math.Max(Math.Abs(reference.X), Math.Abs(reference.Y));
+                double far = (scaled ? refMax / scale : refMax) + run;
 
-                if (!(Math.Abs(2.0 * signedArea) > HalfUlp * ((n + 4) * products + 4.0 * far * run)))
+                if (!(Math.Abs(twiceArea) > TwiceAreaRounding(n, products, far, run)))
                 {
+                    if (scaled)
+                    {
+                        double sumDx = 0.0;
+                        double sumDy = 0.0;
+                        for (int i = 1; i < n; i++)
+                        {
+                            sumDx += (_vertices[i].X - reference.X) / scale;
+                            sumDy += (_vertices[i].Y - reference.Y) / scale;
+                        }
+
+                        return new GeoPoint2(reference.X + (sumDx / n) * scale, reference.Y + (sumDy / n) * scale);
+                    }
+
                     double sumX = 0.0;
                     double sumY = 0.0;
                     foreach (var v in _vertices)
@@ -330,10 +365,16 @@ namespace GeometryHelper.Geometry
                         sumX += v.X;
                         sumY += v.Y;
                     }
-                    return new GeoPoint2(sumX / _vertices.Length, sumY / _vertices.Length);
+                    return new GeoPoint2(sumX / n, sumY / n);
                 }
 
-                double areaFactor = 1.0 / (6.0 * signedArea);
+                if (scaled)
+                {
+                    double factor = 1.0 / (3.0 * twiceArea);
+                    return new GeoPoint2(reference.X + cx * factor * scale, reference.Y + cy * factor * scale);
+                }
+
+                double areaFactor = 1.0 / (3.0 * twiceArea);
                 return new GeoPoint2(reference.X + cx * areaFactor, reference.Y + cy * areaFactor);
             }
         }
@@ -342,6 +383,9 @@ namespace GeometryHelper.Geometry
         /// The rounding of a double, half the gap between 1 and the next double up.
         /// </summary>
         internal const double HalfUlp = 1.1102230246251565E-16;
+
+        private static double TwiceAreaRounding(int n, double products, double far, double run) =>
+            HalfUlp * ((n + 4) * products + 4.0 * far * run);
 
         /// <summary>
         /// Gets how far the area can stand off by the rounding of the sums it comes from, as <see cref="Centroid"/>
@@ -366,7 +410,7 @@ namespace GeometryHelper.Geometry
 
             double far = Math.Max(Math.Abs(reference.X), Math.Abs(reference.Y)) + run;
 
-            return 0.5 * HalfUlp * ((n + 4) * products + 4.0 * far * run);
+            return 0.5 * TwiceAreaRounding(n, products, far, run);
         }
 
         /// <summary>
@@ -440,15 +484,9 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public GeoPolygon2 Translate(GeoVector2 vector)
         {
-            GeoPoint2[] moved = new GeoPoint2[_vertices.Length];
-            for (int i = 0; i < _vertices.Length; i++)
-            {
-                moved[i] = _vertices[i].Add(vector);
-            }
-
             // The vertices stand apart already, however near; only one landing on the very same point as the one before
             // it would go.
-            return new GeoPolygon2(moved, default(Tolerance));
+            return new GeoPolygon2(GeoPolyline2.TranslateVertices(_vertices, vector), default(Tolerance));
         }
 
         /// <summary>
@@ -460,12 +498,7 @@ namespace GeometryHelper.Geometry
         /// <remarks>The polygon is turned side for side, as <see cref="Translate(GeoVector2)"/> moves it.</remarks>
         public GeoPolygon2 RotateBy(double angleRad, GeoPoint2 center)
         {
-            GeoPoint2[] rotated = new GeoPoint2[_vertices.Length];
-            for (int i = 0; i < _vertices.Length; i++)
-            {
-                rotated[i] = _vertices[i].RotateBy(angleRad, center);
-            }
-            return new GeoPolygon2(rotated, default(Tolerance));
+            return new GeoPolygon2(GeoPolyline2.RotateVertices(_vertices, angleRad, center), default(Tolerance));
         }
 
         /// <summary>
@@ -613,31 +646,24 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Translates a polygon by a vector.
         /// </summary>
-        public static GeoPolygon2 operator +(GeoPolygon2 poly, GeoVector2 vector) => poly.Translate(vector);
+        /// <exception cref="ArgumentNullException">Thrown when the polygon is null.</exception>
+        public static GeoPolygon2 operator +(GeoPolygon2 poly, GeoVector2 vector) =>
+            (poly ?? throw new ArgumentNullException(nameof(poly))).Translate(vector);
 
         /// <summary>
         /// Translates a polygon backwards by a vector.
         /// </summary>
-        public static GeoPolygon2 operator -(GeoPolygon2 poly, GeoVector2 vector) => poly.Translate(-vector);
+        /// <exception cref="ArgumentNullException">Thrown when the polygon is null.</exception>
+        public static GeoPolygon2 operator -(GeoPolygon2 poly, GeoVector2 vector) =>
+            (poly ?? throw new ArgumentNullException(nameof(poly))).Translate(-vector);
 
         /// <summary>
         /// Indicates whether the current polygon is equal to another polygon by comparing vertex arrays in order.
         /// </summary>
         /// <param name="other">A polygon to compare with this polygon.</param>
         /// <returns>true if the current polygon is equal to the other parameter; otherwise, false.</returns>
-        public bool Equals(GeoPolygon2 other)
-        {
-            if (other == null || other.VertexCount != VertexCount)
-                return false;
-            for (int i = 0; i < _vertices.Length; i++)
-            {
-                if (!_vertices[i].Equals(other._vertices[i]))
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
+        public bool Equals(GeoPolygon2 other) =>
+            other != null && GeoPolyline2.EqualVertices(_vertices, other._vertices);
 
         /// <summary>
         /// Indicates whether this instance and a specified object are equal.
@@ -650,18 +676,7 @@ namespace GeometryHelper.Geometry
         /// Returns the hash code for this instance.
         /// </summary>
         /// <returns>A 32-bit signed integer that is the hash code for this instance.</returns>
-        public override int GetHashCode()
-        {
-            unchecked
-            {
-                int hash = 17;
-                foreach (var v in _vertices)
-                {
-                    hash = hash * 31 + v.GetHashCode();
-                }
-                return hash;
-            }
-        }
+        public override int GetHashCode() => GeoPolyline2.HashVertices(_vertices);
 
         /// <summary>
         /// Compares two GeoPolygon2 instances for equality.

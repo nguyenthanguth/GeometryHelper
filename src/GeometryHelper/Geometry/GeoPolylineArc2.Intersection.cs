@@ -115,7 +115,7 @@ namespace GeometryHelper.Geometry
         /// <param name="loop">The curved loop.</param>
         /// <param name="intersections">The crossing points when the method returns true; empty otherwise.</param>
         public bool TryIntersectWith(GeoPolygonArc2 loop, out GeoPoint2[] intersections) =>
-            Intersection2.TryIntersectWith(loop, this, out intersections);
+            Intersection2.TryIntersectWith(this, loop, out intersections);
 
         /// <summary>
         /// Tries to find where this curved chain crosses a curved loop, within a tolerance.
@@ -124,7 +124,7 @@ namespace GeometryHelper.Geometry
         /// <param name="intersections">The crossing points when the method returns true; empty otherwise.</param>
         /// <param name="tolerance">The tolerance.</param>
         public bool TryIntersectWith(GeoPolygonArc2 loop, out GeoPoint2[] intersections, Tolerance tolerance) =>
-            Intersection2.TryIntersectWith(loop, this, out intersections, tolerance);
+            Intersection2.TryIntersectWith(this, loop, out intersections, tolerance);
 
         /// <summary>
         /// Tries to find where this curved chain crosses a arc, using the default tolerance.
