@@ -158,6 +158,7 @@ namespace GeometryHelper.Dxf
                         DxfVersionConverter.TryCellDown(
                             g.List.GetRange(from, to - from),
                             k + 1 == layout.CellStart.Count,
+                            file.IsPadded,
                             h => file.ObjectItem(h)?.Type == "FIELD",
                             converted
                         )

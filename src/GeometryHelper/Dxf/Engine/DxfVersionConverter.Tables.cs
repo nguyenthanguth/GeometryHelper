@@ -188,6 +188,7 @@ namespace GeometryHelper.Dxf
         internal static bool TryCellDown(
             IReadOnlyList<KeyValuePair<int, string>> cell,
             bool last,
+            bool padded,
             Func<string, bool> isField,
             List<KeyValuePair<int, string>> made
         )
@@ -207,7 +208,7 @@ namespace GeometryHelper.Dxf
                     source,
                     last,
                     isField,
-                    (code, value) => new Group(code, value.ToString(CultureInfo.InvariantCulture)),
+                    (code, value) => Whole(code, value, padded),
                     converted,
                     null,
                     text,

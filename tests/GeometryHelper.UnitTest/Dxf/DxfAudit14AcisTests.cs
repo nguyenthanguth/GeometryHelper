@@ -426,6 +426,46 @@ namespace GeometryHelper.UnitTest.Dxf
                 AcisCurve.Line(new AcisVec(-5, -5, 0), new AcisVec(0, 0, 0)),
             };
             Assert.Throws<ArgumentException>(() => AcisBody.Create(outerBox, new[] { figure8Hole }, 1E-6));
+
+            // Arc-lobe figure-8 hole touching itself at its start vertex (arc first or arc last) must also be refused,
+            // matching AutoCAD 2021 REGION (which extracts two separate loops rather than one self-touching loop).
+            AcisCurve nearArc = AcisCurve.Arc(
+                new AcisVec(-3, 0, 0),
+                new AcisVec(0, 0, 1),
+                new AcisVec(0, 0, 0),
+                2.0 * Math.PI - 1E-7
+            );
+            AcisCurve t1 = AcisCurve.Line(new AcisVec(0, 0, 0), new AcisVec(5, 0, 0));
+            AcisCurve t2 = AcisCurve.Line(new AcisVec(5, 0, 0), new AcisVec(5, 5, 0));
+            AcisCurve t3 = AcisCurve.Line(new AcisVec(5, 5, 0), new AcisVec(0, 0, 0));
+            Assert.Throws<ArgumentException>(() =>
+                AcisBody.Create(outerBox, new[] { new[] { nearArc, t1, t2, t3 } }, 1E-6)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                AcisBody.Create(outerBox, new[] { new[] { t1, t2, t3, nearArc } }, 1E-6)
+            );
+
+            var publicBox = new DxfCurve[]
+            {
+                new DxfLine(new GeoPoint3(-20, -20, 0), new GeoPoint3(20, -20, 0)),
+                new DxfLine(new GeoPoint3(20, -20, 0), new GeoPoint3(20, 20, 0)),
+                new DxfLine(new GeoPoint3(20, 20, 0), new GeoPoint3(-20, 20, 0)),
+                new DxfLine(new GeoPoint3(-20, 20, 0), new GeoPoint3(-20, -20, 0)),
+            };
+            var publicArcLobeHole = new DxfCurve[]
+            {
+                new DxfArc(new GeoPoint3(-3, 0, 0), 3.0, 0.0, 2.0 * Math.PI - 1E-7),
+                new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(5, 0, 0)),
+                new DxfLine(new GeoPoint3(5, 0, 0), new GeoPoint3(5, 5, 0)),
+                new DxfLine(new GeoPoint3(5, 5, 0), new GeoPoint3(0, 0, 0)),
+            };
+            Assert.Throws<ArgumentException>(() =>
+                DxfRegionShape.Create(
+                    publicBox,
+                    new IReadOnlyList<DxfCurve>[] { publicArcLobeHole },
+                    new Tolerance(1E-6, 1E-5)
+                )
+            );
         }
 
         [Fact]

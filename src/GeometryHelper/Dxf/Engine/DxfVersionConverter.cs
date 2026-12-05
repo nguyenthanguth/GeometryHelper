@@ -718,11 +718,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>A whole number given to a group as AutoCAD writes it: the width of its range of codes where the file pads.</summary>
-        private Group Whole(int code, int value)
+        private Group Whole(int code, int value) => Whole(code, value, _padded);
+
+        private static Group Whole(int code, int value, bool padded)
         {
             string number = value.ToString(CultureInfo.InvariantCulture);
             int width =
-                !_padded ? 0
+                !padded ? 0
                 : (code >= 90 && code <= 99) || code == 1071 ? 9
                 : 6;
             return new Group(code, number.PadLeft(width));

@@ -534,7 +534,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 int code = expectedCells[i].Key;
                 Assert.Equal(code, actualCells[i].Key);
 
-                if (code == 1 || code == 3)
+                if (code == 1 || code == 3 || code == 177)
                 {
                     Assert.Equal(expectedCells[i].Value, actualCells[i].Value);
                 }

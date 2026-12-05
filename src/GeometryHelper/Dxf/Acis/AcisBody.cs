@@ -297,25 +297,40 @@ namespace GeometryHelper.Dxf
                 return chain;
             }
 
+            int nearFullIndex = -1;
+
             while (true)
             {
                 AcisVec at = chain[chain.Count - 1].End;
-                bool nearFullArc =
-                    left.Count > 0
-                    && (
-                        (chain.Count == 1 && !chain[0].IsLine)
-                        || (left.Count == 1 && !left[0].IsLine && left[0].Start.DistanceTo(left[0].End) <= tolerance)
-                    );
+                bool nearFullStart = chain.Count == 1 && !chain[0].IsLine && left.Count > 0;
+                bool nearFullEnd =
+                    left.Count == 1 && !left[0].IsLine && left[0].Start.DistanceTo(left[0].End) <= tolerance;
+                bool nearFullArc = nearFullStart || nearFullEnd;
 
                 if (!nearFullArc && at.DistanceTo(chain[0].Start) <= tolerance)
                 {
                     break;
                 }
 
+                if (nearFullArc && at.DistanceTo(chain[0].Start) <= tolerance && nearFullIndex < 0)
+                {
+                    nearFullIndex = nearFullStart ? 0 : chain.Count;
+                }
+
                 int next = left.FindIndex(c => !c.IsFull && c.Start.DistanceTo(at) <= tolerance);
                 bool turned = false;
 
-                if (next < 0)
+                if (next >= 0)
+                {
+                    double ds = left[next].Start.DistanceTo(at);
+                    double de = left[next].End.DistanceTo(at);
+
+                    if (de <= tolerance && de < ds)
+                    {
+                        turned = true;
+                    }
+                }
+                else
                 {
                     next = left.FindIndex(c => !c.IsFull && c.End.DistanceTo(at) <= tolerance);
                     turned = true;
@@ -338,6 +353,23 @@ namespace GeometryHelper.Dxf
             if (left.Count > 0)
             {
                 throw new ArgumentException(what + " has edges left over after it closes.");
+            }
+
+            if (nearFullIndex >= 0 && nearFullIndex < chain.Count && chain.Count > 1)
+            {
+                // A single near-full arc whose ends lie within tolerance may only be chained with other edges when
+                // those edges actually bridge its two distinct endpoints, not when they form a second closed lobe
+                // touching at one vertex (a figure-8, which AutoCAD's REGION extracts as two separate loops).
+                AcisCurve arc = chain[nearFullIndex];
+                AcisCurve after = chain[(nearFullIndex + 1) % chain.Count];
+                AcisCurve before = chain[(nearFullIndex + chain.Count - 1) % chain.Count];
+                double gap = arc.Start.DistanceTo(arc.End);
+                double join = arc.End.DistanceTo(after.Start) + before.End.DistanceTo(arc.Start);
+
+                if (!(join < 0.5 * gap))
+                {
+                    throw new ArgumentException(what + " has edges left over after it closes.");
+                }
             }
 
             return chain;
