@@ -380,12 +380,30 @@ namespace GeometryHelper.Dxf
         /// to its major.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate or a radius is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// Thrown when a radius is not a finite number above nought, or the major axis has no length.
+        /// </exception>
         public DxfWriter Add(GeoEllipse2 ellipse, string layer = null)
         {
             Check(ellipse.Center, nameof(ellipse));
             Check(ellipse.MajorAxis, nameof(ellipse));
             Check(ellipse.MajorRadius, nameof(ellipse));
             Check(ellipse.MinorRadius, nameof(ellipse));
+            Guard.Positive(
+                ellipse.MajorRadius,
+                nameof(ellipse),
+                "An ellipse has to have a major radius that is a finite number above nought."
+            );
+            Guard.Positive(
+                ellipse.MinorRadius,
+                nameof(ellipse),
+                "An ellipse has to have a minor radius that is a finite number above nought."
+            );
+            Guard.Positive(
+                ellipse.MajorAxis.Length,
+                nameof(ellipse),
+                "An ellipse has to have a major axis of non-zero length."
+            );
 
             Begin("ELLIPSE", Layer(layer), "AcDbEllipse");
             Place(0, ellipse.Center.X, ellipse.Center.Y, 0.0);
@@ -662,6 +680,9 @@ namespace GeometryHelper.Dxf
         /// coordinates.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate, a direction or a radius is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// Thrown when a radius is not a finite number above nought, or the major axis or normal has no length.
+        /// </exception>
         public DxfWriter Add(GeoEllipse3 ellipse, string layer = null)
         {
             Check(ellipse.Center, nameof(ellipse));
@@ -669,6 +690,26 @@ namespace GeometryHelper.Dxf
             Check(ellipse.MajorAxis, nameof(ellipse));
             Check(ellipse.MajorRadius, nameof(ellipse));
             Check(ellipse.MinorRadius, nameof(ellipse));
+            Guard.Positive(
+                ellipse.MajorRadius,
+                nameof(ellipse),
+                "An ellipse has to have a major radius that is a finite number above nought."
+            );
+            Guard.Positive(
+                ellipse.MinorRadius,
+                nameof(ellipse),
+                "An ellipse has to have a minor radius that is a finite number above nought."
+            );
+            Guard.Positive(
+                ellipse.MajorAxis.Length,
+                nameof(ellipse),
+                "An ellipse has to have a major axis of non-zero length."
+            );
+            Guard.Positive(
+                ellipse.Normal.Length,
+                nameof(ellipse),
+                "An ellipse has to have a normal of non-zero length."
+            );
 
             Begin("ELLIPSE", Layer(layer), "AcDbEllipse");
             Place(0, ellipse.Center.X, ellipse.Center.Y, ellipse.Center.Z);
@@ -1206,10 +1247,27 @@ namespace GeometryHelper.Dxf
                 string words = Words(text.Value, true, _sunk != null);
                 int from = 0;
 
-                // A piece does not end between a caret and the character it goes with.
+                // A piece does not end between a caret and the character it goes with (keeping ^^ from 0x1E together)
+                // nor between the two halves of a UTF-16 surrogate pair.
                 while (words.Length - from > 250)
                 {
-                    int piece = words[from + 249] == '^' ? 249 : 250;
+                    int piece = 250;
+                    int carets = 0;
+
+                    while (carets < piece && words[from + piece - 1 - carets] == '^')
+                    {
+                        carets++;
+                    }
+
+                    if ((carets & 1) == 1)
+                    {
+                        piece--;
+                    }
+                    else if (char.IsHighSurrogate(words[from + piece - 1]))
+                    {
+                        piece--;
+                    }
+
                     _entities.Str(3, words.Substring(from, piece));
                     from += piece;
                 }

@@ -224,8 +224,10 @@ namespace GeometryHelper.Dxf
                 Array.Copy(BitConverter.GetBytes(corners[k].Z), 0, binary, 18 + 24 * k, 8);
             }
 
-            Array.Copy(BitConverter.GetBytes((ushort)himetricWidth), 0, binary, 98, 2);
-            Array.Copy(BitConverter.GetBytes((ushort)himetricHeight), 0, binary, 100, 2);
+            ushort clampedWidth = (ushort)Math.Max(0, Math.Min(ushort.MaxValue, himetricWidth));
+            ushort clampedHeight = (ushort)Math.Max(0, Math.Min(ushort.MaxValue, himetricHeight));
+            Array.Copy(BitConverter.GetBytes(clampedWidth), 0, binary, 98, 2);
+            Array.Copy(BitConverter.GetBytes(clampedHeight), 0, binary, 100, 2);
             Array.Copy(BitConverter.GetBytes(1), 0, binary, 102, 4);
             Array.Copy(BitConverter.GetBytes(256), 0, binary, 106, 4);
             Array.Copy(BitConverter.GetBytes(1), 0, binary, 110, 4);
