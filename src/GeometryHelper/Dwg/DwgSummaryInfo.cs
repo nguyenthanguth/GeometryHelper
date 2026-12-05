@@ -166,8 +166,9 @@ namespace GeometryHelper.Dwg
         {
             byte[] bytes = unicode ? Encoding.Unicode.GetBytes(text ?? string.Empty) : drawing.PageBytes(text);
             int unit = unicode ? 2 : 1;
-            // The 16-bit character count includes the NUL terminator, so at most 65 534 units of text fit without wrapping.
-            int maxBody = (ushort.MaxValue - 1) * unit;
+            // AutoCAD 2021 reads the 16-bit character count (including the NUL terminator) as signed, refusing AC1032
+            // (ErrorStatus=53) and crashing on AC1018 (c00000fdh) at count >= 32 768, so at most 32 766 units fit safely.
+            int maxBody = (short.MaxValue - 1) * unit;
             int written = Math.Min(bytes.Length, maxBody);
 
             if (

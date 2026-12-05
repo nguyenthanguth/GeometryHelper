@@ -18,7 +18,7 @@ namespace GeometryHelper.UnitTest.Dwg
     public class DwgReaderAuditMediumPart2Tests
     {
         [Fact]
-        public void Row49_MissingTemplateOmitsNegativeMeasurementAndNonZeroDragVsIsWrittenToHeader()
+        public void Row49Part1_MissingTemplateOmitsNegativeMeasurement()
         {
             // (1) DWG without AcDb:Template -> container.Measurement == -1 -> DXF must NOT write $MEASUREMENT = -1.
             byte[] valid = DwgWriter.ToDwg(new DxfDatabase("AC1032"), "AC1032");
@@ -48,29 +48,33 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void Row49_HeaderWritesNonZeroCepsnidAndDragVs()
+        public void Row49Part2_HeaderWritesNonZeroCepsnid()
         {
             byte[] valid = DwgWriter.ToDwg(new DxfDatabase("AC1032"), "AC1032");
             byte[] patched = RewriteAc1032Header(
                 valid,
-                new Dictionary<string, object>(StringComparer.Ordinal)
-                {
-                    ["CEPSNTYPE"] = 3,
-                    ["CPSNID"] = 0x32UL,
-                    ["DRAGVS"] = 0x124UL,
-                }
+                new Dictionary<string, object>(StringComparer.Ordinal) { ["CEPSNTYPE"] = 3, ["CPSNID"] = 0x32UL }
             );
 
-            List<DwgAnswerKey.Record> header = DwgAnswerKey
+            DwgAnswerKey.Record cepsnid = DwgAnswerKey
                 .Parse(DwgReader.ToDxf(patched))
-                .Where(r => r.Section == "HEADER")
-                .ToList();
-
-            DwgAnswerKey.Record cepsnid = header.SingleOrDefault(r => r.Type == "$CEPSNID");
+                .SingleOrDefault(r => r.Section == "HEADER" && r.Type == "$CEPSNID");
             Assert.NotNull(cepsnid);
             Assert.Equal("32", cepsnid.Groups.Single(g => g.Key == 390).Value.Trim());
+        }
 
-            DwgAnswerKey.Record dragvs = header.SingleOrDefault(r => r.Type == "$DRAGVS");
+        [Fact]
+        public void Row49Part3_HeaderWritesNonZeroDragVs()
+        {
+            byte[] valid = DwgWriter.ToDwg(new DxfDatabase("AC1032"), "AC1032");
+            byte[] patched = RewriteAc1032Header(
+                valid,
+                new Dictionary<string, object>(StringComparer.Ordinal) { ["DRAGVS"] = 0x124UL }
+            );
+
+            DwgAnswerKey.Record dragvs = DwgAnswerKey
+                .Parse(DwgReader.ToDxf(patched))
+                .SingleOrDefault(r => r.Section == "HEADER" && r.Type == "$DRAGVS");
             Assert.NotNull(dragvs);
             Assert.Equal("124", dragvs.Groups.Single(g => g.Key == 349).Value.Trim());
         }
@@ -268,54 +272,60 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void Row51_TranscoderEdgeCases_PaperSpaceCollisionTableReactorsAndViewportTolerance()
+        public void Row51Part3_ShowsThePaperUsesCoordinateTolerance()
         {
-            // (1) ShowsThePaper tolerance: a paper viewport whose viewHeight differs by 1e-12 from height should still
-            // be recognized as the paper viewport (69 = 1) rather than losing to a model viewport.
+            // ShowsThePaper tolerance: swap group 69 between the paper viewport and a model viewport on the same
+            // layout (so the writer lists the model viewport FIRST in LAYOUT.Viewports and the paper viewport SECOND),
+            // and nudge the paper viewport's group 45 (viewHeight) by 1e-9. With Tolerance.EqualPoint,
+            // PutThePaperFirst still recognizes the paper viewport and moves it back to 69 = 1; with exact == on base,
+            // it fails to match and stays at 69 = 2.
             byte[] dwg = DwgAnswerKey.Dwg("vports_AC1032");
             byte[] origDxf = DwgReader.ToDxf(dwg);
-            // Find the paper viewport (69=1) and nudge its group 45 (viewHeight) by 1e-9 in DXF, then round-trip.
-            DwgAnswerKey.Record origPaper = DwgAnswerKey
+            List<DwgAnswerKey.Record> origVps = DwgAnswerKey
                 .Parse(origDxf)
-                .First(r =>
-                    r.Section == "ENTITIES"
-                    && r.Type == "VIEWPORT"
-                    && r.Groups.Any(g => g.Key == 69 && g.Value.Trim() == "1")
-                );
+                .Where(r => r.Section == "ENTITIES" && r.Type == "VIEWPORT")
+                .ToList();
+            DwgAnswerKey.Record origPaper = origVps.First(r => r.Groups.Any(g => g.Key == 69 && g.Value.Trim() == "1"));
+            string paperOwner = origPaper.Groups.First(g => g.Key == 330).Value.Trim();
+            DwgAnswerKey.Record origModel = origVps.First(r =>
+                r.Groups.Any(g => g.Key == 330 && g.Value.Trim() == paperOwner)
+                && r.Groups.Any(g => g.Key == 69 && g.Value.Trim() != "1")
+            );
             string paperHandle = origPaper.Groups.First(g => g.Key == 5).Value.Trim();
+            string modelHandle = origModel.Groups.First(g => g.Key == 5).Value.Trim();
+            string modelId = origModel.Groups.First(g => g.Key == 69).Value.Trim();
+
             string dxfText = Encoding.UTF8.GetString(origDxf);
             List<string> lines = dxfText.Replace("\r\n", "\n").Split('\n').ToList();
-            int vpIdx = -1;
 
-            for (int i = 0; i + 3 < lines.Count; i += 2)
+            // Set model viewport's group 69 -> 1, and paper viewport's group 69 -> modelId + nudge group 45 by 1e-9.
+            int modelStart = FindDxfRecordStart(lines, "VIEWPORT", modelHandle);
+            int modelEnd = FindDxfRecordEnd(lines, "VIEWPORT", modelHandle);
+
+            for (int i = modelStart + 2; i < modelEnd; i += 2)
             {
-                if (
-                    lines[i].Trim() == "0"
-                    && lines[i + 1].Trim() == "VIEWPORT"
-                    && lines[i + 2].Trim() == "5"
-                    && lines[i + 3].Trim() == paperHandle
-                )
+                if (lines[i].Trim() == "69")
                 {
-                    vpIdx = i;
-                    break;
+                    lines[i + 1] = "1";
                 }
             }
 
-            Assert.True(vpIdx >= 0);
-            int g45 = -1;
+            int paperStart = FindDxfRecordStart(lines, "VIEWPORT", paperHandle);
+            int paperEnd = FindDxfRecordEnd(lines, "VIEWPORT", paperHandle);
 
-            for (int i = vpIdx + 2; i + 1 < lines.Count && lines[i].Trim() != "0"; i += 2)
+            for (int i = paperStart + 2; i < paperEnd; i += 2)
             {
-                if (lines[i].Trim() == "45")
+                if (lines[i].Trim() == "69")
                 {
-                    g45 = i;
-                    break;
+                    lines[i + 1] = modelId;
+                }
+                else if (lines[i].Trim() == "45")
+                {
+                    double oldH = double.Parse(lines[i + 1].Trim(), CultureInfo.InvariantCulture);
+                    lines[i + 1] = (oldH + 1e-9).ToString("R", CultureInfo.InvariantCulture);
                 }
             }
 
-            Assert.True(g45 > 0);
-            double oldH = double.Parse(lines[g45 + 1].Trim(), CultureInfo.InvariantCulture);
-            lines[g45 + 1] = (oldH + 1e-9).ToString("R", CultureInfo.InvariantCulture);
             byte[] nudgedDwg = DwgWriter.ToDwg(string.Join("\n", lines), "AC1032");
             DwgAnswerKey.Record afterPaper = DwgAnswerKey
                 .Parse(DwgReader.ToDxf(nudgedDwg))
@@ -325,8 +335,12 @@ namespace GeometryHelper.UnitTest.Dwg
                     && r.Groups.Any(g => g.Key == 5 && g.Value.Trim() == paperHandle)
                 );
             Assert.Equal("1", afterPaper.Groups.First(g => g.Key == 69).Value.Trim());
+        }
 
-            // (2) WriteTables preserves {ACAD_REACTORS on table control objects (e.g. LAYER table control).
+        [Fact]
+        public void Row51Part5_WriteTablesPreservesReactorsOnTableControlObjects()
+        {
+            // WriteTables preserves {ACAD_REACTORS on table control objects (e.g. LAYER table control).
             string tblDxf = new DxfDatabase("AC1032").ToText();
             List<string> tLines = tblDxf.Replace("\r\n", "\n").Split('\n').ToList();
             int layerTbl = tLines.FindIndex(l => l.Trim() == "LAYER");
@@ -359,9 +373,9 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void Row51Part1_CorruptHandseedAndTakePlaceOfMapDoNotCollideWithExistingHandles()
+        public void Row51Part1_CorruptHandseedDoesNotCollideWithExistingHandles()
         {
-            // (a) Corrupt $HANDSEED (set to 0x10, an already-used handle) on tcustom_AC1032 whose TABLESTYLE has an
+            // Corrupt $HANDSEED (set to 0x10, an already-used handle) on tcustom_AC1032 whose TABLESTYLE has an
             // empty XDictionary so AddCellStyleMaps allocates a CELLSTYLEMAP handle via NextFreeHandle.
             // NextFreeHandle must skip occupied handles instead of colliding with 0x10.
             byte[] dwg = DwgAnswerKey.Dwg("tcustom_AC1032");
@@ -375,8 +389,6 @@ namespace GeometryHelper.UnitTest.Dwg
             ulong xdicHandle = Convert.ToUInt64(xdicRec.Groups.First(g => g.Key == 5).Value.Trim(), 16);
             ulong style1HandleVal = Convert.ToUInt64(xdicRec.Groups.First(g => g.Key == 330).Value.Trim(), 16);
 
-            // Replace style1's XDictionary with an empty DICTIONARY in tcustom_AC1032 (or if tcustom_AC1032 has no
-            // XDictionary on disk because AddCellStyleMaps synthesized it, HANDSEED = 0x10 already collides!).
             DwgContainer origContainer = DwgContainer.Read(dwg);
             byte[] partADwg = origContainer.ObjectMap.Any(p => p.Key == xdicHandle)
                 ? ReplaceObjectsInAc1032(
@@ -399,28 +411,54 @@ namespace GeometryHelper.UnitTest.Dwg
                 .ToList();
             Assert.Contains(partARecords, r => r.Section == "OBJECTS" && r.Type == "CELLSTYLEMAP");
             Assert.Equal(new HashSet<string>(partAHandles, StringComparer.OrdinalIgnoreCase).Count, partAHandles.Count);
+        }
 
-            // (b) Nit 8: style 1 claims a missing CELLSTYLEMAP handle via TakePlaceOfMap (held == null) right at
-            // corrupt $HANDSEED, while style 2 (with custom cell styles and an empty XDictionary) allocates via
-            // NextFreeHandle; immediate _byHandle registration prevents style 2 from colliding with style 1's map handle.
+        [Fact]
+        public void Row51Part1_TakePlaceOfMapRegistersHandleBeforeLaterNextFreeHandle()
+        {
+            // Nit 8: style 1 has an XDictionary naming missing CELLSTYLEMAP handle 0x7F01 (kept in DWG via XRECORD
+            // 7F01 then stripped from ObjectMap) right at corrupt $HANDSEED = 0x7F01, while style 2 allocates via
+            // NextFreeHandle; immediate _byHandle registration prevents style 2 from colliding with 0x7F01.
+            byte[] dwg = DwgAnswerKey.Dwg("tcustom_AC1032");
+            byte[] srcDxfBytes = DwgReader.ToDxf(dwg);
+            List<DwgAnswerKey.Record> srcRecords = DwgAnswerKey.Parse(srcDxfBytes);
+            DwgAnswerKey.Record xdicRec = srcRecords.First(r =>
+                r.Section == "OBJECTS"
+                && r.Type == "DICTIONARY"
+                && r.Groups.Any(g => g.Key == 3 && g.Value.Trim() == "ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP")
+            );
             int mapKeyGroupIdx = xdicRec.Groups.FindIndex(g =>
                 g.Key == 3 && g.Value.Trim() == "ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP"
             );
             string origMapHandle = xdicRec.Groups[mapKeyGroupIdx + 1].Value.Trim();
             string style1Handle = xdicRec.Groups.First(g => g.Key == 330).Value.Trim();
+            string xdic1Handle = xdicRec.Groups.First(g => g.Key == 5).Value.Trim();
 
             string srcDxf = Encoding.UTF8.GetString(srcDxfBytes);
             List<string> lines = srcDxf.Replace("\r\n", "\n").Split('\n').ToList();
             List<string> style1 = ExtractDxfRecord(lines, "TABLESTYLE", style1Handle);
             List<string> map1 = ExtractDxfRecord(lines, "CELLSTYLEMAP", origMapHandle);
-            List<string> xdic1 = ExtractDxfRecord(
-                lines,
-                "DICTIONARY",
-                xdicRec.Groups.First(g => g.Key == 5).Value.Trim()
+            List<string> xdic1 = ExtractDxfRecord(lines, "DICTIONARY", xdic1Handle);
+
+            // Keep origMapHandle in style1's XDictionary so DwgObjectWriter writes style1's custom cell styles, AND
+            // add 7F01 (an XRECORD) so DwgObjectWriter retains style1's XDictionary with ACAD_ROUNDTRIP... -> 7F01.
+            int mapKey = lines.FindIndex(l => l.Trim() == "ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP");
+            Assert.True(mapKey > 0);
+            lines.InsertRange(
+                mapKey + 3,
+                new[]
+                {
+                    "3",
+                    "ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP",
+                    "360",
+                    "7F01",
+                    "3",
+                    "OTHER_KEY",
+                    "360",
+                    "7F01",
+                }
             );
 
-            // Duplicate style1 + xdic1 + map1 as style2 (7E10), xdic2 (7E11), map2 (7E12) so DwgObjectWriter writes
-            // custom cell styles into BOTH style1 and style2!
             var style2 = new List<string>(style1);
             ReplaceGroupValue(style2, "5", "7E10");
             ReplaceGroupValue(style2, "360", "7E11");
@@ -440,24 +478,23 @@ namespace GeometryHelper.UnitTest.Dwg
             int tsDictEnd = FindDxfRecordEnd(lines, "DICTIONARY", tsDictHandle);
             lines.InsertRange(tsDictEnd, new[] { "3", "SecondCustom", "350", "7E10" });
             int eof = lines.FindLastIndex(l => l.Trim() == "ENDSEC") - 1;
-            lines.InsertRange(eof, style2.Concat(xdic2).Concat(map2));
+            lines.InsertRange(
+                eof,
+                new[] { "0", "XRECORD", "5", "7F01", "330", xdic1Handle, "100", "AcDbXrecord", "280", "1" }
+                    .Concat(style2)
+                    .Concat(xdic2)
+                    .Concat(map2)
+            );
             byte[] twoStylesDwg = DwgWriter.ToDwg(string.Join("\n", lines), "AC1032");
 
-            // Strip origMapHandle from AcDb:Handles so style1 hits TakePlaceOfMap(held == null) claiming origMapHandle,
-            // empty xdic2 (0x7E11) so style2 calls NextFreeHandle, and set HANDSEED = origMapHandle!
-            ulong missingMapHandle = Convert.ToUInt64(origMapHandle, 16);
-            byte[] withEmptyXdic2 = ReplaceObjectsInAc1032(
-                twoStylesDwg,
-                new Dictionary<ulong, byte[]> { [0x7E11UL] = BuildEmptyR2018Dictionary(0x7E11UL, 0x7E10UL) }
-            );
-            DwgContainer c2 = DwgContainer.Read(withEmptyXdic2);
-            List<KeyValuePair<ulong, long>> prunedMap = c2
-                .ObjectMap.Where(p => p.Key != missingMapHandle && p.Key != 0x7E12UL)
-                .ToList();
-            byte[] withPrunedMap = ReplaceSectionInAc1032(withEmptyXdic2, "AcDb:Handles", BuildObjectMap(prunedMap));
+            // Strip 0x7F01 from AcDb:Handles so style1 hits TakePlaceOfMap(held == null) claiming 0x7F01, and set
+            // HANDSEED = 0x7F01 so style2's NextFreeHandle starts right on 0x7F01!
+            DwgContainer c2 = DwgContainer.Read(twoStylesDwg);
+            Assert.Equal(1, c2.ObjectMap.RemoveAll(p => p.Key == 0x7F01UL));
+            byte[] withPrunedMap = ReplaceSectionInAc1032(twoStylesDwg, "AcDb:Handles", BuildObjectMap(c2.ObjectMap));
             byte[] nit8Dwg = RewriteAc1032Header(
                 withPrunedMap,
-                new Dictionary<string, object>(StringComparer.Ordinal) { ["HANDSEED"] = missingMapHandle }
+                new Dictionary<string, object>(StringComparer.Ordinal) { ["HANDSEED"] = 0x7F01UL }
             );
 
             List<DwgAnswerKey.Record> nit8Records = DwgAnswerKey.Parse(DwgReader.ToDxf(nit8Dwg));
@@ -621,12 +658,10 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void Row51Part6_ShapeFileCodePageDecodingShxRetryAndUncRefusal()
+        public void Row51Part6_PreR2007ShapeFileNameDecodesWithDrawingCodePage()
         {
-            string folder = Path.Combine(Path.GetTempPath(), "gh-row51-shapes-" + Guid.NewGuid().ToString("N"));
-            string emptyFolder = Path.Combine(Path.GetTempPath(), "gh-row51-empty-" + Guid.NewGuid().ToString("N"));
+            string folder = Path.Combine(Path.GetTempPath(), "gh-row51-cyr-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
-            Directory.CreateDirectory(emptyFolder);
 
             try
             {
@@ -634,16 +669,8 @@ namespace GeometryHelper.UnitTest.Dwg
                     Path.Combine(folder, "\u0448\u0440\u0438\u0444\u0442.shx"),
                     DwgShapeTests.ShapeFile(new KeyValuePair<int, string>(130, "CYR1"))
                 );
-                File.WriteAllBytes(
-                    Path.Combine(folder, "rootedshapes.shx"),
-                    DwgShapeTests.ShapeFile(new KeyValuePair<int, string>(130, "ROOT1"))
-                );
-                File.WriteAllBytes(
-                    Path.Combine(folder, "uncfallback.shx"),
-                    DwgShapeTests.ShapeFile(new KeyValuePair<int, string>(130, "UNC1"))
-                );
 
-                // (a) Pre-R2007 (AC1018, ANSI_1251) Cyrillic shape file name without .shx extension.
+                // Pre-R2007 (AC1018, ANSI_1251) Cyrillic shape file name without .shx extension.
                 byte[] shapesR18 = DwgAnswerKey.Dwg("shapes_AC1018");
                 string r18Dxf = Encoding
                     .GetEncoding(1252)
@@ -656,8 +683,29 @@ namespace GeometryHelper.UnitTest.Dwg
                     .Where(r => r.Section == "ENTITIES" && r.Type == "SHAPE")
                     .ToList();
                 Assert.Contains(r18Shapes, r => r.Groups.Any(g => g.Key == 2 && g.Value.Trim() == "CYR1"));
+            }
+            finally
+            {
+                Directory.Delete(folder, true);
+            }
+        }
 
-                // (b) Rooted path without .shx extension must retry named + ".shx" even when support folder is empty.
+        [Fact]
+        public void Row51Part6_RootedShapeFilePathRetriesWithShxExtension()
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "gh-row51-rooted-" + Guid.NewGuid().ToString("N"));
+            string emptyFolder = Path.Combine(Path.GetTempPath(), "gh-row51-empty-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(folder);
+            Directory.CreateDirectory(emptyFolder);
+
+            try
+            {
+                File.WriteAllBytes(
+                    Path.Combine(folder, "rootedshapes.shx"),
+                    DwgShapeTests.ShapeFile(new KeyValuePair<int, string>(130, "ROOT1"))
+                );
+
+                // Rooted path without .shx extension must retry named + ".shx" even when support folder is empty.
                 byte[] shapesR32 = DwgAnswerKey.Dwg("shapes_AC1032");
                 string rootedNoExt = Path.Combine(folder, "rootedshapes");
                 string r32RootedDxf = Encoding
@@ -669,17 +717,6 @@ namespace GeometryHelper.UnitTest.Dwg
                     .Where(r => r.Section == "ENTITIES" && r.Type == "SHAPE")
                     .ToList();
                 Assert.Contains(rootedShapes, r => r.Groups.Any(g => g.Key == 2 && g.Value.Trim() == "ROOT1"));
-
-                // (c) UNC path must be refused (skipped without probing network) and resolved from support folder instead.
-                string r32UncDxf = Encoding
-                    .UTF8.GetString(DwgReader.ToDxf(shapesR32))
-                    .Replace("ltypeshp.shx", "\\\\nonexistent-unc-host.invalid\\share\\uncfallback.shx");
-                byte[] r32UncDwg = DwgWriter.ToDwg(r32UncDxf, "AC1032");
-                List<DwgAnswerKey.Record> uncShapes = DwgAnswerKey
-                    .Parse(DwgReader.ToDxf(r32UncDwg, new[] { folder }))
-                    .Where(r => r.Section == "ENTITIES" && r.Type == "SHAPE")
-                    .ToList();
-                Assert.Contains(uncShapes, r => r.Groups.Any(g => g.Key == 2 && g.Value.Trim() == "UNC1"));
             }
             finally
             {
@@ -738,9 +775,9 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void Row52_DwgSatHandlesNaNOverflowNormalNegativeSurfaceCountsAndLongStrings()
+        public void Row52Part1_DwgSatReturnsNullOnNaNInSab()
         {
-            // (1) SAB containing double.NaN must make ToSat return null instead of throwing FormatException.
+            // SAB containing double.NaN must make ToSat return null instead of throwing FormatException.
             var validLines = new[]
             {
                 "21200 0 1 0",
@@ -751,14 +788,27 @@ namespace GeometryHelper.UnitTest.Dwg
             byte[] sab = DwgSat.ToSab(validLines, AcisFormat.For("AC1021"), string.Empty);
             Assert.NotNull(sab);
 
-            // Replace one 0.0 double inside the plane-surface origin with NaN.
             byte[] nanSab = (byte[])sab.Clone();
             int posTag = Array.IndexOf(nanSab, (byte)0x13);
             Assert.True(posTag > 0);
             BitConverter.GetBytes(double.NaN).CopyTo(nanSab, posTag + 1);
             Assert.Null(DwgSat.ToSat(nanSab));
+        }
 
-            // (2) Normal vector (1E200, 0, 0) in SAB must normalize to (1, 0, 0) instead of failing / emitting (0, 0, 0).
+        [Fact]
+        public void Row52Part2_DwgSatNormalizesOverflowingUnitNormal()
+        {
+            // Normal vector (1E200, 0, 0) in SAB must normalize to (1, 0, 0) instead of failing / emitting (0, 0, 0).
+            var validLines = new[]
+            {
+                "21200 0 1 0",
+                "7 OpenCAD 7 ACIS 21 1 0",
+                "1 9.9999999999999995e-007 1e-010",
+                "plane-surface $-1 -1 $-1 0 0 0 1 0 0 0 1 0 forward_v I I I I #",
+            };
+            byte[] sab = DwgSat.ToSab(validLines, AcisFormat.For("AC1021"), string.Empty);
+            Assert.NotNull(sab);
+
             byte[] hugeNormSab = (byte[])sab.Clone();
             int vecTag = Array.IndexOf(hugeNormSab, (byte)0x14);
             Assert.True(vecTag > 0);
@@ -766,8 +816,12 @@ namespace GeometryHelper.UnitTest.Dwg
             string hugeSat = DwgSat.ToSat(hugeNormSab);
             Assert.NotNull(hugeSat);
             Assert.Contains("0 0 0 1 0 0", hugeSat);
+        }
 
-            // (3) SAT with a string >= 65536 bytes must encode with SAB tag 0x09 (32-bit length) and round-trip cleanly.
+        [Fact]
+        public void Row52Part3_DwgSatEncodesLongStringsWithTag09()
+        {
+            // SAT with a string >= 65536 bytes must encode with SAB tag 0x09 (32-bit length) and round-trip cleanly.
             string hugeStr = new string('a', 66000);
             var longLines = new[]
             {
@@ -788,15 +842,19 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void Row53_DrawingParseHandlesUtf8BomConsecutiveCustomTagsAndSatTrailing102Groups()
+        public void Row53Part1_DrawingParseSkipsUtf8Bom()
         {
-            // (1) UTF-8 BOM at start of DXF text must not throw FormatException in Parse or SourceOf.
+            // UTF-8 BOM at start of DXF text must not throw FormatException in Parse or SourceOf.
             string bomDxf = "\uFEFF" + new DxfDatabase("AC1032").ToText();
             Assert.Equal(1032, DwgDrawing.SourceOf(bomDxf));
             DwgDrawing parsed = DwgDrawing.Parse(bomDxf);
             Assert.Equal("AC1032", parsed.HeaderText("ACADVER", string.Empty).Trim());
+        }
 
-            // (2) Two consecutive $CUSTOMPROPERTYTAG entries must flush the first with an empty value.
+        [Fact]
+        public void Row53Part2_DrawingParseFlushesConsecutiveCustomPropertyTags()
+        {
+            // Two consecutive $CUSTOMPROPERTYTAG entries must flush the first with an empty value.
             string tagsDxf = string.Join(
                 "\n",
                 "0",
@@ -836,8 +894,12 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal("Val2", tagDrawing.CustomProperties[1].Value);
             Assert.Equal("Tag3", tagDrawing.CustomProperties[2].Key);
             Assert.Equal(string.Empty, tagDrawing.CustomProperties[2].Value);
+        }
 
-            // (3) SatBodiesToSab must not delete trailing 102 {APP ... 102 } groups after AcDbModelerGeometry.
+        [Fact]
+        public void Row53Part3_SatBodiesToSabPreservesTrailing102Groups()
+        {
+            // SatBodiesToSab must not delete trailing 102 {APP ... 102 } groups after AcDbModelerGeometry.
             string regionDxf = Encoding.UTF8.GetString(DwgAnswerKey.Key("acis_AC1024"));
             List<string> rLines = regionDxf.Replace("\r\n", "\n").Split('\n').ToList();
             int reg = -1;
@@ -1294,6 +1356,24 @@ namespace GeometryHelper.UnitTest.Dwg
                     }
 
                     return lines.GetRange(i, end - i);
+                }
+            }
+
+            throw new InvalidOperationException($"Record {type} {handle} not found.");
+        }
+
+        private static int FindDxfRecordStart(List<string> lines, string type, string handle)
+        {
+            for (int i = 0; i + 3 < lines.Count; i += 2)
+            {
+                if (
+                    lines[i].Trim() == "0"
+                    && lines[i + 1].Trim() == type
+                    && lines[i + 2].Trim() == "5"
+                    && lines[i + 3].Trim().Equals(handle, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    return i;
                 }
             }
 

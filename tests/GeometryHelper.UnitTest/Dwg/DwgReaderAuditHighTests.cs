@@ -393,60 +393,57 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(67890, tuReader.BitLong());
         }
 
-        [Fact]
-        public void Row20_SummaryInfoTruncatesStringsExceeding16BitCountToKeepFollowingFieldsAligned()
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Row20_SummaryInfoClampsStringsAt32766ToKeepAutoCadCompatibleAndFollowingFieldsAligned(bool unicode)
         {
-            foreach (bool unicode in new[] { true, false })
+            string version = unicode ? "AC1032" : "AC1018";
+
+            // 32 766 characters (+ NUL = 32 767 = short.MaxValue) fits safely in AutoCAD 2021 and must be preserved verbatim.
+            var exactDb = new DxfDatabase(version)
             {
-                string version = unicode ? "AC1032" : "AC1018";
-
-                // 40 000 and 65 534 characters fit inside the unsigned 16-bit count (with NUL) and must be preserved verbatim.
-                foreach (int exactLength in new[] { 40000, 65534 })
+                SummaryInfo = new DxfDatabaseSummaryInfoBuilder
                 {
-                    var exactDb = new DxfDatabase(version)
-                    {
-                        SummaryInfo = new DxfDatabaseSummaryInfoBuilder
-                        {
-                            Comments = new string('A', exactLength),
-                            CustomPropertyTable = { new KeyValuePair<string, string>("Key", "Value") },
-                        }.ToDatabaseSummaryInfo(),
-                    };
+                    Comments = new string('A', 32766),
+                    CustomPropertyTable = { new KeyValuePair<string, string>("Key", "Value") },
+                }.ToDatabaseSummaryInfo(),
+            };
 
-                    DwgSummaryInfo.Fields exactFields = DwgSummaryInfo.Read(
-                        DwgSummaryInfo.Write(DwgDrawing.Parse(exactDb.ToText()), unicode),
-                        unicode
-                    );
+            DwgSummaryInfo.Fields exactFields = DwgSummaryInfo.Read(
+                DwgSummaryInfo.Write(DwgDrawing.Parse(exactDb.ToText()), unicode),
+                unicode
+            );
 
-                    Assert.NotNull(exactFields);
-                    Assert.Equal(exactLength, exactFields.Texts[4].Length);
-                    Assert.Single(exactFields.Custom);
-                    Assert.Equal("Key", Encoding.UTF8.GetString(exactFields.Custom[0].Key));
-                    Assert.Equal("Value", Encoding.UTF8.GetString(exactFields.Custom[0].Value));
-                }
+            Assert.NotNull(exactFields);
+            Assert.Equal(32766, exactFields.Texts[4].Length);
+            Assert.Single(exactFields.Custom);
+            Assert.Equal("Key", Encoding.UTF8.GetString(exactFields.Custom[0].Key));
+            Assert.Equal("Value", Encoding.UTF8.GetString(exactFields.Custom[0].Value));
 
-                // 65 535 and 65 536 characters would wrap the 16-bit count (including NUL); clamp to 65 534 so custom properties stay aligned.
-                foreach (int overLength in new[] { 65535, 65536 })
+            // 32 767, 40 000, and 65 535 characters exceed AutoCAD 2021's signed 16-bit count (or wrap uint16);
+            // clamp each to 32 766 so dates and custom properties stay aligned and AutoCAD opens the file cleanly.
+            foreach (int overLength in new[] { 32767, 40000, 65535 })
+            {
+                var overDb = new DxfDatabase(version)
                 {
-                    var overDb = new DxfDatabase(version)
+                    SummaryInfo = new DxfDatabaseSummaryInfoBuilder
                     {
-                        SummaryInfo = new DxfDatabaseSummaryInfoBuilder
-                        {
-                            Comments = new string('X', overLength),
-                            CustomPropertyTable = { new KeyValuePair<string, string>("Key", "Value") },
-                        }.ToDatabaseSummaryInfo(),
-                    };
+                        Comments = new string('X', overLength),
+                        CustomPropertyTable = { new KeyValuePair<string, string>("Key", "Value") },
+                    }.ToDatabaseSummaryInfo(),
+                };
 
-                    DwgSummaryInfo.Fields overFields = DwgSummaryInfo.Read(
-                        DwgSummaryInfo.Write(DwgDrawing.Parse(overDb.ToText()), unicode),
-                        unicode
-                    );
+                DwgSummaryInfo.Fields overFields = DwgSummaryInfo.Read(
+                    DwgSummaryInfo.Write(DwgDrawing.Parse(overDb.ToText()), unicode),
+                    unicode
+                );
 
-                    Assert.NotNull(overFields);
-                    Assert.Equal(65534, overFields.Texts[4].Length);
-                    Assert.Single(overFields.Custom);
-                    Assert.Equal("Key", Encoding.UTF8.GetString(overFields.Custom[0].Key));
-                    Assert.Equal("Value", Encoding.UTF8.GetString(overFields.Custom[0].Value));
-                }
+                Assert.NotNull(overFields);
+                Assert.Equal(32766, overFields.Texts[4].Length);
+                Assert.Single(overFields.Custom);
+                Assert.Equal("Key", Encoding.UTF8.GetString(overFields.Custom[0].Key));
+                Assert.Equal("Value", Encoding.UTF8.GetString(overFields.Custom[0].Value));
             }
         }
 

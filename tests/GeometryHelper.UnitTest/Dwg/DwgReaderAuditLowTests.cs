@@ -42,7 +42,7 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void Row59_PreR2010LwPolylineIgnoresBit400AndExtendedDataAllowsUnsignedLength()
+        public void Row59Part1_PreR2010LwPolylineIgnoresBit400()
         {
             // (1) Pre-R2010 (AC1018) LWPOLYLINE with flags bit 0x400 set: must NOT read idCount.
             var payload = new DwgBitWriter();
@@ -331,22 +331,39 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void Row61_DwgSatNullInputNegativeArrayCountAndDrawingVertexOwner()
+        public void Row61Part1_DwgSatToSatNullReturnsNull()
         {
-            // (1) DwgSat.ToSat((byte[])null) must return null, not throw NullReferenceException.
+            // DwgSat.ToSat((byte[])null) must return null, not throw NullReferenceException.
             Assert.Null(DwgSat.ToSat((byte[])null));
+        }
 
-            // (2) SAT with negative array count in "A" (e.g. cone/spline array) must return null.
+        [Fact]
+        public void Row61Part2_DwgSatToSabRejectsNegativeArrayCount()
+        {
+            // Verify baseline exactsur with count 0 succeeds, while negative count -1 in grammar "A" is rejected.
+            var validA = new[]
+            {
+                "21200 0 1 0",
+                "7 OpenCAD 7 ACIS 21 1 0",
+                "1 9.9999999999999995e-007 1e-010",
+                "spline-surface $-1 -1 $-1 reversed { exactsur full nullbs 0 0 0 0 0 0 0 I I I I } I I I I #",
+            };
+            Assert.NotNull(DwgSat.ToSab(validA, AcisFormat.For("AC1021"), string.Empty));
+
             var negA = new[]
             {
                 "21200 0 1 0",
                 "7 OpenCAD 7 ACIS 21 1 0",
                 "1 9.9999999999999995e-007 1e-010",
-                "intcurve-curve $-1 -1 $-1 reversed { exactcur -1 } I I #",
+                "spline-surface $-1 -1 $-1 reversed { exactsur full nullbs 0 -1 0 0 0 0 0 I I I I } I I I I #",
             };
             Assert.Null(DwgSat.ToSab(negA, AcisFormat.For("AC1021"), string.Empty));
+        }
 
-            // (3) DwgDrawing.EnsureEntityHandlesAndOwners sets Owner on VERTEX/SEQEND even when they already have handles.
+        [Fact]
+        public void Row61Part3_DrawingEnsureEntityHandlesSetsOwnerOnExistingVertexAndSeqEnd()
+        {
+            // DwgDrawing.EnsureEntityHandlesAndOwners sets Owner on VERTEX/SEQEND even when they already have handles.
             string dxf = string.Join(
                 "\n",
                 "0",
@@ -406,9 +423,9 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void Row61_Acis4EmptyAttributeNameAndShiftedOverflow()
+        public void Row61Part4_Acis4EmptyAttributeNameLiftsCleanly()
         {
-            // (1) ACIS 4.00 int64_attrib with empty attribute name (length == 0) must lift cleanly to SAB.
+            // ACIS 4.00 int64_attrib with empty attribute name (length == 0) must lift cleanly to SAB.
             var emptyNameSat = new[]
             {
                 "400 0 1 0",
@@ -421,8 +438,12 @@ namespace GeometryHelper.UnitTest.Dwg
             string back = DwgSat.ToSat(sab);
             Assert.NotNull(back);
             Assert.Contains("@0  42", back);
+        }
 
-            // (2) ACIS 4.00 pointer $2147483647 must not overflow int to $-2147483648 when shifted by +1.
+        [Fact]
+        public void Row61Part5_Acis4ShiftedPointerOverflowIsRejected()
+        {
+            // ACIS 4.00 pointer $2147483647 must not overflow int to $-2147483648 when shifted by +1.
             var overflowPointerSat = new[]
             {
                 "400 0 1 0",

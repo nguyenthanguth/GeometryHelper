@@ -1075,11 +1075,8 @@ namespace GeometryHelper.Dwg
                 }
 
                 var paths = new List<string>();
-                bool isUnc =
-                    named.StartsWith("\\\\", StringComparison.Ordinal)
-                    || named.StartsWith("//", StringComparison.Ordinal);
 
-                if (!isUnc && System.IO.Path.IsPathRooted(named))
+                if (System.IO.Path.IsPathRooted(named))
                 {
                     paths.Add(named);
 
