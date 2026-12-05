@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using GeometryHelper;
 using GeometryHelper.Core;
 using GeometryHelper.Enums;
@@ -564,7 +565,14 @@ namespace GeometryHelper.Geometry
         /// Returns the string representation of the ellipse.
         /// </summary>
         public override string ToString() =>
-            $"GeoEllipse2[Center:{Center}, MajorAxis:{MajorAxis}, MajorRadius:{MajorRadius:0.###}, MinorRadius:{MinorRadius:0.###}]";
+            string.Format(
+                CultureInfo.InvariantCulture,
+                "GeoEllipse2[Center:{0}, MajorAxis:{1}, MajorRadius:{2:0.###}, MinorRadius:{3:0.###}]",
+                Center,
+                MajorAxis,
+                MajorRadius,
+                MinorRadius
+            );
 
         #endregion
     }

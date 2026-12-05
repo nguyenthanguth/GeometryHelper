@@ -54,7 +54,7 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// The direction from one point to another, each refused by its own name where it is not a finite point.
         /// </summary>
-        private static GeoVector2 Toward(GeoPoint2 origin, GeoPoint2 through)
+        internal static GeoVector2 Toward(GeoPoint2 origin, GeoPoint2 through)
         {
             Guard.Argument(origin.IsValid, nameof(origin), Guard.NotFinitePoint);
             Guard.Argument(through.IsValid, nameof(through), Guard.NotFinitePoint);

@@ -10,123 +10,158 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets every point where the edges of this triangle meet an arc, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoArc2 arc) => Triangle2.GetIntersections(this, arc);
+        public GeoPoint2[] GetIntersections(GeoArc2 arc) => GetIntersections(arc, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet an arc, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoArc2 arc, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, arc, tolerance);
+            IsValid ? Triangle2.GetIntersections(this, arc, tolerance) : Array.Empty<GeoPoint2>();
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a curved loop, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolygonArc2 loop) => Triangle2.GetIntersections(this, loop);
+        public GeoPoint2[] GetIntersections(GeoPolygonArc2 loop) => GetIntersections(loop, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a curved loop, within a tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolygonArc2 loop, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, loop, tolerance);
+        public GeoPoint2[] GetIntersections(GeoPolygonArc2 loop, Tolerance tolerance)
+        {
+            if (loop == null)
+            {
+                throw new ArgumentNullException(nameof(loop));
+            }
+
+            return IsValid ? Triangle2.GetIntersections(this, loop, tolerance) : Array.Empty<GeoPoint2>();
+        }
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a curved chain, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolylineArc2 chain) => Triangle2.GetIntersections(this, chain);
+        public GeoPoint2[] GetIntersections(GeoPolylineArc2 chain) => GetIntersections(chain, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a curved chain, within a tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolylineArc2 chain, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, chain, tolerance);
+        public GeoPoint2[] GetIntersections(GeoPolylineArc2 chain, Tolerance tolerance)
+        {
+            if (chain == null)
+            {
+                throw new ArgumentNullException(nameof(chain));
+            }
+
+            return IsValid ? Triangle2.GetIntersections(this, chain, tolerance) : Array.Empty<GeoPoint2>();
+        }
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a rectangle, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoRectangle2 rect) => Triangle2.GetIntersections(this, rect);
+        public GeoPoint2[] GetIntersections(GeoRectangle2 rect) => GetIntersections(rect, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a rectangle, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoRectangle2 rect, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, rect, tolerance);
+            IsValid ? Triangle2.GetIntersections(this, rect, tolerance) : Array.Empty<GeoPoint2>();
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a segment, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoLine2 line) => Triangle2.GetIntersections(this, line);
+        public GeoPoint2[] GetIntersections(GeoLine2 line) => GetIntersections(line, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a segment, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoLine2 line, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, line, tolerance);
+            line.IsValid && IsValid ? Triangle2.GetIntersections(this, line, tolerance) : Array.Empty<GeoPoint2>();
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a polygon, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolygon2 polygon) => Triangle2.GetIntersections(this, polygon);
+        public GeoPoint2[] GetIntersections(GeoPolygon2 polygon) => GetIntersections(polygon, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a polygon, within a tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolygon2 polygon, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, polygon, tolerance);
+        public GeoPoint2[] GetIntersections(GeoPolygon2 polygon, Tolerance tolerance)
+        {
+            if (polygon == null)
+            {
+                throw new ArgumentNullException(nameof(polygon));
+            }
+
+            return IsValid ? Triangle2.GetIntersections(this, polygon, tolerance) : Array.Empty<GeoPoint2>();
+        }
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a circle, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoCircle2 circle) => Triangle2.GetIntersections(this, circle);
+        public GeoPoint2[] GetIntersections(GeoCircle2 circle) => GetIntersections(circle, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a circle, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoCircle2 circle, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, circle, tolerance);
+            IsValid ? Triangle2.GetIntersections(this, circle, tolerance) : Array.Empty<GeoPoint2>();
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a polyline, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolyline2 polyline) => Triangle2.GetIntersections(this, polyline);
+        public GeoPoint2[] GetIntersections(GeoPolyline2 polyline) => GetIntersections(polyline, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a polyline, within a tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolyline2 polyline, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, polyline, tolerance);
+        public GeoPoint2[] GetIntersections(GeoPolyline2 polyline, Tolerance tolerance)
+        {
+            if (polyline == null)
+            {
+                throw new ArgumentNullException(nameof(polyline));
+            }
+
+            return IsValid ? Triangle2.GetIntersections(this, polyline, tolerance) : Array.Empty<GeoPoint2>();
+        }
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a face, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoFace2 face) => Triangle2.GetIntersections(this, face);
+        public GeoPoint2[] GetIntersections(GeoFace2 face) => GetIntersections(face, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a face, within a tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoFace2 face, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, face, tolerance);
+        public GeoPoint2[] GetIntersections(GeoFace2 face, Tolerance tolerance)
+        {
+            if (face == null)
+            {
+                throw new ArgumentNullException(nameof(face));
+            }
+
+            return IsValid ? Triangle2.GetIntersections(this, face, tolerance) : Array.Empty<GeoPoint2>();
+        }
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet an edge, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoEdge2 edge) => Triangle2.GetIntersections(this, edge);
+        public GeoPoint2[] GetIntersections(GeoEdge2 edge) => GetIntersections(edge, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet an edge, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoEdge2 edge, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, edge, tolerance);
+            IsValid ? Triangle2.GetIntersections(this, edge, tolerance) : Array.Empty<GeoPoint2>();
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet another triangle, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoTriangle2 other) => Triangle2.GetIntersections(this, other);
+        public GeoPoint2[] GetIntersections(GeoTriangle2 other) => GetIntersections(other, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet another triangle, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoTriangle2 other, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, other, tolerance);
+            IsValid && other.IsValid ? Triangle2.GetIntersections(this, other, tolerance) : Array.Empty<GeoPoint2>();
 
         /// <summary>
         /// Tries to find where the edges of this triangle meet an arc, using the default tolerance.
@@ -395,13 +430,13 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets every point where the edges of this triangle meet a ray, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoRay2 ray) => Triangle2.GetIntersections(this, ray);
+        public GeoPoint2[] GetIntersections(GeoRay2 ray) => GetIntersections(ray, Tolerance.Global);
 
         /// <summary>
         /// Gets every point where the edges of this triangle meet a ray, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoRay2 ray, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, ray, tolerance);
+            IsValid ? Triangle2.GetIntersections(this, ray, tolerance) : Array.Empty<GeoPoint2>();
 
         /// <summary>
         /// Tries to find where the edges of this triangle meet a ray, using the default tolerance.
@@ -436,7 +471,7 @@ namespace GeometryHelper.Geometry
         /// Gets the points where this triangle crosses an infinite line, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoXLine2 xline, Tolerance tolerance) =>
-            Triangle2.GetIntersections(this, xline, tolerance);
+            IsValid ? Triangle2.GetIntersections(this, xline, tolerance) : Array.Empty<GeoPoint2>();
 
         /// <summary>
         /// Tries to find where this triangle crosses an infinite line, using the default tolerance.
