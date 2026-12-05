@@ -154,7 +154,13 @@ namespace GeometryHelper.UnitTest.Dxf
             scales.AddContext(twenty);
 
             string saved = db.ToText();
-            OnlyTheseChanged(text, saved, "14", twenty.Handle);
+            // AutoCAD 2021 counts SCALE in CLASSES (measured 91 = 17 -> 18 on DXFOUT in accoreconsole),
+            // so AddContext bumps ezdxf's pre-existing 91 = 0 to 1.
+            string counted = text.Replace(
+                "  1\nSCALE\n  2\nAcDbScale\n  3\nObjectDBX Classes\n 90\n1153\n 91\n0\n",
+                "  1\nSCALE\n  2\nAcDbScale\n  3\nObjectDBX Classes\n 90\n1153\n 91\n1\n"
+            );
+            OnlyTheseChanged(counted, saved, "14", twenty.Handle);
             Assert.Equal(
                 "  0\nSCALE\n  5\n"
                     + twenty.Handle
@@ -182,9 +188,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentOutOfRangeException>(() => twenty.PaperUnits = double.NaN);
             Assert.Equal(saved, db.ToText());
 
-            // Taken out with its entry, the drawing is as it was but for the handle given out.
+            // Taken out with its entry, the drawing is as it was (with SCALE counted in CLASSES) but for the handle given out.
             scales.RemoveContext("1:20");
-            Assert.Equal(Records(text).Skip(1), Records(db.ToText()).Skip(1));
+            Assert.Equal(Records(counted).Skip(1), Records(db.ToText()).Skip(1));
             Assert.Equal(new[] { "1:1", "1:50", "1:100" }, scales.Select(s => s.Name));
             Assert.Throws<KeyNotFoundException>(() => scales.RemoveContext("1:20"));
             Assert.Throws<ArgumentNullException>(() => scales.RemoveContext(null));

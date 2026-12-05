@@ -141,7 +141,8 @@ namespace GeometryHelper.Dxf
                     return _colour;
                 }
 
-                int colour = Math.Abs(Whole(62, 7));
+                int raw = Whole(62, 7);
+                int colour = raw == int.MinValue ? 7 : Math.Abs(raw);
                 return colour >= 1 && colour <= 255 ? colour : 7;
             }
             set
@@ -213,7 +214,7 @@ namespace GeometryHelper.Dxf
 
                 if (Item != null)
                 {
-                    Set(430, null);
+                    Set(430, value.IsByColor ? value.ColorName : null);
                 }
 
                 ColorIndex = value.ColorIndex;

@@ -926,7 +926,7 @@ namespace GeometryHelper.Dxf
                 case DxfDimKind.Flag:
                     return whole != 0;
                 case DxfDimKind.Colour:
-                    return DxfColor.OfIndex(Math.Min(256, Math.Abs(whole)));
+                    return DxfColor.OfIndex(whole);
                 case DxfDimKind.Weight:
                     return (DxfLineWeight)whole;
                 case DxfDimKind.Letter:

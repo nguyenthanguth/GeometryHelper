@@ -86,8 +86,9 @@ namespace GeometryHelper.Dxf
     /// 0.05 down, in a gap of 0.2, is <c>SetTextAt(1, "GAS")</c>, <c>SetShapeStyleAt(1, standard)</c>,
     /// <c>SetShapeScaleAt(1, 0.1)</c> and <c>SetShapeOffsetAt(1, new GeoVector2(-0.1, -0.05))</c> on its second dash, written as
     /// AutoCAD writes it: <c>49 -0.2, 74 2, 75 0, 340</c> the handle of Standard<c>, 46 0.1, 50 0.0, 44 -0.1, 45 -0.05, 9 GAS</c>.
-    /// A dash given a shape or a text and no scale is drawn at the scale 1. A file of R12 has no complex linetypes, which came
-    /// with R13 (AC1012), and refuses them.
+    /// Style, scale, rotation, offset and orientation set on a simple dash are held by the record wrapper and take effect once
+    /// the dash is given a text or a shape. A dash given a shape or a text and no scale is drawn at the scale 1. A file of R12
+    /// has no complex linetypes, which came with R13 (AC1012), and refuses them.
     /// </para>
     /// </remarks>
     public sealed class DxfLinetypeTableRecord : DxfSymbolTableRecord
@@ -107,6 +108,7 @@ namespace GeometryHelper.Dxf
         private double? _length;
         private List<Dash> _dashes = new List<Dash>();
         private List<DxfTextStyleTableRecord> _styles = new List<DxfTextStyleTableRecord>();
+        private Dictionary<int, Dash.Values> _staged;
 
         /// <summary>
         /// Initializes a linetype made in code, with no dashes: a continuous line until it is given some, to be added to a
@@ -294,6 +296,7 @@ namespace GeometryHelper.Dxf
                 {
                     _dashes.RemoveAt(_dashes.Count - 1);
                     _styles.RemoveAt(_styles.Count - 1);
+                    _staged?.Remove(_dashes.Count);
                 }
 
                 while (_dashes.Count < value)
@@ -324,7 +327,7 @@ namespace GeometryHelper.Dxf
         public void SetDashLengthAt(int index, double value)
         {
             Guard.Finite(value, nameof(value), "The length of a dash has to be a finite number.");
-            Change(index, d => d.Length = value);
+            Change(index, d => d.Length = value, false);
         }
 
         /// <summary>
@@ -343,7 +346,7 @@ namespace GeometryHelper.Dxf
                 return _styles[index];
             }
 
-            string handle = dash.Style;
+            string handle = ReadValues(index, dash).Style;
 
             foreach (DxfItem style in Item.File.TableItems("STYLE"))
             {
@@ -369,7 +372,12 @@ namespace GeometryHelper.Dxf
         {
             if (
                 value != null
-                && (value.Item == null || value.Handle == null || (Item != null && value.Item.File != Item.File))
+                && (
+                    value.Item == null
+                    || value.IsErased
+                    || value.Handle == null
+                    || (Item != null && value.Item.File != Item.File)
+                )
             )
             {
                 throw new ArgumentException(
@@ -390,7 +398,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought.</param>
         /// <returns>The number.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
-        public int ShapeNumberAt(int index) => DashAt(index).Shape;
+        public int ShapeNumberAt(int index) => ReadValues(index, DashAt(index)).Shape;
 
         /// <summary>
         /// Sets the number of a dash's shape, as AutoCAD's <c>SetShapeNumberAt</c>: a number other than nought makes the dash
@@ -420,8 +428,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
         public GeoVector2 ShapeOffsetAt(int index)
         {
-            Dash dash = DashAt(index);
-            return new GeoVector2(dash.X, dash.Y);
+            Dash.Values values = ReadValues(index, DashAt(index));
+            return new GeoVector2(values.X, values.Y);
         }
 
         /// <summary>Sets the offset of a dash's shape or text, as AutoCAD's <c>SetShapeOffsetAt</c>.</summary>
@@ -454,7 +462,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought.</param>
         /// <returns>The rotation.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
-        public double ShapeRotationAt(int index) => DashAt(index).Rotation * Math.PI / 180.0;
+        public double ShapeRotationAt(int index) => ReadValues(index, DashAt(index)).Rotation * Math.PI / 180.0;
 
         /// <summary>Sets the rotation of a dash's shape or text in radians, as AutoCAD's <c>SetShapeRotationAt</c>, written as degrees.</summary>
         /// <param name="index">The dash, from nought.</param>
@@ -481,7 +489,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought.</param>
         /// <returns>The scale.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
-        public double ShapeScaleAt(int index) => DashAt(index).Scale;
+        public double ShapeScaleAt(int index) => ReadValues(index, DashAt(index)).Scale;
 
         /// <summary>Sets the scale of a dash's shape or text, as AutoCAD's <c>SetShapeScaleAt</c>.</summary>
         /// <param name="index">The dash, from nought.</param>
@@ -498,7 +506,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought.</param>
         /// <returns>The text.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
-        public string TextAt(int index) => DashAt(index).Text();
+        public string TextAt(int index) => ReadValues(index, DashAt(index)).Text;
 
         /// <summary>
         /// Sets the text of a dash, as AutoCAD's <c>SetTextAt</c>: a text makes the dash one of a text (74 of 2, its shape number
@@ -532,7 +540,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The dash, from nought.</param>
         /// <returns>Whether it is.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
-        public bool ShapeIsUcsOrientedAt(int index) => DashAt(index).Absolute;
+        public bool ShapeIsUcsOrientedAt(int index) => ReadValues(index, DashAt(index)).Absolute;
 
         /// <summary>Sets whether a dash's shape or text is turned from the x axis rather than from the line, as AutoCAD's <c>SetShapeIsUcsOrientedAt</c>.</summary>
         /// <param name="index">The dash, from nought.</param>
@@ -719,12 +727,12 @@ namespace GeometryHelper.Dxf
             {
                 Dash dash = _dashes[i];
 
-                if (_styles[i] != null && _styles[i].Item.File != file)
+                if (_styles[i] != null && (_styles[i].IsErased || _styles[i].Item.File != file))
                 {
                     throw new ArgumentException(
                         "The dash "
                             + i.ToString(CultureInfo.InvariantCulture)
-                            + " is drawn in a text style of another file.",
+                            + " is drawn in a text style that is erased or of another file.",
                         "value"
                     );
                 }
@@ -755,6 +763,11 @@ namespace GeometryHelper.Dxf
                 throw new InvalidOperationException(
                     "The file has no linetype table to add the linetype " + Name + " to."
                 );
+            }
+
+            if (!file.HasMarkers)
+            {
+                _staged = null;
             }
 
             Bind(item);
@@ -802,26 +815,39 @@ namespace GeometryHelper.Dxf
             return dashes[index];
         }
 
+        private Dash.Values ReadValues(int index, Dash dash)
+        {
+            if (_staged != null && _staged.TryGetValue(index, out Dash.Values staged))
+            {
+                Dash.Values copy = staged.Clone();
+                copy.Length = dash.Length;
+                return copy;
+            }
+
+            return dash.Read();
+        }
+
         /// <summary>
         /// Changes a dash and writes it, as AutoCAD writes a dash: its 49, its 74 from R13 on, then where it is complex its 75,
         /// its 340 where it names a style, its 46, 50, 44 and 45, and its 9 where it has a text; each value the change leaves as
         /// it was keeping its text. Nothing where the dash is as it was.
         /// </summary>
-        private void Change(int index, Action<Dash.Values> change)
+        private void Change(int index, Action<Dash.Values> change, bool complexChange = true)
         {
             List<Dash> dashes = Dashes();
             Dash dash = DashAt(index);
-            Dash.Values values = dash.Read();
-            change(values);
             bool markers = Item == null || Item.File.HasMarkers;
-            Dash written = dash.Written(values, markers);
 
-            if (written.Same(dash))
+            Dash.Values before = ReadValues(index, dash);
+            Dash.Values values = before.Clone();
+            change(values);
+
+            if (values.Same(before))
             {
                 return;
             }
 
-            if (!markers && written.IsComplex)
+            if (!markers && complexChange)
             {
                 throw new InvalidOperationException(
                     "A DXF of version "
@@ -830,16 +856,48 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            if (Item != null && IsErased)
+            {
+                throw new InvalidOperationException("The linetype " + Name + " is erased, and is not changed.");
+            }
+
+            bool hasComplex = values.Text.Length > 0 || values.Shape != 0;
+
+            if (complexChange && !hasComplex && !dash.IsComplex)
+            {
+                // Complex properties set before Text or Shape are staged in memory so they are applied once
+                // Text or Shape makes the dash complex, without writing invalid groups after 74 = 0.
+                if (_staged == null)
+                {
+                    _staged = new Dictionary<int, Dash.Values>();
+                }
+
+                _staged[index] = values;
+                return;
+            }
+
+            if (hasComplex || complexChange)
+            {
+                _staged?.Remove(index);
+            }
+
+            if (Item == null && !hasComplex && dash.IsComplex)
+            {
+                _styles[index] = null;
+            }
+
+            Dash written = dash.Written(values, markers);
+
+            if (written.Same(dash))
+            {
+                return;
+            }
+
             dashes[index] = written;
 
             if (Item == null)
             {
                 return;
-            }
-
-            if (IsErased)
-            {
-                throw new InvalidOperationException("The linetype " + Name + " is erased, and is not changed.");
             }
 
             var groups = new List<KeyValuePair<int, string>>();
@@ -914,28 +972,13 @@ namespace GeometryHelper.Dxf
             internal Dash Written(Values values, bool markers)
             {
                 bool text = values.Text.Length > 0;
-                bool complex =
-                    text
-                    || values.Shape != 0
-                    || values.Style != null
-                    || values.Absolute
-                    || values.Scale != 0.0
-                    || values.Rotation != 0.0
-                    || values.X != 0.0
-                    || values.Y != 0.0
-                    || IsComplex;
+                bool complex = text || values.Shape != 0;
                 var dash = new Dash();
                 dash.Real(this, 49, values.Length);
 
                 if (markers || Text(74) != null)
                 {
-                    int flags =
-                        (values.Absolute ? 1 : 0)
-                        | (
-                            text ? 2
-                            : values.Shape != 0 ? 4
-                            : 0
-                        );
+                    int flags = !complex ? 0 : (values.Absolute ? 1 : 0) | (text ? 2 : 4);
                     dash.Whole(this, 74, flags);
                 }
 
@@ -1063,6 +1106,31 @@ namespace GeometryHelper.Dxf
                 internal double Y { get; set; }
 
                 internal string Text { get; set; }
+
+                internal Values Clone() =>
+                    new Values
+                    {
+                        Length = Length,
+                        Absolute = Absolute,
+                        Shape = Shape,
+                        Style = Style,
+                        Scale = Scale,
+                        Rotation = Rotation,
+                        X = X,
+                        Y = Y,
+                        Text = Text,
+                    };
+
+                internal bool Same(Values other) =>
+                    DxfLinetypeTableRecord.Same(Length, other.Length)
+                    && Absolute == other.Absolute
+                    && Shape == other.Shape
+                    && string.Equals(Style, other.Style, StringComparison.OrdinalIgnoreCase)
+                    && DxfLinetypeTableRecord.Same(Scale, other.Scale)
+                    && DxfLinetypeTableRecord.Same(Rotation, other.Rotation)
+                    && DxfLinetypeTableRecord.Same(X, other.X)
+                    && DxfLinetypeTableRecord.Same(Y, other.Y)
+                    && string.Equals(Text, other.Text, StringComparison.Ordinal);
             }
         }
     }

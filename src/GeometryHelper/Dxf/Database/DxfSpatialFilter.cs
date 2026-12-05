@@ -77,6 +77,11 @@ namespace GeometryHelper.Dxf
             get => Read().Front;
             set
             {
+                if (value.HasValue)
+                {
+                    Guard.Finite(value.Value, nameof(value), "A clipping plane distance has to be a finite number.");
+                }
+
                 State state = Read();
                 state.Front = value;
                 Write(state);
@@ -94,6 +99,11 @@ namespace GeometryHelper.Dxf
             get => Read().Back;
             set
             {
+                if (value.HasValue)
+                {
+                    Guard.Finite(value.Value, nameof(value), "A clipping plane distance has to be a finite number.");
+                }
+
                 State state = Read();
                 state.Back = value;
                 Write(state);

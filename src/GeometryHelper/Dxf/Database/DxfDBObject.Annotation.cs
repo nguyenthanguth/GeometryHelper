@@ -186,7 +186,7 @@ namespace GeometryHelper.Dxf
                         );
                     }
 
-                    XData = AnnotativeOn();
+                    WriteXData(AnnotativeOn(), false);
                     return;
                 }
 
@@ -214,7 +214,7 @@ namespace GeometryHelper.Dxf
 
                 if (taken.Count > 0)
                 {
-                    XData = taken;
+                    WriteXData(taken, false);
                 }
 
                 if (this is DxfMLeader mleader)
@@ -1380,6 +1380,7 @@ namespace GeometryHelper.Dxf
                 }
             });
             manager.Item.File.AddClass(HatchViewContextType, "AcDbHatchViewContextData", 1153);
+            manager.Item.File.CountClass(HatchViewContextType);
         }
 
         /// <summary>

@@ -2676,7 +2676,7 @@ namespace GeometryHelper.Dxf
             var names = new List<DxfTypedValue>();
             layers.ForEach(l => names.Add(new DxfTypedValue(1003, l.Name)));
             data.InsertRange(start, names);
-            XData = data;
+            WriteXData(data, false);
         }
 
         /// <summary>
@@ -2818,7 +2818,7 @@ namespace GeometryHelper.Dxf
                 data[at] = new DxfTypedValue(data[at].TypeCode, values[k]);
             }
 
-            XData = data;
+            WriteXData(data, false);
         }
 
         /// <summary>Writes a point at a place of MVIEW's values; nothing where it is as it was.</summary>
@@ -2861,7 +2861,7 @@ namespace GeometryHelper.Dxf
             data[at] = new DxfTypedValue(data[at].TypeCode, Real(x));
             data[at + 1] = new DxfTypedValue(data[at + 1].TypeCode, Real(y));
             data[at + 2] = new DxfTypedValue(data[at + 2].TypeCode, Real(z));
-            XData = data;
+            WriteXData(data, false);
         }
     }
 }

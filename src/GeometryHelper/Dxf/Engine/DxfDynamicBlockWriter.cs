@@ -1899,7 +1899,7 @@ namespace GeometryHelper.Dxf
                 data.Add(new DxfTypedValue(1001, "AcDbBlockRepETag"));
                 data.Add(new DxfTypedValue(1070, "1"));
                 data.Add(new DxfTypedValue(1071, Int(next)));
-                block.XData = data;
+                block.WriteXData(data, false);
             }
 
             /// <summary>The tag of an application's data of AcDbBlockRepETag (its 1071); nought where it has none.</summary>

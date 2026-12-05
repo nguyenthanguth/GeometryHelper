@@ -2290,7 +2290,7 @@ namespace GeometryHelper.Dxf
                 {
                     if (Cut(data, "ACAD_MTEXT_DEFINED_HEIGHT") >= 0)
                     {
-                        column.XData = new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList();
+                        column.WriteXData(new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList(), false);
                     }
 
                     continue;
@@ -2320,7 +2320,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 data.InsertRange(at >= 0 ? at : data.Count, block);
-                column.XData = new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList();
+                column.WriteXData(new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList(), false);
             }
         }
 
@@ -2931,7 +2931,7 @@ namespace GeometryHelper.Dxf
 
             List<DxfTypedValue> data = GetXDataForApplication("ACAD").Skip(1).ToList();
             Cut(data, "ACAD_MTEXT_COLUMNS");
-            XData = new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList();
+            WriteXData(new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList(), false);
             SetWritten(string.Concat(words));
         }
 
@@ -3854,7 +3854,7 @@ namespace GeometryHelper.Dxf
 
             var written = new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
             written.AddRange(rest);
-            XData = written;
+            WriteXData(written, false);
 
             DxfTypedValue Short(int value) => new DxfTypedValue(1070, value.ToString(CultureInfo.InvariantCulture));
         }

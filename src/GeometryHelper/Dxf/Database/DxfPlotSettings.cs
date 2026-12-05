@@ -640,6 +640,11 @@ namespace GeometryHelper.Dxf
 
             foreach (int code in CopiedCodes)
             {
+                if (!file.Supports(1018) && (code == 76 || code == 77 || code == 78))
+                {
+                    continue;
+                }
+
                 string value = source.PartValue(Marker, code);
 
                 if (value == null)
@@ -666,7 +671,16 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gives the settings as a line for debugging: their type, handle and name.</summary>
         /// <returns>The line, such as <c>PLOTSETTINGS 2F A3 plan</c>.</returns>
-        public override string ToString() => Item.Type + " " + (Handle ?? string.Empty) + " " + PlotSettingsName;
+        public override string ToString() =>
+            (
+                Item != null ? Item.Type
+                : this is DxfLayout ? "LAYOUT"
+                : "PLOTSETTINGS"
+            )
+            + " "
+            + (Handle ?? string.Empty)
+            + " "
+            + PlotSettingsName;
 
         /// <summary>The flags of the plot settings (group 70 of AcDbPlotSettings).</summary>
         private int Flags() => Whole(Marker, 70, 0);
@@ -695,6 +709,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(value));
             }
 
+            DxfTypedValue.CheckSingleLine(value, nameof(value));
             DxfFile file = InFile(doing);
 
             if (!string.Equals(value, Text(Marker, code), StringComparison.Ordinal))
@@ -703,13 +718,22 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Groups of the plot written that are not those of the sheet: the record once, the limits left as they are.</summary>
+        /// <summary>Groups of the plot written that are not those of the sheet: written within AcDbPlotSettings alone so AcDbLayout groups sharing codes 1, 70 or 76 are never overwritten.</summary>
         private void Write(DxfFile file, List<KeyValuePair<int, string>> values)
         {
-            if (values.Count > 0)
+            if (values.Count == 0)
             {
-                file.SetValues(Item, values, GroupOrder, false);
+                return;
             }
+
+            var groups = new DxfDimGroups(Item);
+
+            foreach (KeyValuePair<int, string> value in values)
+            {
+                groups.Set(value.Key, value.Value, groups.Base, PlotOrder);
+            }
+
+            groups.Write(GroupOrder);
         }
 
         /// <summary>

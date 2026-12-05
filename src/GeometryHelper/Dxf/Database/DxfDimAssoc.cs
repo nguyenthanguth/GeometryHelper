@@ -105,7 +105,11 @@ namespace GeometryHelper.Dxf
                 0,
                 null,
                 null
-            ) { }
+            )
+        {
+            Guard.Finite(nearParameter, nameof(nearParameter), "A snap parameter has to be a finite number.");
+            Guard.Argument(point.IsValid, nameof(point), Guard.NotFinitePoint);
+        }
 
         internal DxfOsnapPointRef(
             int pointIndex,

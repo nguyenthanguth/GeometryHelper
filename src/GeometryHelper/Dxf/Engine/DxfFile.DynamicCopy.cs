@@ -272,7 +272,7 @@ namespace GeometryHelper.Dxf
 
                     if (data.Count > 0)
                     {
-                        here.XData = data;
+                        here.WriteXData(data, false);
                     }
 
                     Plan(origin, xdictionary, here.Item, definition ? DefinitionEntries : RepresentationEntries, units);

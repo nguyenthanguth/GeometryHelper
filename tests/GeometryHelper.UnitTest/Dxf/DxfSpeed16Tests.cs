@@ -14,33 +14,33 @@ namespace GeometryHelper.UnitTest.Dxf
     public class DxfSpeed16Tests
     {
         // The SHA-256 (24 hex) of the file each run of 120 edits saves, as the library gave it before the work of tables6.
-        // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000.
+        // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000 and when adding a DxfTableStyle began listing TABLESTYLE in CLASSES.
         private static readonly string[] RunsBefore =
         {
-            "AC1032 seed 1 36D9F935A71318CC2571A3CB",
-            "AC1032 seed 2 69950BDD90CC5B050A86B7B1",
-            "AC1032 seed 3 677D15989A9C3E57F00AE15C",
-            "AC1032 seed 4 42258E95CC80FAB1F0202753",
-            "AC1032 seed 5 8B1259B4C59407B58461F87B",
-            "AC1032 seed 6 575863CD15AA33C29E1C6FFD",
-            "AC1027 seed 1 04B428103B7F779302538A90",
-            "AC1027 seed 2 2C41F879BC08BCB785191071",
-            "AC1027 seed 3 485F9C59BB520326729F22AA",
-            "AC1027 seed 4 A4316B3A1DA4B759C0705ECE",
-            "AC1027 seed 5 EB6299C513CA6894958E6ED5",
-            "AC1027 seed 6 08A28B9EEB6C7E6EBD5E0A3D",
-            "AC1021 seed 1 7B2DC4DADD38D5A82A4EEA8A",
-            "AC1021 seed 2 AFAD653C92C5D9AA2442F072",
-            "AC1021 seed 3 C71FDF46EBFEB35D18EA1E09",
-            "AC1021 seed 4 0FC436DD12D9148442AABC18",
-            "AC1021 seed 5 6BB538D70E4B9B139CA53759",
-            "AC1021 seed 6 4CA1E05709758669BDB01344",
-            "AC1018 seed 1 53149C5D43EE340C8326E243",
-            "AC1018 seed 2 CDBA8EDA81C35977D8FFD218",
-            "AC1018 seed 3 46831842586BACBDD6DEACA4",
-            "AC1018 seed 4 F40A39E70C060B9A84BC17A0",
-            "AC1018 seed 5 1B082C29435296B7572FD3AC",
-            "AC1018 seed 6 9DAF3A17C85AA43E7CCC7F4D",
+            "AC1032 seed 1 1AAE42810903B58BEF84B304",
+            "AC1032 seed 2 51B549DBA5CD356644858917",
+            "AC1032 seed 3 299FA0B8CEF7008F664A3E42",
+            "AC1032 seed 4 953CD2EF7369B0D416983826",
+            "AC1032 seed 5 93402BFA4EAE9F3BA6E9AA12",
+            "AC1032 seed 6 061C97AA248D60F146235603",
+            "AC1027 seed 1 2D681FBA6811F78D4F9340CB",
+            "AC1027 seed 2 E97D54BA967C31E36F2ADDD2",
+            "AC1027 seed 3 3AD529FD5280EA2A5981B2E7",
+            "AC1027 seed 4 1D8568801482C68A07608F1F",
+            "AC1027 seed 5 D269CDFB4E804060A8703596",
+            "AC1027 seed 6 F7D1C673562E8AA6941ABAE7",
+            "AC1021 seed 1 2E747E977C3296140CA435C7",
+            "AC1021 seed 2 0810E86FD685EA3A0BD3EDDC",
+            "AC1021 seed 3 9AAAB995345A7E0D878934FE",
+            "AC1021 seed 4 D71C8E3BCDC85F2C7FA249B7",
+            "AC1021 seed 5 ADCF89FB1EE8850196B85AF9",
+            "AC1021 seed 6 3B501A026D0F2E8A0AE8B8A7",
+            "AC1018 seed 1 4E3DCBDC3A1AE6D50FB296FD",
+            "AC1018 seed 2 0C9112232F7A4B498B1AC472",
+            "AC1018 seed 3 50A828FF4E3B5919A92107EA",
+            "AC1018 seed 4 1E86F5A986139DF3C511CACA",
+            "AC1018 seed 5 A218CB4DE0ECC11190D41BA6",
+            "AC1018 seed 6 1A0A8194967CF1889E12AB67",
         };
 
         [Fact]

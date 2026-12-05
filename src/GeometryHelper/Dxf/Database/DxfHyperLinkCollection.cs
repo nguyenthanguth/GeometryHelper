@@ -251,7 +251,7 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            _owner.XData = data;
+            _owner.WriteXData(data, false);
         }
 
         private static void Checked(DxfHyperLink value)

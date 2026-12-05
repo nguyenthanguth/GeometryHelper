@@ -439,7 +439,7 @@ namespace GeometryHelper.Dxf
                 var arc = new DxfArc(center, normal, radius, kept[i], end);
                 arc.SetPropertiesFrom(this);
                 arc.Thickness = thickness;
-                arc.XData = XData;
+                arc.WriteXData(XData, false);
                 pieces.Add(arc);
             }
 

@@ -145,6 +145,7 @@ namespace GeometryHelper.Dxf
                     ? "1"
                     : "0";
             _database.File.AddClass("SCALE", "AcDbScale", 1153);
+            _database.File.CountClass("SCALE");
             scale.Bind(list.Add(NewKey(list), "SCALE", b =>
                 {
                     b.Group(100, "AcDbScale");
