@@ -45,6 +45,7 @@ namespace GeometryHelper.Dxf
                 var walk = new GroupWalk(record);
                 int index = 0;
                 bool counted = r == 0 && (type == "LWPOLYLINE" || type == "HATCH");
+                bool stopAtBody = BodyReusesLookCodes(type);
                 List<int> codes = counted ? new List<int>() : null;
                 List<string> values = counted ? new List<string>() : null;
                 bool braced = false;
@@ -93,7 +94,7 @@ namespace GeometryHelper.Dxf
                             }
                             else
                             {
-                                Take(audited, type, code, record, start, end, !inBody);
+                                Take(audited, type, code, record, start, end, !(stopAtBody && inBody));
                             }
                         }
                     }

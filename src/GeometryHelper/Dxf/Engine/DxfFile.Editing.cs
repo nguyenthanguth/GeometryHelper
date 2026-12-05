@@ -1289,7 +1289,7 @@ namespace GeometryHelper.Dxf
         {
             List<Rec> records = RecordsOf(item);
             bool changed = false;
-            bool common = code != 39;
+            bool common = code == 60 || (code != 39 && BodyReusesLookCodes(records[0].Type));
 
             if (WithGroup(records[0], code, value, true, out Rec head, common))
             {

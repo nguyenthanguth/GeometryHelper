@@ -162,13 +162,16 @@ namespace GeometryHelper.UnitTest.Dxf
             Group(text, 21, "5", pad);
             Group(text, 31, "0", pad);
 
-            // A second group of each common look code after the subclass marker is ignored (so a table cell's 62/6/370 inside
-            // AcDbTable is not read as the entity's look); thickness (39) lives in the entity's own subclass and is read there.
+            // A second group of each code after the geometry: the first of its code is the look's, and where the record had
+            // none before, this one is.
             if (random.Next(4) == 0)
             {
                 Group(text, 8, "Later", pad);
                 Group(text, 62, "9", pad);
                 Group(text, 370, "99", pad);
+                look.Layer = look.Layer ?? "Later";
+                look.Colour = look.Colour ?? "9";
+                look.Lineweight = look.Lineweight ?? "99";
 
                 if (look.Thickness == null)
                 {

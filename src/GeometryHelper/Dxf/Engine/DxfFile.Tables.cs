@@ -1129,7 +1129,17 @@ namespace GeometryHelper.Dxf
                 // and one it has taken out elsewhere.
                 bool named = r == 0 || sheet || PairsOf(record).Exists(p => p.Code == 67);
 
-                if (named && WithGroup(record, 67, sheet ? "1" : null, true, out Rec spaced, common: true))
+                if (
+                    named
+                    && WithGroup(
+                        record,
+                        67,
+                        sheet ? "1" : null,
+                        true,
+                        out Rec spaced,
+                        common: BodyReusesLookCodes(record.Type)
+                    )
+                )
                 {
                     record = spaced;
                 }

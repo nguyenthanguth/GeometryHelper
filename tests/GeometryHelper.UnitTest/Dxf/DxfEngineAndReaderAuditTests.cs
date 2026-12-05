@@ -81,6 +81,13 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(5.0, readLine.Thickness, 12);
             readLine.Thickness = 7.5;
             Assert.Equal(7.5, DxfDatabase.Parse(again.ToText()).ModelSpace.OfType<DxfLine>().Single().Thickness, 12);
+
+            // A non-table entity (LINE) with a late group 62 after 100 AcDbLine keeps AutoCAD 2021's behaviour (reads 9).
+            var lineDb = new DxfDatabase("AC1032");
+            lineDb.ModelSpace.AppendEntity(new DxfLine(GeoPoint3.Origin, new GeoPoint3(10, 0, 0)));
+            string withLateLineColour = lineDb.ToText().Replace("100\nAcDbLine\n", "100\nAcDbLine\n 62\n9\n");
+            var lateLine = DxfDatabase.Parse(withLateLineColour).ModelSpace.OfType<DxfLine>().Single();
+            Assert.Equal(9, lateLine.ColorIndex);
         }
 
         // --- HIGH #3: TextDecoding.OfText must escape surrogate pairs in UTF-8 DXF ---
@@ -666,10 +673,10 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains(" 67\n1\n", seqend);
         }
 
-        // --- MEDIUM #56: DxfNurbs weights validation, EvaluateArriving at Start with extra multiplicity, Integrate NaN guard ---
+        // --- MEDIUM #56: DxfNurbs weights validation, negative weights (AutoCAD parity), EvaluateArriving(Start), and quadrature guards ---
 
         [Fact]
-        public void DxfNurbs_RejectsNonPositiveWeights_AndEvaluateArrivingAtStartWithExtraMultiplicityIsFinite()
+        public void DxfNurbs_RejectsZeroAndNonFiniteWeights_AcceptsNegativeWeights_AndEvaluateArrivingAtStartIsFinite()
         {
             var points = new[]
             {
@@ -680,16 +687,34 @@ namespace GeometryHelper.UnitTest.Dxf
             };
             var clampedKnots = new[] { 0.0, 0.0, 0.0, 0.5, 1.0, 1.0, 1.0 };
 
-            // Non-positive or non-finite weight must be rejected by constructor.
+            // Zero or non-finite weight must be rejected by constructor (AutoCAD 2021 discards zero weight).
             Assert.Throws<InvalidOperationException>(() =>
                 new DxfNurbs(2, clampedKnots, points, new[] { 1.0, 0.0, 1.0, 1.0 })
             );
             Assert.Throws<InvalidOperationException>(() =>
-                new DxfNurbs(2, clampedKnots, points, new[] { 1.0, -2.0, 1.0, 1.0 })
-            );
-            Assert.Throws<InvalidOperationException>(() =>
                 new DxfNurbs(2, clampedKnots, points, new[] { 1.0, double.NaN, 1.0, 1.0 })
             );
+            Assert.Throws<InvalidOperationException>(() =>
+                new DxfNurbs(2, clampedKnots, points, new[] { 1.0, double.PositiveInfinity, 1.0, 1.0 })
+            );
+
+            // Negative weights are accepted by AutoCAD 2021: verify all-negative (-1,-1,-1,-1) and mixed (1,-1,1,1).
+            var cubicPoints = new[]
+            {
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(10, 10, 0),
+                new GeoPoint3(20, 10, 0),
+                new GeoPoint3(30, 0, 0),
+            };
+            var cubicKnots = new[] { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 };
+
+            var allNeg = new DxfNurbs(3, cubicKnots, cubicPoints, new[] { -1.0, -1.0, -1.0, -1.0 });
+            allNeg.Evaluate(0.5, out GeoPoint3 mid, out _, out _);
+            Assert.True(mid.IsEqualTo(new GeoPoint3(15.0, 7.5, 0.0), Tol));
+            Assert.InRange(allNeg.Length, 34.43, 34.44);
+
+            var mixedNeg = new DxfNurbs(3, cubicKnots, cubicPoints, new[] { 1.0, -1.0, 1.0, 1.0 });
+            Assert.InRange(mixedNeg.Length, 77.61, 77.62);
 
             // Extra multiplicity at start: [0, 0, 0, 0, 1, 1, 1] -> u[2] == u[3] == 0, u[4] == 1.
             var extraStartKnots = new[] { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0 };
@@ -700,6 +725,37 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(Guard.IsFinite(d1.X) && Guard.IsFinite(d1.Y) && Guard.IsFinite(d1.Z));
             Assert.True(Guard.IsFinite(d2.X) && Guard.IsFinite(d2.Y) && Guard.IsFinite(d2.Z));
             Assert.True(p.IsEqualTo(points[1], Tol));
+        }
+
+        [Fact]
+        public void DxfNurbs_ArcLengthQuadratureTerminatesQuicklyOnNonFiniteSpeedAndTinySpan()
+        {
+            // Huge finite coordinates whose squared derivative overflows to Infinity (whole - halves == NaN).
+            // Without the !Guard.IsFinite guard, IntegrateSpan and Integrate recurse to depth 31 (2^31 calls) and hang.
+            var hugePoints = new[]
+            {
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(1E200, 0, 0),
+                new GeoPoint3(1E200, 1E200, 0),
+                new GeoPoint3(0, 1E200, 0),
+            };
+            var cubicKnots = new[] { 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0 };
+            var huge = new DxfNurbs(3, cubicKnots, hugePoints, null);
+
+            double exact = huge.Length;
+            double loose = huge.LengthBetween(0.0, 1.0);
+            Assert.True(double.IsInfinity(exact) || double.IsNaN(exact));
+            Assert.True(double.IsInfinity(loose) || double.IsNaN(loose));
+
+            // 1-ulp knot span where middle == a || middle == b must also terminate immediately with finite length.
+            double nextAfterOne = BitConverter.Int64BitsToDouble(BitConverter.DoubleToInt64Bits(1.0) + 1);
+            var tinyKnots = new[] { 1.0, 1.0, 1.0, nextAfterOne, nextAfterOne, nextAfterOne };
+            var tinyPoints = new[] { new GeoPoint3(0, 0, 0), new GeoPoint3(10, 5, 0), new GeoPoint3(20, 0, 0) };
+            var tiny = new DxfNurbs(2, tinyKnots, tinyPoints, null);
+            Assert.True(Guard.IsFinite(tiny.Length) && tiny.Length > 0.0);
+            Assert.True(
+                Guard.IsFinite(tiny.LengthBetween(1.0, nextAfterOne)) && tiny.LengthBetween(1.0, nextAfterOne) > 0.0
+            );
         }
 
         // --- MEDIUM #58: DxfWriter MTEXT splitting must not split ^^ (0x1E) or UTF-16 surrogate pairs ---

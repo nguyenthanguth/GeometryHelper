@@ -127,11 +127,9 @@ namespace GeometryHelper.Dxf
                 _points[i] = points[i];
                 double weight = weights == null || weights.Count == 0 ? 1.0 : weights[i];
 
-                if (!Guard.IsFinite(weight) || !(weight > 0.0))
+                if (!Guard.IsFinite(weight) || weight == 0.0)
                 {
-                    throw new InvalidOperationException(
-                        "The weights of the spline must be finite numbers above nought."
-                    );
+                    throw new InvalidOperationException("The weights of the spline must be finite non-zero numbers.");
                 }
 
                 _w[i] = weight;

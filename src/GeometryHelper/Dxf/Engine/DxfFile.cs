@@ -772,6 +772,14 @@ namespace GeometryHelper.Dxf
             LookOf(item, out handle, out hidden, false, out _);
 
         /// <summary>
+        /// Whether an entity type's own subclass reuses common AcDbEntity look codes (6, 8, 62, 370, 420, 430, 48, 440, 390)
+        /// for its own parts, so reading, editing and auditing its common look must stop at the entity's subclass marker.
+        /// AutoCAD 2021 reads a late group 62 after <c>AcDbLine</c> as the line's colour, whereas an <c>ACAD_TABLE</c>
+        /// with no 62 in <c>AcDbEntity</c> and 62 inside <c>AcDbTable</c> reads as ByLayer.
+        /// </summary>
+        private static bool BodyReusesLookCodes(string type) => type == "ACAD_TABLE";
+
+        /// <summary>
         /// As <see cref="LookOf(DxfItem, out string, out bool)"/>; for a drawing, which asks what else of the record it is about to
         /// draw (<paramref name="display"/>), the same walk of the record settles what the question of each would walk it for: of
         /// a LWPOLYLINE whether it has no width (<paramref name="noWidth"/>, see <see cref="HasWidthOf"/>), which every polyline
@@ -780,6 +788,7 @@ namespace GeometryHelper.Dxf
         internal Look LookOf(DxfItem item, out string handle, out bool hidden, bool display, out bool noWidth)
         {
             Rec record = HeadOf(item);
+            bool stopAtBody = BodyReusesLookCodes(record.Type);
             var width = default(WidthScan);
             bool widthed = display && record.Type == "LWPOLYLINE";
 
@@ -806,8 +815,8 @@ namespace GeometryHelper.Dxf
 
             // The visibility as IsHidden reads it: from the first group 60 of the part all entities have, outside the groups of
             // the applications, before the first subclass marker other than AcDbEntity and the extended data; -1 while none of
-            // those is met, 1 for an entity that is shown and 0 for one that is hidden. The other common entity properties
-            // (layer, linetype, colour, lineweight, true colour) likewise stop at the first subclass marker other than AcDbEntity.
+            // those is met, 1 for an entity that is shown and 0 for one that is hidden. Other common entity properties stop at
+            // the subclass marker only for types whose own subclass reuses those codes (ACAD_TABLE).
             int shown = -1;
             bool braced = false;
             bool inBody = false;
@@ -864,6 +873,8 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                bool commonAllowed = !(stopAtBody && inBody);
+
                 switch (code)
                 {
                     case 5:
@@ -900,19 +911,19 @@ namespace GeometryHelper.Dxf
                                 ? 0
                                 : 1;
                         break;
-                    case 8 when !inBody:
+                    case 8 when commonAllowed:
                         spans.SetFirst(ref spans.Layer, start, end);
                         break;
-                    case 6 when !inBody:
+                    case 6 when commonAllowed:
                         spans.SetFirst(ref spans.Linetype, start, end);
                         break;
-                    case 62 when !inBody:
+                    case 62 when commonAllowed:
                         spans.SetFirst(ref spans.Colour, start, end);
                         break;
-                    case 370 when !inBody:
+                    case 370 when commonAllowed:
                         spans.SetFirst(ref spans.Lineweight, start, end);
                         break;
-                    case 420 when !inBody:
+                    case 420 when commonAllowed:
                         spans.SetFirst(ref spans.TrueColour, start, end);
                         break;
                 }
