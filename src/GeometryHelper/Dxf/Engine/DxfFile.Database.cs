@@ -7635,6 +7635,132 @@ namespace GeometryHelper.Dxf
             return Listed(table, piece, home);
         }
 
+        /// <summary>
+        /// Adds a default <c>*Active</c> VPORT record, creating the <c>VPORT</c> table (and the <c>TABLES</c> section
+        /// before BLOCKS/ENTITIES/OBJECTS/EOF when the file has none) in the file's own style.
+        /// </summary>
+        internal DxfItem AddActiveViewport()
+        {
+            DxfItem existing = AddTableRecord("VPORT", "AcDbViewportTableRecord", WriteDefaultActiveViewport);
+
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            Writing style = Style;
+            bool usesHandles = UsesHandles();
+            string tableHandle = usesHandles ? NewHandle() : null;
+
+            var tableHead = new Builder(this);
+            tableHead.Group(0, "TABLE");
+            tableHead.Group(2, "VPORT");
+
+            if (usesHandles)
+            {
+                tableHead.Group(5, tableHandle);
+            }
+
+            if (style.Markers)
+            {
+                tableHead.Group(330, "0");
+                tableHead.Group(100, "AcDbSymbolTable");
+            }
+
+            tableHead.Group(70, "1");
+            var headPiece = new Piece(new List<Rec> { tableHead.Done("TABLE") });
+
+            var record = new Builder(this);
+            record.Group(0, "VPORT");
+
+            if (usesHandles)
+            {
+                record.Group(5, NewHandle());
+            }
+
+            if (style.Markers)
+            {
+                if (!string.IsNullOrEmpty(tableHandle))
+                {
+                    record.Group(330, tableHandle);
+                }
+
+                record.Group(100, "AcDbSymbolTableRecord");
+                record.Group(100, "AcDbViewportTableRecord");
+            }
+
+            WriteDefaultActiveViewport(record);
+            var recordPiece = new Piece(new List<Rec> { record.Done("VPORT") });
+
+            var endTab = new Builder(this);
+            endTab.Group(0, "ENDTAB");
+            var endTabPiece = new Piece(new List<Rec> { endTab.Done("ENDTAB") });
+
+            int tablesFirst = -1;
+
+            foreach (Section section in _sections)
+            {
+                if (section.Name == "TABLES")
+                {
+                    tablesFirst = section.First;
+                    break;
+                }
+            }
+
+            List<Piece> home;
+
+            if (tablesFirst >= 0)
+            {
+                int insertAt = tablesFirst + 1;
+                PutBefore(insertAt, headPiece);
+                home = PutBefore(insertAt, recordPiece);
+                PutBefore(insertAt, endTabPiece);
+            }
+            else
+            {
+                int insertAt = _starts.Length - 1;
+
+                foreach (Section section in _sections)
+                {
+                    if (section.Name == "BLOCKS" || section.Name == "ENTITIES" || section.Name == "OBJECTS")
+                    {
+                        insertAt = section.First;
+                        break;
+                    }
+                }
+
+                var openSec = new Builder(this);
+                openSec.Group(0, "SECTION");
+                openSec.Group(2, "TABLES");
+                var closeSec = new Builder(this);
+                closeSec.Group(0, "ENDSEC");
+
+                PutBefore(insertAt, new Piece(new List<Rec> { openSec.Done("SECTION") }));
+                PutBefore(insertAt, headPiece);
+                home = PutBefore(insertAt, recordPiece);
+                PutBefore(insertAt, endTabPiece);
+                PutBefore(insertAt, new Piece(new List<Rec> { closeSec.Done("ENDSEC") }));
+            }
+
+            return Listed("VPORT", recordPiece, home);
+        }
+
+        private void WriteDefaultActiveViewport(Builder b)
+        {
+            foreach (KeyValuePair<int, string> group in DxfViewportTableRecord.DefaultActiveGroups)
+            {
+                b.Group(group.Key, group.Value);
+            }
+
+            if (Supports(1015))
+            {
+                foreach (KeyValuePair<int, string> group in DxfViewportTableRecord.DefaultActiveGroupsR2000)
+                {
+                    b.Group(group.Key, group.Value);
+                }
+            }
+        }
+
         private Dictionary<string, List<DxfItem>> _tableItems;
         private readonly object _tableItemsMade = new object();
 

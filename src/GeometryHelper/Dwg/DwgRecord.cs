@@ -219,6 +219,14 @@ namespace GeometryHelper.Dwg
 
             if (_start < 0)
             {
+                // A record of R12 or a minimal DXF carries no subclass markers (100); its groups are read whole.
+                if (!groups.Exists(group => group.Key == 100))
+                {
+                    _start = 0;
+                    _end = groups.Count;
+                    return;
+                }
+
                 _start = _end = 0;
                 return;
             }

@@ -750,5 +750,191 @@ namespace GeometryHelper.Dwg
         /// <summary>The record of <paramref name="handle"/>; null where there is none.</summary>
         public DwgRecord Find(ulong handle) =>
             handle != 0 && ByHandle.TryGetValue(handle, out DwgRecord record) ? record : null;
+
+        /// <summary>Adds a record with a handle to <see cref="All"/> and <see cref="ByHandle"/>.</summary>
+        public void RegisterRecord(DwgRecord record)
+        {
+            All.Add(record);
+
+            if (!ByHandle.ContainsKey(record.Handle))
+            {
+                ByHandle[record.Handle] = record;
+            }
+        }
+
+        /// <summary>Records the handle of a table record under its table and name (first wins, case-insensitive).</summary>
+        public void RegisterName(string table, string name, ulong handle)
+        {
+            if (!_names.TryGetValue(table, out Dictionary<string, ulong> names))
+            {
+                names = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
+                _names[table] = names;
+            }
+
+            string key = (name ?? string.Empty).Trim();
+
+            if (!names.TryGetValue(key, out ulong existing) || existing == 0)
+            {
+                names[key] = handle;
+            }
+        }
+
+        /// <summary>Reduces the count of handleless records of <paramref name="type"/> when one is given a handle.</summary>
+        public void DecrementWithoutHandle(string type)
+        {
+            if (WithoutHandle.TryGetValue(type, out int count))
+            {
+                if (count <= 1)
+                {
+                    WithoutHandle.Remove(type);
+                }
+                else
+                {
+                    WithoutHandle[type] = count - 1;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Assigns handles to <paramref name="block"/>, its <c>ENDBLK</c> and its entities where missing, sets their
+        /// owner to <paramref name="blockRecord"/>, registers <see cref="BlockEnds"/>, and owns the block's entities
+        /// under <paramref name="blockRecord"/> so the subsequent orphan pass leaves them out of model space.
+        /// </summary>
+        public void AttachBlockToRecord(DwgRecord block, ulong blockRecord, Func<ulong> nextHandle)
+        {
+            ulong previousOwner = block.Owner;
+
+            if (block.Handle == 0)
+            {
+                block.Handle = nextHandle();
+                RegisterRecord(block);
+                DecrementWithoutHandle(block.Type);
+            }
+
+            block.Owner = blockRecord;
+
+            DwgRecord end =
+                block.Entities != null
+                && block.Entities.Count > 0
+                && block.Entities[block.Entities.Count - 1].Type == "ENDBLK"
+                    ? block.Entities[block.Entities.Count - 1]
+                    : null;
+
+            if (end != null)
+            {
+                if (end.Handle == 0)
+                {
+                    end.Handle = nextHandle();
+                    RegisterRecord(end);
+                    DecrementWithoutHandle(end.Type);
+                }
+
+                end.Owner = blockRecord;
+            }
+
+            if (
+                previousOwner != blockRecord
+                && BlockEnds.TryGetValue(previousOwner, out DwgRecord[] oldEnds)
+                && oldEnds[0] == block
+            )
+            {
+                BlockEnds.Remove(previousOwner);
+            }
+
+            BlockEnds[blockRecord] = new[] { block, end };
+
+            if (block.Entities == null)
+            {
+                return;
+            }
+
+            foreach (DwgRecord entity in block.Entities)
+            {
+                if (entity.Type == "ENDBLK")
+                {
+                    continue;
+                }
+
+                EnsureEntityHandles(entity, nextHandle);
+                entity.Owner = blockRecord;
+                Own(blockRecord, entity);
+            }
+
+            if (
+                previousOwner != 0
+                && previousOwner != blockRecord
+                && Owned.TryGetValue(previousOwner, out List<DwgRecord> oldOwned)
+            )
+            {
+                oldOwned.RemoveAll(entity => entity.Container != previousOwner);
+            }
+        }
+
+        /// <summary>
+        /// Assigns handles to ownerless ENTITIES records that lack one (and any nested vertices, attributes and
+        /// SEQENDs) and attaches every ownerless ENTITIES record to model or paper space.
+        /// </summary>
+        public void EnsureEntityHandlesAndOwners(ulong modelSpace, ulong paperSpace, Func<ulong> nextHandle)
+        {
+            if (!Owned.TryGetValue(0, out List<DwgRecord> orphans) || orphans.Count == 0)
+            {
+                return;
+            }
+
+            Owned.Remove(0);
+
+            foreach (DwgRecord entity in orphans)
+            {
+                EnsureEntityHandles(entity, nextHandle);
+                ulong space = (entity.Paper || entity.Of("AcDbEntity").Int(67) == 1) ? paperSpace : modelSpace;
+                entity.Owner = space;
+                Own(space, entity);
+            }
+        }
+
+        private void EnsureEntityHandles(DwgRecord entity, Func<ulong> nextHandle)
+        {
+            if (entity.Handle == 0)
+            {
+                entity.Handle = nextHandle();
+                RegisterRecord(entity);
+                DecrementWithoutHandle(entity.Type);
+            }
+
+            if (entity.Owned != null)
+            {
+                foreach (DwgRecord sub in entity.Owned)
+                {
+                    if (sub.Handle == 0)
+                    {
+                        sub.Handle = nextHandle();
+                        sub.Owner = entity.Handle;
+                        RegisterRecord(sub);
+                        DecrementWithoutHandle(sub.Type);
+                    }
+
+                    if (sub.Container == 0)
+                    {
+                        sub.Container = entity.Handle;
+                    }
+                }
+            }
+
+            if (entity.SeqEnd != null)
+            {
+                if (entity.SeqEnd.Handle == 0)
+                {
+                    entity.SeqEnd.Handle = nextHandle();
+                    entity.SeqEnd.Owner = entity.Handle;
+                    RegisterRecord(entity.SeqEnd);
+                    DecrementWithoutHandle(entity.SeqEnd.Type);
+                }
+
+                if (entity.SeqEnd.Container == 0)
+                {
+                    entity.SeqEnd.Container = entity.Handle;
+                }
+            }
+        }
     }
 }

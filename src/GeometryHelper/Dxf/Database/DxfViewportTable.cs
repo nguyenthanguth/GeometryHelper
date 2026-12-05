@@ -14,7 +14,8 @@ namespace GeometryHelper.Dxf
     /// named as it was saved.
     /// </summary>
     /// <remarks>
-    /// The records are read and changed in place; none is added yet, as a drawing has its <c>*Active</c> from the start.
+    /// The records are read and changed in place; no public <c>Add</c> is exposed yet, while saving <c>*Active</c>
+    /// settings on a drawing without one creates the default <c>*Active</c> record internally.
     /// </remarks>
     public sealed class DxfViewportTable : DxfSymbolTable, IEnumerable<DxfViewportTableRecord>
     {
@@ -60,6 +61,24 @@ namespace GeometryHelper.Dxf
             throw new InvalidOperationException(
                 "The VPORT table is read and changed in place: no viewport is added to it yet."
             );
+
+        /// <summary>
+        /// Returns the first <c>*Active</c> viewport record, creating the <c>VPORT</c> table (and <c>TABLES</c> section
+        /// when absent) and the default <c>*Active</c> record of a new <see cref="DxfDatabase"/> (<c>acadiso.dwt</c>:
+        /// UCSICON 3, plan view, snap and grid 10, circle zoom 1000) when the drawing has none.
+        /// </summary>
+        internal DxfViewportTableRecord EnsureActive()
+        {
+            foreach (DxfViewportTableRecord record in this)
+            {
+                if (string.Equals(record.Name, "*Active", StringComparison.OrdinalIgnoreCase))
+                {
+                    return record;
+                }
+            }
+
+            return DxfViewportTableRecord.Of(_file.AddActiveViewport());
+        }
     }
 
     /// <summary>
@@ -147,6 +166,72 @@ namespace GeometryHelper.Dxf
                 332,
                 333,
                 361,
+            }
+        );
+
+        /// <summary>
+        /// The default groups of a newly created <c>*Active</c> VPORT record (after handle, owner and subclass markers):
+        /// the defaults of a drawing <see cref="DxfDatabase"/> makes (<c>acadiso.dwt</c>: UCSICON 3, plan view, snap and
+        /// grid spacing 10, circle zoom 1000 as measured in AutoCAD 2021).
+        /// </summary>
+        internal static readonly IReadOnlyList<KeyValuePair<int, string>> DefaultActiveGroups = Array.AsReadOnly(
+            new[]
+            {
+                new KeyValuePair<int, string>(2, "*Active"),
+                new KeyValuePair<int, string>(70, "0"),
+                new KeyValuePair<int, string>(10, "0"),
+                new KeyValuePair<int, string>(20, "0"),
+                new KeyValuePair<int, string>(11, "1"),
+                new KeyValuePair<int, string>(21, "1"),
+                new KeyValuePair<int, string>(12, "0"),
+                new KeyValuePair<int, string>(22, "0"),
+                new KeyValuePair<int, string>(13, "0"),
+                new KeyValuePair<int, string>(23, "0"),
+                new KeyValuePair<int, string>(14, "10"),
+                new KeyValuePair<int, string>(24, "10"),
+                new KeyValuePair<int, string>(15, "10"),
+                new KeyValuePair<int, string>(25, "10"),
+                new KeyValuePair<int, string>(16, "0"),
+                new KeyValuePair<int, string>(26, "0"),
+                new KeyValuePair<int, string>(36, "1"),
+                new KeyValuePair<int, string>(17, "0"),
+                new KeyValuePair<int, string>(27, "0"),
+                new KeyValuePair<int, string>(37, "0"),
+                new KeyValuePair<int, string>(40, "10"),
+                new KeyValuePair<int, string>(41, "1"),
+                new KeyValuePair<int, string>(42, "50"),
+                new KeyValuePair<int, string>(43, "0"),
+                new KeyValuePair<int, string>(44, "0"),
+                new KeyValuePair<int, string>(50, "0"),
+                new KeyValuePair<int, string>(51, "0"),
+                new KeyValuePair<int, string>(71, "0"),
+                new KeyValuePair<int, string>(72, "1000"),
+                new KeyValuePair<int, string>(73, "1"),
+                new KeyValuePair<int, string>(74, "3"),
+                new KeyValuePair<int, string>(75, "0"),
+                new KeyValuePair<int, string>(76, "0"),
+                new KeyValuePair<int, string>(77, "0"),
+                new KeyValuePair<int, string>(78, "0"),
+            }
+        );
+
+        /// <summary>The extra R2000+ groups of a default <c>*Active</c> VPORT record (render mode, UCS per viewport and world UCS).</summary>
+        internal static readonly IReadOnlyList<KeyValuePair<int, string>> DefaultActiveGroupsR2000 = Array.AsReadOnly(
+            new[]
+            {
+                new KeyValuePair<int, string>(281, "0"),
+                new KeyValuePair<int, string>(65, "1"),
+                new KeyValuePair<int, string>(110, "0.0"),
+                new KeyValuePair<int, string>(120, "0.0"),
+                new KeyValuePair<int, string>(130, "0.0"),
+                new KeyValuePair<int, string>(111, "1.0"),
+                new KeyValuePair<int, string>(121, "0.0"),
+                new KeyValuePair<int, string>(131, "0.0"),
+                new KeyValuePair<int, string>(112, "0.0"),
+                new KeyValuePair<int, string>(122, "1.0"),
+                new KeyValuePair<int, string>(132, "0.0"),
+                new KeyValuePair<int, string>(79, "0"),
+                new KeyValuePair<int, string>(146, "0.0"),
             }
         );
 

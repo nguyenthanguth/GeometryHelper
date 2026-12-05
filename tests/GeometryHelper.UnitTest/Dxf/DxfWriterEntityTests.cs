@@ -26,7 +26,8 @@ namespace GeometryHelper.UnitTest.Dxf
             // The hash of the file of one shape of each overload, as the writer wrote it before Add(DxfShape) and the
             // linetypes of read entities were added: the digits of a number can differ between the runtimes, so each has its own.
             // The hashes moved once since, when an arc in space came to keep its start angle from nought up to a full turn and
-            // the chords of its curved edges moved in their last digits (G1l).
+            // the chords of its curved edges moved in their last digits (G1l), and once when DxfWriter's default *Active
+            // VPORT group 72 (circle zoom) aligned with AutoCAD 2021's 1000 via DxfViewportTableRecord.DefaultActiveGroups.
             string text = DxfReaderRoundTripTests.OneOfEach().ToString();
             bool framework = RuntimeInformation.FrameworkDescription.StartsWith(
                 ".NET Framework",
@@ -41,11 +42,11 @@ namespace GeometryHelper.UnitTest.Dxf
                 );
                 Assert.Equal(
                     framework
-                        ? "adaa5b63954b8510b1942a63751652f190a3fe29558c705b3ab5b8850e0cfa35"
-                        : "06bed5164309fd6a00688f1873206d6b8dead496afa36584ab81745be3859b56",
+                        ? "10d98b230f99d353e2ca4587e119649f0a1a29aac1522b6df6593220c304d3f8"
+                        : "92de8415f05c64e09290ab09d9ef3f8cb3904edbb3043bd177e12bb20bed0f0a",
                     hash
                 );
-                Assert.Equal(framework ? 39284 : 39253, text.Length);
+                Assert.Equal(framework ? 39285 : 39254, text.Length);
             }
         }
 
