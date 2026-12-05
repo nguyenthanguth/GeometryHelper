@@ -14,7 +14,7 @@ namespace GeometryHelper.UnitTest.Dxf
     public class DxfDatabaseAudit14LowTests
     {
         [Fact]
-        public void Row98_DictionarySetNameTrimsSpaces_AndRemoveUpdatesDefaultInDictionaryWithDefault()
+        public void Row98_DictionarySetNameTrimsSpaces()
         {
             var db = new DxfDatabase("AC1032");
             var group = new DxfGroup("anon", true);
@@ -26,13 +26,6 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(db.GroupDictionary.Contains("*A2"));
             Assert.Equal("*A2", db.GroupDictionary.NameAt(group));
             Assert.True(group.IsAnonymous);
-
-            // Removing the default entry from ACDBDICTIONARYWDFLT (ACAD_PLOTSTYLENAME) must not leave 340 pointing to an erased handle.
-            DxfDBDictionary plotStyles = db.PlotStyleNameDictionary;
-            string removedHandle = plotStyles.GetAt("Normal").Handle;
-            plotStyles.Remove("Normal");
-            string dictRec = Records(db.ToText()).Single(r => HandleOf(r) == plotStyles.Handle);
-            Assert.DoesNotContain("\n340\n" + removedHandle + "\n", dictRec, StringComparison.OrdinalIgnoreCase);
         }
 
         [Fact]

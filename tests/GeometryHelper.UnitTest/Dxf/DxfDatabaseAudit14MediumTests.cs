@@ -199,7 +199,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void Row67_CyclicExtensionDictionary_DoesNotStackOverflowOnClone()
+        public void Row67_CyclicExtensionDictionary_DoesNotStackOverflowOnKeepExtensionOf()
         {
             var db = new DxfDatabase("AC1032");
             var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0));
@@ -215,11 +215,12 @@ namespace GeometryHelper.UnitTest.Dxf
             string cyclicSub = subRec + "  3\nLOOP\n350\n" + ext.Handle + "\n";
             DxfDatabase cyclic = DxfDatabase.Parse(dxf.Replace(subRec, cyclicSub));
 
-            var target = new DxfDatabase("AC1032");
             DxfLine src = cyclic.ModelSpace.OfType<DxfLine>().Single();
             var copy = (DxfLine)src.Clone();
-            target.ModelSpace.AppendEntity(copy);
+            cyclic.ModelSpace.AppendEntity(copy);
+            copy.KeepExtensionOf(src);
             Assert.True(copy.IsResident);
+            Assert.Null(copy.ExtensionDictionary);
         }
 
         [Fact]

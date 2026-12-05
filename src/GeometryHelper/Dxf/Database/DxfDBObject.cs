@@ -912,12 +912,12 @@ namespace GeometryHelper.Dxf
                     groups.AddRange(application.Value);
                 }
 
-                if (adding && XDataBytes(groups) > MaxXDataBytes)
+                if (adding && XDataSize(groups) > MaxXDataSize)
                 {
                     throw new ArgumentException(
                         "Extended data is limited to "
-                            + MaxXDataBytes.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                            + " bytes on one object, as AutoCAD limits it.",
+                            + MaxXDataSize.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                            + " bytes on one object, as AutoCAD 2021 limits it.",
                         nameof(value)
                     );
                 }
@@ -1152,7 +1152,7 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
-        private const int MaxXDataBytes = 16383;
+        private const int MaxXDataSize = 32767;
 
         /// <summary>Whether a DXF group code is a valid extended-data code as AutoCAD 2021 accepts it.</summary>
         private static bool IsValidXDataCode(int code) =>
@@ -1164,22 +1164,25 @@ namespace GeometryHelper.Dxf
             || code == 1070
             || code == 1071;
 
-        /// <summary>The byte size AutoCAD counts for an object's extended data against its 16 383-byte limit.</summary>
-        private static int XDataBytes(IReadOnlyList<DxfTypedValue> groups)
+        /// <summary>
+        /// The byte size AutoCAD 2021 reports via <c>(xdsize)</c> for an object's extended data against its 32 767-byte
+        /// DXF limit (UTF-16 strings count <c>2 * length + 3</c>; per-code costs measured in AutoCAD 2021 <c>accoreconsole</c>).
+        /// </summary>
+        private static long XDataSize(IReadOnlyList<DxfTypedValue> groups)
         {
-            int size = 0;
+            long size = 0;
 
             foreach (DxfTypedValue group in groups)
             {
                 int code = group.TypeCode;
 
-                if (code == 1000 || code == 1003)
+                if (code == 1000)
                 {
-                    size += System.Text.Encoding.UTF8.GetByteCount(group.Value) + 2;
+                    size += 2L * group.Value.Length + 3;
                 }
-                else if (code == 1001)
+                else if (code == 1001 || code == 1003 || code == 1070)
                 {
-                    size += 4;
+                    size += 3;
                 }
                 else if (code == 1002)
                 {
@@ -1187,27 +1190,15 @@ namespace GeometryHelper.Dxf
                 }
                 else if (code == 1004)
                 {
-                    size += (group.Value.Trim().Length + 1) / 2 + 2;
+                    size += (group.Value.Trim().Length + 1L) / 2 + 2;
                 }
-                else if (code == 1005)
-                {
-                    size += 10;
-                }
-                else if (code >= 1010 && code <= 1013)
+                else if (code == 1005 || (code >= 1010 && code <= 1013) || (code >= 1040 && code <= 1042))
                 {
                     size += 9;
                 }
                 else if ((code >= 1020 && code <= 1023) || (code >= 1030 && code <= 1033))
                 {
                     size += 8;
-                }
-                else if (code >= 1040 && code <= 1042)
-                {
-                    size += 9;
-                }
-                else if (code == 1070)
-                {
-                    size += 3;
                 }
                 else if (code == 1071)
                 {
@@ -1219,7 +1210,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The data of extended data, application by application, each with its 1001 first; checked where a parameter is named.</summary>
-        private static List<KeyValuePair<string, List<DxfTypedValue>>> Applications(
+        internal static List<KeyValuePair<string, List<DxfTypedValue>>> Applications(
             IReadOnlyList<DxfTypedValue> groups,
             string parameter
         )

@@ -555,15 +555,16 @@ namespace GeometryHelper.UnitTest.Dxf
         #region A cell's text longer than 256 letters or beyond ASCII
 
         // The SHA-256 and the length of what the library saved before the change, for the table of Drawing in R2018, R2013 and R2000.
-        // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000 (+1 byte each).
+        // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000 (+1 byte each) and when adding a
+        // DxfTableStyle began listing TABLESTYLE in CLASSES (+93 bytes LF / +101 bytes AC1027 / +87 bytes R2000).
         [Theory]
-        [InlineData(true, null, "CFD1B270DC73B390D9FE75369502CB0D4DEB3DDB99B484CB721B8536049636A4", 21167)]
-        [InlineData(true, "AC1027", "914EBB260A36D0B537BD3A68DE440D5AF5F3FB9D2C08830269F56E8E7E35432D", 21029)]
+        [InlineData(true, null, "09C8D41227BEB5C567F50F0281693531E95720CDD0E7D7288A397D401D5F738D", 21260)]
+        [InlineData(true, "AC1027", "8C7DA2F4CF78D92135272D6331631D7AF19AA5A4404D10D19FD164AE1BE5D36A", 21130)]
         // C2: a long text in R2000 is now written as AutoCAD's table, not as its block (11254 bytes before).
-        [InlineData(true, "AC1015", "7880D5CC70A0578489C31562D6E1172879CCBC46DAE3157B8B1755CB397FF11A", 21788)]
-        [InlineData(false, null, "23EAB53B96D8C0CA1831109BE5EABA456BE4D1669410B8CAAD2B5D0D1B8A90C3", 19984)]
-        [InlineData(false, "AC1027", "3DC44D4BB8EEE2780DE542050181614FCE6177DA0795548D578C984482A92559", 19846)]
-        [InlineData(false, "AC1015", "46738FDD7989B7AD42E118536C4C7C3F018ADABA4F4CE17A36A22A49C1FD374E", 20628)]
+        [InlineData(true, "AC1015", "545AEF557724E50570E2C5C85F872127094E98C61384F34DBC77BB55A8A61E29", 21875)]
+        [InlineData(false, null, "76CFBDC1509C6CBDFB1978FDDA2166B84A4DB7C5D780A4636C662C4215E7B59F", 20077)]
+        [InlineData(false, "AC1027", "2E8EE969B26179847C19934A3DFC61BED0A5689E0A300BA0B33CDC3024DA32B3", 19947)]
+        [InlineData(false, "AC1015", "7A9FCDDF76AF40249E99D6FF97D8EB7701B12E9402032911C03C103B378F8F59", 20715)]
         public void ALongTextAndAnAccentedOne_AreSavedAsTheyWereBeforeTheChange(
             bool longText,
             string version,

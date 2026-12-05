@@ -153,14 +153,21 @@ namespace GeometryHelper.UnitTest.Dxf
                 line.XData = new[] { new DxfTypedValue(1001, "GHAPP"), new DxfTypedValue(1002, "bad") }
             );
 
-            // Oversize XData (> 16383 bytes, AutoCAD discards drawing).
-            var huge = new List<DxfTypedValue> { new DxfTypedValue(1001, "GHAPP") };
+            // Measured AutoCAD 2021 xdsize boundary: 65 strings of 250 chars (3 + 65 * 503 = 32698 <= 32767)
+            // is accepted by AutoCAD 2021, whereas 66 strings of 250 chars (33201 > 32767) is discarded.
             string chunk = new string('A', 250);
-            for (int i = 0; i < 80; i++)
+            var fits = new List<DxfTypedValue> { new DxfTypedValue(1001, "GHAPP") };
+            for (int i = 0; i < 65; i++)
             {
-                huge.Add(new DxfTypedValue(1000, chunk));
+                fits.Add(new DxfTypedValue(1000, chunk));
             }
-            Assert.Throws<ArgumentException>(() => line.XData = huge);
+            line.XData = fits;
+            Assert.Equal(66, line.GetXDataForApplication("GHAPP").Count);
+
+            var tooBig = new List<DxfTypedValue>(fits) { new DxfTypedValue(1000, chunk) };
+            Assert.Throws<ArgumentException>(() => line.XData = tooBig);
+            // Reset GHAPP before testing loaded-file tolerance below.
+            line.XData = new[] { new DxfTypedValue(1001, "GHAPP") };
 
             // Valid XData on an entity whose existing XData from a loaded file has a minor fault succeeds.
             string dxfWithStray = db.ToText()
@@ -331,6 +338,56 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Throws<ArgumentException>(() => lt.SetShapeStyleAt(1, tempStyle));
             Assert.Throws<ArgumentException>(() => db.LinetypeTable.Add(lt2));
+
+            // Setting style and scale BEFORE text preserves both and writes valid complex groups once text is set.
+            var ltOrder = new DxfLinetypeTableRecord { Name = "GH_ORDER", NumDashes = 2 };
+            ltOrder.SetDashLengthAt(0, 0.5);
+            ltOrder.SetDashLengthAt(1, -0.2);
+            ltOrder.SetShapeStyleAt(1, standard);
+            ltOrder.SetShapeScaleAt(1, 0.1);
+            Assert.Same(standard, ltOrder.ShapeStyleAt(1));
+            Assert.Equal(0.1, ltOrder.ShapeScaleAt(1));
+            ltOrder.SetTextAt(1, "GAS");
+            db.LinetypeTable.Add(ltOrder);
+
+            string orderRec = Records(db.ToText()).Single(r => HandleOf(r) == ltOrder.Handle);
+            Assert.Contains("\n 74\n2\n", orderRec, StringComparison.Ordinal);
+            Assert.Contains("\n340\n" + standard.Handle + "\n", orderRec, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("\n 46\n0.1\n", orderRec, StringComparison.Ordinal);
+            Assert.Contains("\n  9\nGAS\n", orderRec, StringComparison.Ordinal);
+
+            // Same style-before-text order on an already-resident simple dash.
+            var ltRes = new DxfLinetypeTableRecord { Name = "GH_ORDER_RES", NumDashes = 2 };
+            ltRes.SetDashLengthAt(0, 0.5);
+            ltRes.SetDashLengthAt(1, -0.2);
+            db.LinetypeTable.Add(ltRes);
+            ltRes.SetShapeStyleAt(1, standard);
+            ltRes.SetShapeScaleAt(1, 0.25);
+            Assert.Same(standard, ltRes.ShapeStyleAt(1));
+            Assert.Equal(0.25, ltRes.ShapeScaleAt(1));
+            // Record must not emit complex groups after 74 = 0 before text/shape is set.
+            string preRec = Records(db.ToText()).Single(r => HandleOf(r) == ltRes.Handle);
+            Assert.DoesNotContain("\n340\n", preRec, StringComparison.Ordinal);
+            Assert.DoesNotContain("\n 46\n", preRec, StringComparison.Ordinal);
+            ltRes.SetTextAt(1, "HW");
+            string postRec = Records(db.ToText()).Single(r => HandleOf(r) == ltRes.Handle);
+            Assert.Contains("\n 74\n2\n", postRec, StringComparison.Ordinal);
+            Assert.Contains("\n340\n" + standard.Handle + "\n", postRec, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("\n 46\n0.25\n", postRec, StringComparison.Ordinal);
+            Assert.Contains("\n  9\nHW\n", postRec, StringComparison.Ordinal);
+
+            // On R12, no-op complex setters return quietly while real complex edits throw.
+            DxfDatabase r12 = DxfDatabase.Parse(DxfFileEzdxfDrawings.R12);
+            var r12Lt = new DxfLinetypeTableRecord { Name = "GH_R12", NumDashes = 1 };
+            r12Lt.SetDashLengthAt(0, 0.5);
+            r12.LinetypeTable.Add(r12Lt);
+            r12Lt.SetTextAt(0, string.Empty);
+            r12Lt.SetShapeStyleAt(0, null);
+            r12Lt.SetShapeScaleAt(0, 0.0);
+            r12Lt.SetShapeNumberAt(0, 0);
+            r12Lt.SetShapeIsUcsOrientedAt(0, false);
+            Assert.Throws<InvalidOperationException>(() => r12Lt.SetTextAt(0, "GAS"));
+            Assert.Throws<InvalidOperationException>(() => r12Lt.SetShapeScaleAt(0, 1.0));
         }
 
         [Fact]

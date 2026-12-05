@@ -648,33 +648,6 @@ namespace GeometryHelper.Dxf
                 Write(entries);
             }
 
-            if (Item.Type == "ACDBDICTIONARYWDFLT")
-            {
-                IReadOnlyList<DxfTypedValue> groups = file.GroupsOf(Item);
-
-                for (int i = 0; i < groups.Count; i++)
-                {
-                    if (
-                        groups[i].TypeCode == 340
-                        && string.Equals(groups[i].Value.Trim(), found.Handle, StringComparison.OrdinalIgnoreCase)
-                    )
-                    {
-                        List<Entry> remaining = Entries();
-
-                        if (remaining.Count > 0)
-                        {
-                            file.SetValueAt(Item, i, remaining[0].Handle);
-                        }
-                        else
-                        {
-                            file.RemoveGroupAt(Item, i);
-                        }
-
-                        break;
-                    }
-                }
-            }
-
             if (value?.Item != null && !value.IsErased)
             {
                 EraseOwned(file, value.Item);

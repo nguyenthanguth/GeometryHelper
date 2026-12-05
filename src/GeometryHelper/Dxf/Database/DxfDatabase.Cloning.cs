@@ -363,7 +363,7 @@ namespace GeometryHelper.Dxf
             }
 
             var copied = new List<DxfTypedValue>(copy.XData);
-            List<KeyValuePair<string, List<DxfTypedValue>>> sourceApps = SplitByApplication(data);
+            List<KeyValuePair<string, List<DxfTypedValue>>> sourceApps = DxfDBObject.Applications(data, null);
             List<KeyValuePair<string, int>> copySpans = ApplicationSpans(copied);
             bool changed = false;
 
@@ -410,29 +410,6 @@ namespace GeometryHelper.Dxf
             {
                 copy.XData = copied;
             }
-        }
-
-        private static List<KeyValuePair<string, List<DxfTypedValue>>> SplitByApplication(
-            IReadOnlyList<DxfTypedValue> groups
-        )
-        {
-            var apps = new List<KeyValuePair<string, List<DxfTypedValue>>>();
-            List<DxfTypedValue> current = null;
-
-            foreach (DxfTypedValue group in groups)
-            {
-                if (group.TypeCode == 1001)
-                {
-                    current = new List<DxfTypedValue> { group };
-                    apps.Add(new KeyValuePair<string, List<DxfTypedValue>>(group.Value.Trim(), current));
-                }
-                else if (current != null)
-                {
-                    current.Add(group);
-                }
-            }
-
-            return apps;
         }
 
         private static List<KeyValuePair<string, int>> ApplicationSpans(List<DxfTypedValue> groups)
