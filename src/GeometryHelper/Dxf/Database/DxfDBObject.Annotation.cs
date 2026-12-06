@@ -1380,8 +1380,7 @@ namespace GeometryHelper.Dxf
                     b.Group(290, "0");
                 }
             });
-            manager.Item.File.AddClass(HatchViewContextType, "AcDbHatchViewContextData", 1153);
-            manager.Item.File.CountClass(HatchViewContextType);
+            RegisterContextClass(manager.Item.File, HatchViewContextType);
         }
 
         /// <summary>

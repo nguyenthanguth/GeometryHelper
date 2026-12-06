@@ -675,28 +675,46 @@ namespace GeometryHelper.Dxf
 
                     if (code == 1013)
                     {
-                        double vScale = Math.Max(Math.Abs(vector.X), Math.Max(Math.Abs(vector.Y), Math.Abs(vector.Z)));
-                        double tScale = Math.Max(Math.Abs(turned.X), Math.Max(Math.Abs(turned.Y), Math.Abs(turned.Z)));
+                        double vLen = vector.Length;
+                        double tLen = turned.Length;
 
-                        if (vScale > 0.0 && tScale > 0.0 && Guard.IsFinite(vScale) && Guard.IsFinite(tScale))
+                        if (Guard.IsFinite(vLen) && Guard.IsFinite(tLen))
                         {
-                            double vUnitLen = new GeoVector3(
-                                vector.X / vScale,
-                                vector.Y / vScale,
-                                vector.Z / vScale
-                            ).Length;
-                            double tUnitLen = new GeoVector3(
-                                turned.X / tScale,
-                                turned.Y / tScale,
-                                turned.Z / tScale
-                            ).Length;
-                            turned = new GeoVector3(turned.X / tScale, turned.Y / tScale, turned.Z / tScale).Multiply(
-                                vScale * (vUnitLen / tUnitLen)
-                            );
+                            turned = tLen > 0.0 ? turned.Multiply(vLen / tLen) : vector;
                         }
                         else
                         {
-                            turned = vector;
+                            double vScale = Math.Max(
+                                Math.Abs(vector.X),
+                                Math.Max(Math.Abs(vector.Y), Math.Abs(vector.Z))
+                            );
+                            double tScale = Math.Max(
+                                Math.Abs(turned.X),
+                                Math.Max(Math.Abs(turned.Y), Math.Abs(turned.Z))
+                            );
+
+                            if (vScale > 0.0 && tScale > 0.0 && Guard.IsFinite(vScale) && Guard.IsFinite(tScale))
+                            {
+                                double vUnitLen = new GeoVector3(
+                                    vector.X / vScale,
+                                    vector.Y / vScale,
+                                    vector.Z / vScale
+                                ).Length;
+                                double tUnitLen = new GeoVector3(
+                                    turned.X / tScale,
+                                    turned.Y / tScale,
+                                    turned.Z / tScale
+                                ).Length;
+                                turned = new GeoVector3(
+                                    turned.X / tScale,
+                                    turned.Y / tScale,
+                                    turned.Z / tScale
+                                ).Multiply(vScale * (vUnitLen / tUnitLen));
+                            }
+                            else
+                            {
+                                turned = vector;
+                            }
                         }
                     }
 

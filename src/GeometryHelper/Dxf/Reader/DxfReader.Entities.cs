@@ -2054,11 +2054,18 @@ namespace GeometryHelper.Dxf
                     middle = new GeoEdge3(start, end, bulge, normal, tolerance).MidPoint;
                 }
 
-                double abs = Math.Abs(bulge);
-                double half =
-                    abs > 1.0
-                        ? Math.Sign(bulge) / (1.0 / abs + Math.Sqrt(1.0 + (1.0 / abs) * (1.0 / abs)))
-                        : bulge / (1.0 + Math.Sqrt(1.0 + bulge * bulge));
+                double sq = bulge * bulge;
+                double half;
+
+                if (double.IsInfinity(sq))
+                {
+                    double inv = 1.0 / Math.Abs(bulge);
+                    half = Math.Sign(bulge) / (inv + Math.Sqrt(1.0 + inv * inv));
+                }
+                else
+                {
+                    half = bulge / (1.0 + Math.Sqrt(1.0 + sq));
+                }
                 keptBulges[edge] = half;
                 kept.Insert(edge + 1, middle);
                 keptBulges.Insert(edge + 1, half);

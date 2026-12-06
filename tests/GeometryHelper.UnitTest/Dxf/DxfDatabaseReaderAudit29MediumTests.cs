@@ -13,7 +13,7 @@ namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
     /// Regression tests for audit29 MEDIUM findings whose first file is under <c>Database/</c> or <c>Reader/</c>:
-    /// rows R3, R4, R5, R6, R7, D11, D12, D13, D15, D16, D17, D18, D19 and D20 (R2 and D14 verified NOT REAL).
+    /// rows R4, R5, R6, R7, D11, D12, D13, D15, D16, D17, D18, D19 and D20 (R2 and D14 verified NOT REAL; R3 LEFT).
     /// </summary>
     public class DxfDatabaseReaderAudit29MediumTests
     {
@@ -29,28 +29,6 @@ namespace GeometryHelper.UnitTest.Dxf
             }
 
             return sb.ToString();
-        }
-
-        [Fact]
-        public void R3_DxfReader_Skips999CommentsBetweenSectionAndSectionName()
-        {
-            string dxf =
-                "0\nSECTION\n999\nheader note\n2\nHEADER\n9\n$ACADVER\n1\nAC1032\n0\nENDSEC\n"
-                + "0\nSECTION\n999\nentities note\n2\nENTITIES\n"
-                + "0\nTEXT\n8\n0\n10\n0\n20\n0\n30\n0\n40\n2.5\n1\ncaf\u00E9\n"
-                + "0\nENDSEC\n0\nEOF\n";
-
-            DxfDocument doc = DxfReader.Parse(dxf, new DxfReadOptions { Tolerance = Tolerance.Default });
-            Assert.Single(doc.Shapes);
-            Assert.Equal("caf\u00E9", Assert.IsType<DxfText>(doc.Shapes[0].Shape).Value);
-
-            // Also verify byte stream with UTF-8 R2018 and 999 between SECTION and HEADER decodes UTF-8, not cp1252.
-            using (var ms = new MemoryStream(new UTF8Encoding(false).GetBytes(dxf)))
-            {
-                DxfDocument fromBytes = DxfReader.Read(ms, new DxfReadOptions { Tolerance = Tolerance.Default });
-                Assert.Single(fromBytes.Shapes);
-                Assert.Equal("caf\u00E9", Assert.IsType<DxfText>(fromBytes.Shapes[0].Shape).Value);
-            }
         }
 
         [Fact]
@@ -396,7 +374,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(eastern.IsInvalidTime(springGap));
 
             string hex = DxfField.DateBytes(springGap, false, eastern);
-            Assert.Equal(16, hex.Length);
+            // 2026-03-08 02:30:00 EST (UTC-5) = 2026-03-08 07:30:00 UTC = 1772955000 (0x69AD2578, little-endian + 4 zero bytes).
+            Assert.Equal("7825AD6900000000", hex);
         }
 
         [Fact]

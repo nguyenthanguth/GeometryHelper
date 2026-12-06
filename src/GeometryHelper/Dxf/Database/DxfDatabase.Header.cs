@@ -185,6 +185,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets how points are drawn (<c>$PDMODE</c>): 0, a dot, where the header gives none.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is outside -32768 to 32767.</exception>
         public int Pdmode
         {
             get => Whole("$PDMODE", 70, 0);

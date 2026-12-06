@@ -334,6 +334,7 @@ namespace GeometryHelper.Dxf
         /// Adds a circle.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate or the radius is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius is not above nought.</exception>
         public DxfWriter Add(GeoCircle2 circle, string layer = null)
         {
             Check(circle.Center, nameof(circle));
@@ -351,6 +352,9 @@ namespace GeometryHelper.Dxf
         /// start, so that it covers the same points.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate, the radius or an angle is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// Thrown when the radius is not above nought, or the swept angle is nought.
+        /// </exception>
         /// <remarks>
         /// An arc that turns a whole circle is written as a CIRCLE, since an ARC whose ends are one angle is nothing to
         /// AutoCAD.
@@ -440,8 +444,19 @@ namespace GeometryHelper.Dxf
             double b = ellipse.MinorRadius;
             double ux = ellipse.MajorAxis.X;
             double uy = ellipse.MajorAxis.Y;
-            double reachX = Hypot(a * ux, b * uy);
-            double reachY = Hypot(a * uy, b * ux);
+            double reachX = Math.Sqrt(a * a * ux * ux + b * b * uy * uy);
+
+            if (!Guard.IsFinite(reachX))
+            {
+                reachX = Hypot(a * ux, b * uy);
+            }
+
+            double reachY = Math.Sqrt(a * a * uy * uy + b * b * ux * ux);
+
+            if (!Guard.IsFinite(reachY))
+            {
+                reachY = Hypot(a * uy, b * ux);
+            }
             Grow(ellipse.Center.X - reachX, ellipse.Center.Y - reachY, 0.0);
             Grow(ellipse.Center.X + reachX, ellipse.Center.Y + reachY, 0.0);
             return this;
@@ -740,9 +755,26 @@ namespace GeometryHelper.Dxf
 
             double a = ellipse.MajorRadius;
             double b = ellipse.MinorRadius;
-            double reachX = Hypot(a * u.X, b * v.X);
-            double reachY = Hypot(a * u.Y, b * v.Y);
-            double reachZ = Hypot(a * u.Z, b * v.Z);
+            double reachX = Math.Sqrt(a * a * u.X * u.X + b * b * v.X * v.X);
+
+            if (!Guard.IsFinite(reachX))
+            {
+                reachX = Hypot(a * u.X, b * v.X);
+            }
+
+            double reachY = Math.Sqrt(a * a * u.Y * u.Y + b * b * v.Y * v.Y);
+
+            if (!Guard.IsFinite(reachY))
+            {
+                reachY = Hypot(a * u.Y, b * v.Y);
+            }
+
+            double reachZ = Math.Sqrt(a * a * u.Z * u.Z + b * b * v.Z * v.Z);
+
+            if (!Guard.IsFinite(reachZ))
+            {
+                reachZ = Hypot(a * u.Z, b * v.Z);
+            }
             Grow(ellipse.Center.X - reachX, ellipse.Center.Y - reachY, ellipse.Center.Z - reachZ);
             Grow(ellipse.Center.X + reachX, ellipse.Center.Y + reachY, ellipse.Center.Z + reachZ);
             return this;
@@ -1433,12 +1465,22 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            int savedLinetypes = _linetypes.Count;
+            int savedLayers = _layers.Count;
+            int savedHandle = _nextHandle;
+            string addedLinetypeKey = null;
             string linetypeName = null;
 
             if (entity.Linetype != null)
             {
                 string key = LayerKey(entity.Linetype);
-                linetypeName = _linetypeIndex.TryGetValue(key, out string existing) ? existing : Escaped(key);
+
+                if (!_linetypeIndex.ContainsKey(key))
+                {
+                    addedLinetypeKey = key;
+                }
+
+                linetypeName = Linetype(entity.Linetype);
             }
 
             var style = new Style(entity.Color, entity.TrueColor, linetypeName, entity.LineWeight, entity.Thickness);
@@ -1448,14 +1490,24 @@ namespace GeometryHelper.Dxf
             {
                 Write(shape, entity.Layer, entity.HiddenEdges);
             }
+            catch
+            {
+                if (addedLinetypeKey != null)
+                {
+                    _linetypes.RemoveRange(savedLinetypes, _linetypes.Count - savedLinetypes);
+                    _linetypeIndex.Remove(addedLinetypeKey);
+
+                    if (_layers.Count == savedLayers && _nextHandle == savedHandle + 1)
+                    {
+                        _nextHandle = savedHandle;
+                    }
+                }
+
+                throw;
+            }
             finally
             {
                 _style = null;
-            }
-
-            if (entity.Linetype != null)
-            {
-                Linetype(entity.Linetype);
             }
 
             return this;
@@ -1918,11 +1970,25 @@ namespace GeometryHelper.Dxf
 
                 if (any && group.Key == 12)
                 {
-                    file.Real(12, _minX * 0.5 + _maxX * 0.5);
+                    double cx = (_minX + _maxX) / 2.0;
+
+                    if (!Guard.IsFinite(cx))
+                    {
+                        cx = _minX * 0.5 + _maxX * 0.5;
+                    }
+
+                    file.Real(12, cx);
                 }
                 else if (any && group.Key == 22)
                 {
-                    file.Real(22, _minY * 0.5 + _maxY * 0.5);
+                    double cy = (_minY + _maxY) / 2.0;
+
+                    if (!Guard.IsFinite(cy))
+                    {
+                        cy = _minY * 0.5 + _maxY * 0.5;
+                    }
+
+                    file.Real(22, cy);
                 }
                 else if (span > 0.0 && Guard.IsFinite(viewHeight) && group.Key == 40)
                 {
@@ -2656,13 +2722,33 @@ namespace GeometryHelper.Dxf
             // The angle of the radius to the point of the arc at an angle of the arc's own frame, from the x axis of the system.
             double AngleOf(double at)
             {
-                double c = Math.Cos(at);
-                double s = Math.Sin(at);
+                double c = arc.Radius * Math.Cos(at);
+                double s = arc.Radius * Math.Sin(at);
                 double x = u.X * c + v.X * s;
                 double y = u.Y * c + v.Y * s;
                 double z = u.Z * c + v.Z * s;
+                double ax = ocs.X(x, y, z);
+                double ay = ocs.Y(x, y, z);
 
-                return Math.Atan2(ocs.Y(x, y, z), ocs.X(x, y, z));
+                if (
+                    !Guard.IsFinite(x)
+                    || !Guard.IsFinite(y)
+                    || !Guard.IsFinite(z)
+                    || !Guard.IsFinite(ax)
+                    || !Guard.IsFinite(ay)
+                    || (ax == 0.0 && ay == 0.0)
+                )
+                {
+                    double uc = Math.Cos(at);
+                    double us = Math.Sin(at);
+                    double ux = u.X * uc + v.X * us;
+                    double uy = u.Y * uc + v.Y * us;
+                    double uz = u.Z * uc + v.Z * us;
+                    ax = ocs.X(ux, uy, uz);
+                    ay = ocs.Y(ux, uy, uz);
+                }
+
+                return Math.Atan2(ay, ax);
             }
 
             double first = AngleOf(backwards ? arc.StartAngle + arc.SweptAngle : arc.StartAngle);
@@ -3245,7 +3331,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A layer name cut to the 255 characters DXF allows before it is escaped, with the characters DXF refuses replaced.
+        /// A layer name cut so its R2000 escaped form (<c>\U+XXXX</c>) fits within the 255 characters DXF allows, with the
+        /// characters DXF refuses replaced.
         /// </summary>
         private static string LayerKey(string layer)
         {

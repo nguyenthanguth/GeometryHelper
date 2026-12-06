@@ -186,9 +186,14 @@ namespace GeometryHelper.UnitTest.Dxf
                 corrupt.Replace(varRec, varRec.Replace("\n  1\n1\n", "\n  1\n256\n"))
             );
 
-            Assert.Equal((byte)2, parsed.LightingUnits);
+            Assert.Equal((byte)0, parsed.LightingUnits);
             parsed.LightingUnits = 0;
-            Assert.Equal((byte)0, DxfDatabase.Parse(parsed.ToText()).LightingUnits);
+            string rewritten = parsed.ToText().Replace("\r\n", "\n");
+            string varRecAfter = Records(rewritten)
+                .First(r => r.StartsWith("  0\nDICTIONARYVAR\n", StringComparison.Ordinal));
+            Assert.Contains("\n  1\n0\n", varRecAfter);
+            Assert.DoesNotContain("\n  1\n256\n", varRecAfter);
+            Assert.Equal((byte)0, DxfDatabase.Parse(rewritten).LightingUnits);
         }
 
         [Fact]

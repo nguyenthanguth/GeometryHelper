@@ -208,16 +208,12 @@ namespace GeometryHelper.Dxf
             set => SetWhole("LAYEREVAL", value, LayerEval, 0, 2);
         }
 
-        /// <summary>Gets or sets the units of lighting (LIGHTINGUNITS), as AutoCAD's <c>LightingUnits</c>: 0 generic, 1 American, 2 international; 2 where the drawing gives none.</summary>
+        /// <summary>Gets or sets the units of lighting (LIGHTINGUNITS), as AutoCAD's <c>LightingUnits</c>: 0 generic, 1 American, 2 international; 2 where the drawing gives none, and the low byte when a file holds another integer (as AutoCAD 2021 reads it).</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not 0, 1 or 2.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file with no variables of the OBJECTS section to hold it.</exception>
         public byte LightingUnits
         {
-            get
-            {
-                int raw = Whole("LIGHTINGUNITS", 2);
-                return raw >= 0 && raw <= 2 ? (byte)raw : (byte)2;
-            }
+            get => unchecked((byte)Whole("LIGHTINGUNITS", 2));
             set => SetWhole("LIGHTINGUNITS", value, Whole("LIGHTINGUNITS", 2), 0, 2);
         }
 

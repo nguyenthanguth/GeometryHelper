@@ -275,8 +275,7 @@ namespace GeometryHelper.Dxf
             }
 
             string type = ContextTypeOf(kind);
-            file.AddClass(type, ClassOf(type), 1153);
-            file.CountClass(type);
+            RegisterContextClass(file, type);
 
             if (kind == "MULTILEADER")
             {
@@ -314,8 +313,7 @@ namespace GeometryHelper.Dxf
             var groups = new List<KeyValuePair<int, string>>();
             TextContext(groups, true);
             string type = DxfDBText.AttributeContextType;
-            file.AddClass(type, ClassOf(type), 1153);
-            file.CountClass(type);
+            RegisterContextClass(file, type);
             WriteContext(EnsureContextDictionary(_item), type, scale, true, groups);
         }
 
@@ -850,8 +848,7 @@ namespace GeometryHelper.Dxf
             DxfDBDictionary scales = EnsureContextDictionary(owner);
             IReadOnlyList<DxfTypedValue> groups = source.File.ObjectGroupsOf(source);
             string type = source.Type;
-            owner.File.AddClass(type, ClassOf(type), 1153);
-            owner.File.CountClass(type);
+            RegisterContextClass(owner.File, type, groups);
 
             scales.Add(NextContextKey(scales), type, b =>
             {
@@ -958,6 +955,8 @@ namespace GeometryHelper.Dxf
                     return "AcDbMTextObjectContextData";
                 case HatchContextType:
                     return "AcDbHatchScaleContextData";
+                case HatchViewContextType:
+                    return "AcDbHatchViewContextData";
                 case MLeaderContextType:
                     return "AcDbMLeaderObjectContextData";
                 case DxfBlockReference.ContextType:
@@ -991,8 +990,7 @@ namespace GeometryHelper.Dxf
         {
             DxfFile file = insert.File;
             DxfDBDictionary scales = EnsureContextDictionary(insert);
-            file.AddClass(DxfBlockReference.ContextType, "AcDbBlkRefObjectContextData", 1153);
-            file.CountClass(DxfBlockReference.ContextType);
+            RegisterContextClass(file, DxfBlockReference.ContextType);
             var groups = new List<KeyValuePair<int, string>>
             {
                 Pair(50, RecordNumber(insert, 50, 0.0)),
