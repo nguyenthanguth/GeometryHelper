@@ -105,7 +105,7 @@ namespace GeometryHelper.Core
         public static bool CollidesWith(GeoTriangle2 triangle, GeoArc2 arc, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.CollidesWith(arc, tolerance)
-                : hull.CollidesWith(arc, tolerance);
+                : Arc2.DistanceTo(arc, hull, default(Tolerance)) <= tolerance.EqualPoint;
 
         /// <summary>
         /// Checks whether a triangle touches a curved loop, using the default tolerance.
@@ -119,7 +119,7 @@ namespace GeometryHelper.Core
         public static bool CollidesWith(GeoTriangle2 triangle, GeoPolygonArc2 loop, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.CollidesWith(loop, tolerance)
-                : hull.CollidesWith(loop, tolerance);
+                : Distance2.DistanceTo(loop, hull, default(Tolerance)) <= tolerance.EqualPoint;
 
         /// <summary>
         /// Checks whether a triangle touches a curved chain, using the default tolerance.
@@ -133,7 +133,7 @@ namespace GeometryHelper.Core
         public static bool CollidesWith(GeoTriangle2 triangle, GeoPolylineArc2 chain, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.CollidesWith(chain, tolerance)
-                : hull.CollidesWith(chain, tolerance);
+                : Distance2.DistanceTo(chain, hull, default(Tolerance)) <= tolerance.EqualPoint;
 
         /// <summary>
         /// Checks whether a triangle touches a rectangle, using the default tolerance.
@@ -147,7 +147,7 @@ namespace GeometryHelper.Core
         public static bool CollidesWith(GeoTriangle2 triangle, GeoRectangle2 rect, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.CollidesWith(rect, tolerance)
-                : hull.CollidesWith(rect, tolerance);
+                : Distance2.DistanceTo(rect, hull, default(Tolerance)) <= tolerance.EqualPoint;
 
         /// <summary>
         /// Checks whether a triangle touches a segment, using the default tolerance.
@@ -161,7 +161,7 @@ namespace GeometryHelper.Core
         public static bool CollidesWith(GeoTriangle2 triangle, GeoLine2 line, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.CollidesWith(line, tolerance)
-                : hull.CollidesWith(line, tolerance);
+                : Distance2.DistanceToSide(hull, line, tolerance) <= tolerance.EqualPoint;
 
         /// <summary>
         /// Checks whether a triangle touches a polygon, using the default tolerance.
@@ -175,7 +175,7 @@ namespace GeometryHelper.Core
         public static bool CollidesWith(GeoTriangle2 triangle, GeoPolygon2 polygon, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.CollidesWith(polygon, tolerance)
-                : hull.CollidesWith(polygon, tolerance);
+                : Distance2.DistanceTo(polygon, hull, default(Tolerance)) <= tolerance.EqualPoint;
 
         /// <summary>
         /// Checks whether a triangle touches a circle, using the default tolerance.
@@ -189,7 +189,7 @@ namespace GeometryHelper.Core
         public static bool CollidesWith(GeoTriangle2 triangle, GeoCircle2 circle, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.CollidesWith(circle, tolerance)
-                : hull.CollidesWith(circle, tolerance);
+                : Distance2.DistanceTo(circle, hull, default(Tolerance)) <= tolerance.EqualPoint;
 
         /// <summary>
         /// Checks whether a triangle touches a polyline, using the default tolerance.
@@ -203,7 +203,7 @@ namespace GeometryHelper.Core
         public static bool CollidesWith(GeoTriangle2 triangle, GeoPolyline2 polyline, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.CollidesWith(polyline, tolerance)
-                : hull.CollidesWith(polyline, tolerance);
+                : Distance2.DistanceTo(polyline, hull, default(Tolerance)) <= tolerance.EqualPoint;
 
         /// <summary>
         /// Checks whether a triangle touches a face, using the default tolerance.
@@ -217,7 +217,7 @@ namespace GeometryHelper.Core
         public static bool CollidesWith(GeoTriangle2 triangle, GeoFace2 face, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.CollidesWith(face, tolerance)
-                : hull.CollidesWith(face, tolerance);
+                : Face2.DistanceTo(face, hull, default(Tolerance)) <= tolerance.EqualPoint;
 
         /// <summary>
         /// Checks whether a triangle touches an edge, using the default tolerance.
@@ -231,7 +231,11 @@ namespace GeometryHelper.Core
         public static bool CollidesWith(GeoTriangle2 triangle, GeoEdge2 edge, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.CollidesWith(edge, tolerance)
-                : hull.CollidesWith(edge, tolerance);
+                : (
+                    edge.IsArc
+                        ? Arc2.DistanceTo(edge.ToArc(), hull, default(Tolerance))
+                        : Distance2.DistanceToSide(hull, edge.ToLine(), tolerance)
+                ) <= tolerance.EqualPoint;
 
         /// <summary>
         /// Checks whether a triangle touches another triangle, using the default tolerance.
@@ -242,10 +246,17 @@ namespace GeometryHelper.Core
         /// <summary>
         /// Checks whether a triangle touches another triangle, within a tolerance.
         /// </summary>
-        public static bool CollidesWith(GeoTriangle2 triangle, GeoTriangle2 other, Tolerance tolerance) =>
-            TryAsPolygonByItsSides(other, out GeoPolygon2 otherPolygon, out GeoLine2 otherHull)
-                ? CollidesWith(triangle, otherPolygon, tolerance)
-                : CollidesWith(triangle, otherHull, tolerance);
+        public static bool CollidesWith(GeoTriangle2 triangle, GeoTriangle2 other, Tolerance tolerance)
+        {
+            if (TryAsPolygonByItsSides(other, out GeoPolygon2 otherPolygon, out GeoLine2 otherHull))
+            {
+                return CollidesWith(triangle, otherPolygon, tolerance);
+            }
+
+            return TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
+                ? Distance2.DistanceTo(shape, otherHull, default(Tolerance)) <= tolerance.EqualPoint
+                : Distance2.DistanceTo(hull, otherHull, default(Tolerance)) <= tolerance.EqualPoint;
+        }
 
         #endregion
 
@@ -259,7 +270,7 @@ namespace GeometryHelper.Core
         public static double DistanceTo(GeoTriangle2 triangle, GeoPoint2 point) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.DistanceTo(point)
-                : hull.DistanceTo(point);
+                : Distance2.DistanceTo(hull, point, default(Tolerance));
 
         /// <summary>
         /// Gets the distance from a triangle to a point, negative for a point within it, using the default tolerance.
@@ -273,10 +284,16 @@ namespace GeometryHelper.Core
         /// <remarks>
         /// A triangle of no width has no inside, so no point is within it and the distance is never negative.
         /// </remarks>
-        public static double SignedDistanceTo(GeoTriangle2 triangle, GeoPoint2 point, Tolerance tolerance) =>
-            TryAsPolygonByItsSides(triangle, out GeoPolygon2 polygon, out GeoLine2 hull)
-                ? polygon.SignedDistanceTo(point, tolerance)
-                : Distance2.DistanceTo(hull, point, tolerance);
+        public static double SignedDistanceTo(GeoTriangle2 triangle, GeoPoint2 point, Tolerance tolerance)
+        {
+            if (TryAsPolygonByItsSides(triangle, out GeoPolygon2 polygon, out GeoLine2 hull))
+            {
+                return polygon.SignedDistanceTo(point, tolerance);
+            }
+
+            double distance = Distance2.DistanceTo(hull, point, default(Tolerance));
+            return distance <= tolerance.EqualPoint ? 0.0 : distance;
+        }
 
         /// <summary>
         /// Gets the distance from a triangle to a polygon.
@@ -284,7 +301,7 @@ namespace GeometryHelper.Core
         public static double DistanceTo(GeoTriangle2 triangle, GeoPolygon2 polygon) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.DistanceTo(polygon)
-                : hull.DistanceTo(polygon);
+                : Distance2.DistanceTo(polygon, hull, default(Tolerance));
 
         /// <summary>
         /// Gets the distance from a triangle to a segment.
@@ -292,7 +309,7 @@ namespace GeometryHelper.Core
         public static double DistanceTo(GeoTriangle2 triangle, GeoLine2 line) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.DistanceTo(line)
-                : hull.DistanceTo(line);
+                : Distance2.DistanceToSide(hull, line, Tolerance.Global);
 
         /// <summary>
         /// Gets the distance from a triangle to a circle.
@@ -300,7 +317,7 @@ namespace GeometryHelper.Core
         public static double DistanceTo(GeoTriangle2 triangle, GeoCircle2 circle) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.DistanceTo(circle)
-                : hull.DistanceTo(circle);
+                : Distance2.DistanceTo(circle, hull, default(Tolerance));
 
         /// <summary>
         /// Gets the distance from a triangle to a polyline.
@@ -308,7 +325,7 @@ namespace GeometryHelper.Core
         public static double DistanceTo(GeoTriangle2 triangle, GeoPolyline2 polyline) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.DistanceTo(polyline)
-                : hull.DistanceTo(polyline);
+                : Distance2.DistanceTo(polyline, hull, default(Tolerance));
 
         /// <summary>
         /// Gets the distance from a triangle to a rectangle.
@@ -316,7 +333,7 @@ namespace GeometryHelper.Core
         public static double DistanceTo(GeoTriangle2 triangle, GeoRectangle2 rect) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.DistanceTo(rect)
-                : hull.DistanceTo(rect);
+                : Distance2.DistanceTo(rect, hull, default(Tolerance));
 
         /// <summary>
         /// Gets the distance from a triangle to an edge.
@@ -324,15 +341,26 @@ namespace GeometryHelper.Core
         public static double DistanceTo(GeoTriangle2 triangle, GeoEdge2 edge) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.DistanceTo(edge)
-                : hull.DistanceTo(edge);
+                : (
+                    edge.IsArc
+                        ? Arc2.DistanceTo(edge.ToArc(), hull, default(Tolerance))
+                        : Distance2.DistanceToSide(hull, edge.ToLine(), Tolerance.Global)
+                );
 
         /// <summary>
         /// Gets the distance from a triangle to another triangle.
         /// </summary>
-        public static double DistanceTo(GeoTriangle2 triangle, GeoTriangle2 other) =>
-            TryAsPolygonByItsSides(other, out GeoPolygon2 otherPolygon, out GeoLine2 otherHull)
-                ? DistanceTo(triangle, otherPolygon)
-                : DistanceTo(triangle, otherHull);
+        public static double DistanceTo(GeoTriangle2 triangle, GeoTriangle2 other)
+        {
+            if (TryAsPolygonByItsSides(other, out GeoPolygon2 otherPolygon, out GeoLine2 otherHull))
+            {
+                return DistanceTo(triangle, otherPolygon);
+            }
+
+            return TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
+                ? Distance2.DistanceTo(shape, otherHull, default(Tolerance))
+                : Distance2.DistanceTo(hull, otherHull, default(Tolerance));
+        }
 
         /// <summary>
         /// Gets the distance from a triangle to an arc, using the default tolerance.
@@ -346,7 +374,7 @@ namespace GeometryHelper.Core
         public static double DistanceTo(GeoTriangle2 triangle, GeoArc2 arc, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.DistanceTo(arc, tolerance)
-                : hull.DistanceTo(arc, tolerance);
+                : Arc2.DistanceTo(arc, hull, default(Tolerance));
 
         /// <summary>
         /// Gets the distance from a triangle to a curved loop, using the default tolerance.
@@ -360,7 +388,7 @@ namespace GeometryHelper.Core
         public static double DistanceTo(GeoTriangle2 triangle, GeoPolygonArc2 loop, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.DistanceTo(loop, tolerance)
-                : hull.DistanceTo(loop, tolerance);
+                : Distance2.DistanceTo(loop, hull, default(Tolerance));
 
         /// <summary>
         /// Gets the distance from a triangle to a curved chain, using the default tolerance.
@@ -374,7 +402,7 @@ namespace GeometryHelper.Core
         public static double DistanceTo(GeoTriangle2 triangle, GeoPolylineArc2 chain, Tolerance tolerance) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 shape, out GeoLine2 hull)
                 ? shape.DistanceTo(chain, tolerance)
-                : hull.DistanceTo(chain, tolerance);
+                : Distance2.DistanceTo(chain, hull, default(Tolerance));
 
         #endregion
 
@@ -545,7 +573,7 @@ namespace GeometryHelper.Core
         public static GeoPoint2 GetClosestPointOnBoundary(GeoTriangle2 triangle, GeoPoint2 point) =>
             TryAsPolygonByItsSides(triangle, out GeoPolygon2 polygon, out GeoLine2 hull)
                 ? polygon.GetClosestPointOnBoundary(point)
-                : hull.GetClosestPointOnBoundary(point);
+                : Projection2.ProjectToLine(hull, point, default(Tolerance));
 
         /// <summary>
         /// Gets the shortest segment leaving the edges of a triangle and landing on a point, using the default tolerance.
@@ -575,7 +603,7 @@ namespace GeometryHelper.Core
             new GeoLine2(
                 TryAsPolygonByItsSides(triangle, out GeoPolygon2 polygon, out GeoLine2 hull)
                     ? Projection2.ProjectToPolygon(polygon, point, default(Tolerance))
-                    : Projection2.ProjectToLine(hull, point, tolerance),
+                    : Projection2.ProjectToLine(hull, point, default(Tolerance)),
                 point
             );
 

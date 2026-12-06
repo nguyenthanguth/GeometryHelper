@@ -111,12 +111,15 @@ namespace GeometryHelper.Core
             // produce one straight segment and drops the junction whether anyone decided to or not.
 
             // Check if the junction point is collinear with the previous vertex in first
-            // and the second vertex in second. If it is, there is no corner/bend at the junction.
-            bool carriesNoBend = Containment2.IsPointOn(
-                new GeoLine2(vertices[junction - 1], second[1]),
-                vertices[junction],
-                tolerance
-            );
+            // and the second vertex in second. A hairpin turn back onto the previous vertex is a bend,
+            // never collinear (removing it would collapse the polyline onto two identical vertices).
+            bool carriesNoBend =
+                !vertices[junction - 1].IsEqualTo(second[1], tolerance)
+                && Containment2.IsPointOn(
+                    new GeoLine2(vertices[junction - 1], second[1]),
+                    vertices[junction],
+                    tolerance
+                );
 
             if (carriesNoBend)
             {
@@ -232,7 +235,7 @@ namespace GeometryHelper.Core
                 // would let a run finish with two identical vertices. The trusted constructor used at
                 // the end does not filter those out, so a caller could be handed a polyline the public
                 // constructor rejects. Turning the segment away here keeps that from ever arising.
-                if (line.StartPoint.IsEqualTo(line.EndPoint, tolerance))
+                if (!line.IsValid || line.StartPoint.IsEqualTo(line.EndPoint, tolerance))
                 {
                     continue;
                 }
@@ -314,7 +317,7 @@ namespace GeometryHelper.Core
             {
                 // See Join: a segment whose ends coincide would reach the end as a pair of identical
                 // vertices, which the trusted constructor does not filter and the public one rejects.
-                if (line.StartPoint.IsEqualTo(line.EndPoint, tolerance))
+                if (!line.IsValid || line.StartPoint.IsEqualTo(line.EndPoint, tolerance))
                 {
                     continue;
                 }
@@ -463,9 +466,22 @@ namespace GeometryHelper.Core
                 _tolerance = tolerance;
 
                 // A tolerance of zero would divide by zero, and cells far finer than the numbers being
-                // binned buy nothing, so the size has a floor. Cells wider than the tolerance do no
-                // harm: searching the neighbours still brackets every candidate.
-                _cellSize = Math.Max(tolerance.EqualPoint, 1E-9);
+                // binned buy nothing, so the size has a floor. Also keep coordinates well inside long range
+                // so CellOf never overflows into a single bucket at large coordinates.
+                double maxCoord = 0.0;
+                for (int i = 0; i < segments.Count; i++)
+                {
+                    GeoLine2 seg = segments[i];
+                    maxCoord = Math.Max(
+                        maxCoord,
+                        Math.Max(
+                            Math.Max(Math.Abs(seg.StartPoint.X), Math.Abs(seg.StartPoint.Y)),
+                            Math.Max(Math.Abs(seg.EndPoint.X), Math.Abs(seg.EndPoint.Y))
+                        )
+                    );
+                }
+
+                _cellSize = Math.Max(Math.Max(tolerance.EqualPoint, 1E-9), maxCoord * 1E-15);
 
                 for (int i = 0; i < segments.Count; i++)
                 {

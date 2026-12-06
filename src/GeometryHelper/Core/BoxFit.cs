@@ -127,8 +127,21 @@ namespace GeometryHelper.Core
             out double maxT
         )
         {
-            double length = direction.Length;
-            along = length > 0.0 ? direction.Multiply(1.0 / length) : new GeoVector2(1.0, 0.0);
+            double dx = direction.X;
+            double dy = direction.Y;
+            double length = Distance2.Hypot(dx, dy);
+
+            if (!Guard.IsFinite(length))
+            {
+                dx *= 0.5;
+                dy *= 0.5;
+                length = Distance2.Hypot(dx, dy);
+            }
+
+            along =
+                length > 0.0 && Guard.IsFinite(length)
+                    ? new GeoVector2(dx / length, dy / length)
+                    : new GeoVector2(1.0, 0.0);
             across = new GeoVector2(-along.Y, along.X);
             minS = double.PositiveInfinity;
             maxS = double.NegativeInfinity;
@@ -161,8 +174,8 @@ namespace GeometryHelper.Core
             double maxT
         )
         {
-            double s0 = (minS + maxS) * 0.5;
-            double t0 = (minT + maxT) * 0.5;
+            double s0 = 0.5 * minS + 0.5 * maxS;
+            double t0 = 0.5 * minT + 0.5 * maxT;
             var centre = new GeoPoint2(along.X * s0 + across.X * t0, along.Y * s0 + across.Y * t0);
 
             return new GeoRectangle2(centre, maxS - minS, maxT - minT, Math.Atan2(along.Y, along.X));

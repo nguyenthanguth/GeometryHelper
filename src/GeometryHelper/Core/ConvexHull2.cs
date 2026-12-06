@@ -154,10 +154,48 @@ namespace GeometryHelper.Core
         }
 
         /// <summary>
-        /// Twice the signed area of the triangle a, b, c: positive when the way from a through b to c turns left.
+        /// Twice the signed area of the triangle a, b, c (or a positively scaled equivalent at extreme coordinates):
+        /// positive when the way from a through b to c turns left.
         /// </summary>
-        private static double Cross(GeoPoint2 a, GeoPoint2 b, GeoPoint2 c) =>
-            (b.X - a.X) * (c.Y - a.Y) - (b.Y - a.Y) * (c.X - a.X);
+        internal static double Cross(GeoPoint2 a, GeoPoint2 b, GeoPoint2 c)
+        {
+            double abx = b.X - a.X;
+            double aby = b.Y - a.Y;
+            double acx = c.X - a.X;
+            double acy = c.Y - a.Y;
+            double scale = Math.Max(Math.Max(Math.Abs(abx), Math.Abs(aby)), Math.Max(Math.Abs(acx), Math.Abs(acy)));
+
+            if (scale == 0.0)
+            {
+                return 0.0;
+            }
+
+            if (scale <= 1E150 && scale >= 1E-150)
+            {
+                return abx * acy - aby * acx;
+            }
+
+            if (!Guard.IsFinite(scale))
+            {
+                if (!a.IsValid || !b.IsValid || !c.IsValid)
+                {
+                    return double.NaN;
+                }
+
+                abx = 0.5 * b.X - 0.5 * a.X;
+                aby = 0.5 * b.Y - 0.5 * a.Y;
+                acx = 0.5 * c.X - 0.5 * a.X;
+                acy = 0.5 * c.Y - 0.5 * a.Y;
+                scale = Math.Max(Math.Max(Math.Abs(abx), Math.Abs(aby)), Math.Max(Math.Abs(acx), Math.Abs(acy)));
+                if (scale == 0.0)
+                {
+                    return 0.0;
+                }
+            }
+
+            double inv = 1.0 / scale;
+            return (abx * inv) * (acy * inv) - (aby * inv) * (acx * inv);
+        }
 
         /// <summary>
         /// Takes out of a convex polygon the corners that stand within a tolerance of the segment between their
@@ -239,9 +277,34 @@ namespace GeometryHelper.Core
         {
             double dx = b.X - a.X,
                 dy = b.Y - a.Y;
-            double length2 = dx * dx + dy * dy;
-            double t =
-                length2 > 0.0 ? Math.Max(0.0, Math.Min(1.0, ((p.X - a.X) * dx + (p.Y - a.Y) * dy) / length2)) : 0.0;
+            double length = Distance2.Hypot(dx, dy);
+
+            if (!(length > 0.0))
+            {
+                return p.DistanceTo(a);
+            }
+
+            if (!Guard.IsFinite(length))
+            {
+                dx = 0.5 * b.X - 0.5 * a.X;
+                dy = 0.5 * b.Y - 0.5 * a.Y;
+                length = Distance2.Hypot(dx, dy);
+                if (!(length > 0.0) || !Guard.IsFinite(length))
+                {
+                    return p.DistanceTo(a);
+                }
+
+                double ux2 = dx / length;
+                double uy2 = dy / length;
+                double s2 = (0.5 * p.X - 0.5 * a.X) * ux2 + (0.5 * p.Y - 0.5 * a.Y) * uy2;
+                double t2 = Math.Max(0.0, Math.Min(1.0, s2 / length));
+                return p.DistanceTo(new GeoPoint2(a.X * (1.0 - t2) + b.X * t2, a.Y * (1.0 - t2) + b.Y * t2));
+            }
+
+            double ux = dx / length;
+            double uy = dy / length;
+            double s = (p.X - a.X) * ux + (p.Y - a.Y) * uy;
+            double t = Math.Max(0.0, Math.Min(1.0, s / length));
 
             return p.DistanceTo(new GeoPoint2(a.X + t * dx, a.Y + t * dy));
         }

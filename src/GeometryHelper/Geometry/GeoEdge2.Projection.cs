@@ -112,9 +112,14 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public GeoLine2 GetShortestLineTo(GeoCircle2 circle, Tolerance tolerance)
         {
-            // A circle is an arc sweeping a whole turn, so both cases go the same way.
-            return IsArc
-                ? Core.Arc2.GetShortestLineTo(ToArc(), circle, tolerance)
+            // A circle is an arc sweeping a whole turn, so both cases go the same way; a circle of radius nought is its centre.
+            if (IsArc)
+            {
+                return Core.Arc2.GetShortestLineTo(ToArc(), circle, tolerance);
+            }
+
+            return circle.Radius <= 0.0
+                ? Core.Projection2.GetShortestLineTo(ToLine(), circle, tolerance)
                 : Core.Arc2.GetShortestLineTo(Core.Arc2.AsArc(circle), ToLine(), tolerance).Reverse();
         }
 

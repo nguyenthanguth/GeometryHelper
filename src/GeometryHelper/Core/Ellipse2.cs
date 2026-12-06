@@ -740,7 +740,7 @@ namespace GeometryHelper.Core
             double dx = ellipse.MajorRadius * cos - along;
             double dy = ellipse.MinorRadius * sin - across;
 
-            return Math.Sqrt(dx * dx + dy * dy);
+            return Distance2.Hypot(dx, dy);
         }
 
         /// <summary>
@@ -755,7 +755,7 @@ namespace GeometryHelper.Core
         {
             double scaled = along * (ellipse.MinorRadius / ellipse.MajorRadius);
 
-            return Math.Sqrt(scaled * scaled + across * across) - ellipse.MinorRadius;
+            return Distance2.Hypot(scaled, across) - ellipse.MinorRadius;
         }
 
         /// <summary>
@@ -926,7 +926,8 @@ namespace GeometryHelper.Core
             // ab / (a² sin² + b² cos²)^½ is the radius of the circle that would give the same sag; a circle's own radius.
             // The circle's step, 2 acos(1 - error / radius), written as the arc sine of the half-angle so that a tolerance
             // far below the radius keeps its digits: the arc cosine of a number a hair under one loses a third of them.
-            double radius = a * b / Math.Sqrt(a * a * sin * sin + b * b * cos * cos);
+            double denom = Distance2.Hypot(a * sin, b * cos);
+            double radius = a * (b / denom);
             double share = error / (2.0 * radius);
 
             return share >= 1.0 ? FullTurn : 4.0 * Math.Asin(Math.Sqrt(share));
@@ -941,8 +942,9 @@ namespace GeometryHelper.Core
             double sin = Math.Sin(middle);
             double cos = Math.Cos(middle);
             double quarter = Math.Sin(0.25 * step);
+            double denom = Distance2.Hypot(a * sin, b * cos);
 
-            return 2.0 * quarter * quarter * a * b / Math.Sqrt(a * a * sin * sin + b * b * cos * cos);
+            return 2.0 * quarter * quarter * (a * (b / denom));
         }
 
         private static GeoPoint2[] BySpacing(GeoEllipse2 ellipse, double spacing, bool closed)

@@ -50,11 +50,41 @@ namespace GeometryHelper.Core
         /// <returns>The parameter value t along the line, or 0 for a degenerate segment.</returns>
         public static double GetParameterAtPoint(GeoLine2 line, GeoPoint2 point, Tolerance tolerance)
         {
-            GeoVector2 dir = line.Direction;
-            double lenSq = dir.LengthSquared;
-            if (lenSq <= tolerance.EqualPoint * tolerance.EqualPoint)
+            double dx = line.EndPoint.X - line.StartPoint.X;
+            double dy = line.EndPoint.Y - line.StartPoint.Y;
+            double length = Distance2.Hypot(dx, dy);
+
+            if (!Guard.IsFinite(length))
+            {
+                if (!line.IsValid)
+                {
+                    return 0.0;
+                }
+
+                dx = 0.5 * line.EndPoint.X - 0.5 * line.StartPoint.X;
+                dy = 0.5 * line.EndPoint.Y - 0.5 * line.StartPoint.Y;
+                length = Distance2.Hypot(dx, dy);
+                if (!(length > 0.5 * tolerance.EqualPoint) || !Guard.IsFinite(length))
+                {
+                    return 0.0;
+                }
+
+                double hux = dx / length;
+                double huy = dy / length;
+                return (
+                        (0.5 * point.X - 0.5 * line.StartPoint.X) * hux
+                        + (0.5 * point.Y - 0.5 * line.StartPoint.Y) * huy
+                    ) / length;
+            }
+
+            if (!(length > tolerance.EqualPoint))
+            {
                 return 0.0;
-            return line.StartPoint.GetVectorTo(point).DotProduct(dir) / lenSq;
+            }
+
+            double ux = dx / length;
+            double uy = dy / length;
+            return ((point.X - line.StartPoint.X) * ux + (point.Y - line.StartPoint.Y) * uy) / length;
         }
 
         /// <summary>

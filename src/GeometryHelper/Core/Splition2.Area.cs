@@ -155,16 +155,12 @@ namespace GeometryHelper.Core
             }
 
             GeoCoordinateSystem3 frame = GeoCoordinateSystem3.Global;
-            GeoFace3 lifted;
+            GeoFace3 lifted = LiftedAsItIs(frame, face, tolerance);
 
-            try
+            if (lifted == null)
             {
-                lifted = PlanarMap.ToFace3(frame, face);
-            }
-            catch (ArgumentException)
-            {
-                // A boundary or a hole that encloses no area within the global tolerance, which a polygon of the plane may
-                // and one of space may not: the face is not cut, and comes back whole, as for a cutter of no length.
+                // A boundary or a hole that encloses no area, which a polygon of the plane may and one of space may not:
+                // the face is not cut, and comes back whole, as for a cutter of no length.
                 left = new[] { face };
                 right = new GeoFace2[0];
                 return false;
@@ -269,15 +265,21 @@ namespace GeometryHelper.Core
             GeoVector2 direction = cutter.Direction;
 
             // A cutter with an end that is not a finite point cuts nothing.
-            if (direction.IsZeroLength(tolerance) || !cutter.IsValid)
+            if (!cutter.IsValid || direction.IsZeroLength(tolerance))
+            {
+                return false;
+            }
+
+            double length = Distance2.Hypot(direction.X, direction.Y);
+            if (!(length > 0.0) || !Guard.IsFinite(length))
             {
                 return false;
             }
 
             GeoCoordinateSystem3 frame = GeoCoordinateSystem3.Global;
-            GeoVector3 along = PlanarMap.ToVector3(frame, direction);
+            GeoVector3 normal = new GeoVector3(-direction.Y / length, direction.X / length, 0.0);
 
-            plane = new GeoPlane3(PlanarMap.ToPoint3(frame, cutter.StartPoint), GeoVector3.ZAxis.CrossProduct(along));
+            plane = new GeoPlane3(PlanarMap.ToPoint3(frame, cutter.StartPoint), normal);
 
             return true;
         }
@@ -334,20 +336,61 @@ namespace GeometryHelper.Core
         /// Pieces cut in space laid back in the plane corner for corner: they were built at the tolerance asked, and
         /// the global one would drop a side shorter than it, and with it the place the cut ended.
         /// </summary>
+        private static GeoFace3 LiftedAsItIs(GeoCoordinateSystem3 frame, GeoFace2 face, Tolerance tolerance)
+        {
+            GeoPolygon3 boundary = LiftedAsItIs(frame, face.Boundary);
+            if (boundary == null)
+            {
+                return null;
+            }
+
+            if (face.Holes.Count == 0)
+            {
+                return new GeoFace3(boundary);
+            }
+
+            var holes = new List<GeoPolygon3>(face.Holes.Count);
+
+            foreach (GeoPolygon2 hole in face.Holes)
+            {
+                GeoPolygon3 liftedHole = LiftedAsItIs(frame, hole);
+                if (liftedHole == null)
+                {
+                    return null;
+                }
+
+                holes.Add(liftedHole);
+            }
+
+            try
+            {
+                return new GeoFace3(boundary, holes, tolerance);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        private static GeoPolygon2 FlattenAsItIs(GeoCoordinateSystem3 frame, GeoPolygon3 polygon)
+        {
+            var corners = new GeoPoint2[polygon.VertexCount];
+
+            for (int j = 0; j < corners.Length; j++)
+            {
+                corners[j] = PlanarMap.ProjectToPoint2(frame, polygon[j]);
+            }
+
+            return new GeoPolygon2(corners, corners.Length);
+        }
+
         private static GeoPolygon2[] FlattenAsTheyAre(GeoCoordinateSystem3 frame, GeoPolygon3[] polygons)
         {
             var result = new GeoPolygon2[polygons.Length];
 
             for (int i = 0; i < polygons.Length; i++)
             {
-                var corners = new GeoPoint2[polygons[i].VertexCount];
-
-                for (int j = 0; j < corners.Length; j++)
-                {
-                    corners[j] = PlanarMap.ProjectToPoint2(frame, polygons[i][j]);
-                }
-
-                result[i] = new GeoPolygon2(corners, corners.Length);
+                result[i] = FlattenAsItIs(frame, polygons[i]);
             }
 
             return result;
@@ -359,7 +402,23 @@ namespace GeometryHelper.Core
 
             for (int i = 0; i < faces.Length; i++)
             {
-                result[i] = PlanarMap.ProjectToFace2WithinGlobal(frame, faces[i]);
+                GeoPolygon2 boundary = FlattenAsItIs(frame, faces[i].Boundary);
+
+                if (faces[i].Holes.Count == 0)
+                {
+                    result[i] = new GeoFace2(boundary);
+                }
+                else
+                {
+                    var holes = new List<GeoPolygon2>(faces[i].Holes.Count);
+
+                    foreach (GeoPolygon3 hole in faces[i].Holes)
+                    {
+                        holes.Add(FlattenAsItIs(frame, hole));
+                    }
+
+                    result[i] = new GeoFace2(boundary, holes);
+                }
             }
 
             return result;

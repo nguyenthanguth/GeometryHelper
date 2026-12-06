@@ -229,54 +229,71 @@ namespace GeometryHelper.Core
         )
         {
             GeoVector2 between = first.GetVectorTo(second);
-            double apart = between.Length;
+            double apart = Distance2.Hypot(between.X, between.Y);
 
             if (
-                apart <= tolerance.EqualPoint
-                || apart > firstRadius + secondRadius
-                || apart < Math.Abs(firstRadius - secondRadius)
+                !Guard.IsFinite(apart)
+                || apart <= tolerance.EqualPoint
+                || apart > firstRadius + secondRadius + tolerance.EqualPoint
+                || apart < Math.Abs(firstRadius - secondRadius) - tolerance.EqualPoint
             )
             {
                 return;
             }
 
-            // Worked from the smaller circle, as Intersection2 does. From the circle of radius 2.5E8 behind an edge 100
-            // long of bulge 1E-7, the half chord to a circle of radius 40 is the root of the difference of two squares
-            // near 6E16 and came out 0.076 off, so a miter beside a nearly flat edge was run on to the wrong point. The
-            // difference of the squared radii is the product of their difference and their sum, as Intersection2 takes it.
-            var unit = new GeoVector2(between.X / apart, between.Y / apart);
-
-            if (secondRadius < firstRadius)
+            // Internal tangency within tolerance: place the touch midway between the two rims on the line of centres.
+            if (apart < Math.Abs(firstRadius - secondRadius))
             {
-                double back =
-                    ((secondRadius - firstRadius) * (secondRadius + firstRadius) + apart * apart) / (2.0 * apart);
-                double remaining = secondRadius * secondRadius - back * back;
-                double half = remaining <= 0.0 ? 0.0 : Math.Sqrt(remaining);
-                double footX = second.X - unit.X * back;
-                double footY = second.Y - unit.Y * back;
-
-                found.Add(new GeoPoint2(footX - unit.Y * half, footY + unit.X * half));
-
-                if (half > 0.0)
+                double side = firstRadius >= secondRadius ? 1.0 : -1.0;
+                double ux = side * between.X / apart;
+                double uy = side * between.Y / apart;
+                double reach = 0.5 * firstRadius + 0.5 * secondRadius;
+                GeoPoint2 touch = new GeoPoint2(
+                    0.5 * first.X + 0.5 * second.X + reach * ux,
+                    0.5 * first.Y + 0.5 * second.Y + reach * uy
+                );
+                if (touch.IsValid)
                 {
-                    found.Add(new GeoPoint2(footX + unit.Y * half, footY - unit.X * half));
+                    found.Add(touch);
                 }
 
                 return;
             }
 
-            double along =
-                ((firstRadius - secondRadius) * (firstRadius + secondRadius) + apart * apart) / (2.0 * apart);
-            double square = firstRadius * firstRadius - along * along;
-            double across = square <= 0.0 ? 0.0 : Math.Sqrt(square);
+            Intersection2.SolveCircleRadical(
+                first,
+                firstRadius,
+                second,
+                secondRadius,
+                apart,
+                out GeoPoint2 foot,
+                out double half,
+                out double rx,
+                out double ry,
+                out _
+            );
 
-            GeoPoint2 middle = first.Add(unit.Multiply(along));
-
-            found.Add(new GeoPoint2(middle.X - unit.Y * across, middle.Y + unit.X * across));
-
-            if (across > 0.0)
+            if (!foot.IsValid)
             {
-                found.Add(new GeoPoint2(middle.X + unit.Y * across, middle.Y - unit.X * across));
+                return;
+            }
+
+            if (half > 0.0)
+            {
+                GeoPoint2 p1 = new GeoPoint2(foot.X + rx, foot.Y + ry);
+                GeoPoint2 p2 = new GeoPoint2(foot.X - rx, foot.Y - ry);
+                if (p1.IsValid)
+                {
+                    found.Add(p1);
+                }
+                if (p2.IsValid)
+                {
+                    found.Add(p2);
+                }
+            }
+            else
+            {
+                found.Add(foot);
             }
         }
 
@@ -330,6 +347,11 @@ namespace GeometryHelper.Core
             if (swept < 0.0)
             {
                 swept += full;
+            }
+
+            if (swept == 0.0)
+            {
+                return 0.0;
             }
 
             return counterClockwise ? swept : swept - full;

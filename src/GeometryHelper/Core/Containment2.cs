@@ -213,11 +213,10 @@ namespace GeometryHelper.Core
 
             double halfW = rect.Width * 0.5;
             double halfH = rect.Height * 0.5;
+            double overX = Math.Max(0.0, Math.Abs(localX) - halfW);
+            double overY = Math.Max(0.0, Math.Abs(localY) - halfH);
 
-            return localX >= -halfW - tolerance.EqualPoint
-                && localX <= halfW + tolerance.EqualPoint
-                && localY >= -halfH - tolerance.EqualPoint
-                && localY <= halfH + tolerance.EqualPoint;
+            return Distance2.Hypot(overX, overY) <= tolerance.EqualPoint;
         }
 
         /// <summary>
@@ -261,16 +260,26 @@ namespace GeometryHelper.Core
                 GeoPoint2 p1 = poly[i];
                 GeoPoint2 p2 = poly[j];
 
-                if (
-                    ((p1.Y > point.Y) != (p2.Y > point.Y))
-                    && (point.X < (p2.X - p1.X) * (point.Y - p1.Y) / (p2.Y - p1.Y) + p1.X)
-                )
+                if (CrossesRay(p1, p2, point))
                 {
                     inside = !inside;
                 }
             }
 
             return inside && IsFinite(poly);
+        }
+
+        private static bool CrossesRay(GeoPoint2 p1, GeoPoint2 p2, GeoPoint2 point)
+        {
+            if ((p1.Y > point.Y) == (p2.Y > point.Y))
+            {
+                return false;
+            }
+
+            double t = (point.Y - p1.Y) / (p2.Y - p1.Y);
+            double dx = p2.X - p1.X;
+            double crossX = Guard.IsFinite(dx) ? p1.X + dx * t : p1.X * (1.0 - t) + p2.X * t;
+            return point.X < crossX;
         }
 
         /// <summary>
@@ -370,31 +379,23 @@ namespace GeometryHelper.Core
             double halfW = rect.Width * 0.5;
             double halfH = rect.Height * 0.5;
 
-            double distX = halfW - absX;
-            double distY = halfH - absY;
+            double overX = Math.Max(0.0, absX - halfW);
+            double overY = Math.Max(0.0, absY - halfH);
+            double outsideDist = Distance2.Hypot(overX, overY);
 
-            // Outside bounding extent + tolerance
-            if (distX < -tolerance.EqualPoint || distY < -tolerance.EqualPoint)
+            // Outside boundary + Euclidean tolerance (also rejects NaN).
+            if (!(outsideDist <= tolerance.EqualPoint))
             {
                 return PointLocation.OutSide;
             }
 
-            // On one of the boundaries
-            if (
-                (Math.Abs(distX) <= tolerance.EqualPoint && absY <= halfH + tolerance.EqualPoint)
-                || (Math.Abs(distY) <= tolerance.EqualPoint && absX <= halfW + tolerance.EqualPoint)
-            )
+            if (outsideDist > 0.0)
             {
                 return PointLocation.OnSide;
             }
 
-            // Strictly inside
-            if (distX > tolerance.EqualPoint && distY > tolerance.EqualPoint)
-            {
-                return PointLocation.Inside;
-            }
-
-            return PointLocation.OutSide;
+            double insideDist = Math.Min(halfW - absX, halfH - absY);
+            return insideDist <= tolerance.EqualPoint ? PointLocation.OnSide : PointLocation.Inside;
         }
 
         /// <summary>
@@ -434,10 +435,7 @@ namespace GeometryHelper.Core
                 GeoPoint2 p1 = poly[i];
                 GeoPoint2 p2 = poly[j];
 
-                if (
-                    ((p1.Y > point.Y) != (p2.Y > point.Y))
-                    && (point.X < (p2.X - p1.X) * (point.Y - p1.Y) / (p2.Y - p1.Y) + p1.X)
-                )
+                if (CrossesRay(p1, p2, point))
                 {
                     inside = !inside;
                 }
@@ -651,8 +649,7 @@ namespace GeometryHelper.Core
         /// <summary>
         /// Twice the signed area of the corner a, b, point: positive when the point lies to the left of a to b.
         /// </summary>
-        private static double SideOf(GeoPoint2 a, GeoPoint2 b, GeoPoint2 point) =>
-            (b.X - a.X) * (point.Y - a.Y) - (b.Y - a.Y) * (point.X - a.X);
+        private static double SideOf(GeoPoint2 a, GeoPoint2 b, GeoPoint2 point) => ConvexHull2.Cross(a, b, point);
 
         #endregion
 
@@ -865,18 +862,64 @@ namespace GeometryHelper.Core
         /// <exception cref="InvalidOperationException">Thrown when the segment is too short to have a direction.</exception>
         public static LineSide GetSide(GeoLine2 line, GeoPoint2 point, Tolerance tolerance)
         {
-            GeoVector2 along = line.StartPoint.GetVectorTo(line.EndPoint);
-            double length = along.Length;
+            Guard.Argument(line.IsValid, nameof(line), Guard.NotFiniteShape);
+            Guard.Argument(point.IsValid, nameof(point), Guard.NotFinitePoint);
 
-            if (length <= tolerance.EqualPoint)
+            double dx = line.EndPoint.X - line.StartPoint.X;
+            double dy = line.EndPoint.Y - line.StartPoint.Y;
+            double length = Distance2.Hypot(dx, dy);
+
+            if (!Guard.IsFinite(length))
+            {
+                dx = 0.5 * line.EndPoint.X - 0.5 * line.StartPoint.X;
+                dy = 0.5 * line.EndPoint.Y - 0.5 * line.StartPoint.Y;
+                length = Distance2.Hypot(dx, dy);
+                if (!(length > 0.5 * tolerance.EqualPoint))
+                {
+                    throw new InvalidOperationException(
+                        "A segment shorter than the tolerance has no direction, so it has no sides."
+                    );
+                }
+
+                double ux2 = dx / length;
+                double uy2 = dy / length;
+                double halfOffset =
+                    ux2 * (0.5 * point.Y - 0.5 * line.StartPoint.Y) - uy2 * (0.5 * point.X - 0.5 * line.StartPoint.X);
+
+                if (Math.Abs(halfOffset) <= 0.5 * tolerance.EqualPoint)
+                {
+                    return LineSide.On;
+                }
+
+                return halfOffset > 0.0 ? LineSide.Left : LineSide.Right;
+            }
+
+            if (!(length > tolerance.EqualPoint))
             {
                 throw new InvalidOperationException(
                     "A segment shorter than the tolerance has no direction, so it has no sides."
                 );
             }
 
-            // The cross product divided by the length is the distance off the line, signed by the side.
-            double offset = along.CrossProduct(line.StartPoint.GetVectorTo(point)) / length;
+            // Use the unit direction so the cross product equals the signed distance off the line without overflowing.
+            double ux = dx / length;
+            double uy = dy / length;
+            double px = point.X - line.StartPoint.X;
+            double py = point.Y - line.StartPoint.Y;
+            double offset = ux * py - uy * px;
+
+            if (!Guard.IsFinite(offset))
+            {
+                double halfOffset =
+                    ux * (0.5 * point.Y - 0.5 * line.StartPoint.Y) - uy * (0.5 * point.X - 0.5 * line.StartPoint.X);
+
+                if (Math.Abs(halfOffset) <= 0.5 * tolerance.EqualPoint)
+                {
+                    return LineSide.On;
+                }
+
+                return halfOffset > 0.0 ? LineSide.Left : LineSide.Right;
+            }
 
             if (Math.Abs(offset) <= tolerance.EqualPoint)
             {
@@ -905,6 +948,9 @@ namespace GeometryHelper.Core
             if (chain == null)
                 throw new ArgumentNullException(nameof(chain));
 
+            if (!point.IsValid || !ArcChain2.IsFinite(chain))
+                return false;
+
             return ArcChain2.DistanceTo(ArcChain2.EdgesOf(chain), point) <= tolerance.EqualPoint;
         }
 
@@ -922,6 +968,9 @@ namespace GeometryHelper.Core
         {
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
+
+            if (!point.IsValid || !ArcChain2.IsFinite(loop))
+                return false;
 
             return ArcChain2.DistanceTo(ArcChain2.EdgesOf(loop), point) <= tolerance.EqualPoint;
         }

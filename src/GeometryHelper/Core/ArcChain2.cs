@@ -20,6 +20,18 @@ namespace GeometryHelper.Core
         private static Tolerance Exactly => default(Tolerance);
 
         /// <summary>
+        /// Whether every vertex and every bulge of a chain is finite.
+        /// </summary>
+        internal static bool IsFinite(GeoPolylineArc2 chain) =>
+            Guard.AreValid(chain.Vertices) && Guard.AreFinite(chain.Bulges);
+
+        /// <summary>
+        /// Whether every vertex and every bulge of a loop is finite.
+        /// </summary>
+        internal static bool IsFinite(GeoPolygonArc2 loop) =>
+            Guard.AreValid(loop.Vertices) && Guard.AreFinite(loop.Bulges);
+
+        /// <summary>
         /// Gets the edges of a chain, in order.
         /// </summary>
         internal static List<GeoEdge2> EdgesOf(GeoPolylineArc2 chain)
@@ -1153,9 +1165,18 @@ namespace GeometryHelper.Core
                         restStart = cuts[next];
                         rest = after;
                     }
-                    else if (parameter <= 0.0 && current.Count > 0)
+                    else if (
+                        current.Count > 0
+                        && (
+                            parameter <= 0.0
+                            || (
+                                parameter < 1.0
+                                && rest.GetPointAtParameter(parameter).IsEqualTo(rest.StartPoint, tolerance)
+                            )
+                        )
+                    )
                     {
-                        // The cut lands on the vertex this edge starts at, so the run ends there whole.
+                        // The cut lands on or within the tolerance of the vertex this edge starts at, so the run ends there whole.
                         runs.Add(current);
                         current = new List<GeoEdge2>();
                     }
@@ -1193,6 +1214,11 @@ namespace GeometryHelper.Core
         /// </remarks>
         internal static bool Encloses(GeoPolygonArc2 loop, GeoPoint2 point)
         {
+            if (!point.IsValid || !IsFinite(loop))
+            {
+                return false;
+            }
+
             // The straight loop through the vertices, by crossings of the ray from the point towards +X: a chord counts
             // when it spans the point's Y, half-open, and the point lies before it.
             bool inside = false;
@@ -1217,7 +1243,7 @@ namespace GeometryHelper.Core
                 }
             }
 
-            return inside && Finite(loop);
+            return inside;
         }
 
         /// <summary>

@@ -109,6 +109,11 @@ namespace GeometryHelper.Core
         /// <returns>The closest point on the circle boundary.</returns>
         public static GeoPoint2 ProjectToCircle(GeoCircle2 circle, GeoPoint2 point, Tolerance tolerance)
         {
+            if (!point.IsValid || !circle.IsValid)
+            {
+                return new GeoPoint2(double.NaN, double.NaN);
+            }
+
             GeoVector2 dir = circle.Center.GetVectorTo(point);
             if (!dir.TryGetNormal(out GeoVector2 normal, tolerance))
             {
@@ -216,7 +221,7 @@ namespace GeometryHelper.Core
                 return new GeoPoint2(double.NaN, double.NaN);
             }
 
-            double minDistanceSq = double.MaxValue;
+            double minDistance = double.PositiveInfinity;
             GeoPoint2 closestPoint = poly[0];
             Tolerance sides = Exactly;
 
@@ -224,10 +229,10 @@ namespace GeometryHelper.Core
             {
                 GeoLine2 edge = poly.GetEdgeAt(i);
                 GeoPoint2 proj = ProjectToLine(edge, point, sides);
-                double dSq = Distance2.GetDistanceSquaredTo(point, proj);
-                if (dSq < minDistanceSq)
+                double d = Distance2.DistanceTo(point, proj);
+                if (d < minDistance)
                 {
-                    minDistanceSq = dSq;
+                    minDistance = d;
                     closestPoint = proj;
                 }
             }
@@ -319,7 +324,7 @@ namespace GeometryHelper.Core
                 return new GeoPoint2(double.NaN, double.NaN);
             }
 
-            double minDistanceSq = double.MaxValue;
+            double minDistance = double.PositiveInfinity;
             GeoPoint2 closestPoint = polyline[0];
             Tolerance sides = Exactly;
 
@@ -327,10 +332,10 @@ namespace GeometryHelper.Core
             {
                 GeoLine2 edge = polyline.GetEdgeAt(i);
                 GeoPoint2 proj = ProjectToLine(edge, point, sides);
-                double dSq = Distance2.GetDistanceSquaredTo(point, proj);
-                if (dSq < minDistanceSq)
+                double d = Distance2.DistanceTo(point, proj);
+                if (d < minDistance)
                 {
-                    minDistanceSq = dSq;
+                    minDistance = d;
                     closestPoint = proj;
                 }
             }
@@ -362,14 +367,34 @@ namespace GeometryHelper.Core
         /// <returns>The vector projection along the axis, or the zero vector for a degenerate axis.</returns>
         public static GeoVector2 Project(GeoVector2 vector, GeoVector2 axis, Tolerance tolerance)
         {
-            double lenSq = axis.LengthSquared;
-            if (lenSq <= tolerance.EqualVector * tolerance.EqualVector)
+            double ax = axis.X;
+            double ay = axis.Y;
+            double length = Distance2.Hypot(ax, ay);
+
+            if (!Guard.IsFinite(length))
+            {
+                if (!axis.IsValid)
+                {
+                    return GeoVector2.Zero;
+                }
+
+                ax *= 0.5;
+                ay *= 0.5;
+                length = Distance2.Hypot(ax, ay);
+                if (!(length > 0.5 * tolerance.EqualVector) || !Guard.IsFinite(length))
+                {
+                    return GeoVector2.Zero;
+                }
+            }
+            else if (!(length > tolerance.EqualVector))
             {
                 return GeoVector2.Zero;
             }
 
-            double scale = vector.DotProduct(axis) / lenSq;
-            return axis.Multiply(scale);
+            double ux = ax / length;
+            double uy = ay / length;
+            double along = vector.X * ux + vector.Y * uy;
+            return new GeoVector2(along * ux, along * uy);
         }
 
         #endregion
