@@ -494,8 +494,36 @@ namespace GeometryHelper.Dwg
             _object.Add(79, ortho);
             _object.Add(146, elevation);
 
+            H();
+            ulong visualStyle = 0;
+
             if (R2007Plus)
             {
+                H();
+                visualStyle = H();
+                H();
+            }
+
+            ulong namedUcs = H();
+            ulong baseUcs = H();
+
+            if (namedUcs != 0)
+            {
+                _object.Add(345, namedUcs);
+            }
+
+            if (baseUcs != 0)
+            {
+                _object.Add(346, baseUcs);
+            }
+
+            if (R2007Plus)
+            {
+                if (visualStyle != 0)
+                {
+                    _object.Add(348, visualStyle);
+                }
+
                 _object.Add(60, gridFlags);
                 _object.Add(61, gridMajor);
                 _object.Add(292, defaultLighting);

@@ -183,7 +183,7 @@ namespace GeometryHelper.Dwg
                 fitTolerance = _data.BitDouble();
                 startTangent = _data.Point3();
                 endTangent = _data.Point3();
-                fits = Count(_data.BitLong());
+                fits = Count(_data.BitLong(), 6);
             }
             else if (scenario == 1)
             {
@@ -192,8 +192,8 @@ namespace GeometryHelper.Dwg
                 flags |= _data.Bit() ? 2 : 0;
                 knotTolerance = _data.BitDouble();
                 controlTolerance = _data.BitDouble();
-                knots = Count(_data.BitLong());
-                controls = Count(_data.BitLong());
+                knots = Count(_data.BitLong(), 2);
+                controls = Count(_data.BitLong(), 6);
                 weighted = _data.Bit();
             }
             else
@@ -201,10 +201,10 @@ namespace GeometryHelper.Dwg
                 throw new FormatException("The spline is of the unknown kind " + scenario + ".");
             }
 
-            var knotValues = new List<double>(knots);
-            var controlPoints = new List<GeoPoint3>(controls);
+            var knotValues = new List<double>(InitialCapacity(knots));
+            var controlPoints = new List<GeoPoint3>(InitialCapacity(controls));
             var weights = new List<double>();
-            var fitPoints = new List<GeoPoint3>(fits);
+            var fitPoints = new List<GeoPoint3>(InitialCapacity(fits));
 
             for (int i = 0; i < knots; i++)
             {
@@ -591,9 +591,11 @@ namespace GeometryHelper.Dwg
             DwgColour fillColour = null;
             int fillTransparency = 0;
 
+            // The unknown bit after the line spacing factor, present from R2000 on (ODA 20.4.46).
+            _data.Bit();
+
             if (R2004Plus)
             {
-                _data.Bit();
                 fill = _data.BitLong();
 
                 if ((fill & 1) != 0 || (R2018Plus && (fill & 0x10) != 0))

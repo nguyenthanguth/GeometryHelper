@@ -120,6 +120,8 @@ namespace GeometryHelper.Dwg
 
             _budget -= total;
             var bytes = new byte[total];
+            long copied = 0;
+            var seen = new HashSet<long>();
 
             for (int i = 0; i < pages; i++)
             {
@@ -128,11 +130,19 @@ namespace GeometryHelper.Dwg
                 long from = (long)BitConverter.ToUInt64(_store, (int)page + 8);
                 long size = (long)BitConverter.ToUInt64(_store, (int)page + 24);
 
-                if (from < 0 || size < 0 || from > total || size > total - from)
+                if (
+                    from < 0
+                    || size < 0
+                    || from > total
+                    || size > total - from
+                    || size > total - copied
+                    || !seen.Add(from)
+                )
                 {
                     throw new FormatException("A page of the data store of the DWG runs past its record.");
                 }
 
+                copied += size;
                 Need(page + 32, size);
                 Array.Copy(_store, page + 32, bytes, from, size);
             }

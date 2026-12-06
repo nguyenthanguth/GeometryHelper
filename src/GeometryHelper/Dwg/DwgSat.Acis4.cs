@@ -347,13 +347,28 @@ namespace GeometryHelper.Dwg
                     (normal[0] * major[1] - normal[1] * major[0]) * ratio,
                 };
 
-                if (!(Dot(major, major) > 0.0) || !(Dot(minor, minor) > 0.0))
+                double majorScale = ScaleOf(major);
+                double minorScale = ScaleOf(minor);
+
+                if (
+                    !(majorScale > 0.0)
+                    || double.IsInfinity(majorScale)
+                    || !(minorScale > 0.0)
+                    || double.IsInfinity(minorScale)
+                )
                 {
                     return false;
                 }
 
-                from = AngleOf(centre, major, minor, start);
-                to = Near(start, end) ? from + 2.0 * Math.PI : AngleOf(centre, major, minor, end);
+                from = AngleOf(centre, major, majorScale, minor, minorScale, start);
+                to = Near(start, end)
+                    ? from + 2.0 * Math.PI
+                    : AngleOf(centre, major, majorScale, minor, minorScale, end);
+
+                if (double.IsNaN(from) || double.IsInfinity(from) || double.IsNaN(to) || double.IsInfinity(to))
+                {
+                    return false;
+                }
 
                 while (to <= from)
                 {
@@ -367,11 +382,39 @@ namespace GeometryHelper.Dwg
             return name == "intcurve-curve" && SplineRange(curve, start, end, out from, out to);
         }
 
+        private static double ScaleOf(double[] v) => Math.Max(Math.Abs(v[0]), Math.Max(Math.Abs(v[1]), Math.Abs(v[2])));
+
+        private static double[] Scaled(double[] v, double scale) => new[] { v[0] / scale, v[1] / scale, v[2] / scale };
+
         /// <summary>The angle of a point on an ellipse from its major axis, in [-pi, pi): a point on the axis behind the centre is -pi.</summary>
-        private static double AngleOf(double[] centre, double[] major, double[] minor, double[] point)
+        private static double AngleOf(
+            double[] centre,
+            double[] major,
+            double majorScale,
+            double[] minor,
+            double minorScale,
+            double[] point
+        )
         {
             double[] q = Minus(point, centre);
-            double angle = Math.Atan2(Dot(q, minor) / Dot(minor, minor), Dot(q, major) / Dot(major, major));
+            double qScale = ScaleOf(q);
+
+            if (double.IsNaN(qScale) || double.IsInfinity(qScale))
+            {
+                return double.NaN;
+            }
+
+            if (qScale == 0.0)
+            {
+                return 0.0;
+            }
+
+            double[] qUnit = Scaled(q, qScale);
+            double[] majorUnit = Scaled(major, majorScale);
+            double[] minorUnit = Scaled(minor, minorScale);
+            double x = Dot(qUnit, majorUnit) / Dot(majorUnit, majorUnit);
+            double y = (Dot(qUnit, minorUnit) / Dot(minorUnit, minorUnit)) * (majorScale / minorScale);
+            double angle = Math.Atan2(y, x);
             return angle >= Math.PI - 1E-9 ? angle - 2.0 * Math.PI : angle;
         }
 

@@ -99,12 +99,24 @@ namespace GeometryHelper.Dwg
         /// </summary>
         public static byte[] Image(byte[] block)
         {
-            if (
-                block == null
-                || block.Length < Start.Length + 5 + End.Length
-                || !DwgContainer.Matches(block, 0, Start)
-                || !DwgContainer.Matches(block, block.Length - End.Length, End)
-            )
+            if (block == null || block.Length < Start.Length + 5 + End.Length || !DwgContainer.Matches(block, 0, Start))
+            {
+                return null;
+            }
+
+            long declared = (uint)BitConverter.ToInt32(block, Start.Length);
+            long total = Start.Length + 4L + declared + End.Length;
+            long bodyEnd;
+
+            if (declared >= 1 && total <= block.LongLength && DwgContainer.Matches(block, total - End.Length, End))
+            {
+                bodyEnd = total - End.Length;
+            }
+            else if (DwgContainer.Matches(block, block.Length - End.Length, End))
+            {
+                bodyEnd = block.Length - End.Length;
+            }
+            else
             {
                 return null;
             }
@@ -112,7 +124,7 @@ namespace GeometryHelper.Dwg
             int count = block[Start.Length + 4];
             int list = Start.Length + 5;
 
-            if (count < 1 || list + (count * 9) > block.Length - End.Length)
+            if (count < 1 || list + (count * 9) > bodyEnd)
             {
                 return null;
             }
@@ -152,12 +164,7 @@ namespace GeometryHelper.Dwg
                 long from = (uint)BitConverter.ToInt32(block, at + 1) - origin;
                 long size = (uint)BitConverter.ToInt32(block, at + 5);
 
-                if (
-                    (kind != BitmapKind && kind != PngKind)
-                    || size <= 0
-                    || from < list
-                    || size > (block.Length - End.Length) - from
-                )
+                if ((kind != BitmapKind && kind != PngKind) || size <= 0 || from < list || size > bodyEnd - from)
                 {
                     continue;
                 }

@@ -16,6 +16,13 @@ namespace GeometryHelper.Dwg
         private static int Whole(List<KeyValuePair<int, string>> groups, ref int at, int code, int otherwise = 0) =>
             at < groups.Count && groups[at].Key == code ? DwgRecord.Int(groups[at++].Value) : otherwise;
 
+        /// <summary>Reads a non-negative count under <paramref name="code"/>, clamped to the remaining groups.</summary>
+        private static int WholeCount(List<KeyValuePair<int, string>> groups, ref int at, int code)
+        {
+            int value = Whole(groups, ref at, code);
+            return value <= 0 ? 0 : Math.Min(value, groups.Count - at);
+        }
+
         /// <summary>
         /// A real of the groups. AutoCAD's DXF gives double.MaxValue, which it keeps for a value not set yet, as
         /// 1.797693134862314E+99, a number of its own: the DWG holds the largest real.
@@ -140,7 +147,7 @@ namespace GeometryHelper.Dwg
 
             for (int k = 0; k < 2; k++)
             {
-                int count = Whole(groups, ref at, 170 + k);
+                int count = WholeCount(groups, ref at, 170 + k);
                 _data.BitShort(count);
 
                 for (int i = 0; i < count; i++)
@@ -167,7 +174,7 @@ namespace GeometryHelper.Dwg
 
             for (int k = 0; k < 4; k++)
             {
-                int count = Whole(groups, ref at, 171 + k);
+                int count = WholeCount(groups, ref at, 171 + k);
                 _data.BitShort(count);
 
                 for (int i = 0; i < count; i++)
@@ -199,7 +206,7 @@ namespace GeometryHelper.Dwg
             _data.BitDouble(Real(groups, ref at, value));
             _data.BitDouble(Real(groups, ref at, value + 1));
             _data.BitDouble(Real(groups, ref at, value + 2));
-            int values = Whole(groups, ref at, count);
+            int values = WholeCount(groups, ref at, count);
             _data.BitShort(values);
 
             for (int i = 0; i < values; i++)
@@ -329,7 +336,7 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private List<ulong> TakeEntities(List<KeyValuePair<int, string>> groups, ref int at, int count, int code)
         {
-            int n = Whole(groups, ref at, count);
+            int n = WholeCount(groups, ref at, count);
             var entities = new List<ulong>();
 
             for (int i = 0; i < n; i++)
@@ -361,7 +368,7 @@ namespace GeometryHelper.Dwg
             T(Take(groups, ref at, 302));
             _data.Bit(Whole(groups, ref at, 91) != 0);
             WriteEntities(TakeEntities(groups, ref at, 93, 331), 4);
-            int states = Whole(groups, ref at, 92);
+            int states = WholeCount(groups, ref at, 92);
             _data.BitLong(states);
 
             for (int i = 0; i < states; i++)
@@ -401,7 +408,7 @@ namespace GeometryHelper.Dwg
         private void WriteBlockAction(List<KeyValuePair<int, string>> groups, ref int at)
         {
             WriteBlockElement(groups, ref at);
-            int count = Whole(groups, ref at, 70);
+            int count = WholeCount(groups, ref at, 70);
             var parameters = new List<int>();
 
             for (int i = 0; i < count; i++)
@@ -409,7 +416,7 @@ namespace GeometryHelper.Dwg
                 parameters.Add(Whole(groups, ref at, 91));
             }
 
-            count = Whole(groups, ref at, 71);
+            count = WholeCount(groups, ref at, 71);
             var entities = new List<ulong>();
 
             for (int i = 0; i < count; i++)
@@ -440,7 +447,7 @@ namespace GeometryHelper.Dwg
             WriteBlockAction(groups, ref at);
             WriteEvalConnection(groups, ref at, 92, 301);
             WriteEvalConnection(groups, ref at, 93, 302);
-            int corners = Whole(groups, ref at, 72);
+            int corners = WholeCount(groups, ref at, 72);
             _data.BitLong(corners);
 
             for (int i = 0; i < corners; i++)
@@ -449,13 +456,13 @@ namespace GeometryHelper.Dwg
                 _data.RawPoint2(new[] { x, Real(groups, ref at, 1021) });
             }
 
-            int bindings = Whole(groups, ref at, 73);
+            int bindings = WholeCount(groups, ref at, 73);
             var kept = new List<KeyValuePair<ulong, List<int>>>();
 
             for (int i = 0; i < bindings; i++)
             {
                 ulong entity = DwgRecord.Hex(Take(groups, ref at, 331));
-                int count = Whole(groups, ref at, 74);
+                int count = WholeCount(groups, ref at, 74);
                 var points = new List<int>();
 
                 for (int j = 0; j < count; j++)
@@ -482,13 +489,13 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            int nodes = Whole(groups, ref at, 75);
+            int nodes = WholeCount(groups, ref at, 75);
             _data.BitLong(nodes);
 
             for (int i = 0; i < nodes; i++)
             {
                 _data.BitLong(Whole(groups, ref at, 95));
-                int count = Whole(groups, ref at, 76);
+                int count = WholeCount(groups, ref at, 76);
                 _data.BitLong(count);
 
                 for (int j = 0; j < count; j++)
@@ -608,7 +615,7 @@ namespace GeometryHelper.Dwg
             int at = 0;
             WriteBlockAction(groups, ref at);
             PutConnections(TakeConnections(groups, ref at, 6, 92, 301, true));
-            int corners = Whole(groups, ref at, 73);
+            int corners = WholeCount(groups, ref at, 73);
             _data.BitLong(corners);
 
             for (int i = 0; i < corners; i++)
@@ -618,13 +625,13 @@ namespace GeometryHelper.Dwg
             }
 
             WriteEntities(TakeEntities(groups, ref at, 72, 331), 4);
-            int bindings = Whole(groups, ref at, 74);
+            int bindings = WholeCount(groups, ref at, 74);
             var kept = new List<KeyValuePair<ulong, List<int>>>();
 
             for (int i = 0; i < bindings; i++)
             {
                 ulong entity = DwgRecord.Hex(Take(groups, ref at, 332));
-                int count = Whole(groups, ref at, 75);
+                int count = WholeCount(groups, ref at, 75);
                 var points = new List<int>();
 
                 for (int j = 0; j < count; j++)
@@ -651,13 +658,13 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            int nodes = Whole(groups, ref at, 78);
+            int nodes = WholeCount(groups, ref at, 78);
             _data.BitLong(nodes);
 
             for (int i = 0; i < nodes; i++)
             {
                 _data.BitLong(Whole(groups, ref at, 98));
-                int count = Whole(groups, ref at, 79);
+                int count = WholeCount(groups, ref at, 79);
                 _data.BitLong(count);
 
                 for (int j = 0; j < count; j++)
@@ -770,7 +777,7 @@ namespace GeometryHelper.Dwg
             _data.BitLong(Whole(groups, ref at, 90));
             T(Take(groups, ref at, 300));
             T(Take(groups, ref at, 301));
-            int columns = Whole(groups, ref at, 91);
+            int columns = WholeCount(groups, ref at, 91);
             _data.BitLong(columns);
 
             for (int i = 0; i < columns; i++)
@@ -795,7 +802,13 @@ namespace GeometryHelper.Dwg
                 H(3, second);
             }
 
-            int rows = Whole(groups, ref at, 92);
+            int rows = WholeCount(groups, ref at, 92);
+
+            if (rows > 0 && (long)rows * (1L + columns) > groups.Count - at)
+            {
+                rows = (int)((groups.Count - at) / (1L + columns));
+            }
+
             _data.BitLong(rows);
 
             for (int i = 0; i < rows; i++)

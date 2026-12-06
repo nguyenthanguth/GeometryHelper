@@ -296,7 +296,7 @@ namespace GeometryHelper.Dwg
             }
 
             ulong own = DwgRecord.Hex(Take(groups, ref at, 360, "0"));
-            int count = Whole(groups, ref at, 90);
+            int count = WholeCount(groups, ref at, 90);
             var actions = new List<ulong>();
 
             for (int i = 0; i < count; i++)
@@ -315,7 +315,7 @@ namespace GeometryHelper.Dwg
                 Take(groups, ref at, 290);
             }
 
-            int nodes = Math.Max(0, Whole(groups, ref at, 90));
+            int nodes = WholeCount(groups, ref at, 90);
             List<ConstraintNodeData> taken = version2 ? TakeConstraintNodes(groups, ref at, nodes, true) : null;
             _data.BitLong(actions.Count);
             _data.BitLong(next);
@@ -374,7 +374,7 @@ namespace GeometryHelper.Dwg
         /// <summary>The identifiers of the constraints a piece of geometry takes part in: a count and each number.</summary>
         private void WriteConstraintNumbers(List<KeyValuePair<int, string>> groups, ref int at)
         {
-            int count = Whole(groups, ref at, 90);
+            int count = WholeCount(groups, ref at, 90);
             _data.BitLong(count);
 
             for (int i = 0; i < count; i++)
@@ -568,7 +568,7 @@ namespace GeometryHelper.Dwg
             ref int at
         )
         {
-            int numbers = Whole(groups, ref at, 90);
+            int numbers = WholeCount(groups, ref at, 90);
 
             for (int i = 0; i < numbers; i++)
             {
@@ -598,7 +598,7 @@ namespace GeometryHelper.Dwg
             }
 
             ulong own = DwgRecord.Hex(Take(groups, ref at, 360, "0"));
-            int count = Whole(groups, ref at, 90);
+            int count = WholeCount(groups, ref at, 90);
             var actions = new List<ulong>();
 
             for (int i = 0; i < count; i++)
@@ -618,7 +618,7 @@ namespace GeometryHelper.Dwg
                 Take(groups, ref at, 290);
             }
 
-            int nodeCount = Whole(groups, ref at, 90);
+            int nodeCount = WholeCount(groups, ref at, 90);
             List<ConstraintNodeData> nodes = TakeConstraintNodes(groups, ref at, nodeCount, version2);
             nodes.Sort((a, b) => a.Id != b.Id ? a.Id.CompareTo(b.Id) : a.Order.CompareTo(b.Order));
             var classes = new List<string>();
