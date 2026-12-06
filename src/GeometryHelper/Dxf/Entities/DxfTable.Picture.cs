@@ -97,9 +97,10 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives a table made in code what its drawing holds for it before it is written there: its block (<c>*T</c>), named in its
-        /// 2 and 343, and the drawing's current table style in its 342; its cells written in the form of R2000 in a file before
-        /// R2007; the classes ACAD_TABLE listed. A copy keeps what it names.
+        /// Prepares a table before it is appended to a drawing: rejects R12 (which has no tables), gives a table made in code
+        /// its <c>*T</c> block (groups 2 and 343), current table style (342), and <c>ACAD_TABLE</c> class entry, and downgrades
+        /// version-280 and post-R2004 cell groups when appending into an older drawing. A copy into a drawing of the same or
+        /// newer version keeps its bytes as copied.
         /// </summary>
         internal override void Appending(DxfBlockTableRecord owner)
         {
@@ -180,8 +181,11 @@ namespace GeometryHelper.Dxf
                 g.Write(Order);
             }
 
-            file.AddClass("ACAD_TABLE", "AcDbTable", 1025, entity: true);
-            file.CountClass("ACAD_TABLE");
+            if (madeInCode)
+            {
+                file.AddClass("ACAD_TABLE", "AcDbTable", 1025, entity: true);
+                file.CountClass("ACAD_TABLE");
+            }
         }
 
         /// <summary>The AcDbTable header range before the first cell (171), so setting 342/343 never lands inside a cell's group 2 text chunk.</summary>

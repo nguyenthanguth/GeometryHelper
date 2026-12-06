@@ -370,19 +370,7 @@ namespace GeometryHelper.Dxf
                     if (arrow == null)
                     {
                         GeoPoint3 back = vertices[0].Add(away.Multiply(-size));
-                        GeoVector3 cross = normal.CrossProduct(away);
-                        GeoVector3 sideUnit;
-
-                        if (cross.Length > 1E-12)
-                        {
-                            sideUnit = DxfOcsTransform.Normalized(cross);
-                        }
-                        else
-                        {
-                            OcsAxes(away, out sideUnit, out _);
-                        }
-
-                        GeoVector3 side = sideUnit.Multiply(size / 6.0);
+                        GeoVector3 side = SideUnit(normal, away).Multiply(size / 6.0);
                         var solid = new DxfSolid(back.Add(side), vertices[0], back.Add(side.Negate()));
                         solid.SetNormalKeepingPlace(normal);
                         head = solid;
@@ -997,6 +985,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the lineweight of the leader (DIMLWD, 371), as AutoCAD's <c>Dimlwd</c>: the override, else the style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the lineweight set is not a defined <see cref="DxfLineWeight"/> value.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public DxfLineWeight Dimlwd
         {

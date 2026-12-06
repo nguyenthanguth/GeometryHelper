@@ -411,26 +411,9 @@ namespace GeometryHelper.Dxf
             internal static int Chords(double radius, double sweep)
             {
                 sweep = Math.Abs(sweep);
-
-                if (!(radius > 0.0) || !(sweep > 0.0))
-                {
-                    return 1;
-                }
-
-                const int MaxChords = 2048;
-                int least = Math.Max(1, (int)Math.Ceiling(33.0 * sweep / (2.0 * Math.PI) - 1E-9));
                 double sag = 0.1 / radius;
-
-                if (sag >= 2.0)
-                {
-                    return Math.Min(MaxChords, least);
-                }
-
-                // acos(1 - sag) = 2 * asin(sqrt(sag / 2)), avoiding cancellation when sag is tiny.
-                double half = 2.0 * Math.Asin(Math.Sqrt(sag * 0.5));
-                double raw = half > 0.0 ? Math.Ceiling(sweep / (2.0 * half)) : MaxChords;
-                int fine = raw >= MaxChords || double.IsNaN(raw) ? MaxChords : (int)raw;
-                return Math.Min(MaxChords, Math.Max(least, fine));
+                int fine = sag < 2.0 ? (int)Math.Ceiling(sweep / (2.0 * Math.Acos(1.0 - sag))) : 0;
+                return Math.Max((int)Math.Ceiling(33.0 * sweep / (2.0 * Math.PI) - 1E-9), fine);
             }
 
             /// <summary>

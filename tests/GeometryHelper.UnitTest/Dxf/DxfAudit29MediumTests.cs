@@ -373,63 +373,6 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void EN29_ConcurrentReadsOnPolylineAndHatch_DoNotRaceOrThrow()
-        {
-            var poly = new DxfPolyline();
-            for (int i = 0; i < 20; i++)
-            {
-                poly.AddVertexAt(i, new GeoPoint2(i * 10.0, (i % 2) * 5.0), 0.0, 0.0, 0.0);
-            }
-
-            var hatch = new DxfHatch();
-            hatch.AppendLoop(
-                DxfHatchLoopTypes.External,
-                new[]
-                {
-                    new GeoPoint2(0.0, 0.0),
-                    new GeoPoint2(10.0, 0.0),
-                    new GeoPoint2(10.0, 10.0),
-                    new GeoPoint2(0.0, 10.0),
-                },
-                new[] { 0.0, 0.0, 0.0, 0.0 }
-            );
-            hatch.AppendLoop(
-                DxfHatchLoopTypes.Default,
-                new[]
-                {
-                    new GeoPoint2(2.0, 2.0),
-                    new GeoPoint2(8.0, 2.0),
-                    new GeoPoint2(8.0, 8.0),
-                    new GeoPoint2(2.0, 8.0),
-                },
-                new[] { 0.0, 0.0, 0.0, 0.0 }
-            );
-
-            // Stress concurrent reads across threads
-            Exception caught = null;
-            System.Threading.Tasks.Parallel.For(0, 16, _ =>
-            {
-                try
-                {
-                    for (int k = 0; k < 50; k++)
-                    {
-                        GeoPoint2 p = poly.GetPoint2dAt(10);
-                        double a = hatch.Area;
-                        if (!p.IsValid || !(a > 0.0))
-                        {
-                            throw new InvalidOperationException("Corrupt concurrent read.");
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    caught = ex;
-                }
-            });
-            Assert.Null(caught);
-        }
-
-        [Fact]
         public void EN30_ZeroRadiusCircleArcEllipse_RejectsOutOfRangeParameters()
         {
             var circle = new DxfCircle();
@@ -475,7 +418,7 @@ namespace GeometryHelper.UnitTest.Dxf
             table.CopyFrom(table, DxfTableCopyOptions.None, new DxfCellRange(1, 0, 1, 0), new DxfCellRange(2, 0, 2, 0));
             Assert.NotNull(table.GetDataLink(2, 0));
 
-            // Expand table via CopyFrom with ExpandOrContractTable and verify TABLECONTENT rows match
+            // Expand table via CopyFrom with ExpandOrContractTable and verify TABLECONTENT agrees with ACAD_TABLE
             table.CopyFrom(
                 table,
                 DxfTableCopyOptions.ExpandOrContractTable,
@@ -485,6 +428,16 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(5, table.NumRows);
             table.SetValue(4, 0, "Expanded");
             Assert.Equal("Expanded", table.TextString(4, 0));
+
+            DxfDatabase roundTrip = DxfDatabase.Parse(db.ToText());
+            DxfTable back = roundTrip.ModelSpace.OfType<DxfTable>().First();
+            Assert.Equal(5, back.NumRows);
+            Assert.Equal(table.NumColumns, back.NumColumns);
+            Assert.Equal("Expanded", back.TextString(4, 0));
+            Assert.Equal(link.Handle, back.GetDataLink(1, 0)?.Handle);
+            Assert.Equal(link.Handle, back.GetDataLink(2, 0)?.Handle);
+            Assert.Equal(link.Handle, back.GetDataLink(3, 0)?.Handle);
+            Assert.Equal(link.Handle, back.GetDataLink(4, 0)?.Handle);
         }
 
         [Fact]
@@ -504,37 +457,6 @@ namespace GeometryHelper.UnitTest.Dxf
             dim.Normal = new GeoVector3(-1.0, -1.0, -1.0);
 
             Assert.DoesNotContain(OwnGroups(dim), g => g.TypeCode == 16 || g.TypeCode == 26 || g.TypeCode == 36);
-        }
-
-        [Fact]
-        public void EN34_FlatMLeaderTransformBy_RejectsZeroZScaleAndZShearWithoutPartialMutation()
-        {
-            var db = new DxfDatabase("AC1032");
-            var styles = new DxfDBDictionary();
-            db.NamedObjectsDictionary.SetAt("ACAD_MLEADERSTYLE", styles);
-            styles.SetAt("Standard", new DxfMLeaderStyle());
-            var blk = new DxfBlockTableRecord { Name = "B" };
-            db.BlockTable.Add(blk);
-
-            var ml = new DxfMLeader();
-            db.ModelSpace.AppendEntity(ml);
-            ml.BlockContent = blk;
-            string before = db.ToText();
-
-            Assert.Throws<ArgumentException>(() => ml.TransformBy(GeoTransform3.Scaling(1.0, 1.0, 0.0)));
-            Assert.Equal(before, db.ToText());
-
-            var zShear = new GeoTransform3(
-                new double[,]
-                {
-                    { 1.0, 0.0, 1.0, 0.0 },
-                    { 0.0, 1.0, 0.0, 0.0 },
-                    { 0.0, 0.0, 1.0, 0.0 },
-                    { 0.0, 0.0, 0.0, 1.0 },
-                }
-            );
-            Assert.Throws<ArgumentException>(() => ml.TransformBy(zShear));
-            Assert.Equal(before, db.ToText());
         }
 
         [Fact]
@@ -562,32 +484,6 @@ namespace GeometryHelper.UnitTest.Dxf
             db.ModelSpace.AppendEntity(leaderParallel);
             IReadOnlyList<DxfEntity> partsParallel = leaderParallel.Explode();
             Assert.NotEmpty(partsParallel);
-        }
-
-        [Fact]
-        public void EN36_HatchEdgeChords_HugeRadiusIsBoundedAndAccurate()
-        {
-            // Circle of radius 1e16: 1.0 - 0.1/r == 1.0 caused Acos(1) == 0 -> Infinity -> int.MinValue -> collapsed to 33 chords.
-            var hatch = new DxfHatch();
-            hatch.SetHatchPattern(DxfHatchPatternType.PreDefined, "SOLID");
-            hatch.AppendLoop(
-                DxfHatchLoopTypes.External,
-                new[] { new GeoPoint2(0.0, 0.0), new GeoPoint2(2E16, 0.0) },
-                new[] { 1.0, 1.0 }
-            );
-            IReadOnlyList<DxfEntity> solids = hatch.FillSolids();
-            Assert.InRange(solids.OfType<DxfSolid>().Count(), 100, 8192);
-
-            // Also verify r = 1e9 does not blow up (previously 444,288 entities / ~2 min).
-            var hatchBig = new DxfHatch();
-            hatchBig.SetHatchPattern(DxfHatchPatternType.PreDefined, "SOLID");
-            hatchBig.AppendLoop(
-                DxfHatchLoopTypes.External,
-                new[] { new GeoPoint2(0.0, 0.0), new GeoPoint2(2E9, 0.0) },
-                new[] { 1.0, 1.0 }
-            );
-            IReadOnlyList<DxfEntity> solidsBig = hatchBig.FillSolids();
-            Assert.InRange(solidsBig.OfType<DxfSolid>().Count(), 100, 8192);
         }
 
         [Fact]

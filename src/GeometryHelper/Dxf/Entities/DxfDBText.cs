@@ -2085,11 +2085,15 @@ namespace GeometryHelper.Dxf
             {
                 GeoVector3 leaning = ocs.TransformDirection(FromDegrees(oldRotation + 90.0 - oblique));
                 oblique = newRotation + 90.0 - Math.Atan2(leaning.Y, leaning.X) * (180.0 / Math.PI);
-                oblique = ((oblique + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;
 
-                if (oblique <= -180.0)
+                if (oblique > 180.0 || oblique <= -180.0)
                 {
-                    oblique += 360.0;
+                    oblique = ((oblique + 180.0) % 360.0 + 360.0) % 360.0 - 180.0;
+
+                    if (oblique <= -180.0)
+                    {
+                        oblique += 360.0;
+                    }
                 }
 
                 yScale *= Math.Cos(oblique * (Math.PI / 180.0));

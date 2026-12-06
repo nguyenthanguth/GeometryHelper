@@ -2354,26 +2354,7 @@ namespace GeometryHelper.Dxf
                 WrapWidth = Span(columns, embedded);
             }
 
-            if (owner.File != null)
-            {
-                var dropped = new List<KeyValuePair<int, string>>();
-                var seen = new HashSet<int>();
-
-                foreach (DxfTypedValue group in GetOwnGroups(0))
-                {
-                    int since = DxfVersions.SinceOfGroup("AcDbMText", group.TypeCode);
-
-                    if (since > 0 && !owner.File.Supports(since) && seen.Add(group.TypeCode))
-                    {
-                        dropped.Add(new KeyValuePair<int, string>(group.TypeCode, null));
-                    }
-                }
-
-                if (dropped.Count > 0)
-                {
-                    Set(dropped.ToArray());
-                }
-            }
+            TrimToVersion(owner.File);
         }
 
         /// <summary>

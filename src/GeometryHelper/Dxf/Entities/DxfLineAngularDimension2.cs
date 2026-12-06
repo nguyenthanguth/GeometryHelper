@@ -168,6 +168,32 @@ namespace GeometryHelper.Dxf
                 ay = da.DotProduct(v),
                 bx = db.DotProduct(u),
                 by = db.DotProduct(v);
+            double cross = ax * by - ay * bx;
+            double scale = Math.Sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
+
+            if (Guard.IsFinite(scale))
+            {
+                found = scale > 0.0 && Math.Abs(cross) > 1E-12 * scale;
+
+                if (!found)
+                {
+                    return a;
+                }
+
+                GeoVector3 abBase = a.GetVectorTo(b);
+                double t = (abBase.DotProduct(u) * by - abBase.DotProduct(v) * bx) / cross;
+
+                if (Guard.IsFinite(t))
+                {
+                    GeoPoint3 hit = a.Add(da.Multiply(t));
+
+                    if (hit.IsValid)
+                    {
+                        return hit;
+                    }
+                }
+            }
+
             double ma = Math.Max(Math.Abs(ax), Math.Abs(ay));
             double mb = Math.Max(Math.Abs(bx), Math.Abs(by));
 
@@ -181,8 +207,8 @@ namespace GeometryHelper.Dxf
                 uy = ay / ma,
                 vx = bx / mb,
                 vy = by / mb;
-            double cross = ux * vy - uy * vx;
-            double scale = Math.Sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy));
+            cross = ux * vy - uy * vx;
+            scale = Math.Sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy));
             found = scale > 0.0 && Math.Abs(cross) > 1E-12 * scale;
 
             if (!found)

@@ -246,6 +246,8 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The index of the point, from nought.</param>
         /// <param name="point">Where it goes.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not one of a point.</exception>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="point"/> has a non-finite coordinate.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the multiline has fewer than two points (three if closed).</exception>
         public void MoveVertexAt(int index, GeoPoint3 point)
         {
             if (index < 0 || index >= _points.Count)

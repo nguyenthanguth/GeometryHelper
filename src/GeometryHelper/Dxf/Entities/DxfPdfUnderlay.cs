@@ -85,7 +85,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets the corner of the page, as AutoCAD's <c>Position</c>: where the lower left corner of the page stands, in world
-        /// coordinates (groups 10, 20, 30).
+        /// coordinates (stored in groups 10, 20, 30 in the OCS of <see cref="Normal"/>).
         /// </summary>
         /// <value>Set, the underlay moves with its turn and scale kept.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
@@ -128,7 +128,7 @@ namespace GeometryHelper.Dxf
             set
             {
                 Guard.Finite(value, nameof(value), "An angle has to be a finite number.");
-                double degrees = value * (180.0 / Math.PI);
+                double degrees = value * 180.0 / Math.PI;
                 Guard.Finite(degrees, nameof(value), "An angle has to be a finite number.");
 
                 if (!Same(degrees, GetDouble(50, 0.0)))

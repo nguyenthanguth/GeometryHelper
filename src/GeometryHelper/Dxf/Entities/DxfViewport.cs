@@ -1702,7 +1702,7 @@ namespace GeometryHelper.Dxf
         /// <param name="shadePlot">The visual style or preset of rendering of the drawing, for those two types; null for the others.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type is none of the type.</exception>
         /// <exception cref="ArgumentException">Thrown when a visual style or preset is given no object of the drawing, or another type is given one.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is of a file older than R2004.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is of a file older than R2004 (or older than R2007 when naming a visual style or render preset).</exception>
         public void SetShadePlot(DxfShadePlotType type, DxfDBObject shadePlot)
         {
             if (type < DxfShadePlotType.AsDisplayed || type > DxfShadePlotType.RenderPreset)
@@ -2167,24 +2167,7 @@ namespace GeometryHelper.Dxf
                 SetString(68, NextStatus(owner).ToString(CultureInfo.InvariantCulture));
             }
 
-            // Strip groups introduced after the target drawing's DXF version (e.g. R2004/R2007 groups into R2000).
-            var dropped = new List<KeyValuePair<int, string>>();
-            var seenDropped = new HashSet<int>();
-
-            foreach (DxfTypedValue group in GetOwnGroups(0))
-            {
-                int since = DxfVersions.SinceOfGroup("AcDbViewport", group.TypeCode);
-
-                if (since > 0 && !owner.File.Supports(since) && seenDropped.Add(group.TypeCode))
-                {
-                    dropped.Add(new KeyValuePair<int, string>(group.TypeCode, null));
-                }
-            }
-
-            if (dropped.Count > 0)
-            {
-                SetGroups(dropped.ToArray());
-            }
+            TrimToVersion(owner.File);
         }
 
         /// <summary>

@@ -41,27 +41,15 @@ namespace GeometryHelper.Dxf
     /// </remarks>
     public sealed partial class DxfTable
     {
-        private sealed class LinksSnapshot
-        {
-            internal LinksSnapshot(Layout layout, int edits, List<LinkedRange> links, ContentCells cells)
-            {
-                Layout = layout;
-                Edits = edits;
-                Links = links;
-                Cells = cells;
-            }
+        // The links of the layout read last, kept with it and with the count of the file's changes they were read at.
+        private Layout _linksOf;
+        private int _linksEdits;
+        private List<LinkedRange> _links;
 
-            internal Layout Layout { get; }
-
-            internal int Edits { get; }
-
-            internal List<LinkedRange> Links { get; }
-
-            internal ContentCells Cells { get; }
-        }
-
-        // The links and cells snapshot of the layout read last, kept with it and the file's edit count.
-        private LinksSnapshot _linksSnapshot;
+        // The cells of the TABLECONTENT as the links were last read from them (null where the table has none or it is not
+        // listed): which have the flag 4 of a linked cell, where their states stand, which hold a content, and where each cell
+        // begins, row by row.
+        private ContentCells _cells;
 
         // The TABLECONTENT read for its links, kept while its record stands (ScanOf), so that a change of the table's own
         // record, a height or a text, does not read it again.
@@ -145,32 +133,31 @@ namespace GeometryHelper.Dxf
         {
             // The cells of a linked state are read with the links Covering reads.
             LinkedRange link = Covering(row, column, out _);
-            ContentCells cells = System.Threading.Volatile.Read(ref _linksSnapshot)?.Cells;
 
             if (link != null)
             {
                 return link.Cell == null
                     || (link.TopRow == row && link.LeftColumn == column)
-                    || (cells != null && cells.Flagged.ContainsKey((row, column)))
-                    || !HeldAsWritten(cells, row, column);
+                    || _cells.Flagged.ContainsKey((row, column))
+                    || !HeldAsWritten(row, column);
             }
 
-            return cells != null && cells.Filled.Contains((row, column));
+            return _cells != null && _cells.Filled.Contains((row, column));
         }
 
         /// <summary>
         /// Whether AutoCAD takes a cell of the TABLECONTENT as it is written, read with the links: it holds a content, and its
         /// checksum, where its custom data has one, agrees with the cell's text in the ACAD_TABLE (that of a block cell nought).
         /// </summary>
-        private bool HeldAsWritten(ContentCells cells, int row, int column)
+        private bool HeldAsWritten(int row, int column)
         {
-            if (cells == null || row >= cells.At.Count || column >= cells.At[row].Count)
+            if (_cells == null || row >= _cells.At.Count || column >= _cells.At[row].Count)
             {
                 return false;
             }
 
-            ContentSource groups = cells.Groups;
-            int at = cells.At[row][column] + 1;
+            ContentSource groups = _cells.Groups;
+            int at = _cells.At[row][column] + 1;
             string checksum = null;
 
             while (
@@ -189,7 +176,7 @@ namespace GeometryHelper.Dxf
                 at++;
             }
 
-            if (!HoldsContent(groups, cells.At[row][column] + 1))
+            if (!HoldsContent(groups, _cells.At[row][column] + 1))
             {
                 return false;
             }
@@ -595,16 +582,16 @@ namespace GeometryHelper.Dxf
         {
             Layout layout = Read();
             int edits = IsResident ? Item.File.EditCount : 0;
-            LinksSnapshot cached = System.Threading.Volatile.Read(ref _linksSnapshot);
 
-            if (cached == null || !ReferenceEquals(layout, cached.Layout) || edits != cached.Edits)
+            if (!ReferenceEquals(layout, _linksOf) || edits != _linksEdits)
             {
-                List<LinkedRange> links = AllLinks(layout, out ContentCells cells);
-                cached = new LinksSnapshot(layout, edits, links, cells);
-                System.Threading.Volatile.Write(ref _linksSnapshot, cached);
+                _links = AllLinks(layout, out ContentCells cells);
+                _cells = cells;
+                _linksOf = layout;
+                _linksEdits = edits;
             }
 
-            return cached.Links;
+            return _links;
         }
 
         /// <summary>

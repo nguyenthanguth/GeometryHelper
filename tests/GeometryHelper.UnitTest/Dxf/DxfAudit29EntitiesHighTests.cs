@@ -436,24 +436,24 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void EN16_ClonedTableAppendedToOtherDatabase_RegistersClassAndDowngradesForR2004()
+        public void EN16_ClonedTableAppendedToOlderDatabase_DowngradesForR2004AndRejectsR12()
         {
             var src = new DxfDatabase("AC1032");
             var tbl = new DxfTable(new GeoPoint3(0.0, 0.0, 0.0), 2, 2, 10.0, 20.0);
             src.ModelSpace.AppendEntity(tbl);
 
-            // (a) Clone into new R2018 registers ACAD_TABLE class
-            var dst2018 = new DxfDatabase("AC1032");
-            dst2018.ModelSpace.AppendEntity((DxfTable)tbl.Clone());
-            Assert.Contains("\n  1\nACAD_TABLE\n", dst2018.ToText().Replace("\r", string.Empty));
-
-            // (b) Clone into R2004 strips 280 and downgrades CELL_VALUE
+            // (a) Clone into R2004 strips R2010 group 280 and downgrades R2007 CELL_VALUE
             var dst2004 = new DxfDatabase("AC1018");
             var clone2004 = (DxfTable)tbl.Clone();
             dst2004.ModelSpace.AppendEntity(clone2004);
             IReadOnlyList<DxfTypedValue> groups = OwnGroups(clone2004);
             Assert.DoesNotContain(groups, g => g.TypeCode == 280);
             Assert.DoesNotContain(groups, g => g.TypeCode == 301 && g.Value == "CELL_VALUE");
+
+            // (b) Clone into R12 is rejected
+            byte[] r12Bytes = DxfSpeed11Scenarios.Saved(new DxfDatabase("AC1015"), "AC1009");
+            DxfDatabase dstR12 = DxfDatabase.Parse(System.Text.Encoding.ASCII.GetString(r12Bytes));
+            Assert.Throws<ArgumentException>(() => dstR12.ModelSpace.AppendEntity((DxfTable)tbl.Clone()));
         }
 
         [Fact]
