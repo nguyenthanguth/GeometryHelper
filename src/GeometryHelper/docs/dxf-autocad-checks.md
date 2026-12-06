@@ -560,7 +560,8 @@ and the 3D polyline of point 13 fitted at SPLINETYPE 5 its `Type mismatch`, as A
 
 29. **Records of R2018 copied into R2000.**
     - Try: open in AutoCAD 2000 a drawing of R2000 into which the library copied a DIMSTYLE and a layer from a drawing of R2018.
-    - Now: the groups R2000 has not are left out, as AutoCAD's SAVEAS to R2000 leaves them out, said in the log at Debug: a
+    - Now: the groups R2000 has not are left out of the copy, said in the log at Debug (AutoCAD's SAVEAS to R2000 keeps
+      the dimension style overrides, and so does the library's save): a
       DIMSTYLE's 49, 50, 69, its second 70, 290, 294 and 345 to 347, and a LAYER's 420 and 430 (R2004) and 347 and 348
       (R2007), the versions as ezdxf gives them; so are the overrides of a dimension style (ACAD DSTYLE) of a variable R2000
       has not, as DIMLTYPE and DIMFXLEN.
