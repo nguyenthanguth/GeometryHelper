@@ -257,10 +257,9 @@ namespace GeometryHelper.Dxf
         private protected override KeyValuePair<int, string>[] ValueOfOneLine()
         {
             string text = MTextOf()?.Text ?? string.Empty;
-            int line = text.IndexOf('\n');
-            return text.Length == 0
-                ? new KeyValuePair<int, string>[0]
-                : Pair(1, line < 0 ? text : text.Substring(0, line));
+            int line = text.IndexOfAny(new[] { '\r', '\n' });
+            string first = line < 0 ? text : text.Substring(0, line);
+            return Pair(1, DxfReader.InCaretForm(first));
         }
 
         private static IEnumerable<DxfTypedValue> Groups(

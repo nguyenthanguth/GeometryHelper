@@ -1906,12 +1906,12 @@ namespace GeometryHelper.Dxf
             // and in every context of an annotative one.
             if (transform.GetDeterminant() < 0.0 && TurnedOver(transform, out GeoTransform3 turn, out bool across))
             {
-                Move(transform.Multiply(turn));
+                Move(transform.Multiply(turn), transform);
                 TurnAttachments(across);
                 return;
             }
 
-            Move(transform);
+            Move(transform, transform);
         }
 
         /// <summary>
@@ -1984,7 +1984,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Moves the MTEXT by a transformation, as <see cref="TransformEntity"/> says, the turn-over of a mirror already put in it.</summary>
-        private void Move(GeoTransform3 transform)
+        private void Move(GeoTransform3 transform, GeoTransform3 linkedTransform)
         {
             // An MTEXT has no lean: a transformation that leans its frame is refused, before anything is written, as a circle
             // refuses one that makes it an ellipse.
@@ -2126,7 +2126,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfMText column in linked)
             {
-                column.TransformBy(transform);
+                column.TransformBy(linkedTransform);
             }
 
             if (linked.Count > 0)
@@ -2353,6 +2353,8 @@ namespace GeometryHelper.Dxf
                 WriteColumns(columns, embedded);
                 WrapWidth = Span(columns, embedded);
             }
+
+            TrimToVersion(owner.File);
         }
 
         /// <summary>
@@ -3069,7 +3071,12 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    if (i > start && Numbers.TryRead(contents.Substring(start, i - start), out double size))
+                    if (
+                        i > start
+                        && Numbers.TryRead(contents.Substring(start, i - start), out double size)
+                        && Guard.IsFinite(size * factor)
+                        && size * factor > 0.0
+                    )
                     {
                         scaled.Append(General(size * factor));
                     }
@@ -3090,7 +3097,7 @@ namespace GeometryHelper.Dxf
         /// <summary>A number to three figures as Python's <c>%.3g</c> writes it.</summary>
         private static string General(double value)
         {
-            if (value == 0.0)
+            if (value == 0.0 || !Guard.IsFinite(value))
             {
                 return "0";
             }

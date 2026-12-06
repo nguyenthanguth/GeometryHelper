@@ -202,6 +202,19 @@ namespace GeometryHelper.Dxf
             wordsTextStyle = null;
             wordsInMemory = false;
             Write(rec);
+            TrimToVersion(database.File);
+        }
+
+        /// <summary>Registers MULTILEADER in CLASSES and adds ACAD_MLEADERVER XDATA for pre-R2010 drawings once appended.</summary>
+        internal override void Appended(bool madeInCode)
+        {
+            if (!Item.File.Supports(1024) && GetXDataForApplication("ACAD_MLEADERVER") == null)
+            {
+                WriteXData(new[] { new DxfTypedValue(1001, "ACAD_MLEADERVER"), new DxfTypedValue(1070, "2") }, false);
+            }
+
+            Item.File.AddClass("MULTILEADER", "AcDbMLeader", 1025, "ACDB_MLEADER_CLASS", 1, true);
+            Item.File.CountClass("MULTILEADER");
         }
 
         #endregion
@@ -1306,6 +1319,31 @@ namespace GeometryHelper.Dxf
                 {
                     return i;
                 }
+            }
+
+            return -1;
+        }
+
+        /// <summary>The index of group 302 inside the attribute entry starting at <paramref name="at"/>, or -1 (with <paramref name="end"/> just past the entry).</summary>
+        private static int AttributeTextIndex(List<KeyValuePair<int, string>> after, int at, out int end)
+        {
+            end = at + 1;
+
+            while (end < after.Count)
+            {
+                int key = after[end].Key;
+
+                if (key == 302)
+                {
+                    return end;
+                }
+
+                if (key != 177 && key != 44)
+                {
+                    break;
+                }
+
+                end++;
             }
 
             return -1;

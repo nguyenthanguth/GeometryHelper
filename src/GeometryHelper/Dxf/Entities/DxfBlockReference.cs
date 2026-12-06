@@ -753,6 +753,11 @@ namespace GeometryHelper.Dxf
 
             // A record put among an entity's takes the entity's layer; an ATTRIB keeps its own, as AutoCAD keeps it.
             attribute.Layer = layer;
+
+            if (IsResident && !Item.File.Supports(1032))
+            {
+                attribute.DropEmbedded();
+            }
         }
 
         /// <summary>

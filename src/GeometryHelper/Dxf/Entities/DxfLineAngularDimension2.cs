@@ -170,6 +170,45 @@ namespace GeometryHelper.Dxf
                 by = db.DotProduct(v);
             double cross = ax * by - ay * bx;
             double scale = Math.Sqrt((ax * ax + ay * ay) * (bx * bx + by * by));
+
+            if (Guard.IsFinite(scale))
+            {
+                found = scale > 0.0 && Math.Abs(cross) > 1E-12 * scale;
+
+                if (!found)
+                {
+                    return a;
+                }
+
+                GeoVector3 abBase = a.GetVectorTo(b);
+                double t = (abBase.DotProduct(u) * by - abBase.DotProduct(v) * bx) / cross;
+
+                if (Guard.IsFinite(t))
+                {
+                    GeoPoint3 hit = a.Add(da.Multiply(t));
+
+                    if (hit.IsValid)
+                    {
+                        return hit;
+                    }
+                }
+            }
+
+            double ma = Math.Max(Math.Abs(ax), Math.Abs(ay));
+            double mb = Math.Max(Math.Abs(bx), Math.Abs(by));
+
+            if (!(ma > 0.0) || !(mb > 0.0) || double.IsInfinity(ma) || double.IsInfinity(mb))
+            {
+                found = false;
+                return a;
+            }
+
+            double ux = ax / ma,
+                uy = ay / ma,
+                vx = bx / mb,
+                vy = by / mb;
+            cross = ux * vy - uy * vx;
+            scale = Math.Sqrt((ux * ux + uy * uy) * (vx * vx + vy * vy));
             found = scale > 0.0 && Math.Abs(cross) > 1E-12 * scale;
 
             if (!found)
@@ -178,8 +217,8 @@ namespace GeometryHelper.Dxf
             }
 
             GeoVector3 ab = a.GetVectorTo(b);
-            double t = (ab.DotProduct(u) * by - ab.DotProduct(v) * bx) / cross;
-            return a.Add(da.Multiply(t));
+            double s = (ab.DotProduct(u) * vy - ab.DotProduct(v) * vx) / cross;
+            return a.Add(da.Multiply(1.0 / ma).Multiply(s));
         }
 
         private static IEnumerable<DxfTypedValue> Groups(

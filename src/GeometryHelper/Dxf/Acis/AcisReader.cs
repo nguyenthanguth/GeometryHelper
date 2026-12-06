@@ -621,10 +621,15 @@ namespace GeometryHelper.Dxf
                             }
                             Record first = At(Field(loop, o + 1));
                             Record coedge = first;
-                            int guard = 0;
+                            var seenCoedges = new HashSet<Record>();
 
-                            while (coedge != null && guard++ < 1000000)
+                            while (coedge != null)
                             {
+                                if (!seenCoedges.Add(coedge))
+                                {
+                                    return null;
+                                }
+
                                 Record edge = At(Field(coedge, o + 3));
                                 Record curve = edge == null ? null : At(Field(edge, history ? o + 5 : o + 3));
                                 AcisWire wire = null;
@@ -790,7 +795,14 @@ namespace GeometryHelper.Dxf
             }
 
             var origin = Vec(surface, o, field);
-            AcisVec normal = Vec(surface, o + 3, field).Unit;
+            AcisVec rawNormal = Vec(surface, o + 3, field);
+
+            if (!(rawNormal.Length > 0.0) || !Guard.IsFinite(rawNormal.Length))
+            {
+                return null;
+            }
+
+            AcisVec normal = rawNormal.Unit;
 
             if (field(face, o + 5).Number != 0.0)
             {
@@ -816,9 +828,15 @@ namespace GeometryHelper.Dxf
                 }
 
                 Record coedge = first;
+                var seenCoedges = new HashSet<Record>();
 
                 do
                 {
+                    if (!seenCoedges.Add(coedge))
+                    {
+                        return null;
+                    }
+
                     AcisCurve curve = Edge(coedge, o, history, at, field);
 
                     if (curve == null)
@@ -835,6 +853,11 @@ namespace GeometryHelper.Dxf
                     }
                 } while (coedge != null && coedge != first);
 
+                if (coedge != first)
+                {
+                    return null;
+                }
+
                 AcisVec turn = default(AcisVec);
 
                 foreach (AcisCurve curve in curves)
@@ -848,8 +871,20 @@ namespace GeometryHelper.Dxf
             return loops.Count == 0 ? null : new AcisFace(origin, normal, loops);
         }
 
+        private static double Real(Record record, int index, Func<Record, int, Token> field)
+        {
+            Token token = field(record, index);
+
+            if (token.Kind != 'd' || !Guard.IsFinite(token.Number))
+            {
+                throw new InvalidOperationException();
+            }
+
+            return token.Number;
+        }
+
         private static AcisVec Vec(Record record, int index, Func<Record, int, Token> field) =>
-            new AcisVec(field(record, index).Number, field(record, index + 1).Number, field(record, index + 2).Number);
+            new AcisVec(Real(record, index, field), Real(record, index + 1, field), Real(record, index + 2, field));
 
         /// <summary>
         /// The edge of a coedge as it runs along the loop: its curve between its parameters, turned over where the coedge runs
@@ -897,7 +932,19 @@ namespace GeometryHelper.Dxf
                 AcisVec centre = Vec(curve, o, field);
                 AcisVec normal = Vec(curve, o + 3, field);
                 AcisVec major = Vec(curve, o + 6, field);
-                double ratio = field(curve, o + 9).Number;
+                double ratio = Real(curve, o + 9, field);
+
+                if (
+                    !(normal.Length > 0.0)
+                    || !Guard.IsFinite(normal.Length)
+                    || !(major.Length > 0.0)
+                    || !Guard.IsFinite(major.Length)
+                    || !(ratio > 0.0)
+                )
+                {
+                    throw new InvalidOperationException();
+                }
+
                 AcisVec edgeNormal = edgeReversed ? -normal : normal;
                 double t0;
                 double t1;
@@ -905,8 +952,13 @@ namespace GeometryHelper.Dxf
                 if (history)
                 {
                     // For a reversed edge, ACIS parameterizes the edge as C(-s) on [t0, t1], which is the ellipse with -normal and [t0, t1].
-                    t0 = field(edge, o + 1).Number;
-                    t1 = field(edge, o + 3).Number;
+                    t0 = Real(edge, o + 1, field);
+                    t1 = Real(edge, o + 3, field);
+
+                    if (!(t1 > t0))
+                    {
+                        throw new InvalidOperationException();
+                    }
                 }
                 else
                 {

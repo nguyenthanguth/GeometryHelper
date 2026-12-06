@@ -407,7 +407,7 @@ namespace GeometryHelper.Dxf
             }
 
             cuts.Sort();
-            double slack = radius > 0.0 ? Tolerance.Default.EqualPoint / radius : 0.0;
+            double slack = radius > 0.0 ? Tolerance.Default.EqualPoint / radius : double.PositiveInfinity;
             var kept = new List<double>();
 
             foreach (double cut in cuts)
@@ -717,7 +717,8 @@ namespace GeometryHelper.Dxf
         private static void CheckAngle(double value, double radius, string parameter)
         {
             Guard.Finite(value, parameter, "A parameter has to be a finite number.");
-            Within(value * radius, Turn * radius, parameter);
+            double scale = radius > 0.0 ? radius : 1.0;
+            Within(value * scale, Turn * scale, parameter);
         }
     }
 }

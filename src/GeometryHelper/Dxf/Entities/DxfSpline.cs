@@ -196,22 +196,8 @@ namespace GeometryHelper.Dxf
 
                 int count = Points(10).Count;
 
-                if (count == 0)
+                if (count == 0 && !ReadsAsFit(out _))
                 {
-                    if (ReadsAsFit(out DxfNurbsData refit) && refit.GetControlPoints().Count < value + 1)
-                    {
-                        throw new ArgumentException(
-                            "A spline of degree "
-                                + value.ToString(CultureInfo.InvariantCulture)
-                                + " has "
-                                + (value + 1).ToString(CultureInfo.InvariantCulture)
-                                + " control points at least, and this one has "
-                                + refit.GetControlPoints().Count.ToString(CultureInfo.InvariantCulture)
-                                + ".",
-                            nameof(value)
-                        );
-                    }
-
                     SetInt(71, value, 3);
                     return;
                 }
@@ -233,6 +219,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 TakeRefit();
+                TakeFitOut();
                 count = Points(10).Count;
 
                 double start = 0.0;
@@ -493,6 +480,7 @@ namespace GeometryHelper.Dxf
 
                 CheckNurbs(Degree, NumControlPoints, Knots, value.Count, nameof(value));
                 TakeRefit();
+                TakeFitOut();
                 WriteWeights(value);
             }
         }

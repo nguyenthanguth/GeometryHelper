@@ -1296,8 +1296,11 @@ namespace GeometryHelper.Dxf
 
             int high = taken.BottomRow - taken.TopRow + 1;
             int wide = taken.RightColumn - taken.LeftColumn + 1;
-            int rows = grow ? Math.Max(layout.Rows, top + high) : layout.Rows;
-            int columns = grow ? Math.Max(layout.Columns, left + wide) : layout.Columns;
+            long totalRows = grow ? Math.Max(layout.Rows, (long)top + high) : layout.Rows;
+            long totalColumns = grow ? Math.Max(layout.Columns, (long)left + wide) : layout.Columns;
+            CheckCells(totalRows, totalColumns, nameof(targetRange));
+            int rows = (int)totalRows;
+            int columns = (int)totalColumns;
             high = Math.Min(high, rows - top);
             wide = Math.Min(wide, columns - left);
             var copied = new DxfCellRange(this, top, left, top + high - 1, left + wide - 1);
@@ -1433,6 +1436,10 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // Capture TABLECONTENT links before Rebuild modifies the record.
+            List<LinkedRange> oldContentLinks = linksToo ? ContentLinks(layout, out _) : null;
+            List<LinkedRange> sourceContentLinks = linksToo ? source.ContentLinks(from, out _) : null;
+
             // The cells of the table it grew by are of no mark of the session, nor are those given a content (D33e g14).
             int[] places =
                 rows != layout.Rows || columns != layout.Columns || given != null
@@ -1443,6 +1450,90 @@ namespace GeometryHelper.Dxf
                     )
                     : null;
             Rebuild(layout, rows, columns, heights, widths, cells, blocks, links, places);
+
+            if (rows > layout.Rows)
+            {
+                ContentInserted(true, layout.Rows, rows - layout.Rows, heights[layout.Rows], layout.Rows - 1);
+            }
+
+            if (columns > layout.Columns)
+            {
+                ContentInserted(
+                    false,
+                    layout.Columns,
+                    columns - layout.Columns,
+                    widths[layout.Columns],
+                    layout.Columns - 1
+                );
+            }
+
+            if (merges && ContentItem() != null)
+            {
+                foreach (DxfCellRange b in Blocks(layout))
+                {
+                    if (Meets(b, copied))
+                    {
+                        ContentMerged(b, false);
+                    }
+                }
+
+                foreach (DxfCellRange b in Blocks(from))
+                {
+                    if (
+                        Within(b, taken)
+                        && b.BottomRow - taken.TopRow < high
+                        && b.RightColumn - taken.LeftColumn < wide
+                    )
+                    {
+                        ContentMerged(
+                            new DxfCellRange(
+                                top + b.TopRow - taken.TopRow,
+                                left + b.LeftColumn - taken.LeftColumn,
+                                top + b.BottomRow - taken.TopRow,
+                                left + b.RightColumn - taken.LeftColumn
+                            ),
+                            true
+                        );
+                    }
+                }
+            }
+
+            if (linksToo)
+            {
+                foreach (LinkedRange l in oldContentLinks)
+                {
+                    if (Meets(l.Range, copied))
+                    {
+                        RemoveDataLink(l.TopRow, l.LeftColumn);
+                    }
+                }
+
+                foreach (LinkedRange l in sourceContentLinks)
+                {
+                    if (
+                        Within(l.Range, taken)
+                        && l.BottomRow - taken.TopRow < high
+                        && l.RightColumn - taken.LeftColumn < wide
+                    )
+                    {
+                        DxfDataLink dataLink = LinkObject(l.Handle);
+
+                        if (dataLink != null)
+                        {
+                            SetDataLink(
+                                new DxfCellRange(
+                                    top + l.TopRow - taken.TopRow,
+                                    left + l.LeftColumn - taken.LeftColumn,
+                                    top + l.BottomRow - taken.TopRow,
+                                    left + l.RightColumn - taken.LeftColumn
+                                ),
+                                dataLink
+                            );
+                        }
+                    }
+                }
+            }
+
             return copied;
         }
 
@@ -1588,6 +1679,13 @@ namespace GeometryHelper.Dxf
 
                 // The step from the first to the last, one for a source of one number.
                 double by = count == 1 ? 1.0 : (numbers[count - 1] - numbers[0]) / (count - 1);
+
+                if (!Guard.IsFinite(by))
+                {
+                    numeric = false;
+                    by = 0.0;
+                }
+
                 whole &= Math.Floor(by) == by;
 
                 // Whole numbers and a whole step, each within the 53 bits a double holds exactly, go on in whole arithmetic, so
@@ -1646,15 +1744,26 @@ namespace GeometryHelper.Dxf
                         int steps = reverse ? -(to - place + 1) : place - from + 1;
                         long first = reverse ? (long)numbers[0] : (long)numbers[count - 1];
                         double value = (reverse ? numbers[0] : numbers[count - 1]) + steps * by;
-                        double rounded =
-                            integral && Exact(first, steps, (long)by, out long exact) ? exact : Rounded(value, places);
-                        made = look ? Formatted(target, source) : target;
-                        made = WithSeriesNumber(
-                            made,
-                            rounded,
-                            whole && rounded >= int.MinValue && rounded <= int.MaxValue,
-                            source.InValue(300) ?? string.Empty
-                        );
+
+                        if (!Guard.IsFinite(value))
+                        {
+                            made = look ? Formatted(target, source) : target;
+                            made = WithLook(WithoutField(Slice(source)), View(made));
+                        }
+                        else
+                        {
+                            double rounded =
+                                integral && Exact(first, steps, (long)by, out long exact)
+                                    ? exact
+                                    : Rounded(value, places);
+                            made = look ? Formatted(target, source) : target;
+                            made = WithSeriesNumber(
+                                made,
+                                rounded,
+                                whole && rounded >= int.MinValue && rounded <= int.MaxValue,
+                                source.InValue(300) ?? string.Empty
+                            );
+                        }
                     }
                     else if (series && dated)
                     {

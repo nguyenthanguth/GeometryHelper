@@ -246,6 +246,8 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The index of the point, from nought.</param>
         /// <param name="point">Where it goes.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not one of a point.</exception>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="point"/> has a non-finite coordinate.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the multiline has fewer than two points (three if closed).</exception>
         public void MoveVertexAt(int index, GeoPoint3 point)
         {
             if (index < 0 || index >= _points.Count)
@@ -260,6 +262,12 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            Guard.Argument(
+                point.IsValid,
+                nameof(point),
+                "A point of a multiline has to be of finite numbers: " + point + " is not."
+            );
+
             MoveVertices(new Dictionary<int, GeoPoint3> { [index] = point });
         }
 
@@ -269,6 +277,26 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void MoveVertices(IReadOnlyDictionary<int, GeoPoint3> moves)
         {
+            int minimum = IsClosed ? 3 : 2;
+
+            if (_points.Count < minimum)
+            {
+                throw new InvalidOperationException(
+                    "A multiline needs "
+                        + minimum.ToString(CultureInfo.InvariantCulture)
+                        + " points at least before its vertices can be moved."
+                );
+            }
+
+            foreach (KeyValuePair<int, GeoPoint3> move in moves)
+            {
+                Guard.Argument(
+                    move.Value.IsValid,
+                    nameof(moves),
+                    "A point of a multiline has to be of finite numbers: " + move.Value + " is not."
+                );
+            }
+
             List<List<List<double>>> kept = Kept();
             int n = _points.Count;
             int segments = SegmentCount;

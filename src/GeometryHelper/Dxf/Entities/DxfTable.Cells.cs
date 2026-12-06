@@ -789,15 +789,37 @@ namespace GeometryHelper.Dxf
 
             if (group.Success)
             {
-                thousands = group.Groups[1].Success
-                    ? (char)int.Parse(group.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture)
-                    : group.Groups[2].Value[0];
+                if (group.Groups[1].Success)
+                {
+                    int code = int.Parse(group.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
+
+                    if (code >= 32 && code <= 0xFFFF)
+                    {
+                        thousands = (char)code;
+                    }
+                }
+                else
+                {
+                    char c = group.Groups[2].Value[0];
+
+                    if (c >= 32)
+                    {
+                        thousands = c;
+                    }
+                }
+
                 bare = bare.Replace(group.Value, string.Empty);
             }
 
             if (point.Success)
             {
-                mark = (char)int.Parse(point.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
+                int code = int.Parse(point.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
+
+                if (code >= 32 && code <= 0xFFFF)
+                {
+                    mark = (char)code;
+                }
+
                 bare = bare.Replace(point.Value, string.Empty);
             }
 

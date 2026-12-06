@@ -146,14 +146,14 @@ namespace GeometryHelper.Dxf
         private protected override IReadOnlyList<DxfEntity> EveryCell()
         {
             IReadOnlyList<DxfEntity> first = FirstCell();
-            int columns = Columns;
-            int rows = Rows;
+            int columns = Math.Max(1, (int)Columns);
+            int rows = Math.Max(1, (int)Rows);
 
             if ((long)first.Count * columns * rows > 2000000L)
             {
                 throw new InvalidOperationException(
                     "The MINSERT's "
-                        + (columns * rows).ToString(CultureInfo.InvariantCulture)
+                        + ((long)columns * rows).ToString(CultureInfo.InvariantCulture)
                         + " cells would hold "
                         + ((long)first.Count * columns * rows).ToString(CultureInfo.InvariantCulture)
                         + " entities, more than the 2 000 000 the reader places."
@@ -161,7 +161,7 @@ namespace GeometryHelper.Dxf
             }
 
             OcsAxes(Normal, out GeoVector3 u, out GeoVector3 v);
-            double angle = GetDouble(50, 0.0) * (Math.PI / 180.0);
+            double angle = Rotation;
             GeoVector3 along = u.Multiply(Math.Cos(angle)).Add(v.Multiply(Math.Sin(angle)));
             GeoVector3 across = v.Multiply(Math.Cos(angle)).Subtract(u.Multiply(Math.Sin(angle)));
             var parts = new List<DxfEntity>(first.Count * columns * rows);

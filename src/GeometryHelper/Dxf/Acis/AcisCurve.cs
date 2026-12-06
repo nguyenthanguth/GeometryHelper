@@ -184,7 +184,8 @@ namespace GeometryHelper.Dxf
             if (IsLine)
             {
                 AcisVec along = End - Start;
-                return (point - Start).Dot(along) / along.Dot(along);
+                double squared = along.Dot(along);
+                return squared > 0.0 ? (point - Start).Dot(along) / squared : 0.0;
             }
 
             AcisVec offset = point - Center;

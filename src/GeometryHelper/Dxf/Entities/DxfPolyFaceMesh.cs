@@ -293,8 +293,9 @@ namespace GeometryHelper.Dxf
                 for (int code = 71; code <= 74; code++)
                 {
                     int corner = DxfFollowers.Whole(record.Value, code, 0);
+                    long magnitude = Math.Abs((long)corner);
 
-                    if (Math.Abs(corner) == number)
+                    if (magnitude == number)
                     {
                         throw new InvalidOperationException(
                             "The point "
@@ -303,7 +304,7 @@ namespace GeometryHelper.Dxf
                         );
                     }
 
-                    if (Math.Abs(corner) > number)
+                    if (magnitude > number)
                     {
                         changes.AddRange(
                             DxfFollowers.WholeChange(record.Value, code, corner > 0 ? corner - 1 : corner + 1, 0)

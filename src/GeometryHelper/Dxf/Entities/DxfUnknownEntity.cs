@@ -307,6 +307,13 @@ namespace GeometryHelper.Dxf
             int overrides = i < n && groups[i].TypeCode == 90 ? DxfLeaderGroups.Whole(groups[i].Value, 0) : 0;
             i++;
 
+            if (overrides < 0 || overrides > (n - i) / 2)
+            {
+                throw new InvalidOperationException(
+                    "The MESH " + handle + " lists more subentity property overrides than its record holds."
+                );
+            }
+
             // The colours of the faces of their own, by the subentity: 1 the first face, as AutoCAD 2021 writes one.
             var colours = new Dictionary<int, int[]>();
 
@@ -316,6 +323,13 @@ namespace GeometryHelper.Dxf
                 int properties =
                     i + 1 < n && groups[i + 1].TypeCode == 92 ? DxfLeaderGroups.Whole(groups[i + 1].Value, 0) : 0;
                 i += 2;
+
+                if (properties < 0 || properties > (n - i) / 2)
+                {
+                    throw new InvalidOperationException(
+                        "The MESH " + handle + " lists more subentity properties than its record holds."
+                    );
+                }
                 int index = -1;
                 int truth = -1;
 
@@ -1008,7 +1022,12 @@ namespace GeometryHelper.Dxf
             bool startsBefore
         )
         {
-            if (parameters.Count <= 2 && (parameters.Count < 2 || parameters[1] == 0.0))
+            if (parameters.Count <= 1)
+            {
+                return;
+            }
+
+            if (parameters.Count == 2 && parameters[1] == 0.0)
             {
                 line(start, end, element);
                 return;

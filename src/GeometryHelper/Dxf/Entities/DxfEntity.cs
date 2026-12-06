@@ -1991,6 +1991,40 @@ namespace GeometryHelper.Dxf
         ) => Item.File.ReplaceOwn(Item, record, new HashSet<int>(codes), groups, GroupOrder, true);
 
         /// <summary>
+        /// Drops own-part groups introduced after <paramref name="targetFile"/>'s DXF version using
+        /// <see cref="DxfVersionConverter.TrimOwnGroups"/>, doing nothing when every group is already supported.
+        /// </summary>
+        private protected void TrimToVersion(DxfFile targetFile)
+        {
+            IReadOnlyList<DxfTypedValue> own = GetOwnGroups(0);
+            KeyValuePair<int, string>[] kept = DxfVersionConverter.TrimOwnGroups(Item.Type, own, targetFile);
+
+            if (kept == null)
+            {
+                return;
+            }
+
+            // ReplaceOwn starts strictly after the leading subclass marker (body + 1), so leave that marker
+            // out of both the replaced codes and the replacement groups to avoid duplicating group 100.
+            int start = own.Count > 0 && own[0].TypeCode == 100 ? 1 : 0;
+            var codes = new HashSet<int>();
+
+            for (int i = start; i < own.Count; i++)
+            {
+                codes.Add(own[i].TypeCode);
+            }
+
+            if (start == 1 && kept.Length > 0 && kept[0].Key == 100)
+            {
+                var body = new KeyValuePair<int, string>[kept.Length - 1];
+                Array.Copy(kept, 1, body, 0, body.Length);
+                kept = body;
+            }
+
+            ReplaceGroups(0, codes, kept);
+        }
+
+        /// <summary>
         /// Writes the records that follow the entity anew, as the vertices of a POLYLINE: each of the type and own groups given
         /// (its subclass markers among them, left out in a file of R12), with a handle of its own, the entity as its owner, its
         /// space and layer; its SEQEND kept.
@@ -2814,6 +2848,24 @@ namespace GeometryHelper.Dxf
             double bz = nx * u.Y - ny * u.X;
             length = Math.Sqrt(bx * bx + by * by + bz * bz);
             v = new GeoVector3(bx / length, by / length, bz / length);
+        }
+
+        /// <summary>
+        /// A unit vector perpendicular to <paramref name="direction"/> in the plane of <paramref name="normal"/>, falling back to
+        /// the first arbitrary-axis vector of <paramref name="direction"/> when <paramref name="normal"/> and
+        /// <paramref name="direction"/> are nearly parallel.
+        /// </summary>
+        private protected static GeoVector3 SideUnit(GeoVector3 normal, GeoVector3 direction)
+        {
+            GeoVector3 cross = normal.CrossProduct(direction);
+
+            if (cross.Length > 1E-12)
+            {
+                return DxfOcsTransform.Normalized(cross);
+            }
+
+            OcsAxes(direction, out GeoVector3 sideUnit, out _);
+            return sideUnit;
         }
 
         /// <summary>A unit vector along a three-number extrusion, or the world z axis where it has no length.</summary>

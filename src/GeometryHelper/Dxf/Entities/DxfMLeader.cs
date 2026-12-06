@@ -1000,7 +1000,8 @@ namespace GeometryHelper.Dxf
             if (at >= 0)
             {
                 // The value as the entry writes it, carets and all.
-                attribute.SetWrittenText(Text(after, 302, at) ?? string.Empty);
+                int text = AttributeTextIndex(after, at, out _);
+                attribute.SetWrittenText(text >= 0 ? after[text].Value : string.Empty);
             }
             else
             {
@@ -1041,6 +1042,7 @@ namespace GeometryHelper.Dxf
             }
 
             string value = attributeValue.TextString;
+            string encoded = DxfReader.InCaretForm(value);
 
             if (
                 string.Equals(value, GetBlockAttribute(attDefId).TextString, StringComparison.Ordinal)
@@ -1056,8 +1058,16 @@ namespace GeometryHelper.Dxf
 
             if (at >= 0)
             {
-                int text = rec.After.FindIndex(at, g => g.Key == 302);
-                rec.After[text] = G(302, value);
+                int text = AttributeTextIndex(rec.After, at, out int end);
+
+                if (text >= 0)
+                {
+                    rec.After[text] = G(302, encoded);
+                }
+                else
+                {
+                    rec.After.Insert(end, G(302, encoded));
+                }
             }
             else
             {
@@ -1088,7 +1098,7 @@ namespace GeometryHelper.Dxf
                 put = last < 0 && rec.After.FindIndex(g => g.Key == 294) < 0 ? rec.After.Count : put;
                 rec.After.InsertRange(
                     put,
-                    new[] { G(330, attDefId.Handle), G(177, count), G(44, "1.0"), G(302, value) }
+                    new[] { G(330, attDefId.Handle), G(177, count), G(44, "1.0"), G(302, encoded) }
                 );
             }
 

@@ -580,8 +580,9 @@ namespace GeometryHelper.Dxf
                     bulge = DxfCurveTools.Bulge(at.X, at.Y, middle.X, middle.Y, to.X, to.Y);
                 }
 
-                double w0 = startWidth + (endWidth - startWidth) * k / count;
-                double w1 = startWidth + (endWidth - startWidth) * (k + 1) / count;
+                int spans = closed ? count : Math.Max(1, count - 1);
+                double w0 = startWidth + (endWidth - startWidth) * k / spans;
+                double w1 = closed || k + 1 < count ? startWidth + (endWidth - startWidth) * (k + 1) / spans : endWidth;
                 var vertex = new DxfVertex2d(new GeoPoint3(at.X, at.Y, elevation), bulge, w0, w1, 0.0);
                 vertex.SetFlags(8);
                 made.Add(vertex);
@@ -886,41 +887,78 @@ namespace GeometryHelper.Dxf
         public override void ReverseCurve()
         {
             List<KeyValuePair<int, IReadOnlyList<DxfTypedValue>>> vertices = DxfFollowers.Vertices(Item);
-            int n = vertices.Count;
+
+            if (vertices.Count < 2)
+            {
+                return;
+            }
+
+            bool closed = Closed;
+            var frame = new List<KeyValuePair<int, IReadOnlyList<DxfTypedValue>>>();
+            var curve = new List<KeyValuePair<int, IReadOnlyList<DxfTypedValue>>>();
+
+            foreach (KeyValuePair<int, IReadOnlyList<DxfTypedValue>> vertex in vertices)
+            {
+                if ((DxfFollowers.Whole(vertex.Value, 70, 0) & 16) != 0)
+                {
+                    frame.Add(vertex);
+                }
+                else
+                {
+                    curve.Add(vertex);
+                }
+            }
+
+            var records = new List<KeyValuePair<int, KeyValuePair<int, string>[]>>(vertices.Count);
+            ReverseVertexRun(frame, closed, records);
+            ReverseVertexRun(curve, closed, records);
+
+            if (records.Count > 0)
+            {
+                SetGroupsAtMany(records, VertexOrder);
+            }
+        }
+
+        private static void ReverseVertexRun(
+            List<KeyValuePair<int, IReadOnlyList<DxfTypedValue>>> group,
+            bool closed,
+            List<KeyValuePair<int, KeyValuePair<int, string>[]>> records
+        )
+        {
+            int n = group.Count;
 
             if (n < 2)
             {
                 return;
             }
 
-            bool closed = Closed;
-            var records = new List<KeyValuePair<int, KeyValuePair<int, string>[]>>(n);
-
             for (int j = 0; j < n; j++)
             {
                 int from = closed ? (n - j) % n : n - 1 - j;
                 int segment = closed ? (n - 1 - j + n) % n : n - 2 - j;
-                IReadOnlyList<DxfTypedValue> own = vertices[j].Value;
-                IReadOnlyList<DxfTypedValue> source = vertices[from].Value;
-                IReadOnlyList<DxfTypedValue> leaves = segment >= 0 ? vertices[segment].Value : null;
+                IReadOnlyList<DxfTypedValue> own = group[j].Value;
+                IReadOnlyList<DxfTypedValue> source = group[from].Value;
+                IReadOnlyList<DxfTypedValue> leaves = segment >= 0 ? group[segment].Value : null;
                 double bulge = leaves == null ? 0.0 : -DxfFollowers.Number(leaves, 42, 0.0);
                 double start = leaves == null ? 0.0 : DxfFollowers.Number(leaves, 41, 0.0);
                 double end = leaves == null ? 0.0 : DxfFollowers.Number(leaves, 40, 0.0);
+                int flags = DxfFollowers.Whole(source, 70, 0);
+                double tangent =
+                    (flags & 2) != 0 ? DxfOcsTransform.WholeTurn(DxfFollowers.Number(source, 50, 0.0) + 180.0) : 0.0;
                 records.Add(
                     new KeyValuePair<int, KeyValuePair<int, string>[]>(
-                        vertices[j].Key,
+                        group[j].Key,
                         Join(
                             DxfFollowers.PointChanges(own, 10, DxfFollowers.Point(source, 10, Origin), Origin, 3),
                             DxfFollowers.NumberChange(own, 42, bulge, 0.0, true),
                             DxfFollowers.NumberChange(own, 40, start, 0.0, true),
                             DxfFollowers.NumberChange(own, 41, end, 0.0, true),
-                            DxfFollowers.WholeChange(own, 70, DxfFollowers.Whole(source, 70, 0), 0)
+                            DxfFollowers.NumberChange(own, 50, tangent, 0.0, true),
+                            DxfFollowers.WholeChange(own, 70, flags, 0)
                         )
                     )
                 );
             }
-
-            SetGroupsAtMany(records, VertexOrder);
         }
 
         /// <summary>

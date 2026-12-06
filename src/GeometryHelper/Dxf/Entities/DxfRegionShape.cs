@@ -304,17 +304,30 @@ namespace GeometryHelper.Dxf
                 }
 
                 // As AutoCAD's Explode gives it: the major axis of the curve, the parameter running from -pi to pi, so that the
-                // ellipse starts where the loop does.
+                // ellipse starts where the loop does. Normalize ACIS ratio > 1 by swapping major/minor axes and shifting by -pi/2.
+                AcisVec major = curve.Major;
+                double ratio = curve.Ratio;
+                double t0 = curve.T0;
+                double t1 = curve.T1;
+
+                if (ratio > 1.0)
+                {
+                    major = faceNormal.Cross(major) * ratio;
+                    ratio = 1.0 / ratio;
+                    t0 -= Math.PI / 2.0;
+                    t1 -= Math.PI / 2.0;
+                }
+
                 var whole = new DxfEllipse(
                     Point(curve.Center),
                     Vector(faceNormal),
-                    Vector(curve.Major),
-                    curve.Ratio,
+                    Vector(major),
+                    ratio,
                     0.0,
                     2.0 * Math.PI
                 );
-                whole.StartParam = curve.T0;
-                whole.EndParam = curve.T1;
+                whole.StartParam = t0;
+                whole.EndParam = t1;
                 return whole;
             }
 
@@ -332,16 +345,29 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            AcisVec arcMajor = curve.Major;
+            double arcRatio = curve.Ratio;
+            double arcT0 = curve.T0;
+            double arcT1 = curve.T1;
+
+            if (arcRatio > 1.0)
+            {
+                arcMajor = curve.Normal.Cross(arcMajor) * arcRatio;
+                arcRatio = 1.0 / arcRatio;
+                arcT0 -= Math.PI / 2.0;
+                arcT1 -= Math.PI / 2.0;
+            }
+
             var ellipse = new DxfEllipse(
                 Point(curve.Center),
                 Vector(curve.Normal),
-                Vector(curve.Major),
-                curve.Ratio,
+                Vector(arcMajor),
+                arcRatio,
                 0.0,
                 2.0 * Math.PI
             );
-            ellipse.StartParam = curve.T0;
-            ellipse.EndParam = curve.T1;
+            ellipse.StartParam = arcT0;
+            ellipse.EndParam = arcT1;
             return ellipse;
         }
 

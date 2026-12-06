@@ -67,6 +67,7 @@ namespace GeometryHelper.Dxf
                 51,
                 72,
                 331,
+                341,
                 90,
                 340,
                 1,
@@ -297,20 +298,20 @@ namespace GeometryHelper.Dxf
         /// viewport that is not clipped (<see cref="NonRectClipOn"/>), one whose boundary the drawing no longer holds, and one of a
         /// file older than R2000.
         /// </summary>
-        public DxfEntity NonRectClipEntity
+        public DxfEntity NonRectClipEntity => NonRectClipOn ? ClipBoundary() : null;
+
+        /// <summary>The clip boundary entity named by group 340, regardless of whether non-rectangular clipping is on.</summary>
+        private DxfEntity ClipBoundary()
         {
-            get
+            string handle = InMview || !IsResident ? null : GetString(340)?.Trim();
+
+            if (string.IsNullOrEmpty(handle))
             {
-                string handle = InMview || !IsResident ? null : GetString(340)?.Trim();
-
-                if (string.IsNullOrEmpty(handle) || !NonRectClipOn)
-                {
-                    return null;
-                }
-
-                DxfEntity found = Item.File.Database?.EntityByHandle(handle);
-                return found == null || found.IsErased ? null : found;
+                return null;
             }
+
+            DxfEntity found = Item.File.Database?.EntityByHandle(handle);
+            return found == null || found.IsErased ? null : found;
         }
 
         /// <summary>
@@ -365,7 +366,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentException("The boundary has no area to show the viewport through.", nameof(boundary));
             }
 
-            DxfEntity before = NonRectClipEntity;
+            DxfEntity before = ClipBoundary();
             var groups = new List<KeyValuePair<int, string>>(FitGroups(box));
             groups.Add(new KeyValuePair<int, string>(340, boundary.Handle));
             groups.AddRange(FlagGroups(Flags() | 0x10000));
@@ -451,7 +452,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public void RemoveClip()
         {
-            DxfEntity boundary = NonRectClipEntity;
+            DxfEntity boundary = ClipBoundary();
             var groups = new List<KeyValuePair<int, string>>();
 
             if (GetString(340) != null)
@@ -1701,7 +1702,7 @@ namespace GeometryHelper.Dxf
         /// <param name="shadePlot">The visual style or preset of rendering of the drawing, for those two types; null for the others.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the type is none of the type.</exception>
         /// <exception cref="ArgumentException">Thrown when a visual style or preset is given no object of the drawing, or another type is given one.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is of a file older than R2004.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the viewport is erased, or is of a file older than R2004 (or older than R2007 when naming a visual style or render preset).</exception>
         public void SetShadePlot(DxfShadePlotType type, DxfDBObject shadePlot)
         {
             if (type < DxfShadePlotType.AsDisplayed || type > DxfShadePlotType.RenderPreset)
@@ -1732,7 +1733,14 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            Item.File.Requires(1018, "the shading of a viewport's plot", "R2004 (AC1018)");
+            if (handle != null)
+            {
+                Item.File.Requires(1021, "a viewport's visual style or render preset plot shading", "R2007 (AC1021)");
+            }
+            else
+            {
+                Item.File.Requires(1018, "the shading of a viewport's plot", "R2004 (AC1018)");
+            }
             SetGroups(
                 new KeyValuePair<int, string>(170, ((int)type).ToString(CultureInfo.InvariantCulture)),
                 new KeyValuePair<int, string>(333, handle)
@@ -2010,11 +2018,27 @@ namespace GeometryHelper.Dxf
             string handle = Handle;
             bool resident = IsResident && !IsErased;
             DxfDatabase database = resident && handle != null ? Item.File.Database : null;
+            DxfEntity boundary = resident ? ClipBoundary() : null;
+            DxfItem sun = resident && handle != null ? Item.File.ObjectItem(GetString(361)) : null;
             base.Erase();
 
             if (database == null)
             {
                 return;
+            }
+
+            if (boundary != null && !boundary.IsErased)
+            {
+                database.File.SetReactor(boundary.Item, handle, false);
+            }
+
+            if (
+                sun != null
+                && sun.Type == "SUN"
+                && string.Equals(database.File.OwnerOf(sun), handle, StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                database.File.RemoveRecord(sun);
             }
 
             foreach (DxfLayerTableRecord layer in database.LayerTable)
@@ -2142,6 +2166,8 @@ namespace GeometryHelper.Dxf
             {
                 SetString(68, NextStatus(owner).ToString(CultureInfo.InvariantCulture));
             }
+
+            TrimToVersion(owner.File);
         }
 
         /// <summary>
@@ -2661,11 +2687,12 @@ namespace GeometryHelper.Dxf
         {
             if (!InMview)
             {
+                int code = Item.File.Supports(1018) || GetString(331) != null ? 331 : 341;
                 var groups = new KeyValuePair<int, string>[layers.Count];
 
                 for (int i = 0; i < layers.Count; i++)
                 {
-                    groups[i] = new KeyValuePair<int, string>(331, layers[i].Handle);
+                    groups[i] = new KeyValuePair<int, string>(code, layers[i].Handle);
                 }
 
                 ReplaceGroups(0, FrozenCodes, groups);

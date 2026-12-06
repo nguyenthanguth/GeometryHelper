@@ -359,36 +359,40 @@ namespace GeometryHelper.Dxf
                 // Dimscale, Dimasz and Dimldrblk, as they read them.
                 double scale = Num(Value(40), 1.0);
                 double size = Num(Value(41), 0.18) * (scale > 0.0 ? scale : 1.0);
-                GeoVector3 away = DxfOcsTransform.Normalized(vertices[1].GetVectorTo(vertices[0]));
-                string arrowHandle = Value(341);
-                DxfBlockTableRecord arrow = arrowHandle == null ? null : BlockByHandle(arrowHandle.Trim());
-                DxfEntity head;
 
-                if (arrow == null)
+                if (size > 0.0)
                 {
-                    GeoPoint3 back = vertices[0].Add(away.Multiply(-size));
-                    GeoVector3 side = DxfOcsTransform.Normalized(normal.CrossProduct(away)).Multiply(size / 6.0);
-                    var solid = new DxfSolid(back.Add(side), vertices[0], back.Add(side.Negate()));
-                    solid.SetNormalKeepingPlace(normal);
-                    head = solid;
-                }
-                else
-                {
-                    OcsAxes(normal, out GeoVector3 x, out GeoVector3 y);
-                    var reference = new DxfBlockReference(vertices[0], arrow);
-                    reference.SetNormalKeepingPlace(normal);
-                    reference.ScaleFactors = new GeoVector3(size, size, size);
-                    reference.Rotation = Math.Atan2(away.DotProduct(y), away.DotProduct(x));
-                    head = reference;
-                }
+                    GeoVector3 away = DxfOcsTransform.Normalized(vertices[1].GetVectorTo(vertices[0]));
+                    string arrowHandle = Value(341);
+                    DxfBlockTableRecord arrow = arrowHandle == null ? null : BlockByHandle(arrowHandle.Trim());
+                    DxfEntity head;
 
-                look.GiveTo(head);
-                parts.Add(head);
+                    if (arrow == null)
+                    {
+                        GeoPoint3 back = vertices[0].Add(away.Multiply(-size));
+                        GeoVector3 side = SideUnit(normal, away).Multiply(size / 6.0);
+                        var solid = new DxfSolid(back.Add(side), vertices[0], back.Add(side.Negate()));
+                        solid.SetNormalKeepingPlace(normal);
+                        head = solid;
+                    }
+                    else
+                    {
+                        OcsAxes(normal, out GeoVector3 x, out GeoVector3 y);
+                        var reference = new DxfBlockReference(vertices[0], arrow);
+                        reference.SetNormalKeepingPlace(normal);
+                        reference.ScaleFactors = new GeoVector3(size, size, size);
+                        reference.Rotation = Math.Atan2(away.DotProduct(y), away.DotProduct(x));
+                        head = reference;
+                    }
 
-                // The line starts at the arrow's back, where its first segment is longer than the arrow.
-                if (vertices[0].DistanceTo(vertices[1]) > size + tolerance)
-                {
-                    vertices[0] = vertices[0].Add(away.Multiply(-size));
+                    look.GiveTo(head);
+                    parts.Add(head);
+
+                    // The line starts at the arrow's back, where its first segment is longer than the arrow.
+                    if (vertices[0].DistanceTo(vertices[1]) > size + tolerance)
+                    {
+                        vertices[0] = vertices[0].Add(away.Multiply(-size));
+                    }
                 }
             }
 
@@ -981,11 +985,24 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the lineweight of the leader (DIMLWD, 371), as AutoCAD's <c>Dimlwd</c>: the override, else the style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the lineweight set is not a defined <see cref="DxfLineWeight"/> value.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public DxfLineWeight Dimlwd
         {
             get => (DxfLineWeight)OverrideInteger(371, -2);
-            set => SetOverrideInteger(371, (int)value);
+            set
+            {
+                if (!Enum.IsDefined(typeof(DxfLineWeight), value))
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(value),
+                        value,
+                        "DIMLWD has to be one of AutoCAD's lineweights."
+                    );
+                }
+
+                SetOverrideInteger(371, (int)value);
+            }
         }
 
         /// <summary>
@@ -1913,8 +1930,14 @@ namespace GeometryHelper.Dxf
             }
             else if (open >= 0)
             {
+                bool unclosed = close >= data.Count;
                 data.Insert(close, value.Value);
                 data.Insert(close, new DxfTypedValue(1070, code.ToString(CultureInfo.InvariantCulture)));
+
+                if (unclosed)
+                {
+                    data.Add(new DxfTypedValue(1002, "}"));
+                }
             }
             else
             {
@@ -1964,10 +1987,9 @@ namespace GeometryHelper.Dxf
 
         private void SetOverrideInteger(int code, int value)
         {
-            if (
-                value == OverrideInteger(code, int.MinValue)
-                || (Override(code) == null && StyleValue(code) == null && value == (int)DefaultOf(code))
-            )
+            bool hasValue = Override(code) != null || StyleValue(code) != null;
+
+            if ((hasValue && value == OverrideInteger(code, 0)) || (!hasValue && value == (int)DefaultOf(code)))
             {
                 return;
             }

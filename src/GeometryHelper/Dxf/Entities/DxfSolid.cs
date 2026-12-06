@@ -97,7 +97,22 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            SetGroups(CornerGroups(index, WorldToOcs(Normal, point), Local(index)));
+            GeoPoint3 ocs = WorldToOcs(Normal, point);
+
+            if (index == 3 && GetString(13) == null && GetString(23) == null && GetString(33) == null)
+            {
+                SetGroups(
+                    new[]
+                    {
+                        new KeyValuePair<int, string>(13, Numbers.Exact(ocs.X + 0.0)),
+                        new KeyValuePair<int, string>(23, Numbers.Exact(ocs.Y + 0.0)),
+                        new KeyValuePair<int, string>(33, Numbers.Exact(ocs.Z + 0.0)),
+                    }
+                );
+                return;
+            }
+
+            SetGroups(CornerGroups(index, ocs, Local(index)));
         }
 
         /// <summary>
