@@ -389,13 +389,15 @@ namespace GeometryHelper.UnitTest.Dxf
                 vp2004.SetShadePlot(DxfShadePlotType.VisualStyle, dummyStyle)
             );
 
-            // (b) Viewport with R2007 groups appended to R2000 strips R2004/R2007 groups.
+            // (b) Viewport with R2007 groups appended to R2000 strips R2004/R2007 groups without duplicating 100 AcDbViewport.
             var r2000 = new DxfDatabase("AC1015");
             var vp = new DxfViewport { GridMajor = 10, Brightness = 25.0 };
             r2000.BlockTable["*Paper_Space"].AppendEntity(vp);
-            Assert.DoesNotContain(OwnGroups(vp), g => g.TypeCode == 61 || g.TypeCode == 141);
+            IReadOnlyList<DxfTypedValue> vpGroups = OwnGroups(vp);
+            Assert.DoesNotContain(vpGroups, g => g.TypeCode == 61 || g.TypeCode == 141);
+            Assert.Single(vpGroups, g => g.TypeCode == 100 && g.Value.Trim() == "AcDbViewport");
 
-            // (c) MText with R2004/R2007 groups appended to R2000 strips 90, 63, 45, 441, 46.
+            // (c) MText with R2004/R2007 groups appended to R2000 strips 90, 63, 45, 441, 46 without duplicating 100 AcDbMText.
             var mtext = new DxfMText
             {
                 Contents = "Hi",
@@ -403,7 +405,16 @@ namespace GeometryHelper.UnitTest.Dxf
                 Height = 50.0,
             };
             r2000.ModelSpace.AppendEntity(mtext);
-            Assert.DoesNotContain(OwnGroups(mtext), g => g.TypeCode == 90 || g.TypeCode == 45 || g.TypeCode == 46);
+            IReadOnlyList<DxfTypedValue> mtextGroups = OwnGroups(mtext);
+            Assert.DoesNotContain(mtextGroups, g => g.TypeCode == 90 || g.TypeCode == 45 || g.TypeCode == 46);
+            Assert.Single(mtextGroups, g => g.TypeCode == 100 && g.Value.Trim() == "AcDbMText");
+
+            // Round-trip saved DXF keeps exactly one subclass marker per entity.
+            DxfDatabase r2000Back = DxfDatabase.Parse(r2000.ToText());
+            DxfViewport vpBack = r2000Back.BlockTable["*Paper_Space"].OfType<DxfViewport>().Single();
+            DxfMText mtextBack = r2000Back.ModelSpace.OfType<DxfMText>().Single();
+            Assert.Single(OwnGroups(vpBack), g => g.TypeCode == 100 && g.Value.Trim() == "AcDbViewport");
+            Assert.Single(OwnGroups(mtextBack), g => g.TypeCode == 100 && g.Value.Trim() == "AcDbMText");
         }
 
         [Fact]
@@ -418,7 +429,7 @@ namespace GeometryHelper.UnitTest.Dxf
             r2018.ModelSpace.AppendEntity(ml18);
             Assert.Contains("\n  1\nMULTILEADER\n", r2018.ToText().Replace("\r", string.Empty));
 
-            // (b) R2007 (AC1021) strips 270/271/272/273 and writes XDATA ACAD_MLEADERVER = 2 (AutoCAD 2021 verified)
+            // (b) R2007 (AC1021) strips 270/271/272/273, keeps single 100 AcDbMLeader, and writes XDATA ACAD_MLEADERVER = 2
             var r2007 = new DxfDatabase("AC1021");
             var styles2007 = new DxfDBDictionary();
             r2007.NamedObjectsDictionary.SetAt("ACAD_MLEADERSTYLE", styles2007);
@@ -430,9 +441,14 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.DoesNotContain(groups, g =>
                 g.TypeCode == 270 || g.TypeCode == 271 || g.TypeCode == 272 || g.TypeCode == 273
             );
+            Assert.Single(groups, g => g.TypeCode == 100 && g.Value.Trim() == "AcDbMLeader");
             IReadOnlyList<DxfTypedValue> ver = ml07.GetXDataForApplication("ACAD_MLEADERVER");
             Assert.NotNull(ver);
             Assert.Contains(ver, g => g.TypeCode == 1070 && g.Value.Trim() == "2");
+
+            DxfDatabase r2007Back = DxfDatabase.Parse(r2007.ToText());
+            DxfMLeader ml07Back = r2007Back.ModelSpace.OfType<DxfMLeader>().Single();
+            Assert.Single(OwnGroups(ml07Back), g => g.TypeCode == 100 && g.Value.Trim() == "AcDbMLeader");
         }
 
         [Fact]

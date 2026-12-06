@@ -2004,11 +2004,21 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            // ReplaceOwn starts strictly after the leading subclass marker (body + 1), so leave that marker
+            // out of both the replaced codes and the replacement groups to avoid duplicating group 100.
+            int start = own.Count > 0 && own[0].TypeCode == 100 ? 1 : 0;
             var codes = new HashSet<int>();
 
-            for (int i = 0; i < own.Count; i++)
+            for (int i = start; i < own.Count; i++)
             {
                 codes.Add(own[i].TypeCode);
+            }
+
+            if (start == 1 && kept.Length > 0 && kept[0].Key == 100)
+            {
+                var body = new KeyValuePair<int, string>[kept.Length - 1];
+                Array.Copy(kept, 1, body, 0, body.Length);
+                kept = body;
             }
 
             ReplaceGroups(0, codes, kept);
