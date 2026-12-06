@@ -643,18 +643,27 @@ namespace GeometryHelper.Core
                 Across(
                     ellipse,
                     line,
-                    length,
                     out double along0,
                     out double across0,
-                    out double unitAlong,
-                    out double unitAcross,
+                    out double alongStep,
+                    out double acrossStep,
                     out double sideAlong,
                     out double sideAcross,
-                    out _,
                     out _
                 );
 
-                double foot = ((sideAlong - along0) * unitAlong + (sideAcross - across0) * unitAcross) / length;
+                double lenSq = length * length;
+                double foot;
+                if (lenSq > 0.0 && Guard.IsFinite(lenSq))
+                {
+                    foot = ((sideAlong - along0) * alongStep + (sideAcross - across0) * acrossStep) / lenSq;
+                }
+                else
+                {
+                    double unitAlong = alongStep / length;
+                    double unitAcross = acrossStep / length;
+                    foot = ((sideAlong - along0) * unitAlong + (sideAcross - across0) * unitAcross) / length;
+                }
 
                 if (foot > 0.0 && foot < 1.0)
                 {

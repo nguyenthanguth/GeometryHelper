@@ -48,19 +48,45 @@ namespace GeometryHelper.Core
         /// <param name="point">The target point.</param>
         /// <param name="tolerance">The tolerance used to detect a degenerate segment.</param>
         /// <returns>The parameter value t along the line, or 0 for a degenerate segment.</returns>
+        [System.Runtime.CompilerServices.MethodImpl(
+            System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
         public static double GetParameterAtPoint(GeoLine2 line, GeoPoint2 point, Tolerance tolerance)
         {
+            GeoVector2 dir = line.Direction;
+            double lenSq = dir.LengthSquared;
+
+            if (lenSq <= tolerance.EqualPoint * tolerance.EqualPoint)
+            {
+                return 0.0;
+            }
+
+            if (lenSq <= double.MaxValue)
+            {
+                double t = line.StartPoint.GetVectorTo(point).DotProduct(dir) / lenSq;
+                if (Math.Abs(t) <= double.MaxValue)
+                {
+                    return t;
+                }
+            }
+
+            return GetParameterAtPointSlow(line, point, tolerance);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static double GetParameterAtPointSlow(GeoLine2 line, GeoPoint2 point, Tolerance tolerance)
+        {
+            if (!line.IsValid || !point.IsValid)
+            {
+                return double.NaN;
+            }
+
             double dx = line.EndPoint.X - line.StartPoint.X;
             double dy = line.EndPoint.Y - line.StartPoint.Y;
             double length = Distance2.Hypot(dx, dy);
 
             if (!Guard.IsFinite(length))
             {
-                if (!line.IsValid)
-                {
-                    return 0.0;
-                }
-
                 dx = 0.5 * line.EndPoint.X - 0.5 * line.StartPoint.X;
                 dy = 0.5 * line.EndPoint.Y - 0.5 * line.StartPoint.Y;
                 length = Distance2.Hypot(dx, dy);

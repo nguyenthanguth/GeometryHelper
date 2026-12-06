@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
@@ -260,40 +261,104 @@ namespace GeometryHelper.Core
                 return;
             }
 
-            Intersection2.SolveCircleRadical(
-                first,
-                firstRadius,
-                second,
-                secondRadius,
-                apart,
-                out GeoPoint2 foot,
-                out double half,
-                out double rx,
-                out double ry,
-                out _
-            );
+            // Worked from the smaller circle, as Intersection2 does. From the circle of radius 2.5E8 behind an edge 100
+            // long of bulge 1E-7, the half chord to a circle of radius 40 is the root of the difference of two squares
+            // near 6E16 and came out 0.076 off, so a miter beside a nearly flat edge was run on to the wrong point. The
+            // difference of the squared radii is the product of their difference and their sum, as Intersection2 takes it.
+            var unit = new GeoVector2(between.X / apart, between.Y / apart);
+            double apartSq = apart * apart;
 
-            if (!foot.IsValid)
+            if (secondRadius < firstRadius)
+            {
+                double back = ((secondRadius - firstRadius) * (secondRadius + firstRadius) + apartSq) / (2.0 * apart);
+                double remaining = secondRadius * secondRadius - back * back;
+                if (apartSq == 0.0 || !Guard.IsFinite(back) || !Guard.IsFinite(remaining))
+                {
+                    CirclesSlow(found, first, firstRadius, second, secondRadius, apart, unit, true);
+                    return;
+                }
+
+                double half = remaining <= 0.0 ? 0.0 : Math.Sqrt(remaining);
+                double footX = second.X - unit.X * back;
+                double footY = second.Y - unit.Y * back;
+
+                found.Add(new GeoPoint2(footX - unit.Y * half, footY + unit.X * half));
+
+                if (half > 0.0)
+                {
+                    found.Add(new GeoPoint2(footX + unit.Y * half, footY - unit.X * half));
+                }
+
+                return;
+            }
+
+            double along = ((firstRadius - secondRadius) * (firstRadius + secondRadius) + apartSq) / (2.0 * apart);
+            double square = firstRadius * firstRadius - along * along;
+            if (apartSq == 0.0 || !Guard.IsFinite(along) || !Guard.IsFinite(square))
+            {
+                CirclesSlow(found, first, firstRadius, second, secondRadius, apart, unit, false);
+                return;
+            }
+
+            double across = square <= 0.0 ? 0.0 : Math.Sqrt(square);
+
+            GeoPoint2 middle = first.Add(unit.Multiply(along));
+
+            found.Add(new GeoPoint2(middle.X - unit.Y * across, middle.Y + unit.X * across));
+
+            if (across > 0.0)
+            {
+                found.Add(new GeoPoint2(middle.X + unit.Y * across, middle.Y - unit.X * across));
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void CirclesSlow(
+            List<GeoPoint2> found,
+            GeoPoint2 first,
+            double firstRadius,
+            GeoPoint2 second,
+            double secondRadius,
+            double apart,
+            GeoVector2 unit,
+            bool fromSecond
+        )
+        {
+            double scale = Math.Max(apart, Math.Max(firstRadius, secondRadius));
+            if (!(scale > 0.0) || !Guard.IsFinite(scale))
             {
                 return;
             }
 
+            double invScale = 1.0 / scale;
+            double nr = (fromSecond ? secondRadius : firstRadius) * invScale;
+            double fr = (fromSecond ? firstRadius : secondRadius) * invScale;
+            double sd = apart * invScale;
+            double sa = ((nr - fr) * (nr + fr)) / (2.0 * sd) + 0.5 * sd;
+            double a = sa * scale;
+            double absSa = Math.Abs(sa);
+            double half = absSa < nr ? scale * Math.Sqrt((nr - absSa) * (nr + absSa)) : 0.0;
+
+            double footX = fromSecond ? second.X - unit.X * a : first.X + unit.X * a;
+            double footY = fromSecond ? second.Y - unit.Y * a : first.Y + unit.Y * a;
+            if (!Guard.IsFinite(footX) || !Guard.IsFinite(footY) || !Guard.IsFinite(half))
+            {
+                return;
+            }
+
+            GeoPoint2 p1 = new GeoPoint2(footX - unit.Y * half, footY + unit.X * half);
+            if (p1.IsValid)
+            {
+                found.Add(p1);
+            }
+
             if (half > 0.0)
             {
-                GeoPoint2 p1 = new GeoPoint2(foot.X + rx, foot.Y + ry);
-                GeoPoint2 p2 = new GeoPoint2(foot.X - rx, foot.Y - ry);
-                if (p1.IsValid)
-                {
-                    found.Add(p1);
-                }
+                GeoPoint2 p2 = new GeoPoint2(footX + unit.Y * half, footY - unit.X * half);
                 if (p2.IsValid)
                 {
                     found.Add(p2);
                 }
-            }
-            else
-            {
-                found.Add(foot);
             }
         }
 

@@ -207,9 +207,9 @@ namespace GeometryHelper.UnitTest.Plane
         [Fact]
         public void ASegmentCuttingTheTopShallowerThanTheTolerance_MeetsItOnce_AsACircleDoes()
         {
-            // Inside the rim, two crossings merge into one at the foot only when their half chord lies within the point
+            // Inside the rim, two crossings merge into one at the foot when their half chord lies within the point
             // tolerance, matching GeoCircle2 (commit bdc7e45f0): at a half chord of 0.0005 <= 0.001 both circle and
-            // ellipse give one point at the foot; at a half chord of 0.0015 > 0.001 the ellipse keeps both crossings.
+            // ellipse give one point at the foot.
             GeoEllipse2 ellipse = Upright();
             var circle = new GeoCircle2(new GeoPoint2(40, -25), 100);
             var circleCut = new GeoLine2(new GeoPoint2(-160, 75 - 1.25E-9), new GeoPoint2(240, 75 - 1.25E-9));
@@ -223,6 +223,13 @@ namespace GeometryHelper.UnitTest.Plane
                 ),
                 Ellipse2Oracle.FromFrame(ellipse, 0, RimHeight(0.0005))
             );
+        }
+
+        [Fact]
+        public void ASegmentCuttingTheTopWithHalfChordBeyondTheTolerance_MeetsItTwice_AsACircleDoes()
+        {
+            // At a half chord of 0.0015 > 0.001 (depth 1.25E-9), the two crossings lie 0.003 apart and stay distinct.
+            GeoEllipse2 ellipse = Upright();
 
             AssertPoints(
                 Ellipse2Oracle.FramePoints(ellipse, -0.0015, RimHeight(0.0015), 0.0015, RimHeight(0.0015)),

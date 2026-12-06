@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using GeometryHelper;
 using GeometryHelper.Geometry;
 
@@ -157,12 +158,34 @@ namespace GeometryHelper.Core
         /// Twice the signed area of the triangle a, b, c (or a positively scaled equivalent at extreme coordinates):
         /// positive when the way from a through b to c turns left.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static double Cross(GeoPoint2 a, GeoPoint2 b, GeoPoint2 c)
         {
             double abx = b.X - a.X;
             double aby = b.Y - a.Y;
             double acx = c.X - a.X;
             double acy = c.Y - a.Y;
+            double cross = abx * acy - aby * acx;
+            double abs = Math.Abs(cross);
+            if (abs > 0.0 && abs <= double.MaxValue)
+            {
+                return cross;
+            }
+
+            return CrossSlow(a, b, c, abx, aby, acx, acy);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static double CrossSlow(
+            GeoPoint2 a,
+            GeoPoint2 b,
+            GeoPoint2 c,
+            double abx,
+            double aby,
+            double acx,
+            double acy
+        )
+        {
             double scale = Math.Max(Math.Max(Math.Abs(abx), Math.Abs(aby)), Math.Max(Math.Abs(acx), Math.Abs(acy)));
 
             if (scale == 0.0)
@@ -277,6 +300,23 @@ namespace GeometryHelper.Core
         {
             double dx = b.X - a.X,
                 dy = b.Y - a.Y;
+            double length2 = dx * dx + dy * dy;
+            if (length2 > 0.0 && Guard.IsFinite(length2))
+            {
+                double dot = (p.X - a.X) * dx + (p.Y - a.Y) * dy;
+                if (Guard.IsFinite(dot))
+                {
+                    double t = Math.Max(0.0, Math.Min(1.0, dot / length2));
+                    return p.DistanceTo(new GeoPoint2(a.X + t * dx, a.Y + t * dy));
+                }
+            }
+
+            return DistanceToSegmentSlow(p, a, b, dx, dy);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static double DistanceToSegmentSlow(GeoPoint2 p, GeoPoint2 a, GeoPoint2 b, double dx, double dy)
+        {
             double length = Distance2.Hypot(dx, dy);
 
             if (!(length > 0.0))

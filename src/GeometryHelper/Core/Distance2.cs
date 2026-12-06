@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using GeometryHelper;
 using GeometryHelper.Geometry;
 
@@ -31,20 +32,42 @@ namespace GeometryHelper.Core
         /// <param name="p1">The first point.</param>
         /// <param name="p2">The second point.</param>
         /// <returns>The Euclidean distance between the two points.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double DistanceTo(GeoPoint2 p1, GeoPoint2 p2)
         {
-            return Hypot(p2.X - p1.X, p2.Y - p1.Y);
+            double dx = p2.X - p1.X;
+            double dy = p2.Y - p1.Y;
+            return Hypot(dx, dy);
         }
 
         /// <summary>
         /// Computes <c>sqrt(dx*dx + dy*dy)</c> without intermediate overflow or underflow.
         /// </summary>
         /// <remarks>
-        /// Uses the direct sum of squares inside <c>[1E-150, 1E150]</c> so everyday coordinates stay bit-identical and
-        /// fast, and rescales by the larger magnitude outside that range.
+        /// Uses the direct sum of squares inside the ordinary range so everyday coordinates stay bit-identical and fast,
+        /// and rescales out of line when the sum overflows or underflows.
         /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static double Hypot(double dx, double dy)
         {
+            double sum = dx * dx + dy * dy;
+
+            if (sum >= 1E-300 && sum <= double.MaxValue)
+            {
+                return Math.Sqrt(sum);
+            }
+
+            return HypotSlow(dx, dy);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static double HypotSlow(double dx, double dy)
+        {
+            if (dx == 0.0 && dy == 0.0)
+            {
+                return 0.0;
+            }
+
             double ax = Math.Abs(dx);
             double ay = Math.Abs(dy);
 
@@ -59,11 +82,6 @@ namespace GeometryHelper.Core
             }
 
             double max = ax >= ay ? ax : ay;
-
-            if (max <= 1E150 && max >= 1E-150)
-            {
-                return Math.Sqrt(dx * dx + dy * dy);
-            }
 
             if (!Guard.IsFinite(max))
             {

@@ -221,6 +221,33 @@ namespace GeometryHelper.Core
                 return new GeoPoint2(double.NaN, double.NaN);
             }
 
+            double minDistanceSq = double.MaxValue;
+            GeoPoint2 closestPoint = poly[0];
+            Tolerance sides = Exactly;
+
+            for (int i = 0; i < poly.EdgeCount; i++)
+            {
+                GeoLine2 edge = poly.GetEdgeAt(i);
+                GeoPoint2 proj = ProjectToLine(edge, point, sides);
+                double dSq = Distance2.GetDistanceSquaredTo(point, proj);
+                if (dSq < minDistanceSq)
+                {
+                    minDistanceSq = dSq;
+                    closestPoint = proj;
+                }
+            }
+
+            if (minDistanceSq == double.MaxValue)
+            {
+                return ProjectToPolygonSlow(poly, point);
+            }
+
+            return closestPoint;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static GeoPoint2 ProjectToPolygonSlow(GeoPolygon2 poly, GeoPoint2 point)
+        {
             double minDistance = double.PositiveInfinity;
             GeoPoint2 closestPoint = poly[0];
             Tolerance sides = Exactly;
@@ -324,6 +351,33 @@ namespace GeometryHelper.Core
                 return new GeoPoint2(double.NaN, double.NaN);
             }
 
+            double minDistanceSq = double.MaxValue;
+            GeoPoint2 closestPoint = polyline[0];
+            Tolerance sides = Exactly;
+
+            for (int i = 0; i < polyline.EdgeCount; i++)
+            {
+                GeoLine2 edge = polyline.GetEdgeAt(i);
+                GeoPoint2 proj = ProjectToLine(edge, point, sides);
+                double dSq = Distance2.GetDistanceSquaredTo(point, proj);
+                if (dSq < minDistanceSq)
+                {
+                    minDistanceSq = dSq;
+                    closestPoint = proj;
+                }
+            }
+
+            if (minDistanceSq == double.MaxValue)
+            {
+                return ProjectToPolylineSlow(polyline, point);
+            }
+
+            return closestPoint;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static GeoPoint2 ProjectToPolylineSlow(GeoPolyline2 polyline, GeoPoint2 point)
+        {
             double minDistance = double.PositiveInfinity;
             GeoPoint2 closestPoint = polyline[0];
             Tolerance sides = Exactly;
@@ -367,17 +421,41 @@ namespace GeometryHelper.Core
         /// <returns>The vector projection along the axis, or the zero vector for a degenerate axis.</returns>
         public static GeoVector2 Project(GeoVector2 vector, GeoVector2 axis, Tolerance tolerance)
         {
+            double lenSq = axis.LengthSquared;
+            if (!Guard.IsFinite(lenSq))
+            {
+                return ProjectSlow(vector, axis, tolerance);
+            }
+
+            if (lenSq <= tolerance.EqualVector * tolerance.EqualVector)
+            {
+                return GeoVector2.Zero;
+            }
+
+            double dot = vector.DotProduct(axis);
+            if (!Guard.IsFinite(dot))
+            {
+                return ProjectSlow(vector, axis, tolerance);
+            }
+
+            double scale = dot / lenSq;
+            return axis.Multiply(scale);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static GeoVector2 ProjectSlow(GeoVector2 vector, GeoVector2 axis, Tolerance tolerance)
+        {
+            if (!vector.IsValid || !axis.IsValid)
+            {
+                return new GeoVector2(double.NaN, double.NaN);
+            }
+
             double ax = axis.X;
             double ay = axis.Y;
             double length = Distance2.Hypot(ax, ay);
 
             if (!Guard.IsFinite(length))
             {
-                if (!axis.IsValid)
-                {
-                    return GeoVector2.Zero;
-                }
-
                 ax *= 0.5;
                 ay *= 0.5;
                 length = Distance2.Hypot(ax, ay);

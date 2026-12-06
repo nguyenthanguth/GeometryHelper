@@ -81,6 +81,9 @@ namespace GeometryHelper
         /// One comparison, false for NaN as every comparison with it is, and for either infinity: the same answer as
         /// <see cref="double.IsNaN"/> and <see cref="double.IsInfinity"/> together, which .NET Framework does not inline.
         /// </remarks>
+        [System.Runtime.CompilerServices.MethodImpl(
+            System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
         internal static bool IsFinite(double value) => Math.Abs(value) <= double.MaxValue;
 
         /// <summary>

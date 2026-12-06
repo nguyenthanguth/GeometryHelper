@@ -1056,7 +1056,20 @@ namespace GeometryHelper.Core
         /// Gets the exact distance from an edge that may curve to a segment. An arc bowing less than its own rounding
         /// floor is read as its chord between the edge's own ends, not the ends its far-off centre puts back.
         /// </summary>
-        private static double Gap(GeoEdge2 edge, GeoLine2 rim) => ArcChain2.Gap(edge, rim, Exactly);
+        private static double Gap(GeoEdge2 edge, GeoLine2 rim)
+        {
+            if (!edge.IsArc)
+            {
+                return Distance2.DistanceTo(rim, edge.ToLine(), Exactly);
+            }
+
+            GeoArc2 arc = edge.ToArc();
+            double sag = Math.Abs(edge.Bulge) * edge.StartPoint.DistanceTo(edge.EndPoint) * 0.5;
+
+            return Math.Abs(edge.Bulge) <= 1.0 && Arc2.IsFlat(sag, arc.Center, arc.Radius)
+                ? Distance2.DistanceTo(rim, new GeoLine2(edge.StartPoint, edge.EndPoint), Exactly)
+                : Arc2.Gap(arc, rim);
+        }
 
         /// <summary>
         /// Gets the least exact distance from a segment to any of a set of segments.

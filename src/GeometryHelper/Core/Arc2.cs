@@ -893,26 +893,104 @@ namespace GeometryHelper.Core
                     || Sweeps(second, first.EndPoint);
             }
 
-            Intersection2.SolveCircleRadical(
-                first.Center,
-                first.Radius,
-                second.Center,
-                second.Radius,
-                apart,
-                out GeoPoint2 foot,
-                out _,
-                out double acrossX,
-                out double acrossY,
-                out bool hasRealChord
-            );
+            // Of two circles of one radius, the one whose centre comes first by X, then by Y, is worked from.
+            bool fromSecond =
+                second.Radius < first.Radius
+                || (
+                    !(first.Radius < second.Radius)
+                    && (
+                        second.Center.X < first.Center.X
+                        || (!(first.Center.X < second.Center.X) && second.Center.Y < first.Center.Y)
+                    )
+                );
 
-            if (!hasRealChord || !foot.IsValid)
+            GeoPoint2 near = fromSecond ? second.Center : first.Center;
+            double nearRadius = fromSecond ? second.Radius : first.Radius;
+            double farRadius = fromSecond ? first.Radius : second.Radius;
+            double directionX = fromSecond ? -towardsX : towardsX;
+            double directionY = fromSecond ? -towardsY : towardsY;
+
+            // The difference of the squared radii as the product of their difference and their sum, as Intersection2 takes it.
+            double apartSq = apart * apart;
+            double along = ((nearRadius - farRadius) * (nearRadius + farRadius) + apartSq) / (2.0 * apart);
+            double heightSquared = nearRadius * nearRadius - along * along;
+
+            if (apartSq == 0.0 || !Guard.IsFinite(along) || !Guard.IsFinite(heightSquared))
+            {
+                return MeetsCirclesSlow(first, second, near, nearRadius, farRadius, directionX, directionY, apart);
+            }
+
+            if (heightSquared < 0.0)
             {
                 return false;
             }
 
-            var one = new GeoPoint2(foot.X + acrossX, foot.Y + acrossY);
-            var other = new GeoPoint2(foot.X - acrossX, foot.Y - acrossY);
+            double height = Math.Sqrt(heightSquared);
+            double footX = near.X + along * directionX / apart;
+            double footY = near.Y + along * directionY / apart;
+            double acrossX = -directionY * (height / apart);
+            double acrossY = directionX * (height / apart);
+
+            if (
+                !Guard.IsFinite(footX)
+                || !Guard.IsFinite(footY)
+                || !Guard.IsFinite(acrossX)
+                || !Guard.IsFinite(acrossY)
+            )
+            {
+                return MeetsCirclesSlow(first, second, near, nearRadius, farRadius, directionX, directionY, apart);
+            }
+
+            var one = new GeoPoint2(footX + acrossX, footY + acrossY);
+            var other = new GeoPoint2(footX - acrossX, footY - acrossY);
+
+            return (Sweeps(first, one) && Sweeps(second, one)) || (Sweeps(first, other) && Sweeps(second, other));
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static bool MeetsCirclesSlow(
+            GeoArc2 first,
+            GeoArc2 second,
+            GeoPoint2 near,
+            double nearRadius,
+            double farRadius,
+            double directionX,
+            double directionY,
+            double apart
+        )
+        {
+            double scale = Math.Max(apart, Math.Max(nearRadius, farRadius));
+            if (!(scale > 0.0) || !Guard.IsFinite(scale))
+            {
+                return false;
+            }
+
+            double invScale = 1.0 / scale;
+            double nr = nearRadius * invScale;
+            double fr = farRadius * invScale;
+            double sd = apart * invScale;
+            double sa = ((nr - fr) * (nr + fr)) / (2.0 * sd) + 0.5 * sd;
+            double absSa = Math.Abs(sa);
+            if (absSa > nr)
+            {
+                return false;
+            }
+
+            double along = sa * scale;
+            double height = absSa < nr ? scale * Math.Sqrt((nr - absSa) * (nr + absSa)) : 0.0;
+            double ux = directionX / apart;
+            double uy = directionY / apart;
+            double footX = near.X + along * ux;
+            double footY = near.Y + along * uy;
+            if (!Guard.IsFinite(footX) || !Guard.IsFinite(footY) || !Guard.IsFinite(height))
+            {
+                return false;
+            }
+
+            double acrossX = -uy * height;
+            double acrossY = ux * height;
+            var one = new GeoPoint2(footX + acrossX, footY + acrossY);
+            var other = new GeoPoint2(footX - acrossX, footY - acrossY);
 
             return (Sweeps(first, one) && Sweeps(second, one)) || (Sweeps(first, other) && Sweeps(second, other));
         }
@@ -925,7 +1003,7 @@ namespace GeometryHelper.Core
             double sweep = arc.SweptAngle;
             if (Math.Abs(sweep) >= 2.0 * Math.PI)
             {
-                return true;
+                return Guard.IsFinite(angle);
             }
 
             double into = (angle - arc.StartAngle) * (sweep < 0.0 ? -1.0 : 1.0);

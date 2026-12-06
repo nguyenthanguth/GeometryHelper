@@ -246,8 +246,7 @@ namespace GeometryHelper.Core
             {
                 double z0 = along;
                 double z1 = across / ratio;
-                double zNorm = Distance2.Hypot(z0, z1);
-                double g = zNorm <= 1E150 ? z0 * z0 + z1 * z1 - 1.0 : double.PositiveInfinity;
+                double g = z0 * z0 + z1 * z1 - 1.0;
 
                 if (g == 0.0)
                 {
@@ -262,9 +261,15 @@ namespace GeometryHelper.Core
                 double low = g < 0.0 ? z1 : 1.0;
                 double high = g < 0.0 ? 1.0 : Distance2.Hypot(n0, z1);
 
+                if (!(high <= 1E150))
+                {
+                    UnitClosestLarge(n0, z1, shift, low, high, out cos, out sin);
+                    return;
+                }
+
                 for (int round = 0; round < 4096; round++)
                 {
-                    double middle = high > 2.0 * low ? Math.Sqrt(low) * Math.Sqrt(high) : 0.5 * low + 0.5 * high;
+                    double middle = high > 2.0 * low ? Math.Sqrt(low * high) : 0.5 * (low + high);
 
                     if (!(middle > low && middle < high))
                     {
@@ -273,8 +278,7 @@ namespace GeometryHelper.Core
 
                     double r0 = n0 / (middle + shift);
                     double r1 = z1 / middle;
-                    double rNorm = Distance2.Hypot(r0, r1);
-                    double miss = rNorm <= 1E150 ? r0 * r0 + r1 * r1 - 1.0 : double.PositiveInfinity;
+                    double miss = r0 * r0 + r1 * r1 - 1.0;
 
                     if (miss > 0.0)
                     {
@@ -292,7 +296,7 @@ namespace GeometryHelper.Core
                     }
                 }
 
-                double root = 0.5 * low + 0.5 * high;
+                double root = 0.5 * (low + high);
                 cos = n0 / (root + shift);
                 sin = z1 / root;
                 return;
@@ -317,6 +321,62 @@ namespace GeometryHelper.Core
                 cos = 1.0;
                 sin = 0.0;
             }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void UnitClosestLarge(
+            double n0,
+            double z1,
+            double shift,
+            double low,
+            double high,
+            out double cos,
+            out double sin
+        )
+        {
+            for (int round = 0; round < 4096; round++)
+            {
+                double middle;
+                if (high > 2.0 * low)
+                {
+                    double prod = low * high;
+                    middle = Guard.IsFinite(prod) ? Math.Sqrt(prod) : Math.Sqrt(low) * Math.Sqrt(high);
+                }
+                else
+                {
+                    double sum = low + high;
+                    middle = Guard.IsFinite(sum) ? 0.5 * sum : 0.5 * low + 0.5 * high;
+                }
+
+                if (!(middle > low && middle < high))
+                {
+                    break;
+                }
+
+                double r0 = n0 / (middle + shift);
+                double r1 = z1 / middle;
+                double miss = r0 * r0 + r1 * r1 - 1.0;
+
+                if (miss > 0.0)
+                {
+                    low = middle;
+                }
+                else if (miss < 0.0)
+                {
+                    high = middle;
+                }
+                else
+                {
+                    low = middle;
+                    high = middle;
+                    break;
+                }
+            }
+
+            double rootSum = low + high;
+            double root = Guard.IsFinite(rootSum) ? 0.5 * rootSum : 0.5 * low + 0.5 * high;
+            cos = n0 / (root + shift);
+            sin = z1 / root;
         }
 
         /// <summary>
@@ -411,15 +471,19 @@ namespace GeometryHelper.Core
                 return 0;
             }
 
-            // Rescale slope so its leading norm cannot overflow at large radii (where wave coefficients are O(R²)).
-            double invScale = 1.0 / scale;
-            Wave unitSlope = new Wave(
-                slope.C0 * invScale,
-                slope.C1 * invScale,
-                slope.S1 * invScale,
-                slope.C2 * invScale,
-                slope.S2 * invScale
-            );
+            // Rescale slope only at extreme scales so its leading norm cannot overflow or underflow.
+            Wave unitSlope = slope;
+            if (scale > 1E150 || scale < 1E-150)
+            {
+                double invScale = 1.0 / scale;
+                unitSlope = new Wave(
+                    slope.C0 * invScale,
+                    slope.C1 * invScale,
+                    slope.S1 * invScale,
+                    slope.C2 * invScale,
+                    slope.S2 * invScale
+                );
+            }
 
             var re = new double[4];
             var im = new double[4];

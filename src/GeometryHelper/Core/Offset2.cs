@@ -84,6 +84,7 @@ namespace GeometryHelper.Core
         /// segment only, so the point need not lie between its ends.
         /// </returns>
         /// <exception cref="InvalidOperationException">Thrown when the segment is too short to have a direction.</exception>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="point"/> has a coordinate that is not a finite number.</exception>
         public static GeoLine2 OffsetThrough(GeoLine2 line, GeoPoint2 point, Tolerance tolerance)
         {
             Guard.Argument(point.IsValid, nameof(point), Guard.NotFinitePoint);
@@ -659,11 +660,32 @@ namespace GeometryHelper.Core
         /// <summary>
         /// Gets the unit direction of a segment, refusing one too short to have a direction.
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(
+            System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
         private static GeoVector2 GetUnitDirection(GeoLine2 line, Tolerance tolerance)
         {
-            if (!line.IsValid)
+            if (line.IsDegenerate(tolerance))
             {
                 throw new InvalidOperationException("The segment is too short to have a direction to offset from.");
+            }
+
+            double length = line.Length;
+            if (length <= double.MaxValue)
+            {
+                return line.Direction.Multiply(1.0 / length);
+            }
+
+            return GetUnitDirectionSlow(line, tolerance);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static GeoVector2 GetUnitDirectionSlow(GeoLine2 line, Tolerance tolerance)
+        {
+            // Keep a NaN segment yielding a NaN offset (rather than throwing "too short"), matching base and ghgeo2.
+            if (!line.IsValid)
+            {
+                return new GeoVector2(double.NaN, double.NaN);
             }
 
             double dx = line.EndPoint.X - line.StartPoint.X;

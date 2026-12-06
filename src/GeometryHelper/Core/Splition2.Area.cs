@@ -270,13 +270,22 @@ namespace GeometryHelper.Core
                 return false;
             }
 
+            GeoCoordinateSystem3 frame = GeoCoordinateSystem3.Global;
+            GeoVector3 along = PlanarMap.ToVector3(frame, direction);
+            GeoVector3 cross = GeoVector3.ZAxis.CrossProduct(along);
+
+            if (cross.TryGetNormal(out _))
+            {
+                plane = new GeoPlane3(PlanarMap.ToPoint3(frame, cutter.StartPoint), cross);
+                return true;
+            }
+
             double length = Distance2.Hypot(direction.X, direction.Y);
             if (!(length > 0.0) || !Guard.IsFinite(length))
             {
                 return false;
             }
 
-            GeoCoordinateSystem3 frame = GeoCoordinateSystem3.Global;
             GeoVector3 normal = new GeoVector3(-direction.Y / length, direction.X / length, 0.0);
 
             plane = new GeoPlane3(PlanarMap.ToPoint3(frame, cutter.StartPoint), normal);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
@@ -576,6 +577,194 @@ namespace GeometryHelper.Core
             bool allowStub = true
         )
         {
+            GeoVector2 direction = line.Direction;
+            double length = direction.Length;
+
+            if (!(length <= 1E150))
+            {
+                return CrossingsSlow(ellipse, line, tolerance, allowStub);
+            }
+
+            if (length == 0.0 || (allowStub && length <= tolerance.EqualPoint))
+            {
+                if (
+                    !ellipse.Center.IsValid
+                    || !line.IsValid
+                    || !(ellipse.MajorRadius > 0.0)
+                    || !(ellipse.MinorRadius > 0.0)
+                )
+                {
+                    return Array.Empty<GeoPoint2>();
+                }
+
+                return IsPointOn(ellipse, line.StartPoint, tolerance)
+                    ? new[] { line.StartPoint }
+                    : Array.Empty<GeoPoint2>();
+            }
+
+            Across(
+                ellipse,
+                line,
+                out double along0,
+                out double across0,
+                out double alongStep,
+                out double acrossStep,
+                out double sideAlong,
+                out double sideAcross,
+                out double side
+            );
+
+            // The rim point whose tangent runs along the segment, on the segment's side, and how far it is from the segment.
+            double depth = Math.Abs((sideAlong - along0) * acrossStep - (sideAcross - across0) * alongStep) / length;
+
+            if (!(side <= double.MaxValue) || !(depth <= double.MaxValue))
+            {
+                return CrossingsSlow(ellipse, line, tolerance, allowStub);
+            }
+
+            if (side >= 1.0)
+            {
+                if (depth > tolerance.EqualPoint)
+                {
+                    return Array.Empty<GeoPoint2>();
+                }
+
+                var touch = new List<GeoPoint2>(1);
+                double foot =
+                    ((sideAlong - along0) * alongStep + (sideAcross - across0) * acrossStep) / (length * length);
+
+                if (foot <= 0.0)
+                {
+                    if (
+                        Math.Abs(Below(ellipse, along0, across0)) <= Slack(ellipse, along0, across0, tolerance)
+                        && DistanceTo(ellipse, line.StartPoint, Exactly) <= tolerance.EqualPoint
+                    )
+                    {
+                        touch.Add(line.StartPoint);
+                    }
+                }
+                else if (foot >= 1.0)
+                {
+                    double along1 = along0 + alongStep;
+                    double across1 = across0 + acrossStep;
+                    if (
+                        Math.Abs(Below(ellipse, along1, across1)) <= Slack(ellipse, along1, across1, tolerance)
+                        && DistanceTo(ellipse, line.EndPoint, Exactly) <= tolerance.EqualPoint
+                    )
+                    {
+                        touch.Add(line.EndPoint);
+                    }
+                }
+                else
+                {
+                    Intersection2.AddPointOnSegment(touch, line, foot, length, tolerance);
+                }
+
+                return touch.ToArray();
+            }
+
+            var points = new List<GeoPoint2>(2);
+
+            // side < 1.0: the infinite line crosses the rim twice.
+            double a = ellipse.MajorRadius;
+            double b = ellipse.MinorRadius;
+            double u0 = along0 / a;
+            double v0 = across0 / b;
+            double du = alongStep / a;
+            double dv = acrossStep / b;
+            double speed = du * du + dv * dv;
+            double middle = -(u0 * du + v0 * dv) / speed;
+            double half = Math.Sqrt((1.0 - side) * (1.0 + side) / speed);
+
+            if (!(speed > 0.0) || !(speed <= double.MaxValue) || !Guard.IsFinite(middle) || !(half <= double.MaxValue))
+            {
+                return CrossingsSlow(ellipse, line, tolerance, allowStub);
+            }
+
+            if (half * length <= tolerance.EqualPoint)
+            {
+                // Two crossings whose half chord is within the tolerance, across a rim narrower than twice it, are one,
+                // at the middle of the chord, as two circles' are.
+                Intersection2.AddPointOnSegment(points, line, middle, length, tolerance);
+            }
+            else
+            {
+                Intersection2.AddPointOnSegment(points, line, middle - half, length, tolerance);
+                Intersection2.AddPointOnSegment(points, line, middle + half, length, tolerance);
+
+                if (points.Count == 2 && Distance2.DistanceTo(points[0], points[1]) <= 2.0 * tolerance.EqualPoint)
+                {
+                    bool firstPast = middle - half < 0.0 || middle - half > 1.0;
+                    bool secondPast = middle + half < 0.0 || middle + half > 1.0;
+
+                    if (firstPast && !secondPast)
+                    {
+                        points.RemoveAt(0);
+                    }
+                    else if (secondPast && !firstPast)
+                    {
+                        points.RemoveAt(1);
+                    }
+                    else if (firstPast)
+                    {
+                        double firstGap = Math.Abs(Signed(ellipse, points[0]));
+                        double secondGap = Math.Abs(Signed(ellipse, points[1]));
+                        points.RemoveAt(firstGap <= secondGap ? 1 : 0);
+                    }
+                }
+            }
+
+            if (points.Count == 0)
+            {
+                if (depth <= tolerance.EqualPoint)
+                {
+                    double foot =
+                        ((sideAlong - along0) * alongStep + (sideAcross - across0) * acrossStep) / (length * length);
+                    if (foot >= 0.0 && foot <= 1.0)
+                    {
+                        Intersection2.AddPointOnSegment(points, line, foot, length, tolerance);
+                    }
+                }
+
+                if (points.Count == 0)
+                {
+                    bool checkStart = middle + half < 0.0 || middle - half < 0.0;
+                    bool checkEnd = middle - half > 1.0 || middle + half > 1.0;
+                    bool nearStart =
+                        checkStart
+                        && Math.Abs(Below(ellipse, along0, across0)) <= Slack(ellipse, along0, across0, tolerance);
+                    double along1 = along0 + alongStep;
+                    double across1 = across0 + acrossStep;
+                    bool nearEnd =
+                        checkEnd
+                        && Math.Abs(Below(ellipse, along1, across1)) <= Slack(ellipse, along1, across1, tolerance);
+
+                    if (nearStart || nearEnd)
+                    {
+                        double startGap = nearStart
+                            ? Math.Abs(Signed(ellipse, line.StartPoint))
+                            : double.PositiveInfinity;
+                        double endGap = nearEnd ? Math.Abs(Signed(ellipse, line.EndPoint)) : double.PositiveInfinity;
+
+                        if (Math.Min(startGap, endGap) <= tolerance.EqualPoint)
+                        {
+                            points.Add(startGap <= endGap ? line.StartPoint : line.EndPoint);
+                        }
+                    }
+                }
+            }
+
+            return points.ToArray();
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static GeoPoint2[] CrossingsSlow(
+            GeoEllipse2 ellipse,
+            GeoLine2 line,
+            Tolerance tolerance,
+            bool allowStub
+        )
+        {
             if (
                 !ellipse.Center.IsValid
                 || !line.IsValid
@@ -588,7 +777,6 @@ namespace GeometryHelper.Core
 
             GeoVector2 direction = line.Direction;
             double length = Distance2.Hypot(direction.X, direction.Y);
-
             if (!Guard.IsFinite(length))
             {
                 return Array.Empty<GeoPoint2>();
@@ -601,28 +789,43 @@ namespace GeometryHelper.Core
                     : Array.Empty<GeoPoint2>();
             }
 
-            Across(
-                ellipse,
-                line,
-                length,
-                out double along0,
-                out double across0,
-                out double unitAlong,
-                out double unitAcross,
-                out double sideAlong,
-                out double sideAcross,
-                out double side,
-                out double unitSpeed
-            );
+            double a = ellipse.MajorRadius;
+            double b = ellipse.MinorRadius;
+            GeoVector2 major = ellipse.MajorAxis;
+            double ux = direction.X / length;
+            double uy = direction.Y / length;
 
-            if (!Guard.IsFinite(side) || !(unitSpeed > 0.0) || !Guard.IsFinite(unitSpeed))
+            Frame(ellipse, line.StartPoint, out double along0, out double across0);
+            double unitAlong = ux * major.X + uy * major.Y;
+            double unitAcross = uy * major.X - ux * major.Y;
+
+            double du = unitAlong / a;
+            double dv = unitAcross / b;
+            double unitSpeed = Distance2.Hypot(du, dv);
+            if (!(unitSpeed > 0.0) || !Guard.IsFinite(unitSpeed))
             {
                 return Array.Empty<GeoPoint2>();
             }
 
-            // The rim point whose tangent runs along the segment, on the segment's side, and how far it is from the segment.
-            double depth = Math.Abs((sideAlong - along0) * unitAcross - (sideAcross - across0) * unitAlong);
+            double nu = -dv / unitSpeed;
+            double nv = du / unitSpeed;
+            double side = (along0 / a) * nu + (across0 / b) * nv;
 
+            if (side < 0.0)
+            {
+                nu = -nu;
+                nv = -nv;
+                side = -side;
+            }
+
+            if (!Guard.IsFinite(side))
+            {
+                return Array.Empty<GeoPoint2>();
+            }
+
+            double sideAlong = a * nu;
+            double sideAcross = b * nv;
+            double depth = Math.Abs((sideAlong - along0) * unitAcross - (sideAcross - across0) * unitAlong);
             if (!Guard.IsFinite(depth))
             {
                 return Array.Empty<GeoPoint2>();
@@ -661,7 +864,6 @@ namespace GeometryHelper.Core
                 return points.ToArray();
             }
 
-            // side < 1.0: the infinite line crosses the rim twice.
             double midAlong = side * sideAlong;
             double midAcross = side * sideAcross;
             double sMid = (midAlong - along0) * unitAlong + (midAcross - across0) * unitAcross;
@@ -811,40 +1013,35 @@ namespace GeometryHelper.Core
         }
 
         /// <summary>
-        /// Reads a segment in the ellipse's own frame: where it starts, its unit direction, and the rim point whose
-        /// tangent runs along it on its side, with how far the line lies from the centre in the frame where the ellipse
-        /// is the unit circle.
+        /// Reads a segment in the ellipse's own frame: where it starts, its step, and the rim point whose tangent runs along it
+        /// on its side, with how far the line lies from the centre in the frame where the ellipse is the unit circle.
         /// </summary>
         private static void Across(
             GeoEllipse2 ellipse,
             GeoLine2 line,
-            double length,
             out double along0,
             out double across0,
-            out double unitAlong,
-            out double unitAcross,
+            out double alongStep,
+            out double acrossStep,
             out double sideAlong,
             out double sideAcross,
-            out double side,
-            out double unitSpeed
+            out double side
         )
         {
             double a = ellipse.MajorRadius;
             double b = ellipse.MinorRadius;
             GeoVector2 major = ellipse.MajorAxis;
             GeoVector2 direction = line.Direction;
-            double ux = direction.X / length;
-            double uy = direction.Y / length;
 
             Frame(ellipse, line.StartPoint, out along0, out across0);
-            unitAlong = ux * major.X + uy * major.Y;
-            unitAcross = uy * major.X - ux * major.Y;
+            alongStep = direction.X * major.X + direction.Y * major.Y;
+            acrossStep = direction.Y * major.X - direction.X * major.Y;
 
-            double du = unitAlong / a;
-            double dv = unitAcross / b;
-            unitSpeed = Distance2.Hypot(du, dv);
-            double nu = -dv / unitSpeed;
-            double nv = du / unitSpeed;
+            double du = alongStep / a;
+            double dv = acrossStep / b;
+            double speed = Distance2.Hypot(du, dv);
+            double nu = -dv / speed;
+            double nv = du / speed;
 
             side = (along0 / a) * nu + (across0 / b) * nv;
 
@@ -1310,7 +1507,6 @@ namespace GeometryHelper.Core
                 walk.Clear();
                 reach.Clear();
                 double grow = 1.0;
-                double minAngle = limit > 0.0 ? 0.0 : Math.Max(1E-12, (to - from) / 64.0);
 
                 while (at <= to && budget-- > 0)
                 {
@@ -1327,16 +1523,10 @@ namespace GeometryHelper.Core
 
                         double ahead = crossings[near] - at;
                         ahead -= FullTurn * Math.Round(ahead / FullTurn);
-                        double advance =
+                        at =
                             ahead > 0.0
-                                ? ahead + Math.Max(Stride(ellipse, at + ahead, merge), minAngle)
-                                : Math.Max(Stride(ellipse, at, 0.5 * limit), minAngle);
-                        if (!(advance > 0.0))
-                        {
-                            advance = Math.Max(1E-12 * (1.0 + Math.Abs(at)), to - at);
-                        }
-
-                        at += advance;
+                                ? at + ahead + Stride(ellipse, at + ahead, merge)
+                                : at + Stride(ellipse, at, 0.5 * limit);
                         continue;
                     }
 
@@ -1358,13 +1548,7 @@ namespace GeometryHelper.Core
                             ? Math.Min(2.0 * grow, 64.0)
                             : 1.0;
 
-                    double step = Math.Max(Stride(ellipse, at, Math.Max(h - limit, 0.5 * limit * grow)), minAngle);
-                    if (!(step > 0.0))
-                    {
-                        step = Math.Max(1E-12 * (1.0 + Math.Abs(at)), to - at);
-                    }
-
-                    double next = at + step;
+                    double next = at + Stride(ellipse, at, Math.Max(h - limit, 0.5 * limit * grow));
                     at = next < to ? next : (at < to ? to : next);
                 }
 
@@ -1533,6 +1717,21 @@ namespace GeometryHelper.Core
         /// </summary>
         private static int NearCrossing(IReadOnlyList<GeoPoint2> crossingAt, GeoPoint2 point, double distance)
         {
+            if (distance >= 1E-150 && distance <= 1E150)
+            {
+                double squared = distance * distance;
+
+                for (int i = 0; i < crossingAt.Count; i++)
+                {
+                    if (crossingAt[i].GetDistanceSquaredTo(point) <= squared)
+                    {
+                        return i;
+                    }
+                }
+
+                return -1;
+            }
+
             for (int i = 0; i < crossingAt.Count; i++)
             {
                 if (crossingAt[i].DistanceTo(point) <= distance)
@@ -1555,7 +1754,11 @@ namespace GeometryHelper.Core
             double sin = Math.Sin(angle);
             double cos = Math.Cos(angle);
             double speed = Distance2.Hypot(a * sin, b * cos);
-            double term = Distance2.Hypot(speed, Math.Sqrt(2.0 * a) * Math.Sqrt(Math.Max(0.0, length)));
+            double radicand = speed * speed + 2.0 * a * length;
+            double term =
+                Guard.IsFinite(radicand) && radicand >= 0.0
+                    ? Math.Sqrt(radicand)
+                    : Distance2.Hypot(speed, Math.Sqrt(2.0 * a) * Math.Sqrt(Math.Max(0.0, length)));
 
             return 2.0 * length / (speed + term);
         }
