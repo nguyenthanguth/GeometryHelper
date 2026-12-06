@@ -99,6 +99,11 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            if (value.IndexOf('\0') >= 0)
+            {
+                throw new ArgumentException("The value of a text has no NUL character in it.", nameof(value));
+            }
+
             if (value.IndexOf('\r') >= 0 || (!isMultiline && value.IndexOf('\n') >= 0))
             {
                 throw new ArgumentException(

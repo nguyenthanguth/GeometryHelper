@@ -150,7 +150,7 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < 3; i++)
             {
-                if (leaders.Count == 2 || along >= 0.0)
+                if (leaders.Count >= 2 || along >= 0.0)
                 {
                     newBase[i] = newEnd[i];
                     newText[i] = newEnd[i] + (oldText[i] - oldBase[i]) * factor;
@@ -251,9 +251,9 @@ namespace GeometryHelper.Dxf
                 }
                 else if (depth == 0 && block && code == 47)
                 {
-                    // The block's matrix, row by row: its scales (the diagonal) follow the factor, its translation is left as it
-                    // was, as AutoCAD 2021 writes it.
-                    if (matrixAt % 5 == 0 && matrixAt < 15)
+                    // The block's matrix, row by row: its 3x3 linear part follows the factor, its translation and bottom row
+                    // are left as they were, as AutoCAD 2021 writes it.
+                    if (matrixAt < 12 && matrixAt % 4 < 3)
                     {
                         value = Scaled(value, factor);
                     }

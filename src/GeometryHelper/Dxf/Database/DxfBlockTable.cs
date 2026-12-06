@@ -948,15 +948,8 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(name));
             }
 
-            if (basePoint == null)
-            {
-                throw new ArgumentNullException(nameof(basePoint));
-            }
-
-            if (endPoint == null)
-            {
-                throw new ArgumentNullException(nameof(endPoint));
-            }
+            Guard.Argument(basePoint.IsValid, nameof(basePoint), Guard.NotFinitePoint);
+            Guard.Argument(endPoint.IsValid, nameof(endPoint), Guard.NotFinitePoint);
 
             description = description ?? string.Empty;
 
@@ -976,7 +969,7 @@ namespace GeometryHelper.Dxf
             Guard.Finite(labelOffset, nameof(labelOffset), "The offset of a label is a finite number.");
             double distance = basePoint.GetVectorTo(endPoint).Length;
 
-            if (!(distance > Tolerance.Default.EqualPoint))
+            if (!Guard.IsFinite(distance) || !(distance > Tolerance.Default.EqualPoint))
             {
                 throw new ArgumentException(
                     "The end point of a linear parameter is apart from its base point, beyond the point tolerance.",
@@ -1320,6 +1313,8 @@ namespace GeometryHelper.Dxf
 
             Own(block, name);
             Factors(multiplier, angle);
+            Guard.Argument(frameCorner.IsValid, nameof(frameCorner), Guard.NotFinitePoint);
+            Guard.Argument(oppositeCorner.IsValid, nameof(oppositeCorner), Guard.NotFinitePoint);
             double slack = Tolerance.Default.EqualPoint;
             var low = new GeoPoint2(
                 Math.Min(frameCorner.X, oppositeCorner.X),
@@ -2228,6 +2223,8 @@ namespace GeometryHelper.Dxf
             }
 
             Own(parameter.Block, parameter.DistanceName);
+            Guard.Argument(frameCorner.IsValid, nameof(frameCorner), Guard.NotFinitePoint);
+            Guard.Argument(oppositeCorner.IsValid, nameof(oppositeCorner), Guard.NotFinitePoint);
             double slack = Tolerance.Default.EqualPoint;
             var low = new GeoPoint2(
                 Math.Min(frameCorner.X, oppositeCorner.X),

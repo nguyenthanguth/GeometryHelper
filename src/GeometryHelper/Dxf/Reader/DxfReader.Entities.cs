@@ -988,8 +988,10 @@ namespace GeometryHelper.Dxf
                 Ocs ocs
             )
             {
-                double start = startDegrees * Math.PI / 180.0;
-                double sweepDegrees = (endDegrees - startDegrees) % 360.0;
+                double startMod = startDegrees % 360.0;
+                double endMod = endDegrees % 360.0;
+                double start = startMod * Math.PI / 180.0;
+                double sweepDegrees = (endMod - startMod) % 360.0;
 
                 if (sweepDegrees <= 0.0)
                 {
@@ -1037,9 +1039,10 @@ namespace GeometryHelper.Dxf
                 }
 
                 double minor = Math.Min(ratio, 1.0) * major;
-                double from = r.Real(41, 0.0);
-                double to = r.Real(42, Math.PI * 2.0);
-                double span = (to - from) % (Math.PI * 2.0);
+                const double turn = Math.PI * 2.0;
+                double from = r.Real(41, 0.0) % turn;
+                double to = r.Real(42, turn) % turn;
+                double span = (to - from) % turn;
 
                 if (span < 0.0)
                 {
@@ -1290,7 +1293,7 @@ namespace GeometryHelper.Dxf
                         fit,
                         hasStart ? startTangent : default(GeoVector3),
                         hasEnd ? endTangent : default(GeoVector3),
-                        r.Real(44, 0.0),
+                        Scaled(r.Real(44, 0.0)),
                         flags,
                         degree,
                         points,
@@ -1837,6 +1840,12 @@ namespace GeometryHelper.Dxf
                     return false;
                 }
 
+                bool halvedTwo = false;
+                GeoPoint3 twoP0 = default;
+                GeoPoint3 twoP1 = default;
+                double twoB0 = 0.0;
+                double twoB1 = 0.0;
+
                 if (!closed)
                 {
                     keptBulges[keptBulges.Count - 1] = 0.0;
@@ -1855,6 +1864,11 @@ namespace GeometryHelper.Dxf
                     }
                     else
                     {
+                        halvedTwo = true;
+                        twoP0 = kept[0];
+                        twoP1 = kept[1];
+                        twoB0 = keptBulges[0];
+                        twoB1 = keptBulges[1];
                         Halve(tolerance, kept, keptBulges, arc, flat, normal);
                     }
                 }
@@ -1889,6 +1903,19 @@ namespace GeometryHelper.Dxf
 
                 if (closed)
                 {
+                    if (halvedTwo)
+                    {
+                        kept.Clear();
+                        kept.Add(twoP0);
+                        kept.Add(twoP1);
+                        keptBulges.Clear();
+                        keptBulges.Add(twoB0);
+                        keptBulges.Add(twoB1);
+                        normals.Clear();
+                        normals.Add(twoB0 != 0.0 ? bulged : default);
+                        normals.Add(twoB1 != 0.0 ? bulged : default);
+                    }
+
                     OpenLoop(kept, keptBulges, ref opened);
                     normals.Add(default(GeoVector3));
                 }
@@ -2027,7 +2054,11 @@ namespace GeometryHelper.Dxf
                     middle = new GeoEdge3(start, end, bulge, normal, tolerance).MidPoint;
                 }
 
-                double half = bulge / (1.0 + Math.Sqrt(1.0 + bulge * bulge));
+                double abs = Math.Abs(bulge);
+                double half =
+                    abs > 1.0
+                        ? Math.Sign(bulge) / (1.0 / abs + Math.Sqrt(1.0 + (1.0 / abs) * (1.0 / abs)))
+                        : bulge / (1.0 + Math.Sqrt(1.0 + bulge * bulge));
                 keptBulges[edge] = half;
                 kept.Insert(edge + 1, middle);
                 keptBulges.Insert(edge + 1, half);

@@ -731,7 +731,7 @@ namespace GeometryHelper.Dxf
 
                         if (
                             value.Trim() == "SECTION"
-                            && pairs.Next(out int nameCode, out string name, out _)
+                            && NextNonComment(pairs, out int nameCode, out string name, out _)
                             && nameCode == 2
                         )
                         {
@@ -1159,6 +1159,20 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// One reading of a file: the sections walked, the layers and the header taken, the entities made shapes.
         /// </summary>
+        /// <summary>Advances to the next DXF pair that is not a comment (group 999).</summary>
+        private static bool NextNonComment(Pairs pairs, out int code, out string value, out int line)
+        {
+            while (pairs.Next(out code, out value, out line))
+            {
+                if (code != 999)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private sealed partial class Reading
         {
             private readonly bool _planAs2D;
@@ -1295,7 +1309,10 @@ namespace GeometryHelper.Dxf
                             );
                         }
 
-                        if (!pairs.Next(out int nameCode, out string name, out int nameLine) || nameCode != 2)
+                        if (
+                            !NextNonComment(pairs, out int nameCode, out string name, out int nameLine)
+                            || nameCode != 2
+                        )
                         {
                             throw new FormatException(
                                 "This is not a DXF that can be read: the SECTION on line "

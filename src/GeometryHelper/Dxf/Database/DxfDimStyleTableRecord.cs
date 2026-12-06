@@ -352,7 +352,12 @@ namespace GeometryHelper.Dxf
         public double Dimjogang
         {
             get => (double)Get(V("Dimjogang"));
-            set => Set(V("Dimjogang"), value);
+            set
+            {
+                Guard.Finite(value, nameof(value), "The Dimjogang has to be a finite number.");
+                Guard.Finite(value * (180.0 / Math.PI), nameof(value), "The Dimjogang has to be a finite number.");
+                Set(V("Dimjogang"), value);
+            }
         }
 
         /// <summary>Gets or sets where the text stands along the dimension line (group 280), as AutoCAD's <c>Dimjust</c>: 0 centred, 1 by the first extension line, 2 by the second, 3 and 4 above them.</summary>
@@ -958,7 +963,7 @@ namespace GeometryHelper.Dxf
                 return at < 0 ? null : groups.List[at].Value;
             }
 
-            return groups.Text(variable.CodeIn(!Item.File.HasMarkers), groups.All);
+            return groups.Text(variable.CodeIn(!Item.File.Supports(1015)), groups.All);
         }
 
         // The record's groups as they were last read, kept until the records of its file next change, as a leader keeps its
@@ -1025,7 +1030,7 @@ namespace GeometryHelper.Dxf
 
             DxfFile file = Item.File;
             file.Requires(variable.Since, variable.Name.ToUpperInvariant(), variable.SinceSaid);
-            bool r12 = !file.HasMarkers;
+            bool r12 = !file.Supports(1015);
             string text = variable.IsReference
                 ? Reference(file, variable, (DxfDBObject)value, r12, nameof(value))
                 : variable.Write(value);
@@ -1128,7 +1133,7 @@ namespace GeometryHelper.Dxf
                     return null;
                 }
 
-                if (file.HasMarkers)
+                if (file.Supports(1015))
                 {
                     foreach (DxfBlockTableRecord block in database.BlockTable)
                     {
@@ -1168,7 +1173,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void AddTo(DxfFile file)
         {
-            bool r12 = !file.HasMarkers;
+            bool r12 = !file.Supports(1015);
 
             foreach (KeyValuePair<DxfDimVariable, object> value in _values)
             {

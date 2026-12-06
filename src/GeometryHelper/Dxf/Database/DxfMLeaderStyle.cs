@@ -317,9 +317,17 @@ namespace GeometryHelper.Dxf
             get
             {
                 string words = Text(300);
-                return string.IsNullOrEmpty(words) ? null : new DxfMText { Contents = words };
+
+                if (string.IsNullOrEmpty(words))
+                {
+                    return null;
+                }
+
+                var mtext = new DxfMText();
+                mtext.SetWritten(DxfReader.Decode(words));
+                return mtext;
             }
-            set => Set(300, value?.Contents ?? string.Empty);
+            set => Set(300, value == null ? string.Empty : DxfReader.InCaretForm(value.Contents ?? string.Empty));
         }
 
         /// <summary>Gets where the leaders on the left meet the words (group 174), as AutoCAD's <c>TextAttachmentType</c>; the middle of the top line where the record gives none.</summary>

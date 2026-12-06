@@ -107,6 +107,13 @@ namespace GeometryHelper.Dxf
                 null
             )
         {
+            DxfTypedValue.CheckSingleLine(objectHandle, nameof(objectHandle));
+
+            if (intersectionObjectHandle != null)
+            {
+                DxfTypedValue.CheckSingleLine(intersectionObjectHandle, nameof(intersectionObjectHandle));
+            }
+
             Guard.Finite(nearParameter, nameof(nearParameter), "A snap parameter has to be a finite number.");
             Guard.Argument(point.IsValid, nameof(point), Guard.NotFinitePoint);
         }
@@ -250,8 +257,10 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="point">The point drawn from, in world coordinates.</param>
         /// <returns>The copy.</returns>
-        public DxfOsnapPointRef WithLastPoint(GeoPoint3 point) =>
-            new DxfOsnapPointRef(
+        public DxfOsnapPointRef WithLastPoint(GeoPoint3 point)
+        {
+            Guard.Argument(point.IsValid, nameof(point), Guard.NotFinitePoint);
+            return new DxfOsnapPointRef(
                 PointIndex,
                 OsnapType,
                 ObjectHandle,
@@ -265,6 +274,7 @@ namespace GeometryHelper.Dxf
                 new DxfOsnapPointRef(PointIndex, DxfOsnapType.None, null, 0, 0, 0.0, point, null, 0, 0, null, null),
                 ViewportHandle
             );
+        }
 
         /// <summary>
         /// Gives a copy of the reference snapped through a viewport, as AutoCAD 2021 ties a dimension on a layout to the model

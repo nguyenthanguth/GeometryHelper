@@ -724,7 +724,7 @@ namespace GeometryHelper.Dxf
             {
                 if (group.TypeCode == 300 && name == null)
                 {
-                    name = group.Value.Trim();
+                    name = DxfReader.Decode(group.Value.Trim());
                 }
                 else if (group.TypeCode == 140 && Numbers.TryRead(group.Value, out double p))
                 {
@@ -1247,6 +1247,7 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
+                    RegisterContextClass(scales.Item.File, context.Value.Type, groups);
                     scales.Add(context.Key, context.Value.Type, b =>
                     {
                         foreach (DxfTypedValue group in groups)

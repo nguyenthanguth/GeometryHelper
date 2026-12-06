@@ -84,7 +84,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public string SourceFileName
         {
-            get => Text(1) ?? string.Empty;
+            get => DxfReader.Decode(Text(1) ?? string.Empty);
             set
             {
                 if (value == null)

@@ -71,7 +71,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public string SourceFileName
         {
-            get => Text(1) ?? string.Empty;
+            get => DxfReader.Decode(Text(1) ?? string.Empty);
             set
             {
                 if (value == null)
@@ -92,7 +92,7 @@ namespace GeometryHelper.Dxf
         /// Gets the name of the page (group 2), as AutoCAD's <c>ItemName</c>: the number of the page as text for a PDF, <c>1</c> for
         /// the first; empty where the record gives none.
         /// </summary>
-        public string ItemName => Text(2) ?? string.Empty;
+        public string ItemName => DxfReader.Decode(Text(2) ?? string.Empty);
 
         /// <summary>
         /// Gets or sets whether the PDF underlay is loaded, as AutoCAD's <c>UnderlayDefinition.Loaded</c>: true where the record

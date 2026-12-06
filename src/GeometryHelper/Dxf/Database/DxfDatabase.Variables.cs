@@ -213,8 +213,12 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when set in a file with no variables of the OBJECTS section to hold it.</exception>
         public byte LightingUnits
         {
-            get => (byte)Whole("LIGHTINGUNITS", 2);
-            set => SetWhole("LIGHTINGUNITS", value, LightingUnits, 0, 2);
+            get
+            {
+                int raw = Whole("LIGHTINGUNITS", 2);
+                return raw >= 0 && raw <= 2 ? (byte)raw : (byte)2;
+            }
+            set => SetWhole("LIGHTINGUNITS", value, Whole("LIGHTINGUNITS", 2), 0, 2);
         }
 
         /// <summary>Gets or sets whether the lights in blocks are drawn (LIGHTSINBLOCKS), as AutoCAD's <c>LightsInBlocks</c>; true where the drawing gives none.</summary>
@@ -652,7 +656,11 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            SetVariable(name, (value + 0.0).ToString("F6", CultureInfo.InvariantCulture));
+            string written =
+                value > 0.0 && value < 5E-7
+                    ? Numbers.Exact(value + 0.0)
+                    : (value + 0.0).ToString("F6", CultureInfo.InvariantCulture);
+            SetVariable(name, written);
         }
 
         private void SetCenterText(string name, string value, string now)

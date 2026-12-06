@@ -25,11 +25,7 @@ namespace GeometryHelper.Dxf
         /// or later that has no extension dictionary yet.
         /// </summary>
         internal bool NeedsCellStyleMap =>
-            Item != null
-            && IsResident
-            && !IsErased
-            && Item.File.Supports(1021)
-            && Item.File.ExtensionDictionaryOf(Item) == null;
+            Item != null && IsResident && !IsErased && Item.File.Supports(1021) && CellStyleMapItem() == null;
 
         /// <summary>
         /// Gives the style the round trip AutoCAD 2021 makes of it when it reads the file (and which it reads the cell styles back
@@ -48,7 +44,10 @@ namespace GeometryHelper.Dxf
 
             DxfFile file = Item.File;
             List<KeyValuePair<int, string>> groups = CellStyleMapGroups();
-            DxfTable.MakeExtensionDictionary(file, Item, true);
+            if (ExtensionDictionary == null)
+            {
+                DxfTable.MakeExtensionDictionary(file, Item, true);
+            }
             ExtensionDictionary.Add(CellStyleMapName, "CELLSTYLEMAP", b =>
             {
                 b.Group(100, "AcDbCellStyleMap");
