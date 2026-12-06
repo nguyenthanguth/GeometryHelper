@@ -145,6 +145,7 @@ namespace GeometryHelper.Geometry
         {
             double sum = X * X + Y * Y;
 
+            // Written as what the length has to be, so that a vector of NaNs has no direction.
             if (sum >= 1E-292 && sum <= double.MaxValue)
             {
                 double len = Math.Sqrt(sum);
@@ -159,21 +160,11 @@ namespace GeometryHelper.Geometry
                 return false;
             }
 
-            return TryGetNormalSlow(out normal, tolerance);
-        }
+            double ax = Math.Abs(X);
+            double ay = Math.Abs(Y);
+            double max = ax >= ay || double.IsNaN(ax) ? ax : ay;
 
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private bool TryGetNormalSlow(out GeoVector2 normal, Tolerance tolerance)
-        {
-            if (!IsValid)
-            {
-                normal = Zero;
-                return false;
-            }
-
-            double max = Math.Max(Math.Abs(X), Math.Abs(Y));
-
-            if (max > 0.0 && Guard.IsFinite(max))
+            if (max > 0.0 && max <= double.MaxValue)
             {
                 double sx = X / max;
                 double sy = Y / max;

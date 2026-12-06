@@ -440,7 +440,8 @@ namespace GeometryHelper.Geometry
                 }
             }
 
-            if (!IsArc)
+            // A zero-chord edge carrying a non-zero bulge has no arc to stretch into an ellipse.
+            if (StartPoint.GetVectorTo(EndPoint).Length == 0.0)
             {
                 return new GeoEdge2(start, end);
             }
@@ -482,16 +483,16 @@ namespace GeometryHelper.Geometry
             double dy = EndPoint.Y - StartPoint.Y;
             double chordSq = dx * dx + dy * dy;
             double b = Math.Abs(Bulge);
-            double factor = (1.0 + b * b) / (4.0 * b);
+            double onePlusB2 = 1.0 + b * b;
             double maxLenSq = x2 > y2 ? x2 : y2;
             double err = diff + absDot;
-            double limit = Tolerance.Global.EqualPoint * 1E-3;
 
-            // |lenX - lenY| + |dot|/maxLen <= (|x2 - y2| + |dot|) / maxLen, so squaring avoids Math.Sqrt and ToArc().
-            double lhs = err * err * chordSq * (factor * factor);
-            double rhs = limit * limit * maxLenSq;
+            // |lenX - lenY| + |dot|/maxLen <= (|x2 - y2| + |dot|) / maxLen, and radius = chord * (1 + b^2) / (4|b|).
+            // Checking squared gap <= (1E-6)^2 without division or Tolerance.Global keeps the hot path fast.
+            double lhs = (err * err) * chordSq * (onePlusB2 * onePlusB2);
+            double rhs = (1E-12 * 16.0) * (b * b) * maxLenSq;
 
-            if (Guard.IsFinite(lhs) && Guard.IsFinite(rhs) && lhs <= rhs)
+            if (lhs <= rhs && lhs <= double.MaxValue && rhs > 0.0)
             {
                 return true;
             }

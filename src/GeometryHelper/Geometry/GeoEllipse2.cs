@@ -65,7 +65,7 @@ namespace GeometryHelper.Geometry
             {
                 double product = (MajorRadius - MinorRadius) * (MajorRadius + MinorRadius);
 
-                if (Guard.IsFinite(product) && (product > 0.0 || MajorRadius == MinorRadius))
+                if ((product >= 2.2250738585072014E-308 && product <= double.MaxValue) || MajorRadius == MinorRadius)
                 {
                     return Math.Sqrt(product) / MajorRadius;
                 }

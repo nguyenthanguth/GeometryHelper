@@ -352,6 +352,14 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.Equal(Math.Sqrt(0.75), tinyEllipse.Eccentricity, 12);
             Assert.True(tinyEllipse.MajorAxis.IsEqualTo(new GeoVector2(0.6, 0.8), Tight));
 
+            // Subnormal (a - b)(a + b) products around 1E-155..1E-160 must also keep full precision.
+            foreach (double a in new[] { 1E-155, 1E-157, 1E-160, 1E-162 })
+            {
+                var subnormalEllipse = new GeoEllipse2(GeoPoint2.Origin, GeoVector2.XAxis, a, a * 0.5);
+                double expected = Math.Sqrt(0.75);
+                Assert.InRange(Math.Abs(subnormalEllipse.Eccentricity - expected) / expected, 0.0, 1E-14);
+            }
+
             var tinyAxisCs = new GeoCoordinateSystem2(GeoPoint2.Origin, new GeoVector2(3E-200, 4E-200));
             Assert.True(tinyAxisCs.XAxis.IsEqualTo(new GeoVector2(0.6, 0.8), Tight));
             var hugeAxisCs = new GeoCoordinateSystem2(GeoPoint2.Origin, new GeoVector2(3E200, 4E200));
@@ -527,6 +535,20 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.Equal(GeoPoint2.Origin, scaled.StartPoint);
             Assert.Equal(GeoPoint2.Origin, scaled.EndPoint);
             Assert.False(scaled.IsArc);
+
+            // A non-zero-chord edge whose tiny bulge reads as its chord must keep its transformed bulge under skew/stretch.
+            var tinyBulgeEdge = new GeoEdge2(new GeoPoint2(1000.0, 2000.0), new GeoPoint2(1100.0, 2050.0), 1E-9);
+            var skew = new GeoTransform2(
+                new double[,]
+                {
+                    { 1.0, 0.3, 0.0 },
+                    { 0.0, 1.0, 0.0 },
+                    { 0.0, 0.0, 1.0 },
+                }
+            );
+            GeoEdge2 skewed = tinyBulgeEdge.TransformBy(skew);
+            Assert.Equal(7.9491257342642247E-10, skewed.Bulge, 15);
+            Assert.NotEqual(0.0, tinyBulgeEdge.TransformBy(GeoTransform2.Scaling(2.0, 1.0)).Bulge);
         }
     }
 }

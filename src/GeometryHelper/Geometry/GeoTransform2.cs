@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace GeometryHelper.Geometry
 {
@@ -735,10 +736,6 @@ namespace GeometryHelper.Geometry
         /// so much strays from where the transformation puts its points: the radius times the difference of the two lengths
         /// and the lean, the dot product over the longer of them.
         /// </summary>
-        /// <summary>
-        /// Gets the same worst-case circle deviation as <see cref="RoundGap(double, double, double, double)"/> from the
-        /// transformed basis vectors directly, scaling the lean when their dot product overflows.
-        /// </summary>
         internal static double RoundGap(double alongX, double alongY, double dot, double radius)
         {
             double longer = Math.Max(alongX, alongY);
@@ -794,12 +791,18 @@ namespace GeometryHelper.Geometry
             double y2 = movedY.LengthSquared;
             double square = (x2 + y2) * 0.5;
 
-            if (square > 0.0 && Guard.IsFinite(square))
+            if (square > 0.0 && square <= double.MaxValue)
             {
                 double slack = RoundSlack * square;
                 return Math.Abs(x2 - y2) <= slack && Math.Abs(movedX.DotProduct(movedY)) <= slack;
             }
 
+            return KeepsRoundSlow(movedX, movedY);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool KeepsRoundSlow(GeoVector2 movedX, GeoVector2 movedY)
+        {
             double alongX = movedX.Length;
             double alongY = movedY.Length;
             double scale = Math.Max(alongX, alongY);
