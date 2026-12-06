@@ -268,9 +268,14 @@ namespace GeometryHelper.Dxf
 
                 if (!multiline && i + 4 < text.Length && IsDigit(code) && IsDigit(text[i + 3]) && IsDigit(text[i + 4]))
                 {
-                    read.Append((char)(((code - '0') * 100) + ((text[i + 3] - '0') * 10) + (text[i + 4] - '0')));
-                    i += 5;
-                    continue;
+                    int number = ((code - '0') * 100) + ((text[i + 3] - '0') * 10) + (text[i + 4] - '0');
+
+                    if (number > 0)
+                    {
+                        read.Append((char)number);
+                        i += 5;
+                        continue;
+                    }
                 }
 
                 read.Append(text, i, 3);

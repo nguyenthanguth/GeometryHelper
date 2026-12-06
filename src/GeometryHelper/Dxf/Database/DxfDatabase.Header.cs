@@ -185,10 +185,23 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets how points are drawn (<c>$PDMODE</c>): 0, a dot, where the header gives none.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is outside -32768 to 32767.</exception>
         public int Pdmode
         {
             get => Whole("$PDMODE", 70, 0);
-            set => SetWhole("$PDMODE", 70, value, Pdmode);
+            set
+            {
+                if (value != Pdmode && (value < short.MinValue || value > short.MaxValue))
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(value),
+                        value,
+                        "PDMODE is a 16-bit integer from -32768 to 32767."
+                    );
+                }
+
+                SetWhole("$PDMODE", 70, value, Pdmode);
+            }
         }
 
         /// <summary>
@@ -388,10 +401,12 @@ namespace GeometryHelper.Dxf
             set
             {
                 Guard.Finite(value, nameof(value), "An angle has to be a finite number.");
+                double degrees = value * 180.0 / Math.PI;
+                Guard.Finite(degrees, nameof(value), "An angle has to be a finite number.");
 
                 if (!Same(value, Angbase))
                 {
-                    Set("$ANGBASE", 50, Numbers.Exact(value * 180.0 / Math.PI + 0.0));
+                    Set("$ANGBASE", 50, Numbers.Exact(degrees + 0.0));
                 }
             }
         }

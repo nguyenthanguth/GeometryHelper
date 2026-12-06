@@ -341,7 +341,9 @@ namespace GeometryHelper.Dxf
             get => Real(50, 0.0) * Math.PI / 180.0;
             set
             {
-                if (!Guard.IsFinite(value))
+                double degrees = value * 180.0 / Math.PI;
+
+                if (!Guard.IsFinite(value) || !Guard.IsFinite(degrees))
                 {
                     throw new ArgumentException(
                         "An angle has to be a finite number: "
@@ -353,7 +355,7 @@ namespace GeometryHelper.Dxf
 
                 if (!Same(value, SnapAngle))
                 {
-                    SetValues(new KeyValuePair<int, string>(50, Numbers.Exact(value * 180.0 / Math.PI + 0.0)));
+                    SetValues(new KeyValuePair<int, string>(50, Numbers.Exact(degrees + 0.0)));
                 }
             }
         }

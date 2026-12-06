@@ -93,7 +93,10 @@ namespace GeometryHelper.Dxf
                     + " were given."
             );
             Guard.Argument(
-                Guard.IsFinite(StartAngle) && Guard.IsFinite(EndAngle),
+                Guard.IsFinite(StartAngle)
+                    && Guard.IsFinite(EndAngle)
+                    && Guard.IsFinite(StartAngle * 180.0 / Math.PI)
+                    && Guard.IsFinite(EndAngle * 180.0 / Math.PI),
                 nameof(StartAngle),
                 "The angles of a multiline style are finite numbers."
             );

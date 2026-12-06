@@ -99,7 +99,7 @@ namespace GeometryHelper.Dxf
     {
         // The groups of AcDbLayerTableRecord in the order AutoCAD writes them, after AcDbSymbolTableRecord.
         internal static readonly IReadOnlyList<int> Order = Array.AsReadOnly(
-            new[] { 100, 100, 2, 70, 62, 420, 6, 290, 370, 390, 347 }
+            new[] { 100, 100, 2, 70, 62, 420, 430, 6, 290, 370, 390, 347 }
         );
 
         // The sections whose records name a layer by name.
@@ -110,6 +110,7 @@ namespace GeometryHelper.Dxf
 
         private int _colour = 7;
         private int? _trueColour;
+        private string _colourName;
         private string _linetype = "Continuous";
         private DxfLineWeight _lineWeight = DxfLineWeight.ByLineWeightDefault;
         private bool _off;
@@ -187,7 +188,7 @@ namespace GeometryHelper.Dxf
             {
                 int? colour = TrueColor;
                 return colour.HasValue
-                    ? DxfColor.OfRgb(colour.Value, Item == null ? null : Item.File.ValueOf(Item, 430))
+                    ? DxfColor.OfRgb(colour.Value, Item == null ? _colourName : Item.File.ValueOf(Item, 430))
                     : DxfColor.OfIndex(ColorIndex);
             }
             set
@@ -212,7 +213,11 @@ namespace GeometryHelper.Dxf
 
                 TrueColor = value.IsByColor ? value.ColorValue : (int?)null;
 
-                if (Item != null)
+                if (Item == null)
+                {
+                    _colourName = value.IsByColor ? value.ColorName : null;
+                }
+                else
                 {
                     Set(430, value.IsByColor ? value.ColorName : null);
                 }
@@ -260,11 +265,13 @@ namespace GeometryHelper.Dxf
                 if (Item == null)
                 {
                     _trueColour = value;
+                    _colourName = null;
                 }
                 else if (value != TrueColor)
                 {
                     Since(1018, "true colours", "R2004 (AC1018)", value.HasValue);
                     Set(420, value?.ToString(CultureInfo.InvariantCulture));
+                    Set(430, null);
                 }
             }
         }
@@ -757,6 +764,11 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the layer is erased.</exception>
         public void RemoveAllOverrides()
         {
+            if (IsErased)
+            {
+                throw new InvalidOperationException("The layer " + Name + " is erased, and is not changed.");
+            }
+
             DxfDBDictionary dictionary = ExtensionDictionary;
 
             foreach (string key in DxfLayerViewportProperties.Keys)
@@ -781,6 +793,11 @@ namespace GeometryHelper.Dxf
             if (viewport == null)
             {
                 throw new ArgumentNullException(nameof(viewport));
+            }
+
+            if (IsErased)
+            {
+                throw new InvalidOperationException("The layer " + Name + " is erased, and is not changed.");
             }
 
             DxfLayerViewportProperties.Forget(this, viewport.Handle);
@@ -1014,6 +1031,11 @@ namespace GeometryHelper.Dxf
             }
 
             Bind(item);
+
+            if (_trueColour.HasValue && !string.IsNullOrEmpty(_colourName))
+            {
+                Set(430, _colourName);
+            }
         }
 
         private int Whole(int code, int fallback) =>

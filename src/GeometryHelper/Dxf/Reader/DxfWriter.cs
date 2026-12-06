@@ -334,10 +334,16 @@ namespace GeometryHelper.Dxf
         /// Adds a circle.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate or the radius is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius is not above nought.</exception>
         public DxfWriter Add(GeoCircle2 circle, string layer = null)
         {
             Check(circle.Center, nameof(circle));
             Check(circle.Radius, nameof(circle));
+            Guard.Positive(
+                circle.Radius,
+                nameof(circle),
+                "A circle has to have a radius that is a finite number above nought."
+            );
             return Circle(Layer(layer), circle.Center.X, circle.Center.Y, circle.Radius);
         }
 
@@ -346,6 +352,9 @@ namespace GeometryHelper.Dxf
         /// start, so that it covers the same points.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate, the radius or an angle is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// Thrown when the radius is not above nought, or the swept angle is nought.
+        /// </exception>
         /// <remarks>
         /// An arc that turns a whole circle is written as a CIRCLE, since an ARC whose ends are one angle is nothing to
         /// AutoCAD.
@@ -356,6 +365,20 @@ namespace GeometryHelper.Dxf
             Check(arc.Radius, nameof(arc));
             Check(arc.StartAngle, nameof(arc));
             Check(arc.SweptAngle, nameof(arc));
+            Guard.Positive(
+                arc.Radius,
+                nameof(arc),
+                "An arc has to have a radius that is a finite number above nought."
+            );
+
+            if (arc.SweptAngle == 0.0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(arc),
+                    arc.SweptAngle,
+                    "An arc has to sweep an angle other than nought."
+                );
+            }
 
             string name = Layer(layer);
 
@@ -422,7 +445,18 @@ namespace GeometryHelper.Dxf
             double ux = ellipse.MajorAxis.X;
             double uy = ellipse.MajorAxis.Y;
             double reachX = Math.Sqrt(a * a * ux * ux + b * b * uy * uy);
+
+            if (!Guard.IsFinite(reachX))
+            {
+                reachX = Hypot(a * ux, b * uy);
+            }
+
             double reachY = Math.Sqrt(a * a * uy * uy + b * b * ux * ux);
+
+            if (!Guard.IsFinite(reachY))
+            {
+                reachY = Hypot(a * uy, b * ux);
+            }
             Grow(ellipse.Center.X - reachX, ellipse.Center.Y - reachY, 0.0);
             Grow(ellipse.Center.X + reachX, ellipse.Center.Y + reachY, 0.0);
             return this;
@@ -722,8 +756,25 @@ namespace GeometryHelper.Dxf
             double a = ellipse.MajorRadius;
             double b = ellipse.MinorRadius;
             double reachX = Math.Sqrt(a * a * u.X * u.X + b * b * v.X * v.X);
+
+            if (!Guard.IsFinite(reachX))
+            {
+                reachX = Hypot(a * u.X, b * v.X);
+            }
+
             double reachY = Math.Sqrt(a * a * u.Y * u.Y + b * b * v.Y * v.Y);
+
+            if (!Guard.IsFinite(reachY))
+            {
+                reachY = Hypot(a * u.Y, b * v.Y);
+            }
+
             double reachZ = Math.Sqrt(a * a * u.Z * u.Z + b * b * v.Z * v.Z);
+
+            if (!Guard.IsFinite(reachZ))
+            {
+                reachZ = Hypot(a * u.Z, b * v.Z);
+            }
             Grow(ellipse.Center.X - reachX, ellipse.Center.Y - reachY, ellipse.Center.Z - reachZ);
             Grow(ellipse.Center.X + reachX, ellipse.Center.Y + reachY, ellipse.Center.Z + reachZ);
             return this;
@@ -1414,18 +1465,45 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            var style = new Style(
-                entity.Color,
-                entity.TrueColor,
-                entity.Linetype == null ? null : Linetype(entity.Linetype),
-                entity.LineWeight,
-                entity.Thickness
-            );
+            int savedLinetypes = _linetypes.Count;
+            int savedLayers = _layers.Count;
+            int savedHandle = _nextHandle;
+            string addedLinetypeKey = null;
+            string linetypeName = null;
+
+            if (entity.Linetype != null)
+            {
+                string key = LayerKey(entity.Linetype);
+
+                if (!_linetypeIndex.ContainsKey(key))
+                {
+                    addedLinetypeKey = key;
+                }
+
+                linetypeName = Linetype(entity.Linetype);
+            }
+
+            var style = new Style(entity.Color, entity.TrueColor, linetypeName, entity.LineWeight, entity.Thickness);
             _style = style.IsEmpty ? null : style;
 
             try
             {
                 Write(shape, entity.Layer, entity.HiddenEdges);
+            }
+            catch
+            {
+                if (addedLinetypeKey != null)
+                {
+                    _linetypes.RemoveRange(savedLinetypes, _linetypes.Count - savedLinetypes);
+                    _linetypeIndex.Remove(addedLinetypeKey);
+
+                    if (_layers.Count == savedLayers && _nextHandle == savedHandle + 1)
+                    {
+                        _nextHandle = savedHandle;
+                    }
+                }
+
+                throw;
             }
             finally
             {
@@ -1799,7 +1877,7 @@ namespace GeometryHelper.Dxf
 
         private void Header(Groups file)
         {
-            bool any = !double.IsInfinity(_minX);
+            bool any = HasFiniteExtents();
 
             file.Str(0, "SECTION");
             file.Str(2, "HEADER");
@@ -1870,9 +1948,11 @@ namespace GeometryHelper.Dxf
 
         private void Tables(Groups file)
         {
-            bool any = !double.IsInfinity(_minX);
+            bool any = HasFiniteExtents();
             double width = any ? _maxX - _minX : 0.0;
             double height = any ? _maxY - _minY : 0.0;
+            double span = Math.Max(width, height);
+            double viewHeight = span * 1.1;
 
             file.Str(0, "SECTION");
             file.Str(2, "TABLES");
@@ -1890,15 +1970,29 @@ namespace GeometryHelper.Dxf
 
                 if (any && group.Key == 12)
                 {
-                    file.Real(12, (_minX + _maxX) / 2.0);
+                    double cx = (_minX + _maxX) / 2.0;
+
+                    if (!Guard.IsFinite(cx))
+                    {
+                        cx = _minX * 0.5 + _maxX * 0.5;
+                    }
+
+                    file.Real(12, cx);
                 }
                 else if (any && group.Key == 22)
                 {
-                    file.Real(22, (_minY + _maxY) / 2.0);
+                    double cy = (_minY + _maxY) / 2.0;
+
+                    if (!Guard.IsFinite(cy))
+                    {
+                        cy = _minY * 0.5 + _maxY * 0.5;
+                    }
+
+                    file.Real(22, cy);
                 }
-                else if (Math.Max(width, height) > 0.0 && group.Key == 40)
+                else if (span > 0.0 && Guard.IsFinite(viewHeight) && group.Key == 40)
                 {
-                    file.Real(40, Math.Max(width, height) * 1.1);
+                    file.Real(40, viewHeight);
                 }
                 else
                 {
@@ -2268,14 +2362,56 @@ namespace GeometryHelper.Dxf
             Grow(x, y, z);
         }
 
+        private bool HasFiniteExtents() =>
+            Guard.IsFinite(_minX)
+            && Guard.IsFinite(_minY)
+            && Guard.IsFinite(_minZ)
+            && Guard.IsFinite(_maxX)
+            && Guard.IsFinite(_maxY)
+            && Guard.IsFinite(_maxZ);
+
+        private static double Hypot(double x, double y)
+        {
+            double ax = Math.Abs(x);
+            double ay = Math.Abs(y);
+            double hi = Math.Max(ax, ay);
+
+            if (hi == 0.0)
+            {
+                return 0.0;
+            }
+
+            double lo = Math.Min(ax, ay) / hi;
+            return hi * Math.Sqrt(1.0 + lo * lo);
+        }
+
+        private static double ClampExtent(double value) =>
+            double.IsPositiveInfinity(value) ? double.MaxValue
+            : double.IsNegativeInfinity(value) ? double.MinValue
+            : value;
+
         private void Grow(double x, double y, double z)
         {
-            _minX = Math.Min(_minX, x);
-            _minY = Math.Min(_minY, y);
-            _minZ = Math.Min(_minZ, z);
-            _maxX = Math.Max(_maxX, x);
-            _maxY = Math.Max(_maxY, y);
-            _maxZ = Math.Max(_maxZ, z);
+            if (!double.IsNaN(x))
+            {
+                double cx = ClampExtent(x);
+                _minX = Math.Min(_minX, cx);
+                _maxX = Math.Max(_maxX, cx);
+            }
+
+            if (!double.IsNaN(y))
+            {
+                double cy = ClampExtent(y);
+                _minY = Math.Min(_minY, cy);
+                _maxY = Math.Max(_maxY, cy);
+            }
+
+            if (!double.IsNaN(z))
+            {
+                double cz = ClampExtent(z);
+                _minZ = Math.Min(_minZ, cz);
+                _maxZ = Math.Max(_maxZ, cz);
+            }
         }
 
         /// <summary>
@@ -2548,15 +2684,16 @@ namespace GeometryHelper.Dxf
         {
             GeoVector3 normal = Upward(plane);
             var ocs = new Ocs(normal);
+            double ox = ocs.X(centre.X, centre.Y, centre.Z);
+            double oy = ocs.Y(centre.X, centre.Y, centre.Z);
+            double oz = ocs.Z(centre.X, centre.Y, centre.Z);
+            Check(ox, "circle");
+            Check(oy, "circle");
+            Check(oz, "circle");
 
             Begin("CIRCLE", layer, "AcDbCircle");
             Thickness();
-            _entities.Point(
-                0,
-                ocs.X(centre.X, centre.Y, centre.Z),
-                ocs.Y(centre.X, centre.Y, centre.Z),
-                ocs.Z(centre.X, centre.Y, centre.Z)
-            );
+            _entities.Point(0, ox, oy, oz);
             _entities.Real(40, radius);
             Extrusion(normal);
             GrowCircle(centre, normal, radius);
@@ -2590,22 +2727,45 @@ namespace GeometryHelper.Dxf
                 double x = u.X * c + v.X * s;
                 double y = u.Y * c + v.Y * s;
                 double z = u.Z * c + v.Z * s;
+                double ax = ocs.X(x, y, z);
+                double ay = ocs.Y(x, y, z);
 
-                return Math.Atan2(ocs.Y(x, y, z), ocs.X(x, y, z));
+                if (
+                    !Guard.IsFinite(x)
+                    || !Guard.IsFinite(y)
+                    || !Guard.IsFinite(z)
+                    || !Guard.IsFinite(ax)
+                    || !Guard.IsFinite(ay)
+                    || (ax == 0.0 && ay == 0.0)
+                )
+                {
+                    double uc = Math.Cos(at);
+                    double us = Math.Sin(at);
+                    double ux = u.X * uc + v.X * us;
+                    double uy = u.Y * uc + v.Y * us;
+                    double uz = u.Z * uc + v.Z * us;
+                    ax = ocs.X(ux, uy, uz);
+                    ay = ocs.Y(ux, uy, uz);
+                }
+
+                return Math.Atan2(ay, ax);
             }
 
             double first = AngleOf(backwards ? arc.StartAngle + arc.SweptAngle : arc.StartAngle);
             double last = first + Math.Abs(arc.SweptAngle);
             GeoPoint3 centre = arc.Center;
+            double ox = ocs.X(centre.X, centre.Y, centre.Z);
+            double oy = ocs.Y(centre.X, centre.Y, centre.Z);
+            double oz = ocs.Z(centre.X, centre.Y, centre.Z);
+            Check(ox, "arc");
+            Check(oy, "arc");
+            Check(oz, "arc");
+            Check(first, "arc");
+            Check(last, "arc");
 
             Begin("ARC", layer, "AcDbCircle");
             Thickness();
-            _entities.Point(
-                0,
-                ocs.X(centre.X, centre.Y, centre.Z),
-                ocs.Y(centre.X, centre.Y, centre.Z),
-                ocs.Z(centre.X, centre.Y, centre.Z)
-            );
+            _entities.Point(0, ox, oy, oz);
             _entities.Real(40, arc.Radius);
             Extrusion(normal);
             _entities.Str(100, "AcDbArc");
@@ -2667,6 +2827,20 @@ namespace GeometryHelper.Dxf
             var ocs = new Ocs(normal);
             int count = closed ? edges.Count : edges.Count + 1;
             GeoPoint3 first = edges[0].StartPoint;
+            double elevation = ocs.Z(first.X, first.Y, first.Z);
+            Check(elevation, "polyline");
+            var projected = new double[count * 2];
+
+            for (int i = 0; i < count; i++)
+            {
+                GeoPoint3 at = i < edges.Count ? edges[i].StartPoint : edges[edges.Count - 1].EndPoint;
+                double ox = ocs.X(at.X, at.Y, at.Z);
+                double oy = ocs.Y(at.X, at.Y, at.Z);
+                Check(ox, "polyline");
+                Check(oy, "polyline");
+                projected[i * 2] = ox;
+                projected[i * 2 + 1] = oy;
+            }
 
             // Older than R14, the vertices are gathered for a POLYLINE: x, y and bulge each.
             List<double[]> plain = _noLightweight ? new List<double[]>(count) : null;
@@ -2676,7 +2850,7 @@ namespace GeometryHelper.Dxf
                 Begin("LWPOLYLINE", layer, "AcDbPolyline");
                 _entities.Int(90, count);
                 _entities.Int(70, closed ? 1 : 0);
-                _entities.Real(38, ocs.Z(first.X, first.Y, first.Z));
+                _entities.Real(38, elevation);
                 Thickness();
             }
 
@@ -2686,12 +2860,12 @@ namespace GeometryHelper.Dxf
 
                 if (plain != null)
                 {
-                    plain.Add(new[] { ocs.X(at.X, at.Y, at.Z), ocs.Y(at.X, at.Y, at.Z), 0.0 });
+                    plain.Add(new[] { projected[i * 2], projected[i * 2 + 1], 0.0 });
                 }
                 else
                 {
-                    _entities.Real(10, ocs.X(at.X, at.Y, at.Z));
-                    _entities.Real(20, ocs.Y(at.X, at.Y, at.Z));
+                    _entities.Real(10, projected[i * 2]);
+                    _entities.Real(20, projected[i * 2 + 1]);
                 }
 
                 Grow(at);
@@ -3157,7 +3331,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A layer name cut to the 255 characters DXF allows before it is escaped, with the characters DXF refuses replaced.
+        /// A layer name cut so its R2000 escaped form (<c>\U+XXXX</c>) fits within the 255 characters DXF allows, with the
+        /// characters DXF refuses replaced.
         /// </summary>
         private static string LayerKey(string layer)
         {
@@ -3167,12 +3342,24 @@ namespace GeometryHelper.Dxf
             }
 
             string trimmed = layer.Trim();
-            int length = Math.Min(trimmed.Length, 255);
+            int length = 0;
+            int escaped = 0;
 
-            // Not between the two halves of a letter written as a pair.
-            if (length < trimmed.Length && char.IsHighSurrogate(trimmed[length - 1]))
+            while (length < trimmed.Length)
             {
-                length--;
+                char c = trimmed[length];
+                bool pair =
+                    char.IsHighSurrogate(c) && length + 1 < trimmed.Length && char.IsLowSurrogate(trimmed[length + 1]);
+                int step = pair ? 2 : 1;
+                int cost = pair ? 14 : (c > 126 ? 7 : 1);
+
+                if (escaped + cost > 255)
+                {
+                    break;
+                }
+
+                length += step;
+                escaped += cost;
             }
 
             // The cut can leave a space at the end, which a name may not have.

@@ -630,9 +630,11 @@ namespace GeometryHelper.Dxf
 
             DxfFile file = InFile("be copied into");
 
-            if (source.Item == null)
+            if (source.Item == null || source.IsErased)
             {
-                throw new InvalidOperationException("The settings to copy are in no drawing: add them to one first.");
+                throw new InvalidOperationException(
+                    "The settings to copy are erased or in no drawing: add them to one first."
+                );
             }
 
             int keep = Flags() & 1024;
@@ -649,6 +651,7 @@ namespace GeometryHelper.Dxf
 
                 if (value == null)
                 {
+                    values.Add(Pair(code, null));
                     continue;
                 }
 
@@ -832,10 +835,10 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>The groups of the sheet written, the record once, then what follows from them.</summary>
+        /// <summary>The groups of the sheet written within AcDbPlotSettings alone, then what follows from them.</summary>
         private void SetSheet(DxfFile file, List<KeyValuePair<int, string>> values)
         {
-            file.SetValues(Item, values, GroupOrder, false);
+            Write(file, values);
             SheetSet(file);
         }
 

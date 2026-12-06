@@ -1091,7 +1091,9 @@ namespace GeometryHelper.Dxf
         /// month, day of the week, day, hour, minute, second and millisecond, each in two bytes), before it the seconds
         /// since 1970 in universal time in four bytes and four of nought.
         /// </summary>
-        private static string DateBytes(DateTime date, bool r2007)
+        private static string DateBytes(DateTime date, bool r2007) => DateBytes(date, r2007, TimeZoneInfo.Local);
+
+        internal static string DateBytes(DateTime date, bool r2007, TimeZoneInfo localZone)
         {
             var bytes = new List<byte>();
 
@@ -1137,10 +1139,10 @@ namespace GeometryHelper.Dxf
                 }
                 else
                 {
-                    DateTime utc = TimeZoneInfo.ConvertTimeToUtc(
-                        DateTime.SpecifyKind(date, DateTimeKind.Unspecified),
-                        TimeZoneInfo.Local
-                    );
+                    DateTime unspecified = DateTime.SpecifyKind(date, DateTimeKind.Unspecified);
+                    DateTime utc = localZone.IsInvalidTime(unspecified)
+                        ? unspecified - localZone.GetUtcOffset(unspecified)
+                        : TimeZoneInfo.ConvertTimeToUtc(unspecified, localZone);
                     double seconds = (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
                     clamped =
                         seconds <= 0.0 ? 0u

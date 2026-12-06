@@ -113,7 +113,11 @@ namespace GeometryHelper.Dxf
         /// <param name="value">The object.</param>
         /// <returns>Whether one does.</returns>
         public bool Contains(DxfDBObject value) =>
-            value?.Handle != null && Item != null && Indexed().ByHandle.ContainsKey(value.Handle);
+            value?.Item != null
+            && Item != null
+            && ReferenceEquals(value.Item.File, Item.File)
+            && value.Handle != null
+            && Indexed().ByHandle.ContainsKey(value.Handle);
 
         /// <summary>
         /// Gets the object an entry names, as AutoCAD's <c>GetAt</c> gives its id.
@@ -519,7 +523,11 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The name of the entry that names an object, as <see cref="NameAt"/>; null where no entry names it.</summary>
         internal string NameOf(DxfDBObject value) =>
-            value.Handle != null && Item != null && Indexed().ByHandle.TryGetValue(value.Handle, out List<Node> named)
+            value?.Item != null
+            && Item != null
+            && ReferenceEquals(value.Item.File, Item.File)
+            && value.Handle != null
+            && Indexed().ByHandle.TryGetValue(value.Handle, out List<Node> named)
                 ? named[0].Name
                 : null;
 
@@ -1185,7 +1193,7 @@ namespace GeometryHelper.Dxf
             return item == null ? null : OfObject(item);
         }
 
-        private static void CheckKey(string key, string parameter)
+        internal static void CheckKey(string key, string parameter)
         {
             if (key == null)
             {

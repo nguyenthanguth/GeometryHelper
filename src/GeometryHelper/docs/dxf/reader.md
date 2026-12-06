@@ -248,7 +248,7 @@ left out, and `\M+1A4A1`, kept as written in a TEXT, is the letter of its first 
 it. The pieces of 250 characters an MTEXT is written in (group 3) run on into its last (1). In both, the special
 characters are read from the left as AutoCAD reads them: %%c, %%d and %%p, in either case, are the diameter (∅, U+2205),
 degree and plus-minus signs, so `%%c20 at 45%%d` is `∅20 at 45°`; in a TEXT %%% is a per cent sign, so `50%%%d` is `50%d`,
-and %%nnn, three digits, the character of that code, `%%065` an A, where an MTEXT keeps both as written, as AutoCAD 2021's
+and %%nnn, three digits, the character of that code, `%%065` an A (with `%%000` kept as written), where an MTEXT keeps both as written, as AutoCAD 2021's
 `Text` gives them and draws them (an MTEXT `x%%%y` 10 high is 46.7 wide, a TEXT of it 26.7, as wide as `x%y`); %%u, %%o
 and any other are kept as written. A letter written as an
 escape, `\U+00E9`, is the letter, as in a name, and so is the text `\U+0041` written in the words, which reads as an A: the
@@ -408,8 +408,8 @@ blocks, and reads back as the same shapes, every number to the bit but the angle
 
 `DxfWriter` writes a DXF file of version R2000 in millimetres, which AutoCAD, Tekla Structures and every CAD viewer
 open. Each shape goes on a layer named as given (layer 0 when none is), made on first use in white with the continuous
-line, since CAD colours by layer. Names are cut at 255 characters, the characters DXF refuses and the comma become `_`,
-and letters beyond ASCII are written as escapes such as `\U+00E9`; two names that differ only in case, accented letters
+line, since CAD colours by layer. Names are cut so their escaped form (letters beyond ASCII written as `\U+00E9`) fits in 255 characters, the characters DXF refuses and the comma become `_`,
+and two names that differ only in case, accented letters
 included, are one layer, named as first seen. In the plane a shape is written as the entity CAD has for it, not as
 chords: a polygon, rectangle, triangle or ring of a face as a closed lightweight polyline, a chain or loop with arcs as
 one with the bulge of each arc edge (the same number `GeoEdge2.Bulge` gives, 1 for a semicircle), a circle, an arc, an

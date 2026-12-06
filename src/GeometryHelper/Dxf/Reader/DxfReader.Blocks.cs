@@ -1638,9 +1638,11 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                double start = startDegrees * Math.PI / 180.0;
-                double end = endDegrees * Math.PI / 180.0;
-                double sweepDegrees = (endDegrees - startDegrees) % 360.0;
+                double startMod = startDegrees % 360.0;
+                double endMod = endDegrees % 360.0;
+                double start = startMod * Math.PI / 180.0;
+                double end = endMod * Math.PI / 180.0;
+                double sweepDegrees = (endMod - startMod) % 360.0;
 
                 if (sweepDegrees <= 0.0)
                 {

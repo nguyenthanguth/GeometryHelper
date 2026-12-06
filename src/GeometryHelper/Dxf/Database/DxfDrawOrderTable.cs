@@ -319,6 +319,23 @@ namespace GeometryHelper.Dxf
         private void Write(DxfFile file, List<DxfEntity> ordered, ulong[] keys)
         {
             Array.Sort(keys);
+
+            for (int i = 1; i < keys.Length; i++)
+            {
+                if (keys[i] <= keys[i - 1])
+                {
+                    keys[i] = keys[i - 1] < ulong.MaxValue ? keys[i - 1] + 1UL : ulong.MaxValue;
+                }
+            }
+
+            for (int i = keys.Length - 2; i >= 0; i--)
+            {
+                if (keys[i] >= keys[i + 1] && keys[i + 1] > 0UL)
+                {
+                    keys[i] = keys[i + 1] - 1UL;
+                }
+            }
+
             var groups = new List<KeyValuePair<int, string>>();
 
             for (int i = 0; i < ordered.Count; i++)

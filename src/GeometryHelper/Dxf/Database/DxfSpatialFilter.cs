@@ -493,6 +493,14 @@ namespace GeometryHelper.Dxf
                 r[row * 4 + 3] = -(r[row * 4] * m[3] + r[row * 4 + 1] * m[7] + r[row * 4 + 2] * m[11]);
             }
 
+            for (int k = 0; k < r.Length; k++)
+            {
+                if (!Guard.IsFinite(r[k]))
+                {
+                    return false;
+                }
+            }
+
             inverse = r;
             return true;
         }

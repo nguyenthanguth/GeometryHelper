@@ -37,7 +37,7 @@ namespace GeometryHelper.Dxf
         /// which does not wrap.</param>
         /// <exception cref="ArgumentNullException">Thrown when the value is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the position or the normal is not finite, the normal has no length,
-        /// or the value holds a carriage return, or a line feed in a TEXT.</exception>
+        /// or the value holds a NUL character, a carriage return, or a line feed in a TEXT.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height or width factor is not a finite number above
         /// nought, the rotation not finite, the width not a finite number of nought or more, an MTEXT given a width factor
         /// other than 1, or a TEXT a width other than nought.</exception>
@@ -97,6 +97,11 @@ namespace GeometryHelper.Dxf
                     width,
                     "A TEXT does not wrap: its width is nought."
                 );
+            }
+
+            if (value.IndexOf('\0') >= 0)
+            {
+                throw new ArgumentException("The value of a text has no NUL character in it.", nameof(value));
             }
 
             if (value.IndexOf('\r') >= 0 || (!isMultiline && value.IndexOf('\n') >= 0))

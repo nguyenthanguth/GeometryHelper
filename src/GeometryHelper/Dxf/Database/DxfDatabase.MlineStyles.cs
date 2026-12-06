@@ -132,7 +132,13 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            var style = (DxfMlineStyle)styles.GetAt(oldName);
+            if (!(styles.GetAt(oldName) is DxfMlineStyle style))
+            {
+                throw new ArgumentException(
+                    "The drawing has no multiline style named " + oldName + ".",
+                    nameof(oldName)
+                );
+            }
             string was = style.Name;
             DxfDBObject current = CmlstyleID;
             bool isCurrent =
@@ -202,7 +208,13 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            var style = (DxfMlineStyle)styles.GetAt(mlineStyleName);
+            if (!(styles.GetAt(mlineStyleName) is DxfMlineStyle style))
+            {
+                throw new ArgumentException(
+                    "The drawing has no multiline style named " + mlineStyleName + ".",
+                    nameof(mlineStyleName)
+                );
+            }
             var groups = new List<KeyValuePair<int, string>> { new KeyValuePair<int, string>(2, " " + style.Name) };
 
             foreach (KeyValuePair<int, string> group in style.GetSettings().Groups())

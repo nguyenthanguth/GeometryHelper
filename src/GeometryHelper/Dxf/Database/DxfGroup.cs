@@ -262,7 +262,7 @@ namespace GeometryHelper.Dxf
         /// or is not an entity of the group's drawing: erased, of another file, made in code and not added, or a record that
         /// follows another, as a VERTEX.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the group is in no file, or is erased.</exception>
-        public void Append(DxfEntity entity) => InsertAt(int.MaxValue, Single(entity, nameof(entity)));
+        public void Append(DxfEntity entity) => InsertAtCore(0, Single(entity, nameof(entity)), true);
 
         /// <summary>
         /// Puts entities last in the group, in their order, as AutoCAD's <c>Append</c> of a collection, in one writing of the
@@ -274,7 +274,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when one is in the group already or given twice, or is not an entity of the
         /// group's drawing; none is put in then.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the group is in no file, or is erased.</exception>
-        public void Append(IEnumerable<DxfEntity> entities) => InsertAt(int.MaxValue, entities);
+        public void Append(IEnumerable<DxfEntity> entities) => InsertAtCore(0, entities, true);
 
         /// <summary>Puts an entity first in the group, as AutoCAD's <c>Prepend</c>.</summary>
         /// <param name="entity">The entity, of the group's drawing and not in the group.</param>
@@ -310,7 +310,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is outside 0 to <see cref="NumEntities"/>.</exception>
         /// <exception cref="ArgumentException">Thrown when one is in the group already or given twice, or is not an entity of the group's drawing.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the group is in no file, or is erased.</exception>
-        public void InsertAt(int index, IEnumerable<DxfEntity> entities)
+        public void InsertAt(int index, IEnumerable<DxfEntity> entities) => InsertAtCore(index, entities, false);
+
+        private void InsertAtCore(int index, IEnumerable<DxfEntity> entities, bool append)
         {
             if (entities == null)
             {
@@ -320,7 +322,7 @@ namespace GeometryHelper.Dxf
             DxfFile file = InFile("be given entities");
 
             // Appended last to a group whose members are kept: the new groups 340 put in after the last, the record not read again.
-            if (index == int.MaxValue && Kept())
+            if (append && Kept())
             {
                 AppendKept(entities, file);
                 return;
@@ -328,7 +330,7 @@ namespace GeometryHelper.Dxf
 
             List<DxfEntity> members = Members();
 
-            if (index != int.MaxValue)
+            if (!append)
             {
                 CheckIndex(index, members.Count, nameof(index));
             }
@@ -357,7 +359,7 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            members.InsertRange(Math.Min(index, members.Count), added);
+            members.InsertRange(append ? members.Count : index, added);
             Write(members);
 
             foreach (DxfEntity entity in added)
