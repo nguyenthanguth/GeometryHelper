@@ -492,7 +492,9 @@ namespace GeometryHelper.Geometry
             double lhs = (err * err) * chordSq * (onePlusB2 * onePlusB2);
             double rhs = (1E-12 * 16.0) * (b * b) * maxLenSq;
 
-            if (lhs <= rhs && lhs <= double.MaxValue && rhs > 0.0)
+            // lhs == 0 here means err * err underflowed (an exact zero err returned above) or a zero chord: both
+            // take the slow path. The quick acceptance is fixed at a nanometre (1E-6), whatever Tolerance.Global is.
+            if (lhs <= rhs && lhs > 0.0 && lhs <= double.MaxValue && rhs > 0.0)
             {
                 return true;
             }

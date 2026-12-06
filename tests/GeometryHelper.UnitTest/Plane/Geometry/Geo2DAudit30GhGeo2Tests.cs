@@ -520,6 +520,17 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
+        public void AHugeArcUnderATinyNearlyEvenScale_IsCheckedOnTheSlowPath_WhenTheQuickTestUnderflows()
+        {
+            // err * err underflows to 0 here, which the quick similarity test must not take as an exact match:
+            // a bulge 1 edge 1E100 long under Scaling(1E-90, 1E-90 * (1 + 4E-10)) bends 2.0 off a circle.
+            var hugeArc = new GeoEdge2(GeoPoint2.Origin, new GeoPoint2(1E100, 0.0), 1.0);
+            Assert.Throws<InvalidOperationException>(() =>
+                hugeArc.TransformBy(GeoTransform2.Scaling(1E-90, 1E-90 * (1.0 + 4E-10)))
+            );
+        }
+
+        [Fact]
         public void Row64_EdgeTransformBy_ChecksLongArcSimilarityAndZeroChordNonUniformScale()
         {
             var longArcEdge = new GeoEdge2(GeoPoint2.Origin, new GeoPoint2(2E10, 0.0), 1.0);
