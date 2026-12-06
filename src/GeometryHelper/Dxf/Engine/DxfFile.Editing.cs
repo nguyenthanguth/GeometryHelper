@@ -1428,7 +1428,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Where a new group of the look goes in a record, as AutoCAD orders them: after the last of those it writes before it
-        /// in the part all entities have (67, 410, 8, 6, 62, 370, 48, 60, 420), else after the handle, the groups of the
+        /// in the part all entities have (67, 410, 8, 6, 62, 370, 48, 60, 420, 430), else after the handle, the groups of the
         /// applications, the owner and the marker AcDbEntity; a thickness first in the type's own part where it has one.
         /// </summary>
         private int PlaceOf(Rec record, List<Pair> pairs, int code, int data)

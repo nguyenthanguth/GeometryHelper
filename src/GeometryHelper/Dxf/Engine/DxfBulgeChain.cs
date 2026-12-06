@@ -17,7 +17,11 @@ namespace GeometryHelper.Dxf
     /// </remarks>
     internal sealed class DxfBulgeChain
     {
-        /// <summary>Minimum bulge magnitude treated as a circular arc rather than a straight chord.</summary>
+        /// <summary>
+        /// Minimum bulge magnitude treated as a circular arc rather than a straight chord. This is a dimensionless bulge
+        /// threshold (sagitta = chord * |bulge| / 2, negligible at drawing scales in millimetres), below which the
+        /// circle-centre formula loses floating-point precision.
+        /// </summary>
         internal const double MinArcBulge = 1E-8;
 
         /// <summary>
@@ -393,7 +397,7 @@ namespace GeometryHelper.Dxf
 
                     double t = Math.Abs(_theta);
                     double diff = t < 1E-4 ? t * t * t * (1.0 / 6.0 - t * t / 120.0) : t - Math.Sin(t);
-                    double s = 0.5 * _r * (_r * diff);
+                    double s = 0.5 * _r * _r * diff;
                     return _bulge > 0.0 ? s : -s;
                 }
             }

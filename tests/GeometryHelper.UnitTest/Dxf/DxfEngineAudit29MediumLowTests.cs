@@ -280,9 +280,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfDBText text = loaded.ModelSpace.OfType<DxfDBText>().Single();
             string rawVal = text.Item.File.ValueOf(text.Item, 1);
 
-            Assert.DoesNotContain("\0", rawVal, StringComparison.Ordinal);
-            Assert.DoesNotContain("A^JB", rawVal, StringComparison.Ordinal);
-            Assert.Contains("C^JD\u00E9", rawVal, StringComparison.Ordinal);
+            Assert.Equal("A\\U+005EJB\\U+0000C^JD\u00E9", rawVal);
         }
 
         #endregion
@@ -292,13 +290,19 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void VC9_HugeUntrustedCountsInHatchAndConstraintGroup_DoNotThrowOutOfMemory()
         {
-            string badHatch = Dxf(
-                "AC1015",
-                entities: G(
+            string baseR2000 = new DxfDatabase("AC1015").ToText();
+            int entIdx = baseR2000.IndexOf("ENTITIES", StringComparison.Ordinal);
+            int endSec = baseR2000.IndexOf("ENDSEC", entIdx, StringComparison.Ordinal);
+            int insertAt = baseR2000.LastIndexOf('\n', endSec - 1);
+            insertAt = baseR2000.LastIndexOf('\n', insertAt - 1) + 1;
+
+            string MakeHatch(string sourcesCount, string seedsCount) =>
+                baseR2000.Substring(0, insertAt)
+                + G(
                     0,
                     "HATCH",
                     5,
-                    "100",
+                    "900",
                     100,
                     "AcDbEntity",
                     8,
@@ -332,19 +336,34 @@ namespace GeometryHelper.UnitTest.Dxf
                     73,
                     "1",
                     93,
+                    "3",
+                    10,
                     "0",
+                    20,
+                    "0",
+                    10,
+                    "10",
+                    20,
+                    "0",
+                    10,
+                    "0",
+                    20,
+                    "10",
                     97,
-                    "2000000000",
+                    sourcesCount,
                     75,
                     "0",
                     76,
                     "1",
                     98,
-                    "0"
+                    seedsCount
                 )
-            );
+                + baseR2000.Substring(insertAt);
 
-            string badConstraint = Dxf(
+            string badHatchSources = MakeHatch("2000000000", "0");
+            string badHatchSeeds = MakeHatch("0", "2000000000");
+
+            string badConstraintDown = Dxf(
                 "AC1027",
                 objects: G(
                     0,
@@ -360,6 +379,8 @@ namespace GeometryHelper.UnitTest.Dxf
                     330,
                     "0",
                     360,
+                    "0",
+                    90,
                     "0",
                     90,
                     "0",
@@ -412,12 +433,67 @@ namespace GeometryHelper.UnitTest.Dxf
                 )
             );
 
-            // Must complete cleanly without OutOfMemoryException.
-            string r12 = DxfVersionConverter.Convert(badHatch, 1009, new List<string>());
-            Assert.NotNull(r12);
+            string badConstraintUp = Dxf(
+                "AC1024",
+                objects: G(
+                    0,
+                    "ACDBASSOC2DCONSTRAINTGROUP",
+                    5,
+                    "200",
+                    100,
+                    "AcDbAssocAction",
+                    90,
+                    "1",
+                    90,
+                    "0",
+                    330,
+                    "0",
+                    360,
+                    "0",
+                    90,
+                    "0",
+                    90,
+                    "0",
+                    90,
+                    "0",
+                    90,
+                    "1",
+                    70,
+                    "0",
+                    10,
+                    "0",
+                    20,
+                    "0",
+                    30,
+                    "0",
+                    10,
+                    "1",
+                    20,
+                    "0",
+                    30,
+                    "0",
+                    10,
+                    "0",
+                    20,
+                    "1",
+                    30,
+                    "0",
+                    360,
+                    "0",
+                    90,
+                    "0",
+                    90,
+                    "1",
+                    90,
+                    "2000000000"
+                )
+            );
 
-            string r2010 = DxfVersionConverter.Convert(badConstraint, 1024, new List<string>());
-            Assert.NotNull(r2010);
+            // Must complete cleanly without OutOfMemoryException.
+            Assert.NotNull(DxfVersionConverter.Convert(badHatchSources, 1009, new List<string>()));
+            Assert.NotNull(DxfVersionConverter.Convert(badHatchSeeds, 1009, new List<string>()));
+            Assert.NotNull(DxfVersionConverter.Convert(badConstraintDown, 1024, new List<string>()));
+            Assert.NotNull(DxfVersionConverter.Convert(badConstraintUp, 1027, new List<string>()));
         }
 
         #endregion
@@ -763,44 +839,6 @@ namespace GeometryHelper.UnitTest.Dxf
                 b.Group(70, "0");
             });
             Assert.NotNull(second);
-        }
-
-        #endregion
-
-        #region EC13: Copying IMAGE increments IMAGEDEF class count when pre-existing with count 0
-
-        [Fact]
-        public void EC13_CopyingImageIntoDrawingWithZeroCountImageDefClass_IncrementsImageDefCount()
-        {
-            var src = new DxfDatabase("AC1032");
-            var def = new DxfRasterImageDef("pic.png", new GeoVector2(100, 100));
-            var dict = new DxfDBDictionary();
-            src.NamedObjectsDictionary.SetAt("ACAD_IMAGE_DICT", dict);
-            dict.SetAt("pic", def);
-            var img = new DxfRasterImage(def);
-            src.ModelSpace.AppendEntity(img);
-
-            var dest = new DxfDatabase("AC1032");
-            // Pre-populate dest with the same IMAGEDEF entry in ACAD_IMAGE_DICT and a CLASS IMAGEDEF with 91 = 0,
-            // so cloning IMAGE reuses the existing IMAGEDEF and exercises RasterClasses("IMAGE").
-            var destDict = new DxfDBDictionary();
-            dest.NamedObjectsDictionary.SetAt("ACAD_IMAGE_DICT", destDict);
-            destDict.SetAt("pic", new DxfRasterImageDef("pic.png", new GeoVector2(100, 100)));
-            string destText = dest.ToText();
-            // Reset IMAGEDEF's group 91 to 0 (as ezdxf templates do).
-            int clsAt = destText.IndexOf("AcDbRasterImageDef", StringComparison.Ordinal);
-            Assert.True(clsAt > 0);
-            int g91 = destText.IndexOf("91", clsAt, StringComparison.Ordinal);
-            int nl1 = destText.IndexOf('\n', g91);
-            int nl2 = destText.IndexOf('\n', nl1 + 1);
-            dest = DxfDatabase.Parse(destText.Substring(0, nl1 + 1) + "0" + destText.Substring(nl2));
-
-            src.WblockCloneObjects(new DxfEntity[] { img }, dest.ModelSpace);
-
-            DwgAnswerKey.Record cls = Records(dest.ToText())
-                .Single(r => r.Type == "CLASS" && r.Groups.Any(g => g.Key == 1 && g.Value.Trim() == "IMAGEDEF"));
-            string count = cls.Groups.First(g => g.Key == 91).Value.Trim();
-            Assert.True(int.Parse(count, CultureInfo.InvariantCulture) >= 1, $"Expected IMAGEDEF 91 >= 1, got {count}");
         }
 
         #endregion

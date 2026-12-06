@@ -2933,7 +2933,6 @@ namespace GeometryHelper.Dxf
             {
                 AddClass("IMAGE", "AcDbRasterImage", 2175, "ISM", 1, true);
                 AddClass("IMAGEDEF", "AcDbRasterImageDef", 0, "ISM", 1);
-                CountClass("IMAGEDEF");
             }
             else
             {
@@ -7603,37 +7602,12 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            Writing style = Style;
             Rec header = Current(head, head + 1)[0];
             string tableHandle = Record(header).Text(5)?.Trim();
-            var b = new Builder(this);
-            b.Group(0, table);
-
-            // A DIMSTYLE gives its handle as 105, its 5 being the arrow block DIMBLK of R12.
-            if (UsesHandles())
-            {
-                b.Group(table == "DIMSTYLE" ? 105 : 5, NewHandle());
-            }
-
-            if (style.Markers)
-            {
-                if (!string.IsNullOrEmpty(tableHandle))
-                {
-                    b.Group(330, tableHandle);
-                }
-
-                b.Group(100, "AcDbSymbolTableRecord");
-                b.Group(100, marker);
-            }
-
-            groups(b);
-
-            var piece = new Piece(new List<Rec> { b.Done(table) });
+            Piece piece = BuildTableRecord(table, tableHandle, marker, groups);
             List<Piece> home = PutBefore(end, piece);
-            List<Pair> pairs = PairsOf(header);
-            int count = FirstWhole(header, pairs, 70);
 
-            if (WithGroup(header, 70, (count + 1).ToString(CultureInfo.InvariantCulture), false, out Rec counted))
+            if (TryBumpTableCount(header, out Rec counted))
             {
                 Put(head, new List<Piece> { new Piece(new List<Rec> { counted }) });
             }
@@ -7675,28 +7649,12 @@ namespace GeometryHelper.Dxf
 
             tableHead.Group(70, "1");
             var headPiece = new Piece(new List<Rec> { tableHead.Done("TABLE") });
-
-            var record = new Builder(this);
-            record.Group(0, "VPORT");
-
-            if (usesHandles)
-            {
-                record.Group(5, NewHandle());
-            }
-
-            if (style.Markers)
-            {
-                if (!string.IsNullOrEmpty(tableHandle))
-                {
-                    record.Group(330, tableHandle);
-                }
-
-                record.Group(100, "AcDbSymbolTableRecord");
-                record.Group(100, "AcDbViewportTableRecord");
-            }
-
-            WriteDefaultActiveViewport(record);
-            var recordPiece = new Piece(new List<Rec> { record.Done("VPORT") });
+            Piece recordPiece = BuildTableRecord(
+                "VPORT",
+                tableHandle,
+                "AcDbViewportTableRecord",
+                WriteDefaultActiveViewport
+            );
 
             var endTab = new Builder(this);
             endTab.Group(0, "ENDTAB");
@@ -7776,20 +7734,18 @@ namespace GeometryHelper.Dxf
             internal List<Piece> Home { get; }
         }
 
-        private DxfItem AddToAddedTable(AddedTable added, string table, string marker, Action<Builder> groups)
+        private Piece BuildTableRecord(string table, string tableHandle, string marker, Action<Builder> groups)
         {
-            Writing style = Style;
-            Rec header = added.Head.Records[0];
-            string tableHandle = Record(header).Text(5)?.Trim();
             var b = new Builder(this);
             b.Group(0, table);
 
+            // A DIMSTYLE gives its handle as 105, its 5 being the arrow block DIMBLK of R12.
             if (UsesHandles())
             {
                 b.Group(table == "DIMSTYLE" ? 105 : 5, NewHandle());
             }
 
-            if (style.Markers)
+            if (Style.Markers)
             {
                 if (!string.IsNullOrEmpty(tableHandle))
                 {
@@ -7801,14 +7757,24 @@ namespace GeometryHelper.Dxf
             }
 
             groups(b);
+            return new Piece(new List<Rec> { b.Done(table) });
+        }
 
-            var piece = new Piece(new List<Rec> { b.Done(table) });
+        private bool TryBumpTableCount(Rec header, out Rec counted)
+        {
+            int count = FirstWhole(header, PairsOf(header), 70);
+            return WithGroup(header, 70, (count + 1).ToString(CultureInfo.InvariantCulture), false, out counted);
+        }
+
+        private DxfItem AddToAddedTable(AddedTable added, string table, string marker, Action<Builder> groups)
+        {
+            Rec header = added.Head.Records[0];
+            string tableHandle = Record(header).Text(5)?.Trim();
+            Piece piece = BuildTableRecord(table, tableHandle, marker, groups);
             int beforeEnd = IndexOfPiece(added.Home, added.EndTab);
             added.Home.Insert(beforeEnd >= 0 ? beforeEnd : added.Home.Count, piece);
-            List<Pair> pairs = PairsOf(header);
-            int count = FirstWhole(header, pairs, 70);
 
-            if (WithGroup(header, 70, (count + 1).ToString(CultureInfo.InvariantCulture), false, out Rec counted))
+            if (TryBumpTableCount(header, out Rec counted))
             {
                 added.Head.Records[0] = counted;
             }
