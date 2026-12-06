@@ -377,20 +377,8 @@ namespace GeometryHelper.Dwg
         /// Whether a record is what AutoCAD takes into the visual style when it saves it as R2013 or later: the extension
         /// dictionary of a style of R2010 and its round trip record, which hold the properties R2013 added.
         /// </summary>
-        public bool IsRoundTripOfVisualStyle(DwgRecord record)
-        {
-            DwgRecord owner = _drawing.Find(record.Owner);
-
-            if (record.Type == "XRECORD")
-            {
-                return owner != null && IsRoundTripOfVisualStyle(owner);
-            }
-
-            return record.Type == "DICTIONARY"
-                && owner != null
-                && owner.XDictionary == record.Handle
-                && RoundTripOfVisualStyle(owner) != null;
-        }
+        public bool IsRoundTripOfVisualStyle(DwgRecord record) =>
+            IsRoundTripRecord(record, owner => RoundTripOfVisualStyle(owner) != null);
 
         /// <summary>
         /// The properties of a VISUALSTYLE of R2010 as the style of R2013 lists them: after their count (70 58) the 28 it has,

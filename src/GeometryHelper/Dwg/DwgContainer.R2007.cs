@@ -103,22 +103,32 @@ namespace GeometryHelper.Dwg
 
             if (sections.TryGetValue("AcDb:Preview", out Descriptor21 preview) && preview.Encrypted != 1)
             {
+                long savedBudget = budget;
+
                 try
                 {
                     // A preview no program needs to read the drawing: a page of it that is broken is no reason to refuse the file.
                     container.Preview = Join21(file, pages, preview, seed, ref budget, stop);
                 }
-                catch (FormatException) { }
+                catch (FormatException)
+                {
+                    budget = savedBudget;
+                }
             }
 
             if (sections.TryGetValue("AcDb:SummaryInfo", out Descriptor21 summary) && summary.Encrypted != 1)
             {
+                long savedBudget = budget;
+
                 try
                 {
                     // The properties no program needs to read the drawing: a page of them that is broken is no reason to refuse the file.
                     container.SummaryInfo = Join21(file, pages, summary, seed, ref budget, stop);
                 }
-                catch (FormatException) { }
+                catch (FormatException)
+                {
+                    budget = savedBudget;
+                }
             }
 
             if (sections.TryGetValue("AcDb:Template", out Descriptor21 template))

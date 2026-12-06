@@ -79,7 +79,7 @@ namespace GeometryHelper.Dwg
         {
             DwgGroups line = _record.Of("AcDbMline");
             var cursor = new Cursor(line);
-            int count = Math.Max(0, line.Int(72));
+            int count = Math.Min(Math.Max(0, line.Int(72)), cursor.Remaining);
             int rawLines = line.Int(73);
             int lines = Math.Max(0, Math.Min(255, rawLines));
 
@@ -106,7 +106,7 @@ namespace GeometryHelper.Dwg
                 {
                     foreach (int[] codes in new[] { new[] { 74, 41 }, new[] { 75, 42 } })
                     {
-                        int parameters = Math.Max(0, cursor.Int(codes[0]));
+                        int parameters = cursor.Count(codes[0]);
                         _data.BitShort(parameters);
 
                         for (int k = 0; k < parameters; k++)
@@ -439,12 +439,22 @@ namespace GeometryHelper.Dwg
             /// <summary>The code of the next group, -1 at the end.</summary>
             public int Code => _at < _groups.Count ? _groups[_at].Key : -1;
 
+            /// <summary>The number of unread groups remaining.</summary>
+            public int Remaining => _groups.Count - _at;
+
             public string Text(int code, string otherwise = "")
             {
                 return At(code) ? _groups[_at++].Value : otherwise;
             }
 
             public int Int(int code, int otherwise = 0) => At(code) ? DwgRecord.Int(_groups[_at++].Value) : otherwise;
+
+            /// <summary>Reads a non-negative count under <paramref name="code"/>, clamped to the unread groups remaining.</summary>
+            public int Count(int code)
+            {
+                int value = Int(code);
+                return value <= 0 ? 0 : Math.Min(value, Remaining);
+            }
 
             public double Double(int code, double otherwise = 0.0) =>
                 At(code) ? DwgRecord.Double(_groups[_at++].Value) : otherwise;
@@ -482,7 +492,7 @@ namespace GeometryHelper.Dwg
                 _data.BitDouble(all.Double(462));
                 var gradient = new Cursor(all);
                 gradient.SkipTo(453);
-                int colours = gradient.Int(453);
+                int colours = gradient.Count(453);
                 _data.BitLong(colours);
 
                 for (int i = 0; i < colours; i++)
@@ -509,7 +519,7 @@ namespace GeometryHelper.Dwg
 
             _data.Bit(solid);
             _data.Bit(hatch.Int(71) != 0);
-            int paths = Math.Max(0, hatch.Int(91));
+            int paths = hatch.Count(91);
             _data.BitLong(paths);
             bool derived = false;
             var sources = new List<List<ulong>>();
@@ -525,7 +535,7 @@ namespace GeometryHelper.Dwg
                 {
                     bool bulges = hatch.Int(72) != 0;
                     bool closed = hatch.Int(73) != 0;
-                    int count = Math.Max(0, hatch.Int(93));
+                    int count = hatch.Count(93);
                     _data.Bit(bulges);
                     _data.Bit(closed);
                     _data.BitLong(count);
@@ -543,7 +553,7 @@ namespace GeometryHelper.Dwg
                 }
                 else
                 {
-                    int edges = Math.Max(0, hatch.Int(93));
+                    int edges = hatch.Count(93);
                     _data.BitLong(edges);
 
                     for (int j = 0; j < edges; j++)
@@ -553,7 +563,7 @@ namespace GeometryHelper.Dwg
                 }
 
                 hatch.SkipTo(97, 92, 75);
-                int count2 = Math.Max(0, hatch.Int(97));
+                int count2 = hatch.Count(97);
                 var path = new List<ulong>();
 
                 for (int j = 0; j < count2; j++)
@@ -575,7 +585,7 @@ namespace GeometryHelper.Dwg
                 _data.BitDouble(Radians(hatch.Double(52)));
                 _data.BitDouble(hatch.Double(41, 1.0));
                 _data.Bit(hatch.Int(77) != 0);
-                int lines = Math.Max(0, hatch.Int(78));
+                int lines = hatch.Count(78);
                 _data.BitShort(lines);
 
                 for (int i = 0; i < lines; i++)
@@ -585,7 +595,7 @@ namespace GeometryHelper.Dwg
                     _data.BitDouble(hatch.Double(44));
                     _data.BitDouble(hatch.Double(45));
                     _data.BitDouble(hatch.Double(46));
-                    int dashes = Math.Max(0, hatch.Int(79));
+                    int dashes = hatch.Count(79);
                     _data.BitShort(dashes);
 
                     for (int j = 0; j < dashes; j++)
@@ -602,7 +612,7 @@ namespace GeometryHelper.Dwg
             }
 
             hatch.SkipTo(98);
-            int seeds = Math.Max(0, hatch.Int(98));
+            int seeds = hatch.Count(98);
             _data.BitLong(seeds);
 
             for (int i = 0; i < seeds; i++)
@@ -650,8 +660,8 @@ namespace GeometryHelper.Dwg
                     bool rational = hatch.Int(73) != 0;
                     _data.Bit(rational);
                     _data.Bit(hatch.Int(74) != 0);
-                    int knots = Math.Max(0, hatch.Int(95));
-                    int controls = Math.Max(0, hatch.Int(96));
+                    int knots = hatch.Count(95);
+                    int controls = hatch.Count(96);
                     _data.BitLong(knots);
                     _data.BitLong(controls);
 
@@ -670,8 +680,8 @@ namespace GeometryHelper.Dwg
                         }
                     }
 
-                    int fits = Math.Max(0, hatch.Int(97));
-                    var fitPoints = new List<double[]>(fits);
+                    int fits = hatch.Count(97);
+                    var fitPoints = new List<double[]>(Math.Min(fits, 1024));
 
                     for (int i = 0; i < fits; i++)
                     {

@@ -740,7 +740,7 @@ namespace GeometryHelper.UnitTest.Dwg
             return BuildR2004Object(type, payload, handles);
         }
 
-        private static byte[] BuildObjectMap(List<KeyValuePair<ulong, long>> entries)
+        internal static byte[] BuildObjectMap(List<KeyValuePair<ulong, long>> entries)
         {
             var ms = new MemoryStream();
             var page = new DwgBitWriter();

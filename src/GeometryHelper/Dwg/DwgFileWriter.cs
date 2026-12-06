@@ -179,6 +179,7 @@ namespace GeometryHelper.Dwg
         private readonly string _version;
         private readonly int _number;
         private readonly List<string> _classNames = new List<string>();
+        private readonly HashSet<string> _classNameSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<ulong> _written = new HashSet<ulong>();
         private readonly SortedDictionary<string, int> _left = new SortedDictionary<string, int>(
             StringComparer.Ordinal
@@ -233,8 +234,9 @@ namespace GeometryHelper.Dwg
             foreach (string[] one in ClassesOfFields)
             {
                 if (
-                    _drawing.Classes.Exists(c => c.Of(null).Text(1).Trim() == one[0])
-                    || !_drawing.Objects.Exists(r => r.Type == one[0])
+                    _drawing.Classes.Exists(c =>
+                        string.Equals(c.Of(null).Text(1).Trim(), one[0], StringComparison.OrdinalIgnoreCase)
+                    ) || !_drawing.Objects.Exists(r => r.Type == one[0])
                 )
                 {
                     continue;
@@ -275,8 +277,9 @@ namespace GeometryHelper.Dwg
         private void ListClassOfMultileaders()
         {
             if (
-                _drawing.Classes.Exists(c => c.Of(null).Text(1).Trim() == "MULTILEADER")
-                || !_drawing.All.Exists(r => r.Type == "MULTILEADER")
+                _drawing.Classes.Exists(c =>
+                    string.Equals(c.Of(null).Text(1).Trim(), "MULTILEADER", StringComparison.OrdinalIgnoreCase)
+                ) || !_drawing.All.Exists(r => r.Type == "MULTILEADER")
             )
             {
                 return;
@@ -301,7 +304,9 @@ namespace GeometryHelper.Dwg
         {
             if (
                 _number >= 1024
-                || _drawing.Classes.Exists(c => c.Of(null).Text(1).Trim() == "CELLSTYLEMAP")
+                || _drawing.Classes.Exists(c =>
+                    string.Equals(c.Of(null).Text(1).Trim(), "CELLSTYLEMAP", StringComparison.OrdinalIgnoreCase)
+                )
                 || !_drawing.Objects.Exists(r => r.Type == "TABLESTYLE" && NeedsCellStyleMap(r))
             )
             {
@@ -699,7 +704,11 @@ namespace GeometryHelper.Dwg
                 {
                     string dxfName = cls.Of(null).Text(1).Trim();
 
-                    if (_drawing.Classes.Exists(c => c.Of(null).Text(1).Trim() == dxfName))
+                    if (
+                        _drawing.Classes.Exists(c =>
+                            string.Equals(c.Of(null).Text(1).Trim(), dxfName, StringComparison.OrdinalIgnoreCase)
+                        )
+                    )
                     {
                         continue;
                     }
@@ -1069,7 +1078,9 @@ namespace GeometryHelper.Dwg
 
             foreach (DwgRecord one in _drawing.Classes)
             {
-                _classNames.Add(one.Of(null).Text(1).Trim());
+                string className = one.Of(null).Text(1).Trim();
+                _classNames.Add(className);
+                _classNameSet.Add(className);
             }
 
             // Which records are written: those of a type an encoder knows, the first of each handle, but entities owned by
@@ -1174,7 +1185,7 @@ namespace GeometryHelper.Dwg
                 map.Add(new KeyValuePair<ulong, long>(record.Handle, objects.Position));
                 objects.Write(bytes, 0, bytes.Length);
 
-                if (_classNames.Contains(record.Type))
+                if (_classNameSet.Contains(record.Type))
                 {
                     _classCounts.TryGetValue(record.Type, out int count);
                     _classCounts[record.Type] = count + 1;
@@ -1843,7 +1854,7 @@ namespace GeometryHelper.Dwg
             return space.ToArray();
         }
 
-        private static void Julian(string value, out int day, out int milliseconds)
+        internal static void Julian(string value, out int day, out int milliseconds)
         {
             double julian = DwgRecord.Double(value);
 
@@ -1890,7 +1901,10 @@ namespace GeometryHelper.Dwg
                             + (ushort.MaxValue - 1).ToString(CultureInfo.InvariantCulture)
                             + " and was truncated."
                     );
-                    description = description.Substring(0, ushort.MaxValue - 1);
+                    description = description.Substring(
+                        0,
+                        DwgBitWriter.ClampUtf16Length(description, ushort.MaxValue - 1)
+                    );
                 }
 
                 text = Encoding.Unicode.GetBytes(description + "\0");

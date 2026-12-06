@@ -116,7 +116,7 @@ namespace GeometryHelper.Dwg
     /// </summary>
     internal sealed partial class DwgObjectReader
     {
-        private static readonly int[] LineWeights =
+        internal static readonly int[] LineWeights =
         {
             0,
             5,

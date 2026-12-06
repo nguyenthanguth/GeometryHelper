@@ -105,25 +105,8 @@ namespace GeometryHelper.Dwg
         /// Whether a record is what AutoCAD takes into a detail or section view style when it saves it as R2018: the extension
         /// dictionary of a style of R2013 and before and its record of the display name and the flags.
         /// </summary>
-        public bool IsRoundTripOfViewStyle(DwgRecord record)
-        {
-            if (record.Type != "XRECORD" && record.Type != "DICTIONARY")
-            {
-                return false;
-            }
-
-            DwgRecord owner = _drawing.Find(record.Owner);
-
-            if (record.Type == "XRECORD")
-            {
-                return owner != null && IsRoundTripOfViewStyle(owner);
-            }
-
-            return record.Type == "DICTIONARY"
-                && owner != null
-                && owner.XDictionary == record.Handle
-                && NameRecordOfViewStyle(owner) != null;
-        }
+        public bool IsRoundTripOfViewStyle(DwgRecord record) =>
+            IsRoundTripRecord(record, owner => NameRecordOfViewStyle(owner) != null);
 
         private void WriteDetailViewStyle()
         {
