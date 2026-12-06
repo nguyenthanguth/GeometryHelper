@@ -2378,17 +2378,45 @@ namespace GeometryHelper.Dwg
 
             double[] cloneInsert = _data.RawPoint2();
 
-            // The points of the kind, under their DXF codes 10 and 13 to 16; an angle of 50 or 52 and the leader length.
-            var points = new double[17][];
+            // The points of the kind, under their DXF codes 10 and 13 to 17; angles/parameters and flags for arc/jogged dims.
+            var points = new double[18][];
             double rotation = 0.0;
             double oblique = 0.0;
             double leader = 0.0;
+            bool arcIsPartial = false;
+            double arcStartParam = 0.0;
+            double arcEndParam = 0.0;
+            bool arcHasLeader = false;
+            double jogAngle = 0.0;
             int kind;
             string subclass;
             int extra = 0;
 
             switch (type)
             {
+                case -1:
+                    kind = R2018Plus ? 8 : 5;
+                    subclass = "AcDbArcDimension";
+                    points[10] = _data.Point3();
+                    points[13] = _data.Point3();
+                    points[14] = _data.Point3();
+                    points[15] = _data.Point3();
+                    arcIsPartial = _data.Bit();
+                    arcStartParam = _data.BitDouble();
+                    arcEndParam = _data.BitDouble();
+                    arcHasLeader = _data.Bit();
+                    points[16] = _data.Point3();
+                    points[17] = _data.Point3();
+                    break;
+                case -2:
+                    kind = 9;
+                    subclass = "AcDbRadialDimensionLarge";
+                    points[10] = _data.Point3();
+                    points[15] = _data.Point3();
+                    jogAngle = _data.BitDouble();
+                    points[13] = _data.Point3();
+                    points[14] = _data.Point3();
+                    break;
                 case 0x14:
                     kind = 6;
                     subclass = "AcDbOrdinateDimension";
@@ -2510,6 +2538,29 @@ namespace GeometryHelper.Dwg
             _object.Add(3, new DwgName(style, "Standard"));
             AddExtrusion(normal);
             _object.Add(100, subclass);
+
+            if (type == -1)
+            {
+                _object.AddPoint(13, points[13]);
+                _object.AddPoint(14, points[14]);
+                _object.AddPoint(15, points[15]);
+                _object.Add(40, arcStartParam);
+                _object.Add(41, arcEndParam);
+                _object.Add(70, arcIsPartial ? 1 : 0);
+                _object.Add(71, arcHasLeader ? 1 : 0);
+                _object.AddPoint(16, points[16]);
+                _object.AddPoint(17, points[17]);
+                return;
+            }
+
+            if (type == -2)
+            {
+                _object.AddPoint(13, points[13]);
+                _object.AddPoint(14, points[14]);
+                _object.AddPoint(15, points[15]);
+                _object.Add(40, jogAngle);
+                return;
+            }
 
             for (int code = 13; code <= 16; code++)
             {

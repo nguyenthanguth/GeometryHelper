@@ -745,6 +745,8 @@ namespace GeometryHelper.Dwg
                     return !PointersAreKept(one, 360, null);
                 case "ACDBASSOCNETWORK":
                     return !PointersAreKept(one, 360, "AcDbAssocNetwork") || !IsKept(one.Owner);
+                case "ACDBASSOCACTION":
+                    return !PointersAreKept(one, 360, "AcDbAssocAction") || !IsKept(one.Owner);
                 case "BLOCKHORIZONTALCONSTRAINTPARAMETER":
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
@@ -760,6 +762,9 @@ namespace GeometryHelper.Dwg
                 case "ACDBASSOCVALUEDEPENDENCY":
                 case "ASSOCDIMDEPENDENCYBODY":
                 case "BLOCKPARAMDEPENDENCYBODY":
+                case "ACDBASSOCARRAYACTIONBODY":
+                case "ACDBASSOCVERTEXACTIONPARAM":
+                case "ACDBASSOCEDGEACTIONPARAM":
                     return !IsKept(one.Owner);
                 default:
                     return false;

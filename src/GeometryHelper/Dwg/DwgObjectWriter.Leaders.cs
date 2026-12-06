@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
 {
@@ -96,16 +97,35 @@ namespace GeometryHelper.Dwg
 
             while (own.At(330))
             {
-                labels.Add(new object[] { own.Handle(330), own.Text(302), own.Int(177), own.Double(44) });
+                ulong definition = own.Handle(330);
+                string value;
+                int index;
+                double width;
+
+                if (own.At(302))
+                {
+                    value = own.Text(302);
+                    index = own.Int(177);
+                    width = own.Double(44);
+                }
+                else
+                {
+                    index = own.Int(177);
+                    width = own.Double(44);
+                    value = own.Text(302);
+                }
+
+                labels.Add(new object[] { definition, DxfReader.Carets(value), index, width });
             }
 
+            bool zeroBased = labels.Exists(l => (int)l[2] == 0);
             _data.BitLong(labels.Count);
 
             foreach (object[] label in labels)
             {
                 H(4, (ulong)label[0]);
                 T((string)label[1]);
-                _data.BitShort((int)label[2]);
+                _data.BitShort((int)label[2] + (zeroBased ? 1 : 0));
                 _data.BitDouble((double)label[3]);
             }
 

@@ -1299,11 +1299,38 @@ namespace GeometryHelper.Dwg
                 case "ACDBASSOCNETWORK":
                     ReadAssocNetwork();
                     return true;
+                case "ACDBASSOCACTION":
+                    ReadAssocActionObject();
+                    return true;
+                case "ACDBASSOCARRAYACTIONBODY":
+                    ReadAssocArrayActionBody();
+                    return true;
+                case "ACDBASSOCVERTEXACTIONPARAM":
+                    ReadAssocVertexActionParam();
+                    return true;
+                case "ACDBASSOCEDGEACTIONPARAM":
+                    ReadAssocEdgeActionParam();
+                    return true;
                 case "ACDBASSOC2DCONSTRAINTGROUP":
                     ReadAssocConstraintGroup();
                     return true;
                 case "ACDBASSOCDEPENDENCY":
                     ReadAssocDependency();
+                    return true;
+                case "BREAKDATA":
+                    ReadBreakData();
+                    return true;
+                case "ACDB_TEXTOBJECTCONTEXTDATA_CLASS":
+                    ReadTextObjectContextData();
+                    return true;
+                case "ARC_DIMENSION":
+                    ReadDimension(-1);
+                    return true;
+                case "LARGE_RADIAL_DIMENSION":
+                    ReadDimension(-2);
+                    return true;
+                case "DIMASSOC":
+                    ReadDimAssoc();
                     return true;
                 case "ACDBASSOCGEOMDEPENDENCY":
                     ReadAssocGeomDependency();

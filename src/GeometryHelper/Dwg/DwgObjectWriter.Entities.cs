@@ -187,10 +187,45 @@ namespace GeometryHelper.Dwg
         {
             DwgGroups spline = _record.Of("AcDbSpline");
             int flags = spline.Int(70);
+            int degree = spline.Int(71, 3);
             List<double[]> fits = Points(spline, 11);
             List<double[]> controls = Points(spline, 10);
             List<string> knots = spline.Each(40);
             List<string> weights = spline.Each(41);
+            double[] startTangent = spline.Point(12);
+            double[] endTangent = spline.Point(13);
+            int knotParam =
+                (flags & 64) != 0 ? 1
+                : (flags & 128) != 0 ? 2
+                : 0;
+
+            // A spline fitted through its knots (flag 1024 without explicit 11 fit points, e.g. a closed fit-point spline)
+            // keeps no 11 groups in DXF: evaluate the NURBS at its distinct domain knots and take its end derivatives so
+            // DWG preserves the Fit method instead of degrading to a Control-Vertex spline.
+            if (
+                fits.Count == 0
+                && (flags & 1024) != 0
+                && (flags & 256) == 0
+                && weights.Count == 0
+                && controls.Count > 0
+                && knots.Count > 0
+                && (R2013Plus || knotParam == 0)
+            )
+            {
+                TryEvaluateFitFromKnots(
+                    degree,
+                    knots,
+                    controls,
+                    spline.Double(42, 1E-9),
+                    flags,
+                    spline.Has(12),
+                    spline.Has(13),
+                    ref fits,
+                    ref startTangent,
+                    ref endTangent
+                );
+            }
+
             int scenario = fits.Count > 0 ? 2 : 1;
 
             if (R2013Plus)
@@ -199,20 +234,20 @@ namespace GeometryHelper.Dwg
                 // fit points 9 (13 when closed) and the parameterisation, control points 0 and 15.
                 _data.BitLong(1);
                 _data.BitLong(scenario == 2 ? (1 | 8 | ((flags & 1) != 0 ? 4 : 0)) : 0);
-                _data.BitLong(scenario == 2 ? 0 : 15);
+                _data.BitLong(scenario == 2 ? knotParam : 15);
             }
             else
             {
                 _data.BitLong(scenario);
             }
 
-            _data.BitLong(spline.Int(71, 3));
+            _data.BitLong(degree);
 
             if (scenario == 2)
             {
                 _data.BitDouble(spline.Double(44, 1E-10));
-                _data.Point3(spline.Point(12));
-                _data.Point3(spline.Point(13));
+                _data.Point3(startTangent);
+                _data.Point3(endTangent);
                 _data.BitLong(fits.Count);
 
                 foreach (double[] fit in fits)
@@ -245,6 +280,98 @@ namespace GeometryHelper.Dwg
                 if (weighted)
                 {
                     _data.BitDouble(i < weights.Count ? DwgRecord.Double(weights[i]) : 1.0);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Evaluates a FitByKnots spline (flag 1024 without explicit 11 fit points) at its distinct domain knots by reusing
+        /// <see cref="DxfNurbs"/>, populating <paramref name="fits"/> and, where closed/periodic or non-chord without
+        /// explicit tangents, the parametric start and end derivatives.
+        /// </summary>
+        private static void TryEvaluateFitFromKnots(
+            int degree,
+            List<string> knotTexts,
+            List<double[]> controls,
+            double knotTolerance,
+            int flags,
+            bool hasStartTangent,
+            bool hasEndTangent,
+            ref List<double[]> fits,
+            ref double[] startTangent,
+            ref double[] endTangent
+        )
+        {
+            var knotValues = new List<double>(knotTexts.Count);
+
+            foreach (string knot in knotTexts)
+            {
+                knotValues.Add(DwgRecord.Double(knot));
+            }
+
+            var controlPoints = new List<GeoPoint3>(controls.Count);
+
+            foreach (double[] pt in controls)
+            {
+                controlPoints.Add(new GeoPoint3(pt[0], pt[1], pt[2]));
+            }
+
+            DxfNurbs nurbs;
+
+            try
+            {
+                nurbs = new DxfNurbs(degree, knotValues, controlPoints, null);
+            }
+            catch (InvalidOperationException)
+            {
+                return;
+            }
+
+            double tol = knotTolerance > 0.0 ? knotTolerance : 1E-9;
+            var distinct = new List<double>();
+            double last = double.NaN;
+
+            foreach (double knot in knotValues)
+            {
+                if (knot >= nurbs.Start - tol && knot <= nurbs.End + tol)
+                {
+                    double clamped = knot < nurbs.Start ? nurbs.Start : (knot > nurbs.End ? nurbs.End : knot);
+
+                    if (double.IsNaN(last) || Math.Abs(clamped - last) > tol)
+                    {
+                        distinct.Add(clamped);
+                        last = clamped;
+                    }
+                }
+            }
+
+            if (distinct.Count < 2)
+            {
+                return;
+            }
+
+            var evaluated = new List<double[]>(distinct.Count);
+
+            foreach (double t in distinct)
+            {
+                GeoPoint3 p = nurbs.PointAt(t);
+                evaluated.Add(new[] { p.X, p.Y, p.Z });
+            }
+
+            fits = evaluated;
+
+            if ((flags & (1 | 2 | 64 | 128)) != 0)
+            {
+                if (!hasStartTangent)
+                {
+                    nurbs.Evaluate(nurbs.Start, out _, out GeoVector3 d0, out _);
+                    startTangent = new[] { d0.X, d0.Y, d0.Z };
+                }
+
+                if (!hasEndTangent)
+                {
+                    nurbs.EvaluateArriving(nurbs.End, out _, out GeoVector3 d1, out _);
+                    endTangent = new[] { d1.X, d1.Y, d1.Z };
                 }
             }
         }
@@ -952,51 +1079,7 @@ namespace GeometryHelper.Dwg
                 : type == 0x19 ? "AcDbRadialDimension"
                 : "AcDbDiametricDimension";
             DwgGroups kind = _record.Of(subclass);
-            int flags = dimension.Int(70);
-            double[] middle = dimension.Point(11);
-
-            if (R2010Plus)
-            {
-                _data.RawChar(dimension.Int(280));
-            }
-
-            double[] normal = dimension.Point(210, 0, 0, 1);
-            _data.Point3(normal);
-            _data.RawPoint2(middle);
-            _data.BitDouble(middle[2]);
-            // Bit 1 where the text is where the dimension puts it; bit 2 mirrors flag 32 of group 70 (the block belongs to
-            // this dimension alone: clear for dimensional constraints and for dimensions inside a block shifted by group 12).
-            _data.RawChar(((flags & 128) != 0 ? 0 : 1) | ((flags & 32) != 0 ? 2 : 0) | 8);
-            T(dimension.Text(1));
-            _data.BitDouble(Radians(dimension.Double(53)));
-            _data.BitDouble(Radians(dimension.Double(51)));
-            _data.Point3(new[] { 1.0, 1.0, 1.0 });
-            _data.BitDouble(0.0);
-            _data.BitShort(dimension.Int(71, 5));
-            _data.BitShort(dimension.Int(72, 1));
-            _data.BitDouble(dimension.Double(41, 1.0));
-            _data.BitDouble(dimension.Double(42));
-
-            if (R2007Plus)
-            {
-                _data.Bit(dimension.Int(73) != 0);
-                _data.Bit(dimension.Int(74) != 0);
-                _data.Bit(dimension.Int(75) != 0);
-            }
-
-            if (dimension.Has(12))
-            {
-                double[] placed = dimension.Point(12);
-                GeoPoint3 ocs = DxfEntity.WorldToOcs(
-                    DxfEntity.UnitNormal(normal),
-                    new GeoPoint3(placed[0], placed[1], placed[2])
-                );
-                _data.RawPoint2(new[] { ocs.X, ocs.Y });
-            }
-            else
-            {
-                _data.RawPoint2(new[] { 0.0, 0.0 });
-            }
+            int flags = WriteDimensionHead(dimension);
 
             switch (type)
             {
@@ -1044,6 +1127,93 @@ namespace GeometryHelper.Dwg
                     break;
             }
 
+            WriteDimensionHandles(dimension);
+        }
+
+        private void WriteArcDimension()
+        {
+            DwgGroups dimension = _record.Of("AcDbDimension");
+            DwgGroups arc = _record.Of("AcDbArcDimension");
+            WriteDimensionHead(dimension);
+            _data.Point3(dimension.Point(10));
+            _data.Point3(arc.Point(13));
+            _data.Point3(arc.Point(14));
+            _data.Point3(arc.Point(15));
+            _data.Bit(arc.Int(70) != 0);
+            _data.BitDouble(arc.Double(40));
+            _data.BitDouble(arc.Double(41));
+            _data.Bit(arc.Int(71) != 0);
+            _data.Point3(arc.Point(16));
+            _data.Point3(arc.Point(17));
+            WriteDimensionHandles(dimension);
+        }
+
+        private void WriteLargeRadialDimension()
+        {
+            DwgGroups dimension = _record.Of("AcDbDimension");
+            DwgGroups radial = _record.Of("AcDbRadialDimensionLarge");
+            WriteDimensionHead(dimension);
+            _data.Point3(dimension.Point(10));
+            _data.Point3(radial.Point(15));
+            _data.BitDouble(radial.Double(40));
+            _data.Point3(radial.Point(13));
+            _data.Point3(radial.Point(14));
+            WriteDimensionHandles(dimension);
+        }
+
+        private int WriteDimensionHead(DwgGroups dimension)
+        {
+            int flags = dimension.Int(70);
+            double[] middle = dimension.Point(11);
+
+            if (R2010Plus)
+            {
+                _data.RawChar(dimension.Int(280));
+            }
+
+            double[] normal = dimension.Point(210, 0, 0, 1);
+            _data.Point3(normal);
+            _data.RawPoint2(middle);
+            _data.BitDouble(middle[2]);
+            // Bit 1 where the text is where the dimension puts it; bit 2 mirrors flag 32 of group 70 (the block belongs to
+            // this dimension alone: clear for dimensional constraints and for dimensions inside a block shifted by group 12).
+            _data.RawChar(((flags & 128) != 0 ? 0 : 1) | ((flags & 32) != 0 ? 2 : 0) | 8);
+            T(dimension.Text(1));
+            _data.BitDouble(Radians(dimension.Double(53)));
+            _data.BitDouble(Radians(dimension.Double(51)));
+            _data.Point3(new[] { 1.0, 1.0, 1.0 });
+            _data.BitDouble(0.0);
+            _data.BitShort(dimension.Int(71, 5));
+            _data.BitShort(dimension.Int(72, 1));
+            _data.BitDouble(dimension.Double(41, 1.0));
+            _data.BitDouble(dimension.Double(42));
+
+            if (R2007Plus)
+            {
+                _data.Bit(dimension.Int(73) != 0);
+                _data.Bit(dimension.Int(74) != 0);
+                _data.Bit(dimension.Int(75) != 0);
+            }
+
+            if (dimension.Has(12))
+            {
+                double[] placed = dimension.Point(12);
+                GeoPoint3 ocs = DxfEntity.WorldToOcs(
+                    DxfEntity.UnitNormal(normal),
+                    new GeoPoint3(placed[0], placed[1], placed[2])
+                );
+                _data.RawPoint2(new[] { ocs.X, ocs.Y });
+            }
+            else
+            {
+                _data.RawPoint2(new[] { 0.0, 0.0 });
+            }
+
+            return flags;
+        }
+
+        private void WriteDimensionHandles(DwgGroups dimension)
+        {
             H(5, _drawing.HandleOf("DIMSTYLE", dimension.Text(3, "Standard")));
             H(5, _drawing.HandleOf("BLOCK_RECORD", dimension.Text(2)));
         }

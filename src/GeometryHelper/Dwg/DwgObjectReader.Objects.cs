@@ -879,5 +879,223 @@ namespace GeometryHelper.Dwg
                 _object.Add(331, viewport);
             }
         }
+
+        private void ReadBreakData()
+        {
+            int flags = _data.BitShort();
+            ulong target = H();
+            int count = Count(_data.BitLong());
+            _object.Add(100, "AcDbBreakData");
+            _object.Add(70, flags);
+            _object.Add(330, target);
+            _object.Add(90, count);
+
+            for (int i = 0; i < count; i++)
+            {
+                // Embedded AcDbObject header of AcDbBreakPointRef.
+                int reactors = Count(_data.BitLong());
+                bool hasXdic = !R2004Plus || !_data.Bit();
+
+                if (R2013Plus)
+                {
+                    _data.Bit();
+                }
+
+                H();
+
+                for (int r = 0; r < reactors; r++)
+                {
+                    H();
+                }
+
+                if (hasXdic)
+                {
+                    H();
+                }
+
+                int pointType = _data.BitShort();
+                int breakIndex = _data.BitShort();
+                int gsMarker = _data.BitLong();
+                double[] p1 = _data.Point3();
+                double[] p2 = _data.Point3();
+                int idCount = Count(_data.BitLong());
+                var ids = new List<ulong>(InitialCapacity(idCount));
+
+                for (int j = 0; j < idCount; j++)
+                {
+                    ids.Add(H());
+                }
+
+                int subentType = _data.BitLong();
+                int subentIndex = _data.BitLong();
+                int extra = Count(_data.BitLong());
+
+                for (int j = 0; j < extra; j++)
+                {
+                    H();
+                }
+
+                _object.Add(100, "AcDbBreakPointRef");
+                _object.Add(71, pointType);
+                _object.Add(72, breakIndex);
+                _object.Add(91, gsMarker);
+                _object.AddPoint(10, p1);
+                _object.AddPoint(11, p2);
+
+                foreach (ulong id in ids)
+                {
+                    _object.Add(331, id);
+                }
+
+                _object.Add(73, subentType);
+                _object.Add(92, subentIndex);
+            }
+        }
+
+        private void ReadTextObjectContextData()
+        {
+            int version = _data.BitShort();
+            bool isDefault = _data.Bit();
+            ulong scale = H();
+            int horizontalMode = _data.BitShort();
+            double rotation = Degrees(_data.BitDouble());
+            double[] insertion = _data.RawPoint2();
+            double[] alignment = _data.RawPoint2();
+            _object.Add(100, "AcDbObjectContextData");
+            _object.Add(70, version);
+            _object.Add(290, isDefault ? 1 : 0);
+            _object.Add(100, "AcDbAnnotScaleObjectContextData");
+            _object.Add(340, scale);
+            _object.Add(70, horizontalMode);
+            _object.Add(50, rotation);
+            _object.Add(10, insertion[0]);
+            _object.Add(20, insertion[1]);
+            _object.Add(11, alignment[0]);
+            _object.Add(21, alignment[1]);
+        }
+
+        private void ReadDimAssoc()
+        {
+            ulong dimHandle = H();
+            int assocFlag = _data.BitLong();
+            bool transSpace = _data.Bit();
+            int rotatedDimType = _data.RawChar();
+            _object.Add(100, "AcDbDimAssoc");
+            _object.Add(330, dimHandle);
+            _object.Add(90, assocFlag);
+            _object.Add(70, transSpace ? 1 : 0);
+            _object.Add(71, rotatedDimType);
+
+            for (int bit = 0; bit < 4; bit++)
+            {
+                if (((assocFlag >> bit) & 1) != 0)
+                {
+                    ReadOsnapPointRef(0);
+                }
+            }
+        }
+
+        private void ReadOsnapPointRef(int depth)
+        {
+            byte[] className = T();
+            int osnapType = _data.RawChar();
+            int mainCount = Count(_data.BitLong(), 1);
+            var mainIds = new List<ulong>(InitialCapacity(mainCount));
+
+            for (int i = 0; i < mainCount; i++)
+            {
+                mainIds.Add(H());
+            }
+
+            int mainSubentType = _data.BitLong();
+            int mainGsMarker = _data.BitLong();
+            int xrefCount = Count(_data.BitLong(), 1);
+            var xrefIds = new List<ulong>(InitialCapacity(xrefCount));
+
+            for (int i = 0; i < xrefCount; i++)
+            {
+                xrefIds.Add(H());
+            }
+
+            double nearParam = _data.BitDouble();
+            double[] osnapPoint = _data.Point3();
+            List<ulong> intIds = null;
+            int intSubentType = 0;
+            int intGsMarker = 0;
+            List<ulong> intXrefIds = null;
+
+            if (osnapType == 6 || osnapType == 7)
+            {
+                int intCount = Count(_data.BitLong(), 1);
+                intIds = new List<ulong>(InitialCapacity(intCount));
+
+                for (int i = 0; i < intCount; i++)
+                {
+                    intIds.Add(H());
+                }
+
+                intSubentType = _data.BitLong();
+                intGsMarker = _data.BitLong();
+                int intXrefCount = Count(_data.BitLong(), 1);
+                intXrefIds = new List<ulong>(InitialCapacity(intXrefCount));
+
+                for (int i = 0; i < intXrefCount; i++)
+                {
+                    intXrefIds.Add(H());
+                }
+            }
+
+            bool hasLast = _data.Bit();
+
+            if (className.Length > 0)
+            {
+                _object.Add(1, className);
+            }
+            else
+            {
+                _object.Add(1, "AcDbOsnapPointRef");
+            }
+
+            _object.Add(72, osnapType);
+
+            foreach (ulong id in mainIds)
+            {
+                _object.Add(331, id);
+            }
+
+            _object.Add(73, mainSubentType);
+            _object.Add(91, mainGsMarker);
+
+            foreach (ulong id in xrefIds)
+            {
+                _object.Add(301, id.ToString("X", CultureInfo.InvariantCulture));
+            }
+
+            _object.Add(40, nearParam);
+            _object.AddPoint(10, osnapPoint);
+
+            if (intIds != null)
+            {
+                foreach (ulong id in intIds)
+                {
+                    _object.Add(332, id);
+                }
+
+                _object.Add(74, intSubentType);
+                _object.Add(92, intGsMarker);
+
+                foreach (ulong id in intXrefIds)
+                {
+                    _object.Add(302, id.ToString("X", CultureInfo.InvariantCulture));
+                }
+            }
+
+            _object.Add(75, hasLast ? 1 : 0);
+
+            if (hasLast && depth < 16)
+            {
+                ReadOsnapPointRef(depth + 1);
+            }
+        }
     }
 }

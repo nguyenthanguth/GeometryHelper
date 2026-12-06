@@ -900,5 +900,210 @@ namespace GeometryHelper.Dwg
             );
             return viewports;
         }
+
+        /// <summary>
+        /// Writes a BREAKDATA object (AcDbBreakData) with its embedded AcDbBreakPointRef entries: flags, target handle,
+        /// count, and for each break point reference an embedded AcDbObject header followed by its type, index, gsMarker,
+        /// two 3D points, entity path handles, subent type, subent index and trailing count.
+        /// </summary>
+        private void WriteBreakData()
+        {
+            DwgGroups head = _record.Of("AcDbBreakData");
+            _data.BitShort(head.Int(70));
+            H(4, head.Handle(330));
+            var refs = new List<List<KeyValuePair<int, string>>>();
+            List<KeyValuePair<int, string>> current = null;
+
+            foreach (KeyValuePair<int, string> group in _record.Body)
+            {
+                if (group.Key == 100)
+                {
+                    if (group.Value.Trim() == "AcDbBreakPointRef")
+                    {
+                        current = new List<KeyValuePair<int, string>>();
+                        refs.Add(current);
+                    }
+                    else
+                    {
+                        current = null;
+                    }
+
+                    continue;
+                }
+
+                current?.Add(group);
+            }
+
+            _data.BitLong(refs.Count);
+
+            foreach (List<KeyValuePair<int, string>> groups in refs)
+            {
+                var r = new DwgGroups(groups, null);
+                // Embedded AcDbObject header of AcDbBreakPointRef.
+                _data.BitLong(0);
+
+                if (R2004Plus)
+                {
+                    _data.Bit(true);
+                }
+
+                if (R2013Plus)
+                {
+                    _data.Bit(false);
+                }
+
+                H(4, 0);
+
+                if (!R2004Plus)
+                {
+                    H(3, 0);
+                }
+
+                _data.BitShort(r.Int(71));
+                _data.BitShort(r.Int(72));
+                _data.BitLong(r.Int(91, -1));
+                _data.Point3(r.Point(10));
+                _data.Point3(r.Point(11));
+                List<ulong> ids = new List<string>(r.Each(331))
+                    .ConvertAll(DwgRecord.Hex)
+                    .FindAll(handle => _written.Contains(handle));
+                _data.BitLong(ids.Count);
+
+                foreach (ulong id in ids)
+                {
+                    H(4, id);
+                }
+
+                _data.BitLong(r.Int(73));
+                _data.BitLong(r.Int(92));
+                _data.BitLong(0);
+            }
+        }
+
+        /// <summary>
+        /// Writes an ACDB_TEXTOBJECTCONTEXTDATA_CLASS object (R2010+): context version (70), isDefault (290), scale
+        /// soft-pointer handle (340), horizontal mode (70), rotation in radians (50), and insertion/alignment 2RD points.
+        /// </summary>
+        private void WriteTextObjectContextData()
+        {
+            DwgGroups ctx = _record.Of("AcDbObjectContextData");
+            DwgGroups annot = _record.Of("AcDbAnnotScaleObjectContextData");
+            _data.BitShort(ctx.Int(70, 4));
+            _data.Bit(ctx.Int(290) != 0);
+            H(5, annot.Handle(340));
+            _data.BitShort(annot.Int(70));
+            _data.BitDouble(Radians(annot.Double(50)));
+            _data.RawPoint2(annot.Point(10));
+            _data.RawPoint2(annot.Point(11));
+        }
+
+        /// <summary>
+        /// Writes a DIMASSOC object (AcDbDimAssoc): dimension handle, associativity bitmask (90), trans-space flag (70),
+        /// rotated dimension type (71), and one AcDbOsnapPointRef per set bit in bits 0..3.
+        /// </summary>
+        private void WriteDimAssoc()
+        {
+            DwgGroups head = _record.Of("AcDbDimAssoc");
+            H(4, head.Handle(330));
+            int assocFlag = head.Int(90);
+            _data.BitLong(assocFlag);
+            _data.Bit(head.Int(70) != 0);
+            _data.RawChar(head.Int(71));
+
+            var refs = new List<List<KeyValuePair<int, string>>>();
+            List<KeyValuePair<int, string>> current = null;
+
+            foreach (KeyValuePair<int, string> group in head.All)
+            {
+                if (group.Key == 1)
+                {
+                    current = new List<KeyValuePair<int, string>> { group };
+                    refs.Add(current);
+                }
+                else
+                {
+                    current?.Add(group);
+                }
+            }
+
+            int index = 0;
+
+            for (int bit = 0; bit < 4; bit++)
+            {
+                if (((assocFlag >> bit) & 1) != 0)
+                {
+                    WriteOsnapPointRef(refs, ref index);
+                }
+            }
+        }
+
+        private void WriteOsnapPointRef(List<List<KeyValuePair<int, string>>> refs, ref int index)
+        {
+            DwgGroups r =
+                index < refs.Count
+                    ? new DwgGroups(refs[index++], null)
+                    : new DwgGroups(new List<KeyValuePair<int, string>>(), null);
+            string className = r.Text(1);
+            T(className.Length > 0 ? className : "AcDbOsnapPointRef");
+            int osnapType = r.Int(72);
+            _data.RawChar(osnapType);
+            List<ulong> mainIds = new List<string>(r.Each(331))
+                .ConvertAll(DwgRecord.Hex)
+                .FindAll(handle => _written.Contains(handle));
+            _data.BitLong(mainIds.Count);
+
+            foreach (ulong id in mainIds)
+            {
+                H(4, id);
+            }
+
+            _data.BitLong(r.Int(73));
+            _data.BitLong(r.Int(91));
+            List<ulong> xrefIds = new List<string>(r.Each(301))
+                .ConvertAll(DwgRecord.Hex)
+                .FindAll(handle => _written.Contains(handle));
+            _data.BitLong(xrefIds.Count);
+
+            foreach (ulong id in xrefIds)
+            {
+                H(4, id);
+            }
+
+            _data.BitDouble(r.Double(40));
+            _data.Point3(r.Point(10));
+
+            if (osnapType == 6 || osnapType == 7)
+            {
+                List<ulong> intIds = new List<string>(r.Each(332))
+                    .ConvertAll(DwgRecord.Hex)
+                    .FindAll(handle => _written.Contains(handle));
+                _data.BitLong(intIds.Count);
+
+                foreach (ulong id in intIds)
+                {
+                    H(4, id);
+                }
+
+                _data.BitLong(r.Int(74));
+                _data.BitLong(r.Int(92));
+                List<ulong> intXrefIds = new List<string>(r.Each(302))
+                    .ConvertAll(DwgRecord.Hex)
+                    .FindAll(handle => _written.Contains(handle));
+                _data.BitLong(intXrefIds.Count);
+
+                foreach (ulong id in intXrefIds)
+                {
+                    H(4, id);
+                }
+            }
+
+            bool hasLast = r.Int(75) != 0 && index < refs.Count;
+            _data.Bit(hasLast);
+
+            if (hasLast)
+            {
+                WriteOsnapPointRef(refs, ref index);
+            }
+        }
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
 {
@@ -50,7 +51,7 @@ namespace GeometryHelper.Dwg
             _data.Point3(tolerance.Point(10));
             _data.Point3(tolerance.Point(11, 1));
             _data.Point3(tolerance.Point(210, 0, 0, 1));
-            T(tolerance.Text(1));
+            T(DxfReader.Carets(tolerance.Text(1)));
             H(5, _drawing.HandleOf("DIMSTYLE", tolerance.Text(3, "Standard")));
         }
 
