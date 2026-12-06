@@ -117,9 +117,9 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Initializes a chain from edges that run end to end.
         /// </summary>
-        /// <param name="edges">The edges, each starting where the one before it ended.</param>
+        /// <param name="edges">The edges, each starting where the one before it ended; zero-length edges are dropped.</param>
         /// <exception cref="ArgumentNullException">Thrown when the edges are null.</exception>
-        /// <exception cref="ArgumentException">Thrown when no edges are given, or one does not start where the one before it ended.</exception>
+        /// <exception cref="ArgumentException">Thrown when no non-zero edges are given, or one does not start where the one before it ended.</exception>
         public GeoPolylineArc2(IEnumerable<GeoEdge2> edges)
             : this(edges, Tolerance.Global) { }
 
@@ -151,8 +151,8 @@ namespace GeometryHelper.Geometry
                     throw new ArgumentException("The edges of a chain must run end to end.", nameof(edges));
                 }
 
-                // Skip zero-length edges so consecutive stored vertices are always distinct.
-                if (vertices[vertices.Count - 1].IsEqualTo(edge.EndPoint, default(Tolerance)))
+                // Skip true zero-length edges (without underflowing tiny finite chords) so consecutive vertices stay distinct.
+                if (vertices[vertices.Count - 1].GetVectorTo(edge.EndPoint).Length == 0.0)
                 {
                     continue;
                 }

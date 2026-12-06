@@ -1054,7 +1054,7 @@ namespace GeometryHelper.Geometry
                 // centre + reach cancel) or loops far from the origin; ordinary loops keep base arithmetic bit-for-bit.
                 if (hasShallowArc || refFar > 1E5 * span)
                 {
-                    return ShiftedCentroid(straight, straightCentroid);
+                    return ShiftedCentroid(straight, straightCentroid, span);
                 }
 
                 double weight = straight.SignedArea;
@@ -1113,20 +1113,26 @@ namespace GeometryHelper.Geometry
                     || (whole > 16.0 * Math.Abs(weight) && refFar > 16.0 * span)
                 )
                 {
-                    return ShiftedCentroid(straight, straightCentroid);
+                    return ShiftedCentroid(straight, straightCentroid, span);
                 }
 
                 return new GeoPoint2(x / weight, y / weight);
             }
         }
 
-        private GeoPoint2 ShiftedCentroid(GeoPolygon2 straight, GeoPoint2 straightCentroid)
+        private GeoPoint2 ShiftedCentroid(GeoPolygon2 straight, GeoPoint2 straightCentroid, double span)
         {
             GeoPoint2 reference = _vertices[0];
-            double weight = straight.SignedArea;
+            double straightArea = straight.SignedArea;
+            double areaScale =
+                span > 1E95 || Math.Abs(straightArea) > 1E190 ? Math.Max(Math.Abs(straightArea), span * span) : 1.0;
+            bool scaled = areaScale != 1.0 && Guard.IsFinite(areaScale) && areaScale > 0.0;
+            double invScale = scaled ? 1.0 / areaScale : 1.0;
+
+            double weight = scaled ? straightArea * invScale : straightArea;
             double x = (straightCentroid.X - reference.X) * weight;
             double y = (straightCentroid.Y - reference.Y) * weight;
-            double rounding = straight.GetAreaRounding();
+            double rounding = scaled ? straight.GetAreaRounding() * invScale : straight.GetAreaRounding();
             double whole = Math.Abs(weight);
             int pieces = 1;
 
@@ -1163,11 +1169,12 @@ namespace GeometryHelper.Geometry
 
                 double midX = 0.5 * ((edge.StartPoint.X - reference.X) + (edge.EndPoint.X - reference.X));
                 double midY = 0.5 * ((edge.StartPoint.Y - reference.Y) + (edge.EndPoint.Y - reference.Y));
+                double pieceWeight = scaled ? area * invScale : area;
 
-                x += (midX + dy * scale) * area;
-                y += (midY - dx * scale) * area;
-                weight += area;
-                whole += Math.Abs(area);
+                x += (midX + dy * scale) * pieceWeight;
+                y += (midY - dx * scale) * pieceWeight;
+                weight += pieceWeight;
+                whole += Math.Abs(pieceWeight);
                 pieces++;
             }
 
@@ -1176,51 +1183,7 @@ namespace GeometryHelper.Geometry
                 return straightCentroid;
             }
 
-            if (Guard.IsFinite(x) && Guard.IsFinite(y))
-            {
-                return new GeoPoint2(reference.X + x / weight, reference.Y + y / weight);
-            }
-
-            double scaledDx = 0.0;
-            double scaledDy = 0.0;
-
-            for (int i = 0; i < EdgeCount; i++)
-            {
-                GeoEdge2 edge = GetEdgeAt(i);
-
-                if (
-                    !TryCircularSegment(
-                        edge,
-                        out double area,
-                        out double radius,
-                        out double halfSwept,
-                        out double sweptMinusSin,
-                        out double chordLength
-                    )
-                )
-                {
-                    continue;
-                }
-
-                if (!(Math.Abs(area) > 0.0) || !(Math.Abs(sweptMinusSin) > 0.0))
-                {
-                    continue;
-                }
-
-                double dx = edge.EndPoint.X - edge.StartPoint.X;
-                double dy = edge.EndPoint.Y - edge.StartPoint.Y;
-                double sign = edge.Bulge < 0.0 ? -1.0 : 1.0;
-                double offset = CentroidOffsetFromChord(radius, halfSwept, sweptMinusSin);
-                double scale = sign * offset / chordLength;
-                double midX = 0.5 * ((edge.StartPoint.X - straightCentroid.X) + (edge.EndPoint.X - straightCentroid.X));
-                double midY = 0.5 * ((edge.StartPoint.Y - straightCentroid.Y) + (edge.EndPoint.Y - straightCentroid.Y));
-                double share = area / weight;
-
-                scaledDx += (midX + dy * scale) * share;
-                scaledDy += (midY - dx * scale) * share;
-            }
-
-            return new GeoPoint2(straightCentroid.X + scaledDx, straightCentroid.Y + scaledDy);
+            return new GeoPoint2(reference.X + x / weight, reference.Y + y / weight);
         }
 
         /// <summary>

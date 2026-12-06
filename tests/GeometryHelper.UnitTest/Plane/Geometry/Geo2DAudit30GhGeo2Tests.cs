@@ -17,6 +17,16 @@ namespace GeometryHelper.UnitTest.Plane
 
         private static readonly Tolerance Tight = new Tolerance(1E-9, 1E-9);
 
+        private static void AssertSamePointSet(GeoPoint2[] expected, GeoPoint2[] actual, Tolerance tolerance)
+        {
+            Assert.Equal(expected.Length, actual.Length);
+
+            foreach (GeoPoint2 p in expected)
+            {
+                Assert.Contains(actual, q => p.IsEqualTo(q, tolerance));
+            }
+        }
+
         [Fact]
         public void Row18_ArcChainAndLoop_RejectNonFiniteBulgeAndZeroChordEdgeOnlyChain()
         {
@@ -52,6 +62,16 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.Equal(2, cleaned.Translate(GeoVector2.XAxis).VertexCount);
             Assert.Equal(2, cleaned.RotateBy(0.5, GeoPoint2.Origin).VertexCount);
             Assert.Equal(2, cleaned.Flatten().VertexCount);
+
+            // A tiny finite edge (1E-170 long) does not underflow to zero and stays.
+            var tinyKept = new GeoPolylineArc2(
+                new[]
+                {
+                    new GeoEdge2(GeoPoint2.Origin, new GeoPoint2(1E-170, 0.0)),
+                    new GeoEdge2(new GeoPoint2(1E-170, 0.0), new GeoPoint2(10.0, 0.0)),
+                }
+            );
+            Assert.Equal(3, tinyKept.VertexCount);
         }
 
         [Fact]
@@ -97,61 +117,125 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
-        public void Row29_NonFiniteFaceIntersections_AgreeBetweenGetAndTry()
+        public void Row29_FaceWithNonFiniteVertex_AgreesInBothDirectionsAndBetweenGetAndTryOnFiniteSides()
         {
-            var badFace = new GeoFace2(
+            // Documented rule (docs/common.md): finite sides of a face with a NaN corner still meet shapes,
+            // and GetIntersections / TryIntersectWith agree in both directions across all shape types.
+            var face = new GeoFace2(
                 new GeoPolygon2(
-                    GeoPoint2.Origin,
-                    new GeoPoint2(10.0, 0.0),
-                    new GeoPoint2(10.0, 10.0),
-                    new GeoPoint2(double.NaN, 10.0)
+                    new GeoPoint2(double.NaN, 0.0),
+                    new GeoPoint2(100.0, 0.0),
+                    new GeoPoint2(100.0, 100.0),
+                    new GeoPoint2(0.0, 100.0)
                 )
             );
-            var line = new GeoLine2(new GeoPoint2(5.0, -5.0), new GeoPoint2(5.0, 5.0));
-            var edge = new GeoEdge2(new GeoPoint2(5.0, -5.0), new GeoPoint2(5.0, 5.0));
-            var arc = new GeoArc2(new GeoPoint2(5.0, 0.0), 3.0, 0.0, Math.PI);
-            var circle = new GeoCircle2(new GeoPoint2(5.0, 0.0), 3.0);
-            var rect = new GeoRectangle2(new GeoPoint2(5.0, 0.0), 2.0, 10.0);
-            var polyline = new GeoPolyline2(new GeoPoint2(5.0, -5.0), new GeoPoint2(5.0, 5.0));
+
+            var seg = new GeoLine2(new GeoPoint2(90.0, 50.0), new GeoPoint2(110.0, 50.0));
+            var arc = new GeoArc2(new GeoPoint2(100.0, 50.0), 10.0, 0.0, Math.PI);
+            var rect = new GeoRectangle2(new GeoPoint2(100.0, 50.0), 20.0, 20.0);
+            var polyline = new GeoPolyline2(new GeoPoint2(90.0, 50.0), new GeoPoint2(110.0, 50.0));
             var polygon = rect.ToPolygon();
             var polyArc = new GeoPolygonArc2(polygon);
             var chainArc = new GeoPolylineArc2(polyline);
-            var otherFace = new GeoFace2(polygon);
-            var ray = new GeoRay2(new GeoPoint2(5.0, -5.0), GeoVector2.YAxis);
-            var xline = new GeoXLine2(new GeoPoint2(5.0, -5.0), GeoVector2.YAxis);
-            var tri = new GeoTriangle2(new GeoPoint2(4.0, -5.0), new GeoPoint2(6.0, -5.0), new GeoPoint2(5.0, 5.0));
+            var circle = new GeoCircle2(new GeoPoint2(100.0, 50.0), 10.0);
+            var edge = new GeoEdge2(new GeoPoint2(90.0, 50.0), new GeoPoint2(110.0, 50.0));
 
-            Assert.Empty(badFace.GetIntersections(line, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(line));
-            Assert.False(badFace.TryIntersectWith(line, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(edge, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(edge, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(arc, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(arc, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(circle, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(circle, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(rect, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(rect, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(polyline, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(polyline, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(polygon, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(polygon, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(polyArc, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(polyArc, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(chainArc, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(chainArc, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(otherFace, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(otherFace, out _, DefaultTol));
-            Assert.Empty(otherFace.GetIntersections(badFace, DefaultTol));
-            Assert.False(otherFace.TryIntersectWith(badFace, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(ray, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(ray, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(xline, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(xline, out _, DefaultTol));
-            Assert.Empty(badFace.GetIntersections(tri, DefaultTol));
-            Assert.False(badFace.TryIntersectWith(tri, out _, DefaultTol));
-            Assert.Empty(tri.GetIntersections(badFace, DefaultTol));
-            Assert.False(tri.TryIntersectWith(badFace, out _, DefaultTol));
+            // Segment: Get and Try agree both ways, meeting the finite right side at (100, 50).
+            GeoPoint2[] faceSegGet = face.GetIntersections(seg, DefaultTol);
+            GeoPoint2[] segFaceGet = seg.GetIntersections(face, DefaultTol);
+            Assert.Single(faceSegGet);
+            Assert.True(faceSegGet[0].IsEqualTo(new GeoPoint2(100.0, 50.0), DefaultTol));
+            AssertSamePointSet(faceSegGet, segFaceGet, DefaultTol);
+            Assert.True(face.TryIntersectWith(seg, out GeoPoint2[] faceSegTry, DefaultTol));
+            Assert.True(seg.TryIntersectWith(face, out GeoPoint2[] segFaceTry, DefaultTol));
+            AssertSamePointSet(faceSegGet, faceSegTry, DefaultTol);
+            AssertSamePointSet(faceSegGet, segFaceTry, DefaultTol);
+
+            // A segment crossing only the NaN side meets nothing.
+            var nanSideSeg = new GeoLine2(new GeoPoint2(50.0, -10.0), new GeoPoint2(50.0, 10.0));
+            Assert.Empty(face.GetIntersections(nanSideSeg, DefaultTol));
+            Assert.False(face.TryIntersectWith(nanSideSeg, out _, DefaultTol));
+
+            // Seven shapes from the review probe (both directions, Get and Try).
+            AssertSamePointSet(
+                face.GetIntersections(arc, DefaultTol),
+                arc.GetIntersections(face, DefaultTol),
+                DefaultTol
+            );
+            Assert.True(face.TryIntersectWith(arc, out GeoPoint2[] faTry, DefaultTol));
+            Assert.True(arc.TryIntersectWith(face, out GeoPoint2[] afTry, DefaultTol));
+            AssertSamePointSet(faTry, afTry, DefaultTol);
+            Assert.NotEmpty(faTry);
+
+            AssertSamePointSet(
+                face.GetIntersections(rect, DefaultTol),
+                rect.GetIntersections(face, DefaultTol),
+                DefaultTol
+            );
+            Assert.True(face.TryIntersectWith(rect, out GeoPoint2[] frTry, DefaultTol));
+            Assert.True(rect.TryIntersectWith(face, out GeoPoint2[] rfTry, DefaultTol));
+            AssertSamePointSet(frTry, rfTry, DefaultTol);
+            Assert.Equal(2, frTry.Length);
+
+            AssertSamePointSet(
+                face.GetIntersections(polyline, DefaultTol),
+                polyline.GetIntersections(face, DefaultTol),
+                DefaultTol
+            );
+            Assert.True(face.TryIntersectWith(polyline, out GeoPoint2[] fplTry, DefaultTol));
+            Assert.True(polyline.TryIntersectWith(face, out GeoPoint2[] plfTry, DefaultTol));
+            AssertSamePointSet(fplTry, plfTry, DefaultTol);
+            Assert.Single(fplTry);
+
+            AssertSamePointSet(
+                face.GetIntersections(polygon, DefaultTol),
+                polygon.GetIntersections(face, DefaultTol),
+                DefaultTol
+            );
+            Assert.True(face.TryIntersectWith(polygon, out GeoPoint2[] fpgTry, DefaultTol));
+            Assert.True(polygon.TryIntersectWith(face, out GeoPoint2[] pgfTry, DefaultTol));
+            AssertSamePointSet(fpgTry, pgfTry, DefaultTol);
+            Assert.Equal(2, fpgTry.Length);
+
+            AssertSamePointSet(
+                face.GetIntersections(polyArc, DefaultTol),
+                polyArc.GetIntersections(face, DefaultTol),
+                DefaultTol
+            );
+            Assert.True(face.TryIntersectWith(polyArc, out GeoPoint2[] fpaTry, DefaultTol));
+            Assert.True(polyArc.TryIntersectWith(face, out GeoPoint2[] pafTry, DefaultTol));
+            AssertSamePointSet(fpaTry, pafTry, DefaultTol);
+            Assert.Equal(2, fpaTry.Length);
+
+            AssertSamePointSet(
+                face.GetIntersections(chainArc, DefaultTol),
+                chainArc.GetIntersections(face, DefaultTol),
+                DefaultTol
+            );
+            Assert.True(face.TryIntersectWith(chainArc, out GeoPoint2[] fcaTry, DefaultTol));
+            Assert.True(chainArc.TryIntersectWith(face, out GeoPoint2[] cafTry, DefaultTol));
+            AssertSamePointSet(fcaTry, cafTry, DefaultTol);
+            Assert.Single(fcaTry);
+
+            AssertSamePointSet(
+                face.GetIntersections(circle, DefaultTol),
+                circle.GetIntersections(face, DefaultTol),
+                DefaultTol
+            );
+            Assert.True(face.TryIntersectWith(circle, out GeoPoint2[] fcTry, DefaultTol));
+            Assert.True(circle.TryIntersectWith(face, out GeoPoint2[] cfTry, DefaultTol));
+            AssertSamePointSet(fcTry, cfTry, DefaultTol);
+            Assert.Equal(2, fcTry.Length);
+
+            AssertSamePointSet(
+                face.GetIntersections(edge, DefaultTol),
+                edge.GetIntersections(face, DefaultTol),
+                DefaultTol
+            );
+            Assert.True(face.TryIntersectWith(edge, out GeoPoint2[] feTry, DefaultTol));
+            Assert.True(edge.TryIntersectWith(face, out GeoPoint2[] efTry, DefaultTol));
+            AssertSamePointSet(feTry, efTry, DefaultTol);
+            Assert.Single(feTry);
         }
 
         [Fact]
@@ -207,7 +291,7 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
-        public void Row47_VectorTransformEllipseCoordinateSystem_DoNotOverflowOrUnderflow()
+        public void Row47a_VectorLengthNormalizeAndAngles_DoNotOverflowOrUnderflow()
         {
             var huge = new GeoVector2(1E200, 0.0);
             Assert.Equal(1E200, huge.Length);
@@ -217,23 +301,56 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.InRange(Math.Abs(tiny.Length - 5E-200) / 5E-200, 0.0, 1E-12);
             Assert.True(tiny.TryGetNormal(out GeoVector2 tinyUnit, default(Tolerance)));
             Assert.True(tinyUnit.IsEqualTo(new GeoVector2(0.6, 0.8), Tight));
+            Assert.False(tiny.IsZeroLength(default(Tolerance)));
 
             var diag = new GeoVector2(1E155, 1E155);
             Assert.Equal(0.0, diag.GetAngleTo(diag), 12);
             Assert.Equal(0.0, diag.GetSignedAngleTo(diag), 12);
             Assert.Equal(Math.PI * 0.5, diag.GetSignedAngleTo(new GeoVector2(-1E155, 1E155)), 12);
+        }
 
-            Assert.True(GeoTransform2.Scaling(1E200).TryGetInverse(out GeoTransform2 invHuge, DefaultTol));
-            Assert.InRange(Math.Abs(invHuge[0, 0] - 1E-200) / 1E-200, 0.0, 1E-12);
-            Assert.InRange(Math.Abs(invHuge[1, 1] - 1E-200) / 1E-200, 0.0, 1E-12);
+        [Fact]
+        public void Row47b_TransformTryGetInverse_HandlesHugeTinyAndSubnormalDeterminants()
+        {
+            double[] scales = { 1E-308, 1E-200, 1E-160, 1E-157, 1E-155, 1E-154, 1E155, 1E200, 1E308 };
 
-            Assert.True(GeoTransform2.Scaling(1E-200).TryGetInverse(out GeoTransform2 invTiny, DefaultTol));
-            Assert.InRange(Math.Abs(invTiny[0, 0] - 1E200) / 1E200, 0.0, 1E-12);
-            Assert.InRange(Math.Abs(invTiny[1, 1] - 1E200) / 1E200, 0.0, 1E-12);
+            foreach (double s in scales)
+            {
+                Assert.True(GeoTransform2.Scaling(s).TryGetInverse(out GeoTransform2 inv, DefaultTol));
+                double expected = 1.0 / s;
+                Assert.InRange(Math.Abs(inv[0, 0] - expected) / expected, 0.0, 1E-12);
+                Assert.InRange(Math.Abs(inv[1, 1] - expected) / expected, 0.0, 1E-12);
+            }
+
+            // 1 / 1E-310 overflows double.MaxValue, so no finite inverse exists.
+            Assert.False(GeoTransform2.Scaling(1E-310).TryGetInverse(out GeoTransform2 overflowInv, DefaultTol));
+            Assert.True(overflowInv.IsEqualTo(GeoTransform2.Identity, Tight));
+        }
+
+        [Fact]
+        public void Row47c_EllipseEccentricityAndAxes_PreserveOrdinaryBitsAndHandleExtremes()
+        {
+            var rng = new Random(42);
+            for (int i = 0; i < 200; i++)
+            {
+                double a = 500.0 + rng.NextDouble() * 1000.0;
+                double b = 1.0 + rng.NextDouble() * 200.0;
+                var ordinary = new GeoEllipse2(GeoPoint2.Origin, GeoVector2.XAxis, a, b);
+                double expectedBits = Math.Sqrt((a - b) * (a + b)) / a;
+
+                Assert.Equal(
+                    BitConverter.DoubleToInt64Bits(expectedBits),
+                    BitConverter.DoubleToInt64Bits(ordinary.Eccentricity)
+                );
+            }
 
             var hugeEllipse = new GeoEllipse2(GeoPoint2.Origin, new GeoVector2(1E200, 0.0), 1E200, 5E199);
             Assert.Equal(Math.Sqrt(0.75), hugeEllipse.Eccentricity, 12);
             Assert.True(hugeEllipse.MajorAxis.IsEqualTo(GeoVector2.XAxis, Tight));
+
+            var tinyEllipse = new GeoEllipse2(GeoPoint2.Origin, new GeoVector2(3E-200, 4E-200), 1E-200, 5E-201);
+            Assert.Equal(Math.Sqrt(0.75), tinyEllipse.Eccentricity, 12);
+            Assert.True(tinyEllipse.MajorAxis.IsEqualTo(new GeoVector2(0.6, 0.8), Tight));
 
             var tinyAxisCs = new GeoCoordinateSystem2(GeoPoint2.Origin, new GeoVector2(3E-200, 4E-200));
             Assert.True(tinyAxisCs.XAxis.IsEqualTo(new GeoVector2(0.6, 0.8), Tight));
@@ -242,7 +359,7 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
-        public void Row48_FromThreePointsAndLargeCentroids_DoNotOverflowAt1e105()
+        public void Row48a_ArcFromThreePoints_DoesNotOverflowAt1e105()
         {
             GeoArc2 arc = GeoArc2.FromThreePoints(
                 GeoPoint2.Origin,
@@ -253,7 +370,11 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.InRange(Math.Abs(arc.Center.X - 1E105) / 1E105, 0.0, 1E-12);
             Assert.InRange(Math.Abs(arc.Center.Y) / 1E105, 0.0, 1E-12);
             Assert.InRange(Math.Abs(arc.Radius - 1E105) / 1E105, 0.0, 1E-12);
+        }
 
+        [Fact]
+        public void Row48b_FaceAndPolygonArcCentroids_DoNotOverflowAt1e105()
+        {
             var square = new GeoPolygon2(
                 GeoPoint2.Origin,
                 new GeoPoint2(1E105, 0.0),
@@ -297,7 +418,8 @@ namespace GeometryHelper.UnitTest.Plane
                     { 0.0, 0.0, 1.0 },
                 }
             );
-            Assert.Throws<InvalidOperationException>(() => nanMatrix.Transform(unitRect));
+            var nanEx = Assert.Throws<InvalidOperationException>(() => nanMatrix.Transform(unitRect));
+            Assert.Contains("finite", nanEx.Message, StringComparison.OrdinalIgnoreCase);
         }
 
         [Fact]
@@ -363,20 +485,30 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
-        public void Row63_EdgeArcParameterAndLineIsDegenerate_HandleInvalidAndLargeInputs()
+        public void Row63a_EdgeGetParameterAtPoint_HandlesNaNAndLargeCoordinates()
         {
             var zeroEdge = new GeoEdge2(GeoPoint2.Origin, GeoPoint2.Origin);
             Assert.True(double.IsNaN(zeroEdge.GetParameterAtPoint(new GeoPoint2(double.NaN, 0.0), DefaultTol)));
 
             var hugeEdge = new GeoEdge2(GeoPoint2.Origin, new GeoPoint2(1E155, 0.0));
             Assert.Equal(0.5, hugeEdge.GetParameterAtPoint(new GeoPoint2(5E154, 0.0), DefaultTol), 12);
+        }
 
+        [Fact]
+        public void Row63b_DefaultArcGetParameterAtPoint_ReturnsNaN()
+        {
             GeoArc2 defaultArc = default;
             Assert.True(double.IsNaN(defaultArc.GetParameterAtPoint(new GeoPoint2(10.0, 0.0), DefaultTol)));
             Assert.True(double.IsNaN(defaultArc.GetParameterAtPoint(new GeoPoint2(0.0, 10.0), DefaultTol)));
+        }
 
+        [Fact]
+        public void Row63c_NaNLineOffsetAndExtend_KeepNaNResultInsteadOfTooShortException()
+        {
             var nanLine = new GeoLine2(new GeoPoint2(double.NaN, 0.0), new GeoPoint2(10.0, 0.0));
-            Assert.True(nanLine.IsDegenerate(DefaultTol));
+            Assert.False(nanLine.IsValid);
+            Assert.False(nanLine.Offset(5.0, DefaultTol).IsValid);
+            Assert.False(nanLine.Extend(5.0, LineEnd.End, DefaultTol).IsValid);
         }
 
         [Fact]

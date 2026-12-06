@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using GeometryHelper;
 using GeometryHelper.Core;
 
@@ -60,21 +61,30 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets the length of the vector.
         /// </summary>
-        public double Length => Hypot(X, Y);
+        public double Length
+        {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get
+            {
+                double sum = X * X + Y * Y;
+                return sum >= 1E-292 && sum <= double.MaxValue ? Math.Sqrt(sum) : HypotSlow(X, Y);
+            }
+        }
 
         /// <summary>
         /// Gets the Euclidean norm of two components without intermediate overflow or underflow, keeping the direct
         /// formula bit-for-bit on ordinary magnitudes.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static double Hypot(double x, double y)
         {
             double sum = x * x + y * y;
+            return sum >= 1E-292 && sum <= double.MaxValue ? Math.Sqrt(sum) : HypotSlow(x, y);
+        }
 
-            if (sum >= 1E-292 && sum <= double.MaxValue)
-            {
-                return Math.Sqrt(sum);
-            }
-
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static double HypotSlow(double x, double y)
+        {
             if (double.IsNaN(x) || double.IsNaN(y))
             {
                 return double.NaN;
@@ -130,7 +140,30 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Tries to normalize the vector with a specific tolerance.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool TryGetNormal(out GeoVector2 normal, Tolerance tolerance)
+        {
+            double sum = X * X + Y * Y;
+
+            if (sum >= 1E-292 && sum <= double.MaxValue)
+            {
+                double len = Math.Sqrt(sum);
+
+                if (len > tolerance.EqualVector)
+                {
+                    normal = new GeoVector2(X / len, Y / len);
+                    return true;
+                }
+
+                normal = Zero;
+                return false;
+            }
+
+            return TryGetNormalSlow(out normal, tolerance);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool TryGetNormalSlow(out GeoVector2 normal, Tolerance tolerance)
         {
             if (!IsValid)
             {
@@ -138,24 +171,9 @@ namespace GeometryHelper.Geometry
                 return false;
             }
 
-            double len = Length;
-
-            // Written as what the length has to be, so that a vector of NaNs has no direction.
-            if (len > tolerance.EqualVector && Guard.IsFinite(len))
-            {
-                GeoVector2 unit = new GeoVector2(X / len, Y / len);
-
-                if (unit.IsValid)
-                {
-                    normal = unit;
-                    return true;
-                }
-            }
-
-            // Finite components whose Euclidean length overflows double.MaxValue still have a unit direction.
             double max = Math.Max(Math.Abs(X), Math.Abs(Y));
 
-            if (max > tolerance.EqualVector && Guard.IsFinite(max))
+            if (max > 0.0 && Guard.IsFinite(max))
             {
                 double sx = X / max;
                 double sy = Y / max;
@@ -226,8 +244,15 @@ namespace GeometryHelper.Geometry
             // vectors are nearly collinear or nearly opposite: its derivative approaches infinity near
             // ±1, so rounding errors around 1e-16 of the dot product are amplified to angle errors around 1e-8.
             // Atan2 is stable across the entire range and does not require normalization: both arguments are proportional to |a|*|b|.
-            GetCrossAndDot(other, out double cross, out double dot);
-            return Math.Atan2(Math.Abs(cross), dot);
+            double cross = X * other.Y - Y * other.X;
+            double dot = X * other.X + Y * other.Y;
+
+            if (Math.Abs(cross + dot) <= double.MaxValue && (cross != 0.0 || dot != 0.0))
+            {
+                return Math.Atan2(Math.Abs(cross), dot);
+            }
+
+            return GetAngleToSlow(other, cross, dot, signed: false);
         }
 
         /// <summary>
@@ -240,58 +265,65 @@ namespace GeometryHelper.Geometry
                 throw new InvalidOperationException("Cannot calculate the angle to or from a zero-length vector.");
             }
 
-            GetCrossAndDot(other, out double cross, out double dot);
-            return Math.Atan2(cross, dot);
+            double cross = X * other.Y - Y * other.X;
+            double dot = X * other.X + Y * other.Y;
+
+            if (Math.Abs(cross + dot) <= double.MaxValue && (cross != 0.0 || dot != 0.0))
+            {
+                return Math.Atan2(cross, dot);
+            }
+
+            return GetAngleToSlow(other, cross, dot, signed: true);
         }
 
-        private void GetCrossAndDot(GeoVector2 other, out double cross, out double dot)
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private double GetAngleToSlow(GeoVector2 other, double cross, double dot, bool signed)
         {
-            cross = CrossProduct(other);
-            dot = DotProduct(other);
-
-            if (Guard.IsFinite(cross) && Guard.IsFinite(dot) && (cross != 0.0 || dot != 0.0))
+            if (IsValid && other.IsValid)
             {
-                return;
+                double s1 = Math.Max(Math.Abs(X), Math.Abs(Y));
+                double s2 = Math.Max(Math.Abs(other.X), Math.Abs(other.Y));
+
+                if (s1 > 0.0 && s2 > 0.0)
+                {
+                    double ax = X / s1;
+                    double ay = Y / s1;
+                    double bx = other.X / s2;
+                    double by = other.Y / s2;
+                    cross = ax * by - ay * bx;
+                    dot = ax * bx + ay * by;
+                }
             }
 
-            if (!IsValid || !other.IsValid)
-            {
-                return;
-            }
-
-            double s1 = Math.Max(Math.Abs(X), Math.Abs(Y));
-            double s2 = Math.Max(Math.Abs(other.X), Math.Abs(other.Y));
-
-            if (s1 > 0.0 && s2 > 0.0)
-            {
-                double ax = X / s1;
-                double ay = Y / s1;
-                double bx = other.X / s2;
-                double by = other.Y / s2;
-                cross = ax * by - ay * bx;
-                dot = ax * bx + ay * by;
-            }
+            return Math.Atan2(signed ? cross : Math.Abs(cross), dot);
         }
 
         /// <summary>
         /// Checks whether the vector has zero length using default tolerance.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool IsZeroLength() => IsZeroLength(Tolerance.Global);
 
         /// <summary>
         /// Checks whether the vector has zero length within tolerance.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool IsZeroLength(Tolerance tolerance)
         {
             double tol = tolerance.EqualVector;
-            double sq = LengthSquared;
+            double sq = X * X + Y * Y;
+            return sq > 0.0 ? sq <= tol * tol : IsZeroLengthSlow(sq, tol);
+        }
 
-            if (sq == 0.0 && (X != 0.0 || Y != 0.0))
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool IsZeroLengthSlow(double sq, double tol)
+        {
+            if (double.IsNaN(sq))
             {
-                return Length <= tol;
+                return false;
             }
 
-            return sq <= tol * tol;
+            return (X == 0.0 && Y == 0.0) || HypotSlow(X, Y) <= tol;
         }
 
         /// <summary>

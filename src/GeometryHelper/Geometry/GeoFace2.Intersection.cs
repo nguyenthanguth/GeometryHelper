@@ -14,118 +14,90 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets every point where a segment crosses the boundary of this face.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoLine2 line) => GetIntersections(line, Tolerance.Global);
+        public GeoPoint2[] GetIntersections(GeoLine2 line) => Face2.GetIntersections(this, line);
 
         /// <summary>
         /// Gets every point where a segment crosses the boundary of this face, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoLine2 line, Tolerance tolerance) =>
-            line.IsValid && IsFinite() ? Face2.GetIntersections(this, line, tolerance) : Array.Empty<GeoPoint2>();
+            Face2.GetIntersections(this, line, tolerance);
 
         /// <summary>
         /// Gets every point where a arc crosses the boundary of this face.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoArc2 arc) => GetIntersections(arc, Tolerance.Global);
+        public GeoPoint2[] GetIntersections(GeoArc2 arc) => Face2.GetIntersections(this, arc);
 
         /// <summary>
         /// Gets every point where a arc crosses the boundary of this face, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoArc2 arc, Tolerance tolerance) =>
-            IsFinite() ? Face2.GetIntersections(this, arc, tolerance) : Array.Empty<GeoPoint2>();
+            Face2.GetIntersections(this, arc, tolerance);
 
         /// <summary>
         /// Gets every point where a circle crosses the boundary of this face.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoCircle2 circle) => GetIntersections(circle, Tolerance.Global);
+        public GeoPoint2[] GetIntersections(GeoCircle2 circle) => Face2.GetIntersections(this, circle);
 
         /// <summary>
         /// Gets every point where a circle crosses the boundary of this face, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoCircle2 circle, Tolerance tolerance) =>
-            IsFinite() ? Face2.GetIntersections(this, circle, tolerance) : Array.Empty<GeoPoint2>();
+            Face2.GetIntersections(this, circle, tolerance);
 
         /// <summary>
         /// Gets every point where a rectangle crosses the boundary of this face.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoRectangle2 rect) => GetIntersections(rect, Tolerance.Global);
+        public GeoPoint2[] GetIntersections(GeoRectangle2 rect) => Face2.GetIntersections(this, rect);
 
         /// <summary>
         /// Gets every point where a rectangle crosses the boundary of this face, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoRectangle2 rect, Tolerance tolerance) =>
-            IsFinite() ? Face2.GetIntersections(this, rect, tolerance) : Array.Empty<GeoPoint2>();
+            Face2.GetIntersections(this, rect, tolerance);
 
         /// <summary>
         /// Gets every point where a polyline crosses the boundary of this face.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolyline2 polyline) => GetIntersections(polyline, Tolerance.Global);
+        public GeoPoint2[] GetIntersections(GeoPolyline2 polyline) => Face2.GetIntersections(this, polyline);
 
         /// <summary>
         /// Gets every point where a polyline crosses the boundary of this face, within a tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolyline2 polyline, Tolerance tolerance)
-        {
-            if (polyline == null)
-            {
-                throw new ArgumentNullException(nameof(polyline));
-            }
-
-            return IsFinite() ? Face2.GetIntersections(this, polyline, tolerance) : Array.Empty<GeoPoint2>();
-        }
+        public GeoPoint2[] GetIntersections(GeoPolyline2 polyline, Tolerance tolerance) =>
+            Face2.GetIntersections(this, polyline, tolerance);
 
         /// <summary>
         /// Gets every point where a polygon crosses the boundary of this face.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolygon2 polygon) => GetIntersections(polygon, Tolerance.Global);
+        public GeoPoint2[] GetIntersections(GeoPolygon2 polygon) => Face2.GetIntersections(this, polygon);
 
         /// <summary>
         /// Gets every point where a polygon crosses the boundary of this face, within a tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolygon2 polygon, Tolerance tolerance)
-        {
-            if (polygon == null)
-            {
-                throw new ArgumentNullException(nameof(polygon));
-            }
-
-            return IsFinite() ? Face2.GetIntersections(this, polygon, tolerance) : Array.Empty<GeoPoint2>();
-        }
+        public GeoPoint2[] GetIntersections(GeoPolygon2 polygon, Tolerance tolerance) =>
+            Face2.GetIntersections(this, polygon, tolerance);
 
         /// <summary>
         /// Gets every point where a curved loop crosses the boundary of this face.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolygonArc2 loop) => GetIntersections(loop, Tolerance.Global);
+        public GeoPoint2[] GetIntersections(GeoPolygonArc2 loop) => Face2.GetIntersections(this, loop);
 
         /// <summary>
         /// Gets every point where a curved loop crosses the boundary of this face, within a tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolygonArc2 loop, Tolerance tolerance)
-        {
-            if (loop == null)
-            {
-                throw new ArgumentNullException(nameof(loop));
-            }
-
-            return IsFinite() ? Face2.GetIntersections(this, loop, tolerance) : Array.Empty<GeoPoint2>();
-        }
+        public GeoPoint2[] GetIntersections(GeoPolygonArc2 loop, Tolerance tolerance) =>
+            Face2.GetIntersections(this, loop, tolerance);
 
         /// <summary>
         /// Gets every point where a curved chain crosses the boundary of this face.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolylineArc2 chain) => GetIntersections(chain, Tolerance.Global);
+        public GeoPoint2[] GetIntersections(GeoPolylineArc2 chain) => Face2.GetIntersections(this, chain);
 
         /// <summary>
         /// Gets every point where a curved chain crosses the boundary of this face, within a tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoPolylineArc2 chain, Tolerance tolerance)
-        {
-            if (chain == null)
-            {
-                throw new ArgumentNullException(nameof(chain));
-            }
-
-            return IsFinite() ? Face2.GetIntersections(this, chain, tolerance) : Array.Empty<GeoPoint2>();
-        }
+        public GeoPoint2[] GetIntersections(GeoPolylineArc2 chain, Tolerance tolerance) =>
+            Face2.GetIntersections(this, chain, tolerance);
 
         /// <summary>
         /// Gets every point where this face crosses an edge.
@@ -135,15 +107,8 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets every point where this face crosses an edge, within a tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoEdge2 edge, Tolerance tolerance)
-        {
-            if (!edge.StartPoint.IsValid || !edge.EndPoint.IsValid || !IsFinite())
-            {
-                return Array.Empty<GeoPoint2>();
-            }
-
-            return edge.IsArc ? GetIntersections(edge.ToArc(), tolerance) : GetIntersections(edge.ToLine(), tolerance);
-        }
+        public GeoPoint2[] GetIntersections(GeoEdge2 edge, Tolerance tolerance) =>
+            edge.IsArc ? GetIntersections(edge.ToArc(), tolerance) : GetIntersections(edge.ToLine(), tolerance);
 
         /// <summary>
         /// Tries to find where this face meets an arc.
@@ -225,34 +190,20 @@ namespace GeometryHelper.Geometry
         /// <param name="tolerance">The tolerance.</param>
         /// <returns>true when they meet anywhere; otherwise, false.</returns>
         /// <remarks>
-        /// A segment or a face with a coordinate that is not a finite number meets nothing, and the answer is false.
+        /// A segment with a coordinate that is not a finite number meets nothing, and the answer is false. For a face
+        /// with a non-finite vertex, its finite sides still meet the segment, matching <see cref="GetIntersections(GeoLine2, Tolerance)"/>.
         /// </remarks>
         public bool TryIntersectWith(GeoLine2 line, out GeoPoint2[] intersections, Tolerance tolerance)
         {
-            intersections = GetIntersections(line, tolerance);
-
-            return intersections.Length > 0;
-        }
-
-        /// <summary>
-        /// Determines whether every vertex of the boundary and of the holes is a valid point.
-        /// </summary>
-        internal bool IsFinite()
-        {
-            if (!Guard.AreValid(Boundary.Vertices))
+            if (!line.IsValid)
             {
+                intersections = Array.Empty<GeoPoint2>();
                 return false;
             }
 
-            foreach (GeoPolygon2 hole in _holes)
-            {
-                if (!Guard.AreValid(hole.Vertices))
-                {
-                    return false;
-                }
-            }
+            intersections = GetIntersections(line, tolerance);
 
-            return true;
+            return intersections.Length > 0;
         }
 
         /// <summary>
@@ -406,7 +357,7 @@ namespace GeometryHelper.Geometry
         /// square 20 by 20 about (30, 50) twice, at (30, 40) and (30, 60), on the rim of the hole.
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the other face is null.</exception>
-        public GeoPoint2[] GetIntersections(GeoFace2 other) => GetIntersections(other, Tolerance.Global);
+        public GeoPoint2[] GetIntersections(GeoFace2 other) => Face2.GetIntersections(this, other);
 
         /// <summary>
         /// Gets every point where the boundary of this face crosses the boundary of another, within a tolerance.
@@ -417,17 +368,8 @@ namespace GeometryHelper.Geometry
         /// square 20 by 20 about (30, 50) twice, at (30, 40) and (30, 60), on the rim of the hole.
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the other face is null.</exception>
-        public GeoPoint2[] GetIntersections(GeoFace2 other, Tolerance tolerance)
-        {
-            if (other == null)
-            {
-                throw new ArgumentNullException(nameof(other));
-            }
-
-            return IsFinite() && other.IsFinite()
-                ? Face2.GetIntersections(this, other, tolerance)
-                : Array.Empty<GeoPoint2>();
-        }
+        public GeoPoint2[] GetIntersections(GeoFace2 other, Tolerance tolerance) =>
+            Face2.GetIntersections(this, other, tolerance);
 
         /// <summary>
         /// Tries to find where the boundary of this face crosses the boundary of another.
@@ -467,13 +409,13 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets every point where a ray crosses the boundary of this face, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoRay2 ray) => GetIntersections(ray, Tolerance.Global);
+        public GeoPoint2[] GetIntersections(GeoRay2 ray) => Face2.GetIntersections(this, ray);
 
         /// <summary>
         /// Gets every point where a ray crosses the boundary of this face, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoRay2 ray, Tolerance tolerance) =>
-            IsFinite() ? Face2.GetIntersections(this, ray, tolerance) : Array.Empty<GeoPoint2>();
+            Face2.GetIntersections(this, ray, tolerance);
 
         /// <summary>
         /// Tries to find where this face meets a ray.
@@ -508,7 +450,7 @@ namespace GeometryHelper.Geometry
         /// Gets the points where this face crosses an infinite line, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoXLine2 xline, Tolerance tolerance) =>
-            IsFinite() ? Face2.GetIntersections(this, xline, tolerance) : Array.Empty<GeoPoint2>();
+            Face2.GetIntersections(this, xline, tolerance);
 
         /// <summary>
         /// Tries to find where this face crosses an infinite line, using the default tolerance.

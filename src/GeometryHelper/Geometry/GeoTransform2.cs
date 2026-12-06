@@ -430,7 +430,7 @@ namespace GeometryHelper.Geometry
             if (
                 Guard.IsFinite(determinant)
                 && Guard.IsFinite(axisScale)
-                && axisScale > 0.0
+                && Math.Abs(determinant) >= 1E-300
                 && Math.Abs(determinant) > tolerance.EqualVector * axisScale
             )
             {
@@ -440,14 +440,11 @@ namespace GeometryHelper.Geometry
                 result[1, 0] = -_m[1, 0] * inverseDeterminant;
                 result[1, 1] = _m[0, 0] * inverseDeterminant;
             }
-            else if (!Guard.IsFinite(determinant) || !Guard.IsFinite(axisScale) || axisScale == 0.0)
+            else if (!Guard.IsFinite(determinant) || !Guard.IsFinite(axisScale) || Math.Abs(determinant) < 1E-300)
             {
-                // Very large or tiny linear entries overflow or underflow determinant and axisScale;
-                // scale the 2x2 block by its largest entry before checking invertibility and inverting.
-                double scale = Math.Max(
-                    Math.Max(Math.Abs(_m[0, 0]), Math.Abs(_m[0, 1])),
-                    Math.Max(Math.Abs(_m[1, 0]), Math.Abs(_m[1, 1]))
-                );
+                // Very large or tiny linear entries overflow or underflow (or leave subnormal) determinant and
+                // axisScale; scale the 2x2 block by its largest entry before checking invertibility and inverting.
+                double scale = GeoTriangle2.MaxMagnitude(_m[0, 0], _m[0, 1], _m[1, 0], _m[1, 1]);
 
                 if (!(scale > 0.0) || !Guard.IsFinite(scale))
                 {
@@ -738,6 +735,10 @@ namespace GeometryHelper.Geometry
         /// so much strays from where the transformation puts its points: the radius times the difference of the two lengths
         /// and the lean, the dot product over the longer of them.
         /// </summary>
+        /// <summary>
+        /// Gets the same worst-case circle deviation as <see cref="RoundGap(double, double, double, double)"/> from the
+        /// transformed basis vectors directly, scaling the lean when their dot product overflows.
+        /// </summary>
         internal static double RoundGap(double alongX, double alongY, double dot, double radius)
         {
             double longer = Math.Max(alongX, alongY);
@@ -750,6 +751,10 @@ namespace GeometryHelper.Geometry
             return radius * (Math.Abs(alongX - alongY) + Math.Abs(dot) / longer);
         }
 
+        /// <summary>
+        /// Gets the same worst-case circle deviation as <see cref="RoundGap(double, double, double, double)"/> from the
+        /// transformed basis vectors directly, scaling the lean when their dot product overflows.
+        /// </summary>
         internal static double RoundGap(
             GeoVector2 movedX,
             GeoVector2 movedY,
@@ -840,7 +845,7 @@ namespace GeometryHelper.Geometry
         {
             if (!IsFinite)
             {
-                throw new InvalidOperationException("This transformation turns the rectangle into a parallelogram.");
+                throw new InvalidOperationException(Guard.NotFiniteTransform);
             }
 
             GeoVector2 alongX = Transform(GeoVector2.XAxis);

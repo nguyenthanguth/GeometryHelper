@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using GeometryHelper;
 using GeometryHelper.Core;
 using GeometryHelper.Enums;
@@ -176,11 +177,18 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets the midpoint between this point and another point.
         /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public GeoPoint2 GetMiddlePoint(GeoPoint2 other)
         {
             double mx = (X + other.X) * 0.5;
             double my = (Y + other.Y) * 0.5;
 
+            return Math.Abs(mx + my) <= double.MaxValue ? new GeoPoint2(mx, my) : GetMiddlePointSlow(other, mx, my);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private GeoPoint2 GetMiddlePointSlow(GeoPoint2 other, double mx, double my)
+        {
             if (!Guard.IsFinite(mx) && Guard.IsFinite(X) && Guard.IsFinite(other.X))
             {
                 mx = X * 0.5 + other.X * 0.5;

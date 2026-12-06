@@ -183,42 +183,35 @@ namespace GeometryHelper.Geometry
 
             if (!offset.IsValid || !Guard.IsFinite(radius))
             {
-                double scale = Math.Max(
-                    Math.Max(Math.Abs(toMiddle.X), Math.Abs(toMiddle.Y)),
-                    Math.Max(Math.Abs(toEnd.X), Math.Abs(toEnd.Y))
-                );
-
-                if (!(scale > 0.0) || !Guard.IsFinite(scale))
-                {
-                    throw new InvalidOperationException("Three points on one line have no arc through them.");
-                }
-
-                double smx = toMiddle.X / scale;
-                double smy = toMiddle.Y / scale;
-                double sex = toEnd.X / scale;
-                double sey = toEnd.Y / scale;
-                double scaledTwiceArea = smx * sey - smy * sex;
-                double scaledChord = Math.Sqrt(sex * sex + sey * sey);
-                double absScaledArea = Math.Abs(scaledTwiceArea);
-                double point = tolerance.EqualPoint;
-
                 if (
-                    !(absScaledArea > 0.0)
-                    || !(absScaledArea * scale > point * scaledChord)
-                    || !(absScaledArea * scale > point * (point / scale))
+                    !GeoTriangle2.TrySolveScaledCircumcenter(
+                        toMiddle.X,
+                        toMiddle.Y,
+                        toEnd.X,
+                        toEnd.Y,
+                        out double ux,
+                        out double uy,
+                        out radius,
+                        out double scaledTwiceArea,
+                        out double scale
+                    )
                 )
                 {
                     throw new InvalidOperationException("Three points on one line have no arc through them.");
                 }
 
-                double sm2 = smx * smx + smy * smy;
-                double se2 = sex * sex + sey * sey;
-                double sFactor = 0.5 / scaledTwiceArea;
-                double sox = (sey * sm2 - smy * se2) * sFactor;
-                double soy = (smx * se2 - sex * sm2) * sFactor;
+                double scaledChord = toEnd.Length / scale;
+                double absScaledArea = Math.Abs(scaledTwiceArea);
+                double point = tolerance.EqualPoint;
 
-                offset = new GeoVector2(sox * scale, soy * scale);
-                radius = GeoVector2.Hypot(sox, soy) * scale;
+                if (
+                    !(absScaledArea * scale > point * scaledChord) || !(absScaledArea * scale > point * (point / scale))
+                )
+                {
+                    throw new InvalidOperationException("Three points on one line have no arc through them.");
+                }
+
+                offset = new GeoVector2(ux, uy);
                 clockwise = scaledTwiceArea < 0.0;
             }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
@@ -433,17 +434,7 @@ namespace GeometryHelper.Geometry
                 double signedBulge = alongX.CrossProduct(alongY) < 0.0 ? -Bulge : Bulge;
                 var moved = new GeoEdge2(start, end, signedBulge);
 
-                if (!IsArc)
-                {
-                    return moved;
-                }
-
-                GeoArc2 sourceArc = ToArc();
-
-                if (
-                    IsExactSimilarity(alongX, alongY, sourceArc.Radius)
-                    || sourceArc.LandsWithin(transform, moved.ToArc())
-                )
+                if (!IsArc || IsExactSimilarity(alongX, alongY) || ToArc().LandsWithin(transform, moved.ToArc()))
                 {
                     return moved;
                 }
@@ -475,11 +466,46 @@ namespace GeometryHelper.Geometry
             return through;
         }
 
-        private static bool IsExactSimilarity(GeoVector2 alongX, GeoVector2 alongY, double radius)
+        private bool IsExactSimilarity(GeoVector2 alongX, GeoVector2 alongY)
         {
-            double lengthX = alongX.Length;
-            double lengthY = alongY.Length;
-            double gap = GeoTransform2.RoundGap(alongX, alongY, lengthX, lengthY, radius);
+            double x2 = alongX.LengthSquared;
+            double y2 = alongY.LengthSquared;
+            double diff = Math.Abs(x2 - y2);
+            double absDot = Math.Abs(alongX.DotProduct(alongY));
+
+            if (diff == 0.0 && absDot == 0.0)
+            {
+                return true;
+            }
+
+            double dx = EndPoint.X - StartPoint.X;
+            double dy = EndPoint.Y - StartPoint.Y;
+            double chordSq = dx * dx + dy * dy;
+            double b = Math.Abs(Bulge);
+            double factor = (1.0 + b * b) / (4.0 * b);
+            double maxLenSq = x2 > y2 ? x2 : y2;
+            double err = diff + absDot;
+            double limit = Tolerance.Global.EqualPoint * 1E-3;
+
+            // |lenX - lenY| + |dot|/maxLen <= (|x2 - y2| + |dot|) / maxLen, so squaring avoids Math.Sqrt and ToArc().
+            double lhs = err * err * chordSq * (factor * factor);
+            double rhs = limit * limit * maxLenSq;
+
+            if (Guard.IsFinite(lhs) && Guard.IsFinite(rhs) && lhs <= rhs)
+            {
+                return true;
+            }
+
+            return IsExactSimilaritySlow(alongX, alongY);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool IsExactSimilaritySlow(GeoVector2 alongX, GeoVector2 alongY)
+        {
+            double chord = GeoVector2.Hypot(EndPoint.X - StartPoint.X, EndPoint.Y - StartPoint.Y);
+            double b = Math.Abs(Bulge);
+            double radius = chord * (0.25 / b + 0.25 * b);
+            double gap = GeoTransform2.RoundGap(alongX, alongY, alongX.Length, alongY.Length, radius);
 
             return Guard.IsFinite(gap) && gap <= Tolerance.Global.EqualPoint * 1E-3;
         }

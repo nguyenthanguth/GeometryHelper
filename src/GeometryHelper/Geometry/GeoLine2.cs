@@ -92,7 +92,7 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Checks whether the segment is shorter than a tolerance, so it has no usable direction.
         /// </summary>
-        public bool IsDegenerate(Tolerance tolerance) => !IsValid || Direction.IsZeroLength(tolerance);
+        public bool IsDegenerate(Tolerance tolerance) => Direction.IsZeroLength(tolerance);
 
         /// <summary>
         /// Translates the line segment by a displacement vector.

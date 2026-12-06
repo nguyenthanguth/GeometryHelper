@@ -174,8 +174,61 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public double MinAngle => Math.Min(AngleAt(A, B, C), Math.Min(AngleAt(B, C, A), AngleAt(C, A, B)));
 
-        private static double MaxMagnitude(double a, double b, double c, double d) =>
+        internal static double MaxMagnitude(double a, double b, double c, double d) =>
             Math.Max(Math.Max(Math.Abs(a), Math.Abs(b)), Math.Max(Math.Abs(c), Math.Abs(d)));
+
+        /// <summary>
+        /// Solves for the circumcentre offset from a shared origin, and radius, of two chord vectors after scaling by
+        /// their largest component magnitude so large or tiny coordinates neither overflow nor underflow.
+        /// </summary>
+        internal static bool TrySolveScaledCircumcenter(
+            double bx,
+            double by,
+            double cx,
+            double cy,
+            out double ux,
+            out double uy,
+            out double radius,
+            out double scaledTwiceArea,
+            out double scale
+        )
+        {
+            scale = MaxMagnitude(bx, by, cx, cy);
+
+            if (!(scale > 0.0) || !Guard.IsFinite(scale))
+            {
+                ux = 0.0;
+                uy = 0.0;
+                radius = 0.0;
+                scaledTwiceArea = 0.0;
+                return false;
+            }
+
+            double sbx = bx / scale;
+            double sby = by / scale;
+            double scx = cx / scale;
+            double scy = cy / scale;
+            scaledTwiceArea = sbx * scy - sby * scx;
+            double sd = 2.0 * scaledTwiceArea;
+
+            if (sd == 0.0)
+            {
+                ux = 0.0;
+                uy = 0.0;
+                radius = 0.0;
+                return false;
+            }
+
+            double sb2 = sbx * sbx + sby * sby;
+            double sc2 = scx * scx + scy * scy;
+            double sux = (scy * sb2 - sby * sc2) / sd;
+            double suy = (sbx * sc2 - scx * sb2) / sd;
+
+            ux = sux * scale;
+            uy = suy * scale;
+            radius = GeoVector2.Hypot(sux, suy) * scale;
+            return true;
+        }
 
         private static double AngleAt(GeoPoint2 vertex, GeoPoint2 next, GeoPoint2 previous)
         {
@@ -239,27 +292,11 @@ namespace GeometryHelper.Geometry
 
             if (!Guard.IsFinite(ux) || !Guard.IsFinite(uy) || !Guard.IsFinite(radius))
             {
-                double scale = MaxMagnitude(bx, by, cx, cy);
-
-                if (!(scale > 0.0) || !Guard.IsFinite(scale))
+                if (!TrySolveScaledCircumcenter(bx, by, cx, cy, out ux, out uy, out radius, out _, out _))
                 {
                     circle = default;
                     return false;
                 }
-
-                double sbx = bx / scale,
-                    sby = by / scale;
-                double scx = cx / scale,
-                    scy = cy / scale;
-                double sd = 2.0 * (sbx * scy - sby * scx);
-                double sb2 = sbx * sbx + sby * sby;
-                double sc2 = scx * scx + scy * scy;
-                double sux = (scy * sb2 - sby * sc2) / sd;
-                double suy = (sbx * sc2 - scx * sb2) / sd;
-
-                ux = sux * scale;
-                uy = suy * scale;
-                radius = Math.Sqrt(sux * sux + suy * suy) * scale;
             }
 
             var center = new GeoPoint2(A.X + ux, A.Y + uy);
