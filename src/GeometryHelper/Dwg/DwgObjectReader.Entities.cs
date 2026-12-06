@@ -248,6 +248,24 @@ namespace GeometryHelper.Dwg
                 endGiven = end.IsValid && end.Length > 0.0;
                 flags |= 1024 | 32;
 
+                if (!R2013Plus && fitPoints.Count >= 3 && Finite(fitPoints))
+                {
+                    // Before R2013 a fit-point spline (scenario 2) stores no closed/periodic bits in DWG. AutoCAD
+                    // infers closed (bit 1) when first and last fit points coincide, and periodic (bit 2) when
+                    // non-zero start and end tangents are equal.
+                    double closedTol = Math.Max(fitTolerance > 0.0 ? fitTolerance : 1E-10, 1E-10);
+
+                    if (fitPoints[0].DistanceTo(fitPoints[fitPoints.Count - 1]) <= closedTol)
+                    {
+                        flags |= 1;
+
+                        if (startGiven && endGiven && start.IsEqualTo(end, new Tolerance(1E-10, 1E-10)))
+                        {
+                            flags |= 2;
+                        }
+                    }
+                }
+
                 if (
                     fitPoints.Count >= 2
                     && Finite(fitPoints)
@@ -1466,7 +1484,9 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// A LEADER: the kind of its annotation and path, its points, its plane and offsets, the size of the box of its
         /// text, its hook line and arrow, and the handles of its annotation and dimension style. DXF leaves the arrow out
-        /// where it is on, the path where it is straight, the annotation kind and the box where there is none.
+        /// where it is on, the path where it is straight, the annotation kind and the box where there is none, and the
+        /// hook line (75) where there is none; group 74 is written only when a hook line is drawn and its direction is
+        /// opposite to the horizontal axis (74=0), as AutoCAD 2021 DXFOUT writes it.
         /// </summary>
         private void ReadLeader()
         {
@@ -1490,7 +1510,7 @@ namespace GeometryHelper.Dwg
             // puts in place of these.
             double boxHeight = R2010Plus ? double.NaN : _data.BitDouble();
             double boxWidth = R2010Plus ? double.NaN : _data.BitDouble();
-            _data.Bit();
+            bool hookOnX = _data.Bit();
             bool arrow = _data.Bit();
             _data.BitShort();
             _data.Bit();
@@ -1511,6 +1531,17 @@ namespace GeometryHelper.Dwg
             if (annotation != 3)
             {
                 _object.Add(73, annotation);
+
+                if (LeaderHasHookLine(annotation, path, points, horizontal))
+                {
+                    if (!hookOnX)
+                    {
+                        _object.Add(74, 0);
+                    }
+
+                    _object.Add(75, 1);
+                }
+
                 _object.Add(40, boxHeight);
                 _object.Add(41, boxWidth);
             }
@@ -1543,6 +1574,39 @@ namespace GeometryHelper.Dwg
             {
                 _object.AddPoint(213, annotationOffset);
             }
+        }
+
+        /// <summary>
+        /// Whether AutoCAD 2021 draws a hook line on a DWG LEADER (DXF group 75 = 1): straight (<c>path == 0</c>), pointing to
+        /// MTEXT (<c>annotation == 0</c>), with at least two vertices whose last segment stands more than 15 degrees off the
+        /// horizontal direction (<c>211</c>) either way.
+        /// </summary>
+        private static bool LeaderHasHookLine(int annotation, int path, List<double[]> points, double[] horizontal)
+        {
+            if (annotation != 0 || path != 0 || points.Count < 2)
+            {
+                return false;
+            }
+
+            double[] from = points[points.Count - 2];
+            double[] to = points[points.Count - 1];
+            double sx = to[0] - from[0];
+            double sy = to[1] - from[1];
+            double sz = to[2] - from[2];
+            double sLen = Math.Sqrt(sx * sx + sy * sy + sz * sz);
+            double hLen = Math.Sqrt(
+                horizontal[0] * horizontal[0] + horizontal[1] * horizontal[1] + horizontal[2] * horizontal[2]
+            );
+
+            if (!(sLen > 0.0) || !(hLen > 0.0))
+            {
+                return false;
+            }
+
+            // cos(15 deg) = 0.9659258262890683: AutoCAD adds a hook when the angle to +/-horizontal exceeds 15 degrees
+            // (measured in AutoCAD 2021 at 14 and 16 degrees; the exact 15-degree boundary is untested).
+            double cosAngle = Math.Abs(sx * horizontal[0] + sy * horizontal[1] + sz * horizontal[2]) / (sLen * hLen);
+            return cosAngle < 0.9659258262890683;
         }
 
         /// <summary>
@@ -2378,17 +2442,45 @@ namespace GeometryHelper.Dwg
 
             double[] cloneInsert = _data.RawPoint2();
 
-            // The points of the kind, under their DXF codes 10 and 13 to 16; an angle of 50 or 52 and the leader length.
-            var points = new double[17][];
+            // The points of the kind, under their DXF codes 10 and 13 to 17; angles/parameters and flags for arc/jogged dims.
+            var points = new double[18][];
             double rotation = 0.0;
             double oblique = 0.0;
             double leader = 0.0;
+            bool arcIsPartial = false;
+            double arcStartParam = 0.0;
+            double arcEndParam = 0.0;
+            bool arcHasLeader = false;
+            double jogAngle = 0.0;
             int kind;
             string subclass;
             int extra = 0;
 
             switch (type)
             {
+                case -1:
+                    kind = R2018Plus ? 8 : 5;
+                    subclass = "AcDbArcDimension";
+                    points[10] = _data.Point3();
+                    points[13] = _data.Point3();
+                    points[14] = _data.Point3();
+                    points[15] = _data.Point3();
+                    arcIsPartial = _data.Bit();
+                    arcStartParam = _data.BitDouble();
+                    arcEndParam = _data.BitDouble();
+                    arcHasLeader = _data.Bit();
+                    points[16] = _data.Point3();
+                    points[17] = _data.Point3();
+                    break;
+                case -2:
+                    kind = 9;
+                    subclass = "AcDbRadialDimensionLarge";
+                    points[10] = _data.Point3();
+                    points[15] = _data.Point3();
+                    jogAngle = _data.BitDouble();
+                    points[13] = _data.Point3();
+                    points[14] = _data.Point3();
+                    break;
                 case 0x14:
                     kind = 6;
                     subclass = "AcDbOrdinateDimension";
@@ -2510,6 +2602,29 @@ namespace GeometryHelper.Dwg
             _object.Add(3, new DwgName(style, "Standard"));
             AddExtrusion(normal);
             _object.Add(100, subclass);
+
+            if (type == -1)
+            {
+                _object.AddPoint(13, points[13]);
+                _object.AddPoint(14, points[14]);
+                _object.AddPoint(15, points[15]);
+                _object.Add(70, arcIsPartial ? 1 : 0);
+                _object.Add(40, arcStartParam);
+                _object.Add(41, arcEndParam);
+                _object.Add(71, arcHasLeader ? 1 : 0);
+                _object.AddPoint(16, points[16]);
+                _object.AddPoint(17, points[17]);
+                return;
+            }
+
+            if (type == -2)
+            {
+                _object.AddPoint(13, points[13]);
+                _object.AddPoint(14, points[14]);
+                _object.AddPoint(15, points[15]);
+                _object.Add(40, jogAngle);
+                return;
+            }
 
             for (int code = 13; code <= 16; code++)
             {

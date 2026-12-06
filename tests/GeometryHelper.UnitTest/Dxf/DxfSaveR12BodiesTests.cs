@@ -773,6 +773,69 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void AnApplicationNameUpToThirtyOneCharacters_IsKeptWholeInR12_AndALongerOneIsCutToTwentySix()
+        {
+            DxfDatabase database = Drawing();
+            const string jogLine = "ACAD_DSTYLE_DIMJAG_POSITION";
+            const string thirtyOne = "APP_LEN_31_12345678901234567890";
+            const string spacedTwentySeven = "APP SPACE 27_12345678901234";
+            const string thirtyTwoA = "APPCOL_32_123456789012345678901A";
+            const string thirtyTwoB = "APPCOL_32_123456789012345678901B";
+            const string cleanThirtyOne = "APPCOL_31_1234567890123456789_X";
+            const string dirtyThirtyOne = "APPCOL 31_1234567890123456789_X";
+            const string layerTwentySeven = "LAY_27_CHARS_12345678901234";
+
+            database.LayerTable.Add(new DxfLayerTableRecord { Name = layerTwentySeven });
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0)) { Layer = layerTwentySeven };
+            database.ModelSpace.AppendEntity(line);
+            line.XData = new[]
+            {
+                new DxfTypedValue(1001, jogLine),
+                new DxfTypedValue(1070, "387"),
+                new DxfTypedValue(1001, thirtyOne),
+                new DxfTypedValue(1000, "a"),
+                new DxfTypedValue(1001, spacedTwentySeven),
+                new DxfTypedValue(1000, "b"),
+                new DxfTypedValue(1001, thirtyTwoA),
+                new DxfTypedValue(1000, "c"),
+                new DxfTypedValue(1001, thirtyTwoB),
+                new DxfTypedValue(1000, "d"),
+                new DxfTypedValue(1001, cleanThirtyOne),
+                new DxfTypedValue(1000, "e"),
+                new DxfTypedValue(1001, dirtyThirtyOne),
+                new DxfTypedValue(1000, "f"),
+            };
+
+            Dictionary<string, List<Record>> sections = Sections(R12(database));
+            string[] appIds = sections["TABLES"].Where(r => r.Type == "APPID").Select(r => r.First(2)).ToArray();
+            Record drawn = sections["ENTITIES"].Single(r => r.Type == "LINE" && r.First(5) == line.Handle);
+            string[] xdataApps = drawn.Groups.Where(g => g.Key == 1001).Select(g => g.Value).ToArray();
+
+            // AutoCAD 2021 DXFOUT R12 keeps APPID names up to 31 characters (such as ACAD_DSTYLE_DIMJAG_POSITION, 27), cuts
+            // names of 32 or more (and colliding 31-character names) to 26, and still cuts every other table at 26.
+            string[] expectedApps =
+            {
+                "ACAD_DSTYLE_DIMJAG_POSITION",
+                "APP_LEN_31_12345678901234567890",
+                "APP_SPACE_27_12345678901234",
+                "APPCOL_32_1234567890123456",
+                "APPCOL_32_1234567890123450",
+                "APPCOL_31_1234567890123456789_X",
+                "APPCOL_31_1234567890123456",
+            };
+
+            Assert.Equal(expectedApps, xdataApps);
+
+            foreach (string expected in expectedApps)
+            {
+                Assert.Contains(expected, appIds);
+            }
+
+            Assert.Equal("LAY_27_CHARS_1234567890123", drawn.First(8));
+            Assert.Contains(sections["TABLES"], r => r.Type == "LAYER" && r.First(2) == "LAY_27_CHARS_1234567890123");
+        }
+
+        [Fact]
         public void EveryApplicationAnEntityNamesInItsExtendedData_IsInTheTableOfApplications()
         {
             DxfDatabase database = Drawing();

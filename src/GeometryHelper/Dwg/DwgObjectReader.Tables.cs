@@ -90,7 +90,7 @@ namespace GeometryHelper.Dwg
             bool overlay = _data.Bit();
             flags |= reference ? 4 : 0;
             flags |= overlay ? 8 : 0;
-            _data.Bit();
+            bool unloaded = _data.Bit();
             int owned = R2004Plus && !reference && !overlay ? Count(_data.BitLong()) : 0;
             double[] basePoint = _data.Point3();
             byte[] path = T();
@@ -157,16 +157,18 @@ namespace GeometryHelper.Dwg
             }
 
             _object.BlockFlags = flags;
-            _object.BlockBody = new List<DwgGroup>
+            _object.BlockBody = new List<DwgGroup> { new DwgGroup(2, _object.RecordName), new DwgGroup(70, flags) };
+
+            if (unloaded)
             {
-                new DwgGroup(2, _object.RecordName),
-                new DwgGroup(70, flags),
-                new DwgGroup(10, basePoint[0]),
-                new DwgGroup(20, basePoint[1]),
-                new DwgGroup(30, basePoint[2]),
-                new DwgGroup(3, _object.RecordName),
-                new DwgGroup(1, path),
-            };
+                _object.BlockBody.Add(new DwgGroup(71, 1));
+            }
+
+            _object.BlockBody.Add(new DwgGroup(10, basePoint[0]));
+            _object.BlockBody.Add(new DwgGroup(20, basePoint[1]));
+            _object.BlockBody.Add(new DwgGroup(30, basePoint[2]));
+            _object.BlockBody.Add(new DwgGroup(3, _object.RecordName));
+            _object.BlockBody.Add(new DwgGroup(1, path));
 
             if (description.Length > 0)
             {

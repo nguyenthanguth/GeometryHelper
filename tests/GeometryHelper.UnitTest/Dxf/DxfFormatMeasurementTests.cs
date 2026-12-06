@@ -184,7 +184,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("\u00D860.00", dim.FormatMeasurement(60.0, string.Empty));
             dim.Dimpost = string.Empty;
 
-            // DIMAPOST: architectural units, DIMALT on, DIMALTF 25.4, DIMALTD 2 and DIMAPOST mm write 10 units as 10"[254.00mm].
+            // DIMAPOST: architectural units, DIMALT on, DIMALTF 25.4, DIMALTD 2 and DIMAPOST mm write 10 units as 10" [254.00mm].
             dim.Dimlunit = 4;
             dim.Dimdec = 4;
             dim.Dimalt = true;
@@ -193,15 +193,15 @@ namespace GeometryHelper.UnitTest.Dxf
             dim.Dimaltu = 2;
             dim.Dimaltz = 0;
             dim.Dimapost = "mm";
-            Assert.Equal("10\"[254.00mm]", dim.FormatMeasurement(10.0, string.Empty));
+            Assert.Equal("10\" [254.00mm]", dim.FormatMeasurement(10.0, string.Empty));
             dim.Dimapost = "~[] mm";
-            Assert.Equal("10\"[~254.00 mm]", dim.FormatMeasurement(10.0, string.Empty));
+            Assert.Equal("10\" [~254.00 mm]", dim.FormatMeasurement(10.0, string.Empty));
 
-            // [] in the text stands for the alternate measurement, which then follows nowhere else; <> for the primary alone.
+            // [] in the text stands for the bracketed alternate measurement only when <> is also present; without <> it stays literal.
             dim.Dimapost = "mm";
-            Assert.Equal("10\" (254.00mm)", dim.FormatMeasurement(10.0, "<> ([])"));
-            Assert.Equal("10\"[254.00mm] TYP", dim.FormatMeasurement(10.0, "<> TYP"));
-            Assert.Equal("254.00mm []", dim.FormatMeasurement(10.0, "[] []"));
+            Assert.Equal("10\" ( [254.00mm])", dim.FormatMeasurement(10.0, "<> ([])"));
+            Assert.Equal("10\" [254.00mm] TYP", dim.FormatMeasurement(10.0, "<> TYP"));
+            Assert.Equal("[] []", dim.FormatMeasurement(10.0, "[] []"));
             dim.Dimalt = false;
             Assert.Equal("10\" []", dim.FormatMeasurement(10.0, "<> []"));
         }

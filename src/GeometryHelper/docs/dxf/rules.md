@@ -237,8 +237,8 @@ written without its version (280 of AcDbDimension), which R2010 brought and Auto
 A HATCH copied into a drawing of another version is written as that version writes it, the count of fit points of a spline
 edge as the version has it and a gradient dropped before R2004, as AutoCAD's SAVEAS drops it.
 
-What a drawing of an older version has no room for is left out of what is copied into it, as AutoCAD's SAVEAS to that version
-leaves it out, and said in the log at Debug: an override of a dimension style (ACAD DSTYLE) of a variable the version has not,
+What a drawing of an older version has no room for is left out of what is copied into it, and said in the log at Debug
+(saving keeps a dimension style override, as AutoCAD's SAVEAS to R2000-R2007 keeps it; only copying leaves it out): an override of a dimension style (ACAD DSTYLE) of a variable the version has not,
 as DIMLTYPE and DIMFXLEN of R2007 on a dimension copied or made in code for a drawing of R2000, or DIMDEC of R2000 for one of
 R12; and a group of a dimension style or a layer copied by name with an entity that the version has not, as a DIMSTYLE's
 DIMFXLEN (49), DIMJOGANG (50), DIMTFILL (69), DIMTFILLCLR (its second 70), DIMFXLENON (290), linetypes (345 to 347) and

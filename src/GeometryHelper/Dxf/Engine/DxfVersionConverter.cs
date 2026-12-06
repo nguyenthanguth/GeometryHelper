@@ -232,21 +232,6 @@ namespace GeometryHelper.Dxf
 
             while (at < text.Length)
             {
-                if (state.ExpectSectionName)
-                {
-                    string nameLine = NextLine(text, ref at);
-                    string name = NextLine(text, ref at);
-                    lineNumber += 2;
-
-                    if (name == null || nameLine == null)
-                    {
-                        throw new FormatException("A section has no name.");
-                    }
-
-                    state.Take(2, name);
-                    continue;
-                }
-
                 int codeStart = at;
                 int codeEnd = EndOfLine(text, ref at);
                 string value = NextValue(text, ref at);
@@ -322,6 +307,11 @@ namespace GeometryHelper.Dxf
             {
                 if (ExpectSectionName)
                 {
+                    if (code == 999)
+                    {
+                        return true;
+                    }
+
                     ExpectSectionName = false;
                     _section = new Section(value);
                     _owner._sections.Add(_section);
@@ -416,27 +406,6 @@ namespace GeometryHelper.Dxf
             take(0, "EOF");
         }
 
-        private static string NextLine(string text, ref int at)
-        {
-            if (at >= text.Length)
-            {
-                return null;
-            }
-
-            int end = text.IndexOf('\n', at);
-            int next = end < 0 ? text.Length : end + 1;
-
-            if (end < 0)
-            {
-                end = text.Length;
-            }
-
-            int stop = end > at && text[end - 1] == '\r' ? end - 1 : end;
-            string line = text.Substring(at, stop - at);
-            at = next;
-            return line;
-        }
-
         /// <summary>Where the line at a place ends, a carriage return before its line feed left out, and the place moved to the next line.</summary>
         private static int EndOfLine(string text, ref int at)
         {
@@ -453,7 +422,7 @@ namespace GeometryHelper.Dxf
             return stop;
         }
 
-        /// <summary>The next line as a value, as <see cref="NextLine"/> reads it, one read already kept as it was; null at the end of the text.</summary>
+        /// <summary>The next line as a value, one read already kept as it was; null at the end of the text.</summary>
         private string NextValue(string text, ref int at)
         {
             if (at >= text.Length)
@@ -596,9 +565,12 @@ namespace GeometryHelper.Dxf
                 {
                     if (expectSection)
                     {
-                        expectSection = false;
-                        inSection = true;
-                        entities |= value.Trim() == "ENTITIES";
+                        if (code != 999)
+                        {
+                            expectSection = false;
+                            inSection = true;
+                            entities |= value.Trim() == "ENTITIES";
+                        }
                     }
                     else if (!inSection)
                     {

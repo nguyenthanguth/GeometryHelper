@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Enums;
 using GeometryHelper.Geometry;
@@ -569,7 +570,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 whole.Substring(0, whole.LastIndexOf("  0\nEOF", StringComparison.Ordinal)) + " 10\n",
                 "  0\nSECTION\nabc\nENTITIES\n  0\nENDSEC\n  0\nEOF\n",
                 G(0, "SECTION", 2, "HEADER", 0, "SECTION", 2, "ENTITIES", 0, "ENDSEC", 0, "EOF"),
-                G(0, "SECTION", 999, "a comment", 2, "ENTITIES", 0, "ENDSEC", 0, "EOF"),
+                G(0, "SECTION", 999, "a comment", 0, "ENDSEC", 0, "EOF"),
+                G(0, "SECTION", 999, "a comment"),
                 G(0, "SECTION", 2, "HEADER", 0, "ENDSEC", 0, "EOF"),
                 G(0, "LINE", 0, "EOF"),
                 G(0, "ENDSEC", 0, "EOF"),
@@ -587,6 +589,79 @@ namespace GeometryHelper.UnitTest.Dxf
                     expected,
                     Assert.Throws<FormatException>(() => DxfModel.Opened(Encoding.ASCII.GetBytes(text))).Message
                 );
+            }
+        }
+
+        [Fact]
+        public void ACommentBetweenSectionAndItsName_IsSkippedByAllThreeReaders_AndSurvivesConversionAndDwg()
+        {
+            // AutoCAD 2021 opens a DXF with 999 comments between 0 SECTION and 2 HEADER / 2 ENTITIES with 0 audit errors.
+            string minimal = G(
+                0,
+                "SECTION",
+                999,
+                "a comment before entities",
+                999,
+                "a second comment",
+                2,
+                "ENTITIES",
+                0,
+                "LINE",
+                8,
+                "0",
+                10,
+                "0",
+                20,
+                "0",
+                11,
+                "10",
+                21,
+                "0",
+                0,
+                "ENDSEC",
+                0,
+                "EOF"
+            );
+
+            DxfDocument readerDoc = DxfReader.Parse(minimal);
+            DxfDatabase parsedDb = DxfDatabase.Parse(minimal);
+            DxfDatabase openedDb = DxfModel.Opened(Encoding.ASCII.GetBytes(minimal));
+
+            Assert.Single(readerDoc.Shapes);
+            Assert.Single(parsedDb.ModelSpace);
+            Assert.Single(openedDb.ModelSpace);
+            Assert.Equal(minimal, parsedDb.ToText());
+
+            // Also with a 999 comment before 2 HEADER and before 2 ENTITIES in an R2018 drawing, plus version conversion and DWG.
+            var source = new DxfDatabase("AC1032");
+            source.ModelSpace.AppendEntity(new DxfLine(GeoPoint3.Origin, new GeoPoint3(10, 0, 0)));
+            string commented = source
+                .ToText()
+                .Replace("  0\nSECTION\n  2\nHEADER\n", "  0\nSECTION\n999\nbefore header\n  2\nHEADER\n")
+                .Replace("  0\nSECTION\n  2\nENTITIES\n", "  0\nSECTION\n999\nbefore entities\n  2\nENTITIES\n");
+
+            Assert.Single(DxfReader.Parse(commented).Shapes);
+            DxfDatabase fullParsed = DxfDatabase.Parse(commented);
+            DxfDatabase fullOpened = DxfModel.Opened(Encoding.UTF8.GetBytes(commented));
+            Assert.Equal("AC1032", fullParsed.Version);
+            Assert.Equal("AC1032", fullOpened.Version);
+            Assert.Single(fullParsed.ModelSpace);
+            Assert.Single(fullOpened.ModelSpace);
+
+            using (var r2000 = new MemoryStream())
+            {
+                fullParsed.Save(r2000, "AC1015");
+                DxfDatabase converted = DxfModel.Opened(r2000.ToArray());
+                Assert.Equal("AC1015", converted.Version);
+                Assert.Single(converted.ModelSpace);
+            }
+
+            using (var dwgStream = new MemoryStream())
+            {
+                DwgWriter.Write(fullParsed, dwgStream);
+                dwgStream.Position = 0;
+                DxfDatabase fromDwg = DwgReader.Open(dwgStream);
+                Assert.Single(fromDwg.ModelSpace);
             }
         }
 

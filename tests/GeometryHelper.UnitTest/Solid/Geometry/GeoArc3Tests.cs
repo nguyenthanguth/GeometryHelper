@@ -286,5 +286,31 @@ namespace GeometryHelper.UnitTest.Solid
                 Assert.True(point.Z >= tiltedBox.Min.Z - 1E-8 && point.Z <= tiltedBox.Max.Z + 1E-8);
             }
         }
+
+        [Theory]
+        [InlineData(1E160)]
+        [InlineData(1E200)]
+        [InlineData(1E300)]
+        public void AHugeArc_UnderNonUniformScaling_ThrowsInvalidOperationExceptionNotArgumentOutOfRange(double radius)
+        {
+            var arc = new GeoArc3(GeoPoint3.Origin, GeoVector3.ZAxis, radius, 0.0, Math.PI);
+
+            Assert.Throws<InvalidOperationException>(() => arc.TransformBy(GeoTransform3.Scaling(2.0, 1.0, 1.0)));
+        }
+
+        [Theory]
+        [InlineData(1E160)]
+        [InlineData(1E200)]
+        [InlineData(1E300)]
+        public void ABulgedEdge_UnderHugeNonUniformScaling_ThrowsInvalidOperationExceptionNotArgumentOutOfRange(
+            double scale
+        )
+        {
+            var unitEdge = new GeoEdge3(GeoPoint3.Origin, new GeoPoint3(1.0, 0.0, 0.0), 1.0, GeoVector3.ZAxis);
+
+            Assert.Throws<InvalidOperationException>(() =>
+                unitEdge.TransformBy(GeoTransform3.Scaling(2.0 * scale, scale, scale))
+            );
+        }
     }
 }

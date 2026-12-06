@@ -326,6 +326,8 @@ namespace GeometryHelper.UnitTest.Dxf
             dim.Dimzin = 0;
             dim.Dimpost = string.Empty;
             dim.Dimalt = false;
+            dim.Dimtol = false;
+            dim.Dimlim = false;
             dim.Dimlunit = 4;
             dim.Dimdec = 4;
             dim.Dimfrac = 0;

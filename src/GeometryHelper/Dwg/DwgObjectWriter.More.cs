@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
 {
@@ -35,7 +36,8 @@ namespace GeometryHelper.Dwg
                 _data.BitDouble(leader.Double(41));
             }
 
-            _data.Bit(leader.Int(74) != 0);
+            // AutoCAD defaults DXF group 74 (hooklineonxdir) to 1 when omitted (as AutoCAD DXFOUT omits it for 74=1).
+            _data.Bit(leader.Int(74, 1) != 0);
             _data.Bit(leader.Int(71, 1) != 0);
             _data.BitShort(0);
             _data.Bit(false);
@@ -50,7 +52,7 @@ namespace GeometryHelper.Dwg
             _data.Point3(tolerance.Point(10));
             _data.Point3(tolerance.Point(11, 1));
             _data.Point3(tolerance.Point(210, 0, 0, 1));
-            T(tolerance.Text(1));
+            T(DxfReader.Carets(tolerance.Text(1)));
             H(5, _drawing.HandleOf("DIMSTYLE", tolerance.Text(3, "Standard")));
         }
 

@@ -141,11 +141,8 @@ namespace GeometryHelper.Dxf
                     break;
             }
 
-            if (HasStyleOverrides(type))
-            {
-                DimensionOverrides(record);
-            }
-
+            // Dimension style overrides in ACAD DSTYLE extended data (including DIMJOGANG and other R2007/R2010
+            // variables) are kept across AC1015 to AC1032, as AutoCAD 2021's DXFOUT and SAVEAS keep them.
             Trim(record, type);
         }
 
@@ -1086,78 +1083,6 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        #endregion
-
-        #region Dimensions
-
-        /// <summary>Whether a kind keeps the overrides of its dimension style in its extended data: a dimension, a leader or a tolerance.</summary>
-        private static bool HasStyleOverrides(string type) =>
-            type == "DIMENSION"
-            || type == "ARC_DIMENSION"
-            || type == "LARGE_RADIAL_DIMENSION"
-            || type == "LEADER"
-            || type == "TOLERANCE";
-
-        /// <summary>
-        /// Takes the overrides of a dimension style (ACAD, DSTYLE) of the variables a later version brought out of the extended
-        /// data, each a 1070 naming the variable and the value after it, as AutoCAD's SaveAs leaves them out.
-        /// </summary>
-        private void DimensionOverrides(Record record)
-        {
-            List<Group> groups = record.Groups;
-            int dstyle = -1;
-
-            for (int i = 1; i + 1 < groups.Count; i++)
-            {
-                if (groups[i].Code == 1000 && groups[i].Value == "DSTYLE" && groups[i + 1].Code == 1002)
-                {
-                    dstyle = i + 2;
-                    break;
-                }
-            }
-
-            if (dstyle < 0)
-            {
-                return;
-            }
-
-            List<Group> kept = groups.GetRange(0, dstyle);
-            bool changed = false;
-            int at = dstyle;
-
-            while (at < groups.Count && groups[at].Code != 1002)
-            {
-                Group group = groups[at];
-
-                // A 1070 names a variable and the group after it holds its value; any other group stands by itself.
-                if (group.Code != 1070 || at + 1 >= groups.Count)
-                {
-                    kept.Add(group);
-                    at++;
-                    continue;
-                }
-
-                DxfDimVariable variable = Number(group.Value, out int code) ? DxfDimVariable.OfCode(code, false) : null;
-
-                if (variable != null && variable.Since > _target)
-                {
-                    changed = true;
-                }
-                else
-                {
-                    kept.Add(group);
-                    kept.Add(groups[at + 1]);
-                }
-
-                at += 2;
-            }
-
-            if (changed)
-            {
-                kept.AddRange(groups.GetRange(at, groups.Count - at));
-                record.Groups = kept;
-            }
-        }
         #endregion
 
         #region What a version holds that the record has not

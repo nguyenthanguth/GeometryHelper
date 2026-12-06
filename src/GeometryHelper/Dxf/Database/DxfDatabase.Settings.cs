@@ -19,12 +19,13 @@ namespace GeometryHelper.Dxf
         private string _filename;
         private string _originalFileName;
 
-        // What a number set has to be: any finite number, one of nought or more, or one above nought.
+        // What a number set has to be: any finite number, one of nought or more, one above nought, or one other than nought.
         private enum Bound
         {
             Finite,
             NonNegative,
             Positive,
+            NonZero,
         }
 
         /// <summary>
@@ -732,23 +733,36 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            string what = name.Substring(1) + " has to be a finite number";
+            CheckReal(name, value, bound, nameof(value));
+            Since(since, name);
+            Set(name, code, Numbers.Exact(value + 0.0));
+        }
+
+        private static void CheckReal(string variable, double value, Bound bound, string parameter)
+        {
+            string what = variable.Substring(1) + " has to be a finite number";
 
             if (bound == Bound.Positive)
             {
-                Guard.Positive(value, nameof(value), what + " above nought.");
+                Guard.Positive(value, parameter, what + " above nought.");
             }
             else if (bound == Bound.NonNegative)
             {
-                Guard.NonNegative(value, nameof(value), what + " of nought or more.");
+                Guard.NonNegative(value, parameter, what + " of nought or more.");
+            }
+            else if (bound == Bound.NonZero)
+            {
+                Guard.Finite(value, parameter, what + " other than nought.");
+
+                if (value == 0.0)
+                {
+                    throw new ArgumentOutOfRangeException(parameter, value, what + " other than nought.");
+                }
             }
             else
             {
-                Guard.Finite(value, nameof(value), what + ".");
+                Guard.Finite(value, parameter, what + ".");
             }
-
-            Since(since, name);
-            Set(name, code, Numbers.Exact(value + 0.0));
         }
 
         private void PutText(string name, int code, string value, string now, int since)

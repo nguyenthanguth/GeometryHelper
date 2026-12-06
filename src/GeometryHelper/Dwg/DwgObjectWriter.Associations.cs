@@ -687,5 +687,420 @@ namespace GeometryHelper.Dwg
             WriteParameterValueSet(groups, ref at, 307, 96, 141, 175);
             H(4, dependency);
         }
+
+        /// <summary>
+        /// Writes a standalone ACDBASSOCACTION (used by associative arrays): base action fields, dependencies with ownership
+        /// flags, and from R2013 the owned action parameters and value action parameters (before R2013 those live on the
+        /// action body's AcDbAssocParamBasedActionBody).
+        /// </summary>
+        private void WriteAssocActionObject()
+        {
+            List<KeyValuePair<int, string>> groups = Sequence();
+            int at = 0;
+            int sourceVersion = Whole(groups, ref at, 90);
+            int status = Whole(groups, ref at, 90);
+            ulong network = DwgRecord.Hex(Take(groups, ref at, 330, "0"));
+            ulong body = DwgRecord.Hex(Take(groups, ref at, 360, "0"));
+            int actionIndex = Whole(groups, ref at, 90);
+            int maxDepIndex = Whole(groups, ref at, 90);
+            int depCount = Math.Max(0, Whole(groups, ref at, 90));
+            var deps = new List<KeyValuePair<bool, ulong>>(depCount);
+
+            for (int i = 0; i < depCount && at < groups.Count; i++)
+            {
+                bool owned = groups[at].Key == 360;
+                ulong handle = DwgRecord.Hex(groups[at++].Value);
+
+                if (_written.Contains(handle))
+                {
+                    deps.Add(new KeyValuePair<bool, ulong>(owned, handle));
+                }
+            }
+
+            int targetVersion = ActionVersion;
+            _data.BitLong(targetVersion);
+            _data.BitLong(status);
+            _data.BitLong(actionIndex);
+            _data.BitLong(maxDepIndex);
+            _data.BitLong(deps.Count);
+
+            foreach (KeyValuePair<bool, ulong> dep in deps)
+            {
+                _data.Bit(dep.Key);
+            }
+
+            H(4, network);
+            H(3, body);
+
+            foreach (KeyValuePair<bool, ulong> dep in deps)
+            {
+                H(dep.Key ? 3 : 4, dep.Value);
+            }
+
+            if (targetVersion >= 2)
+            {
+                if (sourceVersion >= 2)
+                {
+                    WriteAssocActionParams(groups, ref at);
+                }
+                else
+                {
+                    DwgRecord bodyRecord = _drawing.Find(body);
+                    List<KeyValuePair<int, string>> bodyParams =
+                        bodyRecord != null ? SequenceOf(bodyRecord, "AcDbAssocParamBasedActionBody") : null;
+
+                    if (bodyParams != null && bodyParams.Count > 0)
+                    {
+                        int bAt = 0;
+                        Whole(bodyParams, ref bAt, 90);
+                        WriteAssocActionParams(bodyParams, ref bAt);
+                    }
+                    else
+                    {
+                        _data.BitLong(0);
+                        _data.BitLong(0);
+                        _data.BitLong(0);
+                        _data.BitLong(0);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Writes the owned action parameter list and value action parameter list shared between ACDBASSOCACTION (R2013+)
+        /// and ACDBASSOCARRAYACTIONBODY's AcDbAssocParamBasedActionBody (pre-R2013).
+        /// </summary>
+        private void WriteAssocActionParams(List<KeyValuePair<int, string>> groups, ref int at)
+        {
+            _data.BitLong(Whole(groups, ref at, 90));
+            int ownedCount = Math.Max(0, Whole(groups, ref at, 90));
+            var rawOwned = new List<ulong>(ownedCount);
+
+            for (int i = 0; i < ownedCount && at < groups.Count; i++)
+            {
+                rawOwned.Add(DwgRecord.Hex(Take(groups, ref at, 360, "0")));
+            }
+
+            List<ulong> ownedParams = Written(rawOwned);
+            _data.BitLong(ownedParams.Count);
+
+            foreach (ulong handle in ownedParams)
+            {
+                H(3, handle);
+            }
+
+            _data.BitLong(Whole(groups, ref at, 90));
+            int valCount = Math.Max(0, Whole(groups, ref at, 90));
+            _data.BitLong(valCount);
+
+            for (int i = 0; i < valCount && at < groups.Count; i++)
+            {
+                _data.BitLong(Whole(groups, ref at, 90));
+                T(Take(groups, ref at, 1));
+                _data.BitLong(Whole(groups, ref at, 90));
+                int nVals = Math.Max(0, Whole(groups, ref at, 90));
+                _data.BitLong(nVals);
+
+                for (int k = 0; k < nVals; k++)
+                {
+                    WriteAssocValue(groups, ref at, 1);
+                }
+
+                H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+                H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+            }
+        }
+
+        /// <summary>
+        /// Writes an ACDBASSOCARRAYACTIONBODY (rectangular, polar, or path associative array): action body version, pre-R2013
+        /// param-based section (taken from its own record or from its owner ACDBASSOCACTION), array parameters class, item
+        /// transforms and entity handles, and the 4x4 base transform matrix.
+        /// </summary>
+        private void WriteAssocArrayActionBody()
+        {
+            _data.BitLong(R2013Plus ? 2 : 1);
+
+            if (!R2013Plus)
+            {
+                List<KeyValuePair<int, string>> paramBody = SequenceOf(_record, "AcDbAssocParamBasedActionBody");
+
+                if (paramBody.Count > 0)
+                {
+                    int pAt = 0;
+                    _data.BitLong(Whole(paramBody, ref pAt, 90));
+                    WriteAssocActionParams(paramBody, ref pAt);
+                }
+                else
+                {
+                    _data.BitLong(0);
+                    DwgRecord owner = _drawing.Find(_record.Owner);
+                    List<KeyValuePair<int, string>> ownerGroups =
+                        owner != null ? SequenceOf(owner, "AcDbAssocAction") : null;
+
+                    if (
+                        ownerGroups != null
+                        && ownerGroups.Count > 0
+                        && TryAdvancePastActionDeps(ownerGroups, out int oAt)
+                    )
+                    {
+                        WriteAssocActionParams(ownerGroups, ref oAt);
+                    }
+                    else
+                    {
+                        _data.BitLong(0);
+                        _data.BitLong(0);
+                        _data.BitLong(0);
+                        _data.BitLong(0);
+                    }
+                }
+            }
+
+            List<KeyValuePair<int, string>> groups = SequenceFrom(_record, "AcDbAssocArrayActionBody");
+            int at = 0;
+            _data.BitLong(Whole(groups, ref at, 90));
+            T(Take(groups, ref at, 1));
+            _data.BitLong(Whole(groups, ref at, 90));
+            int itemCount = Math.Max(0, Whole(groups, ref at, 90));
+            _data.BitLong(itemCount);
+            T(Take(groups, ref at, 1));
+
+            for (int i = 0; i < itemCount && at < groups.Count; i++)
+            {
+                _data.BitLong(Whole(groups, ref at, 90));
+                _data.BitLong(Whole(groups, ref at, 90));
+                _data.BitLong(Whole(groups, ref at, 90));
+                _data.BitLong(Whole(groups, ref at, 90));
+                int flags = Whole(groups, ref at, 90);
+                _data.BitLong(flags);
+
+                if ((flags & 4) != 0)
+                {
+                    for (int k = 0; k < 16; k++)
+                    {
+                        _data.BitDouble(Real(groups, ref at, 40));
+                    }
+                }
+                else
+                {
+                    _data.Point3(Point(groups, ref at, 11));
+                }
+
+                H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+            }
+
+            for (int k = 0; k < 16; k++)
+            {
+                _data.BitDouble(Real(groups, ref at, 40));
+            }
+        }
+
+        private void WriteAssocActionParamHead(List<KeyValuePair<int, string>> groups, ref int at)
+        {
+            int first = Whole(groups, ref at, 90);
+            int flags = at < groups.Count && groups[at].Key == 90 ? Whole(groups, ref at, 90) : first;
+            string name = Take(groups, ref at, 1);
+
+            if (R2013Plus)
+            {
+                _data.BitLong(1);
+                _data.BitLong(flags);
+            }
+            else
+            {
+                _data.BitLong(flags);
+            }
+
+            T(name);
+            _data.BitLong(Whole(groups, ref at, 90));
+            H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+        }
+
+        /// <summary>Writes an ACDBASSOCVERTEXACTIONPARAM: param header, version, and 3D point.</summary>
+        private void WriteAssocVertexActionParam()
+        {
+            List<KeyValuePair<int, string>> groups = Sequence();
+            int at = 0;
+            WriteAssocActionParamHead(groups, ref at);
+            _data.BitLong(Whole(groups, ref at, 90));
+            _data.Point3(Point(groups, ref at, 10));
+        }
+
+        /// <summary>Writes an ACDBASSOCEDGEACTIONPARAM: param header, version, subent handle, and optional AcGeCurve3d path.</summary>
+        private void WriteAssocEdgeActionParam()
+        {
+            List<KeyValuePair<int, string>> groups = Sequence();
+            int at = 0;
+            WriteAssocActionParamHead(groups, ref at);
+            _data.BitLong(Whole(groups, ref at, 90));
+            H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+            bool hasGeometry = Whole(groups, ref at, 290) != 0;
+            _data.Bit(hasGeometry);
+
+            if (hasGeometry)
+            {
+                WriteAssocEdgeCurve(groups, ref at);
+            }
+        }
+
+        private void WriteAssocEdgeCurve(List<KeyValuePair<int, string>> groups, ref int at)
+        {
+            int curveType = Whole(groups, ref at, 90);
+            _data.BitLong(curveType);
+
+            if (curveType == 47)
+            {
+                int count = Math.Max(0, Whole(groups, ref at, 90));
+                _data.BitLong(count);
+
+                for (int i = 0; i < count; i++)
+                {
+                    WriteAssocEdgeCurve(groups, ref at);
+                }
+            }
+            else
+            {
+                _data.Point3(Point(groups, ref at, 10));
+                _data.Point3(Point(groups, ref at, 10));
+            }
+        }
+
+        /// <summary>Whether every AcGeCurve3d embedded in an ACDBASSOCEDGEACTIONPARAM is of a supported curve kind.</summary>
+        private static bool EdgeCurvesAreKnown(DwgRecord record)
+        {
+            List<KeyValuePair<int, string>> edge = SequenceOf(record, "AcDbAssocEdgeActionParam");
+            int at = 0;
+
+            if (edge.Count == 0)
+            {
+                return true;
+            }
+
+            Whole(edge, ref at, 90);
+            Take(edge, ref at, 330, "0");
+
+            if (at >= edge.Count || edge[at].Key != 290 || Whole(edge, ref at, 290) == 0)
+            {
+                return true;
+            }
+
+            return CheckEdgeCurveKnown(edge, ref at, 0);
+        }
+
+        private static bool CheckEdgeCurveKnown(List<KeyValuePair<int, string>> groups, ref int at, int depth)
+        {
+            if (depth > 8 || at >= groups.Count || groups[at].Key != 90)
+            {
+                return false;
+            }
+
+            int curveType = Whole(groups, ref at, 90);
+
+            if (curveType == 47)
+            {
+                if (at >= groups.Count || groups[at].Key != 90)
+                {
+                    return false;
+                }
+
+                int count = Whole(groups, ref at, 90);
+
+                if (count < 0)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < count; i++)
+                {
+                    if (!CheckEdgeCurveKnown(groups, ref at, depth + 1))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            if (curveType == 21 || curveType == 22 || curveType == 23)
+            {
+                Point(groups, ref at, 10);
+                Point(groups, ref at, 10);
+                return true;
+            }
+
+            return false;
+        }
+
+        private static List<KeyValuePair<int, string>> SequenceOf(DwgRecord record, string subclass)
+        {
+            var result = new List<KeyValuePair<int, string>>();
+            bool inside = false;
+
+            foreach (KeyValuePair<int, string> group in record.Body)
+            {
+                if (group.Key == 100)
+                {
+                    inside = group.Value.Trim() == subclass;
+                    continue;
+                }
+
+                if (inside)
+                {
+                    result.Add(group);
+                }
+            }
+
+            return result;
+        }
+
+        private static List<KeyValuePair<int, string>> SequenceFrom(DwgRecord record, string subclass)
+        {
+            var result = new List<KeyValuePair<int, string>>();
+            bool started = false;
+
+            foreach (KeyValuePair<int, string> group in record.Body)
+            {
+                if (group.Key == 100)
+                {
+                    if (!started && group.Value.Trim() == subclass)
+                    {
+                        started = true;
+                    }
+
+                    continue;
+                }
+
+                if (started)
+                {
+                    result.Add(group);
+                }
+            }
+
+            return result;
+        }
+
+        private static bool TryAdvancePastActionDeps(List<KeyValuePair<int, string>> groups, out int at)
+        {
+            at = 0;
+            int version = Whole(groups, ref at, 90);
+
+            if (version < 2)
+            {
+                return false;
+            }
+
+            Whole(groups, ref at, 90);
+            Take(groups, ref at, 330, "0");
+            Take(groups, ref at, 360, "0");
+            Whole(groups, ref at, 90);
+            Whole(groups, ref at, 90);
+            int depCount = Math.Max(0, Whole(groups, ref at, 90));
+
+            for (int i = 0; i < depCount && at < groups.Count; i++)
+            {
+                at++;
+            }
+
+            return at < groups.Count;
+        }
     }
 }

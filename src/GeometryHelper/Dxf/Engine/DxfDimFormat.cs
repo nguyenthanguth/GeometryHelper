@@ -7,13 +7,15 @@ namespace GeometryHelper.Dxf
 {
     /// <summary>
     /// The text of a dimension's measurement, as AutoCAD writes it from the variables of its style: a length by DIMLFAC,
-    /// DIMRND, DIMLUNIT, DIMDEC, DIMZIN, DIMDSEP, DIMFRAC and DIMPOST, its alternate units after it in brackets where DIMALT is
-    /// on; an angle by DIMAUNIT, DIMADEC, DIMAZIN, DIMDSEP and DIMPOST.
+    /// DIMRND, DIMLUNIT, DIMDEC, DIMZIN, DIMDSEP, DIMFRAC and DIMPOST, with tolerances or limits by DIMTOL, DIMLIM, DIMTP,
+    /// DIMTM, DIMTOLJ, DIMTDEC, DIMTZIN, DIMTFAC, DIMTXT and DIMSCALE, and its alternate units after it in brackets where
+    /// DIMALT is on (with DIMALTTD and DIMALTTZ for alternate tolerances and limits); an angle by DIMAUNIT, DIMADEC,
+    /// DIMAZIN, DIMDSEP and DIMPOST.
     /// </summary>
     /// <remarks>
-    /// A number is rounded as a .NET decimal of its 15 significant figures, half away from nought, so that 2.675 to two places
-    /// is 2.68 and the text is the same under .NET Framework and .NET: the double nearest 2.675 lies just below it, and is read
-    /// as the 2.675 its 15 figures give.
+    /// A number is rounded as a .NET decimal of its 15 significant figures, half away from nought for decimal places (so that
+    /// 2.675 to two places is 2.68 under .NET Framework and .NET alike) and half to even for DIMRND and DIMALTRND steps (so
+    /// that 2.5 to a step of 5 is 0 and 7.5 is 10, as AutoCAD 2021 rounds them).
     /// </remarks>
     internal static class DxfDimFormat
     {
@@ -35,9 +37,12 @@ namespace GeometryHelper.Dxf
         /// The text a dimension of the variables given writes for a measurement and a text of its own: the measurement for an
         /// empty or null text, none for a single space, else the text with its first <c>&lt;&gt;</c> made the measurement. An
         /// angle, in radians, is written by the angular variables; a length is multiplied by DIMLFAC (a negative one taken as its
-        /// size in paper space and as 1 elsewhere, as AutoCAD takes it), rounded by DIMRND and written in DIMLUNIT, and where
-        /// DIMALT is on its alternate measurement follows it in brackets, or, where the text holds <c>[]</c>, stands there in
-        /// their place, as AutoCAD places the alternate measurement.
+        /// size in paper space and as 1 elsewhere, as AutoCAD takes it), rounded by DIMRND (half to even) and written in
+        /// DIMLUNIT. Tolerances (DIMTOL) and limits (DIMLIM) use DIMTP, DIMTM, DIMTDEC, DIMTZIN, DIMTFAC (as absolute MTEXT
+        /// height from the text style's fixed height when positive, else DIMTXT * DIMSCALE) and DIMTOLJ (prepending
+        /// <c>\A1;</c> or <c>\A2;</c> only when tolerances or limits are on). Where DIMALT is on, alternate units follow after a
+        /// space in brackets (scaled brackets when stacked and taller than the text), or replace the first <c>[]</c> when the
+        /// text also holds <c>&lt;&gt;</c>; a <c>[]</c> without <c>&lt;&gt;</c> is left literal.
         /// </summary>
         /// <param name="dimensionText">The text of the dimension's own.</param>
         /// <param name="measurement">The measurement, finite.</param>
@@ -50,6 +55,20 @@ namespace GeometryHelper.Dxf
             bool angular,
             bool paperSpace,
             Func<string, object> value
+        ) => Text(dimensionText, measurement, angular, paperSpace, value, null);
+
+        /// <summary>
+        /// Formats a measurement as <see cref="Text(string, double, bool, bool, Func{string, object})"/> does, placing an
+        /// optional dimension-kind prefix (<c>R</c>, <c>∅</c>) before the formatted measurement (after any leading <c>\A</c>
+        /// alignment code) unless the post string contains its placeholder (<c>&lt;&gt;</c> / <c>[]</c>).
+        /// </summary>
+        internal static string Text(
+            string dimensionText,
+            double measurement,
+            bool angular,
+            bool paperSpace,
+            Func<string, object> value,
+            string prefix
         )
         {
             if (dimensionText == " ")
@@ -59,34 +78,78 @@ namespace GeometryHelper.Dxf
 
             string post = (string)value("Dimpost");
             char separator = (char)value("Dimdsep");
+            bool tol = (bool)value("Dimtol");
+            bool lim = !tol && (bool)value("Dimlim");
+            double tp = tol || lim ? (double)value("Dimtp") : 0.0;
+            double tm = tol || lim ? (double)value("Dimtm") : 0.0;
+            double tfac = (double)value("Dimtfac");
+            double scale = tol || lim ? (double)value("Dimscale") : 1.0;
+            double fixedHeight =
+                (tol || lim) && value("Dimtxsty") is DxfTextStyleTableRecord textStyle && textStyle.TextSize > 0.0
+                    ? textStyle.TextSize
+                    : 0.0;
+            double textHeight =
+                !(tol || lim) ? 0.0
+                : fixedHeight > 0.0 ? fixedHeight
+                : (double)value("Dimtxt") * (scale > 0.0 ? scale : 1.0);
+            double tolHeight = textHeight * tfac;
+            bool symmetric = tol && Math.Abs(tp - tm) <= 1E-12;
+            bool stacked = lim || (tol && !symmetric);
             string primary;
             string alternate = null;
 
             if (angular)
             {
+                int angUnits = (int)value("Dimaunit");
                 int places = (int)value("Dimadec");
                 places = places < 0 ? (int)value("Dimdec") : places;
-                primary = Post(
-                    Angle(measurement, (int)value("Dimaunit"), places, (int)value("Dimazin"), separator),
+                int azin = (int)value("Dimazin");
+                double toRad =
+                    angUnits == 2 ? Math.PI / 200.0
+                    : angUnits == 3 ? 1.0
+                    : Math.PI / 180.0;
+                Func<double, string> formatAngle = v => Angle(v, angUnits, places, azin, separator);
+                primary = FormatWithTolerance(
+                    formatAngle,
+                    formatAngle,
+                    measurement,
+                    tp * toRad,
+                    tm * toRad,
+                    tol,
+                    lim,
+                    symmetric,
+                    tfac,
+                    tolHeight,
                     post,
-                    "<>"
+                    "<>",
+                    prefix
                 );
             }
             else
             {
                 double length = ScaleLength(measurement, (double)value("Dimlfac"), paperSpace);
+                double rounded = Round(length, (double)value("Dimrnd"));
+                int lunit = (int)value("Dimlunit");
+                int dec = (int)value("Dimdec");
+                int zin = (int)value("Dimzin");
                 int fraction = (int)value("Dimfrac");
-                double stack = (double)value("Dimtfac");
-                primary = Length(
-                    Round(length, (double)value("Dimrnd")),
-                    (int)value("Dimlunit"),
-                    (int)value("Dimdec"),
-                    (int)value("Dimzin"),
-                    separator,
-                    fraction,
-                    stack
+                int tdec = tol || lim ? (int)value("Dimtdec") : dec;
+                int tzin = tol || lim ? (int)value("Dimtzin") : zin;
+                primary = FormatWithTolerance(
+                    v => Length(v, lunit, dec, zin, separator, fraction, tfac),
+                    v => Length(v, lunit, tdec, tzin, separator, 2, tfac),
+                    rounded,
+                    tp,
+                    tm,
+                    tol,
+                    lim,
+                    symmetric,
+                    tfac,
+                    tolHeight,
+                    post,
+                    "<>",
+                    prefix
                 );
-                primary = Post(primary, post, "<>");
 
                 if ((bool)value("Dimalt"))
                 {
@@ -102,41 +165,181 @@ namespace GeometryHelper.Dxf
                         alternateUnits == 6 || alternateUnits == 7 ? 2
                         : fraction == 2 ? 0
                         : fraction;
-                    double size = Round(length * (double)value("Dimaltf"), (double)value("Dimaltrnd"));
-                    string text = Length(
+                    double altFactor = (double)value("Dimaltf");
+                    double size = Round(length * altFactor, (double)value("Dimaltrnd"));
+                    int altd = (int)value("Dimaltd");
+                    int altz = (int)value("Dimaltz");
+                    int alttd = tol || lim ? (int)value("Dimalttd") : altd;
+                    int alttz = tol || lim ? (int)value("Dimalttz") : altz;
+                    alternate = FormatWithTolerance(
+                        v => Length(v, units, altd, altz, separator, alternateFraction, tfac),
+                        v => Length(v, units, alttd, alttz, separator, 2, tfac),
                         size,
-                        units,
-                        (int)value("Dimaltd"),
-                        (int)value("Dimaltz"),
-                        separator,
-                        alternateFraction,
-                        stack
+                        tp * altFactor,
+                        tm * altFactor,
+                        tol,
+                        lim,
+                        symmetric,
+                        tfac,
+                        tolHeight,
+                        (string)value("Dimapost"),
+                        "[]",
+                        prefix
                     );
-                    alternate = Post(text, (string)value("Dimapost"), "[]");
                 }
             }
 
-            bool placed =
-                alternate != null
-                && dimensionText != null
-                && dimensionText.IndexOf("[]", StringComparison.Ordinal) >= 0;
-            string measured = alternate == null || placed ? primary : primary + "[" + alternate + "]";
+            string alternateText = null;
+
+            if (alternate != null)
+            {
+                double bracketHeight = 2.4 * tolHeight;
+
+                if (stacked && bracketHeight > textHeight && Guard.IsFinite(bracketHeight))
+                {
+                    string tag = "{\\o\\l\\H" + HeightText(bracketHeight) + ";";
+                    alternateText = " " + tag + "[}" + alternate + tag + "]}";
+                }
+                else
+                {
+                    alternateText = " [" + alternate + "]";
+                }
+            }
+
+            string result;
 
             if (string.IsNullOrEmpty(dimensionText))
             {
-                return measured;
+                result = alternateText == null ? primary : primary + alternateText;
+            }
+            else
+            {
+                int primaryAt = dimensionText.IndexOf("<>", StringComparison.Ordinal);
+
+                if (primaryAt < 0)
+                {
+                    result = dimensionText;
+                }
+                else
+                {
+                    int alternateAt =
+                        alternateText == null ? -1 : dimensionText.IndexOf("[]", StringComparison.Ordinal);
+
+                    if (alternateAt < 0)
+                    {
+                        string measured = alternateText == null ? primary : primary + alternateText;
+                        result =
+                            dimensionText.Substring(0, primaryAt) + measured + dimensionText.Substring(primaryAt + 2);
+                    }
+                    else if (alternateAt < primaryAt)
+                    {
+                        result =
+                            dimensionText.Substring(0, alternateAt)
+                            + alternateText
+                            + dimensionText.Substring(alternateAt + 2, primaryAt - alternateAt - 2)
+                            + primary
+                            + dimensionText.Substring(primaryAt + 2);
+                    }
+                    else
+                    {
+                        result =
+                            dimensionText.Substring(0, primaryAt)
+                            + primary
+                            + dimensionText.Substring(primaryAt + 2, alternateAt - primaryAt - 2)
+                            + alternateText
+                            + dimensionText.Substring(alternateAt + 2);
+                    }
+                }
             }
 
-            string written = First(dimensionText, "<>", measured);
-            return placed ? First(written, "[]", alternate) : written;
+            if (tol || lim)
+            {
+                int just = (int)value("Dimtolj");
+
+                if (just == 1)
+                {
+                    return "\\A1;" + result;
+                }
+
+                if (just == 2)
+                {
+                    return "\\A2;" + result;
+                }
+            }
+
+            return result;
         }
 
-        /// <summary>A text with the first of a mark in it made another text; the text itself where it holds none.</summary>
-        private static string First(string text, string mark, string by)
+        /// <summary>
+        /// Formats a measurement together with its tolerance or limits, optional kind prefix and prefix/suffix as AutoCAD 2021
+        /// does: a post containing its placeholder wraps the whole result (replacing the kind prefix), while a pure suffix is
+        /// appended to each number.
+        /// </summary>
+        private static string FormatWithTolerance(
+            Func<double, string> formatMain,
+            Func<double, string> formatTol,
+            double baseValue,
+            double tp,
+            double tm,
+            bool tol,
+            bool lim,
+            bool symmetric,
+            double tfac,
+            double tolHeight,
+            string post,
+            string mark,
+            string prefix
+        )
         {
-            int at = text.IndexOf(mark, StringComparison.Ordinal);
-            return at < 0 ? text : text.Substring(0, at) + by + text.Substring(at + mark.Length);
+            bool hasMark = !string.IsNullOrEmpty(post) && post.IndexOf(mark, StringComparison.Ordinal) >= 0;
+            string suffix = !string.IsNullOrEmpty(post) && !hasMark ? post : string.Empty;
+            string body;
+
+            if (tol)
+            {
+                string main = formatMain(baseValue) + suffix;
+
+                if (symmetric)
+                {
+                    body = main + Scaled("\u00B1" + formatTol(Math.Abs(tp)) + suffix, tfac, tolHeight);
+                }
+                else
+                {
+                    string upper = (tp < 0.0 ? "-" : "+") + formatTol(Math.Abs(tp)) + suffix;
+                    string lower = (tm < 0.0 ? "+" : "-") + formatTol(Math.Abs(tm)) + suffix;
+                    body = main + Scaled("\\S" + EscapeStack(upper) + "^" + EscapeStack(lower) + ";", tfac, tolHeight);
+                }
+            }
+            else if (lim)
+            {
+                string upper = formatTol(baseValue + tp) + suffix;
+                string lower = formatTol(baseValue - tm) + suffix;
+                body = Scaled("\\S" + EscapeStack(upper) + "^" + EscapeStack(lower) + ";", tfac, tolHeight);
+            }
+            else
+            {
+                body = formatMain(baseValue) + suffix;
+            }
+
+            if (!hasMark && !string.IsNullOrEmpty(prefix))
+            {
+                body = prefix + body;
+            }
+
+            return hasMark ? Post(body, post, mark) : body;
         }
+
+        /// <summary>Wraps a tolerance or limits fragment in an MTEXT absolute-height override when DIMTFAC differs from 1.</summary>
+        private static string Scaled(string text, double tfac, double tolHeight) =>
+            Math.Abs(tfac - 1.0) > 1E-12 && tolHeight > 0.0 && Guard.IsFinite(tolHeight)
+                ? "{\\H" + HeightText(tolHeight) + ";" + text + "}"
+                : text;
+
+        /// <summary>Formats an MTEXT height value as AutoCAD writes it (six significant digits, invariant culture).</summary>
+        private static string HeightText(double height) => height.ToString("G6", CultureInfo.InvariantCulture);
+
+        /// <summary>Escapes literal fraction slashes inside an MTEXT <c>\S...^...;</c> stack.</summary>
+        private static string EscapeStack(string text) => text.Replace("/", "\\/");
 
         /// <summary>
         /// A length in units of DIMLUNIT: 1 scientific, 2 decimal, 3 engineering (feet and decimal inches), 4 architectural (feet
@@ -211,7 +414,7 @@ namespace GeometryHelper.Dxf
             return radians < 0.0 && HasValue(text) ? "-" + text : text;
         }
 
-        /// <summary>A value rounded to the nearest whole multiple of a step, half away from nought; the value itself for a step of nought or less.</summary>
+        /// <summary>A value rounded to the nearest whole multiple of a step, half to even as AutoCAD rounds DIMRND and DIMALTRND; the value itself for a step of nought or less.</summary>
         internal static double Round(double value, double step)
         {
             if (!(step > 0.0) || !(Math.Abs(value / step) < 1E15) || !(Math.Abs(value) < 1E27) || !(step < 1E27))
@@ -226,7 +429,7 @@ namespace GeometryHelper.Dxf
                 return value;
             }
 
-            decimal steps = Math.Round(Exact(value) / stepExact, 0, MidpointRounding.AwayFromZero);
+            decimal steps = Math.Round(Exact(value) / stepExact, 0, MidpointRounding.ToEven);
             return (double)(steps * stepExact);
         }
 

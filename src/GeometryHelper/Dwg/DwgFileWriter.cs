@@ -270,30 +270,136 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// Lists the class MULTILEADER where the drawing holds a multileader and its CLASSES section does not list it, as a
-        /// multileader made in code is: the library lists the class of the style and not that of the multileader, and a record
-        /// of a type with no class is left out. AutoCAD lists it as an entity of the application ACDB_MLEADER_CLASS.
+        /// The classes AutoCAD requires in CLASSES when a drawing holds records of their type and DXF omits them (as for
+        /// drawings built in code): DXF name, C++ name, application name, proxy flags, entity flag ("1" or "0"), and minimum
+        /// DWG version number (0 for all versions).
         /// </summary>
-        private void ListClassOfMultileaders()
+        private static readonly string[][] ClassesOfExtensions =
         {
-            if (
-                _drawing.Classes.Exists(c =>
-                    string.Equals(c.Of(null).Text(1).Trim(), "MULTILEADER", StringComparison.OrdinalIgnoreCase)
-                ) || !_drawing.All.Exists(r => r.Type == "MULTILEADER")
-            )
+            new[] { "MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", "1025", "1", "0" },
+            new[] { "ARC_DIMENSION", "AcDbArcDimension", "ObjectDBX Classes", "1025", "1", "0" },
+            new[] { "LARGE_RADIAL_DIMENSION", "AcDbRadialDimensionLarge", "ObjectDBX Classes", "1025", "1", "0" },
+            new[]
+            {
+                "DIMASSOC",
+                "AcDbDimAssoc",
+                "\"AcDbDimAssoc|Product Desc:     AcDim ARX App For Dimension|Company:          Autodesk, Inc.|WEB Address:      www.autodesk.com\"",
+                "0",
+                "0",
+                "0",
+            },
+            new[] { "BREAKDATA", "AcDbBreakData", "ObjectDBX Classes", "1024", "0", "0" },
+            new[]
+            {
+                "ACDB_TEXTOBJECTCONTEXTDATA_CLASS",
+                "AcDbTextObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[] { "ACDBASSOCNETWORK", "AcDbAssocNetwork", "ObjectDBX Classes", "1025", "0", "0" },
+            new[] { "ACDBASSOCACTION", "AcDbAssocAction", "ObjectDBX Classes", "1025", "0", "0" },
+            new[] { "ACDBASSOCDEPENDENCY", "AcDbAssocDependency", "ObjectDBX Classes", "1025", "0", "0" },
+            new[] { "ACDBASSOCARRAYACTIONBODY", "AcDbAssocArrayActionBody", "ObjectDBX Classes", "1025", "0", "0" },
+            new[] { "ACDBASSOCVERTEXACTIONPARAM", "AcDbAssocVertexActionParam", "ObjectDBX Classes", "1025", "0", "0" },
+            new[] { "ACDBASSOCEDGEACTIONPARAM", "AcDbAssocEdgeActionParam", "ObjectDBX Classes", "1025", "0", "0" },
+        };
+
+        /// <summary>
+        /// Lists the classes of <see cref="ClassesOfExtensions"/> that the drawing holds records of and its CLASSES section
+        /// does not list, as for drawings made in code: a record of a type with no class is left out of DWG.
+        /// </summary>
+        private void ListClassesOfExtensions()
+        {
+            var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DwgRecord one in _drawing.Classes)
+            {
+                listed.Add(one.Of(null).Text(1).Trim());
+            }
+
+            HashSet<string> neededObjects = null;
+            HashSet<string> neededEntities = null;
+
+            foreach (string[] one in ClassesOfExtensions)
+            {
+                int minVersion = DwgRecord.Int(one[5]);
+
+                if ((minVersion > 0 && _number < minVersion) || listed.Contains(one[0]))
+                {
+                    continue;
+                }
+
+                if (one[4] == "1")
+                {
+                    (neededEntities ?? (neededEntities = new HashSet<string>(StringComparer.Ordinal))).Add(one[0]);
+                }
+                else
+                {
+                    (neededObjects ?? (neededObjects = new HashSet<string>(StringComparer.Ordinal))).Add(one[0]);
+                }
+            }
+
+            HashSet<string> present = null;
+
+            if (neededObjects != null)
+            {
+                foreach (DwgRecord r in _drawing.Objects)
+                {
+                    if (neededObjects.Contains(r.Type))
+                    {
+                        (present ?? (present = new HashSet<string>(StringComparer.Ordinal))).Add(r.Type);
+
+                        if (present.Count == neededObjects.Count)
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (neededEntities != null)
+            {
+                int foundEntities = 0;
+
+                foreach (DwgRecord r in _drawing.All)
+                {
+                    if (neededEntities.Contains(r.Type))
+                    {
+                        if ((present ?? (present = new HashSet<string>(StringComparer.Ordinal))).Add(r.Type))
+                        {
+                            if (++foundEntities == neededEntities.Count)
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (present == null)
             {
                 return;
             }
 
-            var record = new DwgRecord { Type = "CLASS" };
-            record.Groups.Add(new KeyValuePair<int, string>(1, "MULTILEADER"));
-            record.Groups.Add(new KeyValuePair<int, string>(2, "AcDbMLeader"));
-            record.Groups.Add(new KeyValuePair<int, string>(3, "ACDB_MLEADER_CLASS"));
-            record.Groups.Add(new KeyValuePair<int, string>(90, "1025"));
-            record.Groups.Add(new KeyValuePair<int, string>(280, "0"));
-            record.Groups.Add(new KeyValuePair<int, string>(281, "1"));
-            record.Split();
-            _drawing.Classes.Add(record);
+            foreach (string[] one in ClassesOfExtensions)
+            {
+                if (!present.Contains(one[0]))
+                {
+                    continue;
+                }
+
+                var record = new DwgRecord { Type = "CLASS" };
+                record.Groups.Add(new KeyValuePair<int, string>(1, one[0]));
+                record.Groups.Add(new KeyValuePair<int, string>(2, one[1]));
+                record.Groups.Add(new KeyValuePair<int, string>(3, one[2]));
+                record.Groups.Add(new KeyValuePair<int, string>(90, one[3]));
+                record.Groups.Add(new KeyValuePair<int, string>(280, "0"));
+                record.Groups.Add(new KeyValuePair<int, string>(281, one[4]));
+                record.Split();
+                _drawing.Classes.Add(record);
+            }
         }
 
         /// <summary>
@@ -503,6 +609,8 @@ namespace GeometryHelper.Dwg
                     return !PointersAreWritten(record, 360, null);
                 case "ACDBASSOCNETWORK":
                     return !PointersAreWritten(record, 360, "AcDbAssocNetwork") || !IsWritten(record.Owner);
+                case "ACDBASSOCACTION":
+                    return !PointersAreWritten(record, 360, "AcDbAssocAction") || !IsWritten(record.Owner);
                 case "BLOCKHORIZONTALCONSTRAINTPARAMETER":
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
@@ -516,6 +624,9 @@ namespace GeometryHelper.Dwg
                 case "ACDBASSOCVALUEDEPENDENCY":
                 case "ASSOCDIMDEPENDENCYBODY":
                 case "BLOCKPARAMDEPENDENCYBODY":
+                case "ACDBASSOCARRAYACTIONBODY":
+                case "ACDBASSOCVERTEXACTIONPARAM":
+                case "ACDBASSOCEDGEACTIONPARAM":
                     return !IsWritten(record.Owner);
                 default:
                     return false;
@@ -1074,7 +1185,7 @@ namespace GeometryHelper.Dwg
         {
             ListClassesOfFields();
             ListClassOfCellStyleMaps();
-            ListClassOfMultileaders();
+            ListClassesOfExtensions();
 
             foreach (DwgRecord one in _drawing.Classes)
             {

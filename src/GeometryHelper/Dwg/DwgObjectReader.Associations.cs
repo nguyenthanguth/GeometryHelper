@@ -563,5 +563,201 @@ namespace GeometryHelper.Dwg
                 _object.Add(100, marker);
             }
         }
+
+        /// <summary>
+        /// Reads a standalone ACDBASSOCACTION (associative arrays): base action fields, dependencies with ownership bits,
+        /// and from version 2 (R2013+) the owned action parameters and value action parameters.
+        /// </summary>
+        private void ReadAssocActionObject()
+        {
+            int version = _data.BitLong();
+            int status = _data.BitLong();
+            int actionIndex = _data.BitLong();
+            int maxDepIndex = _data.BitLong();
+            int depCount = Count(_data.BitLong());
+            var depOwned = new List<bool>(InitialCapacity(depCount));
+
+            for (int i = 0; i < depCount; i++)
+            {
+                depOwned.Add(_data.Bit());
+            }
+
+            _object.Add(100, "AcDbAssocAction");
+            _object.Add(90, version);
+            _object.Add(90, status);
+            _object.Add(330, H());
+            _object.Add(360, H());
+            _object.Add(90, actionIndex);
+            _object.Add(90, maxDepIndex);
+            _object.Add(90, depCount);
+
+            for (int i = 0; i < depCount; i++)
+            {
+                _object.Add(depOwned[i] ? 360 : 330, H());
+            }
+
+            if (version >= 2)
+            {
+                ReadAssocActionParams();
+            }
+        }
+
+        private void ReadAssocActionParams()
+        {
+            _object.Add(90, _data.BitLong());
+            int ownedCount = Count(_data.BitLong());
+            _object.Add(90, ownedCount);
+
+            for (int i = 0; i < ownedCount; i++)
+            {
+                _object.Add(360, H());
+            }
+
+            _object.Add(90, _data.BitLong());
+            int valCount = Count(_data.BitLong());
+            _object.Add(90, valCount);
+
+            for (int i = 0; i < valCount; i++)
+            {
+                _object.Add(90, _data.BitLong());
+                _object.Add(1, T());
+                _object.Add(90, _data.BitLong());
+                int nVals = Count(_data.BitLong());
+                _object.Add(90, nVals);
+
+                for (int k = 0; k < nVals; k++)
+                {
+                    ReadAssocValue(1);
+                }
+
+                _object.Add(330, H());
+                _object.Add(330, H());
+            }
+        }
+
+        /// <summary>Reads an ACDBASSOCARRAYACTIONBODY (rectangular, polar, or path associative array).</summary>
+        private void ReadAssocArrayActionBody()
+        {
+            int bodyVersion = _data.BitLong();
+            _object.Add(100, "AcDbAssocActionBody");
+            _object.Add(90, bodyVersion);
+
+            if (bodyVersion < 2)
+            {
+                _object.Add(100, "AcDbAssocParamBasedActionBody");
+                _object.Add(90, _data.BitLong());
+                ReadAssocActionParams();
+            }
+
+            _object.Add(100, "AcDbAssocArrayActionBody");
+            _object.Add(90, _data.BitLong());
+            _object.Add(1, T());
+            _object.Add(90, _data.BitLong());
+            int itemCount = Count(_data.BitLong());
+            _object.Add(90, itemCount);
+            _object.Add(1, T());
+
+            for (int i = 0; i < itemCount; i++)
+            {
+                _object.Add(100, "AcDbAssocArrayItem");
+                _object.Add(90, _data.BitLong());
+                _object.Add(90, _data.BitLong());
+                _object.Add(90, _data.BitLong());
+                _object.Add(90, _data.BitLong());
+                int flags = _data.BitLong();
+                _object.Add(90, flags);
+
+                if ((flags & 4) != 0)
+                {
+                    for (int k = 0; k < 16; k++)
+                    {
+                        _object.Add(40, _data.BitDouble());
+                    }
+                }
+                else
+                {
+                    _object.AddPoint(11, _data.Point3());
+                }
+
+                _object.Add(330, H());
+            }
+
+            for (int k = 0; k < 16; k++)
+            {
+                _object.Add(40, _data.BitDouble());
+            }
+        }
+
+        private void ReadAssocActionParamHead()
+        {
+            _object.Add(100, "AcDbAssocActionParam");
+
+            if (R2013Plus)
+            {
+                _object.Add(90, _data.BitLong());
+            }
+
+            _object.Add(90, _data.BitLong());
+            _object.Add(1, T());
+            _object.Add(100, "AcDbAssocSingleDependencyActionParam");
+            _object.Add(90, _data.BitLong());
+            _object.Add(330, H());
+        }
+
+        private void ReadAssocVertexActionParam()
+        {
+            ReadAssocActionParamHead();
+            _object.Add(100, "AcDbAssocVertexActionParam");
+            _object.Add(90, _data.BitLong());
+            _object.AddPoint(10, _data.Point3());
+        }
+
+        private void ReadAssocEdgeActionParam()
+        {
+            ReadAssocActionParamHead();
+            _object.Add(100, "AcDbAssocEdgeActionParam");
+            _object.Add(90, _data.BitLong());
+            _object.Add(330, H());
+            bool hasGeometry = _data.Bit();
+            _object.Add(290, hasGeometry ? 1 : 0);
+
+            if (hasGeometry)
+            {
+                ReadAssocEdgeCurve(0);
+            }
+        }
+
+        private void ReadAssocEdgeCurve(int depth)
+        {
+            if (depth > 8)
+            {
+                throw new FormatException("An associative edge action parameter curves too deeply.");
+            }
+
+            int curveType = _data.BitLong();
+            _object.Add(90, curveType);
+
+            if (curveType == 47)
+            {
+                int count = Count(_data.BitLong());
+                _object.Add(90, count);
+
+                for (int i = 0; i < count; i++)
+                {
+                    ReadAssocEdgeCurve(depth + 1);
+                }
+            }
+            else if (curveType == 21 || curveType == 22 || curveType == 23)
+            {
+                _object.AddPoint(10, _data.Point3());
+                _object.AddPoint(10, _data.Point3());
+            }
+            else
+            {
+                throw new FormatException(
+                    "An associative edge action parameter holds an unsupported curve kind " + curveType + "."
+                );
+            }
+        }
     }
 }

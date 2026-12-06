@@ -560,9 +560,10 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void TheOverridesOfADimension_OfVariablesALaterVersionBroughtAreLeftOut()
+        public void TheOverridesOfADimension_OfVariablesALaterVersionBroughtAreKept()
         {
-            // DIMLTYPE (345) and DIMFXLEN (49) came with R2007; DIMASZ (41) was R12's.
+            // AutoCAD 2021's DXFOUT and SAVEAS keep every DSTYLE override in AC1015 and AC1018 too, including
+            // DIMFXLEN (49), DIMJOGANG (50), DIMLTYPE (345) of R2007 and DIMTXTDIRECTION (294) of R2010.
             string dimension =
                 Head("DIMENSION", "A4")
                 + G(100, "AcDbDimension", 2, "*D1", 10, 0.0, 20, 0.0, 30, 0.0, 70, 32, 100, "AcDbAlignedDimension")
@@ -582,6 +583,10 @@ namespace GeometryHelper.UnitTest.Dxf
                     1040,
                     2.0,
                     1070,
+                    50,
+                    1040,
+                    "1.047197551196597",
+                    1070,
                     345,
                     1005,
                     "12",
@@ -589,24 +594,75 @@ namespace GeometryHelper.UnitTest.Dxf
                     140,
                     1040,
                     1.5,
+                    1070,
+                    294,
+                    1070,
+                    1,
                     1002,
                     "}"
                 );
-            string text = File("AC1032", entities: dimension);
+            string jogged =
+                Head("LARGE_RADIAL_DIMENSION", "A5")
+                + G(
+                    100,
+                    "AcDbDimension",
+                    2,
+                    "*D2",
+                    10,
+                    0.0,
+                    20,
+                    0.0,
+                    30,
+                    0.0,
+                    70,
+                    36,
+                    100,
+                    "AcDbRadialDimensionLarge",
+                    40,
+                    "0.7853981633974483"
+                )
+                + G(1001, "ACAD", 1000, "DSTYLE", 1002, "{", 1070, 50, 1040, "0.7853981633974483", 1002, "}");
+            string text = File("AC1032", entities: dimension + jogged);
 
-            List<KeyValuePair<int, string>> r2000 = Record(As(text, "AC1015"), "ENTITIES", "DIMENSION");
-            string[] codes = r2000.Where(g => g.Key == 1070).Select(g => g.Value.Trim()).ToArray();
-            Assert.Equal(new[] { "41", "140" }, codes);
-            Assert.Equal(1, r2000.Count(g => g.Key == 1002 && g.Value == "{"));
-            Assert.Equal(1, r2000.Count(g => g.Key == 1002 && g.Value == "}"));
+            string[] expectedAligned =
+            {
+                "1000=DSTYLE",
+                "1002={",
+                "1070=41",
+                "1040=3",
+                "1070=49",
+                "1040=2",
+                "1070=50",
+                "1040=1.047197551196597",
+                "1070=345",
+                "1005=12",
+                "1070=140",
+                "1040=1.5",
+                "1070=294",
+                "1070=1",
+                "1002=}",
+            };
+            string[] expectedJogged = { "1000=DSTYLE", "1002={", "1070=50", "1040=0.7853981633974483", "1002=}" };
 
-            Assert.Equal(
-                new[] { "41", "49", "345", "140" },
-                Record(As(text, "AC1021"), "ENTITIES", "DIMENSION")
-                    .Where(g => g.Key == 1070)
-                    .Select(g => g.Value.Trim())
-                    .ToArray()
-            );
+            foreach (string version in new[] { "AC1015", "AC1018", "AC1021", "AC1024", "AC1032" })
+            {
+                string saved = As(text, version);
+                List<KeyValuePair<int, string>> aligned = Record(saved, "ENTITIES", "DIMENSION");
+                int alignedStart = aligned.FindIndex(g => g.Key == 1000 && g.Value == "DSTYLE");
+                Assert.True(alignedStart > 0);
+                Assert.Equal(
+                    expectedAligned,
+                    aligned.Skip(alignedStart).Select(g => g.Key + "=" + g.Value.Trim()).ToArray()
+                );
+
+                List<KeyValuePair<int, string>> radial = Record(saved, "ENTITIES", "LARGE_RADIAL_DIMENSION");
+                int radialStart = radial.FindIndex(g => g.Key == 1000 && g.Value == "DSTYLE");
+                Assert.True(radialStart > 0);
+                Assert.Equal(
+                    expectedJogged,
+                    radial.Skip(radialStart).Select(g => g.Key + "=" + g.Value.Trim()).ToArray()
+                );
+            }
         }
 
         [Fact]
