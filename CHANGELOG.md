@@ -8,7 +8,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** `Tolerance` with `EqualAngleRad` of `π/2` or more now accepts perpendicular directions instead of rejecting them once `sin(EqualAngleRad)` falls past `π/2`, and `Tolerance.Use` scopes disposed out of order no longer leak the outer tolerance on the thread.
 
-**FIXED.** `GeoArc2`: `IsEqualTo` now tells a full-turn arc apart from a tiny arc with matching ends and direction; `RotateBy` wraps `StartAngle` into `[0, 2π)` and rejects non-finite angles (while `StartAngle` docs now note that `FromBulge` and `TransformBy` keep the raw `(-π, π]` angle); `FromBulge` rejects infinite bulges or bulges whose radius overflows double range and avoids intermediate overflow for extreme finite bulges (`1E-160`, `5E307`); and `GetParameterAtPoint` returns `NaN` for non-finite points.
+**FIXED.** `GeoArc2`: `IsEqualTo` now tells a full-turn arc apart from a tiny arc with matching ends and direction; `RotateBy` rejects non-finite angles (and `StartAngle` docs note that `FromBulge`, `RotateBy` and `TransformBy` keep the raw angle); `FromBulge` rejects infinite bulges and large bulges (`|bulge| > 0.5`) whose radius overflows double range, and avoids intermediate overflow for extreme finite bulges (`1E-160`, `5E307`); and `GetParameterAtPoint` returns `NaN` for non-finite points.
 
 **FIXED.** `GeoEdge2`: `TransformBy` under similarity transforms now preserves endpoints and `±Bulge` directly without round-tripping through `GeoArc2`; `IsEqualTo` compares each edge's arc midpoint within `EqualPoint` rather than raw bulge difference against `EqualVector`; and a finite zero-chord edge with a non-zero bulge reads as non-arc so measurements and queries no longer throw.
 

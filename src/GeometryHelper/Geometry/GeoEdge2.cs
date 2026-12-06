@@ -518,16 +518,32 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public bool IsEqualTo(GeoEdge2 other, Tolerance tolerance)
         {
-            if (!StartPoint.IsEqualTo(other.StartPoint, tolerance) || !EndPoint.IsEqualTo(other.EndPoint, tolerance))
+            double tolSquared = tolerance.EqualPoint * tolerance.EqualPoint;
+
+            if (
+                !(StartPoint.GetDistanceSquaredTo(other.StartPoint) <= tolSquared)
+                || !(EndPoint.GetDistanceSquaredTo(other.EndPoint) <= tolSquared)
+            )
             {
                 return false;
             }
 
-            return ArcMidPoint().IsEqualTo(other.ArcMidPoint(), tolerance);
+            if (Bulge == 0.0 && other.Bulge == 0.0)
+            {
+                return true;
+            }
+
+            return ArcMidPoint().GetDistanceSquaredTo(other.ArcMidPoint()) <= tolSquared;
         }
 
+        [System.Runtime.CompilerServices.MethodImpl(
+            System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
         private GeoPoint2 ArcMidPoint() => StartPoint.Add(VectorToArcMidPoint());
 
+        [System.Runtime.CompilerServices.MethodImpl(
+            System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
         private GeoVector2 VectorToArcMidPoint()
         {
             double dx = EndPoint.X - StartPoint.X;

@@ -76,17 +76,15 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
-        public void Row8_GeoArc2RotateByWrapsAndValidatesAngle_WhileFromBulgeKeepsExactStartPoint()
+        public void Row8_GeoArc2RotateByRejectsNonFiniteAngle_AndKeepsRawStartAngles()
         {
             var arc = new GeoArc2(GeoPoint2.Origin, 10.0, 1.5 * Math.PI, 2.0 * Math.PI);
 
             GeoArc2 rotatedForward = arc.RotateBy(2.0, GeoPoint2.Origin);
-            Assert.InRange(rotatedForward.StartAngle, 0.0, Math.PI * 2.0);
-            Assert.Equal(1.5 * Math.PI + 2.0 - Math.PI * 2.0, rotatedForward.StartAngle, 12);
+            Assert.Equal(arc.StartAngle + 2.0, rotatedForward.StartAngle);
 
             GeoArc2 rotatedBack = arc.RotateBy(-2.0 * Math.PI - 0.5, GeoPoint2.Origin);
-            Assert.InRange(rotatedBack.StartAngle, 0.0, Math.PI * 2.0);
-            Assert.Equal(1.5 * Math.PI - 0.5, rotatedBack.StartAngle, 12);
+            Assert.Equal(arc.StartAngle - 2.0 * Math.PI - 0.5, rotatedBack.StartAngle);
 
             Assert.Throws<ArgumentOutOfRangeException>(() => arc.RotateBy(double.NaN, GeoPoint2.Origin));
             Assert.Throws<ArgumentOutOfRangeException>(() => arc.RotateBy(double.PositiveInfinity, GeoPoint2.Origin));
@@ -116,7 +114,8 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.Empty(tiny.TriangulateSurface(0.0, coarseAreaTol));
 
             var zero = new GeoCircle2(0, 0, 0.0);
-            Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolygon());
+            var zeroEx = Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolygon());
+            Assert.Equal("radius", zeroEx.ParamName);
             Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolygonByChordTolerance(0.1));
             Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolygonBySpacing(1.0));
             Assert.Throws<ArgumentOutOfRangeException>(() => zero.ToPolygon(8));

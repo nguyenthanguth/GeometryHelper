@@ -82,7 +82,7 @@ namespace GeometryHelper
         /// The process-wide setting, held whole so that it is swapped in one step: a tolerance is several
         /// numbers, and a struct written while another thread reads it can be read half old and half new.
         /// </summary>
-        private sealed class Held
+        private class Held
         {
             internal readonly Tolerance Value;
 
@@ -116,7 +116,7 @@ namespace GeometryHelper
         /// </remarks>
         public static Tolerance Global
         {
-            get => _scoped != null ? _scoped.Value : _global.Value;
+            get => ((Held)_scoped ?? _global).Value;
             set => _global = new Held(value);
         }
 
@@ -148,17 +148,16 @@ namespace GeometryHelper
         /// <summary>
         /// A tolerance scope, putting back the tolerance it replaced when it is disposed.
         /// </summary>
-        private sealed class Scope : IDisposable
+        private sealed class Scope : Held, IDisposable
         {
-            internal readonly Tolerance Value;
             private Scope _previous;
             private Scope _next;
             private readonly int _thread;
             private bool _disposed;
 
             internal Scope(Tolerance value, Scope previous)
+                : base(value)
             {
-                Value = value;
                 _previous = previous;
                 _thread = Thread.CurrentThread.ManagedThreadId;
 

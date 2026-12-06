@@ -511,7 +511,7 @@ namespace GeometryHelper.Geometry
             if (!(Radius > 0.0))
             {
                 throw new ArgumentOutOfRangeException(
-                    nameof(Radius),
+                    "radius",
                     Radius,
                     "A circle of radius zero has no circumference to approximate."
                 );

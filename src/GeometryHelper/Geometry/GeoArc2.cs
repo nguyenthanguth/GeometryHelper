@@ -29,11 +29,11 @@ namespace GeometryHelper.Geometry
 
         /// <summary>
         /// Gets the angle the arc starts at, in radians, measured counter-clockwise from the X axis.
-        /// Arcs built from angles or rotated with <see cref="RotateBy(double, GeoPoint2)"/> hold it in
-        /// [0, 2π); arcs built from a bulge (<see cref="FromBulge(GeoPoint2, GeoPoint2, double)"/>) or
-        /// carried by a transformation (<see cref="TransformBy(GeoTransform2)"/>) keep the raw angle from
-        /// <see cref="Math.Atan2(double, double)"/> in (-π, π] so derived endpoints do not lose a digit
-        /// on flat arcs of large radius.
+        /// Arcs built from angles hold it wrapped in [0, 2π); arcs built from a bulge
+        /// (<see cref="FromBulge(GeoPoint2, GeoPoint2, double)"/>), rotated with
+        /// <see cref="RotateBy(double, GeoPoint2)"/>, or carried by a transformation
+        /// (<see cref="TransformBy(GeoTransform2)"/>) keep the raw angle so derived endpoints do not lose a
+        /// digit on flat arcs of large radius.
         /// </summary>
         public double StartAngle { get; }
 
@@ -247,7 +247,7 @@ namespace GeometryHelper.Geometry
         /// radius is c (1 + b²) / 4|b|, worked out so that neither cancels: the chord of 200 000 with a bulge of
         /// 1 - 1E-8 has its centre 0.001 off the chord.
         /// </remarks>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the bulge is zero, not a finite number, or yields an arc whose radius or centre overflows finite numbers.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the bulge is zero, not a finite number, or a large bulge (magnitude above 0.5) whose arc radius or centre overflows finite numbers.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the two points are the same, so there is no chord to bulge.</exception>
         public static GeoArc2 FromBulge(GeoPoint2 start, GeoPoint2 end, double bulge)
         {
@@ -539,25 +539,19 @@ namespace GeometryHelper.Geometry
         )]
         public GeoArc2 RotateBy(double angleRad, GeoPoint2 center)
         {
-            double start = StartAngle + angleRad;
-
-            if (!(start >= 0.0 && start < FullTurn))
+            if (!(Math.Abs(angleRad) <= double.MaxValue))
             {
-                start = WrapRotatedStart(angleRad, start);
+                ThrowInvalidAngle(angleRad);
             }
 
             GeoVector2 fromCenter = center.GetVectorTo(Center).RotateBy(angleRad);
 
-            return new GeoArc2(center.Add(fromCenter), Radius, start, SweptAngle, IsClockwise, true);
+            return new GeoArc2(center.Add(fromCenter), Radius, StartAngle + angleRad, SweptAngle, IsClockwise, true);
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static double WrapRotatedStart(double angleRad, double start)
-        {
+        private static void ThrowInvalidAngle(double angleRad) =>
             Guard.Finite(angleRad, nameof(angleRad), "An angle must be a number.");
-
-            return Wrap(start);
-        }
 
         /// <summary>
         /// Applies a transformation to this arc.
@@ -1048,27 +1042,14 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public bool IsEqualTo(GeoArc2 other, Tolerance tolerance)
         {
-            if (
-                !Center.IsEqualTo(other.Center, tolerance)
-                || !(Math.Abs(Radius - other.Radius) <= tolerance.EqualPoint)
-                || (SweptAngle > 0.0) != (other.SweptAngle > 0.0)
-                || (SweptAngle < 0.0) != (other.SweptAngle < 0.0)
-                || !StartPoint.IsEqualTo(other.StartPoint, tolerance)
-                || !EndPoint.IsEqualTo(other.EndPoint, tolerance)
-            )
-            {
-                return false;
-            }
-
-            double radius = Radius >= other.Radius ? Radius : other.Radius;
-
-            return Math.Abs(SweptAngle - other.SweptAngle) * radius <= tolerance.EqualPoint
-                || MidPointsMatch(other, tolerance);
+            return Center.IsEqualTo(other.Center, tolerance)
+                && Math.Abs(Radius - other.Radius) <= tolerance.EqualPoint
+                && (SweptAngle > 0.0) == (other.SweptAngle > 0.0)
+                && (SweptAngle < 0.0) == (other.SweptAngle < 0.0)
+                && Math.Abs(SweptAngle - other.SweptAngle) < Math.PI
+                && StartPoint.IsEqualTo(other.StartPoint, tolerance)
+                && EndPoint.IsEqualTo(other.EndPoint, tolerance);
         }
-
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private bool MidPointsMatch(GeoArc2 other, Tolerance tolerance) =>
-            MidPoint.IsEqualTo(other.MidPoint, tolerance);
 
         /// <summary>
         /// Determines whether two arcs hold exactly the same values.
