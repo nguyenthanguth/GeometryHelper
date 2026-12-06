@@ -22,7 +22,7 @@ namespace GeometryHelper.Dwg
     /// the header variables, the classes, the nine tables, the blocks, the entities and the objects. Read are LINE, POINT,
     /// CIRCLE, ARC, ELLIPSE, SPLINE, RAY, XLINE, LWPOLYLINE, the 2D and 3D POLYLINE with their vertices, the polygon and
     /// polyface mesh, TEXT, MTEXT, ATTDEF, INSERT, alone or as an array, with its ATTRIBs, SOLID, TRACE, 3DFACE, SHAPE,
-    /// DIMENSION, VIEWPORT, HATCH, LEADER, MULTILEADER, TOLERANCE, MLINE, OLE2FRAME, IMAGE, WIPEOUT and ACAD_TABLE, and of the objects
+    /// DIMENSION, ARC_DIMENSION, VIEWPORT, HATCH, LEADER, MULTILEADER, TOLERANCE, MLINE, OLE2FRAME, IMAGE, WIPEOUT and ACAD_TABLE, and of the objects
     /// DICTIONARY, XRECORD, LAYOUT, GROUP, MLINESTYLE, MLEADERSTYLE, TABLESTYLE, MATERIAL, VISUALSTYLE, the detail and
     /// section view styles, the FIELD and FIELDLIST of fields, the SORTENTSTABLE of the draw order, the CELLSTYLEMAP of a
     /// table style of AutoCAD 2000 to 2007, the data of a dynamic block of a linear parameter and a stretch action, the DATALINK of a table

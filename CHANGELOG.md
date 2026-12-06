@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+- **FIXED.** Reading `ARC_DIMENSION` from R2018 (`AC1032`) DWG files now emits `AcDbDimension` group `70` kind `5` (matching AutoCAD 2021 across `AC1015`–`AC1032`), and writing dimension text (`DimensionText`) to DWG now decodes DXF caret escapes (`^J` to line feed) so multi-line arc-length and other dimensions open identically in AutoCAD 2021 and round-trip without literal `^J`.
+
 **FIXED.** Saving and opening DWG files now preserve external references, multileader block attributes, multi-line tolerance frames, arc and jogged radial dimensions, associative dimension links, associative arrays, R2000/R2004 dynamic blocks, closed fit-point splines, dimension breaks, and annotative text contexts across supported DWG versions:
 - Resolved external references (`XREF`) no longer open as `Unloaded` in AutoCAD 2021 when saved to DWG (`AC1015`–`AC1032`); the block-header unloaded bit now tracks `AcDbBlockBegin` group `71` instead of the resolved flag `32` and round-trips cleanly.
 - Block-content `MULTILEADER` attributes preserve their text values and trailing block-content fields in DWG by accepting both DXF group order `(330, 177, 44, 302)` and DWG order `(330, 302, 177, 44)`, decoding DXF caret sequences (`^J`, `^M`, `^^`), and normalizing 0-based attribute indices (`177`) to AutoCAD's 1-based DWG index.
