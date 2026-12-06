@@ -387,10 +387,14 @@ namespace GeometryHelper.Geometry
         /// 50. The ends are the arc's own: the spline starts at <see cref="GeoArc2.StartPoint"/> and ends at its end point,
         /// but that an arc of a whole turn, and so the circle, ends on its start exactly, its first control point repeated.
         /// </remarks>
-        /// <exception cref="ArgumentException">Thrown when the centre has a coordinate that is not a finite number.</exception>
+        /// <exception cref="ArgumentException">Thrown when the arc is not valid or has no sweep.</exception>
         public static GeoSpline2 FromArc(GeoArc2 arc)
         {
-            Guard.Argument(arc.Center.IsValid, nameof(arc), "The arc has a coordinate that is not a finite number.");
+            Guard.Argument(
+                arc.IsValid && arc.SweptAngle != 0.0,
+                nameof(arc),
+                "The arc must have a finite centre, positive radius, and non-zero sweep."
+            );
 
             double sweep = arc.SweptAngle;
             int pieces = Math.Max(1, (int)Math.Ceiling(Math.Abs(sweep) / (Math.PI * 0.5) - 1E-9));
@@ -437,13 +441,13 @@ namespace GeometryHelper.Geometry
         /// knots 0, 0, 0, 1/4, 1/4, 1/2, 1/2, 3/4, 3/4, 1, 1, 1. Every point of the curve is at 100 from the origin to
         /// rounding, and its length is 2 pi times 100 to a relative 1E-12.
         /// </remarks>
-        /// <exception cref="ArgumentException">Thrown when the centre has a coordinate that is not a finite number.</exception>
+        /// <exception cref="ArgumentException">Thrown when the circle does not have a finite centre and a positive radius.</exception>
         public static GeoSpline2 FromCircle(GeoCircle2 circle)
         {
             Guard.Argument(
-                circle.Center.IsValid,
+                circle.IsValid && circle.Radius > 0.0,
                 nameof(circle),
-                "The circle has a coordinate that is not a finite number."
+                "The circle must have a finite centre and a positive radius."
             );
 
             return FromArc(new GeoArc2(circle.Center, circle.Radius, 0.0, 0.0));
@@ -865,6 +869,9 @@ namespace GeometryHelper.Geometry
         /// <exception cref="ArgumentException">
         /// Thrown when the vector is not finite: the control points would not be finite, which the constructor refuses.
         /// </exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when moving the spline overflows a control point beyond finite numbers or collapses every control point onto one point.
+        /// </exception>
         public GeoSpline2 Translate(GeoVector2 vector)
         {
             Guard.Argument(vector.IsValid, nameof(vector), Guard.NotFiniteVector);
@@ -873,8 +880,25 @@ namespace GeometryHelper.Geometry
 
             for (int i = 0; i < _points.Length; i++)
             {
-                moved[2 * i] = _points[i].X + vector.X;
-                moved[2 * i + 1] = _points[i].Y + vector.Y;
+                double x = _points[i].X + vector.X;
+                double y = _points[i].Y + vector.Y;
+
+                if (!Guard.IsFinite(x) || !Guard.IsFinite(y))
+                {
+                    throw new InvalidOperationException(
+                        "Moving the spline by that vector puts a control point beyond finite numbers."
+                    );
+                }
+
+                moved[2 * i] = x;
+                moved[2 * i + 1] = y;
+            }
+
+            if (NurbsCurve.AllTheSame(moved, 2))
+            {
+                throw new InvalidOperationException(
+                    "Moving the spline by that vector collapses every control point onto one point."
+                );
             }
 
             return new GeoSpline2(_curve.WithPoints(moved));
@@ -893,7 +917,7 @@ namespace GeometryHelper.Geometry
         /// transformation that squeezes the plane onto a point, which is refused.
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the transformation carries every control point to one point.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the transformation carries every control point to one point or puts a control point beyond finite numbers.</exception>
         /// <exception cref="ArgumentException">Thrown when the transformation has an entry that is not a finite number.</exception>
         public GeoSpline2 TransformBy(GeoTransform2 transform)
         {
@@ -907,6 +931,14 @@ namespace GeometryHelper.Geometry
             for (int i = 0; i < _points.Length; i++)
             {
                 GeoPoint2 point = transform.Transform(_points[i]);
+
+                if (!point.IsValid)
+                {
+                    throw new InvalidOperationException(
+                        "This transformation puts a control point beyond finite numbers."
+                    );
+                }
+
                 moved[2 * i] = point.X;
                 moved[2 * i + 1] = point.Y;
             }

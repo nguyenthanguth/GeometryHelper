@@ -29,7 +29,8 @@ namespace GeometryHelper.Geometry
         /// as <see cref="FromCircle(GeoCircle2)"/> makes it has every point equally near its centre, and answers
         /// the start.
         /// </remarks>
-        public double GetKnotAtPoint(GeoPoint2 point) => _curve.ClosestParameter(new[] { point.X, point.Y }, out _);
+        public double GetKnotAtPoint(GeoPoint2 point) =>
+            point.IsValid ? _curve.ClosestParameter(new[] { point.X, point.Y }, out _) : double.NaN;
 
         /// <summary>
         /// Gets the normalised parameter, from 0 to 1, of the point of the spline nearest a point, using the default tolerance.
@@ -45,7 +46,7 @@ namespace GeometryHelper.Geometry
         /// <param name="tolerance">The tolerance; not read, since the nearest point takes none.</param>
         /// <returns>The share of the domain: 0 at the start and 1 at the end.</returns>
         public double GetParameterAtPoint(GeoPoint2 point, Tolerance tolerance) =>
-            _curve.ParameterAtKnot(GetKnotAtPoint(point));
+            point.IsValid ? _curve.ParameterAtKnot(GetKnotAtPoint(point)) : double.NaN;
 
         /// <summary>
         /// Gets how far along the spline the point nearest a point lies, using the default tolerance.
@@ -61,14 +62,15 @@ namespace GeometryHelper.Geometry
         /// <param name="tolerance">The tolerance; not read, since the nearest point takes none.</param>
         /// <returns>The length from the start of the spline to its nearest point.</returns>
         public double GetDistanceAtPoint(GeoPoint2 point, Tolerance tolerance) =>
-            _curve.LengthTo(GetKnotAtPoint(point));
+            point.IsValid ? _curve.LengthTo(GetKnotAtPoint(point)) : double.NaN;
 
         /// <summary>
         /// Gets the point of this spline nearest a point.
         /// </summary>
         /// <param name="point">The point; it does not have to lie on the spline.</param>
         /// <returns>The spline's point at <see cref="GetKnotAtPoint(GeoPoint2)"/>. A spline is a curve with no inside, so a point within a closed one is not its own nearest point.</returns>
-        public GeoPoint2 GetClosestPointOnBoundary(GeoPoint2 point) => GetPointAtKnot(GetKnotAtPoint(point));
+        public GeoPoint2 GetClosestPointOnBoundary(GeoPoint2 point) =>
+            point.IsValid ? GetPointAtKnot(GetKnotAtPoint(point)) : new GeoPoint2(double.NaN, double.NaN);
 
         /// <summary>
         /// Gets the shortest segment leaving this spline and landing on a point, using the default tolerance.

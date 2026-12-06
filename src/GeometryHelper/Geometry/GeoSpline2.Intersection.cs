@@ -56,8 +56,26 @@ namespace GeometryHelper.Geometry
         /// without crossing, and where an end of the spline or of the shape comes within the point tolerance of the other. Where the spline runs
         /// along the shape for a length it is not crossing it, and no point is given along that length.
         /// </returns>
-        public GeoPoint2[] GetIntersections(GeoLine2 line, Tolerance tolerance) =>
-            Spline2.GetIntersections(this, Spline2.Of(this, line), tolerance);
+        public GeoPoint2[] GetIntersections(GeoLine2 line, Tolerance tolerance)
+        {
+            SplineShape shape = Spline2.Of(this, line);
+
+            if (!Stub2.ReadsAsStart(line, tolerance))
+            {
+                return Spline2.GetIntersections(this, shape, tolerance);
+            }
+
+            if (Stub2.Meets(Spline2.DistanceTo(this, shape), line))
+            {
+                return Spline2.GetIntersections(this, shape, Stub2.AsItIs(line, tolerance));
+            }
+
+            return Spline2.GetIntersections(
+                this,
+                Spline2.Of(this, new GeoLine2(line.StartPoint, line.StartPoint)),
+                tolerance
+            );
+        }
 
         /// <summary>
         /// Tries to find where this spline crosses a line segment, using the default tolerance.
@@ -509,7 +527,9 @@ namespace GeometryHelper.Geometry
         /// along the shape for a length it is not crossing it, and no point is given along that length.
         /// </returns>
         public GeoPoint2[] GetIntersections(GeoEdge2 edge, Tolerance tolerance) =>
-            Spline2.GetIntersections(this, Spline2.Of(this, edge), tolerance);
+            !edge.IsArc && Stub2.ReadsAsStart(edge.ToLine(), tolerance)
+                ? GetIntersections(edge.ToLine(), tolerance)
+                : Spline2.GetIntersections(this, Spline2.Of(this, edge), tolerance);
 
         /// <summary>
         /// Tries to find where this spline crosses an edge, using the default tolerance.
