@@ -202,7 +202,7 @@ namespace GeometryHelper.Core
         {
             return Triangle2.TryAsPolygonByItsSides(triangle, out GeoPolygon2 polygon, out GeoLine2 hull)
                 ? DistanceTo(ellipse, polygon, tolerance)
-                : DistanceTo(ellipse, hull, tolerance);
+                : DistanceTo(ellipse, hull, Exactly);
         }
 
         /// <summary>
@@ -395,7 +395,7 @@ namespace GeometryHelper.Core
         /// <exception cref="ArgumentNullException">Thrown when the face is null.</exception>
         public static double DistanceTo(GeoEllipse2 ellipse, GeoFace2 face, Tolerance tolerance)
         {
-            return Face2.Apart(face, rim => DistanceTo(ellipse, rim, tolerance), GetPointAtAngle(ellipse, 0.0));
+            return Face2.Apart(face, rim => DistanceTo(ellipse, rim, Exactly), GetPointAtAngle(ellipse, 0.0));
         }
 
         #endregion
@@ -558,20 +558,7 @@ namespace GeometryHelper.Core
         /// <summary>
         /// Says whether an angle about an arc's centre falls within its sweep.
         /// </summary>
-        private static bool Sweeps(GeoArc2 arc, double angle)
-        {
-            double sweep = arc.SweptAngle;
-
-            if (Math.Abs(sweep) >= FullTurn)
-            {
-                return true;
-            }
-
-            double from = sweep >= 0.0 ? angle - arc.StartAngle : arc.StartAngle - angle;
-            from -= FullTurn * Math.Floor(from / FullTurn);
-
-            return from <= Math.Abs(sweep);
-        }
+        private static bool Sweeps(GeoArc2 arc, double angle) => Arc2.SweepsAngle(arc, angle);
 
         /// <summary>
         /// Gets the least distance from the rim to a run of straight edges, each read as a segment.
@@ -582,7 +569,7 @@ namespace GeometryHelper.Core
 
             foreach (GeoLine2 edge in edges)
             {
-                double reach = DistanceTo(ellipse, edge, tolerance);
+                double reach = DistanceTo(ellipse, edge, Exactly);
 
                 if (reach < best)
                 {
@@ -607,7 +594,7 @@ namespace GeometryHelper.Core
 
             foreach (GeoEdge2 edge in edges)
             {
-                double reach = DistanceTo(ellipse, edge, tolerance);
+                double reach = DistanceTo(ellipse, edge, Exactly);
 
                 if (reach < best)
                 {
@@ -648,14 +635,14 @@ namespace GeometryHelper.Core
                 onLine = end;
             }
 
-            double length = line.Length;
+            GeoVector2 dir = line.Direction;
+            double length = Distance2.Hypot(dir.X, dir.Y);
 
-            if (length > 0.0)
+            if (length > 0.0 && Guard.IsFinite(length))
             {
                 Across(
                     ellipse,
                     line,
-                    length,
                     out double along0,
                     out double across0,
                     out double alongStep,
@@ -665,8 +652,18 @@ namespace GeometryHelper.Core
                     out _
                 );
 
-                double foot =
-                    ((sideAlong - along0) * alongStep + (sideAcross - across0) * acrossStep) / (length * length);
+                double lenSq = length * length;
+                double foot;
+                if (lenSq > 0.0 && Guard.IsFinite(lenSq))
+                {
+                    foot = ((sideAlong - along0) * alongStep + (sideAcross - across0) * acrossStep) / lenSq;
+                }
+                else
+                {
+                    double unitAlong = alongStep / length;
+                    double unitAcross = acrossStep / length;
+                    foot = ((sideAlong - along0) * unitAlong + (sideAcross - across0) * unitAcross) / length;
+                }
 
                 if (foot > 0.0 && foot < 1.0)
                 {
@@ -805,19 +802,12 @@ namespace GeometryHelper.Core
             return Gap(other, along, across);
         }
 
-        /// <summary>
-        /// Gets the least distance between two rims that do not cross, and the eccentric angle on the first where it is.
-        /// </summary>
-        /// <remarks>
-        /// The distance from the first rim to the second is read at 32 angles half a step off the axes and at the four ends of
-        /// the axes, where a thin ellipse turns within a sliver of angle; each that is no further than its two neighbours
-        /// starts Brent's method between them, and the least of what those find is the answer.
-        /// </remarks>
-        private static double RimToRim(GeoEllipse2 ellipse, GeoEllipse2 other, out double angle)
+        private static readonly double[] RimStarts = BuildRimStarts();
+
+        private static double[] BuildRimStarts()
         {
             const int Even = 32;
             const int Starts = Even + 4;
-
             var starts = new double[Starts];
 
             for (int k = 0; k < Even; k++)
@@ -830,21 +820,38 @@ namespace GeometryHelper.Core
             starts[Even + 2] = Math.PI;
             starts[Even + 3] = 1.5 * Math.PI;
             Array.Sort(starts);
+            return starts;
+        }
 
-            var reach = new double[Starts];
+        /// <summary>
+        /// Minimizes a smooth function over the full eccentric angle <c>[0, 2π)</c> from 36 starting angles (32 even
+        /// midpoints plus the 4 axis tips), refining each local minimum on both sides with Brent's method and stopping
+        /// early when a value drops below <paramref name="stopBelow"/>.
+        /// </summary>
+        internal static double LeastAroundRim(Func<double, double> measure, double stopBelow, out double angle)
+        {
+            double[] starts = RimStarts;
+            int count = starts.Length;
+            var reach = new double[count];
 
-            for (int k = 0; k < Starts; k++)
+            for (int k = 0; k < count; k++)
             {
-                reach[k] = GapAlong(ellipse, other, starts[k]);
+                reach[k] = measure(starts[k]);
+
+                if (reach[k] < stopBelow)
+                {
+                    angle = starts[k];
+                    return reach[k];
+                }
             }
 
             double best = double.PositiveInfinity;
             angle = 0.0;
 
-            for (int k = 0; k < Starts; k++)
+            for (int k = 0; k < count; k++)
             {
-                int before = (k + Starts - 1) % Starts;
-                int after = (k + 1) % Starts;
+                int before = (k + count - 1) % count;
+                int after = (k + 1) % count;
 
                 if (reach[k] > reach[before] || reach[k] > reach[after])
                 {
@@ -860,13 +867,7 @@ namespace GeometryHelper.Core
                 {
                     double from = side == 0 ? low : starts[k];
                     double to = side == 0 ? starts[k] : high;
-                    double found = Least(
-                        t => GapAlong(ellipse, other, t),
-                        from,
-                        0.5 * (from + to),
-                        to,
-                        out double value
-                    );
+                    double found = Least(measure, from, 0.5 * (from + to), to, out double value);
 
                     if (value < best)
                     {
@@ -880,10 +881,26 @@ namespace GeometryHelper.Core
                     best = reach[k];
                     angle = starts[k];
                 }
+
+                if (best < stopBelow)
+                {
+                    break;
+                }
             }
 
             return best;
         }
+
+        /// <summary>
+        /// Gets the least distance between two rims that do not cross, and the eccentric angle on the first where it is.
+        /// </summary>
+        /// <remarks>
+        /// The distance from the first rim to the second is read at 32 angles half a step off the axes and at the four ends of
+        /// the axes, where a thin ellipse turns within a sliver of angle; each that is no further than its two neighbours
+        /// starts Brent's method between them, and the least of what those find is the answer.
+        /// </remarks>
+        private static double RimToRim(GeoEllipse2 ellipse, GeoEllipse2 other, out double angle) =>
+            LeastAroundRim(t => GapAlong(ellipse, other, t), double.NegativeInfinity, out angle);
 
         #endregion
     }

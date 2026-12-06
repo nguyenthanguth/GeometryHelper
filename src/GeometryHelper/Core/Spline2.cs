@@ -84,6 +84,11 @@ namespace GeometryHelper.Core
 
         private static LinePartner Ray(GeoSpline2 spline, GeoRay2 ray)
         {
+            if (!(ray.Direction.LengthSquared > 0.0))
+            {
+                return Segment(ray.Origin, ray.Origin);
+            }
+
             Cover(spline, ray.Origin, ray.Direction, out _, out double highest);
             double stop = Math.Max(highest, 0.0) + Math.Max(1.0, highest);
 
@@ -101,6 +106,11 @@ namespace GeometryHelper.Core
 
         private static LinePartner Endless(GeoSpline2 spline, GeoXLine2 xline)
         {
+            if (!(xline.Direction.LengthSquared > 0.0))
+            {
+                return Segment(xline.Origin, xline.Origin);
+            }
+
             Cover(spline, xline.Origin, xline.Direction, out double lowest, out double highest);
             double pad = Math.Max(1.0, highest - lowest);
 
@@ -303,8 +313,15 @@ namespace GeometryHelper.Core
         {
             var shape = new SplineShape();
 
-            // An ellipse about a centre of NaN is nowhere, as a segment of NaN is: a shape of no pieces.
-            if (!ellipse.Center.IsValid)
+            // An ellipse about a centre of NaN or a default (zero-radius) ellipse is nowhere: a shape of no pieces.
+            if (
+                !ellipse.Center.IsValid
+                || !(ellipse.MajorRadius > 0.0)
+                || !(ellipse.MinorRadius > 0.0)
+                || !Guard.IsFinite(ellipse.MajorRadius)
+                || !Guard.IsFinite(ellipse.MinorRadius)
+                || !Guard.IsUnit(ellipse.MajorAxis)
+            )
             {
                 shape.NotFinite = true;
                 return shape;
@@ -492,12 +509,17 @@ namespace GeometryHelper.Core
         /// </summary>
         internal static double DistanceTo(GeoSpline2 spline, SplineShape shape)
         {
+            if (shape.NotFinite)
+            {
+                return double.NaN;
+            }
+
             if (shape.Holds != null && shape.Holds(spline.StartPoint))
             {
                 return 0.0;
             }
 
-            return spline.Curve.TryGetNearest(shape.Parts, out Contact nearest) ? nearest.Gap : double.PositiveInfinity;
+            return spline.Curve.TryGetNearest(shape.Parts, out Contact nearest) ? nearest.Gap : double.NaN;
         }
 
         /// <summary>

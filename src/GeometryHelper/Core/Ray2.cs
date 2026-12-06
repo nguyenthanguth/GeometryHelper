@@ -55,10 +55,15 @@ namespace GeometryHelper.Core
             );
 
         /// <summary>
-        /// Cuts a ray past an arc, read by the whole of its circle.
+        /// Cuts a ray past an arc: its two ends, and the extreme of its circle ahead along the ray where the arc holds it.
         /// </summary>
-        internal static GeoLine2 CutPast(GeoRay2 ray, GeoArc2 arc, Tolerance tolerance) =>
-            CutPast(ray, Round(ray, arc.Center, arc.Radius), tolerance);
+        internal static GeoLine2 CutPast(GeoRay2 ray, GeoArc2 arc, Tolerance tolerance)
+        {
+            double farthest = Math.Max(ray.GetDistanceAtPoint(arc.StartPoint), ray.GetDistanceAtPoint(arc.EndPoint));
+            farthest = Math.Max(farthest, ArcReach(ray, arc));
+
+            return CutPast(ray, farthest, tolerance);
+        }
 
         /// <summary>
         /// Cuts a ray past a circle.
@@ -132,7 +137,7 @@ namespace GeometryHelper.Core
                 if (edge.IsArc)
                 {
                     GeoArc2 arc = edge.ToArc();
-                    farthest = Math.Max(farthest, Round(ray, arc.Center, arc.Radius));
+                    farthest = Math.Max(farthest, ArcReach(ray, arc));
                 }
             }
 
@@ -153,7 +158,7 @@ namespace GeometryHelper.Core
                 if (edge.IsArc)
                 {
                     GeoArc2 arc = edge.ToArc();
-                    farthest = Math.Max(farthest, Round(ray, arc.Center, arc.Radius));
+                    farthest = Math.Max(farthest, ArcReach(ray, arc));
                 }
             }
 
@@ -215,7 +220,7 @@ namespace GeometryHelper.Core
             // itself. Written as what has to hold, so that a NaN fails it.
             double slack = pastEnds ? tolerance.EqualPoint : 0.0;
 
-            if (!(t >= -slack && u >= -slack))
+            if (!Guard.IsFinite(t) || !Guard.IsFinite(u) || !(t >= -slack && u >= -slack))
             {
                 return false;
             }
@@ -226,8 +231,24 @@ namespace GeometryHelper.Core
                 return false;
             }
 
-            crossing = ray1.GetPointAtDistance(Math.Max(0.0, t));
+            GeoPoint2 hit = ray1.GetPointAtDistance(Math.Max(0.0, t));
+            if (!hit.IsValid)
+            {
+                return false;
+            }
+
+            crossing = hit;
             return true;
+        }
+
+        /// <summary>
+        /// Gets how far ahead along a ray an arc reaches between its ends: the point of its circle furthest along the ray
+        /// when the arc holds that direction, or negative infinity otherwise.
+        /// </summary>
+        private static double ArcReach(GeoRay2 ray, GeoArc2 arc)
+        {
+            double heading = Math.Atan2(ray.Direction.Y, ray.Direction.X);
+            return Arc2.SweepsAngle(arc, heading) ? Round(ray, arc.Center, arc.Radius) : double.NegativeInfinity;
         }
 
         /// <summary>

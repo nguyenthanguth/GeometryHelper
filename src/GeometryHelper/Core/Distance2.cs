@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using GeometryHelper;
 using GeometryHelper.Geometry;
 
@@ -31,9 +32,65 @@ namespace GeometryHelper.Core
         /// <param name="p1">The first point.</param>
         /// <param name="p2">The second point.</param>
         /// <returns>The Euclidean distance between the two points.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static double DistanceTo(GeoPoint2 p1, GeoPoint2 p2)
         {
-            return Math.Sqrt(GetDistanceSquaredTo(p1, p2));
+            double dx = p2.X - p1.X;
+            double dy = p2.Y - p1.Y;
+            return Hypot(dx, dy);
+        }
+
+        /// <summary>
+        /// Computes <c>sqrt(dx*dx + dy*dy)</c> without intermediate overflow or underflow.
+        /// </summary>
+        /// <remarks>
+        /// Uses the direct sum of squares inside the ordinary range so everyday coordinates stay bit-identical and fast,
+        /// and rescales out of line when the sum overflows or underflows.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static double Hypot(double dx, double dy)
+        {
+            double sum = dx * dx + dy * dy;
+
+            if (sum >= 1E-300 && sum <= double.MaxValue)
+            {
+                return Math.Sqrt(sum);
+            }
+
+            return HypotSlow(dx, dy);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static double HypotSlow(double dx, double dy)
+        {
+            if (dx == 0.0 && dy == 0.0)
+            {
+                return 0.0;
+            }
+
+            double ax = Math.Abs(dx);
+            double ay = Math.Abs(dy);
+
+            if (ax == 0.0)
+            {
+                return ay;
+            }
+
+            if (ay == 0.0)
+            {
+                return ax;
+            }
+
+            double max = ax >= ay ? ax : ay;
+
+            if (!Guard.IsFinite(max))
+            {
+                return double.IsNaN(dx) || double.IsNaN(dy) ? double.NaN : double.PositiveInfinity;
+            }
+
+            double min = ax >= ay ? ay : ax;
+            double ratio = min / max;
+            return max * Math.Sqrt(1.0 + ratio * ratio);
         }
 
         /// <summary>
@@ -461,7 +518,12 @@ namespace GeometryHelper.Core
         /// (150, 50) is 0.0005 from the square 100 by 100 with a corner at the origin, and so is the same segment run
         /// the other way.
         /// </returns>
-        public static double DistanceTo(GeoPolygon2 poly, GeoLine2 line)
+        public static double DistanceTo(GeoPolygon2 poly, GeoLine2 line) => DistanceTo(poly, line, Tolerance.Global);
+
+        /// <summary>
+        /// Calculates the shortest boundary distance between a polygon and a segment, reading the segment under a tolerance.
+        /// </summary>
+        internal static double DistanceTo(GeoPolygon2 poly, GeoLine2 line, Tolerance tolerance)
         {
             if (poly == null)
                 throw new ArgumentNullException(nameof(poly));
@@ -475,7 +537,7 @@ namespace GeometryHelper.Core
             double minDistance = double.MaxValue;
             for (int i = 0; i < poly.EdgeCount; i++)
             {
-                double d = DistanceToSide(poly.GetEdgeAt(i), line, Tolerance.Global);
+                double d = DistanceToSide(poly.GetEdgeAt(i), line, tolerance);
                 if (d < minDistance)
                     minDistance = d;
             }
@@ -538,7 +600,13 @@ namespace GeometryHelper.Core
         /// <param name="polyline">The polyline.</param>
         /// <param name="line">The line segment.</param>
         /// <returns>Nought only where they truly meet, otherwise the gap, measured exactly.</returns>
-        public static double DistanceTo(GeoPolyline2 polyline, GeoLine2 line)
+        public static double DistanceTo(GeoPolyline2 polyline, GeoLine2 line) =>
+            DistanceTo(polyline, line, Tolerance.Global);
+
+        /// <summary>
+        /// Calculates the shortest distance between a polyline and a segment, reading the segment under a tolerance.
+        /// </summary>
+        internal static double DistanceTo(GeoPolyline2 polyline, GeoLine2 line, Tolerance tolerance)
         {
             if (polyline == null)
                 throw new ArgumentNullException(nameof(polyline));
@@ -552,7 +620,7 @@ namespace GeometryHelper.Core
             for (int i = 0; i < polyline.EdgeCount; i++)
             {
                 GeoLine2 edge = polyline.GetEdgeAt(i);
-                double d = DistanceToSide(edge, line, Tolerance.Global);
+                double d = DistanceToSide(edge, line, tolerance);
                 if (d < minDistance)
                     minDistance = d;
             }

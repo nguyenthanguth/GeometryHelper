@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using GeometryHelper;
 using GeometryHelper.Geometry;
 
@@ -79,12 +80,17 @@ namespace GeometryHelper.Core
                     out double maxT
                 );
 
+                if (!(area <= double.MaxValue))
+                {
+                    return RectangleLarge(corners, directions, tried);
+                }
+
                 if (areas != null)
                 {
                     areas[i] = area;
                 }
 
-                if (area < least || double.IsPositiveInfinity(least))
+                if (area < least)
                 {
                     least = area;
                     best = Around(along, across, minS, maxS, minT, maxT);
@@ -93,6 +99,87 @@ namespace GeometryHelper.Core
 
             // Those as small as the least to rounding, which the box weighs by their sides; any larger loses to the least.
             for (int i = 0; areas != null && i < directions.Count; i++)
+            {
+                if (!(Math.Abs(areas[i] - least) > 1E-9 * Math.Max(Math.Abs(areas[i]), Math.Abs(least))))
+                {
+                    Spans(
+                        corners,
+                        directions[i],
+                        out GeoVector2 along,
+                        out GeoVector2 across,
+                        out double minS,
+                        out double maxS,
+                        out double minT,
+                        out double maxT
+                    );
+                    tried.Add(Around(along, across, minS, maxS, minT, maxT));
+                }
+            }
+
+            return best;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static GeoRectangle2 RectangleLarge(
+            IReadOnlyList<GeoPoint2> corners,
+            List<GeoVector2> directions,
+            List<GeoRectangle2> tried
+        )
+        {
+            int count = directions.Count;
+            var halfW = new double[count];
+            var halfH = new double[count];
+            double scale = 0.0;
+
+            for (int i = 0; i < count; i++)
+            {
+                Spans(
+                    corners,
+                    directions[i],
+                    out _,
+                    out _,
+                    out double minS,
+                    out double maxS,
+                    out double minT,
+                    out double maxT
+                );
+                halfW[i] = 0.5 * maxS - 0.5 * minS;
+                halfH[i] = 0.5 * maxT - 0.5 * minT;
+                scale = Math.Max(scale, Math.Max(halfW[i], halfH[i]));
+            }
+
+            double invScale = scale > 0.0 && Guard.IsFinite(scale) ? 1.0 / scale : 1.0;
+            GeoRectangle2 best = default;
+            double least = double.PositiveInfinity;
+            var areas = tried != null ? new double[count] : null;
+
+            for (int i = 0; i < count; i++)
+            {
+                double scaledArea = (halfW[i] * invScale) * (halfH[i] * invScale);
+
+                if (areas != null)
+                {
+                    areas[i] = scaledArea;
+                }
+
+                if (scaledArea < least)
+                {
+                    least = scaledArea;
+                    Spans(
+                        corners,
+                        directions[i],
+                        out GeoVector2 along,
+                        out GeoVector2 across,
+                        out double minS,
+                        out double maxS,
+                        out double minT,
+                        out double maxT
+                    );
+                    best = Around(along, across, minS, maxS, minT, maxT);
+                }
+            }
+
+            for (int i = 0; areas != null && i < count; i++)
             {
                 if (!(Math.Abs(areas[i] - least) > 1E-9 * Math.Max(Math.Abs(areas[i]), Math.Abs(least))))
                 {
@@ -128,7 +215,10 @@ namespace GeometryHelper.Core
         )
         {
             double length = direction.Length;
-            along = length > 0.0 ? direction.Multiply(1.0 / length) : new GeoVector2(1.0, 0.0);
+            along =
+                length > 0.0 && Guard.IsFinite(length)
+                    ? direction.Multiply(1.0 / length)
+                    : UnitDirectionSlow(direction);
             across = new GeoVector2(-along.Y, along.X);
             minS = double.PositiveInfinity;
             maxS = double.NegativeInfinity;
@@ -162,10 +252,39 @@ namespace GeometryHelper.Core
         )
         {
             double s0 = (minS + maxS) * 0.5;
+            if (!Guard.IsFinite(s0))
+            {
+                s0 = 0.5 * minS + 0.5 * maxS;
+            }
+
             double t0 = (minT + maxT) * 0.5;
+            if (!Guard.IsFinite(t0))
+            {
+                t0 = 0.5 * minT + 0.5 * maxT;
+            }
+
             var centre = new GeoPoint2(along.X * s0 + across.X * t0, along.Y * s0 + across.Y * t0);
 
             return new GeoRectangle2(centre, maxS - minS, maxT - minT, Math.Atan2(along.Y, along.X));
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static GeoVector2 UnitDirectionSlow(GeoVector2 direction)
+        {
+            double dx = direction.X;
+            double dy = direction.Y;
+            double length = Distance2.Hypot(dx, dy);
+
+            if (!Guard.IsFinite(length))
+            {
+                dx *= 0.5;
+                dy *= 0.5;
+                length = Distance2.Hypot(dx, dy);
+            }
+
+            return length > 0.0 && Guard.IsFinite(length)
+                ? new GeoVector2(dx / length, dy / length)
+                : new GeoVector2(1.0, 0.0);
         }
 
         internal static GeoObb3 Box(IEnumerable<GeoPoint3> points, Tolerance tolerance)

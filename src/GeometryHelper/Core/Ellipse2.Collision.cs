@@ -114,7 +114,7 @@ namespace GeometryHelper.Core
         {
             return Triangle2.TryAsPolygonByItsSides(triangle, out GeoPolygon2 polygon, out GeoLine2 hull)
                 ? CollidesWith(ellipse, polygon, tolerance)
-                : CollidesWith(ellipse, hull, tolerance);
+                : DistanceTo(ellipse, hull, Exactly) <= tolerance.EqualPoint;
         }
 
         /// <summary>
@@ -161,7 +161,7 @@ namespace GeometryHelper.Core
                         || Math.Min(rim.StartPoint.Y, rim.EndPoint.Y) > cy + hy
                         || Math.Max(rim.StartPoint.Y, rim.EndPoint.Y) < cy - hy
                             ? double.PositiveInfinity
-                            : DistanceTo(ellipse, rim, tolerance),
+                            : DistanceTo(ellipse, rim, Exactly),
                     GetPointAtAngle(ellipse, 0.0),
                     reach
                 ) <= reach;
@@ -382,75 +382,8 @@ namespace GeometryHelper.Core
         /// <summary>
         /// Gets how far the rim of the other reaches outside the ellipse at most, stopping early once it is past a limit.
         /// </summary>
-        private static double FurthestOut(GeoEllipse2 ellipse, GeoEllipse2 other, double limit)
-        {
-            const int Even = 32;
-            const int Starts = Even + 4;
-
-            var starts = new double[Starts];
-
-            for (int k = 0; k < Even; k++)
-            {
-                starts[k] = (k + 0.5) * FullTurn / Even;
-            }
-
-            starts[Even] = 0.0;
-            starts[Even + 1] = HalfPi;
-            starts[Even + 2] = Math.PI;
-            starts[Even + 3] = 1.5 * Math.PI;
-            Array.Sort(starts);
-
-            var reach = new double[Starts];
-
-            for (int k = 0; k < Starts; k++)
-            {
-                reach[k] = Signed(ellipse, GetPointAtAngle(other, starts[k]));
-
-                if (reach[k] > limit)
-                {
-                    return reach[k];
-                }
-            }
-
-            double furthest = double.NegativeInfinity;
-
-            for (int k = 0; k < Starts; k++)
-            {
-                int before = (k + Starts - 1) % Starts;
-                int after = (k + 1) % Starts;
-
-                if (reach[k] < reach[before] || reach[k] < reach[after])
-                {
-                    continue;
-                }
-
-                double low = starts[k] - Positive(starts[k] - starts[before]);
-                double high = starts[k] + Positive(starts[after] - starts[k]);
-
-                // Each side on its own, as for the distance between two rims.
-                for (int side = 0; side < 2; side++)
-                {
-                    double from = side == 0 ? low : starts[k];
-                    double to = side == 0 ? starts[k] : high;
-                    Least(
-                        t => -Signed(ellipse, GetPointAtAngle(other, t)),
-                        from,
-                        0.5 * (from + to),
-                        to,
-                        out double value
-                    );
-
-                    furthest = Math.Max(furthest, Math.Max(reach[k], -value));
-                }
-
-                if (furthest > limit)
-                {
-                    break;
-                }
-            }
-
-            return furthest;
-        }
+        private static double FurthestOut(GeoEllipse2 ellipse, GeoEllipse2 other, double limit) =>
+            -LeastAroundRim(t => -Signed(ellipse, GetPointAtAngle(other, t)), -limit, out _);
 
         #endregion
     }

@@ -83,7 +83,13 @@ namespace GeometryHelper.Core
                 return false;
             }
 
-            intersection = ray.GetPointAtDistance(Math.Max(0.0, alongRay));
+            GeoPoint2 hit = ray.GetPointAtDistance(Math.Max(0.0, alongRay));
+            if (!hit.IsValid)
+            {
+                return false;
+            }
+
+            intersection = hit;
             return true;
         }
 
@@ -111,7 +117,13 @@ namespace GeometryHelper.Core
                 return false;
             }
 
-            intersection = first.GetPointAtDistance(alongFirst);
+            GeoPoint2 hit = first.GetPointAtDistance(alongFirst);
+            if (!hit.IsValid)
+            {
+                return false;
+            }
+
+            intersection = hit;
             return true;
         }
 

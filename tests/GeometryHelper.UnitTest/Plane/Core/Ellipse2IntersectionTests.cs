@@ -207,10 +207,9 @@ namespace GeometryHelper.UnitTest.Plane
         [Fact]
         public void ASegmentCuttingTheTopShallowerThanTheTolerance_MeetsItOnce_AsACircleDoes()
         {
-            // Along y = 100 √(1 - h² / 90 000), through the rim at x = ±h = ±0.0015: a cut 1.25E-9 deep. The circle's band
-            // is read by depth (Intersection2.cs:257-262; A10), so a circle of radius 100 cut 1.25E-9 deep gives one point,
-            // its foot, though the half chord, 0.0005, is not within the tolerance; the ellipse, its half chord 0.0015, gives
-            // one too, the foot (0, y) on the segment.
+            // Inside the rim, two crossings merge into one at the foot when their half chord lies within the point
+            // tolerance, matching GeoCircle2 (commit bdc7e45f0): at a half chord of 0.0005 <= 0.001 both circle and
+            // ellipse give one point at the foot.
             GeoEllipse2 ellipse = Upright();
             var circle = new GeoCircle2(new GeoPoint2(40, -25), 100);
             var circleCut = new GeoLine2(new GeoPoint2(-160, 75 - 1.25E-9), new GeoPoint2(240, 75 - 1.25E-9));
@@ -219,10 +218,26 @@ namespace GeometryHelper.UnitTest.Plane
             AssertTouch(
                 ellipse,
                 ellipse.GetIntersections(
+                    Ellipse2Oracle.FrameLine(ellipse, -200, RimHeight(0.0005), 200, RimHeight(0.0005)),
+                    Strict
+                ),
+                Ellipse2Oracle.FromFrame(ellipse, 0, RimHeight(0.0005))
+            );
+        }
+
+        [Fact]
+        public void ASegmentCuttingTheTopWithHalfChordBeyondTheTolerance_MeetsItTwice_AsACircleDoes()
+        {
+            // At a half chord of 0.0015 > 0.001 (depth 1.25E-9), the two crossings lie 0.003 apart and stay distinct.
+            GeoEllipse2 ellipse = Upright();
+
+            AssertPoints(
+                Ellipse2Oracle.FramePoints(ellipse, -0.0015, RimHeight(0.0015), 0.0015, RimHeight(0.0015)),
+                ellipse.GetIntersections(
                     Ellipse2Oracle.FrameLine(ellipse, -200, RimHeight(0.0015), 200, RimHeight(0.0015)),
                     Strict
                 ),
-                Ellipse2Oracle.FromFrame(ellipse, 0, RimHeight(0.0015))
+                1E-9
             );
         }
 

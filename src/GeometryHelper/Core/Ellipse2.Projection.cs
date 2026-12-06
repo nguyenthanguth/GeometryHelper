@@ -164,7 +164,7 @@ namespace GeometryHelper.Core
         {
             return Triangle2.TryAsPolygonByItsSides(triangle, out GeoPolygon2 polygon, out GeoLine2 hull)
                 ? GetShortestLineTo(ellipse, polygon, tolerance)
-                : GetShortestLineTo(ellipse, hull, tolerance);
+                : ShortestToSide(ellipse, hull, tolerance);
         }
 
         /// <summary>
@@ -385,7 +385,7 @@ namespace GeometryHelper.Core
             if (polygon == null)
                 throw new ArgumentNullException(nameof(polygon));
 
-            return ClosestEdge2.Among(polygon.GetEdges(), edge => DistanceTo(ellipse, edge, tolerance));
+            return ClosestEdge2.Among(polygon.GetEdges(), edge => DistanceTo(ellipse, edge, Exactly));
         }
 
         /// <summary>
@@ -408,7 +408,7 @@ namespace GeometryHelper.Core
             if (polyline == null)
                 throw new ArgumentNullException(nameof(polyline));
 
-            return ClosestEdge2.Among(polyline.GetEdges(), edge => DistanceTo(ellipse, edge, tolerance));
+            return ClosestEdge2.Among(polyline.GetEdges(), edge => DistanceTo(ellipse, edge, Exactly));
         }
 
         /// <summary>
@@ -426,7 +426,7 @@ namespace GeometryHelper.Core
         /// <returns>The side least far from the region, the earlier one winning a tie.</returns>
         public static GeoLine2 GetClosestEdge(GeoEllipse2 ellipse, GeoRectangle2 rect, Tolerance tolerance)
         {
-            return ClosestEdge2.Among(rect.GetEdges(), edge => DistanceTo(ellipse, edge, tolerance));
+            return ClosestEdge2.Among(rect.GetEdges(), edge => DistanceTo(ellipse, edge, Exactly));
         }
 
         /// <summary>
@@ -450,12 +450,12 @@ namespace GeometryHelper.Core
             }
 
             GeoLine2 closest = triangle.GetEdgeAt(0);
-            double best = DistanceTo(ellipse, closest, tolerance);
+            double best = DistanceTo(ellipse, closest, Exactly);
 
             for (int i = 1; i < 3; i++)
             {
                 GeoLine2 edge = triangle.GetEdgeAt(i);
-                double reach = DistanceTo(ellipse, edge, tolerance);
+                double reach = DistanceTo(ellipse, edge, Exactly);
 
                 if (reach < best)
                 {
@@ -487,7 +487,7 @@ namespace GeometryHelper.Core
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
 
-            return ClosestEdge2.Among(loop.GetEdges(), edge => DistanceTo(ellipse, edge, tolerance));
+            return ClosestEdge2.Among(loop.GetEdges(), edge => DistanceTo(ellipse, edge, Exactly));
         }
 
         /// <summary>
@@ -510,12 +510,29 @@ namespace GeometryHelper.Core
             if (chain == null)
                 throw new ArgumentNullException(nameof(chain));
 
-            return ClosestEdge2.Among(chain.GetEdges(), edge => DistanceTo(ellipse, edge, tolerance));
+            return ClosestEdge2.Among(chain.GetEdges(), edge => DistanceTo(ellipse, edge, Exactly));
         }
 
         #endregion
 
         #region Shortest segment helpers
+
+        /// <summary>
+        /// Gets the shortest segment joining the rim of an ellipse to an own side of a shape, never collapsing a short
+        /// side to its start point.
+        /// </summary>
+        private static GeoLine2 ShortestToSide(GeoEllipse2 ellipse, GeoLine2 line, Tolerance tolerance)
+        {
+            GeoPoint2[] crossings = Crossings(ellipse, line, tolerance, allowStub: false);
+
+            if (crossings.Length > 0)
+            {
+                return new GeoLine2(crossings[0], crossings[0]);
+            }
+
+            Nearest(ellipse, line, out GeoPoint2 onRim, out GeoPoint2 onLine);
+            return new GeoLine2(onRim, onLine);
+        }
 
         /// <summary>
         /// Gets the shortest of the segments joining the rim to each of a run of straight edges, the earlier winning a tie and
@@ -529,7 +546,7 @@ namespace GeometryHelper.Core
 
             foreach (GeoLine2 edge in edges)
             {
-                GeoLine2 candidate = GetShortestLineTo(ellipse, edge, tolerance);
+                GeoLine2 candidate = ShortestToSide(ellipse, edge, tolerance);
                 double length = candidate.Length;
 
                 if (!found || length < bestLength)
@@ -564,7 +581,9 @@ namespace GeometryHelper.Core
 
             foreach (GeoEdge2 edge in edges)
             {
-                GeoLine2 candidate = GetShortestLineTo(ellipse, edge, tolerance);
+                GeoLine2 candidate = edge.IsArc
+                    ? GetShortestLineTo(ellipse, edge.ToArc(), tolerance)
+                    : ShortestToSide(ellipse, edge.ToLine(), tolerance);
                 double length = candidate.Length;
 
                 if (!found || length < bestLength)

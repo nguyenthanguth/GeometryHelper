@@ -287,7 +287,11 @@ namespace GeometryHelper.Core
             double t = between.CrossProduct(ray.Direction) / sine;
             double u = between.CrossProduct(xline.Direction) / sine;
 
-            if (!Placeable(sine, Math.Max(Math.Abs(t), Math.Abs(u)), xline.Origin, ray.Origin, tolerance))
+            if (
+                !Guard.IsFinite(t)
+                || !Guard.IsFinite(u)
+                || !Placeable(sine, Math.Max(Math.Abs(t), Math.Abs(u)), xline.Origin, ray.Origin, tolerance)
+            )
             {
                 return false;
             }
@@ -370,7 +374,7 @@ namespace GeometryHelper.Core
         {
             if (Math.Abs(sine) > NearlyParallel)
             {
-                return !double.IsNaN(along);
+                return Guard.IsFinite(along);
             }
 
             double reach =
@@ -436,28 +440,15 @@ namespace GeometryHelper.Core
             double along = xline.GetDistanceAtPoint(arc.Center);
             double heading = Math.Atan2(xline.Direction.Y, xline.Direction.X);
 
-            if (Holds(arc, heading))
+            if (Arc2.SweepsAngle(arc, heading))
             {
                 farthest = Math.Max(farthest, along + arc.Radius);
             }
 
-            if (Holds(arc, heading + Math.PI))
+            if (Arc2.SweepsAngle(arc, heading + Math.PI))
             {
                 nearest = Math.Min(nearest, along - arc.Radius);
             }
-        }
-
-        /// <summary>
-        /// Whether an arc holds the point of its circle at an angle, reached from its start the way it sweeps.
-        /// </summary>
-        private static bool Holds(GeoArc2 arc, double angle)
-        {
-            double turn = 2.0 * Math.PI;
-            double reached = (angle - arc.StartAngle) * Math.Sign(arc.SweptAngle);
-
-            reached -= turn * Math.Floor(reached / turn);
-
-            return reached <= Math.Abs(arc.SweptAngle);
         }
     }
 }

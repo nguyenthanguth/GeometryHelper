@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using GeometryHelper;
 using GeometryHelper.Enums;
 using GeometryHelper.Geometry;
@@ -426,8 +427,19 @@ namespace GeometryHelper.Core
             GeoVector2 d = line.Direction;
             double dLength = d.Length;
 
+            if (!(dLength <= 1E150))
+            {
+                return TryIntersectWithCircleLineSlow(circle, line, out intersections, tolerance, touches);
+            }
+
             if (dLength <= tolerance.EqualPoint)
             {
+                if (!circle.IsValid || !line.IsValid)
+                {
+                    intersections = Array.Empty<GeoPoint2>();
+                    return false;
+                }
+
                 // Degenerate segment: it can only meet the circle if its single point lies on the circumference.
                 if (
                     Math.Abs(Distance2.DistanceTo(circle.Center, line.StartPoint) - circle.Radius)
@@ -450,8 +462,18 @@ namespace GeometryHelper.Core
 
             if (centerDistance > circle.Radius + tolerance.EqualPoint)
             {
-                intersections = Array.Empty<GeoPoint2>();
-                return false;
+                if (centerDistance <= double.MaxValue)
+                {
+                    intersections = Array.Empty<GeoPoint2>();
+                    return false;
+                }
+
+                return TryIntersectWithCircleLineSlow(circle, line, out intersections, tolerance, touches);
+            }
+
+            if (!(centerDistance <= circle.Radius + tolerance.EqualPoint) || !(circle.Radius <= 1E150))
+            {
+                return TryIntersectWithCircleLineSlow(circle, line, out intersections, tolerance, touches);
             }
 
             List<GeoPoint2> points = new List<GeoPoint2>(2);
@@ -541,6 +563,140 @@ namespace GeometryHelper.Core
             return intersections.Length > 0;
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryIntersectWithCircleLineSlow(
+            GeoCircle2 circle,
+            GeoLine2 line,
+            out GeoPoint2[] intersections,
+            Tolerance tolerance,
+            bool touches
+        )
+        {
+            if (!circle.IsValid || !line.IsValid)
+            {
+                intersections = Array.Empty<GeoPoint2>();
+                return false;
+            }
+
+            GeoVector2 d = line.Direction;
+            double dLength = Distance2.Hypot(d.X, d.Y);
+            if (!Guard.IsFinite(dLength))
+            {
+                intersections = Array.Empty<GeoPoint2>();
+                return false;
+            }
+
+            if (dLength <= tolerance.EqualPoint)
+            {
+                if (
+                    Math.Abs(Distance2.DistanceTo(circle.Center, line.StartPoint) - circle.Radius)
+                    <= tolerance.EqualPoint
+                )
+                {
+                    intersections = new[] { line.StartPoint };
+                    return true;
+                }
+                intersections = Array.Empty<GeoPoint2>();
+                return false;
+            }
+
+            double ux = d.X / dLength;
+            double uy = d.Y / dLength;
+            GeoVector2 toCenter = line.StartPoint.GetVectorTo(circle.Center);
+            double centerParameter = (toCenter.X * ux + toCenter.Y * uy) / dLength;
+            double centerDistance =
+                dLength <= 1E150
+                    ? Distance2.DistanceTo(circle.Center, line.GetPointAtParameter(centerParameter))
+                    : Math.Abs(toCenter.X * uy - toCenter.Y * ux);
+
+            if (!(centerDistance <= circle.Radius + tolerance.EqualPoint))
+            {
+                intersections = Array.Empty<GeoPoint2>();
+                return false;
+            }
+
+            List<GeoPoint2> points = new List<GeoPoint2>(2);
+            double halfChordLength;
+            if (centerDistance >= circle.Radius)
+            {
+                halfChordLength = 0.0;
+            }
+            else if (circle.Radius <= 1E150)
+            {
+                halfChordLength = Math.Sqrt((circle.Radius - centerDistance) * (circle.Radius + centerDistance));
+            }
+            else
+            {
+                double ratio = centerDistance / circle.Radius;
+                halfChordLength = circle.Radius * Math.Sqrt((1.0 - ratio) * (1.0 + ratio));
+            }
+
+            double halfChord = halfChordLength / dLength;
+            bool merged = halfChordLength <= tolerance.EqualPoint;
+
+            if (merged)
+            {
+                AddPointOnSegment(points, line, centerParameter, dLength, tolerance);
+
+                if (
+                    touches
+                    && points.Count > 0
+                    && centerDistance >= circle.Radius
+                    && (centerParameter < 0.0 || centerParameter > 1.0)
+                    && Distance2.DistanceTo(circle.Center, points[0]) - circle.Radius > tolerance.EqualPoint
+                )
+                {
+                    points.Clear();
+                }
+            }
+            else
+            {
+                AddPointOnSegment(points, line, centerParameter - halfChord, dLength, tolerance);
+                AddPointOnSegment(points, line, centerParameter + halfChord, dLength, tolerance);
+
+                if (
+                    touches
+                    && points.Count == 2
+                    && Distance2.DistanceTo(points[0], points[1]) <= 2.0 * tolerance.EqualPoint
+                )
+                {
+                    bool firstPast = centerParameter - halfChord < 0.0 || centerParameter - halfChord > 1.0;
+                    bool secondPast = centerParameter + halfChord < 0.0 || centerParameter + halfChord > 1.0;
+
+                    if (firstPast && !secondPast)
+                    {
+                        points.RemoveAt(0);
+                    }
+                    else if (secondPast && !firstPast)
+                    {
+                        points.RemoveAt(1);
+                    }
+                    else if (firstPast)
+                    {
+                        double firstGap = Math.Abs(Distance2.DistanceTo(circle.Center, points[0]) - circle.Radius);
+                        double secondGap = Math.Abs(Distance2.DistanceTo(circle.Center, points[1]) - circle.Radius);
+                        points.RemoveAt(firstGap <= secondGap ? 1 : 0);
+                    }
+                }
+            }
+
+            bool insideTheRim =
+                centerDistance < circle.Radius && centerDistance >= circle.Radius - tolerance.EqualPoint;
+
+            if (points.Count == 0 && !merged && insideTheRim)
+            {
+                AddPointOnSegment(points, line, centerParameter, dLength, tolerance);
+            }
+
+            if (points.Count == 0 && (touches || insideTheRim))
+            {
+                AddNearestToTheRim(points, circle, line, centerParameter, tolerance);
+            }
+
+            intersections = points.ToArray();
+            return intersections.Length > 0;
+        }
+
         /// <summary>
         /// Adds the point of a segment that meets a circle's rim nowhere where it comes nearest the rim, if that is within
         /// the point tolerance of it: the point nearest the centre where the segment lies outside the circle, else the
@@ -560,9 +716,14 @@ namespace GeometryHelper.Core
                 : line.GetPointAtParameter(centerParameter);
             double nearestDistance = Distance2.DistanceTo(circle.Center, nearest);
 
+            if (!Guard.IsFinite(nearestDistance))
+            {
+                return;
+            }
+
             if (nearestDistance >= circle.Radius)
             {
-                if (nearestDistance - circle.Radius <= tolerance.EqualPoint)
+                if (nearestDistance - circle.Radius <= tolerance.EqualPoint && nearest.IsValid)
                 {
                     points.Add(nearest);
                 }
@@ -572,8 +733,9 @@ namespace GeometryHelper.Core
 
             double startDistance = Distance2.DistanceTo(circle.Center, line.StartPoint);
             double endDistance = Distance2.DistanceTo(circle.Center, line.EndPoint);
+            double maxEnd = Math.Max(startDistance, endDistance);
 
-            if (circle.Radius - Math.Max(startDistance, endDistance) <= tolerance.EqualPoint)
+            if (Guard.IsFinite(maxEnd) && circle.Radius - maxEnd <= tolerance.EqualPoint)
             {
                 points.Add(startDistance >= endDistance ? line.StartPoint : line.EndPoint);
             }
@@ -639,9 +801,9 @@ namespace GeometryHelper.Core
             // Separate circles, one inside the other, one circle, or two about one centre; or a centre of NaN, which meets
             // nothing.
             if (
-                double.IsNaN(d)
-                || d > c1.Radius + c2.Radius + tolerance.EqualPoint
-                || d < Math.Abs(c1.Radius - c2.Radius) - tolerance.EqualPoint
+                !(d <= c1.Radius + c2.Radius + tolerance.EqualPoint)
+                || !(d >= Math.Abs(c1.Radius - c2.Radius) - tolerance.EqualPoint)
+                || !(d <= double.MaxValue)
                 || (d <= tolerance.EqualPoint && AboutOneCentre(d, Scale(c1, c2), c1.Radius, c2.Radius, tolerance))
             )
             {
@@ -660,13 +822,26 @@ namespace GeometryHelper.Core
                 double uy = side * (c2.Center.Y - c1.Center.Y) / d;
                 double reach = 0.5 * (c1.Radius + c2.Radius);
 
-                intersections = new[]
+                GeoPoint2 touch = new GeoPoint2(
+                    0.5 * (c1.Center.X + c2.Center.X) + reach * ux,
+                    0.5 * (c1.Center.Y + c2.Center.Y) + reach * uy
+                );
+                if (!touch.IsValid)
                 {
-                    new GeoPoint2(
-                        0.5 * (c1.Center.X + c2.Center.X) + reach * ux,
-                        0.5 * (c1.Center.Y + c2.Center.Y) + reach * uy
-                    ),
-                };
+                    reach = 0.5 * c1.Radius + 0.5 * c2.Radius;
+                    touch = new GeoPoint2(
+                        0.5 * c1.Center.X + 0.5 * c2.Center.X + reach * ux,
+                        0.5 * c1.Center.Y + 0.5 * c2.Center.Y + reach * uy
+                    );
+                }
+
+                if (!touch.IsValid)
+                {
+                    intersections = Array.Empty<GeoPoint2>();
+                    return false;
+                }
+
+                intersections = new[] { touch };
                 return true;
             }
 
@@ -693,6 +868,23 @@ namespace GeometryHelper.Core
             double towardsX = fromSecond ? first.X - second.X : second.X - first.X;
             double towardsY = fromSecond ? first.Y - second.Y : second.Y - first.Y;
 
+            if (!(d >= 1E-150 && d + farRadius <= 1E150 && Math.Abs(nearX) + Math.Abs(nearY) <= 1E300))
+            {
+                return TryIntersectCirclesSlow(
+                    c1,
+                    c2,
+                    d,
+                    nearX,
+                    nearY,
+                    nearRadius,
+                    farRadius,
+                    towardsX,
+                    towardsY,
+                    out intersections,
+                    tolerance
+                );
+            }
+
             // The difference of the squared radii is taken as the product of their difference and their sum, so that two
             // radii of 1000 and 1000.00002 leave it all its digits rather than the last few of a million.
             double a = ((nearRadius - farRadius) * (nearRadius + farRadius) + d * d) / (2.0 * d);
@@ -712,6 +904,83 @@ namespace GeometryHelper.Core
 
             intersections = new[] { new GeoPoint2(p2.X + rx, p2.Y + ry), new GeoPoint2(p2.X - rx, p2.Y - ry) };
             return true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool TryIntersectCirclesSlow(
+            GeoCircle2 c1,
+            GeoCircle2 c2,
+            double d,
+            double nearX,
+            double nearY,
+            double nearRadius,
+            double farRadius,
+            double towardsX,
+            double towardsY,
+            out GeoPoint2[] intersections,
+            Tolerance tolerance
+        )
+        {
+            double scale = Math.Max(d, Math.Max(nearRadius, farRadius));
+            if (!(scale > 0.0) || !Guard.IsFinite(scale))
+            {
+                intersections = Array.Empty<GeoPoint2>();
+                return false;
+            }
+
+            double invScale = 1.0 / scale;
+            double nr = nearRadius * invScale;
+            double fr = farRadius * invScale;
+            double sd = d * invScale;
+            double sa = ((nr - fr) * (nr + fr)) / (2.0 * sd) + 0.5 * sd;
+            double a = sa * scale;
+            double absSa = Math.Abs(sa);
+            double h = absSa < nr ? scale * Math.Sqrt((nr - absSa) * (nr + absSa)) : 0.0;
+
+            double ux = towardsX / d;
+            double uy = towardsY / d;
+            GeoPoint2 p2 = new GeoPoint2(nearX + a * ux, nearY + a * uy);
+
+            if (!p2.IsValid || !Guard.IsFinite(h))
+            {
+                intersections = Array.Empty<GeoPoint2>();
+                return false;
+            }
+
+            if (h <= tolerance.EqualPoint)
+            {
+                intersections = new[] { p2 };
+                return true;
+            }
+
+            double dirX = (c2.Center.X - c1.Center.X) / d;
+            double dirY = (c2.Center.Y - c1.Center.Y) / d;
+            double rx = -dirY * h;
+            double ry = dirX * h;
+
+            GeoPoint2 firstHit = new GeoPoint2(p2.X + rx, p2.Y + ry);
+            GeoPoint2 secondHit = new GeoPoint2(p2.X - rx, p2.Y - ry);
+
+            if (firstHit.IsValid && secondHit.IsValid)
+            {
+                intersections = new[] { firstHit, secondHit };
+                return true;
+            }
+
+            if (firstHit.IsValid)
+            {
+                intersections = new[] { firstHit };
+                return true;
+            }
+
+            if (secondHit.IsValid)
+            {
+                intersections = new[] { secondHit };
+                return true;
+            }
+
+            intersections = Array.Empty<GeoPoint2>();
+            return false;
         }
 
         /// <summary>
@@ -1241,6 +1510,9 @@ namespace GeometryHelper.Core
             if (polygon == null)
                 throw new ArgumentNullException(nameof(polygon));
 
+            if (!Guard.AreValid(polygon.Vertices))
+                return false;
+
             int count = polygon.EdgeCount;
             GeoLine2[] edges = new GeoLine2[count];
             double[] minX = new double[count];
@@ -1287,14 +1559,14 @@ namespace GeometryHelper.Core
                         GeoLine2 outgoing = iThenJ ? edges[j] : edges[i];
 
                         if (
-                            Containment2.IsPointOn(outgoing, incoming.StartPoint, tolerance)
-                            || Containment2.IsPointOn(incoming, outgoing.EndPoint, tolerance)
+                            Distance2.DistanceTo(outgoing, incoming.StartPoint, default(Tolerance)) <= slack
+                            || Distance2.DistanceTo(incoming, outgoing.EndPoint, default(Tolerance)) <= slack
                         )
                         {
                             return false;
                         }
                     }
-                    else if (Collision2.CollidesWith(edges[i], edges[j], tolerance))
+                    else if (Distance2.DistanceTo(edges[i], edges[j], default(Tolerance)) <= slack)
                     {
                         return false;
                     }
@@ -1315,7 +1587,7 @@ namespace GeometryHelper.Core
         /// slack past either endpoint. The slack is converted from a distance into parameter space so
         /// that it stays the same real distance regardless of how long the segment is.
         /// </summary>
-        private static void AddPointOnSegment(
+        internal static void AddPointOnSegment(
             List<GeoPoint2> points,
             GeoLine2 line,
             double parameter,
@@ -1324,11 +1596,16 @@ namespace GeometryHelper.Core
         )
         {
             double parameterTolerance = tolerance.EqualPoint / lineLength;
-            if (parameter < -parameterTolerance || parameter > 1.0 + parameterTolerance)
+            if (!(parameter >= -parameterTolerance && parameter <= 1.0 + parameterTolerance))
             {
                 return;
             }
-            points.Add(line.GetPointAtParameter(Math.Max(0.0, Math.Min(1.0, parameter))));
+
+            GeoPoint2 pt = line.GetPointAtParameter(Math.Max(0.0, Math.Min(1.0, parameter)));
+            if (pt.IsValid)
+            {
+                points.Add(pt);
+            }
         }
 
         /// <summary>
@@ -1387,8 +1664,8 @@ namespace GeometryHelper.Core
         /// </summary>
         /// <returns>true when they meet anywhere; otherwise, false.</returns>
         /// <remarks>
-        /// A segment or a chain with a coordinate or a bulge that is not a finite number meets nothing, and the answer is
-        /// false.
+        /// A non-finite segment or a chain with a non-finite bulge meets nothing, and the answer is false. Where a chain
+        /// carries a non-finite vertex alongside finite sides, the finite sides are still tested.
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the chain is null.</exception>
         public static bool TryIntersectWith(
@@ -1401,7 +1678,7 @@ namespace GeometryHelper.Core
             if (chain == null)
                 throw new ArgumentNullException(nameof(chain));
 
-            if (!line.IsValid || !Guard.AreValid(chain.Vertices) || !Guard.AreFinite(chain.Bulges))
+            if (!line.IsValid || !Guard.AreFinite(chain.Bulges))
             {
                 intersections = Array.Empty<GeoPoint2>();
                 return false;
@@ -1749,9 +2026,8 @@ namespace GeometryHelper.Core
         /// </summary>
         /// <returns>true when they meet anywhere; otherwise, false.</returns>
         /// <remarks>
-        /// A segment or a loop with a coordinate or a bulge that is not a finite number meets nothing, and the answer is
-        /// false: a loop with a vertex at (NaN, 0) threw "A radius has to be a number" from the arc beside it, and one with
-        /// a bulge of NaN threw "A bulge must be a number".
+        /// A non-finite segment or a loop with a non-finite bulge meets nothing, and the answer is false. Where a loop
+        /// carries a non-finite vertex alongside finite sides, the finite sides are still tested.
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the loop is null.</exception>
         public static bool TryIntersectWith(
@@ -1764,7 +2040,7 @@ namespace GeometryHelper.Core
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
 
-            if (!line.IsValid || !Guard.AreValid(loop.Vertices) || !Guard.AreFinite(loop.Bulges))
+            if (!line.IsValid || !Guard.AreFinite(loop.Bulges))
             {
                 intersections = Array.Empty<GeoPoint2>();
                 return false;
