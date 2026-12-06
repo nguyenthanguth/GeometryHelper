@@ -2933,6 +2933,7 @@ namespace GeometryHelper.Dxf
             {
                 AddClass("IMAGE", "AcDbRasterImage", 2175, "ISM", 1, true);
                 AddClass("IMAGEDEF", "AcDbRasterImageDef", 0, "ISM", 1);
+                CountClass("IMAGEDEF");
             }
             else
             {
@@ -7593,6 +7594,11 @@ namespace GeometryHelper.Dxf
 
             if (end < 0)
             {
+                if (_addedTables != null && _addedTables.TryGetValue(table, out AddedTable added))
+                {
+                    return AddToAddedTable(added, table, marker, groups);
+                }
+
                 GeometryHelperLog.Debug("DxfFile: the file has no " + table + " table to add a record to.");
                 return null;
             }
@@ -7742,7 +7748,73 @@ namespace GeometryHelper.Dxf
                 PutBefore(insertAt, new Piece(new List<Rec> { closeSec.Done("ENDSEC") }));
             }
 
+            if (_addedTables == null)
+            {
+                _addedTables = new Dictionary<string, AddedTable>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            _addedTables["VPORT"] = new AddedTable(headPiece, endTabPiece, home);
+            Edited();
             return Listed("VPORT", recordPiece, home);
+        }
+
+        private Dictionary<string, AddedTable> _addedTables;
+
+        private sealed class AddedTable
+        {
+            internal AddedTable(Piece head, Piece endTab, List<Piece> home)
+            {
+                Head = head;
+                EndTab = endTab;
+                Home = home;
+            }
+
+            internal Piece Head { get; }
+
+            internal Piece EndTab { get; }
+
+            internal List<Piece> Home { get; }
+        }
+
+        private DxfItem AddToAddedTable(AddedTable added, string table, string marker, Action<Builder> groups)
+        {
+            Writing style = Style;
+            Rec header = added.Head.Records[0];
+            string tableHandle = Record(header).Text(5)?.Trim();
+            var b = new Builder(this);
+            b.Group(0, table);
+
+            if (UsesHandles())
+            {
+                b.Group(table == "DIMSTYLE" ? 105 : 5, NewHandle());
+            }
+
+            if (style.Markers)
+            {
+                if (!string.IsNullOrEmpty(tableHandle))
+                {
+                    b.Group(330, tableHandle);
+                }
+
+                b.Group(100, "AcDbSymbolTableRecord");
+                b.Group(100, marker);
+            }
+
+            groups(b);
+
+            var piece = new Piece(new List<Rec> { b.Done(table) });
+            int beforeEnd = IndexOfPiece(added.Home, added.EndTab);
+            added.Home.Insert(beforeEnd >= 0 ? beforeEnd : added.Home.Count, piece);
+            List<Pair> pairs = PairsOf(header);
+            int count = FirstWhole(header, pairs, 70);
+
+            if (WithGroup(header, 70, (count + 1).ToString(CultureInfo.InvariantCulture), false, out Rec counted))
+            {
+                added.Head.Records[0] = counted;
+            }
+
+            Edited();
+            return Listed(table, piece, added.Home);
         }
 
         private void WriteDefaultActiveViewport(Builder b)
@@ -7971,6 +8043,11 @@ namespace GeometryHelper.Dxf
                         return new DxfItem(this, i, 1, "TABLE", null);
                     }
                 }
+            }
+
+            if (_addedTables != null && _addedTables.TryGetValue(table, out AddedTable added))
+            {
+                return new DxfItem(this, added.Head, "TABLE") { Home = added.Home };
             }
 
             return null;

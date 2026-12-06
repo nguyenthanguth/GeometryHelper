@@ -144,16 +144,27 @@ namespace GeometryHelper.Dxf
         /// <summary>The direction of a spline at a parameter: its derivative from the side asked for (below nought the one before, above the one after), or near it where it stands still.</summary>
         internal static GeoVector3 Direction(DxfNurbs nurbs, double t, int side)
         {
-            double step = (nurbs.End - nurbs.Start) * 1E-9;
-            double at = side < 0 && t - step >= nurbs.Start ? t - step : t;
-            nurbs.Evaluate(at, out _, out GeoVector3 d, out _);
+            GeoVector3 d;
+
+            if (side < 0)
+            {
+                nurbs.EvaluateArriving(t, out _, out d, out _);
+            }
+            else
+            {
+                nurbs.Evaluate(t, out _, out d, out _);
+            }
 
             if (d.Length > 0.0)
             {
                 return d;
             }
 
-            double near = t + step <= nurbs.End ? t + step : t - step;
+            double step = Math.Max((nurbs.End - nurbs.Start) * 1E-9, Math.Abs(t) * 1E-12);
+            double near =
+                side < 0 && t - step >= nurbs.Start ? t - step
+                : t + step <= nurbs.End ? t + step
+                : t - step;
             nurbs.Evaluate(near, out GeoPoint3 a, out _, out _);
             nurbs.Evaluate(t, out GeoPoint3 b, out _, out _);
             return near > t ? b.GetVectorTo(a) : a.GetVectorTo(b);
@@ -457,15 +468,34 @@ namespace GeometryHelper.Dxf
                     : new GeoVector3(0, 1, 0).CrossProduct(normal).Normalize();
             GeoVector3 v = normal.Normalize().CrossProduct(u);
 
+            bool same = ReferenceEquals(a, b);
+
             for (int i = a.P.Count - 2; i >= 0; i--)
             {
-                for (int j = 0; j + 1 < b.P.Count; j++)
+                int limit = same ? i - 1 : b.P.Count - 1;
+
+                for (int j = 0; j < limit; j++)
                 {
                     if (Crossing(a.P[i], a.P[i + 1], b.P[j], b.P[j + 1], u, v, out double fa, out double fb))
                     {
                         GeoPoint3 x = a.P[i].Add(a.P[i].GetVectorTo(a.P[i + 1]).Multiply(fa));
                         double ta = a.T[i] + (a.T[i + 1] - a.T[i]) * fa;
                         double tb = b.T[j] + (b.T[j + 1] - b.T[j]) * fb;
+
+                        if (same)
+                        {
+                            var nt = new List<double>(i - j + 2) { tb };
+                            var np = new List<GeoPoint3>(i - j + 2) { x };
+                            nt.AddRange(a.T.GetRange(j + 1, i - j));
+                            np.AddRange(a.P.GetRange(j + 1, i - j));
+                            nt.Add(ta);
+                            np.Add(x);
+                            a.T = nt;
+                            a.P = np;
+                            a.Trimmed = true;
+                            return true;
+                        }
+
                         a.T = a.T.GetRange(0, i + 1);
                         a.P = a.P.GetRange(0, i + 1);
                         a.T.Add(ta);

@@ -91,6 +91,12 @@ namespace GeometryHelper.Dxf
                 switch (type)
                 {
                     case "IHDR":
+                        if (length < 13)
+                        {
+                            why = "its header chunk IHDR is shorter than 13 bytes";
+                            return null;
+                        }
+
                         width = BigEndian(png, start);
                         height = BigEndian(png, start + 4);
                         depth = png[start + 8];
@@ -172,9 +178,13 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            byte[] raw = Inflate(data.ToArray());
-            var rgba = new byte[(long)width * height * 4];
             int bitsPerPixel = channels * depth;
+            long maxInflated =
+                interlace == 0
+                    ? (((long)width * bitsPerPixel + 7) / 8 + 1) * height
+                    : (((long)width * bitsPerPixel + 7) / 8 + 1) * height + 7L * height + 16L;
+            byte[] raw = Inflate(data.ToArray(), maxInflated);
+            var rgba = new byte[(long)width * height * 4];
             int bytesPerPixel = Math.Max(1, bitsPerPixel / 8);
             int used = 0;
 
@@ -225,6 +235,11 @@ namespace GeometryHelper.Dxf
                         palette,
                         transparency
                     );
+
+                    if (used < 0)
+                    {
+                        break;
+                    }
                 }
             }
 
@@ -456,7 +471,7 @@ namespace GeometryHelper.Dxf
         /// <summary>A sample laid over white by an alpha, rounded.</summary>
         private static byte Over(int sample, int alpha) => (byte)((sample * alpha + 255 * (255 - alpha) + 127) / 255);
 
-        private static byte[] Inflate(byte[] zlib)
+        private static byte[] Inflate(byte[] zlib, long maxBytes)
         {
             if (zlib.Length < 2 || (zlib[0] & 0x0F) != 8 || ((zlib[0] << 8) | zlib[1]) % 31 != 0)
             {
@@ -467,7 +482,22 @@ namespace GeometryHelper.Dxf
             using (var inflate = new DeflateStream(input, CompressionMode.Decompress))
             using (var output = new MemoryStream())
             {
-                inflate.CopyTo(output);
+                var buffer = new byte[8192];
+                long total = 0;
+                int read;
+
+                while ((read = inflate.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    total += read;
+
+                    if (total > maxBytes)
+                    {
+                        throw new InvalidDataException("its decompressed image data exceeds its dimensions");
+                    }
+
+                    output.Write(buffer, 0, read);
+                }
+
                 return output.ToArray();
             }
         }

@@ -339,10 +339,10 @@ namespace GeometryHelper.Dxf
                     made.Add(part.Code == 2 ? new Group(3, part.Value) : part);
                 }
 
-                // A number or a general value shows the text its 302 holds.
+                // A number or a general value shows the text its 302 holds, chunked into 3 + 1 before R2007.
                 if (kept != null)
                 {
-                    made.Add(new Group(1, whole));
+                    made.AddRange(Chunked(whole, 3));
                 }
                 else if (text.Count == 0)
                 {
@@ -492,21 +492,61 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The groups of a text as AutoCAD writes it in a cell of R2007 and later: the chunks of 250 characters of a text that
-        /// is longer in <paramref name="chunk"/> (2, or 303 in the second copy of the value), then its last part in 1 (302 in the
-        /// copy); a short text is that last part alone.
+        /// Length of a DXF text chunk starting at <paramref name="at"/> up to <paramref name="max"/> characters, backing
+        /// off by one so neither a UTF-16 surrogate pair nor a caret escape (<c>^J</c>, <c>^ </c>, ...) is split across chunks.
+        /// </summary>
+        private static int ChunkLength(string text, int at, int max = 250)
+        {
+            int take = Math.Min(max, text.Length - at);
+
+            if (at + take >= text.Length || take <= 1)
+            {
+                return take;
+            }
+
+            char last = text[at + take - 1];
+
+            if (char.IsHighSurrogate(last))
+            {
+                return take - 1;
+            }
+
+            if (last == '^')
+            {
+                int carets = 0;
+
+                for (int k = at + take - 1; k >= at && text[k] == '^'; k--)
+                {
+                    carets++;
+                }
+
+                if ((carets & 1) == 1)
+                {
+                    return take - 1;
+                }
+            }
+
+            return take;
+        }
+
+        /// <summary>
+        /// The groups of a text as AutoCAD writes it in a cell of R2007 and later: the chunks of up to 250 characters of a
+        /// text that is longer in <paramref name="chunk"/> (2, 3, or 303 in the second copy of the value), then its last
+        /// part in 1 (302 in the copy); a short text is that last part alone.
         /// </summary>
         private static List<Group> Chunked(string text, int chunk)
         {
             var groups = new List<Group>();
             int at = 0;
 
-            for (; text.Length - at > 250; at += 250)
+            while (text.Length - at > 250)
             {
-                groups.Add(new Group(chunk, text.Substring(at, 250)));
+                int take = ChunkLength(text, at);
+                groups.Add(new Group(chunk, text.Substring(at, take)));
+                at += take;
             }
 
-            groups.Add(new Group(chunk == 2 ? 1 : 302, text.Substring(at)));
+            groups.Add(new Group(chunk == 2 || chunk == 3 ? 1 : 302, text.Substring(at)));
             return groups;
         }
 
@@ -1896,7 +1936,13 @@ namespace GeometryHelper.Dxf
         {
             int at = table.Groups.FindIndex(g => g.Code == 102 && g.Value == "{ACAD_XDICTIONARY");
 
-            if (at < 0 || at + 2 >= table.Groups.Count || table.Groups[at + 1].Code != 360)
+            if (
+                at < 0
+                || at + 2 >= table.Groups.Count
+                || table.Groups[at + 1].Code != 360
+                || table.Groups[at + 2].Code != 102
+                || table.Groups[at + 2].Value != "}"
+            )
             {
                 return;
             }
@@ -1922,12 +1968,50 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            foreach (Group group in dictionary.Groups)
+            bool hasOther = false;
+            int roundTripEntry = -1;
+
+            for (int i = 0; i < dictionary.Groups.Count; i++)
             {
-                if (group.Code == 3 && group.Value != "ACAD_XREC_ROUNDTRIP")
+                Group group = dictionary.Groups[i];
+
+                if (group.Code == 3)
                 {
-                    return;
+                    if (group.Value == "ACAD_XREC_ROUNDTRIP")
+                    {
+                        roundTripEntry = i;
+                    }
+                    else
+                    {
+                        hasOther = true;
+                    }
                 }
+            }
+
+            if (hasOther)
+            {
+                if (roundTripEntry >= 0)
+                {
+                    int ptr = roundTripEntry + 1;
+
+                    while (ptr < dictionary.Groups.Count && dictionary.Groups[ptr].Code == 999)
+                    {
+                        ptr++;
+                    }
+
+                    if (
+                        ptr < dictionary.Groups.Count
+                        && (dictionary.Groups[ptr].Code == 350 || dictionary.Groups[ptr].Code == 360)
+                    )
+                    {
+                        _owning.Add(dictionary.Groups[ptr].Value.Trim());
+                        dictionary.Groups.RemoveAt(ptr);
+                    }
+
+                    dictionary.Groups.RemoveAt(roundTripEntry);
+                }
+
+                return;
             }
 
             _owning.Add(handle);
@@ -2148,7 +2232,8 @@ namespace GeometryHelper.Dxf
 
                 if (entry >= 0)
                 {
-                    dictionary.Groups.RemoveRange(entry, 2);
+                    int remove = entry + 1 < dictionary.Groups.Count ? 2 : 1;
+                    dictionary.Groups.RemoveRange(entry, remove);
                 }
 
                 Drop(xrecord, _quiet);

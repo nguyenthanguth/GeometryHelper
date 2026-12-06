@@ -350,8 +350,15 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                TryHex(unit.Root.Handle, out ulong root);
-                SetExtensionDictionary(unit.Owner, unit.Made[root]);
+                if (unit.Existing != null)
+                {
+                    MergeDictionary(origin, unit.Root, unit.Kept, unit.Existing, unit.Made, first);
+                }
+                else
+                {
+                    TryHex(unit.Root.Handle, out ulong root);
+                    SetExtensionDictionary(unit.Owner, unit.Made[root]);
+                }
             }
 
             foreach (string application in applications)
@@ -400,7 +407,14 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            var unit = new Unit(owner, root, entries);
+            DxfItem existing = ObjectItem(Xdictionary(owner));
+
+            if (existing != null && existing.Type != "DICTIONARY")
+            {
+                existing = null;
+            }
+
+            var unit = new Unit(owner, root, entries, existing);
             Collect(origin, root, entries, unit);
             units.Add(unit);
         }
@@ -417,8 +431,15 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            unit.Made.Add(handle, NewHandle());
-            unit.Order.Add(item);
+            if (item == unit.Root && unit.Existing != null)
+            {
+                unit.Made.Add(handle, unit.Existing.Handle);
+            }
+            else
+            {
+                unit.Made.Add(handle, NewHandle());
+                unit.Order.Add(item);
+            }
             Rec record = origin.RecordAt(item, 0);
             List<Pair> pairs = PairsOf(record);
             int data = DataAt(record, pairs);
@@ -467,6 +488,7 @@ namespace GeometryHelper.Dxf
             var b = new Builder(this);
             b.Group(0, record.Type);
             bool reactors = false;
+            List<string> reactorHandles = null;
             bool skipped = false;
 
             for (int i = 1; i < pairs.Count; i++)
@@ -488,7 +510,36 @@ namespace GeometryHelper.Dxf
 
                 if (i < data && code == 102)
                 {
-                    reactors = text.Trim() == "{ACAD_REACTORS";
+                    string tag = text.Trim();
+
+                    if (tag == "{ACAD_REACTORS")
+                    {
+                        reactors = true;
+                        reactorHandles = new List<string>();
+                        continue;
+                    }
+
+                    if (reactors && tag == "}")
+                    {
+                        if (reactorHandles != null && reactorHandles.Count > 0)
+                        {
+                            b.Group(102, "{ACAD_REACTORS");
+
+                            foreach (string keptReactor in reactorHandles)
+                            {
+                                b.Group(330, keptReactor);
+                            }
+
+                            b.Group(102, "}");
+                        }
+
+                        reactors = false;
+                        reactorHandles = null;
+                        continue;
+                    }
+
+                    reactors = false;
+                    reactorHandles = null;
                 }
                 else if (i < data && kept != null && code == 3)
                 {
@@ -522,6 +573,11 @@ namespace GeometryHelper.Dxf
                         }
 
                         nulled++;
+                    }
+                    else if (reactors && code == 330)
+                    {
+                        reactorHandles.Add(now);
+                        continue;
                     }
 
                     b.Group(code, now);
@@ -583,15 +639,21 @@ namespace GeometryHelper.Dxf
             List<Pair> pairs = PairsOf(record);
             int data = DataAt(record, pairs);
 
-            for (int i = 1; i + 1 < data; i++)
+            for (int i = 1; i < data; i++)
             {
-                if (
-                    pairs[i].Code == 102
-                    && Text(record, pairs[i]).Trim() == "{ACAD_XDICTIONARY"
-                    && pairs[i + 1].Code == 360
-                )
+                if (pairs[i].Code == 102 && Text(record, pairs[i]).Trim() == "{ACAD_XDICTIONARY")
                 {
-                    return Text(record, pairs[i + 1]).Trim();
+                    int next = i + 1;
+
+                    while (next < data && pairs[next].Code == 999)
+                    {
+                        next++;
+                    }
+
+                    if (next < data && pairs[next].Code == 360)
+                    {
+                        return Text(record, pairs[next]).Trim();
+                    }
                 }
             }
 
@@ -676,14 +738,103 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// Merges the kept entries of <paramref name="sourceRoot"/> (with handles remapped through <paramref name="own"/> and
+        /// <paramref name="first"/>) into an existing extension <c>DICTIONARY</c>, preserving all other entries already there.
+        /// </summary>
+        private void MergeDictionary(
+            DxfFile origin,
+            DxfItem sourceRoot,
+            string[] kept,
+            DxfItem existing,
+            Dictionary<ulong, string> own,
+            Dictionary<ulong, string> first
+        )
+        {
+            var added = new List<KeyValuePair<string, KeyValuePair<int, string>>>();
+            Rec srcRec = origin.RecordAt(sourceRoot, 0);
+            List<Pair> srcPairs = PairsOf(srcRec);
+            int srcData = DataAt(srcRec, srcPairs);
+            string pendingName = null;
+
+            for (int i = 1; i < srcData; i++)
+            {
+                int code = srcPairs[i].Code;
+
+                if (code == 999)
+                {
+                    continue;
+                }
+
+                if (code == 3)
+                {
+                    string name = origin.Text(srcRec, srcPairs[i]).Trim();
+                    pendingName = Array.IndexOf(kept, name) >= 0 ? name : null;
+                }
+                else if ((code == 350 || code == 360) && pendingName != null)
+                {
+                    string target = origin.Text(srcRec, srcPairs[i]).Trim();
+
+                    if (
+                        TryHex(target, out ulong key)
+                        && (own.TryGetValue(key, out string mapped) || first.TryGetValue(key, out mapped))
+                    )
+                    {
+                        added.Add(
+                            new KeyValuePair<string, KeyValuePair<int, string>>(
+                                pendingName,
+                                new KeyValuePair<int, string>(code, mapped)
+                            )
+                        );
+                    }
+
+                    pendingName = null;
+                }
+            }
+
+            if (added.Count == 0)
+            {
+                return;
+            }
+
+            var incoming = new HashSet<string>(added.Select(e => e.Key), StringComparer.OrdinalIgnoreCase);
+            List<DxfTypedValue> tail = TailOf(existing, 0);
+            var merged = new List<KeyValuePair<int, string>>(tail.Count + added.Count * 2);
+
+            for (int i = 0; i < tail.Count; i++)
+            {
+                if (
+                    tail[i].TypeCode == 3
+                    && incoming.Contains((tail[i].Value ?? string.Empty).Trim())
+                    && i + 1 < tail.Count
+                    && (tail[i + 1].TypeCode == 350 || tail[i + 1].TypeCode == 360)
+                )
+                {
+                    i++;
+                    continue;
+                }
+
+                merged.Add(new KeyValuePair<int, string>(tail[i].TypeCode, tail[i].Value));
+            }
+
+            foreach (KeyValuePair<string, KeyValuePair<int, string>> entry in added)
+            {
+                merged.Add(new KeyValuePair<int, string>(3, entry.Key));
+                merged.Add(entry.Value);
+            }
+
+            ReplaceTail(existing, 0, merged);
+        }
+
         /// <summary>The objects of the other drawing to copy for one owner here: the owner, the extension dictionary copied for it and the entries kept of it, the objects in the order they are written, and the handle of each one's copy.</summary>
         private sealed class Unit
         {
-            internal Unit(DxfItem owner, DxfItem root, string[] kept)
+            internal Unit(DxfItem owner, DxfItem root, string[] kept, DxfItem existing = null)
             {
                 Owner = owner;
                 Root = root;
                 Kept = kept;
+                Existing = existing;
             }
 
             internal DxfItem Owner { get; }
@@ -691,6 +842,8 @@ namespace GeometryHelper.Dxf
             internal DxfItem Root { get; }
 
             internal string[] Kept { get; }
+
+            internal DxfItem Existing { get; }
 
             internal List<DxfItem> Order { get; } = new List<DxfItem>();
 

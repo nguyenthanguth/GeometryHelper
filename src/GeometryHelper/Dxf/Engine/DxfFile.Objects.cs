@@ -476,6 +476,13 @@ namespace GeometryHelper.Dxf
 
                     b.Raw(head, pairs[i]);
                 }
+
+                if (put == pairs.Count)
+                {
+                    b.Group(102, "{ACAD_REACTORS");
+                    b.Group(330, reactor);
+                    b.Group(102, "}");
+                }
             }
             else
             {

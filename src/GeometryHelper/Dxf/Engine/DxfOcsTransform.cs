@@ -127,10 +127,34 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal static bool IsUniform(GeoVector3 x, GeoVector3 y)
         {
-            double xx = x.DotProduct(x);
-            double yy = y.DotProduct(y);
-            return Math.Abs(xx - yy) <= Math.Max(1E-9 * Math.Max(Math.Abs(xx), Math.Abs(yy)), 1E-9)
-                && Math.Abs(x.DotProduct(y)) <= Tolerance.Default.EqualVector * Math.Sqrt(xx * yy);
+            double scale = Math.Max(
+                Math.Max(Math.Abs(x.X), Math.Max(Math.Abs(x.Y), Math.Abs(x.Z))),
+                Math.Max(Math.Abs(y.X), Math.Max(Math.Abs(y.Y), Math.Abs(y.Z)))
+            );
+
+            if (!(scale > 0.0) || double.IsInfinity(scale))
+            {
+                return false;
+            }
+
+            double inv = 1.0 / scale;
+            double ax = x.X * inv;
+            double ay = x.Y * inv;
+            double az = x.Z * inv;
+            double bx = y.X * inv;
+            double by = y.Y * inv;
+            double bz = y.Z * inv;
+            double xx = ax * ax + ay * ay + az * az;
+            double yy = bx * bx + by * by + bz * bz;
+
+            if (!(xx > 0.0) || !(yy > 0.0))
+            {
+                return false;
+            }
+
+            double dot = ax * bx + ay * by + az * bz;
+            return Math.Abs(xx - yy) <= 1E-9 * Math.Max(xx, yy)
+                && Math.Abs(dot) <= Tolerance.Default.EqualVector * Math.Sqrt(xx * yy);
         }
 
         /// <summary>

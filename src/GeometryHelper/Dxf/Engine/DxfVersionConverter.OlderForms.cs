@@ -212,7 +212,7 @@ namespace GeometryHelper.Dxf
                             continue;
                         }
 
-                        string letters = SafeDecoded(DxfReader.Decode(value));
+                        string letters = DecodeForUtf8(value);
 
                         if (!string.Equals(letters, value, StringComparison.Ordinal))
                         {
@@ -224,9 +224,55 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Decodes DXF <c>\U+XXXX</c> / <c>\M+nXXXX</c> escapes for R2007+ while keeping <c>\U+005E</c> (<c>^</c>) and
+        /// <c>\U+0000</c> (NUL) escaped so literal carets cannot turn into caret control codes like <c>^J</c> and no raw NUL
+        /// byte is emitted.
+        /// </summary>
+        private static string DecodeForUtf8(string value)
+        {
+            var result = new System.Text.StringBuilder(value.Length);
+            int start = 0;
+
+            for (int i = 0; i + 7 <= value.Length; i++)
+            {
+                if (
+                    value[i] == '\\'
+                    && (value[i + 1] == 'U' || value[i + 1] == 'u')
+                    && value[i + 2] == '+'
+                    && (
+                        string.Compare(value, i + 3, "005E", 0, 4, StringComparison.OrdinalIgnoreCase) == 0
+                        || string.Compare(value, i + 3, "0000", 0, 4, StringComparison.Ordinal) == 0
+                    )
+                )
+                {
+                    if (i > start)
+                    {
+                        result.Append(SafeDecoded(DxfReader.Decode(value.Substring(start, i - start))));
+                    }
+
+                    result.Append(value, i, 7);
+                    i += 6;
+                    start = i + 1;
+                }
+            }
+
+            if (start == 0)
+            {
+                return SafeDecoded(DxfReader.Decode(value));
+            }
+
+            if (start < value.Length)
+            {
+                result.Append(SafeDecoded(DxfReader.Decode(value.Substring(start))));
+            }
+
+            return result.ToString();
+        }
+
+        /// <summary>
         /// Keeps decoded escape values valid for DXF R2007+ ASCII/UTF-8 text: line breaks become caret codes
-        /// (<c>^J</c>/<c>^M</c>, as AutoCAD 2021 writes them) and UTF-16 surrogates stay escaped as <c>\U+XXXX</c>
-        /// rather than emitting raw 4-byte UTF-8.
+        /// (<c>^J</c>/<c>^M</c>, as AutoCAD 2021 writes them), NUL stays escaped as <c>\U+0000</c>, and UTF-16 surrogates
+        /// stay escaped as <c>\U+XXXX</c> rather than emitting raw 4-byte UTF-8.
         /// </summary>
         private static string SafeDecoded(string text)
         {
@@ -236,7 +282,7 @@ namespace GeometryHelper.Dxf
             {
                 char c = text[i];
 
-                if (c == '\n' || c == '\r' || char.IsSurrogate(c))
+                if (c == '\n' || c == '\r' || c == '\0' || char.IsSurrogate(c))
                 {
                     dirty = i;
                     break;
@@ -263,7 +309,7 @@ namespace GeometryHelper.Dxf
                 {
                     made.Append("^M");
                 }
-                else if (char.IsSurrogate(c))
+                else if (c == '\0' || char.IsSurrogate(c))
                 {
                     made.Append("\\U+").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
                 }

@@ -1825,17 +1825,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>An angle taken into a turn: from nought up to, not including, 2 pi.</summary>
-        private static double Normal(double angle)
-        {
-            double turned = angle % Turn;
-
-            if (turned < 0.0)
-            {
-                turned += Turn;
-            }
-
-            return turned >= Turn ? 0.0 : turned;
-        }
+        private static double Normal(double angle) => DxfDynamicProperties.Normal(angle);
 
         /// <summary>
         /// The move, in x and y, an action of a stretch or a move gives at the values given: the change of the point it follows

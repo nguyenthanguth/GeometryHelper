@@ -145,7 +145,14 @@ namespace GeometryHelper.Dxf
                     audited.TextStyle = DxfReader.NameOf(Text(record, start, end));
                     break;
                 case 3
-                    when audited.DimStyle == null && (type == "DIMENSION" || type == "LEADER" || type == "TOLERANCE"):
+                    when audited.DimStyle == null
+                        && (
+                            type == "DIMENSION"
+                            || type == "ARC_DIMENSION"
+                            || type == "LARGE_RADIAL_DIMENSION"
+                            || type == "LEADER"
+                            || type == "TOLERANCE"
+                        ):
                     audited.DimStyle = DxfReader.NameOf(Text(record, start, end));
                     break;
                 case 2 when audited.Block == null && type == "INSERT":
@@ -223,15 +230,45 @@ namespace GeometryHelper.Dxf
                                 pointer && (name < 0 || !DxfRecovery.TryHex(text, out ulong pointed) || pointed == 0)
                             )
                             {
-                                found.Add(
-                                    Tuple.Create<DxfItem, int, int, string, string>(
-                                        null,
-                                        name < 0 ? index : name,
-                                        name < 0 ? 1 : 2,
-                                        named,
-                                        text.Trim()
-                                    )
-                                );
+                                if (name < 0)
+                                {
+                                    found.Add(
+                                        Tuple.Create<DxfItem, int, int, string, string>(
+                                            null,
+                                            index,
+                                            1,
+                                            null,
+                                            text.Trim()
+                                        )
+                                    );
+                                }
+                                else if (index == name + 1)
+                                {
+                                    found.Add(
+                                        Tuple.Create<DxfItem, int, int, string, string>(
+                                            null,
+                                            name,
+                                            2,
+                                            named,
+                                            text.Trim()
+                                        )
+                                    );
+                                }
+                                else
+                                {
+                                    found.Add(
+                                        Tuple.Create<DxfItem, int, int, string, string>(null, name, 1, named, null)
+                                    );
+                                    found.Add(
+                                        Tuple.Create<DxfItem, int, int, string, string>(
+                                            null,
+                                            index,
+                                            1,
+                                            null,
+                                            text.Trim()
+                                        )
+                                    );
+                                }
                             }
 
                             name = pointer ? -1 : index;

@@ -100,6 +100,8 @@ namespace GeometryHelper.Dxf
         private bool _handles;
         private ulong _next;
         private ulong _most;
+        private readonly HashSet<ulong> _usedHandles = new HashSet<ulong>();
+        private ulong _fallbackHandle = 1;
 
         private DxfRecovery(byte[] bytes, int length, bool fix, bool values, List<DxfRepair> repairs)
         {
@@ -710,7 +712,24 @@ namespace GeometryHelper.Dxf
         /// <summary>The name of a section from its group 2; where it has none, the name of what its first record is, as ezdxf guesses it; null where nothing tells.</summary>
         private string SectionName(Record head, Record first)
         {
-            int named = head.Tags.Count > 1 && _tags[head.Tags[1]].Code == 2 ? head.Tags[1] : -1;
+            int named = -1;
+
+            for (int i = 1; i < head.Tags.Count; i++)
+            {
+                int code = _tags[head.Tags[i]].Code;
+
+                if (code == 999)
+                {
+                    continue;
+                }
+
+                if (code == 2)
+                {
+                    named = head.Tags[i];
+                }
+
+                break;
+            }
 
             if (named >= 0)
             {
@@ -904,6 +923,7 @@ namespace GeometryHelper.Dxf
             }
 
             int digits = 0;
+            int significant = 0;
             bool point = false;
 
             for (int i = start; i < end; i++)
@@ -913,6 +933,11 @@ namespace GeometryHelper.Dxf
                 if (c >= '0' && c <= '9')
                 {
                     digits++;
+
+                    if (!point && (c != '0' || significant > 0))
+                    {
+                        significant++;
+                    }
                 }
                 else if (c == '.' && real && !point)
                 {
@@ -924,7 +949,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            return digits > 0;
+            return digits > 0 && significant <= (real ? 300 : 18);
         }
 
         /// <summary>
@@ -951,7 +976,13 @@ namespace GeometryHelper.Dxf
 
             if (
                 real
-                && (upper.Contains("NAN") || upper.Contains("INF") || upper.Contains("#IND") || IsNumberText(trimmed))
+                && (
+                    upper.Contains("NAN")
+                    || upper.Contains("INF")
+                    || upper.Contains("#IND")
+                    || IsNumberText(trimmed)
+                    || IsPlainRealShape(trimmed)
+                )
             )
             {
                 return 2;
@@ -991,6 +1022,40 @@ namespace GeometryHelper.Dxf
             }
 
             return 1;
+        }
+
+        /// <summary>Whether a text has the plain sign/digits/optional-point shape of a real number that overflowed <see cref="double"/>.</summary>
+        private static bool IsPlainRealShape(string text)
+        {
+            int start = 0;
+
+            if (start < text.Length && (text[start] == '-' || text[start] == '+'))
+            {
+                start++;
+            }
+
+            int digits = 0;
+            bool point = false;
+
+            for (int i = start; i < text.Length; i++)
+            {
+                char c = text[i];
+
+                if (c >= '0' && c <= '9')
+                {
+                    digits++;
+                }
+                else if (c == '.' && !point)
+                {
+                    point = true;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            return digits > 0;
         }
 
         /// <summary>Whether a text is written as a number with an exponent, one that <see cref="Numbers.TryRead"/> refuses only as too large.</summary>
@@ -1260,13 +1325,14 @@ namespace GeometryHelper.Dxf
                 {
                     record.Handle = handle;
                     most = Math.Max(most, handle);
+                    _usedHandles.Add(handle);
                 }
             }
 
             _handles = _markers || most > 0;
             ulong seed = TryHex(HeaderValue("$HANDSEED", 5, out _) ?? string.Empty, out ulong given) ? given : 0;
             _most = most;
-            _next = Math.Max(most + 1, Math.Max(seed, 1));
+            _next = most < ulong.MaxValue ? Math.Max(most + 1, Math.Max(seed, 1)) : 0;
 
             for (int i = 0; i < records.Count; i++)
             {
@@ -1281,9 +1347,14 @@ namespace GeometryHelper.Dxf
                 if (record.Handle != 0)
                 {
                     ulong old = record.Handle;
-                    record.Handle = _next++;
+                    record.Handle = NextHandle();
                     _renamed[record] = old;
-                    Handles.Add(record.Handle);
+
+                    if (_fix)
+                    {
+                        Handles.Add(record.Handle);
+                    }
+
                     Report(
                         DxfRepairKind.DuplicateHandle,
                         "The handle " + Hex(old) + " of the " + name + " is that of a record before it",
@@ -1300,8 +1371,12 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                record.Handle = _next++;
-                Handles.Add(record.Handle);
+                record.Handle = NextHandle();
+
+                if (_fix)
+                {
+                    Handles.Add(record.Handle);
+                }
                 Report(
                     DxfRepairKind.MissingHandle,
                     "The "
@@ -1430,7 +1505,7 @@ namespace GeometryHelper.Dxf
 
             if (_handles)
             {
-                made.Handle = _next++;
+                made.Handle = NextHandle();
 
                 if (_fix)
                 {
@@ -1565,7 +1640,14 @@ namespace GeometryHelper.Dxf
 
                 if (t.Code == 102)
                 {
-                    depth += Text(record.Tags[i]).Trim().StartsWith("{", StringComparison.Ordinal) ? 1 : -1;
+                    if (Text(record.Tags[i]).Trim().StartsWith("{", StringComparison.Ordinal))
+                    {
+                        depth++;
+                    }
+                    else if (depth > 0)
+                    {
+                        depth--;
+                    }
                 }
                 else if (t.Code == 330 && depth == 0)
                 {
@@ -1656,7 +1738,9 @@ namespace GeometryHelper.Dxf
             string given = HeaderValue("$HANDSEED", 5, out int tag);
             bool read = given != null && TryHex(given, out seed);
 
-            if (read && seed > most)
+            ulong target = most < ulong.MaxValue ? most + 1 : ulong.MaxValue;
+
+            if (read && (seed > most || (most == ulong.MaxValue && seed == ulong.MaxValue)))
             {
                 return;
             }
@@ -1672,21 +1756,43 @@ namespace GeometryHelper.Dxf
                             + given
                             + " of the header is not above every handle of the file, the greatest "
                             + Hex(_most),
-                    "it was set to " + Hex(most + 1),
+                    "it was set to " + Hex(target),
                     0
                 );
             }
 
             if (tag >= 0)
             {
-                SetValue(tag, Hex(most + 1));
+                SetValue(tag, Hex(target));
             }
             else
             {
                 header.Head.Tags.Add(NewTag(9, "$HANDSEED", 0));
-                header.Head.Tags.Add(NewTag(5, Hex(most + 1), 0));
+                header.Head.Tags.Add(NewTag(5, Hex(target), 0));
                 _changed = true;
             }
+        }
+
+        /// <summary>Allocates the next unused handle without wrapping past <see cref="ulong.MaxValue"/>.</summary>
+        private ulong NextHandle()
+        {
+            while (_next != 0)
+            {
+                ulong candidate = _next;
+                _next = _next < ulong.MaxValue ? _next + 1 : 0;
+
+                if (_usedHandles.Add(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            while (!_usedHandles.Add(_fallbackHandle))
+            {
+                _fallbackHandle++;
+            }
+
+            return _fallbackHandle++;
         }
 
         /// <summary>The value of the first group of a code after a variable of the header; null where there is none.</summary>

@@ -668,7 +668,9 @@ namespace GeometryHelper.Dxf
 
             info.Add(new Group(1000, "ACAD_MTEXT_COLUMN_INFO_END"));
             groups.RemoveRange(embedded, end - embedded);
-            int app = groups.FindIndex(g => g.Code == 1001 && g.Value == "ACAD");
+            int app = groups.FindIndex(g =>
+                g.Code == 1001 && string.Equals(g.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase)
+            );
 
             if (app < 0)
             {
@@ -798,7 +800,9 @@ namespace GeometryHelper.Dxf
                 new Group(1000, "MTEXTEND"),
             };
             data.AddRange(BackgroundData(groups, start, end));
-            int app = groups.FindIndex(g => g.Code == 1001 && g.Value == "ACAD");
+            int app = groups.FindIndex(g =>
+                g.Code == 1001 && string.Equals(g.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase)
+            );
 
             if (app >= 0)
             {

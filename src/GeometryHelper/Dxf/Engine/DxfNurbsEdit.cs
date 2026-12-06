@@ -137,22 +137,25 @@ namespace GeometryHelper.Dxf
                 InsertKnot(p, u, pw, a, times);
             }
 
-            int r = u.IndexOf(a);
+            int last = p;
 
-            if (r <= 1)
+            while (last + 1 < u.Count && u[last + 1] == a)
             {
-                for (int i = 0; i < r; i++)
-                {
-                    u[i] = a;
-                }
-
-                return;
+                last++;
             }
 
-            // The run of a is p long from r: the curve starts at the point r - 1, and the knots before the run go.
-            u.RemoveRange(0, r - 1);
-            u[0] = a;
-            pw.RemoveRange(0, r - 1);
+            int drop = last < pw.Count ? last - p : 0;
+
+            if (drop > 0)
+            {
+                u.RemoveRange(0, drop);
+                pw.RemoveRange(0, drop);
+            }
+
+            for (int i = 0; i <= p && i < u.Count; i++)
+            {
+                u[i] = a;
+            }
         }
 
         /// <summary>Turns knots and points the other way, each knot made its negative, which is exact.</summary>
@@ -221,6 +224,20 @@ namespace GeometryHelper.Dxf
         {
             int n = pw.Count - 1;
             int m = n + p + 1;
+
+            if (
+                u[0] != u[p]
+                || (p + 1 < u.Count && u[p] == u[p + 1])
+                || (n >= 0 && n + 1 < u.Count && u[n] == u[n + 1])
+                || u[n + 1] != u[m]
+            )
+            {
+                u = new List<double>(u);
+                pw = pw.ConvertAll(pt => (double[])pt.Clone());
+                Clamp(p, u, pw);
+                n = pw.Count - 1;
+                m = n + p + 1;
+            }
             int ph = p + t;
             int ph2 = ph / 2;
             var bezalfs = new double[ph + 1, p + 1];

@@ -145,8 +145,9 @@ namespace GeometryHelper.Dxf
 
             while (text.Length - at > 250)
             {
-                made.Add(new Group(3, text.Substring(at, 250)));
-                at += 250;
+                int take = ChunkLength(text, at);
+                made.Add(new Group(3, text.Substring(at, take)));
+                at += take;
             }
 
             made.Add(new Group(1, text.Substring(at)));

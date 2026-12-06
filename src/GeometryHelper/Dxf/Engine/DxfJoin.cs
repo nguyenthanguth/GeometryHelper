@@ -369,17 +369,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>An angle brought from nought up to a whole turn.</summary>
-        private static double Wrap(double angle)
-        {
-            double wrapped = angle % Turn;
-
-            if (wrapped < 0.0)
-            {
-                wrapped += Turn;
-            }
-
-            return wrapped >= Turn ? wrapped - Turn : wrapped;
-        }
+        private static double Wrap(double angle) => DxfDynamicProperties.Normal(angle);
 
         /// <summary>
         /// An arc or an elliptical arc as the joining reads it: its centre, the unit axes of its plane its parameter turns from

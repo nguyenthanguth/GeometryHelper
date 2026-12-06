@@ -495,7 +495,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>A colour index as AutoCAD reads one: its size, 0 to 256.</summary>
-        private static int ColourIndex(int index) => Math.Min(256, Math.Abs(index));
+        private static int ColourIndex(int index) => index == int.MinValue ? 256 : Math.Min(256, Math.Abs(index));
 
         private int Whole(string text)
         {

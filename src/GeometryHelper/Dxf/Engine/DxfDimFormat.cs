@@ -219,8 +219,15 @@ namespace GeometryHelper.Dxf
                 return value;
             }
 
-            decimal steps = Math.Round(Exact(value) / Exact(step), 0, MidpointRounding.AwayFromZero);
-            return (double)(steps * Exact(step));
+            decimal stepExact = Exact(step);
+
+            if (stepExact == 0m)
+            {
+                return value;
+            }
+
+            decimal steps = Math.Round(Exact(value) / stepExact, 0, MidpointRounding.AwayFromZero);
+            return (double)(steps * stepExact);
         }
 
         /// <summary>The text of a prefix and suffix about a measurement: the mark replaced by it where the text holds one, else the text after it.</summary>

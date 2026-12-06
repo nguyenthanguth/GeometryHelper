@@ -692,7 +692,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static string Shown(double value, DxfDatabase database, bool angle)
         {
-            int places = angle ? database?.Auprec ?? 0 : database?.Luprec ?? 4;
+            int places = Math.Max(0, Math.Min(15, angle ? database?.Auprec ?? 0 : database?.Luprec ?? 4));
             int zeros = database?.Dimzin ?? 0;
             string text = value.ToString(
                 "F" + places.ToString(CultureInfo.InvariantCulture),

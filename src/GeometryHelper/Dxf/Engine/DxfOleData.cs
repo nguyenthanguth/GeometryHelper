@@ -168,14 +168,17 @@ namespace GeometryHelper.Dxf
             }
 
             long row = ((long)width * bits + 31) / 32 * 4;
-            long pixels = row * Math.Abs((long)height);
+            long absHeight = Math.Abs((long)height);
+            long available = (long)bmp.Length - offBits;
 
-            if (offBits < 14 + header || offBits + pixels > bmp.Length)
+            if (offBits < 14 + header || available < 0 || absHeight > available / row)
             {
                 why =
                     "its pixels, "
-                    + pixels
-                    + " bytes from "
+                    + width
+                    + " by "
+                    + absHeight
+                    + " from "
                     + offBits
                     + ", are not within its "
                     + bmp.Length

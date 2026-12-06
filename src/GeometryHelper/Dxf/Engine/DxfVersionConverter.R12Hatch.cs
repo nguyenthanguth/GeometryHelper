@@ -288,7 +288,7 @@ namespace GeometryHelper.Dxf
 
                 int sources = reader.Whole(97);
 
-                if (sources < 0)
+                if (sources < 0 || sources > hatch.Groups.Count)
                 {
                     return null;
                 }
@@ -348,7 +348,7 @@ namespace GeometryHelper.Dxf
 
             int seeds = reader.Whole(98);
 
-            if (seeds < 0)
+            if (seeds < 0 || seeds > hatch.Groups.Count / 2)
             {
                 return null;
             }

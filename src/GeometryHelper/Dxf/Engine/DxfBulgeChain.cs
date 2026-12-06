@@ -17,6 +17,61 @@ namespace GeometryHelper.Dxf
     /// </remarks>
     internal sealed class DxfBulgeChain
     {
+        /// <summary>Minimum bulge magnitude treated as a circular arc rather than a straight chord.</summary>
+        internal const double MinArcBulge = 1E-8;
+
+        /// <summary>
+        /// Computes the circular arc defined by two 2D endpoints and a DXF bulge; returns <c>false</c> when the bulge is
+        /// too small, the endpoints coincide, or the resulting circle would overflow.
+        /// </summary>
+        internal static bool TryArc(
+            double x1,
+            double y1,
+            double x2,
+            double y2,
+            double bulge,
+            out double cx,
+            out double cy,
+            out double r,
+            out double a0,
+            out double theta
+        )
+        {
+            double dx = x2 - x1;
+            double dy = y2 - y1;
+            double c = Math.Sqrt(dx * dx + dy * dy);
+
+            if (!(Math.Abs(bulge) >= MinArcBulge) || !(c > 0.0))
+            {
+                cx = cy = r = a0 = theta = 0.0;
+                return false;
+            }
+
+            theta = 4.0 * Math.Atan(bulge);
+            r = c / (2.0 * Math.Sin(Math.Abs(theta) / 2.0));
+            double h = c / 2.0 / Math.Tan(theta / 2.0);
+            double lx = -dy / c;
+            double ly = dx / c;
+            cx = (x1 + x2) * 0.5 + lx * h;
+            cy = (y1 + y2) * 0.5 + ly * h;
+
+            if (
+                double.IsNaN(r)
+                || double.IsInfinity(r)
+                || double.IsNaN(cx)
+                || double.IsInfinity(cx)
+                || double.IsNaN(cy)
+                || double.IsInfinity(cy)
+            )
+            {
+                cx = cy = r = a0 = theta = 0.0;
+                return false;
+            }
+
+            a0 = Math.Atan2(y1 - cy, x1 - cx);
+            return true;
+        }
+
         private readonly GeoVector3 _normal;
         private readonly GeoVector3 _u;
         private readonly GeoVector3 _v;
@@ -292,31 +347,15 @@ namespace GeometryHelper.Dxf
                 _p1 = p1;
                 _p2 = p2;
                 _bulge = bulge;
-                double dx = p2.X - p1.X;
-                double dy = p2.Y - p1.Y;
-                double c = Math.Sqrt(dx * dx + dy * dy);
 
-                if (Math.Abs(bulge) < 1E-300 || c == 0.0)
+                if (!TryArc(p1.X, p1.Y, p2.X, p2.Y, bulge, out _cx, out _cy, out _r, out _a0, out _theta))
                 {
                     Arc = false;
                     Length = p1.GetVectorTo(p2).Length;
-                    _theta = 0.0;
-                    _r = 0.0;
-                    _cx = 0.0;
-                    _cy = 0.0;
-                    _a0 = 0.0;
                     return;
                 }
 
                 Arc = true;
-                _theta = 4.0 * Math.Atan(bulge);
-                _r = c / (2.0 * Math.Sin(Math.Abs(_theta) / 2.0));
-                double h = c / 2.0 / Math.Tan(_theta / 2.0);
-                double lx = -dy / c;
-                double ly = dx / c;
-                _cx = (p1.X + p2.X) * 0.5 + lx * h;
-                _cy = (p1.Y + p2.Y) * 0.5 + ly * h;
-                _a0 = Math.Atan2(p1.Y - _cy, p1.X - _cx);
                 Length = _r * Math.Abs(_theta);
             }
 
@@ -353,7 +392,8 @@ namespace GeometryHelper.Dxf
                     }
 
                     double t = Math.Abs(_theta);
-                    double s = 0.5 * _r * _r * (t - Math.Sin(t));
+                    double diff = t < 1E-4 ? t * t * t * (1.0 / 6.0 - t * t / 120.0) : t - Math.Sin(t);
+                    double s = 0.5 * _r * (_r * diff);
                     return _bulge > 0.0 ? s : -s;
                 }
             }
