@@ -87,7 +87,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
         public string Description
         {
-            get => Peek().Head(3) ?? string.Empty;
+            get => DxfReader.Decode(Peek().Head(3) ?? string.Empty);
             set
             {
                 if (value == null)
@@ -193,6 +193,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(name));
             }
 
+            DxfTypedValue.CheckSingleLine(name, nameof(name));
             Guard.Argument(name.Trim().Length > 0, nameof(name), "A text style is named.");
 
             if (Item != null && IsResident && !Item.File.Database.TextStyleTable.Has(name.Trim()))
@@ -424,7 +425,8 @@ namespace GeometryHelper.Dxf
         /// <param name="rowType">The kind: one of the three.</param>
         /// <returns>The format.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the kind is not one of the three.</exception>
-        public string Format(DxfRowType rowType) => Peek().Cell(Kind(rowType, nameof(rowType)), 1) ?? string.Empty;
+        public string Format(DxfRowType rowType) =>
+            DxfReader.Decode(Peek().Cell(Kind(rowType, nameof(rowType)), 1) ?? string.Empty);
 
         /// <summary>Sets the format string of the cells of kinds of row, as AutoCAD's <c>SetFormat(format, rowTypes)</c>.</summary>
         /// <param name="format">The format; empty for none.</param>

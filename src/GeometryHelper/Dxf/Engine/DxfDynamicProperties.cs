@@ -1380,7 +1380,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>How far apart two angles are round the circle, from nought to pi.</summary>
-        private static double Round(double a, double b)
+        internal static double Round(double a, double b)
         {
             double apart = Math.Abs(a - b) % Turn;
             return apart > Math.PI ? Turn - apart : apart;
@@ -1398,7 +1398,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>An angle taken into a turn: from nought up to, not including, 2 pi.</summary>
-        private static double Normal(double angle)
+        internal static double Normal(double angle)
         {
             double turned = angle % Turn;
 

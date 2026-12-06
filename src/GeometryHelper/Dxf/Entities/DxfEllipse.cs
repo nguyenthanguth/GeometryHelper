@@ -680,19 +680,23 @@ namespace GeometryHelper.Dxf
 
             if (IsWhole())
             {
-                var kept = new List<double>();
+                var folded = new List<double>(cuts.Count);
 
                 foreach (double cut in cuts)
                 {
-                    double at = cut >= end ? cut - Turn : cut;
+                    folded.Add(cut >= end ? cut - Turn : cut);
+                }
 
+                folded.Sort();
+                var kept = new List<double>();
+
+                foreach (double at in folded)
+                {
                     if (kept.Count == 0 || at - kept[kept.Count - 1] > slack)
                     {
                         kept.Add(at);
                     }
                 }
-
-                kept.Sort();
 
                 if (kept.Count > 1 && kept[0] + Turn - kept[kept.Count - 1] <= slack)
                 {
@@ -1250,7 +1254,8 @@ namespace GeometryHelper.Dxf
             Guard.Finite(value, parameter, "A parameter has to be a finite number.");
             double start = StartParam;
             double major = MajorRadius;
-            Within((value - start) * major, (EndParam - start) * major, parameter);
+            double scale = major > 0.0 ? major : 1.0;
+            Within((value - start) * scale, (EndParam - start) * scale, parameter);
         }
 
         /// <summary>The minor axis of an ellipse: the normal crossed with the major axis, of a length given, as ezdxf's <c>minor_axis</c>.</summary>

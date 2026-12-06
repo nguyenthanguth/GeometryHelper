@@ -15,34 +15,6 @@ namespace GeometryHelper.Dwg
     /// </summary>
     internal sealed partial class DwgObjectWriter
     {
-        private static readonly int[] LineWeights =
-        {
-            0,
-            5,
-            9,
-            13,
-            15,
-            18,
-            20,
-            25,
-            30,
-            35,
-            40,
-            50,
-            53,
-            60,
-            70,
-            80,
-            90,
-            100,
-            106,
-            120,
-            140,
-            158,
-            200,
-            211,
-        };
-
         private readonly DwgDrawing _drawing;
         private readonly int _version;
         private readonly Dictionary<string, int> _classes = new Dictionary<string, int>(
@@ -148,7 +120,7 @@ namespace GeometryHelper.Dwg
                     return 31;
             }
 
-            int index = Array.IndexOf(LineWeights, lineWeight);
+            int index = Array.IndexOf(DwgObjectReader.LineWeights, lineWeight);
             return index >= 0 ? index : 29;
         }
 
@@ -600,9 +572,8 @@ namespace GeometryHelper.Dwg
 
             _data.Handle(0, record.Handle);
             WriteExtendedData();
-            // An object of a class is an entity where its record is one (IMAGE, WIPEOUT); a fixed type says it by its number.
-            bool entity =
-                type < 500 ? IsEntity(type) : record.Body.Exists(g => g.Key == 100 && g.Value.Trim() == "AcDbEntity");
+            // An object of a class says whether it is an entity by group 281 in CLASSES; a fixed type says it by its number.
+            bool entity = IsEntity(type, record);
 
             if (entity)
             {
@@ -628,6 +599,30 @@ namespace GeometryHelper.Dwg
 
             WriteBody(type);
             return Finish();
+        }
+
+        private bool IsEntity(int type, DwgRecord record)
+        {
+            if (type < 500)
+            {
+                return IsEntity(type);
+            }
+
+            int index = type - 500;
+
+            if (
+                index < _drawing.Classes.Count
+                && string.Equals(
+                    _drawing.Classes[index].Of(null).Text(1).Trim(),
+                    record.Type,
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+            {
+                return _drawing.Classes[index].Of(null).Int(281) != 0;
+            }
+
+            return record.Body.Exists(g => g.Key == 100 && g.Value.Trim() == "AcDbEntity");
         }
 
         private static bool IsEntity(int type) =>
@@ -1241,7 +1236,7 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
-            var bytes = new List<byte>(size);
+            var bytes = new List<byte>(Math.Min(size, 4096));
 
             foreach (string piece in all.Each(310))
             {
@@ -1712,19 +1707,31 @@ namespace GeometryHelper.Dwg
         /// Whether a record is the round-trip data of a layer's colour that is written into the layer's own colour from R2004:
         /// its extension dictionary and the XRECORD in it.
         /// </summary>
-        public bool IsRoundTripOfLayerColour(DwgRecord record)
-        {
-            DwgRecord owner = _drawing.Find(record.Owner);
+        public bool IsRoundTripOfLayerColour(DwgRecord record) =>
+            IsRoundTripRecord(record, owner => RoundTripColourOfLayer(owner) != null);
 
+        /// <summary>
+        /// Whether <paramref name="record"/> is an extension dictionary (or an XRECORD directly owned by one) whose owner
+        /// satisfies <paramref name="matchesOwner"/>.
+        /// </summary>
+        private bool IsRoundTripRecord(DwgRecord record, Func<DwgRecord, bool> matchesOwner)
+        {
             if (record.Type == "XRECORD")
             {
-                return owner != null && IsRoundTripOfLayerColour(owner);
+                record = _drawing.Find(record.Owner);
+
+                if (record == null || record.Type != "DICTIONARY")
+                {
+                    return false;
+                }
+            }
+            else if (record.Type != "DICTIONARY")
+            {
+                return false;
             }
 
-            return record.Type == "DICTIONARY"
-                && owner != null
-                && owner.XDictionary == record.Handle
-                && RoundTripColourOfLayer(owner) != null;
+            DwgRecord owner = _drawing.Find(record.Owner);
+            return owner != null && owner.XDictionary == record.Handle && matchesOwner(owner);
         }
 
         /// <summary>The radians AutoCAD 2021 makes of <paramref name="degrees"/> (see <c>DwgObjectReader.Degrees</c>).</summary>

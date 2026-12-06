@@ -109,6 +109,11 @@ namespace GeometryHelper.Core
         /// <returns>The closest point on the circle boundary.</returns>
         public static GeoPoint2 ProjectToCircle(GeoCircle2 circle, GeoPoint2 point, Tolerance tolerance)
         {
+            if (!point.IsValid || !circle.IsValid)
+            {
+                return new GeoPoint2(double.NaN, double.NaN);
+            }
+
             GeoVector2 dir = circle.Center.GetVectorTo(point);
             if (!dir.TryGetNormal(out GeoVector2 normal, tolerance))
             {
@@ -232,6 +237,33 @@ namespace GeometryHelper.Core
                 }
             }
 
+            if (minDistanceSq == double.MaxValue)
+            {
+                return ProjectToPolygonSlow(poly, point);
+            }
+
+            return closestPoint;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static GeoPoint2 ProjectToPolygonSlow(GeoPolygon2 poly, GeoPoint2 point)
+        {
+            double minDistance = double.PositiveInfinity;
+            GeoPoint2 closestPoint = poly[0];
+            Tolerance sides = Exactly;
+
+            for (int i = 0; i < poly.EdgeCount; i++)
+            {
+                GeoLine2 edge = poly.GetEdgeAt(i);
+                GeoPoint2 proj = ProjectToLine(edge, point, sides);
+                double d = Distance2.DistanceTo(point, proj);
+                if (d < minDistance)
+                {
+                    minDistance = d;
+                    closestPoint = proj;
+                }
+            }
+
             return closestPoint;
         }
 
@@ -335,6 +367,33 @@ namespace GeometryHelper.Core
                 }
             }
 
+            if (minDistanceSq == double.MaxValue)
+            {
+                return ProjectToPolylineSlow(polyline, point);
+            }
+
+            return closestPoint;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static GeoPoint2 ProjectToPolylineSlow(GeoPolyline2 polyline, GeoPoint2 point)
+        {
+            double minDistance = double.PositiveInfinity;
+            GeoPoint2 closestPoint = polyline[0];
+            Tolerance sides = Exactly;
+
+            for (int i = 0; i < polyline.EdgeCount; i++)
+            {
+                GeoLine2 edge = polyline.GetEdgeAt(i);
+                GeoPoint2 proj = ProjectToLine(edge, point, sides);
+                double d = Distance2.DistanceTo(point, proj);
+                if (d < minDistance)
+                {
+                    minDistance = d;
+                    closestPoint = proj;
+                }
+            }
+
             return closestPoint;
         }
 
@@ -363,13 +422,57 @@ namespace GeometryHelper.Core
         public static GeoVector2 Project(GeoVector2 vector, GeoVector2 axis, Tolerance tolerance)
         {
             double lenSq = axis.LengthSquared;
+            if (!Guard.IsFinite(lenSq))
+            {
+                return ProjectSlow(vector, axis, tolerance);
+            }
+
             if (lenSq <= tolerance.EqualVector * tolerance.EqualVector)
             {
                 return GeoVector2.Zero;
             }
 
-            double scale = vector.DotProduct(axis) / lenSq;
+            double dot = vector.DotProduct(axis);
+            if (!Guard.IsFinite(dot))
+            {
+                return ProjectSlow(vector, axis, tolerance);
+            }
+
+            double scale = dot / lenSq;
             return axis.Multiply(scale);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static GeoVector2 ProjectSlow(GeoVector2 vector, GeoVector2 axis, Tolerance tolerance)
+        {
+            if (!vector.IsValid || !axis.IsValid)
+            {
+                return new GeoVector2(double.NaN, double.NaN);
+            }
+
+            double ax = axis.X;
+            double ay = axis.Y;
+            double length = Distance2.Hypot(ax, ay);
+
+            if (!Guard.IsFinite(length))
+            {
+                ax *= 0.5;
+                ay *= 0.5;
+                length = Distance2.Hypot(ax, ay);
+                if (!(length > 0.5 * tolerance.EqualVector) || !Guard.IsFinite(length))
+                {
+                    return GeoVector2.Zero;
+                }
+            }
+            else if (!(length > tolerance.EqualVector))
+            {
+                return GeoVector2.Zero;
+            }
+
+            double ux = ax / length;
+            double uy = ay / length;
+            double along = vector.X * ux + vector.Y * uy;
+            return new GeoVector2(along * ux, along * uy);
         }
 
         #endregion

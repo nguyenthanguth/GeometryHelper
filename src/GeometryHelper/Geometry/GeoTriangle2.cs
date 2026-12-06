@@ -138,7 +138,26 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets the centroid of the triangle, where its three medians meet.
         /// </summary>
-        public GeoPoint2 Centroid => new GeoPoint2((A.X + B.X + C.X) / 3.0, (A.Y + B.Y + C.Y) / 3.0);
+        public GeoPoint2 Centroid
+        {
+            get
+            {
+                double cx = (A.X + B.X + C.X) / 3.0;
+                double cy = (A.Y + B.Y + C.Y) / 3.0;
+
+                if (!Guard.IsFinite(cx) && Guard.IsFinite(A.X) && Guard.IsFinite(B.X) && Guard.IsFinite(C.X))
+                {
+                    cx = A.X / 3.0 + B.X / 3.0 + C.X / 3.0;
+                }
+
+                if (!Guard.IsFinite(cy) && Guard.IsFinite(A.Y) && Guard.IsFinite(B.Y) && Guard.IsFinite(C.Y))
+                {
+                    cy = A.Y / 3.0 + B.Y / 3.0 + C.Y / 3.0;
+                }
+
+                return new GeoPoint2(cx, cy);
+            }
+        }
 
         /// <summary>
         /// Gets the angles at A, B and C, in radians.
@@ -155,8 +174,61 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public double MinAngle => Math.Min(AngleAt(A, B, C), Math.Min(AngleAt(B, C, A), AngleAt(C, A, B)));
 
-        private static double MaxMagnitude(double a, double b, double c, double d) =>
+        internal static double MaxMagnitude(double a, double b, double c, double d) =>
             Math.Max(Math.Max(Math.Abs(a), Math.Abs(b)), Math.Max(Math.Abs(c), Math.Abs(d)));
+
+        /// <summary>
+        /// Solves for the circumcentre offset from a shared origin, and radius, of two chord vectors after scaling by
+        /// their largest component magnitude so large or tiny coordinates neither overflow nor underflow.
+        /// </summary>
+        internal static bool TrySolveScaledCircumcenter(
+            double bx,
+            double by,
+            double cx,
+            double cy,
+            out double ux,
+            out double uy,
+            out double radius,
+            out double scaledTwiceArea,
+            out double scale
+        )
+        {
+            scale = MaxMagnitude(bx, by, cx, cy);
+
+            if (!(scale > 0.0) || !Guard.IsFinite(scale))
+            {
+                ux = 0.0;
+                uy = 0.0;
+                radius = 0.0;
+                scaledTwiceArea = 0.0;
+                return false;
+            }
+
+            double sbx = bx / scale;
+            double sby = by / scale;
+            double scx = cx / scale;
+            double scy = cy / scale;
+            scaledTwiceArea = sbx * scy - sby * scx;
+            double sd = 2.0 * scaledTwiceArea;
+
+            if (sd == 0.0)
+            {
+                ux = 0.0;
+                uy = 0.0;
+                radius = 0.0;
+                return false;
+            }
+
+            double sb2 = sbx * sbx + sby * sby;
+            double sc2 = scx * scx + scy * scy;
+            double sux = (scy * sb2 - sby * sc2) / sd;
+            double suy = (sbx * sc2 - scx * sb2) / sd;
+
+            ux = sux * scale;
+            uy = suy * scale;
+            radius = GeoVector2.Hypot(sux, suy) * scale;
+            return true;
+        }
 
         private static double AngleAt(GeoPoint2 vertex, GeoPoint2 next, GeoPoint2 previous)
         {
@@ -220,27 +292,11 @@ namespace GeometryHelper.Geometry
 
             if (!Guard.IsFinite(ux) || !Guard.IsFinite(uy) || !Guard.IsFinite(radius))
             {
-                double scale = MaxMagnitude(bx, by, cx, cy);
-
-                if (!(scale > 0.0) || !Guard.IsFinite(scale))
+                if (!TrySolveScaledCircumcenter(bx, by, cx, cy, out ux, out uy, out radius, out _, out _))
                 {
                     circle = default;
                     return false;
                 }
-
-                double sbx = bx / scale,
-                    sby = by / scale;
-                double scx = cx / scale,
-                    scy = cy / scale;
-                double sd = 2.0 * (sbx * scy - sby * scx);
-                double sb2 = sbx * sbx + sby * sby;
-                double sc2 = scx * scx + scy * scy;
-                double sux = (scy * sb2 - sby * sc2) / sd;
-                double suy = (sbx * sc2 - scx * sb2) / sd;
-
-                ux = sux * scale;
-                uy = suy * scale;
-                radius = Math.Sqrt(sux * sux + suy * suy) * scale;
             }
 
             var center = new GeoPoint2(A.X + ux, A.Y + uy);

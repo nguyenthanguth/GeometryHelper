@@ -882,7 +882,7 @@ namespace GeometryHelper.Core
         {
             foreach (GeoLine2 edge in rim.GetEdges())
             {
-                if (Distance2.DistanceTo(circle, edge, tolerance) <= tolerance.EqualPoint)
+                if (Distance2.DistanceTo(circle, edge, Exactly) <= tolerance.EqualPoint)
                 {
                     return true;
                 }

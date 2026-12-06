@@ -78,8 +78,13 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private DwgTableContent TableContentOf(Cursor table, ulong style)
         {
-            int rows = table.Int(91);
-            int columns = table.Int(92);
+            int rows = table.Count(91);
+            int columns = table.Count(92);
+
+            if (rows > 0 && columns > 0 && (long)rows * columns > table.Remaining)
+            {
+                rows = table.Remaining / columns;
+            }
             var content = new DwgTableContent { TableStyle = style };
             var flags = new int[4];
 
@@ -454,7 +459,13 @@ namespace GeometryHelper.Dwg
 
             if (covered == 0 && (across > 1 || down > 1))
             {
-                content.Merged.Add(new[] { r, c, r + Math.Max(1, down) - 1, c + Math.Max(1, across) - 1 });
+                int bottom = (int)Math.Min((long)content.Rows.Count - 1, (long)r + Math.Max(1, down) - 1);
+                int right = (int)Math.Min((long)content.Columns.Count - 1, (long)c + Math.Max(1, across) - 1);
+
+                if (bottom > r || right > c)
+                {
+                    content.Merged.Add(new[] { r, c, bottom, right });
+                }
             }
 
             int flags = table.Int(91);
@@ -475,9 +486,9 @@ namespace GeometryHelper.Dwg
                 scale = table.Double(144, scale);
             }
 
-            // A table of a DXF before AutoCAD 2007 gives a cell's words in group 1, with no CELL_VALUE.
-            table.SkipTo(1, 171, 301);
-            string words = table.At(1) ? table.Text(1) : null;
+            // A table of a DXF before AutoCAD 2007 gives a cell's words in group 1 (with 3 chunks before it past 250 chars), with no CELL_VALUE.
+            table.SkipTo(3, 1, 171, 301);
+            string words = table.At(3) || table.At(1) ? ReadChunkedText(table, 3, 1) : null;
             table.SkipTo(301, 171);
             var value = new DwgCellValue();
 
@@ -504,7 +515,7 @@ namespace GeometryHelper.Dwg
 
                 value.Unit = table.Int(94);
                 value.Format = table.Text(300);
-                value.Shown = table.Text(302);
+                value.Shown = ReadChunkedText(table, 303, 302);
                 table.SkipTo(304, 171);
                 table.Text(304);
             }
@@ -894,7 +905,7 @@ namespace GeometryHelper.Dwg
             var geometry = new Cursor(_record.Of("AcDbTableGeometry"));
             _data.BitLong(geometry.Int(90));
             _data.BitLong(geometry.Int(91));
-            int cells = geometry.Int(92);
+            int cells = geometry.Count(92);
             _data.BitLong(cells);
 
             for (int i = 0; i < cells; i++)
@@ -903,7 +914,7 @@ namespace GeometryHelper.Dwg
                 _data.BitDouble(geometry.Double(40));
                 _data.BitDouble(geometry.Double(41));
                 H(4, geometry.Handle(330));
-                int contents = geometry.Int(94);
+                int contents = geometry.Count(94);
                 _data.BitLong(contents);
 
                 for (int j = 0; j < contents; j++)
@@ -1209,7 +1220,7 @@ namespace GeometryHelper.Dwg
             try
             {
                 var g = new Cursor(map.Of("AcDbCellStyleMap"));
-                int count = g.Int(90);
+                int count = g.Count(90);
 
                 for (int i = 0; i < count; i++)
                 {
@@ -1335,7 +1346,7 @@ namespace GeometryHelper.Dwg
                 var content = new DwgTableContent { Name = g.Text(1), Description = g.Text(300) };
                 g.SkipTo(100);
                 Need(g, 100);
-                int columns = g.Int(90);
+                int columns = g.Count(90);
 
                 for (int i = 0; i < columns; i++)
                 {
@@ -1352,14 +1363,14 @@ namespace GeometryHelper.Dwg
                     content.Columns.Add(column);
                 }
 
-                int rows = g.Int(91);
+                int rows = g.Count(91);
 
                 for (int i = 0; i < rows; i++)
                 {
                     Need(g, 301);
                     Need(g, 1);
                     var row = new DwgTableLine();
-                    int cells = g.Int(90);
+                    int cells = g.Count(90);
 
                     for (int j = 0; j < cells; j++)
                     {
@@ -1377,7 +1388,7 @@ namespace GeometryHelper.Dwg
                     content.Rows.Add(row);
                 }
 
-                int fields = g.Int(92);
+                int fields = g.Count(92);
 
                 for (int i = 0; i < fields; i++)
                 {
@@ -1387,7 +1398,7 @@ namespace GeometryHelper.Dwg
                 Need(g, 100);
                 Need(g, 300);
                 content.Style = TableFormatOf(g);
-                int merged = g.Int(90);
+                int merged = g.Count(90);
 
                 for (int i = 0; i < merged; i++)
                 {
@@ -1426,7 +1437,7 @@ namespace GeometryHelper.Dwg
                 cell.LinkExtra = g.Int(96);
             }
 
-            int contents = g.Int(95);
+            int contents = g.Count(95);
 
             for (int i = 0; i < contents; i++)
             {
@@ -1481,7 +1492,7 @@ namespace GeometryHelper.Dwg
         {
             Need(g, 301);
             Need(g, 1);
-            int count = g.Int(90);
+            int count = g.Count(90);
 
             for (int i = 0; i < count; i++)
             {
@@ -1628,7 +1639,7 @@ namespace GeometryHelper.Dwg
                     Need(g, 309);
                 }
 
-                int borders = g.Int(94);
+                int borders = g.Count(94);
 
                 for (int i = 0; i < borders; i++)
                 {

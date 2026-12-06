@@ -2128,6 +2128,11 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
+                if (at < 0)
+                {
+                    return;
+                }
+
                 int end = at + 1;
 
                 while (end < Groups.Count && (Groups[end].Key == 63 || Groups[end].Key == 421))

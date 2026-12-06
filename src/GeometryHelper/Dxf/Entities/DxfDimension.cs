@@ -198,7 +198,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public string DimensionText
         {
-            get => DxfReader.Decode(Own().Text(1, Own().Base) ?? string.Empty);
+            get => DxfReader.Decode(DxfReader.Carets(Own().Text(1, Own().Base) ?? string.Empty));
             set
             {
                 if (value == null)
@@ -208,7 +208,7 @@ namespace GeometryHelper.Dxf
 
                 if (!string.Equals(value, DimensionText, StringComparison.Ordinal))
                 {
-                    Write(g => g.Set(1, value, g.Base, BaseOrder));
+                    Write(g => g.Set(1, DxfReader.InCaretForm(value), g.Base, BaseOrder));
                 }
             }
         }
@@ -425,6 +425,12 @@ namespace GeometryHelper.Dxf
                     foreach (KeyValuePair<int, bool> point in OcsPoints(g))
                     {
                         DxfDimGroups.Range part = point.Value ? g.Sub : g.Base;
+
+                        if (g.Find(point.Key, part) < 0)
+                        {
+                            continue;
+                        }
+
                         g.SetPoint(
                             point.Key,
                             WorldToOcs(unit, OcsToWorld(now, g.Point(point.Key, part, Origin))),
@@ -2523,7 +2529,7 @@ namespace GeometryHelper.Dxf
 
             if (!string.IsNullOrEmpty(dimensionText))
             {
-                groups.Add(new DxfTypedValue(1, dimensionText));
+                groups.Add(new DxfTypedValue(1, DxfReader.InCaretForm(dimensionText)));
             }
 
             groups.AddRange(own);
@@ -3136,6 +3142,11 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public void ReleaseDimAssoc()
         {
+            if (IsErased)
+            {
+                throw new InvalidOperationException("The dimension is erased.");
+            }
+
             DxfDimAssoc kept = DimAssoc;
 
             if (kept == null)

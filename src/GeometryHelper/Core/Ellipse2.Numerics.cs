@@ -259,7 +259,13 @@ namespace GeometryHelper.Core
                 double n0 = z0 / ratioSquared;
                 double shift = (1.0 - ratio) * (1.0 + ratio) / ratioSquared;
                 double low = g < 0.0 ? z1 : 1.0;
-                double high = g < 0.0 ? 1.0 : Math.Sqrt(n0 * n0 + z1 * z1);
+                double high = g < 0.0 ? 1.0 : Distance2.Hypot(n0, z1);
+
+                if (!(high <= 1E150))
+                {
+                    UnitClosestLarge(n0, z1, shift, low, high, out cos, out sin);
+                    return;
+                }
 
                 for (int round = 0; round < 4096; round++)
                 {
@@ -315,6 +321,62 @@ namespace GeometryHelper.Core
                 cos = 1.0;
                 sin = 0.0;
             }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void UnitClosestLarge(
+            double n0,
+            double z1,
+            double shift,
+            double low,
+            double high,
+            out double cos,
+            out double sin
+        )
+        {
+            for (int round = 0; round < 4096; round++)
+            {
+                double middle;
+                if (high > 2.0 * low)
+                {
+                    double prod = low * high;
+                    middle = Guard.IsFinite(prod) ? Math.Sqrt(prod) : Math.Sqrt(low) * Math.Sqrt(high);
+                }
+                else
+                {
+                    double sum = low + high;
+                    middle = Guard.IsFinite(sum) ? 0.5 * sum : 0.5 * low + 0.5 * high;
+                }
+
+                if (!(middle > low && middle < high))
+                {
+                    break;
+                }
+
+                double r0 = n0 / (middle + shift);
+                double r1 = z1 / middle;
+                double miss = r0 * r0 + r1 * r1 - 1.0;
+
+                if (miss > 0.0)
+                {
+                    low = middle;
+                }
+                else if (miss < 0.0)
+                {
+                    high = middle;
+                }
+                else
+                {
+                    low = middle;
+                    high = middle;
+                    break;
+                }
+            }
+
+            double rootSum = low + high;
+            double root = Guard.IsFinite(rootSum) ? 0.5 * rootSum : 0.5 * low + 0.5 * high;
+            cos = n0 / (root + shift);
+            sin = z1 / root;
         }
 
         /// <summary>
@@ -400,13 +462,27 @@ namespace GeometryHelper.Core
         internal static int Turns(Wave wave, double[] turns)
         {
             Wave slope = wave.Slope;
-            double second = Math.Sqrt(slope.C2 * slope.C2 + slope.S2 * slope.S2);
-            double first = Math.Sqrt(slope.C1 * slope.C1 + slope.S1 * slope.S1);
+            double second = Distance2.Hypot(slope.C2, slope.S2);
+            double first = Distance2.Hypot(slope.C1, slope.S1);
             double scale = Math.Max(second, first);
 
-            if (!(scale > 1E-14 * wave.Size))
+            if (!(scale > 1E-14 * wave.Size) || !Guard.IsFinite(scale))
             {
                 return 0;
+            }
+
+            // Rescale slope only at extreme scales so its leading norm cannot overflow or underflow.
+            Wave unitSlope = slope;
+            if (scale > 1E150 || scale < 1E-150)
+            {
+                double invScale = 1.0 / scale;
+                unitSlope = new Wave(
+                    slope.C0 * invScale,
+                    slope.C1 * invScale,
+                    slope.S1 * invScale,
+                    slope.C2 * invScale,
+                    slope.S2 * invScale
+                );
             }
 
             var re = new double[4];
@@ -416,14 +492,38 @@ namespace GeometryHelper.Core
             if (second > 1E-13 * scale)
             {
                 // z² times the slope: (c2 - i s2)/2 z⁴ + (c1 - i s1)/2 z³ + c0 z² + (c1 + i s1)/2 z + (c2 + i s2)/2, made monic.
-                double leadRe = 0.5 * slope.C2;
-                double leadIm = -0.5 * slope.S2;
+                double leadRe = 0.5 * unitSlope.C2;
+                double leadIm = -0.5 * unitSlope.S2;
                 double leadNorm = leadRe * leadRe + leadIm * leadIm;
 
-                Divide(0.5 * slope.C1, -0.5 * slope.S1, leadRe, leadIm, leadNorm, out double c3Re, out double c3Im);
-                Divide(slope.C0, 0.0, leadRe, leadIm, leadNorm, out double c2Re, out double c2Im);
-                Divide(0.5 * slope.C1, 0.5 * slope.S1, leadRe, leadIm, leadNorm, out double c1Re, out double c1Im);
-                Divide(0.5 * slope.C2, 0.5 * slope.S2, leadRe, leadIm, leadNorm, out double c0Re, out double c0Im);
+                Divide(
+                    0.5 * unitSlope.C1,
+                    -0.5 * unitSlope.S1,
+                    leadRe,
+                    leadIm,
+                    leadNorm,
+                    out double c3Re,
+                    out double c3Im
+                );
+                Divide(unitSlope.C0, 0.0, leadRe, leadIm, leadNorm, out double c2Re, out double c2Im);
+                Divide(
+                    0.5 * unitSlope.C1,
+                    0.5 * unitSlope.S1,
+                    leadRe,
+                    leadIm,
+                    leadNorm,
+                    out double c1Re,
+                    out double c1Im
+                );
+                Divide(
+                    0.5 * unitSlope.C2,
+                    0.5 * unitSlope.S2,
+                    leadRe,
+                    leadIm,
+                    leadNorm,
+                    out double c0Re,
+                    out double c0Im
+                );
 
                 Aberth(c3Re, c3Im, c2Re, c2Im, c1Re, c1Im, c0Re, c0Im, re, im);
                 count = 4;
@@ -431,12 +531,20 @@ namespace GeometryHelper.Core
             else
             {
                 // z times the first harmonic and the constant: (c1 - i s1)/2 z² + c0 z + (c1 + i s1)/2, made monic.
-                double leadRe = 0.5 * slope.C1;
-                double leadIm = -0.5 * slope.S1;
+                double leadRe = 0.5 * unitSlope.C1;
+                double leadIm = -0.5 * unitSlope.S1;
                 double leadNorm = leadRe * leadRe + leadIm * leadIm;
 
-                Divide(slope.C0, 0.0, leadRe, leadIm, leadNorm, out double bRe, out double bIm);
-                Divide(0.5 * slope.C1, 0.5 * slope.S1, leadRe, leadIm, leadNorm, out double cRe, out double cIm);
+                Divide(unitSlope.C0, 0.0, leadRe, leadIm, leadNorm, out double bRe, out double bIm);
+                Divide(
+                    0.5 * unitSlope.C1,
+                    0.5 * unitSlope.S1,
+                    leadRe,
+                    leadIm,
+                    leadNorm,
+                    out double cRe,
+                    out double cIm
+                );
 
                 // The root of b² - 4c, the larger root first and the other from the product of the two, which keeps its digits.
                 double dRe = bRe * bRe - bIm * bIm - 4.0 * cRe;

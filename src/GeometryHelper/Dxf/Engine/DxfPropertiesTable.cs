@@ -177,20 +177,8 @@ namespace GeometryHelper.Dxf
             }
 
             return angle
-                ? Math.Abs(Normal(number) - Normal(now)) <= Held.EqualVector
+                ? DxfDynamicProperties.Round(number, now) <= Held.EqualVector
                 : Math.Abs(number - now) <= Held.EqualPoint;
-        }
-
-        private static double Normal(double angle)
-        {
-            double turned = angle % Turn;
-
-            if (turned < 0.0)
-            {
-                turned += Turn;
-            }
-
-            return turned >= Turn ? 0.0 : turned;
         }
 
         /// <summary>The value of the group at a place, where it is of the code given; the place moved past it.</summary>

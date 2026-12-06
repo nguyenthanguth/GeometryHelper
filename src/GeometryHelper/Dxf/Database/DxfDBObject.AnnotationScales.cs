@@ -190,6 +190,7 @@ namespace GeometryHelper.Dxf
 
             if (kind == "MULTILEADER")
             {
+                RegisterContextClass(file, MLeaderContextType);
                 WriteContext(
                     EnsureContextDictionary(_item),
                     MLeaderContextType,
@@ -274,8 +275,7 @@ namespace GeometryHelper.Dxf
             }
 
             string type = ContextTypeOf(kind);
-            file.AddClass(type, ClassOf(type), 1153);
-            file.CountClass(type);
+            RegisterContextClass(file, type);
 
             if (kind == "MULTILEADER")
             {
@@ -313,8 +313,7 @@ namespace GeometryHelper.Dxf
             var groups = new List<KeyValuePair<int, string>>();
             TextContext(groups, true);
             string type = DxfDBText.AttributeContextType;
-            file.AddClass(type, ClassOf(type), 1153);
-            file.CountClass(type);
+            RegisterContextClass(file, type);
             WriteContext(EnsureContextDictionary(_item), type, scale, true, groups);
         }
 
@@ -782,7 +781,7 @@ namespace GeometryHelper.Dxf
 
                 if (
                     key.Length > 2
-                    && key.StartsWith("*A", StringComparison.Ordinal)
+                    && key.StartsWith("*A", StringComparison.OrdinalIgnoreCase)
                     && int.TryParse(key.Substring(2), NumberStyles.None, CultureInfo.InvariantCulture, out int n)
                     && n > top
                 )
@@ -849,8 +848,7 @@ namespace GeometryHelper.Dxf
             DxfDBDictionary scales = EnsureContextDictionary(owner);
             IReadOnlyList<DxfTypedValue> groups = source.File.ObjectGroupsOf(source);
             string type = source.Type;
-            owner.File.AddClass(type, ClassOf(type), 1153);
-            owner.File.CountClass(type);
+            RegisterContextClass(owner.File, type, groups);
 
             scales.Add(NextContextKey(scales), type, b =>
             {
@@ -923,6 +921,27 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Lists and counts an annotative context class in the file's CLASSES section.</summary>
+        private static void RegisterContextClass(DxfFile file, string type, IReadOnlyList<DxfTypedValue> groups = null)
+        {
+            string cppName = ClassOf(type);
+
+            if (cppName == type && groups != null)
+            {
+                for (int i = groups.Count - 1; i >= 0; i--)
+                {
+                    if (groups[i].TypeCode == 100)
+                    {
+                        cppName = groups[i].Value.Trim();
+                        break;
+                    }
+                }
+            }
+
+            file.AddClass(type, cppName, 1153);
+            file.CountClass(type);
+        }
+
         /// <summary>The CLASSES entry's C++ name of a context's record type, as AutoCAD 2021 lists it.</summary>
         private static string ClassOf(string type)
         {
@@ -936,10 +955,24 @@ namespace GeometryHelper.Dxf
                     return "AcDbMTextObjectContextData";
                 case HatchContextType:
                     return "AcDbHatchScaleContextData";
+                case HatchViewContextType:
+                    return "AcDbHatchViewContextData";
                 case MLeaderContextType:
                     return "AcDbMLeaderObjectContextData";
                 case DxfBlockReference.ContextType:
                     return "AcDbBlkRefObjectContextData";
+                case "ACDB_ALDIMOBJECTCONTEXTDATA_CLASS":
+                    return "AcDbAlignedDimensionObjectContextData";
+                case "ACDB_RADIMOBJECTCONTEXTDATA_CLASS":
+                    return "AcDbRadialDimensionObjectContextData";
+                case "ACDB_DMDIMOBJECTCONTEXTDATA_CLASS":
+                    return "AcDbDiametricDimensionObjectContextData";
+                case "ACDB_ANGDIMOBJECTCONTEXTDATA_CLASS":
+                    return "AcDbAngularDimensionObjectContextData";
+                case "ACDB_ORDDIMOBJECTCONTEXTDATA_CLASS":
+                    return "AcDbOrdinateDimensionObjectContextData";
+                case "ACDB_RADIMLRGOBJECTCONTEXTDATA_CLASS":
+                    return "AcDbRadialDimensionLargeObjectContextData";
                 default:
                     return type;
             }
@@ -957,8 +990,7 @@ namespace GeometryHelper.Dxf
         {
             DxfFile file = insert.File;
             DxfDBDictionary scales = EnsureContextDictionary(insert);
-            file.AddClass(DxfBlockReference.ContextType, "AcDbBlkRefObjectContextData", 1153);
-            file.CountClass(DxfBlockReference.ContextType);
+            RegisterContextClass(file, DxfBlockReference.ContextType);
             var groups = new List<KeyValuePair<int, string>>
             {
                 Pair(50, RecordNumber(insert, 50, 0.0)),

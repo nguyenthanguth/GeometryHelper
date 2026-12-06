@@ -304,7 +304,8 @@ namespace GeometryHelper.Dxf
                 char c = name[i];
                 bool keep =
                     (c <= 0xFF && char.IsLetterOrDigit(c)) || c == '$' || c == '-' || c == '_' || (c == '*' && i == 0);
-                made.Append(keep ? char.ToUpperInvariant(c) : '_');
+                char upper = c == '\u00B5' ? c : char.ToUpperInvariant(c);
+                made.Append(keep && upper <= 0xFF ? upper : '_');
             }
 
             return made.ToString();
@@ -1762,7 +1763,7 @@ namespace GeometryHelper.Dxf
             made.Groups.Add(Whole(1070, 0));
             made.Groups.Add(new Group(1002, "{"));
 
-            foreach (Group frozen in source.Groups.Where(g => g.Code == 331))
+            foreach (Group frozen in source.Groups.Where(g => g.Code == 331 || g.Code == 341))
             {
                 if (layers.TryGetValue(frozen.Value.Trim(), out string layer))
                 {

@@ -228,6 +228,54 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// Trims the own-part groups of a single entity to those supported by <paramref name="targetFile"/>'s DXF version,
+        /// reusing <see cref="Trim(Record, string)"/>; returns null when every group is already supported.
+        /// </summary>
+        internal static KeyValuePair<int, string>[] TrimOwnGroups(
+            string type,
+            IReadOnlyList<DxfTypedValue> ownGroups,
+            DxfFile targetFile
+        )
+        {
+            if (targetFile == null || !targetFile.HasMarkers || ownGroups.Count == 0)
+            {
+                return null;
+            }
+
+            int target = DxfVersions.Number(targetFile.Version);
+
+            if (target < 0)
+            {
+                return null;
+            }
+
+            var record = new Record();
+            record.Groups.Add(new Group(0, type));
+
+            for (int i = 0; i < ownGroups.Count; i++)
+            {
+                record.Groups.Add(new Group(ownGroups[i].TypeCode, ownGroups[i].Value));
+            }
+
+            List<Group> original = record.Groups;
+            new DxfVersionConverter(target, false).Trim(record, type);
+
+            if (ReferenceEquals(record.Groups, original))
+            {
+                return null;
+            }
+
+            var kept = new KeyValuePair<int, string>[record.Groups.Count - 1];
+
+            for (int i = 1; i < record.Groups.Count; i++)
+            {
+                kept[i - 1] = new KeyValuePair<int, string>(record.Groups[i].Code, record.Groups[i].Value);
+            }
+
+            return kept;
+        }
+
         /// <summary>Where a subclass of a record stands: from its marker to the next, or to the extended data, or to the end.</summary>
         private static bool Subclass(List<Group> groups, string name, out int start, out int end)
         {
@@ -668,7 +716,9 @@ namespace GeometryHelper.Dxf
 
             info.Add(new Group(1000, "ACAD_MTEXT_COLUMN_INFO_END"));
             groups.RemoveRange(embedded, end - embedded);
-            int app = groups.FindIndex(g => g.Code == 1001 && g.Value == "ACAD");
+            int app = groups.FindIndex(g =>
+                g.Code == 1001 && string.Equals(g.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase)
+            );
 
             if (app < 0)
             {
@@ -798,7 +848,9 @@ namespace GeometryHelper.Dxf
                 new Group(1000, "MTEXTEND"),
             };
             data.AddRange(BackgroundData(groups, start, end));
-            int app = groups.FindIndex(g => g.Code == 1001 && g.Value == "ACAD");
+            int app = groups.FindIndex(g =>
+                g.Code == 1001 && string.Equals(g.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase)
+            );
 
             if (app >= 0)
             {

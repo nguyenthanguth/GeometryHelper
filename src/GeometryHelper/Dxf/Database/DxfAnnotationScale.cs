@@ -64,7 +64,7 @@ namespace GeometryHelper.Dxf
         /// then.</exception>
         public override string Name
         {
-            get => _item == null ? _name : (Value(300) ?? string.Empty).Trim();
+            get => _item == null ? _name : DxfReader.Decode((Value(300) ?? string.Empty).Trim());
             set
             {
                 CheckName(value, nameof(value));

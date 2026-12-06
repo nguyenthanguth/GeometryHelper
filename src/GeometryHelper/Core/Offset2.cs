@@ -456,7 +456,7 @@ namespace GeometryHelper.Core
             result = circle;
             double radius = circle.Radius + distance;
 
-            if (radius <= tolerance.EqualPoint || !circle.Center.IsValid)
+            if (!Guard.IsFinite(radius) || radius <= tolerance.EqualPoint || !circle.Center.IsValid)
             {
                 return false;
             }
@@ -499,7 +499,13 @@ namespace GeometryHelper.Core
             double width = rectangle.Width + 2.0 * distance;
             double height = rectangle.Height + 2.0 * distance;
 
-            if (width <= tolerance.EqualPoint || height <= tolerance.EqualPoint || !rectangle.Center.IsValid)
+            if (
+                !Guard.IsFinite(width)
+                || !Guard.IsFinite(height)
+                || width <= tolerance.EqualPoint
+                || height <= tolerance.EqualPoint
+                || !rectangle.Center.IsValid
+            )
             {
                 return false;
             }
@@ -651,6 +657,9 @@ namespace GeometryHelper.Core
         /// <summary>
         /// Gets the unit direction of a segment, refusing one too short to have a direction.
         /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(
+            System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
         private static GeoVector2 GetUnitDirection(GeoLine2 line, Tolerance tolerance)
         {
             if (line.IsDegenerate(tolerance))
@@ -658,7 +667,44 @@ namespace GeometryHelper.Core
                 throw new InvalidOperationException("The segment is too short to have a direction to offset from.");
             }
 
-            return line.Direction.Multiply(1.0 / line.Length);
+            double length = line.Length;
+            if (length <= double.MaxValue)
+            {
+                return line.Direction.Multiply(1.0 / length);
+            }
+
+            return GetUnitDirectionSlow(line, tolerance);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static GeoVector2 GetUnitDirectionSlow(GeoLine2 line, Tolerance tolerance)
+        {
+            // Keep a NaN segment yielding a NaN offset (rather than throwing "too short"), matching base and ghgeo2.
+            if (!line.IsValid)
+            {
+                return new GeoVector2(double.NaN, double.NaN);
+            }
+
+            double dx = line.EndPoint.X - line.StartPoint.X;
+            double dy = line.EndPoint.Y - line.StartPoint.Y;
+            double length = Distance2.Hypot(dx, dy);
+
+            if (!Guard.IsFinite(length))
+            {
+                dx = 0.5 * line.EndPoint.X - 0.5 * line.StartPoint.X;
+                dy = 0.5 * line.EndPoint.Y - 0.5 * line.StartPoint.Y;
+                length = Distance2.Hypot(dx, dy);
+                if (!(length > 0.5 * tolerance.EqualPoint) || !Guard.IsFinite(length))
+                {
+                    throw new InvalidOperationException("The segment is too short to have a direction to offset from.");
+                }
+            }
+            else if (!(length > tolerance.EqualPoint))
+            {
+                throw new InvalidOperationException("The segment is too short to have a direction to offset from.");
+            }
+
+            return new GeoVector2(dx / length, dy / length);
         }
 
         private static void RequireFinite(double value, string name)

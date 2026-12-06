@@ -1901,17 +1901,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            private static double Normal(double angle)
-            {
-                double turned = angle % Turn;
-
-                if (turned < 0.0)
-                {
-                    turned += Turn;
-                }
-
-                return turned >= Turn ? 0.0 : turned;
-            }
+            private static double Normal(double angle) => DxfDynamicProperties.Normal(angle);
         }
     }
 }

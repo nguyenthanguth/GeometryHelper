@@ -1834,6 +1834,7 @@ namespace GeometryHelper.Dxf
                 int records = 0;
                 bool scanning = false;
                 bool handled = true;
+                bool sortents = false;
                 int wanted = 5;
                 byte[] bytes = _file._bytes;
 
@@ -1843,7 +1844,7 @@ namespace GeometryHelper.Dxf
                     {
                         if (scanning)
                         {
-                            if (!handled && (code == wanted || (wanted == 5 && code == 105)))
+                            if ((!handled || sortents) && (code == wanted || (wanted == 5 && code == 105)))
                             {
                                 handled = true;
 
@@ -1853,13 +1854,7 @@ namespace GeometryHelper.Dxf
                                 }
                             }
 
-                            if (
-                                (code >= 320 && code <= 369)
-                                || (code >= 390 && code <= 399)
-                                || code == 480
-                                || code == 481
-                                || code == 1005
-                            )
+                            if (IsPointer(code) || code == 1005)
                             {
                                 if (TryHex(bytes, valueStart, valueEnd, out ulong pointed) && pointed > MostPointed)
                                 {
@@ -1894,6 +1889,7 @@ namespace GeometryHelper.Dxf
                     vertex = word == "VERTEX";
                     vertexMarker = -1;
                     handled = false;
+                    sortents = word == "SORTENTSTABLE";
                     wanted = word == "DIMSTYLE" ? 105 : 5;
 
                     if (word == "EOF")

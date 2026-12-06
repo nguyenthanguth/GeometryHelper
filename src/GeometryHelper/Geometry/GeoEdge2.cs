@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
@@ -234,15 +236,38 @@ namespace GeometryHelper.Geometry
                 return ToArc().GetParameterAtPoint(point, tolerance);
             }
 
-            double length = StartPoint.DistanceTo(EndPoint);
+            if (!point.IsValid || !StartPoint.IsValid || !EndPoint.IsValid)
+            {
+                return double.NaN;
+            }
+
+            GeoVector2 along = StartPoint.GetVectorTo(EndPoint);
+            double length = along.Length;
 
             if (length <= tolerance.EqualPoint)
             {
                 return 0.0;
             }
 
-            GeoVector2 along = StartPoint.GetVectorTo(EndPoint);
             double reach = StartPoint.GetVectorTo(point).DotProduct(along) / (length * length);
+
+            if (!Guard.IsFinite(reach))
+            {
+                double ux = along.X / length;
+                double uy = along.Y / length;
+                GeoVector2 toPoint = StartPoint.GetVectorTo(point);
+
+                if (toPoint.IsValid)
+                {
+                    reach = (toPoint.X / length) * ux + (toPoint.Y / length) * uy;
+                }
+                else
+                {
+                    double halfDx = point.X * 0.5 - StartPoint.X * 0.5;
+                    double halfDy = point.Y * 0.5 - StartPoint.Y * 0.5;
+                    reach = 2.0 * ((halfDx / length) * ux + (halfDy / length) * uy);
+                }
+            }
 
             return reach < 0.0 ? 0.0
                 : reach > 1.0 ? 1.0
@@ -415,6 +440,12 @@ namespace GeometryHelper.Geometry
                 }
             }
 
+            // A zero-chord edge carrying a non-zero bulge has no arc to stretch into an ellipse.
+            if (StartPoint.GetVectorTo(EndPoint).Length == 0.0)
+            {
+                return new GeoEdge2(start, end);
+            }
+
             // The middle stands half the chord times the bulge off the chord's middle, to the right of the chord for a
             // positive bulge: worked out from the chord, so however little the edge bows.
             GeoVector2 toMiddle = VectorToArcMidPoint();
@@ -436,13 +467,50 @@ namespace GeometryHelper.Geometry
             return through;
         }
 
-        private static bool IsExactSimilarity(GeoVector2 alongX, GeoVector2 alongY)
+        private bool IsExactSimilarity(GeoVector2 alongX, GeoVector2 alongY)
         {
-            double square = (alongX.LengthSquared + alongY.LengthSquared) * 0.5;
-            double slack = 1E-12 * square;
+            double x2 = alongX.LengthSquared;
+            double y2 = alongY.LengthSquared;
+            double diff = Math.Abs(x2 - y2);
+            double absDot = Math.Abs(alongX.DotProduct(alongY));
 
-            return Math.Abs(alongX.LengthSquared - alongY.LengthSquared) <= slack
-                && Math.Abs(alongX.DotProduct(alongY)) <= slack;
+            if (diff == 0.0 && absDot == 0.0)
+            {
+                return true;
+            }
+
+            double dx = EndPoint.X - StartPoint.X;
+            double dy = EndPoint.Y - StartPoint.Y;
+            double chordSq = dx * dx + dy * dy;
+            double b = Math.Abs(Bulge);
+            double onePlusB2 = 1.0 + b * b;
+            double maxLenSq = x2 > y2 ? x2 : y2;
+            double err = diff + absDot;
+
+            // |lenX - lenY| + |dot|/maxLen <= (|x2 - y2| + |dot|) / maxLen, and radius = chord * (1 + b^2) / (4|b|).
+            // Checking squared gap <= (1E-6)^2 without division or Tolerance.Global keeps the hot path fast.
+            double lhs = (err * err) * chordSq * (onePlusB2 * onePlusB2);
+            double rhs = (1E-12 * 16.0) * (b * b) * maxLenSq;
+
+            // lhs == 0 here means err * err underflowed (an exact zero err returned above) or a zero chord: both
+            // take the slow path. The quick acceptance is fixed at a nanometre (1E-6), whatever Tolerance.Global is.
+            if (lhs <= rhs && lhs > 0.0 && lhs <= double.MaxValue && rhs > 0.0)
+            {
+                return true;
+            }
+
+            return IsExactSimilaritySlow(alongX, alongY);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool IsExactSimilaritySlow(GeoVector2 alongX, GeoVector2 alongY)
+        {
+            double chord = GeoVector2.Hypot(EndPoint.X - StartPoint.X, EndPoint.Y - StartPoint.Y);
+            double b = Math.Abs(Bulge);
+            double radius = chord * (0.25 / b + 0.25 * b);
+            double gap = GeoTransform2.RoundGap(alongX, alongY, alongX.Length, alongY.Length, radius);
+
+            return Guard.IsFinite(gap) && gap <= Tolerance.Global.EqualPoint * 1E-3;
         }
 
         /// <summary>
@@ -579,8 +647,14 @@ namespace GeometryHelper.Geometry
         public override string ToString()
         {
             return IsArc
-                ? $"GeoEdge2[{StartPoint} -> {EndPoint}, bulge {Bulge:0.####}]"
-                : $"GeoEdge2[{StartPoint} -> {EndPoint}]";
+                ? string.Format(
+                    CultureInfo.InvariantCulture,
+                    "GeoEdge2[{0} -> {1}, bulge {2:0.####}]",
+                    StartPoint,
+                    EndPoint,
+                    Bulge
+                )
+                : string.Format(CultureInfo.InvariantCulture, "GeoEdge2[{0} -> {1}]", StartPoint, EndPoint);
         }
 
         #region Extending and trimming

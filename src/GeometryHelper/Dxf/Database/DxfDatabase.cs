@@ -535,6 +535,7 @@ namespace GeometryHelper.Dxf
             }
 
             name = name.Trim();
+            DxfTypedValue.CheckSingleLine(name, nameof(name));
 
             if (!name.StartsWith("$", StringComparison.Ordinal) || name.Length < 2)
             {
@@ -569,7 +570,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            File.SetHeader(name, groups);
+            File.SetHeader(upper, groups);
         }
 
         /// <summary>

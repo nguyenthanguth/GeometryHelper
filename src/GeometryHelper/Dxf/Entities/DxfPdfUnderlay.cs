@@ -85,15 +85,15 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets the corner of the page, as AutoCAD's <c>Position</c>: where the lower left corner of the page stands, in world
-        /// coordinates (groups 10, 20, 30).
+        /// coordinates (stored in groups 10, 20, 30 in the OCS of <see cref="Normal"/>).
         /// </summary>
         /// <value>Set, the underlay moves with its turn and scale kept.</value>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the underlay is erased.</exception>
         public GeoPoint3 Position
         {
-            get => GetPoint(10, Origin);
-            set => SetPoint(10, value, Origin);
+            get => OcsToWorld(Normal, GetPoint(10, Origin));
+            set => SetPoint(10, WorldToOcs(Normal, value), Origin);
         }
 
         /// <summary>
@@ -129,6 +129,7 @@ namespace GeometryHelper.Dxf
             {
                 Guard.Finite(value, nameof(value), "An angle has to be a finite number.");
                 double degrees = value * 180.0 / Math.PI;
+                Guard.Finite(degrees, nameof(value), "An angle has to be a finite number.");
 
                 if (!Same(degrees, GetDouble(50, 0.0)))
                 {
@@ -147,7 +148,17 @@ namespace GeometryHelper.Dxf
         public GeoVector3 Normal
         {
             get => GetNormal();
-            set => SetNormal(value);
+            set
+            {
+                GeoVector3 unit = DxfCircle.Unit(value, nameof(value));
+                GeoVector3 now = GetNormal();
+
+                if (!(Same(unit.X, now.X) && Same(unit.Y, now.Y) && Same(unit.Z, now.Z)))
+                {
+                    GeoPoint3 at = Position;
+                    SetGroups(Join(NormalGroups(unit), PointGroups(10, WorldToOcs(unit, at), Origin)));
+                }
+            }
         }
 
         /// <summary>
@@ -160,20 +171,7 @@ namespace GeometryHelper.Dxf
             get
             {
                 GeoVector3 n = Normal;
-                GeoVector3 ax;
-
-                // The arbitrary axis algorithm: the x of the plane of a normal, as AutoCAD's OCS has it.
-                if (Math.Abs(n.X) < 1.0 / 64.0 && Math.Abs(n.Y) < 1.0 / 64.0)
-                {
-                    ax = new GeoVector3(0.0, 1.0, 0.0).CrossProduct(n);
-                }
-                else
-                {
-                    ax = new GeoVector3(0.0, 0.0, 1.0).CrossProduct(n);
-                }
-
-                ax = ax.Divide(ax.Length);
-                GeoVector3 ay = n.CrossProduct(ax);
+                OcsAxes(n, out GeoVector3 ax, out GeoVector3 ay);
                 double angle = Rotation;
                 double cos = Math.Cos(angle);
                 double sin = Math.Sin(angle);
@@ -579,9 +577,21 @@ namespace GeometryHelper.Dxf
         private protected override IReadOnlyList<object> OwnGeometry()
         {
             IReadOnlyList<GeoPoint3> frame = GetClipFrame();
-            return frame.Count < 3
-                ? Array.AsReadOnly(new object[0])
-                : Array.AsReadOnly(new object[] { new GeoPolyline3(new List<GeoPoint3>(frame).ToArray(), true) });
+
+            if (frame.Count < 3)
+            {
+                return Array.AsReadOnly(new object[0]);
+            }
+
+            var closed = new GeoPoint3[frame.Count + 1];
+
+            for (int i = 0; i < frame.Count; i++)
+            {
+                closed[i] = frame[i];
+            }
+
+            closed[frame.Count] = frame[0];
+            return Array.AsReadOnly(new object[] { new GeoPolyline3(closed, true) });
         }
 
         /// <summary>
@@ -614,6 +624,8 @@ namespace GeometryHelper.Dxf
 
             if (
                 Math.Abs(u.DotProduct(v)) > tolerance * a * b
+                || Math.Abs(u.DotProduct(w)) > tolerance * a * c
+                || Math.Abs(v.DotProduct(w)) > tolerance * b * c
                 || n.DotProduct(w) <= 0.0
                 || Math.Abs(n.Length - a * b) > tolerance * a * b
             )
@@ -625,21 +637,9 @@ namespace GeometryHelper.Dxf
             }
 
             GeoVector3 unit = w.Divide(c);
-            GeoVector3 ax;
-
-            if (Math.Abs(unit.X) < 1.0 / 64.0 && Math.Abs(unit.Y) < 1.0 / 64.0)
-            {
-                ax = new GeoVector3(0.0, 1.0, 0.0).CrossProduct(unit);
-            }
-            else
-            {
-                ax = new GeoVector3(0.0, 0.0, 1.0).CrossProduct(unit);
-            }
-
-            ax = ax.Divide(ax.Length);
-            GeoVector3 ay = unit.CrossProduct(ax);
+            OcsAxes(unit, out GeoVector3 ax, out GeoVector3 ay);
             double angle = Math.Atan2(u.DotProduct(ay), u.DotProduct(ax));
-            SetGroups(Join(PointGroups(10, at, Origin), ScaleGroups(a, b, c), NormalGroups(unit)));
+            SetGroups(Join(PointGroups(10, WorldToOcs(unit, at), Origin), ScaleGroups(a, b, c), NormalGroups(unit)));
             Rotation = angle;
         }
 
@@ -668,6 +668,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when the definition is of another drawing, or erased.</exception>
         internal override void Appending(DxfBlockTableRecord owner)
         {
+            owner.File?.Requires(1024, "PDF underlays", "R2010 (AC1024)");
+
             if (_definition != null && !IsResident)
             {
                 Guard.Argument(
@@ -675,7 +677,6 @@ namespace GeometryHelper.Dxf
                     "entity",
                     "The underlay shows a PDFDEFINITION of another drawing, or one erased: make it of a definition of this drawing."
                 );
-                owner.File.Requires(1024, "PDF underlays", "R2010 (AC1024)");
             }
         }
 

@@ -472,6 +472,8 @@ namespace GeometryHelper.Dxf
         public void SetShapeRotationAt(int index, double rotation)
         {
             Guard.Finite(rotation, nameof(rotation), "A rotation has to be a finite number.");
+            double degrees = rotation * 180.0 / Math.PI;
+            Guard.Finite(degrees, nameof(rotation), "A rotation has to be a finite number.");
 
             // The rotation it has, read back from its degrees, changes nothing.
             if (Same(rotation, ShapeRotationAt(index)))
@@ -479,7 +481,7 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            Change(index, d => d.Rotation = rotation * 180.0 / Math.PI);
+            Change(index, d => d.Rotation = degrees);
         }
 
         /// <summary>Sets the rotation of a dash's shape or text in degrees, as a file of linetypes gives it, written as given.</summary>

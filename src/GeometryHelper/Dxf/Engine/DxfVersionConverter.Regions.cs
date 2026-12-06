@@ -114,6 +114,12 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Whether an ACDSRECORD holds <c>ASM_Data</c> (ACIS SAB bytes) rather than another data-store property.</summary>
+        private static bool HasAsmData(Record record) =>
+            record.Groups.Exists(g =>
+                g.Code == 2 && string.Equals(g.Value.Trim(), "ASM_Data", StringComparison.Ordinal)
+            );
+
         /// <summary>The records of the source's section ACDSDATA that hold ACIS data, by the handle of the entity they name (group 320).</summary>
         private Dictionary<string, Record> Store()
         {
@@ -127,7 +133,7 @@ namespace GeometryHelper.Dxf
 
             foreach (Record record in data.Records)
             {
-                if (record.Groups.Count > 0 && record.Type == "ACDSRECORD")
+                if (record.Groups.Count > 0 && record.Type == "ACDSRECORD" && HasAsmData(record))
                 {
                     foreach (Group group in record.Groups)
                     {
@@ -322,6 +328,7 @@ namespace GeometryHelper.Dxf
                 int old = data.Records.FindIndex(r =>
                     r.Groups.Count > 0
                     && r.Type == "ACDSRECORD"
+                    && HasAsmData(r)
                     && r.Groups.Exists(g =>
                         g.Code == 320 && string.Equals(g.Value.Trim(), one.Key, StringComparison.OrdinalIgnoreCase)
                     )

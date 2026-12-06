@@ -400,8 +400,9 @@ namespace GeometryHelper.Dwg
 
             H(5, 0);
 
-            foreach (Dictionary<int, string> dash in dashes)
+            for (int d = 0; d < dashCount; d++)
             {
+                Dictionary<int, string> dash = dashes[d];
                 H(5, dash.TryGetValue(340, out string style) ? DwgRecord.Hex(style) : 0);
             }
         }

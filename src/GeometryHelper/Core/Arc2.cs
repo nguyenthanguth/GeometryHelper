@@ -250,6 +250,34 @@ namespace GeometryHelper.Core
             bool touches
         )
         {
+            if (TryChord(arc, out GeoLine2 chord))
+            {
+                if (!arc.IsValid || !line.IsValid)
+                {
+                    intersections = Array.Empty<GeoPoint2>();
+                    return false;
+                }
+
+                if (Intersection2.TryCross(chord, false, line, true, out GeoPoint2 crossing, tolerance))
+                {
+                    intersections = new[] { crossing };
+                    return true;
+                }
+
+                if (touches && Distance2.DistanceToSide(chord, line, tolerance) <= tolerance.EqualPoint)
+                {
+                    GeoLine2 pair = Projection2.GetShortestLineTo(chord, line, tolerance);
+                    if (pair.EndPoint.IsValid)
+                    {
+                        intersections = new[] { pair.EndPoint };
+                        return true;
+                    }
+                }
+
+                intersections = Array.Empty<GeoPoint2>();
+                return false;
+            }
+
             Intersection2.TryIntersectWith(arc.GetCircle(), line, out GeoPoint2[] onCircle, tolerance, touches);
 
             if (KeepWhatTheArcsReach(onCircle, arc, null, tolerance, out intersections))
@@ -514,7 +542,7 @@ namespace GeometryHelper.Core
             // of one. Within the rounding of an end, which only a tolerance of nought lets through, the cut can land on the
             // end, or more than a turn from the other end of a whole turn: the arc of 1 radian from 0.063, cut one rounding
             // short of its end, came apart into the arc and a whole turn. A cut there is a cut at the end.
-            if (!(before > 0.0 && before <= 2.0 * Math.PI && after > 0.0 && after <= 2.0 * Math.PI))
+            if (!(before > 0.0 && before < 2.0 * Math.PI && after > 0.0 && after < 2.0 * Math.PI))
             {
                 pieces = new[] { arc };
                 return false;
@@ -846,9 +874,13 @@ namespace GeometryHelper.Core
         {
             double towardsX = second.Center.X - first.Center.X;
             double towardsY = second.Center.Y - first.Center.Y;
-            double apart = Math.Sqrt(towardsX * towardsX + towardsY * towardsY);
+            double apart = Distance2.Hypot(towardsX, towardsY);
 
-            if (apart > first.Radius + second.Radius || apart < Math.Abs(first.Radius - second.Radius))
+            if (
+                !Guard.IsFinite(apart)
+                || apart > first.Radius + second.Radius
+                || apart < Math.Abs(first.Radius - second.Radius)
+            )
             {
                 return false;
             }
@@ -879,8 +911,14 @@ namespace GeometryHelper.Core
             double directionY = fromSecond ? -towardsY : towardsY;
 
             // The difference of the squared radii as the product of their difference and their sum, as Intersection2 takes it.
-            double along = ((nearRadius - farRadius) * (nearRadius + farRadius) + apart * apart) / (2.0 * apart);
+            double apartSq = apart * apart;
+            double along = ((nearRadius - farRadius) * (nearRadius + farRadius) + apartSq) / (2.0 * apart);
             double heightSquared = nearRadius * nearRadius - along * along;
+
+            if (apartSq == 0.0 || !Guard.IsFinite(along) || !Guard.IsFinite(heightSquared))
+            {
+                return MeetsCirclesSlow(first, second, near, nearRadius, farRadius, directionX, directionY, apart);
+            }
 
             if (heightSquared < 0.0)
             {
@@ -893,6 +931,64 @@ namespace GeometryHelper.Core
             double acrossX = -directionY * (height / apart);
             double acrossY = directionX * (height / apart);
 
+            if (
+                !Guard.IsFinite(footX)
+                || !Guard.IsFinite(footY)
+                || !Guard.IsFinite(acrossX)
+                || !Guard.IsFinite(acrossY)
+            )
+            {
+                return MeetsCirclesSlow(first, second, near, nearRadius, farRadius, directionX, directionY, apart);
+            }
+
+            var one = new GeoPoint2(footX + acrossX, footY + acrossY);
+            var other = new GeoPoint2(footX - acrossX, footY - acrossY);
+
+            return (Sweeps(first, one) && Sweeps(second, one)) || (Sweeps(first, other) && Sweeps(second, other));
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static bool MeetsCirclesSlow(
+            GeoArc2 first,
+            GeoArc2 second,
+            GeoPoint2 near,
+            double nearRadius,
+            double farRadius,
+            double directionX,
+            double directionY,
+            double apart
+        )
+        {
+            double scale = Math.Max(apart, Math.Max(nearRadius, farRadius));
+            if (!(scale > 0.0) || !Guard.IsFinite(scale))
+            {
+                return false;
+            }
+
+            double invScale = 1.0 / scale;
+            double nr = nearRadius * invScale;
+            double fr = farRadius * invScale;
+            double sd = apart * invScale;
+            double sa = ((nr - fr) * (nr + fr)) / (2.0 * sd) + 0.5 * sd;
+            double absSa = Math.Abs(sa);
+            if (absSa > nr)
+            {
+                return false;
+            }
+
+            double along = sa * scale;
+            double height = absSa < nr ? scale * Math.Sqrt((nr - absSa) * (nr + absSa)) : 0.0;
+            double ux = directionX / apart;
+            double uy = directionY / apart;
+            double footX = near.X + along * ux;
+            double footY = near.Y + along * uy;
+            if (!Guard.IsFinite(footX) || !Guard.IsFinite(footY) || !Guard.IsFinite(height))
+            {
+                return false;
+            }
+
+            double acrossX = -uy * height;
+            double acrossY = ux * height;
             var one = new GeoPoint2(footX + acrossX, footY + acrossY);
             var other = new GeoPoint2(footX - acrossX, footY - acrossY);
 
@@ -900,17 +996,28 @@ namespace GeometryHelper.Core
         }
 
         /// <summary>
-        /// Determines whether an arc sweeps through the angle of a point about its centre, with no tolerance.
+        /// Determines whether an arc sweeps through a given polar angle about its centre, with no tolerance.
         /// </summary>
-        private static bool Sweeps(GeoArc2 arc, GeoPoint2 point)
+        internal static bool SweepsAngle(GeoArc2 arc, double angle)
         {
-            double angle = Math.Atan2(point.Y - arc.Center.Y, point.X - arc.Center.X);
-            double into = (angle - arc.StartAngle) * (arc.SweptAngle < 0.0 ? -1.0 : 1.0);
+            double sweep = arc.SweptAngle;
+            if (Math.Abs(sweep) >= 2.0 * Math.PI)
+            {
+                return Guard.IsFinite(angle);
+            }
+
+            double into = (angle - arc.StartAngle) * (sweep < 0.0 ? -1.0 : 1.0);
 
             into -= 2.0 * Math.PI * Math.Floor(into / (2.0 * Math.PI));
 
-            return into <= Math.Abs(arc.SweptAngle);
+            return into <= Math.Abs(sweep);
         }
+
+        /// <summary>
+        /// Determines whether an arc sweeps through the angle of a point about its centre, with no tolerance.
+        /// </summary>
+        private static bool Sweeps(GeoArc2 arc, GeoPoint2 point) =>
+            SweepsAngle(arc, Math.Atan2(point.Y - arc.Center.Y, point.X - arc.Center.X));
 
         /// <summary>
         /// Gets the nearest pair of an arc and a segment that do not cross, from the arc to the segment: an end of
@@ -983,16 +1090,16 @@ namespace GeometryHelper.Core
                 return new GeoLine2(meetings[0], meetings[0]);
             }
 
-            var best = new GeoLine2(ProjectToArc(first, second.StartPoint, tolerance), second.StartPoint);
+            var best = new GeoLine2(ProjectToArc(first, second.StartPoint, Exactly), second.StartPoint);
 
-            Consider(ref best, ProjectToArc(first, second.EndPoint, tolerance), second.EndPoint);
-            Consider(ref best, first.StartPoint, ProjectToArc(second, first.StartPoint, tolerance));
-            Consider(ref best, first.EndPoint, ProjectToArc(second, first.EndPoint, tolerance));
+            Consider(ref best, ProjectToArc(first, second.EndPoint, Exactly), second.EndPoint);
+            Consider(ref best, first.StartPoint, ProjectToArc(second, first.StartPoint, Exactly));
+            Consider(ref best, first.EndPoint, ProjectToArc(second, first.EndPoint, Exactly));
 
             GeoVector2 betweenCenters = first.Center.GetVectorTo(second.Center);
-            double apart = betweenCenters.Length;
+            double apart = Distance2.Hypot(betweenCenters.X, betweenCenters.Y);
 
-            if (apart > tolerance.EqualPoint)
+            if (apart > 0.0 && Guard.IsFinite(apart))
             {
                 GeoVector2 unit = betweenCenters.Multiply(1.0 / apart);
 
@@ -1007,8 +1114,8 @@ namespace GeometryHelper.Core
 
                         Consider(
                             ref best,
-                            ProjectToArc(first, onFirst, tolerance),
-                            ProjectToArc(second, onSecond, tolerance)
+                            ProjectToArc(first, onFirst, Exactly),
+                            ProjectToArc(second, onSecond, Exactly)
                         );
                     }
                 }
@@ -1031,6 +1138,16 @@ namespace GeometryHelper.Core
         /// </remarks>
         public static GeoLine2 GetShortestLineTo(GeoArc2 arc, GeoCircle2 circle, Tolerance tolerance)
         {
+            if (circle.Radius <= 0.0)
+            {
+                if (DistanceTo(arc, circle.Center, Exactly) <= tolerance.EqualPoint)
+                {
+                    return new GeoLine2(circle.Center, circle.Center);
+                }
+
+                return new GeoLine2(ProjectToArc(arc, circle.Center, Exactly), circle.Center);
+            }
+
             return GetShortestLineTo(arc, AsArc(circle), tolerance);
         }
 

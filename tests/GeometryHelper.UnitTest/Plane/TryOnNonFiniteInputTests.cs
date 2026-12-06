@@ -103,18 +103,19 @@ namespace GeometryHelper.UnitTest.Plane
                 Assert.Empty(c);
             }
 
-            // A loop with a vertex at (NaN, 0) threw "A radius has to be a number" from the arc after it, and one with a
-            // bulge of NaN threw "A bulge must be a number".
+            // A loop with a vertex at (NaN, 0) threw "A radius has to be a number" from the arc after it; a bulge
+            // that is not a finite number is now refused when the loop is built.
             var nanVertex = new GeoPolygonArc2(
                 new[] { new GeoPoint2(0, 0), new GeoPoint2(double.NaN, 0), new GeoPoint2(0, 100) },
                 new[] { 1.0, 2.0, 3.0 }
             );
-            var nanBulge = new GeoPolygonArc2(
-                new[] { new GeoPoint2(-100, 0), new GeoPoint2(100, 0), new GeoPoint2(0, 100) },
-                new[] { double.NaN, 1.0 }
-            );
             Assert.False(Across.TryIntersectWith(nanVertex, out _, Tol));
-            Assert.False(Across.TryIntersectWith(nanBulge, out _, Tol));
+            Assert.Throws<System.ArgumentOutOfRangeException>(() =>
+                new GeoPolygonArc2(
+                    new[] { new GeoPoint2(-100, 0), new GeoPoint2(100, 0), new GeoPoint2(0, 100) },
+                    new[] { double.NaN, 1.0 }
+                )
+            );
 
             Assert.True(Across.TryIntersectWith(loop, out GeoPoint2[] crossings, Tol));
             Assert.All(crossings, p => Assert.True(p.IsValid));

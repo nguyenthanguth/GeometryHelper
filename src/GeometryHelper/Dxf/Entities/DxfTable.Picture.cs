@@ -97,17 +97,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives a table made in code what its drawing holds for it before it is written there: its block (<c>*T</c>), named in its
-        /// 2 and 343, and the drawing's current table style in its 342; its cells written in the form of R2000 in a file before
-        /// R2007; the classes ACAD_TABLE listed. A copy keeps what it names.
+        /// Prepares a table before it is appended to a drawing: rejects R12 (which has no tables), gives a table made in code
+        /// its <c>*T</c> block (groups 2 and 343), current table style (342), and <c>ACAD_TABLE</c> class entry, and downgrades
+        /// version-280 and post-R2004 cell groups when appending into an older drawing. A copy into a drawing of the same or
+        /// newer version keeps its bytes as copied.
         /// </summary>
         internal override void Appending(DxfBlockTableRecord owner)
         {
-            if (!Item.File.IsMadeInCode)
-            {
-                return;
-            }
-
             DxfFile file = owner.File;
             DxfDatabase database = file?.Database;
 
@@ -119,19 +115,27 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            var picture = new DxfBlockTableRecord { Name = "*T" };
-            database.BlockTable.Add(picture);
+            bool madeInCode = Item.File.IsMadeInCode;
             DxfDimGroups g = Own();
-            g.Set(2, picture.Name, g.Base, Order);
-            DxfDBDictionary styles = database.TableStyleDictionary;
-            string current = database.Tablestyle;
+            bool changed = false;
 
-            if (styles != null && styles.Contains(current) && styles[current] != null)
+            if (madeInCode)
             {
-                g.Set(342, styles[current].Handle, Head(g), Order);
-            }
+                var picture = new DxfBlockTableRecord { Name = "*T" };
+                database.BlockTable.Add(picture);
+                g.Set(2, picture.Name, g.Base, Order);
+                DxfDBDictionary styles = database.TableStyleDictionary;
+                string current = database.Tablestyle;
 
-            g.Set(343, picture.Handle, Head(g), Order);
+                if (styles != null && styles.Contains(current) && styles[current] != null)
+                {
+                    g.Set(342, styles[current].Handle, Head(g), Order);
+                }
+
+                g.Set(343, picture.Handle, Head(g), Order);
+                _freshPicture = picture.Name;
+                changed = true;
+            }
 
             // The version number of the table's record (280) is AutoCAD's from R2010: a table made for an older drawing has none.
             int version = file.Supports(1024) ? -1 : g.Find(280, Head(g));
@@ -139,6 +143,7 @@ namespace GeometryHelper.Dxf
             if (version >= 0)
             {
                 g.List.RemoveAt(version);
+                changed = true;
             }
 
             if (!file.Supports(1021))
@@ -166,14 +171,21 @@ namespace GeometryHelper.Dxf
                     {
                         g.List.RemoveRange(from, to - from);
                         g.List.InsertRange(from, converted);
+                        changed = true;
                     }
                 }
             }
 
-            g.Write(Order);
-            _freshPicture = picture.Name;
-            file.AddClass("ACAD_TABLE", "AcDbTable", 1025, entity: true);
-            file.CountClass("ACAD_TABLE");
+            if (changed)
+            {
+                g.Write(Order);
+            }
+
+            if (madeInCode)
+            {
+                file.AddClass("ACAD_TABLE", "AcDbTable", 1025, entity: true);
+                file.CountClass("ACAD_TABLE");
+            }
         }
 
         /// <summary>The AcDbTable header range before the first cell (171), so setting 342/343 never lands inside a cell's group 2 text chunk.</summary>
@@ -273,6 +285,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            CheckCells(numRows, numColumns, nameof(numRows));
             Guard.Positive(rowHeight, nameof(rowHeight), "A row's height has to be a finite number above nought.");
             Guard.Positive(
                 columnWidth,
@@ -563,13 +576,16 @@ namespace GeometryHelper.Dxf
                             place = At(ix, y + sign * rise);
                         }
 
-                        var insert = new DxfBlockReference(place, block)
+                        if (scale > 0.0 && Guard.IsFinite(scale))
                         {
-                            Rotation = turn + angle,
-                            ScaleFactors = new GeoVector3(scale, scale, scale),
-                        };
-                        AddAttributes(insert, block, r0, c0);
-                        texts.Add(insert);
+                            var insert = new DxfBlockReference(place, block)
+                            {
+                                Rotation = turn + angle,
+                                ScaleFactors = new GeoVector3(scale, scale, scale),
+                            };
+                            AddAttributes(insert, block, r0, c0);
+                            texts.Add(insert);
+                        }
                     }
 
                     continue;
@@ -1116,7 +1132,7 @@ namespace GeometryHelper.Dxf
         {
             var line = new DxfLine(start, end) { Color = DxfColor.OfIndex(look.Colour) };
 
-            if (look.Weight != (int)DxfLineWeight.ByLayer)
+            if (look.Weight != (int)DxfLineWeight.ByLayer && Enum.IsDefined(typeof(DxfLineWeight), look.Weight))
             {
                 line.LineWeight = (DxfLineWeight)look.Weight;
             }

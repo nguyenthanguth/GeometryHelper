@@ -20,8 +20,6 @@ namespace GeometryHelper.Dwg
     /// </summary>
     internal static class DwgSummaryInfo
     {
-        private const double MillisecondsPerDay = 86400000.0;
-
         /// <summary>The names of the header variables the eight texts are of, in the order of the section.</summary>
         private static readonly string[] TextVariables =
         {
@@ -107,10 +105,9 @@ namespace GeometryHelper.Dwg
                 Text(section, drawing, drawing.HeaderText(variable, string.Empty).Trim(), unicode);
             }
 
-            double spent = Days(drawing.HeaderText("TDINDWG", "0"));
-            int days = (int)Math.Floor(spent);
+            DwgFileWriter.Julian(drawing.HeaderText("TDINDWG", "0"), out int days, out int milliseconds);
             Whole32(section, days);
-            Whole32(section, (int)Math.Round((spent - days) * MillisecondsPerDay));
+            Whole32(section, milliseconds);
             Date(section, drawing.Header("TDUCREATE") != null ? "TDUCREATE" : "TDCREATE", drawing);
             Date(section, drawing.Header("TDUUPDATE") != null ? "TDUUPDATE" : "TDUPDATE", drawing);
             Whole16(section, Math.Min(ushort.MaxValue, drawing.CustomProperties.Count));
@@ -188,20 +185,10 @@ namespace GeometryHelper.Dwg
 
         private static void Date(Stream section, string variable, DwgDrawing drawing)
         {
-            double julian = Days(drawing.HeaderText(variable, "0"));
-            int day = (int)Math.Floor(julian);
+            DwgFileWriter.Julian(drawing.HeaderText(variable, "0"), out int day, out int milliseconds);
             Whole32(section, day);
-            Whole32(section, (int)Math.Round((julian - day) * MillisecondsPerDay));
+            Whole32(section, milliseconds);
         }
-
-        private static double Days(string text) =>
-            Numbers.TryRead(text, out double value)
-            && !double.IsNaN(value)
-            && !double.IsInfinity(value)
-            && value >= 0.0
-            && value < int.MaxValue
-                ? value
-                : 0.0;
 
         private static int Whole16(byte[] data, ref int at)
         {

@@ -122,6 +122,13 @@ namespace GeometryHelper.Dxf
             }
 
             string inches = Decimal(length - 12.0 * feet);
+
+            if (inches == "12")
+            {
+                feet += 1.0;
+                inches = "0";
+            }
+
             string sign = value < 0.0 && (feet != 0.0 || inches != "0") ? "-" : string.Empty;
 
             if (feet == 0.0)

@@ -133,7 +133,11 @@ namespace GeometryHelper.Dxf
             int head = at;
 
             // Two numbers and a flag the first layout has no place for, then the count of the nodes and the directory.
-            if (!Skip(groups, ref at, 90, 90, 290) || !Count(groups, ref at, out int count))
+            if (
+                !Skip(groups, ref at, 90, 90, 290)
+                || !Count(groups, ref at, out int count)
+                || count > (groups.Count - at) / 2
+            )
             {
                 return null;
             }
@@ -392,7 +396,7 @@ namespace GeometryHelper.Dxf
 
             int head = at;
 
-            if (!Count(groups, ref at, out int count))
+            if (!Count(groups, ref at, out int count) || count > (groups.Count - at) / 5)
             {
                 return null;
             }
@@ -474,7 +478,8 @@ namespace GeometryHelper.Dxf
                 }
             );
 
-            var made = new List<Group>(groups.Count + 2 * count);
+            int capacity = (int)Math.Min(int.MaxValue, (long)groups.Count + 2L * count);
+            var made = new List<Group>(capacity);
             made.AddRange(groups.GetRange(start, head - start));
 
             // Two numbers and a flag the second layout holds, all 0, then the count of the nodes and the directory.

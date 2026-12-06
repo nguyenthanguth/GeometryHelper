@@ -27,7 +27,7 @@ namespace GeometryHelper.Dwg
                     if (groups[i].Key == 302 && groups[i].Value.Trim() == "LEADER{")
                     {
                         int last = groups.FindIndex(i, g => g.Key == 303 && g.Value.Trim() == "}");
-                        last = last < 0 || last > end ? end - 1 : last;
+                        last = last < 0 || last > end ? end : last;
                         leaders.Add(groups.GetRange(i + 1, last - i - 1));
                         i = last;
                         continue;

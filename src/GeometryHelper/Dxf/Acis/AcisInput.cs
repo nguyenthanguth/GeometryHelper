@@ -19,6 +19,11 @@ namespace GeometryHelper.Dxf
             switch (curve)
             {
                 case DxfLine line:
+                    if (!(line.StartPoint.DistanceTo(line.EndPoint) > 0.0))
+                    {
+                        throw new ArgumentException("A line of no length cannot bound a region.");
+                    }
+
                     edges.Add(AcisCurve.Line(Vec(line.StartPoint), Vec(line.EndPoint)));
                     break;
                 case DxfArc arc:

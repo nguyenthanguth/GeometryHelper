@@ -26,7 +26,7 @@ namespace GeometryHelper.Dxf
         public string Name => DxfReader.NameOf(Text(2) ?? string.Empty).Trim();
 
         /// <summary>Gets the description of the style (group 3), as AutoCAD's <c>Description</c>; empty where it gives none.</summary>
-        public string Description => Text(3) ?? string.Empty;
+        public string Description => DxfReader.Decode(Text(3) ?? string.Empty);
 
         /// <summary>Gets the angle of the multiline's start to its line (group 51, in degrees) in radians, as AutoCAD's <c>StartAngle</c>: pi / 2 square across.</summary>
         public double StartAngle => Real(51, 90.0) * Math.PI / 180.0;

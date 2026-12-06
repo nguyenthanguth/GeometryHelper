@@ -208,13 +208,13 @@ namespace GeometryHelper.Dxf
             set => SetWhole("LAYEREVAL", value, LayerEval, 0, 2);
         }
 
-        /// <summary>Gets or sets the units of lighting (LIGHTINGUNITS), as AutoCAD's <c>LightingUnits</c>: 0 generic, 1 American, 2 international; 2 where the drawing gives none.</summary>
+        /// <summary>Gets or sets the units of lighting (LIGHTINGUNITS), as AutoCAD's <c>LightingUnits</c>: 0 generic, 1 American, 2 international; 2 where the drawing gives none, and the low byte when a file holds another integer (as AutoCAD 2021 reads it).</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not 0, 1 or 2.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file with no variables of the OBJECTS section to hold it.</exception>
         public byte LightingUnits
         {
-            get => (byte)Whole("LIGHTINGUNITS", 2);
-            set => SetWhole("LIGHTINGUNITS", value, LightingUnits, 0, 2);
+            get => unchecked((byte)Whole("LIGHTINGUNITS", 2));
+            set => SetWhole("LIGHTINGUNITS", value, Whole("LIGHTINGUNITS", 2), 0, 2);
         }
 
         /// <summary>Gets or sets whether the lights in blocks are drawn (LIGHTSINBLOCKS), as AutoCAD's <c>LightsInBlocks</c>; true where the drawing gives none.</summary>
@@ -652,7 +652,11 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            SetVariable(name, (value + 0.0).ToString("F6", CultureInfo.InvariantCulture));
+            string written =
+                value > 0.0 && value < 5E-7
+                    ? Numbers.Exact(value + 0.0)
+                    : (value + 0.0).ToString("F6", CultureInfo.InvariantCulture);
+            SetVariable(name, written);
         }
 
         private void SetCenterText(string name, string value, string now)

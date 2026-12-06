@@ -111,26 +111,46 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            private const int MaxDepth = 256;
+            private int _depth;
+
+            private void Enter()
+            {
+                if (++_depth > MaxDepth)
+                {
+                    throw Refused(Text);
+                }
+            }
+
             internal Term Sum()
             {
-                Term value = Product();
+                Enter();
 
-                while (true)
+                try
                 {
-                    if (Take('+'))
+                    Term value = Product();
+
+                    while (true)
                     {
-                        Term next = Product();
-                        value = new Term(value.Value + next.Value, value.Whole && next.Whole);
+                        if (Take('+'))
+                        {
+                            Term next = Product();
+                            value = new Term(value.Value + next.Value, value.Whole && next.Whole);
+                        }
+                        else if (Take('-'))
+                        {
+                            Term next = Product();
+                            value = new Term(value.Value - next.Value, value.Whole && next.Whole);
+                        }
+                        else
+                        {
+                            return value;
+                        }
                     }
-                    else if (Take('-'))
-                    {
-                        Term next = Product();
-                        value = new Term(value.Value - next.Value, value.Whole && next.Whole);
-                    }
-                    else
-                    {
-                        return value;
-                    }
+                }
+                finally
+                {
+                    _depth--;
                 }
             }
 
@@ -171,19 +191,41 @@ namespace GeometryHelper.Dxf
             // A sign binds looser than a power: -2^2 is -4.
             private Term Signed()
             {
-                if (Take('-'))
-                {
-                    Term term = Signed();
-                    return new Term(-term.Value, term.Whole);
-                }
+                Enter();
 
-                return Take('+') ? Signed() : Power();
+                try
+                {
+                    if (Take('-'))
+                    {
+                        Term term = Signed();
+                        return new Term(-term.Value, term.Whole);
+                    }
+
+                    return Take('+') ? Signed() : Power();
+                }
+                finally
+                {
+                    _depth--;
+                }
             }
 
             private Term Power()
             {
                 Term value = Primary();
-                return Take('^') ? new Term(Math.Pow(value.Value, Signed().Value), false) : value;
+
+                if (!Take('^'))
+                {
+                    return value;
+                }
+
+                double raised = Math.Pow(value.Value, Signed().Value);
+
+                if (double.IsNaN(raised) || double.IsInfinity(raised))
+                {
+                    throw Refused(Text);
+                }
+
+                return new Term(raised, false);
             }
 
             private Term Primary()
@@ -355,7 +397,11 @@ namespace GeometryHelper.Dxf
                     case "tanh":
                         return new Term(Math.Tanh(v), false);
                     case "asinh":
-                        return new Term(Math.Log(v + Math.Sqrt(v * v + 1.0)), false);
+                    {
+                        double a = Math.Abs(v);
+                        double y = a > 1E8 ? Math.Log(a) + Math.Log(2.0) : Math.Log(a + Math.Sqrt(a * a + 1.0));
+                        return new Term(v < 0.0 ? -y : y, false);
+                    }
                     case "acosh":
                         return new Term(v < 1.0 ? double.NaN : Math.Log(v + Math.Sqrt(v * v - 1.0)), false);
                     case "atanh":
@@ -377,6 +423,11 @@ namespace GeometryHelper.Dxf
                     case "abs":
                         return new Term(Math.Abs(v), argument.Whole);
                     case "sign":
+                        if (double.IsNaN(v))
+                        {
+                            throw Refused(Text);
+                        }
+
                         return new Term(Math.Sign(v), true);
                     case "round":
                         return new Term(Within(Math.Floor(v + 0.5)), true);

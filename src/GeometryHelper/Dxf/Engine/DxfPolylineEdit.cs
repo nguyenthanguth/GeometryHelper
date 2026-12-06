@@ -399,7 +399,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Whether the segment from one vertex to the next is an arc: a bulge, and ends apart.</summary>
         internal static bool IsArc(DxfPolyVertex a, DxfPolyVertex b) =>
-            Math.Abs(a.Bulge) >= 1E-300 && (b.X - a.X != 0.0 || b.Y - a.Y != 0.0);
+            DxfBulgeChain.TryArc(a.X, a.Y, b.X, b.Y, a.Bulge, out _, out _, out _, out _, out _);
 
         /// <summary>The circle of the arc from one vertex to the next, as <see cref="DxfBulgeChain"/> works it out.</summary>
         internal static void Circle(
@@ -410,18 +410,7 @@ namespace GeometryHelper.Dxf
             out double r,
             out double a0,
             out double theta
-        )
-        {
-            double dx = b.X - a.X;
-            double dy = b.Y - a.Y;
-            double c = Math.Sqrt(dx * dx + dy * dy);
-            theta = 4.0 * Math.Atan(a.Bulge);
-            r = c / (2.0 * Math.Sin(Math.Abs(theta) / 2.0));
-            double h = c / 2.0 / Math.Tan(theta / 2.0);
-            cx = (a.X + b.X) * 0.5 + -dy / c * h;
-            cy = (a.Y + b.Y) * 0.5 + dx / c * h;
-            a0 = Math.Atan2(a.Y - cy, a.X - cx);
-        }
+        ) => DxfBulgeChain.TryArc(a.X, a.Y, b.X, b.Y, a.Bulge, out cx, out cy, out r, out a0, out theta);
 
         /// <summary>The bulge of the part of an arc of a bulge from one share of it to another.</summary>
         internal static double Part(double bulge, double from, double to) =>

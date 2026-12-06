@@ -841,7 +841,12 @@ namespace GeometryHelper.Dwg
                     // the map read of the style takes that one's place, or is put into the dictionary.
                     DwgObject held = Find(style.XDictionary);
 
-                    if (!TakePlaceOfMap(style, added) && held != null && held.Decoded && held.Name == "DICTIONARY")
+                    if (
+                        !TakePlaceOfMap(style, added, ref next)
+                        && held != null
+                        && held.Decoded
+                        && held.Name == "DICTIONARY"
+                    )
                     {
                         DwgObject into = style.CellStyleMap;
                         into.Handle = NextFreeHandle(ref next);
@@ -849,6 +854,7 @@ namespace GeometryHelper.Dwg
                         into.Reactors.Add(held.Handle);
                         held.Add(3, "ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP");
                         held.Add(360, into.Handle);
+                        _byHandle[into.Handle] = into;
                         added.Add(into);
                     }
 
@@ -862,6 +868,7 @@ namespace GeometryHelper.Dwg
                     Handle = NextFreeHandle(ref next),
                     Owner = style.Handle,
                 };
+                _byHandle[dictionary.Handle] = dictionary;
                 DwgObject map = style.CellStyleMap;
                 map.Handle = NextFreeHandle(ref next);
                 map.Owner = dictionary.Handle;
@@ -873,6 +880,7 @@ namespace GeometryHelper.Dwg
                 dictionary.Add(3, "ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP");
                 dictionary.Add(360, map.Handle);
                 style.XDictionary = dictionary.Handle;
+                _byHandle[map.Handle] = map;
                 added.Add(dictionary);
                 added.Add(map);
             }
@@ -894,7 +902,7 @@ namespace GeometryHelper.Dwg
         /// handle, owner and reactors, where that one is not read or not in the file (AutoCAD's DWG of a DXF names one it
         /// does not hold); false where the dictionary names none.
         /// </summary>
-        private bool TakePlaceOfMap(DwgObject style, List<DwgObject> added)
+        private bool TakePlaceOfMap(DwgObject style, List<DwgObject> added, ref ulong next)
         {
             DwgObject dictionary = Find(style.XDictionary);
             List<DwgGroup> entries = dictionary?.Body ?? new List<DwgGroup>();
@@ -911,12 +919,19 @@ namespace GeometryHelper.Dwg
                     continue;
                 }
 
-                DwgObject held = Find(handle);
+                DwgObject held = handle == 0 ? null : Find(handle);
                 DwgObject map = style.CellStyleMap;
 
-                if (held != null && held.Decoded)
+                if (held != null && held.Decoded && held.Owner == dictionary.Handle)
                 {
                     return true;
+                }
+
+                if (handle == 0 || (held != null && held.Decoded))
+                {
+                    handle = NextFreeHandle(ref next);
+                    entries[i + 1] = new DwgGroup(entries[i + 1].Code, handle);
+                    held = null;
                 }
 
                 map.Handle = handle;
@@ -1039,8 +1054,9 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// The name of a shape in the file of shapes of its text style (group 3), that file looked for in the support folders
-        /// in their order, by its name alone and with .shx where it has no extension, or where its style gives it whole;
-        /// null where no folder holds a compiled file of shapes of that name, or it names no shape of that number.
+        /// in their order, by its name alone and with .shx where it has no extension, or where its style gives a local rooted
+        /// path (never a UNC or device path); null where no folder holds a compiled file of shapes of that name, or it names
+        /// no shape of that number.
         /// </summary>
         private string ShapeName(DwgShapeName shape)
         {
@@ -1077,6 +1093,12 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        internal static bool IsUncOrDevicePath(string path) =>
+            path != null
+            && path.Length >= 2
+            && (path[0] == '\\' || path[0] == '/')
+            && (path[1] == '\\' || path[1] == '/');
+
         /// <summary>The names of the shapes of the file of shapes <paramref name="named"/>, as <see cref="ShapeName"/> looks for it; null where it is not found.</summary>
         private Dictionary<int, string> ShapeFile(string named)
         {
@@ -1084,29 +1106,33 @@ namespace GeometryHelper.Dwg
             {
                 int slash = named.LastIndexOfAny(new[] { '\\', '/' });
                 string name = slash >= 0 ? named.Substring(slash + 1) : named;
+                bool hasExtension = System.IO.Path.HasExtension(name);
 
-                if (!System.IO.Path.HasExtension(name))
+                if (!hasExtension)
                 {
                     name += ".shx";
                 }
 
                 var paths = new List<string>();
 
-                if (System.IO.Path.IsPathRooted(named))
+                if (System.IO.Path.IsPathRooted(named) && !IsUncOrDevicePath(named))
                 {
                     paths.Add(named);
 
-                    if (!System.IO.Path.HasExtension(named))
+                    if (!hasExtension)
                     {
                         paths.Add(named + ".shx");
                     }
                 }
 
-                foreach (string folder in _supportFolders)
+                if (!string.IsNullOrEmpty(name) && name != "." && name != "..")
                 {
-                    if (!string.IsNullOrEmpty(folder))
+                    foreach (string folder in _supportFolders)
                     {
-                        paths.Add(System.IO.Path.Combine(folder, name));
+                        if (!string.IsNullOrEmpty(folder))
+                        {
+                            paths.Add(System.IO.Path.Combine(folder, name));
+                        }
                     }
                 }
 

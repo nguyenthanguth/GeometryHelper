@@ -302,19 +302,19 @@ namespace GeometryHelper.Dxf
             while (true)
             {
                 AcisVec at = chain[chain.Count - 1].End;
+                bool singleLine = chain.Count == 1 && chain[0].IsLine && left.Count > 0;
                 bool nearFullStart = chain.Count == 1 && !chain[0].IsLine && left.Count > 0;
-                bool nearFullEnd =
-                    left.Count == 1 && !left[0].IsLine && left[0].Start.DistanceTo(left[0].End) <= tolerance;
+                bool nearFullEnd = left.Exists(c => !c.IsLine && c.Start.DistanceTo(c.End) <= tolerance);
                 bool nearFullArc = nearFullStart || nearFullEnd;
 
-                if (!nearFullArc && at.DistanceTo(chain[0].Start) <= tolerance)
+                if (!singleLine && !nearFullArc && at.DistanceTo(chain[0].Start) <= tolerance)
                 {
                     break;
                 }
 
-                if (nearFullArc && at.DistanceTo(chain[0].Start) <= tolerance && nearFullIndex < 0)
+                if (nearFullStart && at.DistanceTo(chain[0].Start) <= tolerance && nearFullIndex < 0)
                 {
-                    nearFullIndex = nearFullStart ? 0 : chain.Count;
+                    nearFullIndex = 0;
                 }
 
                 int next = left.FindIndex(c => !c.IsFull && c.Start.DistanceTo(at) <= tolerance);
@@ -343,10 +343,24 @@ namespace GeometryHelper.Dxf
                         break;
                     }
 
-                    throw new ArgumentException(what + " does not close: no edge leaves " + at.X + ", " + at.Y + ".");
+                    throw new ArgumentException(
+                        what
+                            + " does not close: no edge leaves "
+                            + at.X.ToString(CultureInfo.InvariantCulture)
+                            + ", "
+                            + at.Y.ToString(CultureInfo.InvariantCulture)
+                            + "."
+                    );
                 }
 
-                chain.Add(turned ? left[next].Reversed() : left[next]);
+                AcisCurve added = turned ? left[next].Reversed() : left[next];
+                chain.Add(added);
+
+                if (!added.IsLine && added.Start.DistanceTo(added.End) <= tolerance && nearFullIndex < 0)
+                {
+                    nearFullIndex = chain.Count - 1;
+                }
+
                 left.RemoveAt(next);
             }
 

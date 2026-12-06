@@ -407,6 +407,17 @@ namespace GeometryHelper.Dwg
             Bytes(Encoding.Unicode.GetBytes(value));
         }
 
+        /// <summary>Returns the longest UTF-16 prefix length of <paramref name="text"/> up to <paramref name="max"/> without splitting a surrogate pair.</summary>
+        internal static int ClampUtf16Length(string text, int max)
+        {
+            if (text.Length <= max)
+            {
+                return text.Length;
+            }
+
+            return max > 0 && char.IsHighSurrogate(text[max - 1]) ? max - 1 : max;
+        }
+
         private static int ClampUtf16(string text)
         {
             if (text.Length <= ushort.MaxValue)
@@ -414,12 +425,7 @@ namespace GeometryHelper.Dwg
                 return text.Length;
             }
 
-            int count = ushort.MaxValue;
-
-            if (char.IsHighSurrogate(text[count - 1]))
-            {
-                count--;
-            }
+            int count = ClampUtf16Length(text, ushort.MaxValue);
 
             GeometryHelperLog.Warn(
                 "DwgWriter: Unicode text length ("
