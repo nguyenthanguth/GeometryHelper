@@ -329,6 +329,96 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Theory]
+        [InlineData("AC1027")]
+        [InlineData("AC1032")]
+        public void Row08_AutoCadR2013PlusClosedFitSpline_ReadsClosedAndPeriodicFlags(string version)
+        {
+            // AutoCAD 2021 writes splineFlags = 9 (bit 4 clear) in AC1027/AC1032 DWG for all fit-point splines,
+            // inferring closed (70 bit 1) when first and last fit points coincide and periodic (bit 2) when equal
+            // non-zero start/end tangents are present: 1067 for closed periodic, 1065 for coincident-end non-periodic,
+            // 1064 for open.
+            var db = new DxfDatabase("AC1032");
+            var closedPeriodic = new DxfSpline
+            {
+                FitData = new DxfFitData(
+                    new[]
+                    {
+                        new GeoPoint3(300, 20, 0),
+                        new GeoPoint3(340, 10, 0),
+                        new GeoPoint3(370, 50, 0),
+                        new GeoPoint3(350, 90, 0),
+                        new GeoPoint3(310, 80, 0),
+                        new GeoPoint3(300, 20, 0),
+                    },
+                    3,
+                    1E-10
+                )
+                {
+                    StartTangent = new GeoVector3(0.61131045418136287, -0.7913906659852002, 0),
+                    EndTangent = new GeoVector3(0.61131045418136287, -0.7913906659852002, 0),
+                    TangentsExist = true,
+                },
+            };
+            var closedNonPeriodic = new DxfSpline
+            {
+                FitData = new DxfFitData(
+                    new[]
+                    {
+                        new GeoPoint3(0, 0, 0),
+                        new GeoPoint3(10, 20, 0),
+                        new GeoPoint3(30, 10, 0),
+                        new GeoPoint3(0, 0, 0),
+                    },
+                    3,
+                    1E-10
+                ),
+            };
+            var open = new DxfSpline
+            {
+                FitData = new DxfFitData(
+                    new[] { new GeoPoint3(100, 0, 0), new GeoPoint3(120, 30, 0), new GeoPoint3(150, 10, 0) },
+                    3,
+                    1E-10
+                ),
+            };
+            db.ModelSpace.AppendEntity(closedPeriodic);
+            db.ModelSpace.AppendEntity(closedNonPeriodic);
+            db.ModelSpace.AppendEntity(open);
+
+            // Clear DXF closed/periodic bits on the AcDbSpline records so DwgWriter emits splineFlags = 9
+            // (bit 4 clear, matching AutoCAD 2021's SAVEAS to AC1027/AC1032).
+            string dxf = System.Text.RegularExpressions.Regex.Replace(
+                db.ToText().Replace("\r\n", "\n"),
+                @"(AcDbSpline\n(?:210\n[^\n]+\n220\n[^\n]+\n230\n[^\n]+\n)? 70\n)(\d+)(\n)",
+                m =>
+                    m.Groups[1].Value
+                    + (int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) & ~3)
+                    + m.Groups[3].Value
+            );
+            byte[] dwg = DwgWriter.ToDwg(dxf, version);
+
+            List<DwgAnswerKey.Record> records = DwgAnswerKey.Parse(DwgReader.ToDxf(dwg));
+            List<DwgAnswerKey.Record> splines = records.Where(r => r.Type == "SPLINE").ToList();
+            Assert.Equal(3, splines.Count);
+            Assert.Contains(splines[0].Groups, g => g.Key == 70 && g.Value.Trim() == "1067");
+            Assert.Contains(splines[1].Groups, g => g.Key == 70 && g.Value.Trim() == "1065");
+            Assert.Contains(splines[2].Groups, g => g.Key == 70 && g.Value.Trim() == "1064");
+
+            using (var ms = new MemoryStream(dwg))
+            {
+                DxfDatabase after = DwgReader.Open(ms);
+                List<DxfSpline> read = after.ModelSpace.OfType<DxfSpline>().ToList();
+                Assert.Equal(3, read.Count);
+                Assert.True(read[0].Closed);
+                Assert.True(read[0].NurbsData.Periodic);
+                Assert.True(read[1].Closed);
+                Assert.False(read[1].NurbsData.Periodic);
+                Assert.False(read[2].Closed);
+                Assert.False(read[2].NurbsData.Periodic);
+            }
+        }
+
+        [Theory]
         [InlineData("AC1015")]
         [InlineData("AC1018")]
         [InlineData("AC1021")]
