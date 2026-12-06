@@ -1776,27 +1776,37 @@ namespace GeometryHelper.Dxf
         /// as <see cref="Dimfrac"/> says in AutoCAD's codes of an MTEXT; its zeros left out as <see cref="Dimzin"/> says,
         /// <see cref="Dimdsep"/> its decimal separator, <see cref="Dimpost"/> about it; tolerances (<see cref="Dimtol"/>) or
         /// limits (<see cref="Dimlim"/>) formatted with <see cref="Dimtp"/>, <see cref="Dimtm"/>, <see cref="Dimtdec"/>,
-        /// <see cref="Dimtzin"/>, <see cref="Dimtolj"/> and <see cref="Dimtfac"/> (as absolute text height); and where
-        /// <see cref="Dimalt"/> is on, its alternate units after a space in brackets (with <see cref="Dimalttd"/> and
-        /// <see cref="Dimalttz"/> for alternate tolerances and limits, and scaled brackets when stacked), or in the place of a
-        /// <c>[]</c> of the text. An angle, of a <see cref="DxfLineAngularDimension2"/> or a
-        /// <see cref="DxfPoint3AngularDimension"/>, is given in radians and written in <see cref="Dimaunit"/> (0 decimal
-        /// degrees, 1 degrees, minutes and seconds, 2 grads, 3 radians) to <see cref="Dimadec"/> places (those of
-        /// <see cref="Dimdec"/> at -1), its zeros left out as <see cref="Dimazin"/> says, with angular tolerances and limits in
-        /// the same unit. In the style ISO-25, two places, a
+        /// <see cref="Dimtzin"/>, <see cref="Dimtolj"/> (a leading <c>\A1;</c> or <c>\A2;</c> is written only with tolerances
+        /// or limits; plain measurements have no <c>\A</c> code) and <see cref="Dimtfac"/> (as absolute text height, scaled from
+        /// the text style's fixed <see cref="DxfTextStyleTableRecord.TextSize"/> when positive, else <see cref="Dimtxt"/> times
+        /// <see cref="Dimscale"/>); and where <see cref="Dimalt"/> is on, its alternate units after a space in brackets (with
+        /// <see cref="Dimalttd"/> and <see cref="Dimalttz"/> for alternate tolerances and limits, and scaled brackets when
+        /// stacked), or replacing the first <c>[]</c> with the same bracketed text when <paramref name="dimensionText"/> also
+        /// contains <c>&lt;&gt;</c> (a <c>[]</c> without <c>&lt;&gt;</c> is left literal). An angle, of a
+        /// <see cref="DxfLineAngularDimension2"/> or a <see cref="DxfPoint3AngularDimension"/>, is given in radians and written
+        /// in <see cref="Dimaunit"/> (0 decimal degrees, 1 degrees, minutes and seconds, 2 grads, 3 radians) to
+        /// <see cref="Dimadec"/> places (those of <see cref="Dimdec"/> at -1), its zeros left out as <see cref="Dimazin"/> says,
+        /// with angular tolerances and limits in the same unit. In the style ISO-25, two places, a
         /// comma and trailing zeros left out, 1234.5 is <c>1234,5</c> and 60 is <c>60</c>; in architectural units to a sixteenth,
         /// not stacked, 15.5 is <c>1'-3 1/2"</c>; to two decimal places 2.675 is <c>2.68</c>, a number being rounded as its 15
         /// significant figures (a .NET decimal), half away from nought; pi / 4 of an angular dimension is <c>45°</c>. The arc
         /// symbol and the R or diameter sign before a radius are not part of it.
         /// </summary>
         /// <param name="measurement">The measurement: a length in drawing units, or an angle in radians; <see cref="Measurement"/> for the one the dimension shows.</param>
-        /// <param name="dimensionText">The text to put it in, as <see cref="DimensionText"/>: empty or null for the measurement alone, <c>&lt;&gt; TYP</c> for it and TYP after it, <c>&lt;&gt; (=[])</c> with the alternate measurement in the brackets' place, a single space for no text.</param>
+        /// <param name="dimensionText">The text to put it in, as <see cref="DimensionText"/>: empty or null for the measurement alone, <c>&lt;&gt; TYP</c> for it and TYP after it, <c>&lt;&gt; ([])</c> with the bracketed alternate measurement in the brackets' place, a single space for no text.</param>
         /// <returns>The text: <c>60</c>, or <c>60 TYP</c>.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the measurement is not a finite number.</exception>
-        public string FormatMeasurement(double measurement, string dimensionText)
+        public string FormatMeasurement(double measurement, string dimensionText) =>
+            FormatMeasurement(measurement, dimensionText, null);
+
+        /// <summary>
+        /// Formats a measurement with an optional dimension-kind prefix (<c>R</c>, <c>∅</c>) placed after any leading
+        /// vertical-alignment code (<c>\A1;</c>, <c>\A2;</c>) and suppressed when <see cref="Dimpost"/> contains <c>&lt;&gt;</c>.
+        /// </summary>
+        internal string FormatMeasurement(double measurement, string dimensionText, string prefix)
         {
             Guard.Finite(measurement, nameof(measurement), "The measurement has to be a finite number.");
-            return DxfDimFormat.Text(dimensionText, measurement, IsAngular, InPaperSpace, name => Get(V(name)));
+            return DxfDimFormat.Text(dimensionText, measurement, IsAngular, InPaperSpace, name => Get(V(name)), prefix);
         }
 
         #endregion

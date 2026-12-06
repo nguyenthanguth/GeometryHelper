@@ -414,6 +414,113 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("10.0000 [254.00] TYP", dim.FormatMeasurement(10.0, "<> TYP"));
         }
 
+        [Fact]
+        public void AlternatePlaceholderInOverride_ReplacesFirstBracketsOnlyWhenPrimaryPlaceholderPresent()
+        {
+            DxfRotatedDimension dim = Linear(out _);
+            dim.Dimalt = true;
+
+            // audit39 3(b) / rv.out: six AutoCAD 2021 override rows.
+            Assert.Equal("10.0000 (alt:  [254.00])", dim.FormatMeasurement(10.0, "<> (alt: [])"));
+            Assert.Equal("x [] y", dim.FormatMeasurement(10.0, "x [] y"));
+            Assert.Equal(" [254.00] then 10.0000", dim.FormatMeasurement(10.0, "[] then <>"));
+
+            dim.Dimlunit = 4;
+            dim.Dimdec = 4;
+            dim.Dimapost = "mm";
+            Assert.Equal("10\" ( [254.00mm])", dim.FormatMeasurement(10.0, "<> ([])"));
+            Assert.Equal("[] []", dim.FormatMeasurement(10.0, "[] []"));
+
+            // Stacked limits with DIMTFAC 0.5, DIMTXT 2.5, DIMSCALE 2: [] gets the tall-bracket form.
+            Plain(dim);
+            dim.Dimalt = true;
+            dim.Dimaltf = 10.0;
+            dim.Dimaltd = 3;
+            dim.Dimalttd = 2;
+            dim.Dimalttz = 8;
+            dim.Dimlim = true;
+            dim.Dimtp = 0.2;
+            dim.Dimtm = 0.1;
+            dim.Dimtxt = 2.5;
+            dim.Dimscale = 2.0;
+            dim.Dimtfac = 0.5;
+            Assert.Equal(
+                "\\A1;{\\H2.5;\\S10.2000^9.9000;} ( {\\o\\l\\H6;[}{\\H2.5;\\S102^99;}{\\o\\l\\H6;]})",
+                dim.FormatMeasurement(10.0, "<> ([])")
+            );
+        }
+
+        [Fact]
+        public void FixedHeightTextStyle_GovernsDimtfacToleranceHeightAndTallBracketThreshold()
+        {
+            DxfRotatedDimension dim = Linear(out DxfDatabase db);
+            var fix5 = new DxfTextStyleTableRecord { Name = "FIX5", TextSize = 5.0 };
+            db.TextStyleTable.Add(fix5);
+            dim.TextStyle = fix5;
+            dim.Dimtxt = 2.5;
+            dim.Dimscale = 1.0;
+            dim.Dimtfac = 0.5;
+            dim.Dimtol = true;
+            dim.Dimtp = 0.2;
+            dim.Dimtm = 0.1;
+            dim.Dimalt = true;
+            dim.Dimaltf = 10.0;
+            dim.Dimaltd = 2;
+            dim.Dimalttd = 2;
+
+            Assert.Equal(
+                "\\A1;10.0000{\\H2.5;\\S+0.2000^-0.1000;} {\\o\\l\\H6;[}100.00{\\H2.5;\\S+2.00^-1.00;}{\\o\\l\\H6;]}",
+                dim.FormatMeasurement(10.0, string.Empty)
+            );
+
+            // DIMSCALE does not scale a fixed-height text style.
+            dim.Dimscale = 2.0;
+            Assert.Equal(
+                "\\A1;10.0000{\\H2.5;\\S+0.2000^-0.1000;} {\\o\\l\\H6;[}100.00{\\H2.5;\\S+2.00^-1.00;}{\\o\\l\\H6;]}",
+                dim.FormatMeasurement(10.0, string.Empty)
+            );
+
+            // Below threshold (2.4 * 2 = 4.8 <= 5.0): plain brackets.
+            dim.Dimscale = 1.0;
+            dim.Dimtfac = 0.4;
+            Assert.Equal(
+                "\\A1;10.0000{\\H2;\\S+0.2000^-0.1000;} [100.00{\\H2;\\S+2.00^-1.00;}]",
+                dim.FormatMeasurement(10.0, string.Empty)
+            );
+        }
+
+        [Fact]
+        public void InternalPrefixOverload_PlacesPrefixAfterVerticalAlignmentCodeAndHonoursDimpost()
+        {
+            DxfRotatedDimension dim = Linear(out _);
+            dim.Dimtol = true;
+            dim.Dimtp = 0.2;
+            dim.Dimtm = 0.1;
+
+            Assert.Equal("\\A1;R10.0000\\S+0.2000^-0.1000;", dim.FormatMeasurement(10.0, string.Empty, "R"));
+            Assert.Equal("\\A1;\u220520.0000\\S+0.2000^-0.1000;", dim.FormatMeasurement(20.0, string.Empty, "\u2205"));
+            Assert.Equal("\\A1;Typ R10.0000\\S+0.2000^-0.1000;", dim.FormatMeasurement(10.0, "Typ <>", "R"));
+            Assert.Equal("\\A1;ABC", dim.FormatMeasurement(10.0, "ABC", "R"));
+
+            // DIMPOST with <> suppresses the default R/∅ prefix; pure suffix keeps it.
+            dim.Dimpost = "mm";
+            Assert.Equal("\\A1;R10.0000mm\\S+0.2000mm^-0.1000mm;", dim.FormatMeasurement(10.0, string.Empty, "R"));
+            dim.Dimpost = "L=<> mm";
+            Assert.Equal("\\A1;L=10.0000\\S+0.2000^-0.1000; mm", dim.FormatMeasurement(10.0, string.Empty, "R"));
+
+            // Limits and alternate units with R prefix.
+            dim.Dimpost = string.Empty;
+            dim.Dimtol = false;
+            dim.Dimlim = true;
+            Assert.Equal("\\A1;R\\S10.2000^9.9000;", dim.FormatMeasurement(10.0, string.Empty, "R"));
+
+            dim.Dimlim = false;
+            dim.Dimalt = true;
+            dim.Dimaltf = 10.0;
+            Assert.Equal("R10.0000 [R100.00]", dim.FormatMeasurement(10.0, string.Empty, "R"));
+            Assert.Equal("R10.0000 ( [R100.00])", dim.FormatMeasurement(10.0, "<> ([])", "R"));
+        }
+
         #endregion
 
         #region Row 8: Real dimension variable limits on DxfDatabase
@@ -424,14 +531,23 @@ namespace GeometryHelper.UnitTest.Dxf
             string text = DxfDimensionDrawings.R2018;
             DxfDatabase db = DxfDatabase.Parse(text);
 
-            Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimtxt = 0.0);
+            ArgumentOutOfRangeException txtEx = Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimtxt = 0.0);
+            Assert.Equal("value", txtEx.ParamName);
+            Assert.Contains("DIMTXT", txtEx.Message, StringComparison.Ordinal);
+            Assert.Contains("above nought", txtEx.Message, StringComparison.Ordinal);
             Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimtxt = -1.0);
-            Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimlfac = 0.0);
+            ArgumentOutOfRangeException lfacEx = Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimlfac = 0.0);
+            Assert.Equal("value", lfacEx.ParamName);
+            Assert.Contains("DIMLFAC", lfacEx.Message, StringComparison.Ordinal);
+            Assert.Contains("other than nought", lfacEx.Message, StringComparison.Ordinal);
             Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimtfac = 0.0);
             Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimtfac = -1.0);
             Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimaltf = 0.0);
             Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimaltf = -1.0);
-            Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimrnd = -1.0);
+            ArgumentOutOfRangeException rndEx = Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimrnd = -1.0);
+            Assert.Equal("value", rndEx.ParamName);
+            Assert.Contains("DIMRND", rndEx.Message, StringComparison.Ordinal);
+            Assert.Contains("nought or more", rndEx.Message, StringComparison.Ordinal);
             Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimaltrnd = -1.0);
             Assert.Equal(text, db.ToText());
 
@@ -445,7 +561,12 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfRotatedDimension dim = ByHandle<DxfRotatedDimension>(db, "61");
             var bad = dim.GetDimstyleData();
             bad.Dimtxt = 0.0;
-            Assert.Throws<ArgumentOutOfRangeException>(() => dim.SetDimstyleData(bad));
+            ArgumentOutOfRangeException styleEx = Assert.Throws<ArgumentOutOfRangeException>(() =>
+                dim.SetDimstyleData(bad)
+            );
+            Assert.Equal("style", styleEx.ParamName);
+            Assert.Contains("DIMTXT", styleEx.Message, StringComparison.Ordinal);
+            Assert.Contains("above nought", styleEx.Message, StringComparison.Ordinal);
             bad.Dimtxt = 2.5;
             bad.Dimlfac = 0.0;
             Assert.Throws<ArgumentOutOfRangeException>(() => dim.SetDimstyleData(bad));
@@ -486,6 +607,12 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimadec = 9);
             DxfDatabase r12 = DxfDatabase.Parse(DxfDimensionDrawings.R12);
             Assert.Throws<InvalidOperationException>(() => r12.Dimadec = -1);
+
+            // SetDimstyleData with a style holding Dimadec = -1 keeps the header's current Dimadec.
+            var styleWithNeg1 = new DxfDimStyleTableRecord { Dimdec = 4, Dimadec = -1 };
+            db.SetDimstyleData(styleWithNeg1);
+            Assert.Equal(3, db.Dimadec);
+            Assert.Equal(4, db.Dimdec);
         }
 
         #endregion

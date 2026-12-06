@@ -834,16 +834,12 @@ namespace GeometryHelper.Dxf
 
                 if (
                     (value == null && header.Kind == DxfDimKind.TextStyle)
+                    || (header.Name == "Dimadec" && (int)value == -1)
                     || !File.Supports(header.Since)
                     || (leftOutOnly && File.HeaderOf(header.Variable) != null)
                 )
                 {
                     continue;
-                }
-
-                if (header.Name == "Dimadec" && (int)value == -1)
-                {
-                    value = style.Get(DxfDimVariable.Named("Dimdec"));
                 }
 
                 string text = DimChange(header, value, nameof(style));
@@ -875,7 +871,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Refuses a value of a dimension variable, set on a dimension or a leader as a style's, that AutoCAD does not take in the
-        /// header: a whole number out of its range, a size of the arrows, the text or the scale below nought.
+        /// header: a whole number out of its range, a non-finite real, a zero or negative DIMTXT, DIMTFAC or DIMALTF, a zero
+        /// DIMLFAC, or a negative DIMASZ, DIMSCALE, DIMRND or DIMALTRND.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is out of AutoCAD's range.</exception>
         internal static void CheckDimRange(DxfDimVariable variable, object value, string parameter)
