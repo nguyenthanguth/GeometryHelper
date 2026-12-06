@@ -289,7 +289,7 @@ namespace GeometryHelper.Dxf
         /// the current layer and in the current colour of the drawing, and that of a hatch holds the hatch as R14 did in its extended
         /// data (ACAD HATCH, R14_HATCH_DATA), that of a multileader its version (ACAD_MLEADERVER). A dynamic
         /// block is written as the anonymous block <c>*U</c> AutoCAD gives it, and a name R12 does not allow is an underscore for
-        /// each character it does not and cut to 26 characters. A TOLERANCE, a WIPEOUT, an IMAGE, an underlay, an OLE frame and the
+        /// each character it does not and cut to 26 characters (31 for an <c>APPID</c>, cutting to 26 when longer). A TOLERANCE, a WIPEOUT, an IMAGE, an underlay, an OLE frame and the
         /// layouts beyond the first are left out, and said.
         /// </para>
         /// </remarks>
