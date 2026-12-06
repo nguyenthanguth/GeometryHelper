@@ -425,9 +425,11 @@ namespace GeometryHelper.Dxf
         /// <summary>The lengths from the start to each knot of the domain, from the knot of index degree on, as <see cref="LengthBetween"/> measures them.</summary>
         private double[] KnotLengths()
         {
-            if (_knotLengths != null)
+            double[] kept = Volatile.Read(ref _knotLengths);
+
+            if (kept != null)
             {
-                return _knotLengths;
+                return kept;
             }
 
             var lengths = new double[_points.Length - _p + 1];
@@ -439,7 +441,7 @@ namespace GeometryHelper.Dxf
                 lengths[k - _p + 1] = lengths[k - _p] + (b > a ? Integrate(a, b, 0, Loose) : 0.0);
             }
 
-            _knotLengths = lengths;
+            Volatile.Write(ref _knotLengths, lengths);
             return lengths;
         }
 

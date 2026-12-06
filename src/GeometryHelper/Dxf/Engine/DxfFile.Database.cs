@@ -7593,41 +7593,21 @@ namespace GeometryHelper.Dxf
 
             if (end < 0)
             {
+                if (_addedTables != null && _addedTables.TryGetValue(table, out AddedTable added))
+                {
+                    return AddToAddedTable(added, table, marker, groups);
+                }
+
                 GeometryHelperLog.Debug("DxfFile: the file has no " + table + " table to add a record to.");
                 return null;
             }
 
-            Writing style = Style;
             Rec header = Current(head, head + 1)[0];
             string tableHandle = Record(header).Text(5)?.Trim();
-            var b = new Builder(this);
-            b.Group(0, table);
-
-            // A DIMSTYLE gives its handle as 105, its 5 being the arrow block DIMBLK of R12.
-            if (UsesHandles())
-            {
-                b.Group(table == "DIMSTYLE" ? 105 : 5, NewHandle());
-            }
-
-            if (style.Markers)
-            {
-                if (!string.IsNullOrEmpty(tableHandle))
-                {
-                    b.Group(330, tableHandle);
-                }
-
-                b.Group(100, "AcDbSymbolTableRecord");
-                b.Group(100, marker);
-            }
-
-            groups(b);
-
-            var piece = new Piece(new List<Rec> { b.Done(table) });
+            Piece piece = BuildTableRecord(table, tableHandle, marker, groups);
             List<Piece> home = PutBefore(end, piece);
-            List<Pair> pairs = PairsOf(header);
-            int count = FirstWhole(header, pairs, 70);
 
-            if (WithGroup(header, 70, (count + 1).ToString(CultureInfo.InvariantCulture), false, out Rec counted))
+            if (TryBumpTableCount(header, out Rec counted))
             {
                 Put(head, new List<Piece> { new Piece(new List<Rec> { counted }) });
             }
@@ -7669,28 +7649,12 @@ namespace GeometryHelper.Dxf
 
             tableHead.Group(70, "1");
             var headPiece = new Piece(new List<Rec> { tableHead.Done("TABLE") });
-
-            var record = new Builder(this);
-            record.Group(0, "VPORT");
-
-            if (usesHandles)
-            {
-                record.Group(5, NewHandle());
-            }
-
-            if (style.Markers)
-            {
-                if (!string.IsNullOrEmpty(tableHandle))
-                {
-                    record.Group(330, tableHandle);
-                }
-
-                record.Group(100, "AcDbSymbolTableRecord");
-                record.Group(100, "AcDbViewportTableRecord");
-            }
-
-            WriteDefaultActiveViewport(record);
-            var recordPiece = new Piece(new List<Rec> { record.Done("VPORT") });
+            Piece recordPiece = BuildTableRecord(
+                "VPORT",
+                tableHandle,
+                "AcDbViewportTableRecord",
+                WriteDefaultActiveViewport
+            );
 
             var endTab = new Builder(this);
             endTab.Group(0, "ENDTAB");
@@ -7742,7 +7706,81 @@ namespace GeometryHelper.Dxf
                 PutBefore(insertAt, new Piece(new List<Rec> { closeSec.Done("ENDSEC") }));
             }
 
+            if (_addedTables == null)
+            {
+                _addedTables = new Dictionary<string, AddedTable>(StringComparer.OrdinalIgnoreCase);
+            }
+
+            _addedTables["VPORT"] = new AddedTable(headPiece, endTabPiece, home);
+            Edited();
             return Listed("VPORT", recordPiece, home);
+        }
+
+        private Dictionary<string, AddedTable> _addedTables;
+
+        private sealed class AddedTable
+        {
+            internal AddedTable(Piece head, Piece endTab, List<Piece> home)
+            {
+                Head = head;
+                EndTab = endTab;
+                Home = home;
+            }
+
+            internal Piece Head { get; }
+
+            internal Piece EndTab { get; }
+
+            internal List<Piece> Home { get; }
+        }
+
+        private Piece BuildTableRecord(string table, string tableHandle, string marker, Action<Builder> groups)
+        {
+            var b = new Builder(this);
+            b.Group(0, table);
+
+            // A DIMSTYLE gives its handle as 105, its 5 being the arrow block DIMBLK of R12.
+            if (UsesHandles())
+            {
+                b.Group(table == "DIMSTYLE" ? 105 : 5, NewHandle());
+            }
+
+            if (Style.Markers)
+            {
+                if (!string.IsNullOrEmpty(tableHandle))
+                {
+                    b.Group(330, tableHandle);
+                }
+
+                b.Group(100, "AcDbSymbolTableRecord");
+                b.Group(100, marker);
+            }
+
+            groups(b);
+            return new Piece(new List<Rec> { b.Done(table) });
+        }
+
+        private bool TryBumpTableCount(Rec header, out Rec counted)
+        {
+            int count = FirstWhole(header, PairsOf(header), 70);
+            return WithGroup(header, 70, (count + 1).ToString(CultureInfo.InvariantCulture), false, out counted);
+        }
+
+        private DxfItem AddToAddedTable(AddedTable added, string table, string marker, Action<Builder> groups)
+        {
+            Rec header = added.Head.Records[0];
+            string tableHandle = Record(header).Text(5)?.Trim();
+            Piece piece = BuildTableRecord(table, tableHandle, marker, groups);
+            int beforeEnd = IndexOfPiece(added.Home, added.EndTab);
+            added.Home.Insert(beforeEnd >= 0 ? beforeEnd : added.Home.Count, piece);
+
+            if (TryBumpTableCount(header, out Rec counted))
+            {
+                added.Head.Records[0] = counted;
+            }
+
+            Edited();
+            return Listed(table, piece, added.Home);
         }
 
         private void WriteDefaultActiveViewport(Builder b)
@@ -7971,6 +8009,11 @@ namespace GeometryHelper.Dxf
                         return new DxfItem(this, i, 1, "TABLE", null);
                     }
                 }
+            }
+
+            if (_addedTables != null && _addedTables.TryGetValue(table, out AddedTable added))
+            {
+                return new DxfItem(this, added.Head, "TABLE") { Home = added.Home };
             }
 
             return null;

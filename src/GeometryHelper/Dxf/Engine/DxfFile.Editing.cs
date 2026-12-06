@@ -55,7 +55,7 @@ namespace GeometryHelper.Dxf
         };
 
         // The groups of an entity's look, in the order AutoCAD writes them in the part all entities have.
-        private static readonly int[] LookOrder = { 67, 410, 8, 6, 62, 370, 48, 60, 420 };
+        private static readonly int[] LookOrder = { 67, 410, 8, 6, 62, 370, 48, 60, 420, 430 };
 
         private List<Piece>[] _slots;
 
@@ -1428,7 +1428,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Where a new group of the look goes in a record, as AutoCAD orders them: after the last of those it writes before it
-        /// in the part all entities have (67, 410, 8, 6, 62, 370, 48, 60, 420), else after the handle, the groups of the
+        /// in the part all entities have (67, 410, 8, 6, 62, 370, 48, 60, 420, 430), else after the handle, the groups of the
         /// applications, the owner and the marker AcDbEntity; a thickness first in the type's own part where it has one.
         /// </summary>
         private int PlaceOf(Rec record, List<Pair> pairs, int code, int data)
@@ -1468,10 +1468,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                int order =
-                    (code == 440 || code == 390) && pair.Code == 430 ? LookOrder.Length - 1
-                    : code == 390 && pair.Code == 440 ? LookOrder.Length
-                    : Array.IndexOf(LookOrder, pair.Code);
+                int order = code == 390 && pair.Code == 440 ? LookOrder.Length : Array.IndexOf(LookOrder, pair.Code);
 
                 if (order >= 0 && order < rank)
                 {
@@ -3683,6 +3680,8 @@ namespace GeometryHelper.Dxf
         {
             handle = 0;
             bool own = false;
+            bool hasOwner = false;
+            ulong owner = 0;
             bool braced = false;
             List<Pair> pairs = PairsOf(record);
 
@@ -3715,11 +3714,19 @@ namespace GeometryHelper.Dxf
                         return false;
                     }
                 }
-                else if (pair.Code == 330)
+                else if (pair.Code == 330 && !hasOwner)
                 {
-                    return own
-                        && TryHex(record.Bytes, pair.ValueStart, pair.ValueEnd, out ulong owner)
-                        && gone.Contains(owner);
+                    hasOwner = true;
+
+                    if (!TryHex(record.Bytes, pair.ValueStart, pair.ValueEnd, out owner) || !gone.Contains(owner))
+                    {
+                        return false;
+                    }
+                }
+
+                if (own && hasOwner)
+                {
+                    return gone.Contains(owner);
                 }
             }
 

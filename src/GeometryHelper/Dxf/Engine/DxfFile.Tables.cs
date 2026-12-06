@@ -1120,7 +1120,7 @@ namespace GeometryHelper.Dxf
             {
                 Rec record = records[r];
 
-                if (r == 0 && owner != null && WithGroup(record, 330, owner, false, out Rec owned))
+                if (r == 0 && owner != null && WithGroup(record, 330, owner, false, out Rec owned, common: true))
                 {
                     record = owned;
                 }
@@ -1263,9 +1263,16 @@ namespace GeometryHelper.Dxf
                         {
                             changed = true;
 
-                            if (i + 1 < data && pairs[i + 1].Code == 5)
+                            int next = i + 1;
+
+                            while (next < data && pairs[next].Code == 999)
                             {
-                                i++;
+                                next++;
+                            }
+
+                            if (next < data && pairs[next].Code == 5)
+                            {
+                                i = next;
                             }
 
                             continue;

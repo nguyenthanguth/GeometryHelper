@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Threading;
 using GeometryHelper.Dwg;
 
 namespace GeometryHelper.Dxf
@@ -27,13 +28,17 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            if (_acisData == null || _acisDataAt != _editCount)
+            int editCount = Volatile.Read(ref _editCount);
+            Dictionary<ulong, byte[]> cached = Volatile.Read(ref _acisData);
+
+            if (cached == null || Volatile.Read(ref _acisDataAt) != editCount)
             {
-                _acisData = ReadAcisData();
-                _acisDataAt = _editCount;
+                cached = ReadAcisData();
+                Volatile.Write(ref _acisData, cached);
+                Volatile.Write(ref _acisDataAt, editCount);
             }
 
-            return _acisData.TryGetValue(key, out byte[] bytes) ? bytes : null;
+            return cached.TryGetValue(key, out byte[] bytes) ? bytes : null;
         }
 
         private Dictionary<ulong, byte[]> ReadAcisData()

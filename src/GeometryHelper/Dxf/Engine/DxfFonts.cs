@@ -1131,7 +1131,14 @@ namespace GeometryHelper.Dxf
                         }
                         else if (code == 'H')
                         {
-                            high = times ? high * v : v;
+                            double next = times ? high * v : v;
+
+                            if (!Guard.IsFinite(next) || !(next > 0.0))
+                            {
+                                return null;
+                            }
+
+                            high = next;
                         }
                         else if (code == 'T')
                         {

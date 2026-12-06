@@ -917,6 +917,10 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal static void SetLocation(DxfBlockElement element, GeoPoint3 at)
         {
+            Guard.Finite(at.X, nameof(at), "The location must be finite.");
+            Guard.Finite(at.Y, nameof(at), "The location must be finite.");
+            Guard.Finite(at.Z, nameof(at), "The location must be finite.");
+
             if (element.IsParameter)
             {
                 if (element.Kind == DxfBlockElementKind.Alignment || element.Kind == DxfBlockElementKind.BasePoint)
@@ -1080,15 +1084,12 @@ namespace GeometryHelper.Dxf
                 throw new InvalidOperationException("The parameter's value set is not in the form AutoCAD writes.");
             }
 
-            int listed = int.TryParse(
-                tail[at + 4].Value?.Trim(),
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out int n
-            )
-                ? n
-                : 0;
-            int end = Math.Min(tail.Count, at + 5 + listed);
+            int listed =
+                int.TryParse(tail[at + 4].Value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)
+                && n > 0
+                    ? n
+                    : 0;
+            int end = (int)Math.Min(tail.Count, (long)at + 5 + listed);
             var written = new List<KeyValuePair<int, string>>();
 
             for (int i = 0; i < tail.Count; i++)

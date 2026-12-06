@@ -672,8 +672,19 @@ namespace GeometryHelper.Dxf
 
                 if (c >= 0x80)
                 {
-                    // A letter beyond ASCII, a text as the file encodes it as a whole, so that a pair of surrogates stays one.
-                    byte[] letters = Utf8.GetBytes(text);
+                    bool surrogate = false;
+
+                    for (int k = i; k < text.Length; k++)
+                    {
+                        if (char.IsSurrogate(text[k]))
+                        {
+                            surrogate = true;
+                            break;
+                        }
+                    }
+
+                    // A letter beyond ASCII, encoded as UTF-8, with UTF-16 surrogates escaped as \U+XXXX as AutoCAD 2021 requires.
+                    byte[] letters = surrogate ? Utf8Decoding.Encode(text) : Utf8.GetBytes(text);
 
                     if (_out.Length - _count < letters.Length)
                     {
@@ -693,6 +704,10 @@ namespace GeometryHelper.Dxf
         }
 
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
+
+        private static readonly DxfReader.TextDecoding Utf8Decoding = DxfReader
+            .TextDecoding.OfPage("ANSI_1252")
+            .WithLetters("AC1021", null);
 
         private void Append(StringBuilder text, int code, string value) =>
             text.Append(CodeLine(code)).Append(value).Append(_lineEnd);
@@ -1227,12 +1242,19 @@ namespace GeometryHelper.Dxf
                     kept = groups.GetRange(0, i);
                 }
 
-                Group before = kept[kept.Count - 1];
+                int beforeAt = kept.Count - 1;
 
-                if (dictionary && (group.Code == 350 || group.Code == 360) && before.Code == 3)
+                while (beforeAt >= 0 && kept[beforeAt].Code == 999)
+                {
+                    beforeAt--;
+                }
+
+                Group before = beforeAt >= 0 ? kept[beforeAt] : default;
+
+                if (dictionary && (group.Code == 350 || group.Code == 360) && beforeAt >= 0 && before.Code == 3)
                 {
                     // An entry of a dictionary: its name (3) before its pointer goes with it.
-                    kept.RemoveAt(kept.Count - 1);
+                    kept.RemoveAt(beforeAt);
                     record.Lost = true;
                 }
                 else if (defaultDictionary && group.Code == 340)
@@ -1242,10 +1264,17 @@ namespace GeometryHelper.Dxf
                 }
                 else if (sortents && group.Code == 331)
                 {
-                    // Each SORTENTSTABLE entry is a (331 entity handle, 5 sort handle) pair.
-                    if (i + 1 < groups.Count && groups[i + 1].Code == 5)
+                    // Each SORTENTSTABLE entry is a (331 entity handle, 5 sort handle) pair, possibly separated by 999 comments.
+                    int next = i + 1;
+
+                    while (next < groups.Count && groups[next].Code == 999)
                     {
-                        i++;
+                        next++;
+                    }
+
+                    if (next < groups.Count && groups[next].Code == 5)
+                    {
+                        i = next;
                     }
                 }
                 else if (inHatchBody && group.Code == 330)
@@ -1253,7 +1282,7 @@ namespace GeometryHelper.Dxf
                     // Each HATCH loop prefixes its source boundary 330 handles with a 97 count.
                     int countAt = kept.Count - 1;
 
-                    while (countAt >= 0 && kept[countAt].Code == 330)
+                    while (countAt >= 0 && (kept[countAt].Code == 330 || kept[countAt].Code == 999))
                     {
                         countAt--;
                     }
@@ -1270,16 +1299,24 @@ namespace GeometryHelper.Dxf
                 }
                 else if (
                     group.Code == 360
+                    && beforeAt >= 0
                     && before.Code == 102
                     && before.Value == "{ACAD_XDICTIONARY"
-                    && i + 1 < groups.Count
-                    && groups[i + 1].Code == 102
-                    && groups[i + 1].Value == "}"
                 )
                 {
-                    // The extension dictionary has the one pointer: the list goes whole.
-                    kept.RemoveAt(kept.Count - 1);
-                    i++;
+                    int closeAt = i + 1;
+
+                    while (closeAt < groups.Count && groups[closeAt].Code == 999)
+                    {
+                        closeAt++;
+                    }
+
+                    if (closeAt < groups.Count && groups[closeAt].Code == 102 && groups[closeAt].Value == "}")
+                    {
+                        // The extension dictionary has the one pointer: the list goes whole.
+                        kept.RemoveAt(beforeAt);
+                        i = closeAt;
+                    }
                 }
             }
 
@@ -1289,10 +1326,20 @@ namespace GeometryHelper.Dxf
 
                 for (int k = 1; k < kept.Count; k++)
                 {
-                    if ((kept[k].Code == 350 || kept[k].Code == 360) && kept[k - 1].Code == 3)
+                    if (kept[k].Code == 350 || kept[k].Code == 360)
                     {
-                        replacement = kept[k].Value;
-                        break;
+                        int prev = k - 1;
+
+                        while (prev >= 0 && kept[prev].Code == 999)
+                        {
+                            prev--;
+                        }
+
+                        if (prev >= 0 && kept[prev].Code == 3)
+                        {
+                            replacement = kept[k].Value;
+                            break;
+                        }
                     }
                 }
 
