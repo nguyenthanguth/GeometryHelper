@@ -245,6 +245,92 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(lines, pieces.Count(r => r.Type == "LINE"));
         }
 
+        [Theory]
+        [InlineData(50000.0, 1498, 1500)]
+        [InlineData(200000.0, 1498, 1500)]
+        [InlineData(1000000.0, 1498, 1500)]
+        [InlineData(10000000.0, 1498, 1500)]
+        public void ALargeCircleFilledSolid_IsCappedAtFifteenHundredChordsAsAutoCadDoes(
+            double radius,
+            int solids,
+            int lines
+        )
+        {
+            DxfDatabase database = Drawing();
+            var hatch = new DxfHatch();
+            hatch.SetHatchPattern(DxfHatchPatternType.PreDefined, "SOLID");
+            hatch.AppendLoop(
+                new DxfHatchLoop(
+                    DxfHatchLoopTypes.External,
+                    new object[] { new GeoCircle3(new GeoPoint3(0, 0, 0), new GeoVector3(0, 0, 1), radius) }
+                )
+            );
+            database.ModelSpace.AppendEntity(hatch);
+
+            // AutoCAD 2021 DXFOUT R12 caps circular, bulged and elliptical fill edges at 1 500 chords (1 498 SOLIDs and 1 500 LINEs
+            // for a whole circle at radii 50 000, 200 000 and 1 000 000).
+            string text = R12(database);
+            Record insert = Entities(text).Single(r => r.Type == "INSERT" && r.First(5) == hatch.Handle);
+            List<Record> blocks = Section(text, "BLOCKS");
+            int start = blocks.FindIndex(r => r.Type == "BLOCK" && r.First(2) == insert.First(2));
+            List<Record> pieces = blocks.Skip(start + 1).TakeWhile(r => r.Type != "ENDBLK").ToList();
+            Assert.Equal(solids, pieces.Count(r => r.Type == "SOLID"));
+            Assert.Equal(lines, pieces.Count(r => r.Type == "LINE"));
+        }
+
+        [Theory]
+        [InlineData(182000.0, 2996, 2996)]
+        [InlineData(182500.0, 2998, 3000)]
+        [InlineData(200000.0, 2998, 3000)]
+        [InlineData(10000000.0, 2998, 3000)]
+        public void ALargeBulgedCircleFilledSolid_CapsEachArcAtFifteenHundredChordsAsAutoCadDoes(
+            double radius,
+            int solids,
+            int lines
+        )
+        {
+            DxfDatabase database = Drawing();
+            var hatch = new DxfHatch();
+            hatch.SetHatchPattern(DxfHatchPatternType.PreDefined, "SOLID");
+            hatch.AppendLoop(
+                DxfHatchLoopTypes.External,
+                new[] { new GeoPoint2(radius, 0.0), new GeoPoint2(-radius, 0.0) },
+                new[] { 1.0, 1.0 }
+            );
+            database.ModelSpace.AppendEntity(hatch);
+
+            string text = R12(database);
+            Record insert = Entities(text).Single(r => r.Type == "INSERT" && r.First(5) == hatch.Handle);
+            List<Record> blocks = Section(text, "BLOCKS");
+            int start = blocks.FindIndex(r => r.Type == "BLOCK" && r.First(2) == insert.First(2));
+            List<Record> pieces = blocks.Skip(start + 1).TakeWhile(r => r.Type != "ENDBLK").ToList();
+            Assert.Equal(solids, pieces.Count(r => r.Type == "SOLID"));
+            Assert.Equal(lines, pieces.Count(r => r.Type == "LINE"));
+        }
+
+        [Fact]
+        public void AnExtremeRadiusBulgedCircleFilledSolid_StaysCappedAtFifteenHundredChordsInsteadOfUnderflowing()
+        {
+            // At r = 1E18, 1.0 - 0.1 / r rounds to 1.0 (acos == 0); Chords must return 1 500 instead of overflowing to int.MinValue.
+            DxfDatabase database = Drawing();
+            var hatch = new DxfHatch();
+            hatch.SetHatchPattern(DxfHatchPatternType.PreDefined, "SOLID");
+            hatch.AppendLoop(
+                DxfHatchLoopTypes.External,
+                new[] { new GeoPoint2(1E18, 0.0), new GeoPoint2(-1E18, 0.0) },
+                new[] { 1.0, 1.0 }
+            );
+            database.ModelSpace.AppendEntity(hatch);
+
+            string text = R12(database);
+            Record insert = Entities(text).Single(r => r.Type == "INSERT" && r.First(5) == hatch.Handle);
+            List<Record> blocks = Section(text, "BLOCKS");
+            int start = blocks.FindIndex(r => r.Type == "BLOCK" && r.First(2) == insert.First(2));
+            List<Record> pieces = blocks.Skip(start + 1).TakeWhile(r => r.Type != "ENDBLK").ToList();
+            Assert.InRange(pieces.Count(r => r.Type == "SOLID"), 2998, 6000);
+            Assert.InRange(pieces.Count(r => r.Type == "LINE"), 3000, 6000);
+        }
+
         // ---- the flags of an attribute --------------------------------------------------------------------------------------------
 
         private static string[] ApplicationsNamed(bool locked)

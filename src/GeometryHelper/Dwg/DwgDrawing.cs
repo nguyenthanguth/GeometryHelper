@@ -302,6 +302,11 @@ namespace GeometryHelper.Dwg
 
                 if (_expectSectionName)
                 {
+                    if (code == 999)
+                    {
+                        return;
+                    }
+
                     _expectSectionName = false;
                     StartSection(value.Trim());
                     return;

@@ -1136,7 +1136,14 @@ namespace GeometryHelper.Core
             double radius = Math.Sqrt(halfSquared + back * back);
             double sag = back >= 0.0 ? halfSquared / (radius + back) : radius - back;
 
-            bulge = (aside < 0.0 ? 2.0 : -2.0) * sag / chord;
+            double computed = (aside < 0.0 ? 2.0 : -2.0) * sag / chord;
+
+            if (!Guard.IsFinite(computed))
+            {
+                return false;
+            }
+
+            bulge = computed;
             return true;
         }
 

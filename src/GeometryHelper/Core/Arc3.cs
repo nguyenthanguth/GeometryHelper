@@ -100,8 +100,15 @@ namespace GeometryHelper.Core
             double radius = Math.Sqrt(halfSquared + back * back);
             double sag = back >= 0.0 ? halfSquared / (radius + back) : radius - back;
 
+            double computed = 2.0 * sag / chord;
+
+            if (!Guard.IsFinite(computed))
+            {
+                return false;
+            }
+
             GeoVector3 bow = aside.Multiply(1.0 / off);
-            bulge = 2.0 * sag / chord;
+            bulge = computed;
             unitNormal = bow.CrossProduct(along);
             return true;
         }

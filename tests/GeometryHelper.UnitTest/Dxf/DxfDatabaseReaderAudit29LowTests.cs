@@ -273,5 +273,62 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(Math.Abs(rx) < 1e190, "Expected rotated X near 0, got " + rx);
             Assert.True(Math.Abs(ry - 1e200) < 1e190, "Expected rotated Y near 1e200, got " + ry);
         }
+
+        [Fact]
+        public void XData1013NearUnderflow_TurnsUnderRotationAndNonUniformScale()
+        {
+            var db = new DxfDatabase("AC1032");
+            var line = new DxfLine(GeoPoint3.Origin, new GeoPoint3(10, 0, 0));
+            db.ModelSpace.AppendEntity(line);
+
+            // (1E-200, 0, 0) rotated 90 deg about Z must turn to (0, 1E-200, 0), not stay unturned.
+            line.XData = new[]
+            {
+                new DxfTypedValue(1001, "GHAPP"),
+                new DxfTypedValue(1013, "1E-200"),
+                new DxfTypedValue(1023, "0"),
+                new DxfTypedValue(1033, "0"),
+            };
+            line.XDataTransformBy(GeoTransform3.RotationZ(Math.PI / 2.0));
+            IReadOnlyList<DxfTypedValue> turned = line.GetXDataForApplication("GHAPP");
+            double rx = double.Parse(turned[1].Value, CultureInfo.InvariantCulture);
+            double ry = double.Parse(turned[2].Value, CultureInfo.InvariantCulture);
+            Assert.True(Math.Abs(rx) < 1E-210, "Expected rotated X near 0, got " + rx);
+            Assert.True(Math.Abs(ry - 1E-200) < 1E-212, "Expected rotated Y near 1E-200, got " + ry);
+
+            // (3E-200, 4E-200, 0) (length 5E-200) under Scaling(2, 1, 1) keeps length 5E-200 in direction (6, 4, 0)/sqrt(52).
+            line.XData = new[]
+            {
+                new DxfTypedValue(1001, "GHAPP"),
+                new DxfTypedValue(1013, "3E-200"),
+                new DxfTypedValue(1023, "4E-200"),
+                new DxfTypedValue(1033, "0"),
+            };
+            line.XDataTransformBy(GeoTransform3.Scaling(2.0, 1.0, 1.0));
+            IReadOnlyList<DxfTypedValue> scaled = line.GetXDataForApplication("GHAPP");
+            double sx = double.Parse(scaled[1].Value, CultureInfo.InvariantCulture);
+            double sy = double.Parse(scaled[2].Value, CultureInfo.InvariantCulture);
+            double expectedX = 5E-200 * (6.0 / Math.Sqrt(52.0));
+            double expectedY = 5E-200 * (4.0 / Math.Sqrt(52.0));
+            Assert.True(Math.Abs(sx - expectedX) < 1E-212, "Expected scaled X near " + expectedX + ", got " + sx);
+            Assert.True(Math.Abs(sy - expectedY) < 1E-212, "Expected scaled Y near " + expectedY + ", got " + sy);
+
+            // (1E-200, 0, 0) under Scaling(1E200) * RotationZ(90 deg) must keep length 1E-200, not collapse to 0.
+            line.XData = new[]
+            {
+                new DxfTypedValue(1001, "GHAPP"),
+                new DxfTypedValue(1013, "1E-200"),
+                new DxfTypedValue(1023, "0"),
+                new DxfTypedValue(1033, "0"),
+            };
+            line.XDataTransformBy(
+                GeoTransform3.Scaling(1E200, 1E200, 1E200).Multiply(GeoTransform3.RotationZ(Math.PI / 2.0))
+            );
+            IReadOnlyList<DxfTypedValue> hugeScaled = line.GetXDataForApplication("GHAPP");
+            double hx = double.Parse(hugeScaled[1].Value, CultureInfo.InvariantCulture);
+            double hy = double.Parse(hugeScaled[2].Value, CultureInfo.InvariantCulture);
+            Assert.True(Math.Abs(hx) < 1E-210, "Expected X near 0, got " + hx);
+            Assert.True(Math.Abs(hy - 1E-200) < 1E-212, "Expected Y near 1E-200, got " + hy);
+        }
     }
 }

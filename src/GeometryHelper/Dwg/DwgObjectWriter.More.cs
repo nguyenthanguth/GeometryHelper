@@ -35,7 +35,8 @@ namespace GeometryHelper.Dwg
                 _data.BitDouble(leader.Double(41));
             }
 
-            _data.Bit(leader.Int(74) != 0);
+            // AutoCAD defaults DXF group 74 (hooklineonxdir) to 1 when omitted (as AutoCAD DXFOUT omits it for 74=1).
+            _data.Bit(leader.Int(74, 1) != 0);
             _data.Bit(leader.Int(71, 1) != 0);
             _data.BitShort(0);
             _data.Bit(false);

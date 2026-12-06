@@ -403,17 +403,28 @@ namespace GeometryHelper.Dxf
 
             /// <summary>
             /// How many chords AutoCAD 2021 cuts an arc of a sweep into where a HATCH filled solid is written as R12 (its console,
-            /// 62 circles of 5 to 200 units, and arcs and bulges): the fewest for which a chord stands off the circle by 0.1 at
-            /// most, <c>ceil(sweep / (2 acos(1 - 0.1 / r)))</c>, and the share of 33 that the sweep is of a turn at the least: a
-            /// whole circle 33 for a radius up to 22, 36 for one of 25, 71 for one of 100; a bulge of 0.5 over a chord of 100,
-            /// an arc of 106.26 degrees and a radius of 62.5, 17.
+            /// circles of 0.05 to 1 000 000 units, arcs, bulges and ellipses): the fewest for which a chord stands off the circle by
+            /// 0.1 at most, <c>ceil(sweep / (2 acos(1 - 0.1 / r)))</c>, at least the share of 33 that the sweep is of a turn, and at
+            /// most 1 500: a whole circle 33 for a radius up to 22, 36 for one of 25, 71 for one of 100, and 1 500 from radius
+            /// 45 595 up (1 498 SOLIDs and 1 500 LINEs); a bulge of 0.5 over a chord of 100, an arc of 106.26 degrees and a radius
+            /// of 62.5, 17.
             /// </summary>
             internal static int Chords(double radius, double sweep)
             {
+                const int MaxChords = 1500;
                 sweep = Math.Abs(sweep);
                 double sag = 0.1 / radius;
-                int fine = sag < 2.0 ? (int)Math.Ceiling(sweep / (2.0 * Math.Acos(1.0 - sag))) : 0;
-                return Math.Max((int)Math.Ceiling(33.0 * sweep / (2.0 * Math.PI) - 1E-9), fine);
+                int fine = 0;
+
+                if (sag < 2.0)
+                {
+                    double step = 2.0 * Math.Acos(1.0 - sag);
+                    double needed = step > 0.0 ? Math.Ceiling(sweep / step) : MaxChords;
+                    fine = needed >= MaxChords ? MaxChords : (int)needed;
+                }
+
+                int coarse = (int)Math.Ceiling(33.0 * sweep / (2.0 * Math.PI) - 1E-9);
+                return Math.Min(MaxChords, Math.Max(coarse, fine));
             }
 
             /// <summary>
