@@ -331,6 +331,38 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.InRange(pieces.Count(r => r.Type == "LINE"), 3000, 6000);
         }
 
+        [Theory]
+        [InlineData(1E-13)]
+        [InlineData(1E-15)]
+        public void ASquareWithATinyBulgeFilledSolid_IsTwoSolidsAndTwoLinesAsAutoCadWritesIt(double bulge)
+        {
+            // A 1 000 square with a nearly straight bulge (radius ~2.5E15..2.5E17, sweep ~4E-13..4E-15) has 1 - 0.1/r == 1.0;
+            // AutoCAD 2021 DxfOut R12 cuts that side into 1 chord (2 SOLIDs and 2 LINEs), not 1 500 chords.
+            DxfDatabase database = Drawing();
+            var hatch = new DxfHatch();
+            hatch.SetHatchPattern(DxfHatchPatternType.PreDefined, "SOLID");
+            hatch.AppendLoop(
+                DxfHatchLoopTypes.External,
+                new[]
+                {
+                    new GeoPoint2(0.0, 0.0),
+                    new GeoPoint2(1000.0, 0.0),
+                    new GeoPoint2(1000.0, 1000.0),
+                    new GeoPoint2(0.0, 1000.0),
+                },
+                new[] { 0.0, bulge, 0.0, 0.0 }
+            );
+            database.ModelSpace.AppendEntity(hatch);
+
+            string text = R12(database);
+            Record insert = Entities(text).Single(r => r.Type == "INSERT" && r.First(5) == hatch.Handle);
+            List<Record> blocks = Section(text, "BLOCKS");
+            int start = blocks.FindIndex(r => r.Type == "BLOCK" && r.First(2) == insert.First(2));
+            List<Record> pieces = blocks.Skip(start + 1).TakeWhile(r => r.Type != "ENDBLK").ToList();
+            Assert.Equal(2, pieces.Count(r => r.Type == "SOLID"));
+            Assert.Equal(2, pieces.Count(r => r.Type == "LINE"));
+        }
+
         // ---- the flags of an attribute --------------------------------------------------------------------------------------------
 
         private static string[] ApplicationsNamed(bool locked)

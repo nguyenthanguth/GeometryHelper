@@ -572,6 +572,7 @@ namespace GeometryHelper.UnitTest.Plane
         )
         {
             var edge = new GeoEdge2(GeoPoint2.Origin, new GeoPoint2(chord, 0.0), 1.0);
+            var arc = new GeoArc2(GeoPoint2.Origin, chord, 0.0, Math.PI);
             var skew = new GeoTransform2(
                 new double[,]
                 {
@@ -583,6 +584,7 @@ namespace GeometryHelper.UnitTest.Plane
 
             Assert.Throws<InvalidOperationException>(() => edge.TransformBy(GeoTransform2.Scaling(2.0, 1.0)));
             Assert.Throws<InvalidOperationException>(() => edge.TransformBy(skew));
+            Assert.Throws<InvalidOperationException>(() => arc.TransformBy(GeoTransform2.Scaling(2.0, 1.0)));
         }
     }
 }

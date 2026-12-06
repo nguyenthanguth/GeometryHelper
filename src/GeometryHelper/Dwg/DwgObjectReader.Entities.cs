@@ -1585,7 +1585,8 @@ namespace GeometryHelper.Dwg
                 return false;
             }
 
-            // cos(15 deg) = 0.9659258262890683: AutoCAD adds a hook when the angle to +/-horizontal exceeds 15 degrees.
+            // cos(15 deg) = 0.9659258262890683: AutoCAD adds a hook when the angle to +/-horizontal exceeds 15 degrees
+            // (measured in AutoCAD 2021 at 14 and 16 degrees; the exact 15-degree boundary is untested).
             double cosAngle = Math.Abs(sx * horizontal[0] + sy * horizontal[1] + sz * horizontal[2]) / (sLen * hLen);
             return cosAngle < 0.9659258262890683;
         }
