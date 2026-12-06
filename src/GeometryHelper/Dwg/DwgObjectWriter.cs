@@ -185,6 +185,7 @@ namespace GeometryHelper.Dwg
                         type == "ACDBASSOC2DCONSTRAINTGROUP"
                         && (!NodesAreKnown(record) || (!R2010Plus && !HoldsRoundTripOf2007))
                     )
+                    || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
                     ? -1
                     : number;
             }
@@ -416,69 +417,69 @@ namespace GeometryHelper.Dwg
                 case "WIPEOUTVARIABLES":
                     return () => _data.BitShort(_record.Of("AcDbWipeoutVariables").Int(70, 1));
                 case "ACDB_DYNAMICBLOCKPURGEPREVENTER_VERSION":
-                    return R2007Plus ? WriteDynamicBlockPurgePreventer : (Action)null;
+                    return WriteDynamicBlockPurgePreventer;
                 case "ACAD_EVALUATION_GRAPH":
-                    return R2007Plus ? WriteEvaluationGraph : (Action)null;
+                    return WriteEvaluationGraph;
                 case "BLOCKGRIPLOCATIONCOMPONENT":
-                    return R2007Plus ? WriteBlockGripLocationComponent : (Action)null;
+                    return WriteBlockGripLocationComponent;
                 case "BLOCKLINEARGRIP":
-                    return R2007Plus ? WriteBlockLinearGrip : (Action)null;
+                    return WriteBlockLinearGrip;
                 case "BLOCKLINEARPARAMETER":
-                    return R2007Plus ? WriteBlockLinearParameter : (Action)null;
+                    return WriteBlockLinearParameter;
                 case "BLOCKSTRETCHACTION":
-                    return R2007Plus ? WriteBlockStretchAction : (Action)null;
+                    return WriteBlockStretchAction;
                 case "BLOCKVISIBILITYPARAMETER":
-                    return R2007Plus ? WriteBlockVisibilityParameter : (Action)null;
+                    return WriteBlockVisibilityParameter;
                 case "BLOCKVISIBILITYGRIP":
                 case "BLOCKROTATIONGRIP":
                 case "BLOCKXYGRIP":
                 case "BLOCKPOLARGRIP":
                 case "BLOCKLOOKUPGRIP":
-                    return R2007Plus ? WritePlainGrip : (Action)null;
+                    return WritePlainGrip;
                 case "BLOCKFLIPPARAMETER":
-                    return R2007Plus ? WriteBlockFlipParameter : (Action)null;
+                    return WriteBlockFlipParameter;
                 case "BLOCKFLIPGRIP":
-                    return R2007Plus ? WriteBlockFlipGrip : (Action)null;
+                    return WriteBlockFlipGrip;
                 case "BLOCKFLIPACTION":
-                    return R2007Plus ? WriteBlockFlipAction : (Action)null;
+                    return WriteBlockFlipAction;
                 case "BLOCKROTATIONPARAMETER":
-                    return R2007Plus ? WriteBlockRotationParameter : (Action)null;
+                    return WriteBlockRotationParameter;
                 case "BLOCKROTATEACTION":
-                    return R2007Plus ? WriteBlockRotateAction : (Action)null;
+                    return WriteBlockRotateAction;
                 case "BLOCKXYPARAMETER":
-                    return R2007Plus ? WriteBlockXYParameter : (Action)null;
+                    return WriteBlockXYParameter;
                 case "BLOCKPOLARPARAMETER":
-                    return R2007Plus ? WriteBlockPolarParameter : (Action)null;
+                    return WriteBlockPolarParameter;
                 case "BLOCKPOLARSTRETCHACTION":
-                    return R2007Plus ? WriteBlockPolarStretchAction : (Action)null;
+                    return WriteBlockPolarStretchAction;
                 case "BLOCKMOVEACTION":
-                    return R2007Plus ? WriteBlockMoveAction : (Action)null;
+                    return WriteBlockMoveAction;
                 case "BLOCKSCALEACTION":
-                    return R2007Plus ? WriteBlockScaleAction : (Action)null;
+                    return WriteBlockScaleAction;
                 case "BLOCKARRAYACTION":
-                    return R2007Plus ? WriteBlockArrayAction : (Action)null;
+                    return WriteBlockArrayAction;
                 case "BLOCKLOOKUPPARAMETER":
-                    return R2007Plus ? WriteBlockLookupParameter : (Action)null;
+                    return WriteBlockLookupParameter;
                 case "BLOCKLOOKUPACTION":
-                    return R2007Plus ? WriteBlockLookupAction : (Action)null;
+                    return WriteBlockLookupAction;
                 case "BLOCKALIGNMENTPARAMETER":
-                    return R2007Plus ? WriteBlockAlignmentParameter : (Action)null;
+                    return WriteBlockAlignmentParameter;
                 case "BLOCKALIGNMENTGRIP":
-                    return R2007Plus ? WriteBlockLinearGrip : (Action)null;
+                    return WriteBlockLinearGrip;
                 case "BLOCKPOINTPARAMETER":
-                    return R2007Plus ? WriteBlockPointParameter : (Action)null;
+                    return WriteBlockPointParameter;
                 case "BLOCKBASEPOINTPARAMETER":
-                    return R2007Plus ? WriteBlockBasePointParameter : (Action)null;
+                    return WriteBlockBasePointParameter;
                 case "ACDB_DYNAMICBLOCKPROXYNODE":
-                    return R2007Plus ? WriteDynamicBlockProxyNode : (Action)null;
+                    return WriteDynamicBlockProxyNode;
                 case "BLOCKUSERPARAMETER":
-                    return R2007Plus ? WriteBlockUserParameter : (Action)null;
+                    return WriteBlockUserParameter;
                 case "BLOCKPROPERTIESTABLE":
-                    return R2007Plus ? WriteBlockPropertiesTable : (Action)null;
+                    return WriteBlockPropertiesTable;
                 case "BLOCKPROPERTIESTABLEGRIP":
-                    return R2007Plus ? WritePlainGrip : (Action)null;
+                    return WritePlainGrip;
                 case "ACDB_BLOCKREPRESENTATION_DATA":
-                    return R2007Plus ? WriteBlockRepresentationData : (Action)null;
+                    return WriteBlockRepresentationData;
                 case "ACAD_TABLE":
                     return R2010Plus ? WriteTable : WriteTableBefore2010;
                 case "TABLESTYLE":
@@ -519,11 +520,19 @@ namespace GeometryHelper.Dwg
                 case "ACDBASSOCVARIABLE":
                     return R2007Plus ? WriteAssocVariable : (Action)null;
                 case "ACDBASSOCNETWORK":
-                    return R2007Plus ? WriteAssocNetwork : (Action)null;
+                    return WriteAssocNetwork;
+                case "ACDBASSOCACTION":
+                    return WriteAssocActionObject;
+                case "ACDBASSOCARRAYACTIONBODY":
+                    return WriteAssocArrayActionBody;
+                case "ACDBASSOCVERTEXACTIONPARAM":
+                    return WriteAssocVertexActionParam;
+                case "ACDBASSOCEDGEACTIONPARAM":
+                    return WriteAssocEdgeActionParam;
                 case "ACDBASSOC2DCONSTRAINTGROUP":
                     return R2007Plus ? WriteAssocConstraintGroup : (Action)null;
                 case "ACDBASSOCDEPENDENCY":
-                    return R2007Plus ? WriteAssocDependency : (Action)null;
+                    return WriteAssocDependency;
                 case "ACDBASSOCGEOMDEPENDENCY":
                     return R2007Plus ? WriteAssocGeomDependency : (Action)null;
                 case "ACDBASSOCVALUEDEPENDENCY":
@@ -535,6 +544,16 @@ namespace GeometryHelper.Dwg
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
                     return R2007Plus ? WriteBlockConstraintParameter : (Action)null;
+                case "BREAKDATA":
+                    return WriteBreakData;
+                case "ACDB_TEXTOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteTextObjectContextData : (Action)null;
+                case "ARC_DIMENSION":
+                    return WriteArcDimension;
+                case "LARGE_RADIAL_DIMENSION":
+                    return WriteLargeRadialDimension;
+                case "DIMASSOC":
+                    return WriteDimAssoc;
                 default:
                     return null;
             }

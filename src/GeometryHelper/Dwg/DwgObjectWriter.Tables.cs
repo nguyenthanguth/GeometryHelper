@@ -203,7 +203,7 @@ namespace GeometryHelper.Dwg
             _data.Bit((flags & 2) != 0);
             _data.Bit(reference);
             _data.Bit(overlay);
-            _data.Bit((flags & 32) != 0);
+            _data.Bit(begin.Int(71) != 0);
             List<DwgRecord> owned = OwnedBy(_record.Handle);
 
             if (R2004Plus && !reference && !overlay)
