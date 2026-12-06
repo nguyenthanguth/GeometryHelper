@@ -950,7 +950,7 @@ namespace GeometryHelper.Core
             double ab = a * b;
 
             return sq > 0.0 && Guard.IsFinite(sq) && Guard.IsFinite(ab)
-                ? 2.0 * quarter * quarter * ab / Math.Sqrt(sq)
+                ? 2.0 * quarter * quarter * a * b / Math.Sqrt(sq)
                 : 2.0 * quarter * quarter * (a * (b / Distance2.Hypot(a * sin, b * cos)));
         }
 

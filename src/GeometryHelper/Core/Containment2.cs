@@ -880,15 +880,11 @@ namespace GeometryHelper.Core
         /// <param name="tolerance">The tolerance: a point within <see cref="Tolerance.EqualPoint"/> of the line counts as on it.</param>
         /// <returns>The side the point lies on, seen looking from the start of the segment to its end.</returns>
         /// <exception cref="InvalidOperationException">Thrown when the segment is too short to have a direction.</exception>
-        /// <exception cref="ArgumentException">Thrown when the segment or point has a coordinate that is not a finite number.</exception>
         public static LineSide GetSide(GeoLine2 line, GeoPoint2 point, Tolerance tolerance)
         {
-            Guard.Argument(line.IsValid, nameof(line), Guard.NotFiniteShape);
-            Guard.Argument(point.IsValid, nameof(point), Guard.NotFinitePoint);
-
             GeoVector2 along = line.StartPoint.GetVectorTo(line.EndPoint);
             double length = along.Length;
-            if (!Guard.IsFinite(length))
+            if (!Guard.IsFinite(length) && line.IsValid)
             {
                 return GetSideSlow(line, point, tolerance);
             }
@@ -901,7 +897,7 @@ namespace GeometryHelper.Core
             }
 
             double cross = along.CrossProduct(line.StartPoint.GetVectorTo(point));
-            if (!Guard.IsFinite(cross))
+            if (!Guard.IsFinite(cross) && line.IsValid && point.IsValid)
             {
                 return GetSideSlow(line, point, tolerance);
             }
@@ -1002,9 +998,6 @@ namespace GeometryHelper.Core
             if (chain == null)
                 throw new ArgumentNullException(nameof(chain));
 
-            if (!point.IsValid || !ArcChain2.IsFinite(chain))
-                return false;
-
             return ArcChain2.DistanceTo(ArcChain2.EdgesOf(chain), point) <= tolerance.EqualPoint;
         }
 
@@ -1022,9 +1015,6 @@ namespace GeometryHelper.Core
         {
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
-
-            if (!point.IsValid || !ArcChain2.IsFinite(loop))
-                return false;
 
             return ArcChain2.DistanceTo(ArcChain2.EdgesOf(loop), point) <= tolerance.EqualPoint;
         }

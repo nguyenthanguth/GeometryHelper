@@ -1649,9 +1649,6 @@ namespace GeometryHelper.Core
             if (chain == null)
                 throw new ArgumentNullException(nameof(chain));
 
-            if (!line.IsValid || !ArcChain2.IsFinite(chain))
-                return Array.Empty<GeoPoint2>();
-
             return ArcChain2.Intersections(ArcChain2.EdgesOf(chain), line, tolerance);
         }
 
@@ -1667,8 +1664,8 @@ namespace GeometryHelper.Core
         /// </summary>
         /// <returns>true when they meet anywhere; otherwise, false.</returns>
         /// <remarks>
-        /// A segment or a chain with a coordinate or a bulge that is not a finite number meets nothing, and the answer is
-        /// false.
+        /// A non-finite segment or a chain with a non-finite bulge meets nothing, and the answer is false. Where a chain
+        /// carries a non-finite vertex alongside finite sides, the finite sides are still tested.
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the chain is null.</exception>
         public static bool TryIntersectWith(
@@ -1681,7 +1678,7 @@ namespace GeometryHelper.Core
             if (chain == null)
                 throw new ArgumentNullException(nameof(chain));
 
-            if (!line.IsValid || !Guard.AreValid(chain.Vertices) || !Guard.AreFinite(chain.Bulges))
+            if (!line.IsValid || !Guard.AreFinite(chain.Bulges))
             {
                 intersections = Array.Empty<GeoPoint2>();
                 return false;
@@ -1711,9 +1708,6 @@ namespace GeometryHelper.Core
         {
             if (chain == null)
                 throw new ArgumentNullException(nameof(chain));
-
-            if (!arc.IsValid || !ArcChain2.IsFinite(chain))
-                return Array.Empty<GeoPoint2>();
 
             return ArcChain2.Intersections(ArcChain2.EdgesOf(chain), arc, tolerance);
         }
@@ -1761,9 +1755,6 @@ namespace GeometryHelper.Core
         {
             if (chain == null)
                 throw new ArgumentNullException(nameof(chain));
-
-            if (!circle.IsValid || !ArcChain2.IsFinite(chain))
-                return Array.Empty<GeoPoint2>();
 
             return ArcChain2.Intersections(ArcChain2.EdgesOf(chain), circle, tolerance);
         }
@@ -1813,9 +1804,6 @@ namespace GeometryHelper.Core
                 throw new ArgumentNullException(nameof(chain));
             if (polyline == null)
                 throw new ArgumentNullException(nameof(polyline));
-
-            if (!ArcChain2.IsFinite(chain) || !Guard.AreValid(polyline.Vertices))
-                return Array.Empty<GeoPoint2>();
 
             return ArcChain2.Intersections(ArcChain2.EdgesOf(chain), ArcChain2.EdgesOf(polyline), tolerance);
         }
@@ -1869,9 +1857,6 @@ namespace GeometryHelper.Core
             if (polygon == null)
                 throw new ArgumentNullException(nameof(polygon));
 
-            if (!ArcChain2.IsFinite(chain) || !Guard.AreValid(polygon.Vertices))
-                return Array.Empty<GeoPoint2>();
-
             return ArcChain2.Intersections(ArcChain2.EdgesOf(chain), ArcChain2.EdgesOf(polygon), tolerance);
         }
 
@@ -1923,9 +1908,6 @@ namespace GeometryHelper.Core
                 throw new ArgumentNullException(nameof(chain));
             if (other == null)
                 throw new ArgumentNullException(nameof(other));
-
-            if (!ArcChain2.IsFinite(chain) || !ArcChain2.IsFinite(other))
-                return Array.Empty<GeoPoint2>();
 
             return ArcChain2.Intersections(ArcChain2.EdgesOf(chain), ArcChain2.EdgesOf(other), tolerance);
         }
@@ -1979,9 +1961,6 @@ namespace GeometryHelper.Core
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
 
-            if (!ArcChain2.IsFinite(chain) || !ArcChain2.IsFinite(loop))
-                return Array.Empty<GeoPoint2>();
-
             return ArcChain2.Intersections(ArcChain2.EdgesOf(chain), ArcChain2.EdgesOf(loop), tolerance);
         }
 
@@ -2032,9 +2011,6 @@ namespace GeometryHelper.Core
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
 
-            if (!line.IsValid || !ArcChain2.IsFinite(loop))
-                return Array.Empty<GeoPoint2>();
-
             return ArcChain2.Intersections(ArcChain2.EdgesOf(loop), line, tolerance);
         }
 
@@ -2050,9 +2026,8 @@ namespace GeometryHelper.Core
         /// </summary>
         /// <returns>true when they meet anywhere; otherwise, false.</returns>
         /// <remarks>
-        /// A segment or a loop with a coordinate or a bulge that is not a finite number meets nothing, and the answer is
-        /// false: a loop with a vertex at (NaN, 0) threw "A radius has to be a number" from the arc beside it, and one with
-        /// a bulge of NaN threw "A bulge must be a number".
+        /// A non-finite segment or a loop with a non-finite bulge meets nothing, and the answer is false. Where a loop
+        /// carries a non-finite vertex alongside finite sides, the finite sides are still tested.
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the loop is null.</exception>
         public static bool TryIntersectWith(
@@ -2065,7 +2040,7 @@ namespace GeometryHelper.Core
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
 
-            if (!line.IsValid || !Guard.AreValid(loop.Vertices) || !Guard.AreFinite(loop.Bulges))
+            if (!line.IsValid || !Guard.AreFinite(loop.Bulges))
             {
                 intersections = Array.Empty<GeoPoint2>();
                 return false;
@@ -2095,9 +2070,6 @@ namespace GeometryHelper.Core
         {
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
-
-            if (!arc.IsValid || !ArcChain2.IsFinite(loop))
-                return Array.Empty<GeoPoint2>();
 
             return ArcChain2.Intersections(ArcChain2.EdgesOf(loop), arc, tolerance);
         }
@@ -2145,9 +2117,6 @@ namespace GeometryHelper.Core
         {
             if (loop == null)
                 throw new ArgumentNullException(nameof(loop));
-
-            if (!circle.IsValid || !ArcChain2.IsFinite(loop))
-                return Array.Empty<GeoPoint2>();
 
             return ArcChain2.Intersections(ArcChain2.EdgesOf(loop), circle, tolerance);
         }
@@ -2197,9 +2166,6 @@ namespace GeometryHelper.Core
                 throw new ArgumentNullException(nameof(loop));
             if (polyline == null)
                 throw new ArgumentNullException(nameof(polyline));
-
-            if (!ArcChain2.IsFinite(loop) || !Guard.AreValid(polyline.Vertices))
-                return Array.Empty<GeoPoint2>();
 
             return ArcChain2.Intersections(ArcChain2.EdgesOf(loop), ArcChain2.EdgesOf(polyline), tolerance);
         }
@@ -2253,9 +2219,6 @@ namespace GeometryHelper.Core
             if (polygon == null)
                 throw new ArgumentNullException(nameof(polygon));
 
-            if (!ArcChain2.IsFinite(loop) || !Guard.AreValid(polygon.Vertices))
-                return Array.Empty<GeoPoint2>();
-
             return ArcChain2.Intersections(ArcChain2.EdgesOf(loop), ArcChain2.EdgesOf(polygon), tolerance);
         }
 
@@ -2304,9 +2267,6 @@ namespace GeometryHelper.Core
                 throw new ArgumentNullException(nameof(loop));
             if (chain == null)
                 throw new ArgumentNullException(nameof(chain));
-
-            if (!ArcChain2.IsFinite(loop) || !ArcChain2.IsFinite(chain))
-                return Array.Empty<GeoPoint2>();
 
             return ArcChain2.Intersections(ArcChain2.EdgesOf(loop), ArcChain2.EdgesOf(chain), tolerance);
         }
@@ -2359,9 +2319,6 @@ namespace GeometryHelper.Core
                 throw new ArgumentNullException(nameof(loop));
             if (other == null)
                 throw new ArgumentNullException(nameof(other));
-
-            if (!ArcChain2.IsFinite(loop) || !ArcChain2.IsFinite(other))
-                return Array.Empty<GeoPoint2>();
 
             return ArcChain2.Intersections(ArcChain2.EdgesOf(loop), ArcChain2.EdgesOf(other), tolerance);
         }

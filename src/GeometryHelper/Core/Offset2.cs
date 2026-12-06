@@ -84,11 +84,8 @@ namespace GeometryHelper.Core
         /// segment only, so the point need not lie between its ends.
         /// </returns>
         /// <exception cref="InvalidOperationException">Thrown when the segment is too short to have a direction.</exception>
-        /// <exception cref="ArgumentException">Thrown when <paramref name="point"/> has a coordinate that is not a finite number.</exception>
         public static GeoLine2 OffsetThrough(GeoLine2 line, GeoPoint2 point, Tolerance tolerance)
         {
-            Guard.Argument(point.IsValid, nameof(point), Guard.NotFinitePoint);
-
             GeoVector2 unit = GetUnitDirection(line, tolerance);
             GeoVector2 toPoint = line.StartPoint.GetVectorTo(point);
             GeoVector2 shift = toPoint.Subtract(unit.Multiply(toPoint.DotProduct(unit)));

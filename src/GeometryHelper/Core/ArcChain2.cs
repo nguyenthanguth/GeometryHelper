@@ -20,18 +20,6 @@ namespace GeometryHelper.Core
         private static Tolerance Exactly => default(Tolerance);
 
         /// <summary>
-        /// Whether every vertex and every bulge of a chain is finite.
-        /// </summary>
-        internal static bool IsFinite(GeoPolylineArc2 chain) =>
-            Guard.AreValid(chain.Vertices) && Guard.AreFinite(chain.Bulges);
-
-        /// <summary>
-        /// Whether every vertex and every bulge of a loop is finite.
-        /// </summary>
-        internal static bool IsFinite(GeoPolygonArc2 loop) =>
-            Guard.AreValid(loop.Vertices) && Guard.AreFinite(loop.Bulges);
-
-        /// <summary>
         /// Gets the edges of a chain, in order.
         /// </summary>
         internal static List<GeoEdge2> EdgesOf(GeoPolylineArc2 chain)
@@ -149,7 +137,7 @@ namespace GeometryHelper.Core
                 GeoPoint2 candidate = edges[i].GetClosestPointOnBoundary(point, edges[i].IsArc ? tolerance : Exactly);
                 double distance = point.GetDistanceSquaredTo(candidate);
 
-                if (distance < best)
+                if (distance < best || (double.IsNaN(best) && !double.IsNaN(distance)))
                 {
                     best = distance;
                     nearest = candidate;
@@ -1214,7 +1202,7 @@ namespace GeometryHelper.Core
         /// </remarks>
         internal static bool Encloses(GeoPolygonArc2 loop, GeoPoint2 point)
         {
-            if (!point.IsValid || !IsFinite(loop))
+            if (!point.IsValid || !Finite(loop))
             {
                 return false;
             }

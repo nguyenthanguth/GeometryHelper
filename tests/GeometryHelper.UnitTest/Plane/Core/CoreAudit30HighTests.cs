@@ -236,16 +236,6 @@ namespace GeometryHelper.UnitTest.Plane.Core
         }
 
         [Fact]
-        public void LineGetSideWithNaNPoint_ThrowsArgumentException()
-        {
-            var line = new GeoLine2(new GeoPoint2(0.0, 0.0), new GeoPoint2(10.0, 0.0));
-
-            Assert.Throws<ArgumentException>(() =>
-                Containment2.GetSide(line, new GeoPoint2(double.NaN, 0.0), Tolerance.Default)
-            );
-        }
-
-        [Fact]
         public void SplitFaceNearCornerWithFineTolerance_HonoursCallerTolerance()
         {
             var square = new GeoPolygon2(

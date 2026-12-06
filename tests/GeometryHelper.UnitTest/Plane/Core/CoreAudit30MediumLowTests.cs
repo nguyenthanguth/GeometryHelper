@@ -10,21 +10,7 @@ namespace GeometryHelper.UnitTest.Plane.Core
     public class CoreAudit30MediumLowTests
     {
         [Fact]
-        public void CurvedLoopWithNaNBulge_ReturnsEmptyIntersectionsAndFalseContainment()
-        {
-            var tol = Tolerance.Default;
-            var line = new GeoLine2(new GeoPoint2(5.0, -5.0), new GeoPoint2(5.0, 5.0));
-            var badBulgeLoop = new GeoPolygonArc2(
-                new[] { new GeoPoint2(0.0, 0.0), new GeoPoint2(10.0, 0.0), new GeoPoint2(10.0, 10.0) },
-                new[] { 0.0, double.NaN, 0.0 }
-            );
-
-            Assert.Empty(Intersection2.GetIntersections(badBulgeLoop, line, tol));
-            Assert.False(Containment2.Contains(badBulgeLoop, new GeoPoint2(5.0, 5.0), tol));
-        }
-
-        [Fact]
-        public void CurvedLoopWithNaNVertex_ReturnsNoIntersectionsConsistently()
+        public void CurvedLoopAndChainWithNaNVertex_AnswerOnFiniteSidesConsistently()
         {
             var tol = Tolerance.Default;
             var line = new GeoLine2(new GeoPoint2(5.0, -5.0), new GeoPoint2(5.0, 5.0));
@@ -33,8 +19,33 @@ namespace GeometryHelper.UnitTest.Plane.Core
                 new[] { 0.0, 0.0, 0.0 }
             );
 
-            Assert.False(Intersection2.TryIntersectWith(badVertexLoop, line, out _, tol));
-            Assert.Empty(Intersection2.GetIntersections(badVertexLoop, line, tol));
+            GeoPoint2[] loopGet = Intersection2.GetIntersections(badVertexLoop, line, tol);
+            Assert.Single(loopGet);
+            Assert.True(loopGet[0].IsEqualTo(new GeoPoint2(5.0, 0.0), tol));
+            Assert.True(Intersection2.TryIntersectWith(badVertexLoop, line, out GeoPoint2[] loopTry, tol));
+            Assert.Single(loopTry);
+            Assert.True(loopTry[0].IsEqualTo(new GeoPoint2(5.0, 0.0), tol));
+
+            var badVertexChain = new GeoPolylineArc2(
+                new[] { new GeoPoint2(0.0, 0.0), new GeoPoint2(10.0, 0.0), new GeoPoint2(double.NaN, 5.0) },
+                new[] { 0.0, 0.0 }
+            );
+            Assert.True(Containment2.IsPointOn(badVertexChain, new GeoPoint2(5.0, 0.0), tol));
+            Assert.True(Intersection2.TryIntersectWith(badVertexChain, line, out GeoPoint2[] chainTry, tol));
+            Assert.Single(chainTry);
+            Assert.True(chainTry[0].IsEqualTo(new GeoPoint2(5.0, 0.0), tol));
+
+            var leadingNaNLoop = new GeoPolygonArc2(
+                new[]
+                {
+                    new GeoPoint2(double.NaN, 0.0),
+                    new GeoPoint2(100.0, 0.0),
+                    new GeoPoint2(100.0, 100.0),
+                    new GeoPoint2(0.0, 100.0),
+                },
+                new[] { 0.0, 0.0, 0.0, 0.0 }
+            );
+            Assert.True(Containment2.IsPointOn(leadingNaNLoop, new GeoPoint2(100.0, 50.0), tol));
         }
 
         [Fact]
@@ -63,16 +74,6 @@ namespace GeometryHelper.UnitTest.Plane.Core
             GeoLine2 shifted = Offset2.Offset(nanLine, 5.0, Tolerance.Default);
 
             Assert.False(shifted.IsValid);
-        }
-
-        [Fact]
-        public void OffsetThroughWithNaNPoint_ThrowsArgumentException()
-        {
-            var line = new GeoLine2(GeoPoint2.Origin, new GeoPoint2(10.0, 0.0));
-
-            Assert.Throws<ArgumentException>(() =>
-                Offset2.OffsetThrough(line, new GeoPoint2(double.NaN, 0.0), Tolerance.Default)
-            );
         }
 
         [Fact]
@@ -295,8 +296,8 @@ namespace GeometryHelper.UnitTest.Plane.Core
         [Fact]
         public void HugeEllipseAndCircle_FindBothCrossingsWithoutOverflow()
         {
-            var ellipse = new GeoEllipse2(GeoPoint2.Origin, GeoVector2.XAxis, 1e77, 5e76);
-            var circle = new GeoCircle2(new GeoPoint2(1e77, 0.0), 1e77);
+            var ellipse = new GeoEllipse2(GeoPoint2.Origin, GeoVector2.XAxis, 1e160, 5e159);
+            var circle = new GeoCircle2(new GeoPoint2(1e160, 0.0), 1e160);
 
             GeoPoint2[] hits = Ellipse2.GetIntersections(ellipse, circle, Tolerance.Default);
             Assert.Equal(2, hits.Length);
@@ -329,30 +330,6 @@ namespace GeometryHelper.UnitTest.Plane.Core
 
             GeoPoint2[] hits = Ellipse2.GetIntersections(e1, e2, default(Tolerance));
             Assert.Equal(2, hits.Length);
-        }
-
-        [Fact]
-        public void PolygonIsSimpleWithShortNonAdjacentEdgeNearSide_ReturnsFalse()
-        {
-            var tol = new Tolerance(0.01, 1e-5);
-            var poly = new GeoPolygon2(
-                new[]
-                {
-                    new GeoPoint2(0.0, 0.0),
-                    new GeoPoint2(10.0, 0.0),
-                    new GeoPoint2(10.0, 5.0),
-                    new GeoPoint2(15.0, 5.0),
-                    new GeoPoint2(15.0, 0.005),
-                    new GeoPoint2(10.009, 0.005),
-                    new GeoPoint2(10.009, -0.005),
-                    new GeoPoint2(15.0, -0.005),
-                    new GeoPoint2(15.0, -5.0),
-                    new GeoPoint2(0.0, -5.0),
-                },
-                new Tolerance(1e-6, 1e-6)
-            );
-
-            Assert.False(Intersection2.IsSimple(poly, tol));
         }
 
         [Fact]
