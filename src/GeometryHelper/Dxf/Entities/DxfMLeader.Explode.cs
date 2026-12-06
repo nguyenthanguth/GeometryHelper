@@ -657,9 +657,9 @@ namespace GeometryHelper.Dxf
                 {
                     var attribute = new DxfAttributeReference();
                     attribute.SetAttributeFromBlock(definition, insert.BlockTransform);
-                    attribute.SetWrittenText(
-                        Text(rec.After, 302, AttributeAt(rec.After, definition.Handle)) ?? string.Empty
-                    );
+                    int attrAt = AttributeAt(rec.After, definition.Handle);
+                    int textAt = AttributeTextIndex(rec.After, attrAt, out _);
+                    attribute.SetWrittenText(textAt >= 0 ? rec.After[textAt].Value : string.Empty);
                     insert.AttributeCollection.AppendAttribute(attribute);
                 }
             }
@@ -731,7 +731,19 @@ namespace GeometryHelper.Dxf
             if (block == null)
             {
                 GeoPoint3 back = tip.Add(direction.Multiply(size));
-                GeoVector3 side = DxfOcsTransform.Normalized(normal.CrossProduct(direction)).Multiply(size / 6.0);
+                GeoVector3 cross = normal.CrossProduct(direction);
+                GeoVector3 sideUnit;
+
+                if (cross.Length > 1E-12)
+                {
+                    sideUnit = DxfOcsTransform.Normalized(cross);
+                }
+                else
+                {
+                    OcsAxes(direction, out sideUnit, out _);
+                }
+
+                GeoVector3 side = sideUnit.Multiply(size / 6.0);
                 var solid = new DxfSolid(back.Add(side.Negate()), tip, back.Add(side));
                 solid.SetNormalKeepingPlace(normal);
                 return solid;

@@ -260,6 +260,12 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            Guard.Argument(
+                point.IsValid,
+                nameof(point),
+                "A point of a multiline has to be of finite numbers: " + point + " is not."
+            );
+
             MoveVertices(new Dictionary<int, GeoPoint3> { [index] = point });
         }
 
@@ -269,6 +275,26 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void MoveVertices(IReadOnlyDictionary<int, GeoPoint3> moves)
         {
+            int minimum = IsClosed ? 3 : 2;
+
+            if (_points.Count < minimum)
+            {
+                throw new InvalidOperationException(
+                    "A multiline needs "
+                        + minimum.ToString(CultureInfo.InvariantCulture)
+                        + " points at least before its vertices can be moved."
+                );
+            }
+
+            foreach (KeyValuePair<int, GeoPoint3> move in moves)
+            {
+                Guard.Argument(
+                    move.Value.IsValid,
+                    nameof(moves),
+                    "A point of a multiline has to be of finite numbers: " + move.Value + " is not."
+                );
+            }
+
             List<List<List<double>>> kept = Kept();
             int n = _points.Count;
             int segments = SegmentCount;

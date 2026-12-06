@@ -555,14 +555,14 @@ namespace GeometryHelper.Dxf
             /// <summary>The style of each row, as <see cref="StyleOf"/> reads it; null where the TABLECONTENT is not in the form AutoCAD writes.</summary>
             internal string[] Styles(DxfFile file, DxfItem content)
             {
-                if (!_read)
+                if (!System.Threading.Volatile.Read(ref _read))
                 {
                     ContentGrid grid = ContentGrid.Read(file, content);
-                    _styles = grid?.Rows.ConvertAll(StyleOf).ToArray();
-                    _read = true;
+                    System.Threading.Volatile.Write(ref _styles, grid?.Rows.ConvertAll(StyleOf).ToArray());
+                    System.Threading.Volatile.Write(ref _read, true);
                 }
 
-                return _styles;
+                return System.Threading.Volatile.Read(ref _styles);
             }
         }
 

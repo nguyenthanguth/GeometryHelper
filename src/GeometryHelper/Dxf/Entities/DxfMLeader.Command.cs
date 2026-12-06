@@ -24,8 +24,11 @@ namespace GeometryHelper.Dxf
             if (from >= 0)
             {
                 Put(ctx.Head, 172, "5", ContextOrder, from, to);
+                Section(ctx.Head, 290, MTextCodes, out from, out to);
                 Put(ctx.Head, 91, "-1073741824", ContextOrder, from, to);
+                Section(ctx.Head, 290, MTextCodes, out from, out to);
                 PutNumber(ctx.Head, 141, 0.0, 1.5, ContextOrder, from, to);
+                Section(ctx.Head, 290, MTextCodes, out from, out to);
                 Put(ctx.Head, 295, "0", ContextOrder, from, to);
                 SetBit(rec, 10);
                 SetBit(rec, 14);

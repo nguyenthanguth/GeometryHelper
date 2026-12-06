@@ -264,7 +264,7 @@ namespace GeometryHelper.Dxf
                     tagged |= group.TypeCode == 2;
                     attribute.Add(new KeyValuePair<int, string>(group.TypeCode, group.Value));
                 }
-                else if (segment > 0 && (group.TypeCode == 71 || group.TypeCode == 72))
+                else if (segment > 0 && (group.TypeCode == 71 || group.TypeCode == 72) && Item.File.Supports(1032))
                 {
                     // The type from R2018 and the 72 after it: a definition of several lines (4) makes an attribute of several (2).
                     bool several =
@@ -331,7 +331,7 @@ namespace GeometryHelper.Dxf
 
             IReadOnlyList<DxfTypedValue> defined = definition.Item.File.OwnGroupsOf(definition.Item, 0);
 
-            if (markers)
+            if (markers && Item.File.Supports(1032))
             {
                 for (int i = theirs.Count; i < defined.Count; i++)
                 {

@@ -1359,7 +1359,7 @@ namespace GeometryHelper.Dxf
                 data.StartTangent,
                 data.EndTangent,
                 data.Periodic || Closed,
-                false,
+                data.Periodic,
                 parameters,
                 parameter
             );

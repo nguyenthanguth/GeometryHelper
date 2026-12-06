@@ -1710,8 +1710,8 @@ namespace GeometryHelper.Dxf
             int stray = 0;
             int counts = 0;
             int countAt = -1;
-            Reading reading = Own();
-            int count = reading.Count;
+            Reading reading = new Reading();
+            int count = 0;
             double constant = 0.0;
             bool joined = true;
 
@@ -1781,6 +1781,7 @@ namespace GeometryHelper.Dxf
             reading.Bytes = record.Bytes;
             reading.Start = record.Start;
             reading.End = record.End;
+            Volatile.Write(ref _reading, reading);
             return vertices;
         }
 

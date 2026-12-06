@@ -65,14 +65,14 @@ namespace GeometryHelper.Dxf
 
             foreach (Match letters in Regex.Matches(words, @"\p{L}+"))
             {
-                if (IsMonth(letters.Value, names))
+                if (IsMonth(letters.Value, names, culture))
                 {
                     dated = true;
                     named = true;
                 }
                 else if (
-                    !string.Equals(letters.Value, names.AMDesignator, StringComparison.CurrentCultureIgnoreCase)
-                    && !string.Equals(letters.Value, names.PMDesignator, StringComparison.CurrentCultureIgnoreCase)
+                    culture.CompareInfo.Compare(letters.Value, names.AMDesignator, CompareOptions.IgnoreCase) != 0
+                    && culture.CompareInfo.Compare(letters.Value, names.PMDesignator, CompareOptions.IgnoreCase) != 0
                 )
                 {
                     return false;
@@ -112,17 +112,15 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
-        private static bool IsMonth(string word, DateTimeFormatInfo names)
+        private static bool IsMonth(string word, DateTimeFormatInfo names, CultureInfo culture)
         {
+            CompareInfo compare = culture.CompareInfo;
+
             for (int month = 0; month < 12; month++)
             {
                 if (
-                    string.Equals(word, names.MonthNames[month], StringComparison.CurrentCultureIgnoreCase)
-                    || string.Equals(
-                        word,
-                        names.AbbreviatedMonthNames[month],
-                        StringComparison.CurrentCultureIgnoreCase
-                    )
+                    compare.Compare(word, names.MonthNames[month], CompareOptions.IgnoreCase) == 0
+                    || compare.Compare(word, names.AbbreviatedMonthNames[month], CompareOptions.IgnoreCase) == 0
                 )
                 {
                     return true;
@@ -171,9 +169,13 @@ namespace GeometryHelper.Dxf
 
             if (format.IndexOf('%') < 0)
             {
-                return Regex.IsMatch(format, "^[dMyg/ .,:\\-]+$")
-                    ? value.ToString(format.Replace("/", "'/'").Replace(":", "':'"), culture)
-                    : format;
+                if (!Regex.IsMatch(format, "^[dMyg/ .,:\\-]+$") || !Regex.IsMatch(format, "[dMyg]"))
+                {
+                    return format;
+                }
+
+                string custom = format.Length == 1 ? "%" + format : format.Replace("/", "'/'").Replace(":", "':'");
+                return value.ToString(custom, culture);
             }
 
             DateTimeFormatInfo names = culture.DateTimeFormat;

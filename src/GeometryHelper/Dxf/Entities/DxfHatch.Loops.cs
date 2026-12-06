@@ -514,7 +514,7 @@ namespace GeometryHelper.Dxf
         {
             List<List<KeyValuePair<int, string>>> loops = snapshot.Loops;
 
-            if (snapshot.Areas == null)
+            if (System.Threading.Volatile.Read(ref snapshot._areas) == null)
             {
                 var areas = new double[loops.Count];
                 var outlines = new Outline[loops.Count];
@@ -541,7 +541,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 snapshot.Outlines = outlines;
-                snapshot.Areas = areas;
+                System.Threading.Volatile.Write(ref snapshot._areas, areas);
             }
 
             return snapshot;
@@ -597,7 +597,9 @@ namespace GeometryHelper.Dxf
 
             internal Outline[] Outlines { get; set; }
 
-            internal double[] Areas { get; set; }
+            internal double[] _areas;
+
+            internal double[] Areas => System.Threading.Volatile.Read(ref _areas);
 
             /// <summary>The lines the pattern draws in the plane, when asked for.</summary>
             internal GeoLine2[] HatchLines { get; set; }
@@ -610,7 +612,7 @@ namespace GeometryHelper.Dxf
         private Snapshot Snap()
         {
             DxfFile.Rec record = Item.File.RecordAt(Item, 0);
-            Snapshot snapshot = _snapshot;
+            Snapshot snapshot = System.Threading.Volatile.Read(ref _snapshot);
 
             if (
                 snapshot != null
@@ -637,7 +639,7 @@ namespace GeometryHelper.Dxf
                 Associative = Whole(parts.Text(71), 0) != 0,
             };
             Placed(snapshot, run, own.Count - run.Count, places, parts.Part(Kind.Paths));
-            _snapshot = snapshot;
+            System.Threading.Volatile.Write(ref _snapshot, snapshot);
             return snapshot;
         }
 
@@ -751,8 +753,8 @@ namespace GeometryHelper.Dxf
 
             expected += by;
             snapshot.CountTo = snapshot.CountFrom + length;
+            System.Threading.Volatile.Write(ref snapshot._areas, null);
             snapshot.Outlines = null;
-            snapshot.Areas = null;
             snapshot.HatchLines = null;
 
             // A record that came out other than spliced is read again.

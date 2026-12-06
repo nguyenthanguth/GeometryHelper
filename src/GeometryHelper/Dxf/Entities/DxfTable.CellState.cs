@@ -439,7 +439,9 @@ namespace GeometryHelper.Dxf
             foreach (DxfAttributeDefinition definition in attributes)
             {
                 put.Add(new KeyValuePair<int, string>(331, definition.Handle));
-                put.Add(new KeyValuePair<int, string>(300, definition.TextString ?? string.Empty));
+                put.Add(
+                    new KeyValuePair<int, string>(300, DxfReader.InCaretForm(definition.TextString ?? string.Empty))
+                );
             }
 
             for (int k = 0; k < put.Count; k++)

@@ -848,7 +848,8 @@ namespace GeometryHelper.Dxf
         {
             Guard.Finite(value, parameter, "A parameter has to be a finite number.");
             double start = StartParam;
-            Within((value - start) * radius, (EndParam - start) * radius, parameter);
+            double scale = radius > 0.0 ? radius : 1.0;
+            Within((value - start) * scale, (EndParam - start) * scale, parameter);
         }
 
         /// <summary>The group that sets a number, written as <see cref="DxfWriter"/> writes one; none where it is the number read, to the bit.</summary>

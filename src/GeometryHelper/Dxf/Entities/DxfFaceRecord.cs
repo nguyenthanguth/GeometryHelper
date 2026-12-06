@@ -47,7 +47,7 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The corner, from 0 to 3.</param>
         /// <returns>The number.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not from 0 to 3.</exception>
-        public short GetVertexAt(short index) => (short)Math.Abs(Number(index));
+        public short GetVertexAt(short index) => (short)Math.Min(short.MaxValue, Math.Abs((long)Number(index)));
 
         /// <summary>Sets the number of a corner among the mesh's points, as AutoCAD's <c>SetVertexAt</c>: whether its edge is drawn is kept.</summary>
         /// <param name="index">The corner, from 0 to 3.</param>
@@ -79,13 +79,15 @@ namespace GeometryHelper.Dxf
         /// <param name="index">The corner, from 0 to 3.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not from 0 to 3.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the face is erased.</exception>
-        public void MakeEdgeVisibleAt(short index) => Write(index, Math.Abs(Number(index)));
+        public void MakeEdgeVisibleAt(short index) =>
+            Write(index, (int)Math.Min(short.MaxValue, Math.Abs((long)Number(index))));
 
         /// <summary>Hides the edge that starts at a corner, as AutoCAD's <c>MakeEdgeInvisibleAt</c>: its number made below nought.</summary>
         /// <param name="index">The corner, from 0 to 3.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is not from 0 to 3.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the face is erased.</exception>
-        public void MakeEdgeInvisibleAt(short index) => Write(index, -Math.Abs(Number(index)));
+        public void MakeEdgeInvisibleAt(short index) =>
+            Write(index, -(int)Math.Min(short.MaxValue, Math.Abs((long)Number(index))));
 
         /// <summary>Does nothing, as ezdxf does: a face has numbers of points, no geometry of its own; the mesh's points are moved.</summary>
         /// <param name="transform">The transformation.</param>

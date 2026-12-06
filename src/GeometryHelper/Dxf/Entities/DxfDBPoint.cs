@@ -148,7 +148,7 @@ namespace GeometryHelper.Dxf
 
             GeoPoint3 position = transform.Transform(Position);
             double thickness = Thickness;
-            GeoVector3 raised = transform.Transform(Normal.Multiply(thickness != 0.0 ? thickness : 1.0));
+            GeoVector3 raised = transform.Transform(Normal);
             double length = raised.Length;
 
             if (!(length > 0.0) || double.IsInfinity(length))
@@ -181,7 +181,7 @@ namespace GeometryHelper.Dxf
 
             if (thickness != 0.0)
             {
-                Thickness = thickness < 0.0 ? -length : length;
+                Thickness = thickness * length;
             }
         }
 

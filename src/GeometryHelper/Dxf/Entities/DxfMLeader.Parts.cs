@@ -199,9 +199,46 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            if (!database.File.Supports(1024))
+            {
+                StripUnsupportedGroups(rec.Before, database.File);
+                StripUnsupportedGroups(rec.After, database.File);
+
+                if (rec.Context != null)
+                {
+                    StripUnsupportedGroups(rec.Context.Head, database.File);
+                    StripUnsupportedGroups(rec.Context.Tail, database.File);
+                }
+            }
+
             wordsTextStyle = null;
             wordsInMemory = false;
             Write(rec);
+        }
+
+        /// <summary>Registers MULTILEADER in CLASSES and adds ACAD_MLEADERVER XDATA for pre-R2010 drawings once appended.</summary>
+        internal override void Appended(bool madeInCode)
+        {
+            if (!Item.File.Supports(1024) && GetXDataForApplication("ACAD_MLEADERVER") == null)
+            {
+                WriteXData(new[] { new DxfTypedValue(1001, "ACAD_MLEADERVER"), new DxfTypedValue(1070, "2") }, false);
+            }
+
+            Item.File.AddClass("MULTILEADER", "AcDbMLeader", 1025, "ACDB_MLEADER_CLASS", 1, true);
+            Item.File.CountClass("MULTILEADER");
+        }
+
+        private static void StripUnsupportedGroups(List<KeyValuePair<int, string>> groups, DxfFile file)
+        {
+            for (int i = groups.Count - 1; i >= 0; i--)
+            {
+                int since = DxfVersions.SinceOfGroup("AcDbMLeader", groups[i].Key);
+
+                if (since > 0 && !file.Supports(since))
+                {
+                    groups.RemoveAt(i);
+                }
+            }
         }
 
         #endregion
@@ -261,15 +298,20 @@ namespace GeometryHelper.Dxf
 
             // Past ezdxf, which looks at the lengths of the axes only: a shear keeps them as long as each other but no longer square.
             double xx = x.DotProduct(x);
+            double zz = z.DotProduct(z);
             double square = 1E-9 * xx;
+            double xzBound = 1E-9 * Math.Sqrt(xx) * Math.Sqrt(zz);
 
             if (
                 !(xx > 0.0)
                 || double.IsInfinity(xx)
+                || !(zz > 0.0)
+                || double.IsInfinity(zz)
                 || !Close(xx, y.DotProduct(y))
-                || (!flat && !Close(xx, z.DotProduct(z)))
+                || (!flat && !Close(xx, zz))
                 || Math.Abs(x.DotProduct(y)) > square
-                || (!flat && (Math.Abs(x.DotProduct(z)) > square || Math.Abs(y.DotProduct(z)) > square))
+                || Math.Abs(x.DotProduct(z)) > xzBound
+                || Math.Abs(y.DotProduct(z)) > xzBound
             )
             {
                 throw new ArgumentException(
@@ -1306,6 +1348,31 @@ namespace GeometryHelper.Dxf
                 {
                     return i;
                 }
+            }
+
+            return -1;
+        }
+
+        /// <summary>The index of group 302 inside the attribute entry starting at <paramref name="at"/>, or -1 (with <paramref name="end"/> just past the entry).</summary>
+        private static int AttributeTextIndex(List<KeyValuePair<int, string>> after, int at, out int end)
+        {
+            end = at + 1;
+
+            while (end < after.Count)
+            {
+                int key = after[end].Key;
+
+                if (key == 302)
+                {
+                    return end;
+                }
+
+                if (key != 177 && key != 44)
+                {
+                    break;
+                }
+
+                end++;
             }
 
             return -1;
