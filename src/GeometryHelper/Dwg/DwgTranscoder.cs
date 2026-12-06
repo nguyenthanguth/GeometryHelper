@@ -812,11 +812,6 @@ namespace GeometryHelper.Dwg
                 next = 1;
             }
 
-            if (next == 0)
-            {
-                next = 1;
-            }
-
             while (_byHandle.ContainsKey(next))
             {
                 next++;

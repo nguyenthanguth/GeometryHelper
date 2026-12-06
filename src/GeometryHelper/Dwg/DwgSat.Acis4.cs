@@ -397,23 +397,43 @@ namespace GeometryHelper.Dwg
         )
         {
             double[] q = Minus(point, centre);
-            double qScale = ScaleOf(q);
+            double major2 = Dot(major, major);
+            double minor2 = Dot(minor, minor);
+            double x;
+            double y;
 
-            if (double.IsNaN(qScale) || double.IsInfinity(qScale))
+            if (major2 > 0.0 && !double.IsInfinity(major2) && minor2 > 0.0 && !double.IsInfinity(minor2))
             {
-                return double.NaN;
+                x = Dot(q, major) / major2;
+                y = Dot(q, minor) / minor2;
+            }
+            else
+            {
+                x = double.NaN;
+                y = double.NaN;
             }
 
-            if (qScale == 0.0)
+            if (double.IsNaN(x) || double.IsInfinity(x) || double.IsNaN(y) || double.IsInfinity(y))
             {
-                return 0.0;
+                double qScale = ScaleOf(q);
+
+                if (double.IsNaN(qScale) || double.IsInfinity(qScale))
+                {
+                    return double.NaN;
+                }
+
+                if (qScale == 0.0)
+                {
+                    return 0.0;
+                }
+
+                double[] qUnit = Scaled(q, qScale);
+                double[] majorUnit = Scaled(major, majorScale);
+                double[] minorUnit = Scaled(minor, minorScale);
+                x = Dot(qUnit, majorUnit) / Dot(majorUnit, majorUnit);
+                y = (Dot(qUnit, minorUnit) / Dot(minorUnit, minorUnit)) * (majorScale / minorScale);
             }
 
-            double[] qUnit = Scaled(q, qScale);
-            double[] majorUnit = Scaled(major, majorScale);
-            double[] minorUnit = Scaled(minor, minorScale);
-            double x = Dot(qUnit, majorUnit) / Dot(majorUnit, majorUnit);
-            double y = (Dot(qUnit, minorUnit) / Dot(minorUnit, minorUnit)) * (majorScale / minorScale);
             double angle = Math.Atan2(y, x);
             return angle >= Math.PI - 1E-9 ? angle - 2.0 * Math.PI : angle;
         }

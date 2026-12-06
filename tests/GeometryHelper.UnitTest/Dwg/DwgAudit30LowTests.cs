@@ -213,5 +213,53 @@ namespace GeometryHelper.UnitTest.Dwg
             // The angle from (1e155, 0, 0) to (0, 1e155, 0) is 0 to pi/2 (~1.5707963267948966).
             Assert.Contains("1.570796326794", upgradedSat);
         }
+
+        [Fact]
+        public void Row55_Acis4OrdinaryEllipseCurve_MatchesBaseEdgeParametersBitForBit()
+        {
+            // Ordinary rotated ellipse (major = (7.3, 4.1, 0), normal = (0, 0, 1), ratio = 0.37) from t = -1.1 to t = 0.7:
+            // unscaled base formula yields from = -1.1000000000000003 (1 ULP away from always-scaled -1.1).
+            double[] major = { 7.3, 4.1, 0.0 };
+            double[] minor = { -4.1 * 0.37, 7.3 * 0.37, 0.0 };
+            double[] start = { 4.6632132516199123, -0.54740698168107049, 0.0 };
+            double[] end = { 4.6060697356371891, 4.8758849410954062, 0.0 };
+
+            double Dot(double[] a, double[] b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            double expectedFrom = Math.Atan2(
+                Dot(start, minor) / Dot(minor, minor),
+                Dot(start, major) / Dot(major, major)
+            );
+            double expectedTo = Math.Atan2(Dot(end, minor) / Dot(minor, minor), Dot(end, major) / Dot(major, major));
+
+            var lines = new List<string>
+            {
+                "400 6 1 0",
+                "16 Autodesk AutoCAD 20 ASM 226.0.0.65535 NT 0 ",
+                "1 9.9999999999999995e-007 1e-010",
+                "edge $-1 $1 $2 $-1 $3 forward #",
+                "vertex $-1 $0 $4 #",
+                "vertex $-1 $0 $5 #",
+                "ellipse-curve $-1 0 0 0 0 0 1 7.3 4.1 0 0.37 I I #",
+                "point $-1 4.6632132516199123 -0.54740698168107049 0 #",
+                "point $-1 4.6060697356371891 4.8758849410954062 0 #",
+            };
+
+            byte[] sab = DwgSat.ToSab(lines, AcisFormat.For("AC1024"), string.Empty);
+            Assert.NotNull(sab);
+            string upgradedSat = DwgSat.ToSat(sab);
+            Assert.NotNull(upgradedSat);
+
+            // Parse the two edge parameters from "edge $-1 -1 $-1 $2 <from> $3 <to> $-1 $4 forward @7 unknown #".
+            string edgeLine = upgradedSat
+                .Replace("\r\n", "\n")
+                .Split('\n')
+                .Single(l => l.StartsWith("edge ", StringComparison.Ordinal));
+            string[] tokens = edgeLine.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            double actualFrom = double.Parse(tokens[5], System.Globalization.CultureInfo.InvariantCulture);
+            double actualTo = double.Parse(tokens[7], System.Globalization.CultureInfo.InvariantCulture);
+
+            Assert.Equal(BitConverter.DoubleToInt64Bits(expectedFrom), BitConverter.DoubleToInt64Bits(actualFrom));
+            Assert.Equal(BitConverter.DoubleToInt64Bits(expectedTo), BitConverter.DoubleToInt64Bits(actualTo));
+        }
     }
 }
