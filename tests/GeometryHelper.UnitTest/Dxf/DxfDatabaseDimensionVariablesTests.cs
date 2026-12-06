@@ -27,7 +27,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
         private static readonly Row[] Rows =
         {
-            Of("$DIMADEC", 70, 1015, db => db.Dimadec, (db, v) => db.Dimadec = v, 0, -1),
+            Of("$DIMADEC", 70, 1015, db => db.Dimadec, (db, v) => db.Dimadec = v, 0, 3),
             Of("$DIMALT", 70, 1009, db => db.Dimalt, (db, v) => db.Dimalt = v, false, true),
             Of("$DIMALTD", 70, 1009, db => db.Dimaltd, (db, v) => db.Dimaltd = v, 3, 1),
             Of(
