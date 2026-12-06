@@ -28,8 +28,8 @@ namespace GeometryHelper.Dxf
                 ["Dimadec"] = DimWhole("$DIMADEC", 1015, 0, -1, 8),
                 ["Dimalt"] = DimOf("$DIMALT", 70, 1009, DxfDimKind.Flag, "0"),
                 ["Dimaltd"] = DimWhole("$DIMALTD", 1009, 3, 0, 8),
-                ["Dimaltf"] = DimReal("$DIMALTF", 1009, 1.0 / 25.4, Bound.Finite),
-                ["Dimaltrnd"] = DimReal("$DIMALTRND", 1015, 0.0, Bound.Finite),
+                ["Dimaltf"] = DimReal("$DIMALTF", 1009, 1.0 / 25.4, Bound.Positive),
+                ["Dimaltrnd"] = DimReal("$DIMALTRND", 1015, 0.0, Bound.NonNegative),
                 ["Dimalttd"] = DimWhole("$DIMALTTD", 1015, 3, 0, 8),
                 ["Dimalttz"] = DimWhole("$DIMALTTZ", 1015, 0, 0, 15),
                 ["Dimaltu"] = DimWhole("$DIMALTU", 1015, 2, 1, 8),
@@ -62,7 +62,7 @@ namespace GeometryHelper.Dxf
                 ["Dimjogang"] = DimReal("$DIMJOGANG", 1021, Math.PI / 4.0, Bound.Finite),
                 ["Dimjust"] = DimWhole("$DIMJUST", 1015, 0, 0, 4),
                 ["Dimldrblk"] = DimOf("$DIMLDRBLK", 1, 1015, DxfDimKind.Block, string.Empty),
-                ["Dimlfac"] = DimReal("$DIMLFAC", 1009, 1.0, Bound.Finite),
+                ["Dimlfac"] = DimReal("$DIMLFAC", 1009, 1.0, Bound.NonZero),
                 ["Dimlim"] = DimOf("$DIMLIM", 70, 1009, DxfDimKind.Flag, "0"),
                 ["Dimltex1"] = DimOf("$DIMLTEX1", 6, 1021, DxfDimKind.Linetype, string.Empty),
                 ["Dimltex2"] = DimOf("$DIMLTEX2", 6, 1021, DxfDimKind.Linetype, string.Empty),
@@ -71,7 +71,7 @@ namespace GeometryHelper.Dxf
                 ["Dimlwd"] = DimOf("$DIMLWD", 70, 1015, DxfDimKind.Weight, "-2"),
                 ["Dimlwe"] = DimOf("$DIMLWE", 70, 1015, DxfDimKind.Weight, "-2"),
                 ["Dimpost"] = DimOf("$DIMPOST", 1, 1009, DxfDimKind.Text, string.Empty),
-                ["Dimrnd"] = DimReal("$DIMRND", 1009, 0.0, Bound.Finite),
+                ["Dimrnd"] = DimReal("$DIMRND", 1009, 0.0, Bound.NonNegative),
                 ["Dimsah"] = DimOf("$DIMSAH", 70, 1009, DxfDimKind.Flag, "0"),
                 ["Dimscale"] = DimReal("$DIMSCALE", 1009, 1.0, Bound.NonNegative),
                 ["Dimsd1"] = DimOf("$DIMSD1", 70, 1015, DxfDimKind.Flag, "0"),
@@ -82,7 +82,7 @@ namespace GeometryHelper.Dxf
                 ["Dimsoxd"] = DimOf("$DIMSOXD", 70, 1009, DxfDimKind.Flag, "0"),
                 ["Dimtad"] = DimWhole("$DIMTAD", 1009, 1, 0, 4),
                 ["Dimtdec"] = DimWhole("$DIMTDEC", 1015, 2, 0, 8),
-                ["Dimtfac"] = DimReal("$DIMTFAC", 1009, 1.0, Bound.Finite),
+                ["Dimtfac"] = DimReal("$DIMTFAC", 1009, 1.0, Bound.Positive),
                 ["Dimtfill"] = DimWhole("$DIMTFILL", 1021, 0, 0, 2),
                 ["Dimtfillclr"] = DimOf("$DIMTFILLCLR", 70, 1021, DxfDimKind.Colour, "0"),
                 ["Dimtih"] = DimOf("$DIMTIH", 70, 1009, DxfDimKind.Flag, "0"),
@@ -97,7 +97,7 @@ namespace GeometryHelper.Dxf
                 ["Dimtsz"] = DimReal("$DIMTSZ", 1009, 0.0, Bound.Finite),
                 ["Dimtvp"] = DimReal("$DIMTVP", 1009, 0.0, Bound.Finite),
                 ["Dimtxsty"] = DimOf("$DIMTXSTY", 7, 1015, DxfDimKind.TextStyle, "Standard"),
-                ["Dimtxt"] = DimReal("$DIMTXT", 1009, 2.5, Bound.NonNegative),
+                ["Dimtxt"] = DimReal("$DIMTXT", 1009, 2.5, Bound.Positive),
                 ["Dimtxtdirection"] = DimOf("$DIMTXTDIRECTION", 70, 1024, DxfDimKind.Flag, "0"),
                 ["Dimtzin"] = DimWhole("$DIMTZIN", 1015, 8, 0, 15),
                 ["Dimupt"] = DimOf("$DIMUPT", 70, 1015, DxfDimKind.Flag, "0"),
@@ -105,13 +105,13 @@ namespace GeometryHelper.Dxf
             }
         );
 
-        /// <summary>Gets or sets the decimal places of the angles of new angular dimensions (<c>$DIMADEC</c>), as AutoCAD's <c>Dimadec</c>: -1 for those of <see cref="Dimdec"/>; 0 where the header gives none.</summary>
+        /// <summary>Gets or sets the decimal places of the angles of new angular dimensions (<c>$DIMADEC</c>), as AutoCAD's <c>Dimadec</c>: setting -1 copies the current <see cref="Dimdec"/>, as AutoCAD 2021 does; 0 where the header gives none.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from -1 to 8.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public int Dimadec
         {
             get => (int)Dim("Dimadec");
-            set => SetDim("Dimadec", value);
+            set => SetDim("Dimadec", value == -1 ? Dimdec : value);
         }
 
         /// <summary>Gets or sets whether new dimensions show their measurement in alternate units as well (<c>$DIMALT</c>), as AutoCAD's <c>Dimalt</c>; false where the header gives none.</summary>
@@ -134,7 +134,7 @@ namespace GeometryHelper.Dxf
         /// <c>Dimaltf</c>: 25.4 for inches shown as millimetres; 1 / 25.4, millimetres shown as inches, where the header gives
         /// none.
         /// </summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is not a finite number above nought.</exception>
         public double Dimaltf
         {
             get => (double)Dim("Dimaltf");
@@ -142,7 +142,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets what alternate units are rounded to (<c>$DIMALTRND</c>), as AutoCAD's <c>Dimaltrnd</c>; nought, no rounding, where the header gives none.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public double Dimaltrnd
         {
@@ -442,7 +442,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the factor a length measured is multiplied by (<c>$DIMLFAC</c>), as AutoCAD's <c>Dimlfac</c>: 100 for a detail drawn at 1:100; 1 where the header gives none.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is not a finite number other than nought.</exception>
         public double Dimlfac
         {
             get => (double)Dim("Dimlfac");
@@ -520,7 +520,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets what measurements are rounded to (<c>$DIMRND</c>), as AutoCAD's <c>Dimrnd</c>: 0.5 rounds 12.3 to 12.5; nought, no rounding, where the header gives none.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         public double Dimrnd
         {
             get => (double)Dim("Dimrnd");
@@ -604,7 +604,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the height of tolerances and fractions for that of the text (<c>$DIMTFAC</c>), as AutoCAD's <c>Dimtfac</c>: 0.8 makes them 2 high under a text 2.5 high; 1 where the header gives none.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is not a finite number above nought.</exception>
         public double Dimtfac
         {
             get => (double)Dim("Dimtfac");
@@ -730,7 +730,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the height of the texts (<c>$DIMTXT</c>), as AutoCAD's <c>Dimtxt</c>; 2.5 where the header gives none.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number of nought or more.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
         public double Dimtxt
         {
             get => (double)Dim("Dimtxt");
@@ -841,6 +841,11 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                if (header.Name == "Dimadec" && (int)value == -1)
+                {
+                    value = style.Get(DxfDimVariable.Named("Dimdec"));
+                }
+
                 string text = DimChange(header, value, nameof(style));
 
                 if (text != null)
@@ -881,13 +886,9 @@ namespace GeometryHelper.Dxf
             {
                 InRange((int)value, header.Least, header.Most, parameter);
             }
-            else if (header.Kind == DxfDimKind.Real && header.Bound == Bound.NonNegative)
+            else if (header.Kind == DxfDimKind.Real)
             {
-                Guard.NonNegative(
-                    (double)value,
-                    parameter,
-                    header.Variable.Substring(1) + " has to be a finite number of nought or more."
-                );
+                CheckReal(header.Variable, (double)value, header.Bound, parameter);
             }
         }
 
@@ -976,17 +977,7 @@ namespace GeometryHelper.Dxf
                         return null;
                     }
 
-                    string what = header.Variable.Substring(1) + " has to be a finite number";
-
-                    if (header.Bound == Bound.NonNegative)
-                    {
-                        Guard.NonNegative((double)value, parameter, what + " of nought or more.");
-                    }
-                    else
-                    {
-                        Guard.Finite((double)value, parameter, what + ".");
-                    }
-
+                    CheckReal(header.Variable, (double)value, header.Bound, parameter);
                     text = Numbers.Exact((double)value + 0.0);
                     break;
                 case DxfDimKind.Text:

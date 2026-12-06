@@ -371,18 +371,22 @@ R2010.
 
 `dim.FormatMeasurement(dim.Measurement, dim.DimensionText)` gives the text AutoCAD writes for a measurement, from the
 variables the dimension reads. A length is multiplied by `Dimlfac` (a negative one taken as its size in paper space and as 1
-elsewhere), rounded by `Dimrnd` and written in `Dimlunit`: scientific `1.55E+01`, decimal `15.50`, engineering `1'-3.50"`,
-architectural `1'-3 1/2"`, fractional `15 1/2` (15.5 to two places, or to a sixteenth, fractions not stacked), or as the
-Windows desktop writes it under the culture of the thread; `Dimzin` leaves zeros out (8 makes 12.50 12.5; the low two bits
-keep or leave nought feet and nought inches), `Dimdsep` is the decimal separator, `Dimpost` (`<> mm`, or `mm` alone as a
-suffix) goes about it, and where `Dimalt` is on its alternate units follow in brackets, `10"[254.00mm]`, or stand in the
-place of a `[]` of the text, `<> ([])` giving `10" (254.00mm)`. A fraction stacked by `Dimfrac` is written in the codes of an
-MTEXT, `{\H0.7x;\S1/2;}` across or `{\H0.7x;\S1#2;}` aslant, its height `Dimtfac`. Scientific units write the power of ten
-of two figures at least, `1.000E-20`, `1.500E+300`. An angle of an angular dimension, in radians, is written in `Dimaunit`
-to `Dimadec` places: `45°`, `45°30'15"`, `50g` or `0.7854r`. A number is rounded half away from nought as its 15 significant
-figures, a .NET decimal, so 2.675 to two places is 2.68 under .NET Framework and .NET alike, where the double nearest 2.675
-lies just below it and ezdxf's `format_text`, rounding that double, gives 2.67. Tolerances, limits, the arc symbol and the R
-or diameter sign before a radius are not part of the text.
+elsewhere), rounded by `Dimrnd` (half to even, so 2.5 to a step of 5 is 0 and 7.5 is 10, matching AutoCAD 2021) and written
+in `Dimlunit`: scientific `1.55E+01`, decimal `15.50`, engineering `1'-3.50"`, architectural `1'-3 1/2"`, fractional `15 1/2`
+(15.5 to two places, or to a sixteenth, fractions not stacked), or as the Windows desktop writes it under the culture of the
+thread; `Dimzin` leaves zeros out (8 makes 12.50 12.5; the low two bits keep or leave nought feet and nought inches),
+`Dimdsep` is the decimal separator, `Dimpost` (`<> mm`, or `mm` alone as a suffix) goes about it, tolerances (`Dimtol`) or
+limits (`Dimlim`) write symmetrical `±`, stacked deviation `\S+0.2000^-0.1000;` or limits `\S10.2000^9.9000;` with
+`Dimtdec`, `Dimtzin`, `Dimtolj` (`\A1;`/`\A2;`) and `Dimtfac` (as absolute MTEXT height `{\H...;}`), and where `Dimalt` is
+on its alternate units follow after a space in brackets, `10" [254.00mm]` (with `Dimalttd`, `Dimalttz` and scaled brackets
+`{\o\l\H...;[}` when stacked), or stand in the place of a `[]` of the text, `<> ([])` giving `10" (254.00mm)`. A fraction
+stacked by `Dimfrac` is written in the codes of an MTEXT, `{\H0.7x;\S1/2;}` across or `{\H0.7x;\S1#2;}` aslant, its height
+`Dimtfac`. Scientific units write the power of ten of two figures at least, `1.000E-20`, `1.500E+300`. An angle of an angular
+dimension, in radians, is written in `Dimaunit` to `Dimadec` places: `45°`, `45°30'15"`, `50g` or `0.7854r` (with angular
+tolerances and limits in the same unit). Decimal places are rounded half away from nought as their 15 significant figures, a
+.NET decimal, so 2.675 to two places is 2.68 under .NET Framework and .NET alike, where the double nearest 2.675 lies just
+below it and ezdxf's `format_text`, rounding that double, gives 2.67. The arc symbol and the R or diameter sign before a
+radius are not part of the text.
 
 ### The block that draws a dimension
 
