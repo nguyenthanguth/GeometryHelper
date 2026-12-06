@@ -290,16 +290,25 @@ namespace GeometryHelper.Dxf
         private const int R12NameLength = 26;
 
         /// <summary>
+        /// The longest name of an application (<c>APPID</c>) AutoCAD 2021 keeps whole in R12: a name of up to 31
+        /// characters (such as <c>ACAD_DSTYLE_DIMJAG_POSITION</c>, 27) stays whole, while a longer one is cut to
+        /// <see cref="R12NameLength"/>.
+        /// </summary>
+        private const int R12AppIdLength = 31;
+
+        /// <summary>
         /// A symbol's name as AutoCAD 2021 writes it into R12: in capitals, a character that is no letter, digit, <c>$</c>, <c>-</c> or
-        /// <c>_</c> made an underscore (a <c>*</c> first, as an anonymous block has it, kept), the name cut to 26 characters:
+        /// <c>_</c> made an underscore (a <c>*</c> first, as an anonymous block has it, kept), the name cut to 26 characters
+        /// (31 for an <c>APPID</c>, cutting to 26 when longer than 31):
         /// <c>{18b73a54-fa43-428c-adcb-c1c7bbdf2c84}</c> is <c>_18B73A54-FA43-428C-ADCB-C</c> and <c>With space</c> is
         /// <c>WITH_SPACE</c>. A name R12 does not allow makes AutoCAD discard the drawing: "Improper table entry name".
         /// </summary>
-        private static string R12Name(string name)
+        private static string CleanR12Name(string name, bool appId)
         {
-            var made = new StringBuilder(Math.Min(name.Length, R12NameLength));
+            int limit = appId && name.Length <= R12AppIdLength ? R12AppIdLength : R12NameLength;
+            var made = new StringBuilder(Math.Min(name.Length, limit));
 
-            for (int i = 0; i < name.Length && made.Length < R12NameLength; i++)
+            for (int i = 0; i < name.Length && made.Length < limit; i++)
             {
                 char c = name[i];
                 bool keep =
@@ -311,8 +320,8 @@ namespace GeometryHelper.Dxf
             return made.ToString();
         }
 
-        // The names of each kind of symbol (LAYER, LTYPE, STYLE, VIEW, UCS, DIMSTYLE, BLOCK) that R12 writes other than as
-        // R12Name makes them, by the name the drawing has: two names that come to one are told apart.
+        // The names of each kind of symbol (LAYER, LTYPE, STYLE, VIEW, UCS, DIMSTYLE, APPID, BLOCK) that R12 writes other than as
+        // CleanR12Name makes them, by the name the drawing has: two names that come to one are told apart.
         private readonly Dictionary<string, Dictionary<string, string>> _renamed = new Dictionary<
             string,
             Dictionary<string, string>
@@ -342,14 +351,17 @@ namespace GeometryHelper.Dxf
 
             foreach (KeyValuePair<string, List<string>> kind in names)
             {
+                bool appId = kind.Key == "APPID";
                 var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
                 // The names cleaning leaves are kept first.
                 foreach (string name in kind.Value)
                 {
-                    if (string.Equals(R12Name(name), name, StringComparison.OrdinalIgnoreCase))
+                    string cleaned = CleanR12Name(name, appId);
+
+                    if (string.Equals(cleaned, name, StringComparison.OrdinalIgnoreCase))
                     {
-                        used.Add(R12Name(name));
+                        used.Add(cleaned);
                     }
                 }
 
@@ -357,7 +369,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (string name in kind.Value)
                 {
-                    string cleaned = R12Name(name);
+                    string cleaned = CleanR12Name(name, appId);
 
                     if (string.Equals(cleaned, name, StringComparison.OrdinalIgnoreCase) || map.ContainsKey(name))
                     {
@@ -366,11 +378,19 @@ namespace GeometryHelper.Dxf
 
                     string candidate = cleaned;
 
-                    for (int number = 0; !used.Add(candidate); number++)
+                    if (!used.Add(candidate))
                     {
-                        string suffix = number.ToString(CultureInfo.InvariantCulture);
-                        candidate =
-                            cleaned.Substring(0, Math.Min(cleaned.Length, R12NameLength - suffix.Length)) + suffix;
+                        if (cleaned.Length > R12NameLength)
+                        {
+                            candidate = cleaned.Substring(0, R12NameLength);
+                        }
+
+                        for (int number = 0; !used.Add(candidate); number++)
+                        {
+                            string suffix = number.ToString(CultureInfo.InvariantCulture);
+                            candidate =
+                                cleaned.Substring(0, Math.Min(cleaned.Length, R12NameLength - suffix.Length)) + suffix;
+                        }
                     }
 
                     if (!string.Equals(candidate, cleaned, StringComparison.Ordinal))
@@ -386,13 +406,13 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>A symbol's name of a kind as R12 writes it: as <see cref="R12Name(string)"/>, but told apart from another that comes to the same.</summary>
+        /// <summary>A symbol's name of a kind as R12 writes it: as <see cref="CleanR12Name"/>, but told apart from another that comes to the same.</summary>
         private string R12Name(string name, string kind) =>
             kind != null
             && _renamed.TryGetValue(kind, out Dictionary<string, string> map)
             && map.TryGetValue(name, out string unique)
                 ? unique
-                : R12Name(name);
+                : CleanR12Name(name, kind == "APPID");
 
         /// <summary>The kind of symbol a group names in a record: LAYER for 8, LTYPE for 6, STYLE for 7, and for 2 and 3 that of the record; null for none.</summary>
         private static string NameKind(string type, int code)
