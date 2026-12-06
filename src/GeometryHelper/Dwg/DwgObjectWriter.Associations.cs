@@ -774,18 +774,14 @@ namespace GeometryHelper.Dwg
         {
             _data.BitLong(Whole(groups, ref at, 90));
             int ownedCount = Math.Max(0, Whole(groups, ref at, 90));
-            var ownedParams = new List<ulong>(ownedCount);
+            var rawOwned = new List<ulong>(ownedCount);
 
             for (int i = 0; i < ownedCount && at < groups.Count; i++)
             {
-                ulong handle = DwgRecord.Hex(Take(groups, ref at, 360, "0"));
-
-                if (_written.Contains(handle))
-                {
-                    ownedParams.Add(handle);
-                }
+                rawOwned.Add(DwgRecord.Hex(Take(groups, ref at, 360, "0")));
             }
 
+            List<ulong> ownedParams = Written(rawOwned);
             _data.BitLong(ownedParams.Count);
 
             foreach (ulong handle in ownedParams)

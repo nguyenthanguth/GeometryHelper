@@ -964,9 +964,7 @@ namespace GeometryHelper.Dwg
                 _data.BitLong(r.Int(91, -1));
                 _data.Point3(r.Point(10));
                 _data.Point3(r.Point(11));
-                List<ulong> ids = new List<string>(r.Each(331))
-                    .ConvertAll(DwgRecord.Hex)
-                    .FindAll(handle => _written.Contains(handle));
+                List<ulong> ids = WrittenHandles(r, 331);
                 _data.BitLong(ids.Count);
 
                 foreach (ulong id in ids)
@@ -1047,9 +1045,7 @@ namespace GeometryHelper.Dwg
             T(className.Length > 0 ? className : "AcDbOsnapPointRef");
             int osnapType = r.Int(72);
             _data.RawChar(osnapType);
-            List<ulong> mainIds = new List<string>(r.Each(331))
-                .ConvertAll(DwgRecord.Hex)
-                .FindAll(handle => _written.Contains(handle));
+            List<ulong> mainIds = WrittenHandles(r, 331);
             _data.BitLong(mainIds.Count);
 
             foreach (ulong id in mainIds)
@@ -1059,9 +1055,7 @@ namespace GeometryHelper.Dwg
 
             _data.BitLong(r.Int(73));
             _data.BitLong(r.Int(91));
-            List<ulong> xrefIds = new List<string>(r.Each(301))
-                .ConvertAll(DwgRecord.Hex)
-                .FindAll(handle => _written.Contains(handle));
+            List<ulong> xrefIds = WrittenHandles(r, 301);
             _data.BitLong(xrefIds.Count);
 
             foreach (ulong id in xrefIds)
@@ -1074,9 +1068,7 @@ namespace GeometryHelper.Dwg
 
             if (osnapType == 6 || osnapType == 7)
             {
-                List<ulong> intIds = new List<string>(r.Each(332))
-                    .ConvertAll(DwgRecord.Hex)
-                    .FindAll(handle => _written.Contains(handle));
+                List<ulong> intIds = WrittenHandles(r, 332);
                 _data.BitLong(intIds.Count);
 
                 foreach (ulong id in intIds)
@@ -1086,9 +1078,7 @@ namespace GeometryHelper.Dwg
 
                 _data.BitLong(r.Int(74));
                 _data.BitLong(r.Int(92));
-                List<ulong> intXrefIds = new List<string>(r.Each(302))
-                    .ConvertAll(DwgRecord.Hex)
-                    .FindAll(handle => _written.Contains(handle));
+                List<ulong> intXrefIds = WrittenHandles(r, 302);
                 _data.BitLong(intXrefIds.Count);
 
                 foreach (ulong id in intXrefIds)
@@ -1105,5 +1095,8 @@ namespace GeometryHelper.Dwg
                 WriteOsnapPointRef(refs, ref index);
             }
         }
+
+        private List<ulong> WrittenHandles(DwgGroups groups, int code) =>
+            Written(new List<string>(groups.Each(code)).ConvertAll(DwgRecord.Hex));
     }
 }

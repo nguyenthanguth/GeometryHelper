@@ -248,6 +248,24 @@ namespace GeometryHelper.Dwg
                 endGiven = end.IsValid && end.Length > 0.0;
                 flags |= 1024 | 32;
 
+                if (!R2013Plus && fitPoints.Count >= 3 && Finite(fitPoints))
+                {
+                    // Before R2013 a fit-point spline (scenario 2) stores no closed/periodic bits in DWG. AutoCAD
+                    // infers closed (bit 1) when first and last fit points coincide, and periodic (bit 2) when
+                    // non-zero start and end tangents are equal.
+                    double closedTol = Math.Max(fitTolerance > 0.0 ? fitTolerance : 1E-10, 1E-10);
+
+                    if (fitPoints[0].DistanceTo(fitPoints[fitPoints.Count - 1]) <= closedTol)
+                    {
+                        flags |= 1;
+
+                        if (startGiven && endGiven && start.IsEqualTo(end, new Tolerance(1E-10, 1E-10)))
+                        {
+                            flags |= 2;
+                        }
+                    }
+                }
+
                 if (
                     fitPoints.Count >= 2
                     && Finite(fitPoints)
@@ -2544,9 +2562,9 @@ namespace GeometryHelper.Dwg
                 _object.AddPoint(13, points[13]);
                 _object.AddPoint(14, points[14]);
                 _object.AddPoint(15, points[15]);
+                _object.Add(70, arcIsPartial ? 1 : 0);
                 _object.Add(40, arcStartParam);
                 _object.Add(41, arcEndParam);
-                _object.Add(70, arcIsPartial ? 1 : 0);
                 _object.Add(71, arcHasLeader ? 1 : 0);
                 _object.AddPoint(16, points[16]);
                 _object.AddPoint(17, points[17]);

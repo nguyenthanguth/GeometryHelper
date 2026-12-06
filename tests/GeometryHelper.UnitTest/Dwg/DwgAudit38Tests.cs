@@ -305,6 +305,8 @@ namespace GeometryHelper.UnitTest.Dwg
 
             DxfSpline afterSpline = Assert.Single(after.ModelSpace.OfType<DxfSpline>());
             Assert.True(afterSpline.HasFitData);
+            Assert.True(afterSpline.Closed);
+            Assert.True(afterSpline.NurbsData.Periodic);
             Assert.Equal(6, afterSpline.NumFitPoints);
 
             for (int i = 0; i < fitInput.Length; i++)
@@ -312,6 +314,16 @@ namespace GeometryHelper.UnitTest.Dwg
                 Assert.True(
                     fitInput[i].IsEqualTo(afterSpline.GetFitPointAt(i), tol),
                     "Fit point " + i + " differed: " + afterSpline.GetFitPointAt(i)
+                );
+            }
+
+            Assert.Equal(spline.NumControlPoints, afterSpline.NumControlPoints);
+
+            for (int i = 0; i < spline.NumControlPoints; i++)
+            {
+                Assert.True(
+                    spline.GetControlPointAt(i).IsEqualTo(afterSpline.GetControlPointAt(i), tol),
+                    "Control point " + i + " differed: " + afterSpline.GetControlPointAt(i)
                 );
             }
         }
@@ -495,6 +507,9 @@ namespace GeometryHelper.UnitTest.Dwg
                 IsPartial = true,
                 ArcStartParam = 0.2,
                 ArcEndParam = 1.4,
+                HasLeader = true,
+                Leader1Point = new GeoPoint3(311, 12, 0),
+                Leader2Point = new GeoPoint3(322, 44, 0),
             };
             db.ModelSpace.AppendEntity(arcDim);
 
@@ -512,6 +527,9 @@ namespace GeometryHelper.UnitTest.Dwg
                 Assert.True(afterDim.IsPartial);
                 Assert.Equal(0.2, afterDim.ArcStartParam, 6);
                 Assert.Equal(1.4, afterDim.ArcEndParam, 6);
+                Assert.True(afterDim.HasLeader);
+                Assert.True(new GeoPoint3(311, 12, 0).IsEqualTo(afterDim.Leader1Point, tol));
+                Assert.True(new GeoPoint3(322, 44, 0).IsEqualTo(afterDim.Leader2Point, tol));
             }
         }
 
