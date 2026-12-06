@@ -488,6 +488,7 @@ namespace GeometryHelper.Dxf
             }
             catch (DecoderFallbackException) { }
 
+            bool windows1252 = false;
             Encoding read = Encoding.GetEncoding(28591);
             string named =
                 page != null && page.StartsWith("ANSI_", StringComparison.OrdinalIgnoreCase)
@@ -496,13 +497,16 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                if (
-                    int.TryParse(named, NumberStyles.None, CultureInfo.InvariantCulture, out int number)
-                    && number != 1252
-                    && number != 65001
-                )
+                if (int.TryParse(named, NumberStyles.None, CultureInfo.InvariantCulture, out int number))
                 {
-                    read = Encoding.GetEncoding(number);
+                    if (number == 1252)
+                    {
+                        windows1252 = true;
+                    }
+                    else if (number != 65001)
+                    {
+                        read = Encoding.GetEncoding(number);
+                    }
                 }
             }
             catch (Exception e) when (e is ArgumentException || e is NotSupportedException) { }
@@ -517,7 +521,8 @@ namespace GeometryHelper.Dxf
                 {
                     if (_bytes[b] >= 0x80)
                     {
-                        _own[i] = Encoding.UTF8.GetBytes(read.GetString(_bytes, tag.Start, tag.End - tag.Start));
+                        string decoded = read.GetString(_bytes, tag.Start, tag.End - tag.Start);
+                        _own[i] = Encoding.UTF8.GetBytes(windows1252 ? DxfReader.Windows1252(decoded) : decoded);
                         count++;
                         break;
                     }
@@ -1356,7 +1361,11 @@ namespace GeometryHelper.Dxf
                             block.Line,
                             block.Handle != 0 ? Hex(block.Handle) : null
                         );
-                        records.Insert(r++, Made("ENDBLK", block, Value(block, 330), "AcDbBlockEnd"));
+                        int ownerTag = OwnerTag(block);
+                        records.Insert(
+                            r++,
+                            Made("ENDBLK", block, ownerTag >= 0 ? Text(ownerTag).Trim() : null, "AcDbBlockEnd")
+                        );
                         _changed = true;
                     }
 
@@ -1422,7 +1431,12 @@ namespace GeometryHelper.Dxf
             if (_handles)
             {
                 made.Handle = _next++;
-                Handles.Add(made.Handle);
+
+                if (_fix)
+                {
+                    Handles.Add(made.Handle);
+                }
+
                 made.Tags.Add(NewTag(5, Hex(made.Handle), of.Line));
             }
 
@@ -1434,6 +1448,13 @@ namespace GeometryHelper.Dxf
             if (_markers)
             {
                 made.Tags.Add(NewTag(100, "AcDbEntity", of.Line));
+            }
+
+            int space = Find(of, 67);
+
+            if (space >= 0 && Text(space).Trim() == "1")
+            {
+                made.Tags.Add(space);
             }
 
             int layer = Find(of, 8);
@@ -1528,12 +1549,12 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private void CheckOwner(Record record, Record place)
+        /// <summary>The tag of the owner (group 330) of a record before its first subclass marker and outside 102 braces; -1 where it has none.</summary>
+        private int OwnerTag(Record record)
         {
             int depth = 0;
-            int tag = -1;
 
-            for (int i = 1; i < record.Tags.Count && tag < 0; i++)
+            for (int i = 1; i < record.Tags.Count; i++)
             {
                 Tag t = _tags[record.Tags[i]];
 
@@ -1542,12 +1563,22 @@ namespace GeometryHelper.Dxf
                     break;
                 }
 
-                depth +=
-                    t.Code == 102
-                        ? (Text(record.Tags[i]).Trim().StartsWith("{", StringComparison.Ordinal) ? 1 : -1)
-                        : 0;
-                tag = t.Code == 330 && depth == 0 ? record.Tags[i] : -1;
+                if (t.Code == 102)
+                {
+                    depth += Text(record.Tags[i]).Trim().StartsWith("{", StringComparison.Ordinal) ? 1 : -1;
+                }
+                else if (t.Code == 330 && depth == 0)
+                {
+                    return record.Tags[i];
+                }
             }
+
+            return -1;
+        }
+
+        private void CheckOwner(Record record, Record place)
+        {
+            int tag = OwnerTag(record);
 
             if (tag < 0 || !TryHex(Text(tag), out ulong owner) || owner == 0)
             {

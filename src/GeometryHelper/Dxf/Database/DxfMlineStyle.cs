@@ -139,15 +139,16 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(settings));
             }
 
+            DxfFile file = InFile("be changed");
             settings.Check();
-            DxfDatabase database = Item.File.Database;
+            DxfDatabase database = file.Database;
 
             if (database != null)
             {
                 database.CheckElementLinetypes(settings, Name);
             }
 
-            Item.File.ReplaceOwn(Item, 0, StyleCodes, settings.Groups(), StyleOrder, false);
+            file.ReplaceOwn(Item, 0, StyleCodes, settings.Groups(), StyleOrder, false);
         }
 
         // The codes of the style's own part after its name, and the order AutoCAD writes them in.

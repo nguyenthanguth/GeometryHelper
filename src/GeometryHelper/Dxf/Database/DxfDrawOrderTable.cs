@@ -191,7 +191,14 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfEntity entity in entities)
             {
-                if (entity == null || entity.Handle == null || !mine.Contains(entity.Handle))
+                if (
+                    entity == null
+                    || entity.Item == null
+                    || entity.IsErased
+                    || entity.Item.File != Item.File
+                    || entity.Handle == null
+                    || !mine.Contains(entity.Handle)
+                )
                 {
                     throw new ArgumentException(
                         "An entity to reorder is null or not of the block " + (_block.Name ?? string.Empty) + ".",
@@ -204,7 +211,14 @@ namespace GeometryHelper.Dxf
 
             if (
                 target != null
-                && (target.Handle == null || !mine.Contains(target.Handle) || moving.Contains(target.Handle))
+                && (
+                    target.Item == null
+                    || target.IsErased
+                    || target.Item.File != Item.File
+                    || target.Handle == null
+                    || !mine.Contains(target.Handle)
+                    || moving.Contains(target.Handle)
+                )
             )
             {
                 throw new ArgumentException(

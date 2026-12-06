@@ -65,7 +65,7 @@ namespace GeometryHelper.Geometry
         /// For the copies, whose vertices stand apart already: at a tolerance of nought only a vertex on the very same
         /// point as the one before it goes, so a leg or an arc shorter than the global tolerance stays.
         /// </remarks>
-        private GeoPolylineArc2(IEnumerable<GeoPoint2> vertices, IEnumerable<double> bulges, Tolerance tolerance)
+        internal GeoPolylineArc2(IEnumerable<GeoPoint2> vertices, IEnumerable<double> bulges, Tolerance tolerance)
         {
             if (vertices == null)
                 throw new ArgumentNullException(nameof(vertices));
@@ -99,6 +99,9 @@ namespace GeometryHelper.Geometry
             {
                 throw new ArgumentException("A chain needs at least 2 distinct vertices.", nameof(vertices));
             }
+
+            // The last vertex of an open chain has no edge leaving it, so any bulge given past the last edge is ignored.
+            keptBulges[keptBulges.Count - 1] = 0.0;
 
             _vertices = kept.ToArray();
             _bulges = keptBulges.ToArray();
@@ -182,7 +185,8 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the chain is null.</exception>
         public GeoPolylineArc2(GeoPolyline2 polyline)
-            : this((polyline ?? throw new ArgumentNullException(nameof(polyline))).Vertices, null) { }
+            : this((polyline ?? throw new ArgumentNullException(nameof(polyline))).Vertices, null, default(Tolerance))
+        { }
 
         /// <summary>
         /// Gets the vertex at an index.
@@ -338,6 +342,8 @@ namespace GeometryHelper.Geometry
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the tolerance is negative or not a number, or needs more than 1 048 576 pieces for one arc.</exception>
         public GeoPolyline2 Flatten(double chordTolerance)
         {
+            Internal.Tessellation.RequireChordTolerance(chordTolerance);
+
             var points = new List<GeoPoint2>(VertexCount * 2);
 
             for (int i = 0; i < EdgeCount; i++)
@@ -388,16 +394,9 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public GeoPolylineArc2 Translate(GeoVector2 vector)
         {
-            var moved = new GeoPoint2[_vertices.Length];
-
-            for (int i = 0; i < _vertices.Length; i++)
-            {
-                moved[i] = _vertices[i].Add(vector);
-            }
-
             // The vertices stand apart already, however near; only one landing on the very same point as the one before
             // it would go.
-            return new GeoPolylineArc2(moved, _bulges, default(Tolerance));
+            return new GeoPolylineArc2(GeoPolyline2.TranslateVertices(_vertices, vector), _bulges, default(Tolerance));
         }
 
         /// <summary>
@@ -409,14 +408,11 @@ namespace GeometryHelper.Geometry
         /// <remarks>The chain is turned edge for edge, as <see cref="Translate(GeoVector2)"/> moves it.</remarks>
         public GeoPolylineArc2 RotateBy(double angleRad, GeoPoint2 center)
         {
-            var turned = new GeoPoint2[_vertices.Length];
-
-            for (int i = 0; i < _vertices.Length; i++)
-            {
-                turned[i] = _vertices[i].RotateBy(angleRad, center);
-            }
-
-            return new GeoPolylineArc2(turned, _bulges, default(Tolerance));
+            return new GeoPolylineArc2(
+                GeoPolyline2.RotateVertices(_vertices, angleRad, center),
+                _bulges,
+                default(Tolerance)
+            );
         }
 
         /// <summary>
@@ -494,23 +490,8 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Determines whether another chain holds exactly the same vertices and bulges.
         /// </summary>
-        public bool Equals(GeoPolylineArc2 other)
-        {
-            if (other is null || _vertices.Length != other._vertices.Length)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < _vertices.Length; i++)
-            {
-                if (!_vertices[i].Equals(other._vertices[i]) || !_bulges[i].Equals(other._bulges[i]))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
+        public bool Equals(GeoPolylineArc2 other) =>
+            other != null && EqualArcs(_vertices, _bulges, other._vertices, other._bulges);
 
         /// <summary>
         /// Determines whether the specified object is an equal chain.
@@ -520,16 +501,41 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Returns the hash code for this chain.
         /// </summary>
-        public override int GetHashCode()
+        public override int GetHashCode() => HashArcs(_vertices, _bulges);
+
+        internal static bool EqualArcs(
+            GeoPoint2[] vertices,
+            double[] bulges,
+            GeoPoint2[] otherVertices,
+            double[] otherBulges
+        )
+        {
+            if (vertices.Length != otherVertices.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < vertices.Length; i++)
+            {
+                if (!vertices[i].Equals(otherVertices[i]) || !bulges[i].Equals(otherBulges[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        internal static int HashArcs(GeoPoint2[] vertices, double[] bulges)
         {
             unchecked
             {
                 int hash = 17;
 
-                for (int i = 0; i < _vertices.Length; i++)
+                for (int i = 0; i < vertices.Length; i++)
                 {
-                    hash = hash * 397 ^ _vertices[i].GetHashCode();
-                    hash = hash * 397 ^ _bulges[i].GetHashCode();
+                    hash = hash * 397 ^ vertices[i].GetHashCode();
+                    hash = hash * 397 ^ bulges[i].GetHashCode();
                 }
 
                 return hash;
@@ -774,7 +780,24 @@ namespace GeometryHelper.Geometry
         {
             try
             {
-                return new GeoPolygonArc2(_vertices, _bulges);
+                int count = _vertices.Length;
+                double closingThreshold = Math.Max(
+                    Tolerance.Global.EqualPoint,
+                    1E-12 * GeoPolyline2.MaxCoordinate(_vertices)
+                );
+
+                // A chain whose last vertex lands within the tolerance (or arithmetic rounding) of its first closes
+                // there, while inner edges and arcs are kept however short.
+                if (count > 1 && _vertices[count - 1].DistanceTo(_vertices[0]) <= closingThreshold)
+                {
+                    count--;
+                }
+
+                return GeoPolygonArc2.FromEdges(
+                    new ArraySegment<GeoPoint2>(_vertices, 0, count),
+                    new ArraySegment<double>(_bulges, 0, count),
+                    default(Tolerance)
+                );
             }
             catch (ArgumentException exception)
             {
@@ -820,12 +843,16 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Translates a chain by a vector.
         /// </summary>
-        public static GeoPolylineArc2 operator +(GeoPolylineArc2 chain, GeoVector2 vector) => chain.Translate(vector);
+        /// <exception cref="ArgumentNullException">Thrown when the chain is null.</exception>
+        public static GeoPolylineArc2 operator +(GeoPolylineArc2 chain, GeoVector2 vector) =>
+            (chain ?? throw new ArgumentNullException(nameof(chain))).Translate(vector);
 
         /// <summary>
         /// Translates a chain against a vector.
         /// </summary>
-        public static GeoPolylineArc2 operator -(GeoPolylineArc2 chain, GeoVector2 vector) => chain.Translate(-vector);
+        /// <exception cref="ArgumentNullException">Thrown when the chain is null.</exception>
+        public static GeoPolylineArc2 operator -(GeoPolylineArc2 chain, GeoVector2 vector) =>
+            (chain ?? throw new ArgumentNullException(nameof(chain))).Translate(-vector);
 
         #endregion
 

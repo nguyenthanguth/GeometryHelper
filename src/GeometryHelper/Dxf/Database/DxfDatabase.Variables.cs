@@ -454,11 +454,16 @@ namespace GeometryHelper.Dxf
                 && root.GetAt(VariableDictionary) is DxfDBDictionary variables
             )
             {
-                if (make && !File.ListDictionaryVariables())
+                if (make)
                 {
-                    throw new InvalidOperationException(
-                        "The file has no CLASSES section to list DICTIONARYVAR, which a variable kept out of the header is."
-                    );
+                    if (!File.ListDictionaryVariables())
+                    {
+                        throw new InvalidOperationException(
+                            "The file has no CLASSES section to list DICTIONARYVAR, which a variable kept out of the header is."
+                        );
+                    }
+
+                    File.CountClass("DICTIONARYVAR");
                 }
 
                 return variables;
@@ -484,6 +489,8 @@ namespace GeometryHelper.Dxf
                     "The file has no CLASSES section to list DICTIONARYVAR, which a variable kept out of the header is."
                 );
             }
+
+            File.CountClass("DICTIONARYVAR");
 
             DxfItem made = root.Add(VariableDictionary, "DICTIONARY", b =>
             {
@@ -655,6 +662,8 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(value));
             }
 
+            DxfTypedValue.CheckSingleLine(value, nameof(value));
+
             if (value.Trim().Length == 0)
             {
                 throw new ArgumentException(name + " is a name, and not an empty one.", nameof(value));
@@ -673,7 +682,10 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(value));
             }
 
-            if (!IsCenterExpression(value))
+            DxfTypedValue.CheckSingleLine(value, nameof(value));
+            string trimmed = value.Trim();
+
+            if (!IsCenterExpression(trimmed))
             {
                 throw new ArgumentException(
                     name + " is a number of drawing units, or a number and x for times the diameter: " + value + ".",
@@ -681,9 +693,9 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (!string.Equals(value, now, StringComparison.Ordinal))
+            if (!string.Equals(trimmed, now, StringComparison.Ordinal))
             {
-                SetVariable(name, value);
+                SetVariable(name, trimmed);
             }
         }
 

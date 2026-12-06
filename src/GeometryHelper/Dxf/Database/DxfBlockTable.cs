@@ -3865,6 +3865,11 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(entitiesToMove));
             }
 
+            if (Gone)
+            {
+                throw new InvalidOperationException("The block " + Name + " is erased, and is not changed.");
+            }
+
             DxfSpace space = Space;
 
             if (space == null)
@@ -3935,6 +3940,11 @@ namespace GeometryHelper.Dxf
             foreach (DxfEntity entity in moving)
             {
                 entity.Bind(_file.Move(entity.Item, space));
+
+                if (entity is DxfAttributeDefinition)
+                {
+                    MarkHasAttributeDefinitions();
+                }
             }
         }
 
@@ -3974,14 +3984,8 @@ namespace GeometryHelper.Dxf
             DxfFile.Usage usage = _file.UsageOfRecords();
 
             if (
-                (
-                    usage.MayDraw(name)
-                    && _file.Names(
-                        Naming,
-                        (type, code) => code == 2 && (type == "INSERT" || type == "DIMENSION" || type == "ACAD_TABLE"),
-                        name
-                    )
-                ) || NamedAsArrow(name, usage)
+                (usage.MayDraw(name) && _file.Names(Naming, (type, code) => code == 2 && NamesBlockEntity(type), name))
+                || NamedAsArrow(name, usage)
             )
             {
                 throw new InvalidOperationException(
@@ -4064,16 +4068,7 @@ namespace GeometryHelper.Dxf
             _file.Rename(
                 Naming,
                 (type, code) =>
-                    (
-                        code == 2
-                        && (
-                            type == "INSERT"
-                            || type == "DIMENSION"
-                            || type == "ACAD_TABLE"
-                            || type == "BLOCK"
-                            || type == "BLOCK_RECORD"
-                        )
-                    )
+                    (code == 2 && (NamesBlockEntity(type) || type == "BLOCK" || type == "BLOCK_RECORD"))
                     || (code == 3 && type == "BLOCK")
                     || (type == "DIMSTYLE" && code >= 5 && code <= 7),
                 0,
@@ -4746,6 +4741,11 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            if (Gone)
+            {
+                throw new InvalidOperationException("The block " + Name + " is erased, and is not changed.");
+            }
+
             DxfSpace space = Space;
 
             if (space == null)
@@ -4781,7 +4781,28 @@ namespace GeometryHelper.Dxf
             // A block given an attribute definition says so (flag 2 of its BLOCK), as AutoCAD 2021 marks one, model space too,
             // the definition constant or not, and keeps the mark when the definition goes: without it AutoCAD takes no value
             // a multileader gives the block's attributes (check P4b).
-            if (entity is DxfAttributeDefinition && _block?.Head != null && (Flags & 2) == 0)
+            if (entity is DxfAttributeDefinition)
+            {
+                MarkHasAttributeDefinitions();
+            }
+
+            // A text made in code is placed about its second point by the drawing's fonts, where it has them; a copy keeps its place.
+            if (madeInCode && entity is DxfDBText placed)
+            {
+                placed.Realign();
+            }
+        }
+
+        internal static bool NamesBlockEntity(string type) =>
+            type == "INSERT"
+            || type == "DIMENSION"
+            || type == "ARC_DIMENSION"
+            || type == "LARGE_RADIAL_DIMENSION"
+            || type == "ACAD_TABLE";
+
+        private void MarkHasAttributeDefinitions()
+        {
+            if (_block?.Head != null && (Flags & 2) == 0)
             {
                 _file.SetValues(
                     _block.Head,
@@ -4789,12 +4810,6 @@ namespace GeometryHelper.Dxf
                     BlockOrder,
                     false
                 );
-            }
-
-            // A text made in code is placed about its second point by the drawing's fonts, where it has them; a copy keeps its place.
-            if (madeInCode && entity is DxfDBText placed)
-            {
-                placed.Realign();
             }
         }
 

@@ -28,8 +28,12 @@ namespace GeometryHelper.Geometry
         public double Radius { get; }
 
         /// <summary>
-        /// Gets the angle the arc starts at, in radians, measured counter-clockwise from the X axis and
-        /// wrapped into the range from zero to a full turn.
+        /// Gets the angle the arc starts at, in radians, measured counter-clockwise from the X axis.
+        /// Arcs built from angles hold it wrapped in [0, 2π); arcs built from a bulge
+        /// (<see cref="FromBulge(GeoPoint2, GeoPoint2, double)"/>), rotated with
+        /// <see cref="RotateBy(double, GeoPoint2)"/>, or carried by a transformation
+        /// (<see cref="TransformBy(GeoTransform2)"/>) keep the raw angle so derived endpoints do not lose a
+        /// digit on flat arcs of large radius.
         /// </summary>
         public double StartAngle { get; }
 
@@ -61,9 +65,9 @@ namespace GeometryHelper.Geometry
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius is not a positive number, or an angle is not a number.</exception>
         public GeoArc2(GeoPoint2 center, double radius, double startAngle, double endAngle, bool clockwise)
         {
-            RequirePositive(radius, nameof(radius));
-            RequireNumber(startAngle, nameof(startAngle));
-            RequireNumber(endAngle, nameof(endAngle));
+            Guard.Positive(radius, nameof(radius), "An arc must have a positive radius.");
+            Guard.Finite(startAngle, nameof(startAngle), "An angle must be a number.");
+            Guard.Finite(endAngle, nameof(endAngle), "An angle must be a number.");
 
             Center = center;
             Radius = radius;
@@ -243,11 +247,11 @@ namespace GeometryHelper.Geometry
         /// radius is c (1 + b²) / 4|b|, worked out so that neither cancels: the chord of 200 000 with a bulge of
         /// 1 - 1E-8 has its centre 0.001 off the chord.
         /// </remarks>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the bulge is zero or not a number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the bulge is zero, not a finite number, or a large bulge (magnitude above 0.5) whose arc radius or centre overflows finite numbers.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the two points are the same, so there is no chord to bulge.</exception>
         public static GeoArc2 FromBulge(GeoPoint2 start, GeoPoint2 end, double bulge)
         {
-            if (double.IsNaN(bulge) || bulge == 0.0)
+            if (!(Math.Abs(bulge) <= double.MaxValue) || bulge == 0.0)
             {
                 throw new ArgumentOutOfRangeException(
                     nameof(bulge),
@@ -278,13 +282,29 @@ namespace GeometryHelper.Geometry
             if (magnitude <= 0.5)
             {
                 radius = Math.Abs(chordLength / (2.0 * Math.Sin(sweep * 0.5)));
+
+                if (!(radius <= 1E150))
+                {
+                    return FromExtremeBulge(start, end, bulge);
+                }
+
                 apothem =
                     Math.Sqrt(Math.Max(0.0, radius * radius - chordLength * chordLength * 0.25)) * Math.Sign(bulge);
             }
-            else
+            else if (magnitude <= 1E300)
             {
                 radius = chordLength * (1.0 / magnitude + magnitude) * 0.25;
+
+                if (!(radius <= 1E300))
+                {
+                    return FromExtremeBulge(start, end, bulge);
+                }
+
                 apothem = chordLength * (1.0 - bulge) * ((1.0 + bulge) / (4.0 * bulge));
+            }
+            else
+            {
+                return FromExtremeBulge(start, end, bulge);
             }
 
             GeoVector2 unit = chord.Multiply(1.0 / chordLength);
@@ -292,6 +312,46 @@ namespace GeometryHelper.Geometry
 
             GeoPoint2 middleOfChord = new GeoPoint2((start.X + end.X) * 0.5, (start.Y + end.Y) * 0.5);
             GeoPoint2 center = middleOfChord.Add(toCenter);
+
+            return new GeoArc2(center, radius, AngleOf(center, start), sweep, sweep < 0.0, true);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static GeoArc2 FromExtremeBulge(GeoPoint2 start, GeoPoint2 end, double bulge)
+        {
+            GeoVector2 chord = start.GetVectorTo(end);
+            double chordLength = chord.Length;
+            double sweep = 4.0 * Math.Atan(bulge);
+            double magnitude = Math.Abs(bulge);
+            double radius;
+            double apothem;
+
+            if (magnitude <= 0.5)
+            {
+                radius = Math.Abs(chordLength / (2.0 * Math.Sin(sweep * 0.5)));
+                double ratio = chordLength * 0.5 / radius;
+                apothem = radius * Math.Sqrt(Math.Max(0.0, 1.0 - ratio * ratio)) * Math.Sign(bulge);
+            }
+            else
+            {
+                double quarterChord = chordLength * 0.25;
+                radius = quarterChord * (1.0 / magnitude + magnitude);
+                apothem = quarterChord * (1.0 - bulge) * (1.0 / bulge + 1.0);
+            }
+
+            GeoVector2 unit = chord.Multiply(1.0 / chordLength);
+            GeoVector2 toCenter = new GeoVector2(-unit.Y, unit.X).Multiply(apothem);
+            GeoPoint2 middleOfChord = new GeoPoint2((start.X + end.X) * 0.5, (start.Y + end.Y) * 0.5);
+            GeoPoint2 center = middleOfChord.Add(toCenter);
+
+            if (magnitude > 0.5 && start.IsValid && end.IsValid && (!Guard.IsFinite(radius) || !center.IsValid))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(bulge),
+                    bulge,
+                    "The arc radius or centre overflows finite numbers."
+                );
+            }
 
             return new GeoArc2(center, radius, AngleOf(center, start), sweep, sweep < 0.0, true);
         }
@@ -394,6 +454,11 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public double GetParameterAtPoint(GeoPoint2 point, Tolerance tolerance)
         {
+            if (!point.IsValid || !Center.IsValid)
+            {
+                return double.NaN;
+            }
+
             GeoVector2 fromCenter = Center.GetVectorTo(point);
 
             if (fromCenter.Length <= tolerance.EqualPoint)
@@ -468,12 +533,25 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="angleRad">The angle in radians, counter-clockwise.</param>
         /// <param name="center">The point to turn about.</param>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="angleRad"/> is not a finite number.</exception>
+        [System.Runtime.CompilerServices.MethodImpl(
+            System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
         public GeoArc2 RotateBy(double angleRad, GeoPoint2 center)
         {
+            if (!(Math.Abs(angleRad) <= double.MaxValue))
+            {
+                ThrowInvalidAngle(angleRad);
+            }
+
             GeoVector2 fromCenter = center.GetVectorTo(Center).RotateBy(angleRad);
 
             return new GeoArc2(center.Add(fromCenter), Radius, StartAngle + angleRad, SweptAngle, IsClockwise, true);
         }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void ThrowInvalidAngle(double angleRad) =>
+            Guard.Finite(angleRad, nameof(angleRad), "An angle must be a number.");
 
         /// <summary>
         /// Applies a transformation to this arc.
@@ -966,9 +1044,11 @@ namespace GeometryHelper.Geometry
         {
             return Center.IsEqualTo(other.Center, tolerance)
                 && Math.Abs(Radius - other.Radius) <= tolerance.EqualPoint
+                && (SweptAngle > 0.0) == (other.SweptAngle > 0.0)
+                && (SweptAngle < 0.0) == (other.SweptAngle < 0.0)
+                && Math.Abs(SweptAngle - other.SweptAngle) < Math.PI
                 && StartPoint.IsEqualTo(other.StartPoint, tolerance)
-                && EndPoint.IsEqualTo(other.EndPoint, tolerance)
-                && Math.Sign(SweptAngle) == Math.Sign(other.SweptAngle);
+                && EndPoint.IsEqualTo(other.EndPoint, tolerance);
         }
 
         /// <summary>
@@ -1024,6 +1104,28 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         private static double Wrap(double angle)
         {
+            if (angle >= 0.0 && angle < FullTurn)
+            {
+                return angle;
+            }
+
+            if (angle >= FullTurn && angle < FullTurn * 2.0)
+            {
+                double shifted = angle - FullTurn;
+                return shifted < FullTurn ? shifted : 0.0;
+            }
+
+            if (angle < 0.0 && angle >= -FullTurn)
+            {
+                double shifted = angle + FullTurn;
+                return shifted < FullTurn ? shifted : 0.0;
+            }
+
+            if (!(Math.Abs(angle) <= double.MaxValue))
+            {
+                return double.NaN;
+            }
+
             double wrapped = angle % FullTurn;
 
             if (wrapped < 0.0)
@@ -1032,22 +1134,6 @@ namespace GeometryHelper.Geometry
             }
 
             return wrapped < FullTurn ? wrapped : 0.0;
-        }
-
-        private static void RequirePositive(double value, string name)
-        {
-            if (double.IsNaN(value) || double.IsInfinity(value) || value <= 0.0)
-            {
-                throw new ArgumentOutOfRangeException(name, "An arc must have a positive radius.");
-            }
-        }
-
-        private static void RequireNumber(double value, string name)
-        {
-            if (double.IsNaN(value) || double.IsInfinity(value))
-            {
-                throw new ArgumentOutOfRangeException(name, "An angle must be a number.");
-            }
         }
 
         #endregion

@@ -499,26 +499,7 @@ namespace GeometryHelper.Dwg
 
                 if ((value.Flags & 1) == 0)
                 {
-                    switch (value.Type)
-                    {
-                        case 0:
-                        case 1:
-                            value.Long = table.Int(91);
-                            break;
-                        case 2:
-                            value.Double = table.Double(140);
-                            break;
-                        default:
-                            var text = new StringBuilder();
-
-                            while (table.At(2))
-                            {
-                                text.Append(table.Text(2));
-                            }
-
-                            value.Text = text.Append(table.Text(1)).ToString();
-                            break;
-                    }
+                    ReadCellValuePayload(table, value);
                 }
 
                 value.Unit = table.Int(94);
@@ -695,7 +676,7 @@ namespace GeometryHelper.Dwg
             {
                 T(column.Name);
                 _data.BitLong(column.Custom);
-                _data.BitLong(0);
+                WriteCustomData(column.Items);
                 WriteCellStyle(column.Style);
                 _data.BitLong(column.StyleId);
                 _data.BitDouble(column.Size);
@@ -713,15 +694,16 @@ namespace GeometryHelper.Dwg
                 }
 
                 _data.BitLong(row.Custom);
-                _data.BitLong(0);
+                WriteCustomData(row.Items);
                 WriteCellStyle(row.Style);
                 _data.BitLong(row.StyleId);
                 _data.BitDouble(row.Size);
             }
 
-            _data.BitLong(content.Fields.Count);
+            List<ulong> fields = content.Fields.FindAll(handle => _written.Contains(handle));
+            _data.BitLong(fields.Count);
 
-            foreach (ulong field in content.Fields)
+            foreach (ulong field in fields)
             {
                 H(3, field);
             }
@@ -771,7 +753,7 @@ namespace GeometryHelper.Dwg
                 {
                     WriteValue(content.Value);
                 }
-                else
+                else if (content.Type == 2 || content.Type == 4)
                 {
                     H(5, content.Handle);
                 }
@@ -879,23 +861,14 @@ namespace GeometryHelper.Dwg
                     var item = new Cursor(groups.GetRange(i + 2, groups.Count - i - 2));
                     var found = new DwgCellValue { Flags = item.Int(93), Type = item.Int(90) };
 
-                    switch (found.Type)
+                    if ((found.Flags & 1) == 0)
                     {
-                        case 0:
-                        case 1:
-                            found.Long = item.Int(91);
-                            break;
-                        case 2:
-                            found.Double = item.Double(140);
-                            break;
-                        default:
-                            found.Text = item.Text(1);
-                            break;
+                        ReadCellValuePayload(item, found);
                     }
 
                     found.Unit = item.Int(94);
                     found.Format = item.Text(300);
-                    found.Shown = item.Text(302);
+                    found.Shown = ReadChunkedText(item, 303, 302);
                     cell.Add(new KeyValuePair<string, DwgCellValue>(name, found));
                 }
             }
@@ -1535,33 +1508,7 @@ namespace GeometryHelper.Dwg
                     Type = g.Int(90),
                 };
 
-                switch (kept.Type)
-                {
-                    case 0:
-                    case 1:
-                        kept.Long = g.Int(91);
-                        break;
-                    case 2:
-                        kept.Double = g.Double(140);
-                        break;
-                    case 8:
-                    case 16:
-                    case 32:
-                        PointOrDateOf(g, kept);
-                        break;
-                    default:
-                        // The chunks of 250 characters of a long text are in 2 and its last part in 1.
-                        var words = new StringBuilder();
-
-                        while (g.At(2))
-                        {
-                            words.Append(g.Text(2));
-                        }
-
-                        kept.Text = words.Append(g.Text(1)).ToString();
-                        break;
-                }
-
+                ReadCellValuePayload(g, kept);
                 return kept;
             }
 
@@ -1569,47 +1516,53 @@ namespace GeometryHelper.Dwg
 
             if ((value.Flags & 1) == 0)
             {
-                switch (value.Type)
-                {
-                    case 0:
-                    case 1:
-                        value.Long = g.Int(91);
-                        break;
-                    case 2:
-                        value.Double = g.Double(140);
-                        break;
-                    case 8:
-                    case 16:
-                    case 32:
-                        PointOrDateOf(g, value);
-                        break;
-                    default:
-                        var text = new StringBuilder();
-
-                        while (g.At(2))
-                        {
-                            text.Append(g.Text(2));
-                        }
-
-                        value.Text = text.Append(g.Text(1)).ToString();
-                        break;
-                }
+                ReadCellValuePayload(g, value);
             }
 
             value.Unit = g.Int(94);
             value.Format = g.Text(300);
-
-            // The text it shows is cut into chunks of 250 characters in 303, the last part in 302, as the text is in 2 and 1.
-            var shown = new StringBuilder();
-
-            while (g.At(303))
-            {
-                shown.Append(g.Text(303));
-            }
-
-            value.Shown = shown.Append(g.Text(302)).ToString();
+            value.Shown = ReadChunkedText(g, 303, 302);
             Need(g, 304);
             return value;
+        }
+
+        /// <summary>Reads the typed payload of a <see cref="DwgCellValue"/> from <paramref name="g"/>: integer (0/1), double (2), date (8), 2D/3D point (16/32), object handle (64) or chunked string (default).</summary>
+        private static void ReadCellValuePayload(Cursor g, DwgCellValue value)
+        {
+            switch (value.Type)
+            {
+                case 0:
+                case 1:
+                    value.Long = g.Int(91);
+                    break;
+                case 2:
+                    value.Double = g.Double(140);
+                    break;
+                case 8:
+                case 16:
+                case 32:
+                    PointOrDateOf(g, value);
+                    break;
+                case 64:
+                    value.Handle = g.Handle(330);
+                    break;
+                default:
+                    value.Text = ReadChunkedText(g, 2, 1);
+                    break;
+            }
+        }
+
+        /// <summary>Reads a text split into 250-character chunks under <paramref name="pieceCode"/> followed by its last part under <paramref name="lastCode"/>.</summary>
+        private static string ReadChunkedText(Cursor g, int pieceCode, int lastCode)
+        {
+            var words = new StringBuilder();
+
+            while (g.At(pieceCode))
+            {
+                words.Append(g.Text(pieceCode));
+            }
+
+            return words.Append(g.Text(lastCode)).ToString();
         }
 
         /// <summary>

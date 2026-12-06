@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using GeometryHelper;
 using GeometryHelper.Core;
 
@@ -352,7 +353,8 @@ namespace GeometryHelper.Geometry
         /// Returns the string representation of the vector.
         /// </summary>
         /// <returns>A string representation formatted as (X, Y).</returns>
-        public override string ToString() => $"({X:0.###}, {Y:0.###})";
+        public override string ToString() =>
+            string.Format(CultureInfo.InvariantCulture, "({0:0.###}, {1:0.###})", X, Y);
 
         /// <summary>
         /// Puts this vector of the plane back into space, parallel to the plane of a frame.

@@ -3034,6 +3034,29 @@ namespace GeometryHelper.Dxf
             }
 
             written.Sort((a, b) => string.CompareOrdinal(a.Key, b.Key));
+            var writtenKeys = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (KeyValuePair<string, List<KeyValuePair<int, string>>> record in written)
+            {
+                writtenKeys.Add(record.Key);
+            }
+
+            var stale = new List<string>();
+
+            foreach (DxfDBDictionaryEntry entry in records)
+            {
+                if (!writtenKeys.Contains(entry.Key) && !block.NodeIds.Contains(entry.Key))
+                {
+                    stale.Add(entry.Key);
+                }
+            }
+
+            stale.Sort(StringComparer.Ordinal);
+
+            foreach (string key in stale)
+            {
+                records.Remove(key);
+            }
 
             foreach (KeyValuePair<string, List<KeyValuePair<int, string>>> record in written)
             {
@@ -3138,6 +3161,9 @@ namespace GeometryHelper.Dxf
             /// <summary>The constraints of the block's associative network, where it has constraint parameters and a network; else null.</summary>
             internal DxfBlockConstraints Constraints { get; private set; }
 
+            /// <summary>The node ids present in the block's evaluation graph.</summary>
+            internal HashSet<string> NodeIds { get; } = new HashSet<string>(StringComparer.Ordinal);
+
             internal static Block Of(DxfBlockTableRecord dynamic)
             {
                 var block = new Block();
@@ -3169,6 +3195,12 @@ namespace GeometryHelper.Dxf
                     string id = DxfDynamicProperties
                         .Text(DxfDynamicProperties.Section(groups, "AcDbEvalExpr"), 90)
                         ?.Trim();
+
+                    if (id != null)
+                    {
+                        block.NodeIds.Add(id);
+                    }
+
                     int before = block.Parameters.Count;
 
                     switch (node.Type)

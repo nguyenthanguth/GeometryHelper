@@ -138,7 +138,7 @@ namespace GeometryHelper.Geometry
         /// Gets the points where this infinite line crosses a triangle, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoTriangle2 triangle, Tolerance tolerance) =>
-            Triangle2.GetIntersections(triangle, this, tolerance);
+            triangle.GetIntersections(this, tolerance);
 
         /// <summary>
         /// Gets the points where this infinite line crosses a face, using the default tolerance.
@@ -371,6 +371,10 @@ namespace GeometryHelper.Geometry
         /// <param name="tolerance">The tolerance.</param>
         /// <exception cref="ArgumentNullException">Thrown when the face is null.</exception>
         public bool TryIntersectWith(GeoFace2 face, out GeoPoint2[] intersections, Tolerance tolerance) =>
-            face.TryIntersectWith(this, out intersections, tolerance);
+            (face ?? throw new ArgumentNullException(nameof(face))).TryIntersectWith(
+                this,
+                out intersections,
+                tolerance
+            );
     }
 }

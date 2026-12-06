@@ -47,6 +47,12 @@ namespace GeometryHelper.Dxf
                     }
 
                     string handle = HandleOf(record);
+
+                    if (to.Binary && handle == null)
+                    {
+                        continue;
+                    }
+
                     int at = record.Groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbModelerGeometry");
 
                     if (at < 0)
@@ -189,14 +195,27 @@ namespace GeometryHelper.Dxf
             return bytes == null ? null : AcisReader.FromSab(bytes);
         }
 
-        /// <summary>The bytes of the ACIS data a record of the data store holds: its size (94) and its hex lines (310); null where it has none or is cut short.</summary>
+        /// <summary>The bytes of the ACIS data a record of the data store holds: its size (94) and its hex lines (310) under <c>ASM_Data</c>; null where it has none or is invalid.</summary>
         private static byte[] StoredSab(Record data)
         {
             var hex = new StringBuilder();
             int size = -1;
+            bool named = data.Groups.Exists(g => g.Code == 2);
+            bool inAsm = !named;
 
             foreach (Group group in data.Groups)
             {
+                if (group.Code == 2)
+                {
+                    inAsm = group.Value.Trim() == "ASM_Data";
+                    continue;
+                }
+
+                if (!inAsm)
+                {
+                    continue;
+                }
+
                 if (group.Code == 94)
                 {
                     int.TryParse(group.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out size);
@@ -207,7 +226,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (size <= 0 || hex.Length < 2 * size)
+            if (size <= 0 || (long)hex.Length < 2L * size)
             {
                 return null;
             }
@@ -216,7 +235,17 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < size; i++)
             {
-                bytes[i] = byte.Parse(hex.ToString(2 * i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                if (
+                    !byte.TryParse(
+                        hex.ToString(2 * i, 2),
+                        NumberStyles.HexNumber,
+                        CultureInfo.InvariantCulture,
+                        out bytes[i]
+                    )
+                )
+                {
+                    return null;
+                }
             }
 
             return bytes;

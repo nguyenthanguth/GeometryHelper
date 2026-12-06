@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
@@ -94,6 +95,7 @@ namespace GeometryHelper.Dxf
                     throw new ArgumentNullException(nameof(value));
                 }
 
+                DxfTypedValue.CheckSingleLine(value, nameof(value));
                 Change(m => m.SetHead(3, value));
             }
         }
@@ -332,8 +334,19 @@ namespace GeometryHelper.Dxf
         /// <param name="rowTypes">The kinds, one or more of the three.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the lines or the kinds are none or hold a flag none of their own has.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
-        public void SetGridLineWeight(DxfLineWeight lineWeight, DxfGridLineType borders, DxfRowType rowTypes) =>
+        public void SetGridLineWeight(DxfLineWeight lineWeight, DxfGridLineType borders, DxfRowType rowTypes)
+        {
+            if (!Enum.IsDefined(typeof(DxfLineWeight), lineWeight))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(lineWeight),
+                    lineWeight,
+                    "The lineweight is not one of AutoCAD's lineweights."
+                );
+            }
+
             SetLines(borders, rowTypes, 274, ((int)lineWeight).ToString(CultureInfo.InvariantCulture));
+        }
 
         /// <summary>Gets whether a line of a kind of row is drawn (groups 284 to 289), as AutoCAD's <c>GridVisibility(gridLineType, rowType)</c>; drawn where the record gives none.</summary>
         /// <param name="gridLineType">The line: one of the six.</param>
@@ -426,6 +439,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(format));
             }
 
+            DxfTypedValue.CheckSingleLine(format, nameof(format));
             SetCells(rowTypes, 1, format);
         }
 
@@ -473,7 +487,7 @@ namespace GeometryHelper.Dxf
             bool metric = file.Database == null || file.Database.Measurement == DxfMeasurementValue.Metric;
 
             // One object to take or leave, as styles are read by the threads that copy a drawing at once.
-            Peeked kept = _peeked;
+            Peeked kept = Volatile.Read(ref _peeked);
 
             if (
                 kept == null
@@ -484,7 +498,7 @@ namespace GeometryHelper.Dxf
             )
             {
                 kept = new Peeked(Read(), record, metric);
-                _peeked = kept;
+                Volatile.Write(ref _peeked, kept);
             }
 
             return kept.Model;

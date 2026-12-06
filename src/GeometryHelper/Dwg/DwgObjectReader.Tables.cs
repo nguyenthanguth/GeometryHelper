@@ -404,8 +404,8 @@ namespace GeometryHelper.Dwg
             _object.AddPoint(11, _data.Point3());
             _object.AddPoint(12, _data.Point3());
             double elevation = _data.BitDouble();
-            _data.BitShort();
-            _object.Add(79, 0);
+            int orthoViewType = _data.BitShort();
+            _object.Add(79, orthoViewType);
             _object.Add(146, elevation);
         }
 

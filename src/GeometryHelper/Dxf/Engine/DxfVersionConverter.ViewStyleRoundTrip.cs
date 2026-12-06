@@ -82,10 +82,7 @@ namespace GeometryHelper.Dxf
             );
             _added.Add(dictionaryRecord);
             _added.Add(xrecordRecord);
-            style.Groups.InsertRange(
-                2,
-                new[] { new Group(102, "{ACAD_XDICTIONARY"), new Group(360, dictionary), new Group(102, "}") }
-            );
+            AttachExtensionDictionary(style, dictionary);
         }
 
         private void TakeViewStyleName(Record style, int end)

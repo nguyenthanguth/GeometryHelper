@@ -173,7 +173,19 @@ namespace GeometryHelper.Dxf
             {
                 double start = GetDouble(41, 0.0);
                 double end = GetDouble(42, Turn);
-                return end > start ? end : end + Turn;
+
+                if (end <= start)
+                {
+                    double turns = Math.Floor((start - end) / Turn) + 1.0;
+                    end += turns * Turn;
+
+                    if (end <= start)
+                    {
+                        end += Turn;
+                    }
+                }
+
+                return end;
             }
             set
             {
@@ -501,7 +513,7 @@ namespace GeometryHelper.Dxf
             DxfSpline spline = Spline;
             var offset = (DxfSpline)spline.GetOffsetCurvesGivenPlaneNormal(GetNormal(), offsetDist)[0];
             offset.SetPropertiesFrom(this);
-            offset.XData = XData;
+            offset.WriteXData(XData, false);
             return new DxfCurve[] { offset };
         }
 

@@ -310,10 +310,7 @@ namespace GeometryHelper.Dxf
                 }
             );
             _added.Add(made);
-            entity.Groups.InsertRange(
-                2,
-                new[] { new Group(102, "{ACAD_XDICTIONARY"), new Group(360, dictionaryHandle), new Group(102, "}") }
-            );
+            AttachExtensionDictionary(entity, dictionaryHandle);
         }
 
         #endregion

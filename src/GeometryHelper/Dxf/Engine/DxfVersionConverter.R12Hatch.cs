@@ -46,7 +46,7 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    kept.Add(new Group(1001, group.Value.ToUpperInvariant()));
+                    kept.Add(new Group(1001, R12Name(group.Value, "APPID")));
                     continue;
                 }
 
@@ -95,7 +95,11 @@ namespace GeometryHelper.Dxf
 
             internal bool Failed { get; private set; }
 
+            internal void Fail() => Failed = true;
+
             internal bool Has(int code) => _at < _groups.Count && _groups[_at].Code == code;
+
+            internal bool IsLoopSources(bool lastEdge) => _at < _groups.Count && IsSources(_groups, _at, 4, lastEdge);
 
             internal string Text(int code)
             {
@@ -275,7 +279,7 @@ namespace GeometryHelper.Dxf
                             loops.Add(Whole(1070, reader.Whole(73)));
                             break;
                         case 4:
-                            Spline(reader, loops);
+                            Spline(reader, loops, edge == edges - 1);
                             break;
                         default:
                             return null;
@@ -283,6 +287,12 @@ namespace GeometryHelper.Dxf
                 }
 
                 int sources = reader.Whole(97);
+
+                if (sources < 0)
+                {
+                    return null;
+                }
+
                 loops.Add(Long(sources));
                 var handles = new List<string>(sources);
 
@@ -337,6 +347,12 @@ namespace GeometryHelper.Dxf
             }
 
             int seeds = reader.Whole(98);
+
+            if (seeds < 0)
+            {
+                return null;
+            }
+
             var points = new List<double[]>(seeds);
 
             for (int seed = 0; seed < seeds && !reader.Failed; seed++)
@@ -352,6 +368,7 @@ namespace GeometryHelper.Dxf
             }
 
             var data = new List<Group> { new Group(1001, "ACAD") };
+            _acadApplication = true;
 
             if (solid == 0)
             {
@@ -422,7 +439,7 @@ namespace GeometryHelper.Dxf
 
         // The spline edge of a loop: its degree, whether it is rational and periodic, its knots and control points; the fit points
         // and tangents of AutoCAD's own edge are not written.
-        private void Spline(HatchReader reader, List<Group> to)
+        private void Spline(HatchReader reader, List<Group> to, bool lastEdge)
         {
             to.Add(Whole(1070, reader.Whole(94)));
             int rational = reader.Whole(73);
@@ -430,6 +447,13 @@ namespace GeometryHelper.Dxf
             to.Add(Whole(1070, reader.Whole(74)));
             int knots = reader.Whole(95);
             int controls = reader.Whole(96);
+
+            if (knots < 0 || controls < 0)
+            {
+                reader.Fail();
+                return;
+            }
+
             to.Add(Long(knots));
             to.Add(Long(controls));
 
@@ -449,10 +473,17 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            // The fit points and the tangents, when the edge has any (a count in 97), are read and left out.
-            if (reader.Has(97))
+            // The fit points and the tangents, when the edge has a 97 of its own (not the loop's source count), are read and left out.
+            // In R2010+ a spline edge with 97 = 0 has no 12/22/13/23 tangents; in R2004/R2007 the spline edge has no 97 at all.
+            if (reader.Has(97) && !reader.IsLoopSources(lastEdge))
             {
                 int fits = reader.Whole(97);
+
+                if (fits < 0)
+                {
+                    reader.Fail();
+                    return;
+                }
 
                 for (int i = 0; i < fits && !reader.Failed; i++)
                 {
@@ -460,10 +491,13 @@ namespace GeometryHelper.Dxf
                     reader.Real(21);
                 }
 
-                reader.Real(12);
-                reader.Real(22);
-                reader.Real(13);
-                reader.Real(23);
+                if (reader.Has(12))
+                {
+                    reader.Real(12);
+                    reader.Real(22);
+                    reader.Real(13);
+                    reader.Real(23);
+                }
             }
         }
 
@@ -524,12 +558,29 @@ namespace GeometryHelper.Dxf
         /// <summary>Gives an entity a hatch follows the extended data AutoCAD gives it: the hatches that follow it.</summary>
         private void AddBounds(Record entity, List<string> hatches)
         {
-            entity.Groups.Add(new Group(1001, "ACAD"));
-            entity.Groups.Add(new Group(1000, "ASC_BOUNDS"));
-            entity.Groups.Add(new Group(1002, "{"));
-            entity.Groups.Add(Whole(1070, 19));
-            entity.Groups.AddRange(hatches.Select(h => new Group(1005, h)));
-            entity.Groups.Add(new Group(1002, "}"));
+            _acadApplication = true;
+            var info = new List<Group>(hatches.Count + 4)
+            {
+                new Group(1000, "ASC_BOUNDS"),
+                new Group(1002, "{"),
+                Whole(1070, 19),
+            };
+            info.AddRange(hatches.Select(h => new Group(1005, h)));
+            info.Add(new Group(1002, "}"));
+
+            int app = entity.Groups.FindIndex(g =>
+                g.Code == 1001 && string.Equals(g.Value, "ACAD", StringComparison.OrdinalIgnoreCase)
+            );
+
+            if (app < 0)
+            {
+                entity.Groups.Add(new Group(1001, "ACAD"));
+                entity.Groups.AddRange(info);
+                return;
+            }
+
+            int next = entity.Groups.FindIndex(app + 1, g => g.Code == 1001);
+            entity.Groups.InsertRange(next < 0 ? entity.Groups.Count : next, info);
         }
 
         /// <summary>A whole number under the code 1071, as AutoCAD writes the long integers of extended data, padded like the codes 90 to 99.</summary>

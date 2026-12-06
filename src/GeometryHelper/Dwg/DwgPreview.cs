@@ -70,7 +70,7 @@ namespace GeometryHelper.Dwg
             if (
                 seeker <= 0
                 || seeker + Start.Length + 5 + End.Length > file.LongLength
-                || !Matches(file, seeker, Start)
+                || !DwgContainer.Matches(file, seeker, Start)
             )
             {
                 return null;
@@ -79,7 +79,11 @@ namespace GeometryHelper.Dwg
             long size = (uint)BitConverter.ToInt32(file, (int)seeker + Start.Length);
             long total = Start.Length + 4 + size + End.Length;
 
-            if (size < 1 || seeker + total > file.LongLength || !Matches(file, seeker + total - End.Length, End))
+            if (
+                size < 1
+                || seeker + total > file.LongLength
+                || !DwgContainer.Matches(file, seeker + total - End.Length, End)
+            )
             {
                 return null;
             }
@@ -95,7 +99,12 @@ namespace GeometryHelper.Dwg
         /// </summary>
         public static byte[] Image(byte[] block)
         {
-            if (block == null || block.Length < Start.Length + 5 + End.Length)
+            if (
+                block == null
+                || block.Length < Start.Length + 5 + End.Length
+                || !DwgContainer.Matches(block, 0, Start)
+                || !DwgContainer.Matches(block, block.Length - End.Length, End)
+            )
             {
                 return null;
             }
@@ -108,8 +117,31 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
-            // The places are those in the file: the first image follows the list, which says where the section begins.
-            long origin = (uint)BitConverter.ToInt32(block, list + 1) - (list + (count * 9));
+            // The places are those in the file: the first non-empty image follows the list, which says where the section begins.
+            long firstStart = long.MaxValue;
+
+            for (int i = 0; i < count; i++)
+            {
+                int at = list + (i * 9);
+                long entrySize = (uint)BitConverter.ToInt32(block, at + 5);
+
+                if (entrySize > 0)
+                {
+                    long entryStart = (uint)BitConverter.ToInt32(block, at + 1);
+
+                    if (entryStart < firstStart)
+                    {
+                        firstStart = entryStart;
+                    }
+                }
+            }
+
+            if (firstStart == long.MaxValue)
+            {
+                return null;
+            }
+
+            long origin = firstStart - (list + (count * 9));
             byte[] bitmap = null;
             byte[] png = null;
 
@@ -120,7 +152,12 @@ namespace GeometryHelper.Dwg
                 long from = (uint)BitConverter.ToInt32(block, at + 1) - origin;
                 long size = (uint)BitConverter.ToInt32(block, at + 5);
 
-                if (kind == HeaderKind || size <= 0 || from < list || from + size > block.Length - End.Length)
+                if (
+                    (kind != BitmapKind && kind != PngKind)
+                    || size <= 0
+                    || from < list
+                    || size > (block.Length - End.Length) - from
+                )
                 {
                     continue;
                 }
@@ -132,7 +169,7 @@ namespace GeometryHelper.Dwg
                 {
                     bitmap = image;
                 }
-                else if (kind == PngKind)
+                else
                 {
                     png = image;
                 }
@@ -192,19 +229,6 @@ namespace GeometryHelper.Dwg
             preview.Write(new byte[HeaderSize], 0, HeaderSize);
             preview.Write(End, 0, End.Length);
             return preview.ToArray();
-        }
-
-        private static bool Matches(byte[] file, long at, byte[] sentinel)
-        {
-            for (int i = 0; i < sentinel.Length; i++)
-            {
-                if (file[at + i] != sentinel[i])
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
     }
 }

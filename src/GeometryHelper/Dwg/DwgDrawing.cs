@@ -102,8 +102,13 @@ namespace GeometryHelper.Dwg
         public static DwgDrawing Parse(string text, ProgressSteps progress)
         {
             int source = SourceOf(text);
-            var builder = new Builder(source > 0 && source < 1021);
-            int at = 0;
+            return Parse(text, progress, source > 0 && source < 1021);
+        }
+
+        internal static DwgDrawing Parse(string text, ProgressSteps progress, bool decodeEscapes)
+        {
+            var builder = new Builder(decodeEscapes);
+            int at = text.Length > 0 && text[0] == '﻿' ? 1 : 0;
             int count = 0;
             progress?.Stage(0.0, 0.50);
 
@@ -167,8 +172,9 @@ namespace GeometryHelper.Dwg
         /// </summary>
         internal static DwgDrawing ParseConverted(DxfFile file, int target, IList<string> told, ProgressSteps progress)
         {
-            // After conversion to target (AC1015..AC1027), $ACADVER is target; R2004 (1018) and older decode escapes.
-            var builder = new Builder(target < 1021);
+            // Escapes (\U+XXXX, \M+...) come from the source file when it is R2004 (1018) or older, not from the target version.
+            int source = DxfVersions.Number(file.CurrentVersion());
+            var builder = new Builder(source > 0 && source < 1021);
             DxfVersionConverter.ConvertGroups(file, target, told, progress, builder.Add);
             return builder.Finish(progress);
         }
@@ -184,7 +190,7 @@ namespace GeometryHelper.Dwg
                 return -1;
             }
 
-            int at = 0;
+            int at = text.Length > 0 && text[0] == '\uFEFF' ? 1 : 0;
 
             while (at < text.Length)
             {
@@ -262,13 +268,16 @@ namespace GeometryHelper.Dwg
             private bool _inAcdsRecord;
             private ulong _acdsHandle;
             private int _acdsSize;
+            private string _acdsProp;
             private List<byte> _acdsBytes;
+            private readonly HashSet<ulong> _acdsHandles = new HashSet<ulong>();
             private int _thumbSize = -1;
             private List<byte> _thumbBytes;
             private DwgRecord _record;
             private DwgRecord _table;
             private DwgRecord _holder;
             private DwgRecord _block;
+            private bool _inModelerGeometry;
 
             internal Builder(bool decodeEscapes)
             {
@@ -277,9 +286,18 @@ namespace GeometryHelper.Dwg
 
             internal void Add(int code, string value)
             {
-                if (_decodeEscapes && value.IndexOf('\\') >= 0)
+                if (_decodeEscapes && value.IndexOf('\\') >= 0 && !(_inModelerGeometry && (code == 1 || code == 3)))
                 {
                     value = DxfReader.Decode(value);
+                }
+
+                if (code == 0)
+                {
+                    _inModelerGeometry = false;
+                }
+                else if (code == 100)
+                {
+                    _inModelerGeometry = value.Trim() == "AcDbModelerGeometry";
                 }
 
                 if (_expectSectionName)
@@ -396,7 +414,11 @@ namespace GeometryHelper.Dwg
                         _drawing.Thumbnail = _thumbBytes.GetRange(0, _thumbSize).ToArray();
                     }
                 }
-                else if (_section != "HEADER")
+                else if (_section == "HEADER")
+                {
+                    FlushCustomTag();
+                }
+                else
                 {
                     FlushRecord();
                 }
@@ -413,11 +435,26 @@ namespace GeometryHelper.Dwg
                 _block = null;
             }
 
+            private void FlushCustomTag()
+            {
+                if (_customTag != null)
+                {
+                    _drawing.CustomProperties.Add(new KeyValuePair<string, string>(_customTag, string.Empty));
+                    _customTag = null;
+                }
+            }
+
             private void AddHeader(int code, string value)
             {
                 if (code == 9)
                 {
                     string name = value.Trim().TrimStart('$');
+
+                    if (_customTag != null && name != "CUSTOMPROPERTY")
+                    {
+                        FlushCustomTag();
+                    }
+
                     _headerVar = name;
                     _headerGroups = new List<KeyValuePair<int, string>>();
 
@@ -457,6 +494,7 @@ namespace GeometryHelper.Dwg
                         _inAcdsRecord = true;
                         _acdsHandle = 0;
                         _acdsSize = -1;
+                        _acdsProp = null;
                         _acdsBytes = new List<byte>();
                     }
 
@@ -470,14 +508,25 @@ namespace GeometryHelper.Dwg
 
                 switch (code)
                 {
+                    case 2:
+                        _acdsProp = value.Trim();
+                        break;
                     case 320:
-                        _acdsHandle = DwgRecord.Hex(value);
+                        if (_acdsProp == null || _acdsProp == "AcDbDs::ID")
+                        {
+                            _acdsHandle = DwgRecord.Hex(value);
+                        }
+
                         break;
                     case 94:
-                        _acdsSize = DwgRecord.Int(value);
+                        if (_acdsProp == null || _acdsProp == "ASM_Data")
+                        {
+                            _acdsSize = DwgRecord.Int(value);
+                        }
+
                         break;
                     case 310:
-                        if (_acdsSize >= 0)
+                        if ((_acdsProp == null || _acdsProp == "ASM_Data") && _acdsSize >= 0)
                         {
                             _acdsBytes.AddRange(DwgObjectWriter.Unhex(value));
                         }
@@ -495,12 +544,7 @@ namespace GeometryHelper.Dwg
 
                 _inAcdsRecord = false;
 
-                if (
-                    _acdsHandle != 0
-                    && _acdsSize > 0
-                    && _acdsBytes.Count >= _acdsSize
-                    && !_drawing.AcisData.Exists(data => data.Key == _acdsHandle)
-                )
+                if (_acdsHandle != 0 && _acdsSize > 0 && _acdsBytes.Count >= _acdsSize && _acdsHandles.Add(_acdsHandle))
                 {
                     _drawing.AcisData.Add(
                         new KeyValuePair<ulong, byte[]>(_acdsHandle, _acdsBytes.GetRange(0, _acdsSize).ToArray())
@@ -908,9 +952,13 @@ namespace GeometryHelper.Dwg
                     if (sub.Handle == 0)
                     {
                         sub.Handle = nextHandle();
-                        sub.Owner = entity.Handle;
                         RegisterRecord(sub);
                         DecrementWithoutHandle(sub.Type);
+                    }
+
+                    if (sub.Owner == 0)
+                    {
+                        sub.Owner = entity.Handle;
                     }
 
                     if (sub.Container == 0)
@@ -925,9 +973,13 @@ namespace GeometryHelper.Dwg
                 if (entity.SeqEnd.Handle == 0)
                 {
                     entity.SeqEnd.Handle = nextHandle();
-                    entity.SeqEnd.Owner = entity.Handle;
                     RegisterRecord(entity.SeqEnd);
                     DecrementWithoutHandle(entity.SeqEnd.Type);
+                }
+
+                if (entity.SeqEnd.Owner == 0)
+                {
+                    entity.SeqEnd.Owner = entity.Handle;
                 }
 
                 if (entity.SeqEnd.Container == 0)

@@ -125,7 +125,7 @@ namespace GeometryHelper.Dxf
 
             if (IsFull)
             {
-                return Ellipse(Center, -Normal, Major, Ratio, T0, T1);
+                return Ellipse(Center, -Normal, Major, Ratio, -T1, -T0);
             }
 
             if (Math.Abs(Ratio - 1.0) < 1E-12)

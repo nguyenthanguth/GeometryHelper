@@ -55,6 +55,8 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(sourceFileName));
             }
 
+            DxfTypedValue.CheckSingleLine(sourceFileName, nameof(sourceFileName));
+
             Guard.Positive(size.X, nameof(size), "A picture is some pixels across.");
             Guard.Positive(size.Y, nameof(size), "A picture is some pixels up.");
             _made = new List<KeyValuePair<int, string>>
@@ -89,6 +91,8 @@ namespace GeometryHelper.Dxf
                 {
                     throw new ArgumentNullException(nameof(value));
                 }
+
+                DxfTypedValue.CheckSingleLine(value, nameof(value));
 
                 if (!string.Equals(value, SourceFileName, StringComparison.Ordinal))
                 {
@@ -340,21 +344,7 @@ namespace GeometryHelper.Dxf
             string name = newImagePathName.Substring(newImagePathName.LastIndexOfAny(new[] { '\\', '/' }) + 1);
             int dot = name.LastIndexOf('.');
             name = dot > 0 ? name.Substring(0, dot) : name;
-
-            if (!imageDictionary.Contains(name))
-            {
-                return name;
-            }
-
-            for (long n = 1; ; n++)
-            {
-                string next = name + "_" + n.ToString(CultureInfo.InvariantCulture);
-
-                if (!imageDictionary.Contains(next))
-                {
-                    return next;
-                }
-            }
+            return imageDictionary.UniqueName(name);
         }
 
         /// <summary>Gives the definition as a line for debugging: its type, its handle and its path.</summary>

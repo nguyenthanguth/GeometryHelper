@@ -99,9 +99,14 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            for (int i = 1; i < knots.Count; i++)
+            for (int i = 0; i < knots.Count; i++)
             {
-                if (!(knots[i] >= knots[i - 1]))
+                if (!Guard.IsFinite(knots[i]))
+                {
+                    throw new InvalidOperationException("The knots of the spline must be finite numbers.");
+                }
+
+                if (i > 0 && !(knots[i] >= knots[i - 1]))
                 {
                     throw new InvalidOperationException("The knots of the spline go down.");
                 }
@@ -120,7 +125,14 @@ namespace GeometryHelper.Dxf
             for (int i = 0; i < n; i++)
             {
                 _points[i] = points[i];
-                _w[i] = weights == null || weights.Count == 0 ? 1.0 : weights[i];
+                double weight = weights == null || weights.Count == 0 ? 1.0 : weights[i];
+
+                if (!Guard.IsFinite(weight) || weight == 0.0)
+                {
+                    throw new InvalidOperationException("The weights of the spline must be finite non-zero numbers.");
+                }
+
+                _w[i] = weight;
             }
 
             if (!(End > Start))
@@ -171,9 +183,12 @@ namespace GeometryHelper.Dxf
             t = Math.Max(Start, Math.Min(End, t));
             int span = Span(t);
 
-            while (span > _p && !(_u[span] < t))
+            if (t > Start)
             {
-                span--;
+                while (span > _p && !(_u[span] < t))
+                {
+                    span--;
+                }
             }
 
             Evaluate(t, span, out point, out first, out second);
@@ -646,7 +661,14 @@ namespace GeometryHelper.Dxf
             double middle = 0.5 * (a + b);
             double halves = GaussSpan(span, a, middle, scratch) + GaussSpan(span, middle, b, scratch);
 
-            if (depth > 30 || Math.Abs(whole - halves) <= Math.Max(loose, 1E-15 * Math.Max(1.0, Math.Abs(halves))))
+            if (
+                depth > 30
+                || middle == a
+                || middle == b
+                || !Guard.IsFinite(whole)
+                || !Guard.IsFinite(halves)
+                || Math.Abs(whole - halves) <= Math.Max(loose, 1E-15 * Math.Max(1.0, Math.Abs(halves)))
+            )
             {
                 return halves;
             }
@@ -693,7 +715,14 @@ namespace GeometryHelper.Dxf
             double middle = 0.5 * (a + b);
             double halves = Gauss(a, middle) + Gauss(middle, b);
 
-            if (depth > 30 || Math.Abs(whole - halves) <= Math.Max(loose, 1E-15 * Math.Max(1.0, Math.Abs(halves))))
+            if (
+                depth > 30
+                || middle == a
+                || middle == b
+                || !Guard.IsFinite(whole)
+                || !Guard.IsFinite(halves)
+                || Math.Abs(whole - halves) <= Math.Max(loose, 1E-15 * Math.Max(1.0, Math.Abs(halves)))
+            )
             {
                 return halves;
             }

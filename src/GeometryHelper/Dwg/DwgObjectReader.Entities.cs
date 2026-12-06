@@ -150,12 +150,15 @@ namespace GeometryHelper.Dwg
             int scenario = _data.BitLong();
             DxfKnotParameterizationEnum parameterization = DxfKnotParameterizationEnum.Chord;
 
+            int splineFlags = 0;
+
             if (R2013Plus)
             {
-                // From R2013 the flags and the knot parameterisation decide whether the spline is kept by its fit points.
-                int splineFlags = _data.BitLong();
+                // From R2013 the flags and the knot parameterisation decide whether the spline is kept by its fit points:
+                // bit 1 is method_fit_points (bit 8 is use_knotparam, which AutoCAD also sets on fit splines).
+                splineFlags = _data.BitLong();
                 int knotKind = _data.BitLong();
-                scenario = knotKind == 15 || (splineFlags & 8) == 0 ? 1 : 2;
+                scenario = knotKind == 15 || (splineFlags & 9) == 0 ? 1 : 2;
 
                 if (knotKind == 1 || knotKind == 2)
                 {
@@ -164,7 +167,7 @@ namespace GeometryHelper.Dwg
             }
 
             int degree = _data.BitLong();
-            int flags = 0;
+            int flags = R2013Plus && scenario == 2 && (splineFlags & 4) != 0 ? 1 : 0;
             int knots = 0;
             int controls = 0;
             int fits = 0;
@@ -946,37 +949,37 @@ namespace GeometryHelper.Dwg
             double elevation = (flags & 8) != 0 ? _data.BitDouble() : 0.0;
             double thickness = (flags & 2) != 0 ? _data.BitDouble() : 0.0;
             double[] normal = (flags & 1) != 0 ? _data.Point3() : new[] { 0.0, 0.0, 1.0 };
-            int count = Count(_data.BitLong());
-            int bulgeCount = (flags & 0x10) != 0 ? Count(_data.BitLong()) : 0;
-            int idCount = (flags & 0x400) != 0 ? Count(_data.BitLong()) : 0;
-            int widthCount = (flags & 0x20) != 0 ? Count(_data.BitLong()) : 0;
-            var points = new double[count][];
+            int count = Count(_data.BitLong(), 4);
+            int bulgeCount = (flags & 0x10) != 0 ? Count(_data.BitLong(), 2) : 0;
+            int idCount = R2010Plus && (flags & 0x400) != 0 ? Count(_data.BitLong(), 2) : 0;
+            int widthCount = (flags & 0x20) != 0 ? Count(_data.BitLong(), 4) : 0;
+            var points = new List<double[]>(InitialCapacity(count));
 
             for (int i = 0; i < count; i++)
             {
-                points[i] = i == 0 ? _data.RawPoint2() : Point2Default(points[i - 1]);
+                points.Add(i == 0 ? _data.RawPoint2() : Point2Default(points[i - 1]));
             }
 
-            var bulges = new double[bulgeCount];
+            var bulges = new List<double>(InitialCapacity(bulgeCount));
 
             for (int i = 0; i < bulgeCount; i++)
             {
-                bulges[i] = _data.BitDouble();
+                bulges.Add(_data.BitDouble());
             }
 
-            var ids = new int[idCount];
+            var ids = new List<int>(InitialCapacity(idCount));
 
             for (int i = 0; i < idCount; i++)
             {
-                ids[i] = _data.BitLong();
+                ids.Add(_data.BitLong());
             }
 
-            var widths = new double[widthCount][];
+            var widths = new List<double[]>(InitialCapacity(widthCount));
 
             for (int i = 0; i < widthCount; i++)
             {
                 double start = _data.BitDouble();
-                widths[i] = new[] { start, _data.BitDouble() };
+                widths.Add(new[] { start, _data.BitDouble() });
             }
 
             _object.ReserveBody(6 + (2 * count) + idCount + (2 * widthCount) + bulgeCount);
@@ -1863,19 +1866,17 @@ namespace GeometryHelper.Dwg
 
                 _object.Add(70, 1);
                 AddSatLines(text);
+
+                if (!empty && R2007Plus)
+                {
+                    ReadWireframe();
+                    ReadModelerMaterials();
+                }
             }
             else
             {
                 ReadWireframe();
-
-                int materials = Count(_data.BitLong());
-
-                for (int i = 0; i < materials; i++)
-                {
-                    _data.BitLong();
-                    _data.BitLong();
-                    H();
-                }
+                ReadModelerMaterials();
 
                 _object.Add(290, _data.Bit() ? 1 : 0);
                 int a = _data.BitLong();
@@ -1893,6 +1894,19 @@ namespace GeometryHelper.Dwg
             }
 
             return true;
+        }
+
+        /// <summary>The per-face material overrides of an ACIS entity from R2007 on, read past (including their handles).</summary>
+        private void ReadModelerMaterials()
+        {
+            int materials = Count(_data.BitLong());
+
+            for (int i = 0; i < materials; i++)
+            {
+                _data.BitLong();
+                _data.BitLong();
+                H();
+            }
         }
 
         /// <summary>
@@ -2049,19 +2063,19 @@ namespace GeometryHelper.Dwg
 
             int flags = _data.BitShort();
             double[] direction = _data.Point3();
-            int columns = Count(_data.BitLong());
-            int rows = Count(_data.BitLong());
-            var widths = new double[columns];
-            var heights = new double[rows];
+            int columns = Count(_data.BitLong(), 2);
+            int rows = Count(_data.BitLong(), 2);
+            var widths = new List<double>(InitialCapacity(columns));
+            var heights = new List<double>(InitialCapacity(rows));
 
             for (int i = 0; i < columns; i++)
             {
-                widths[i] = _data.BitDouble();
+                widths.Add(_data.BitDouble());
             }
 
             for (int i = 0; i < rows; i++)
             {
-                heights[i] = _data.BitDouble();
+                heights.Add(_data.BitDouble());
             }
 
             if ((long)rows * columns > _data.Remaining)
@@ -2214,16 +2228,16 @@ namespace GeometryHelper.Dwg
                 ReadFlagged(groups, flags, 0x20, 140, 'D');
                 ReadFlagged(groups, flags, 0x40, 69, 'C');
                 ReadFlagged(groups, flags, 0x400, 279, 'S');
-                ReadFlagged(groups, flags, 0x400, 289, 'S');
+                ReadFlagged(groups, flags, 0x4000, 289, 'S');
                 ReadFlagged(groups, flags, 0x80, 65, 'C');
                 ReadFlagged(groups, flags, 0x800, 275, 'S');
-                ReadFlagged(groups, flags, 0x800, 285, 'S');
+                ReadFlagged(groups, flags, 0x8000, 285, 'S');
                 ReadFlagged(groups, flags, 0x100, 66, 'C');
                 ReadFlagged(groups, flags, 0x1000, 276, 'S');
-                ReadFlagged(groups, flags, 0x1000, 286, 'S');
+                ReadFlagged(groups, flags, 0x10000, 286, 'S');
                 ReadFlagged(groups, flags, 0x200, 68, 'C');
                 ReadFlagged(groups, flags, 0x2000, 278, 'S');
-                ReadFlagged(groups, flags, 0x2000, 288, 'S');
+                ReadFlagged(groups, flags, 0x20000, 288, 'S');
             }
             else
             {
@@ -2244,79 +2258,12 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// The value of a table cell from R2007, between <c>301 CELL_VALUE</c> and <c>304 ACVALUE_END</c>: its flags, its type
         /// and, unless flag 1 says it is empty, the value (a string as UTF-16 counted in bytes), its unit type, its format and
-        /// the text it shows.
+        /// the text it shows. Reuses <see cref="ReadFieldValue"/> and <see cref="AddFieldValue(DwgCellValue, List{DwgGroup})"/>.
         /// </summary>
         private void ReadCellValue(List<DwgGroup> groups)
         {
-            int flags = _data.BitLong();
-            int type = _data.BitLong();
             groups.Add(new DwgGroup(301, "CELL_VALUE"));
-
-            groups.Add(new DwgGroup(93, flags));
-            groups.Add(new DwgGroup(90, type));
-
-            if ((flags & 1) == 0)
-            {
-                switch (type)
-                {
-                    case 0:
-                    case 1:
-                        groups.Add(new DwgGroup(91, _data.BitLong()));
-                        break;
-                    case 2:
-                        groups.Add(new DwgGroup(140, _data.BitDouble()));
-                        break;
-                    case 8:
-                        byte[] date = _data.Bytes(Count(_data.BitLong()));
-                        groups.Add(new DwgGroup(92, date.Length));
-                        groups.Add(new DwgGroup(310, Hex(date)));
-                        break;
-                    case 16:
-                    case 32:
-                        byte[] raw = _data.Bytes(Count(_data.BitLong()));
-                        int[] codes = type == 32 ? new[] { 11, 21, 31 } : new[] { 10, 20 };
-
-                        for (int k = 0; k < codes.Length; k++)
-                        {
-                            groups.Add(
-                                new DwgGroup(
-                                    codes[k],
-                                    raw.Length >= 8 * (k + 1) ? BitConverter.ToDouble(raw, 8 * k) : 0.0
-                                )
-                            );
-                        }
-
-                        break;
-                    case 4:
-                    case 512:
-                        int length = _data.BitLong();
-
-                        if (length < 2 || length * 8L > _data.Remaining)
-                        {
-                            throw new FormatException("The value of the table cell runs past its end.");
-                        }
-
-                        byte[] utf16 = _data.Bytes(length);
-                        groups.Add(
-                            new DwgGroup(
-                                1,
-                                System.Text.Encoding.UTF8.GetBytes(
-                                    System.Text.Encoding.Unicode.GetString(utf16, 0, length - 2)
-                                )
-                            )
-                        );
-                        break;
-                    default:
-                        throw new FormatException(
-                            "The table cell has a value of the kind " + type + ", which is not read."
-                        );
-                }
-            }
-
-            groups.Add(new DwgGroup(94, _data.BitLong()));
-            groups.Add(new DwgGroup(300, T()));
-            groups.Add(new DwgGroup(302, T()));
-            groups.Add(new DwgGroup(304, "ACVALUE_END"));
+            AddFieldValue(ReadFieldValue(), groups);
         }
 
         /// <summary>

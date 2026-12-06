@@ -142,38 +142,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private string HandleAfterTheLast()
         {
-            ulong highest = 0;
-
-            foreach (string name in new[] { "TABLES", "BLOCKS", "ENTITIES", "OBJECTS" })
-            {
-                Section section = Find(name);
-
-                if (section == null)
-                {
-                    continue;
-                }
-
-                foreach (Record record in section.Records)
-                {
-                    string text = record.Dropped ? null : HandleOf(record);
-
-                    if (
-                        text != null
-                        && ulong.TryParse(
-                            text,
-                            NumberStyles.AllowHexSpecifier,
-                            CultureInfo.InvariantCulture,
-                            out ulong handle
-                        )
-                        && handle > highest
-                    )
-                    {
-                        highest = handle;
-                    }
-                }
-            }
-
-            highest++;
+            ulong highest = NextFreeHandle();
+            _nextHandle = highest < ulong.MaxValue ? highest + 1 : ulong.MaxValue;
             Record seed = _seed
                 ?? (_seed = Find("HEADER")?.Records.Find(r => r.Groups[0].Value == "$HANDSEED" && r.Groups.Count > 1));
 
@@ -190,7 +160,7 @@ namespace GeometryHelper.Dxf
             {
                 seed.Groups[1] = new Group(
                     seed.Groups[1].Code,
-                    (highest + 1).ToString("X", CultureInfo.InvariantCulture)
+                    _nextHandle.Value.ToString("X", CultureInfo.InvariantCulture)
                 );
             }
 
@@ -242,15 +212,68 @@ namespace GeometryHelper.Dxf
                             continue;
                         }
 
-                        string letters = DxfReader.Decode(value);
+                        string letters = SafeDecoded(DxfReader.Decode(value));
 
-                        if (!ReferenceEquals(letters, value))
+                        if (!string.Equals(letters, value, StringComparison.Ordinal))
                         {
                             groups[i] = new Group(groups[i].Code, letters);
                         }
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Keeps decoded escape values valid for DXF R2007+ ASCII/UTF-8 text: line breaks become caret codes
+        /// (<c>^J</c>/<c>^M</c>, as AutoCAD 2021 writes them) and UTF-16 surrogates stay escaped as <c>\U+XXXX</c>
+        /// rather than emitting raw 4-byte UTF-8.
+        /// </summary>
+        private static string SafeDecoded(string text)
+        {
+            int dirty = -1;
+
+            for (int i = 0; i < text.Length; i++)
+            {
+                char c = text[i];
+
+                if (c == '\n' || c == '\r' || char.IsSurrogate(c))
+                {
+                    dirty = i;
+                    break;
+                }
+            }
+
+            if (dirty < 0)
+            {
+                return text;
+            }
+
+            var made = new System.Text.StringBuilder(text.Length + 8);
+            made.Append(text, 0, dirty);
+
+            for (int i = dirty; i < text.Length; i++)
+            {
+                char c = text[i];
+
+                if (c == '\n')
+                {
+                    made.Append("^J");
+                }
+                else if (c == '\r')
+                {
+                    made.Append("^M");
+                }
+                else if (char.IsSurrogate(c))
+                {
+                    made.Append("\\U+").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+                }
+                else
+                {
+                    made.Append(c);
+                }
+            }
+
+            return made.ToString();
         }
 
         #endregion

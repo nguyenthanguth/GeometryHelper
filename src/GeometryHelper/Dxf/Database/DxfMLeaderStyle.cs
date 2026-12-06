@@ -235,7 +235,19 @@ namespace GeometryHelper.Dxf
         public DxfLineWeight LeaderLineWeight
         {
             get => (DxfLineWeight)Whole(Text(92), -2);
-            set => SetWhole(92, (int)value, -3, 211, "A lineweight is -3 to 211.");
+            set
+            {
+                if (!Enum.IsDefined(typeof(DxfLineWeight), value))
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(value),
+                        value,
+                        "The lineweight is not one of AutoCAD's lineweights."
+                    );
+                }
+
+                SetWhole(92, (int)value, -3, 211, "A lineweight is -3 to 211.");
+            }
         }
 
         /// <summary>Gets or sets whether the leaders end in a landing (group 290), as AutoCAD's <c>EnableLanding</c>; true where the record gives none.</summary>
@@ -772,6 +784,22 @@ namespace GeometryHelper.Dxf
             {
                 Set(code, null);
                 return;
+            }
+
+            if (record.IsErased)
+            {
+                throw new ArgumentException(
+                    "The " + kind + " of a multileader style is erased, and cannot be referenced.",
+                    "value"
+                );
+            }
+
+            if (record is DxfBlockTableRecord block && block.IsLayout)
+            {
+                throw new ArgumentException(
+                    "The " + kind + " of a multileader style cannot be a layout block.",
+                    "value"
+                );
             }
 
             DxfDatabase database = record.IsResident ? record.Item.File.Database : null;

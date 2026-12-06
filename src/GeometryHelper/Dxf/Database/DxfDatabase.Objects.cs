@@ -278,7 +278,7 @@ namespace GeometryHelper.Dxf
                 {
                     if (HeaderTexts[i] != null && File.HeaderOf(HeaderTexts[i]) != null)
                     {
-                        PutText(HeaderTexts[i], 1, now[i], TextOf(HeaderTexts[i], 1, string.Empty), 1018);
+                        PutText(HeaderTexts[i], 1, now[i], TextOf(HeaderTexts[i], 1, string.Empty), 0);
                     }
                 }
             }
@@ -287,15 +287,15 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the object of a handle, as AutoCAD's <c>GetObjectId(false, handle, 0)</c> gives its id: an entity of model space,
         /// paper space or a block (a VERTEX of a POLYLINE and an ATTRIB of an INSERT among them), an object of the OBJECTS section,
-        /// a record of the layer, linetype, text style, dimension style or block table, or one of those five tables; letters of
-        /// either case the same. <c>db.GetObject("2F")</c> of a drawing whose layer steel has the handle 2F gives that
-        /// <see cref="DxfLayerTableRecord"/>.
+        /// a record of the layer, linetype, text style, dimension style, block, UCS, view or viewport table, or one of those
+        /// eight tables; letters of either case the same. <c>db.GetObject("2F")</c> of a drawing whose layer steel has the handle
+        /// 2F gives that <see cref="DxfLayerTableRecord"/>.
         /// </summary>
         /// <remarks>
-        /// The library has no class for the other records that carry a handle, and finds none of them: the tables of
-        /// applications (APPID), viewports (VPORT), views (VIEW) and coordinate systems (UCS) and their records, and the BLOCK
-        /// and ENDBLK that open and close a block. The objects are found by handle in one walk of the drawing, kept until the
-        /// drawing next changes, so that many questions between two changes cost one walk.
+        /// The library has no class for the other records that carry a handle, and finds none of them: the table of
+        /// applications (APPID) and its records, and the BLOCK and ENDBLK that open and close a block. The objects are found by
+        /// handle in one walk of the drawing, kept until the drawing next changes, so that many questions between two changes
+        /// cost one walk.
         /// </remarks>
         /// <param name="handle">The handle, as the file writes it, hexadecimal.</param>
         /// <returns>The object.</returns>
@@ -380,9 +380,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets how many objects the drawing holds, as AutoCAD's <c>ApproxNumObjects</c>: those <see cref="GetObject"/> finds by
         /// handle, the entities of every space and block with their vertices and attributes, the objects of the OBJECTS section,
-        /// and the five tables it reads with their records; those erased left out. AutoCAD counts the records of the tables the
-        /// library has no class for as well (APPID, VPORT, VIEW, UCS) and the BLOCK and ENDBLK of each block, so its number is
-        /// somewhat higher. A drawing of R12 that writes no handles counts none. The drawing is walked once for each question, its
+        /// and the eight tables it reads with their records; those erased left out. AutoCAD counts the records of the table the
+        /// library has no class for as well (APPID) and the BLOCK and ENDBLK of each block, so its number is somewhat higher.
+        /// A drawing of R12 that writes no handles counts none. The drawing is walked once for each question, its
         /// entities and its records under the lock <see cref="ItemByHandle"/> takes, so that it may be asked while other threads
         /// copy from it or look objects up by handle.
         /// </summary>
@@ -466,6 +466,9 @@ namespace GeometryHelper.Dxf
                     TextStyleTable,
                     DimStyleTable,
                     BlockTable,
+                    UcsTable,
+                    ViewTable,
+                    ViewportTable,
                 }
             )
             {

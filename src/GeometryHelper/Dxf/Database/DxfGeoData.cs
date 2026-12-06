@@ -740,6 +740,7 @@ namespace GeometryHelper.Dxf
             });
 
             file.AddClass("GEODATA", "AcDbGeoData", 4095, count: 1);
+            file.CountClass("GEODATA");
             _block = null;
             Bind(item);
         }

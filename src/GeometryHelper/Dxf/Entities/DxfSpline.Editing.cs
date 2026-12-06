@@ -376,7 +376,7 @@ namespace GeometryHelper.Dxf
         public void RemoveFitPointAt(int index)
         {
             List<GeoPoint3> fit = FitList();
-            CheckIndex(Points(11), index);
+            CheckIndex(fit, index);
 
             if (fit.Count <= 2)
             {
@@ -400,7 +400,7 @@ namespace GeometryHelper.Dxf
         public void SetFitPointAt(int index, GeoPoint3 point)
         {
             List<GeoPoint3> fit = FitList();
-            CheckIndex(Points(11), index);
+            CheckIndex(fit, index);
 
             if (Same(fit[index].X, point.X) && Same(fit[index].Y, point.Y) && Same(fit[index].Z, point.Z))
             {

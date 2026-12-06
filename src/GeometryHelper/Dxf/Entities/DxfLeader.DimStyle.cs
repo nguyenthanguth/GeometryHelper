@@ -148,7 +148,7 @@ namespace GeometryHelper.Dxf
                 data.RemoveRange(open - 1, Math.Min(close + 1, data.Count) - open + 1);
                 var groups = new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
                 groups.AddRange(data);
-                XData = groups;
+                WriteXData(groups, false);
             }
 
             return true;

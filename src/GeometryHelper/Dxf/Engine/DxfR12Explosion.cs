@@ -509,7 +509,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Whether a name is that of an anonymous block, <c>*U17</c> or <c>*D3</c>, and its number.</summary>
-        private static bool AnonymousNumber(string name, out int number)
+        internal static bool AnonymousNumber(string name, out int number)
         {
             number = 0;
             return name != null
@@ -546,29 +546,47 @@ namespace GeometryHelper.Dxf
             switch (type)
             {
                 case "LWPOLYLINE":
-                    DxfEntity flat = DxfPolylineConvert.Out((DxfPolyline)entity, false);
-                    sampling[flat] = 'L';
-                    pieces.Add(flat);
-                    return;
                 case "ELLIPSE":
                 case "SPLINE":
-                    DxfEntity sampled = Sampled(
-                        (DxfCurve)entity,
-                        type == "ELLIPSE" ? 128
-                            : entity is DxfSpline spline && spline.NumControlPoints > 0
-                                ? (32 * spline.NumControlPoints) - 1
-                            : 127
-                    );
-                    sampling[sampled] = type == "ELLIPSE" ? 'E' : 'S';
-                    pieces.Add(sampled);
-                    return;
                 case "XLINE":
                 case "RAY":
-                    DxfEntity line = Clipped((DxfCurve)entity, extents);
-
-                    if (line != null)
+                    try
                     {
-                        pieces.Add(line);
+                        if (type == "LWPOLYLINE")
+                        {
+                            DxfEntity flat = DxfPolylineConvert.Out((DxfPolyline)entity, false);
+                            sampling[flat] = 'L';
+                            pieces.Add(flat);
+                        }
+                        else if (type == "ELLIPSE" || type == "SPLINE")
+                        {
+                            DxfEntity sampled = Sampled(
+                                (DxfCurve)entity,
+                                type == "ELLIPSE" ? 128
+                                    : entity is DxfSpline spline && spline.NumControlPoints > 0
+                                        ? (32 * spline.NumControlPoints) - 1
+                                    : 127
+                            );
+                            sampling[sampled] = type == "ELLIPSE" ? 'E' : 'S';
+                            pieces.Add(sampled);
+                        }
+                        else
+                        {
+                            DxfEntity line = Clipped((DxfCurve)entity, extents);
+
+                            if (line != null)
+                            {
+                                pieces.Add(line);
+                            }
+                        }
+                    }
+                    catch (Exception exception)
+                        when (exception is NotSupportedException
+                            || exception is InvalidOperationException
+                            || exception is ArgumentException
+                        )
+                    {
+                        GeometryHelperLog.Debug("DxfR12Explosion: " + type + " does not break: " + exception.Message);
                     }
 
                     return;

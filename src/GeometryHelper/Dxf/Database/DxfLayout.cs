@@ -472,9 +472,14 @@ namespace GeometryHelper.Dxf
                     b.Group(74, "5");
                     b.Group(7, string.Empty);
                     b.Group(75, "16");
-                    b.Group(76, "0");
-                    b.Group(77, "2");
-                    b.Group(78, "300");
+
+                    if (file.Supports(1018))
+                    {
+                        b.Group(76, "0");
+                        b.Group(77, "2");
+                        b.Group(78, "300");
+                    }
+
                     b.Group(147, "1.0");
                     b.Group(148, "0.0");
                     b.Group(149, "0.0");

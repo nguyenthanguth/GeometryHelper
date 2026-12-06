@@ -177,7 +177,7 @@ namespace GeometryHelper.Dxf
                 string written = Written;
 
                 if (
-                    string.Equals(value, written, StringComparison.Ordinal)
+                    string.Equals(DxfReader.InCaretForm(value), written, StringComparison.Ordinal)
                     || string.Equals(value, Contents, StringComparison.Ordinal)
                 )
                 {
@@ -208,6 +208,12 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            ReplaceGroups(0, Words, TextChunks(written).ToArray());
+        }
+
+        /// <summary>Splits written MTEXT words into 250-character groups (3 then 1), avoiding splitting a caret pair or surrogate pair.</summary>
+        internal static List<KeyValuePair<int, string>> TextChunks(string written)
+        {
             var groups = new List<KeyValuePair<int, string>>();
             int from = 0;
 
@@ -219,7 +225,7 @@ namespace GeometryHelper.Dxf
             }
 
             groups.Add(new KeyValuePair<int, string>(1, written.Substring(from)));
-            ReplaceGroups(0, Words, groups.ToArray());
+            return groups;
         }
 
         /// <summary>The words of the MTEXT with their formatting as the file writes them (groups 3 and 1), escapes and all; empty where the record gives none.</summary>
@@ -1334,7 +1340,7 @@ namespace GeometryHelper.Dxf
                         421,
                         value.IsByColor ? value.ColorValue.ToString(CultureInfo.InvariantCulture) : null
                     ),
-                    new KeyValuePair<int, string>(431, null)
+                    new KeyValuePair<int, string>(431, value.IsByColor ? value.ColorName : null)
                 );
             }
         }
@@ -2290,7 +2296,7 @@ namespace GeometryHelper.Dxf
                 {
                     if (Cut(data, "ACAD_MTEXT_DEFINED_HEIGHT") >= 0)
                     {
-                        column.XData = new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList();
+                        column.WriteXData(new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList(), false);
                     }
 
                     continue;
@@ -2320,7 +2326,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 data.InsertRange(at >= 0 ? at : data.Count, block);
-                column.XData = new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList();
+                column.WriteXData(new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList(), false);
             }
         }
 
@@ -2777,6 +2783,8 @@ namespace GeometryHelper.Dxf
             record.Add(20, "0");
             record.Add(40, "1");
 
+            var joined = new StringBuilder();
+
             foreach (DxfTypedValue group in GetOwnGroups(0))
             {
                 if (group.TypeCode == 101)
@@ -2786,8 +2794,13 @@ namespace GeometryHelper.Dxf
 
                 if (group.TypeCode == 3 || group.TypeCode == 1)
                 {
-                    record.Add(group.TypeCode, ColumnBreaksAsParagraphs(group.Value));
+                    joined.Append(group.Value);
                 }
+            }
+
+            if (joined.Length > 0)
+            {
+                record.Add(1, ColumnBreaksAsParagraphs(joined.ToString()));
             }
 
             string text = string.Empty;
@@ -2931,7 +2944,7 @@ namespace GeometryHelper.Dxf
 
             List<DxfTypedValue> data = GetXDataForApplication("ACAD").Skip(1).ToList();
             Cut(data, "ACAD_MTEXT_COLUMNS");
-            XData = new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList();
+            WriteXData(new[] { new DxfTypedValue(1001, "ACAD") }.Concat(data).ToList(), false);
             SetWritten(string.Concat(words));
         }
 
@@ -2988,7 +3001,7 @@ namespace GeometryHelper.Dxf
         /// <inheritdoc/>
         private protected override IReadOnlyList<int> GroupOrder => Order;
 
-        /// <summary>The words with every height <c>\H</c> given in drawing units scaled, as ezdxf scales them: to three figures; one against the height (<c>\H1.5x;</c>) kept.</summary>
+        /// <summary>The words with every height <c>\H</c> given in drawing units scaled, as ezdxf scales them: to three figures; one against the height (<c>\H1.5x;</c> or <c>\H1.5X;</c>) and escaped <c>\\H</c> kept.</summary>
         internal static string ScaledHeights(string contents, double factor)
         {
             if (contents.IndexOf("\\H", StringComparison.Ordinal) < 0)
@@ -2997,33 +3010,78 @@ namespace GeometryHelper.Dxf
             }
 
             factor = Math.Abs(factor);
-            string[] parts = contents.Split(new[] { "\\H" }, StringSplitOptions.None);
-            var scaled = new StringBuilder(parts[0]);
+            var scaled = new StringBuilder(contents.Length);
+            int i = 0;
 
-            for (int p = 1; p < parts.Length; p++)
+            while (i < contents.Length)
             {
-                string part = parts[p];
-                int index = 0;
-
-                while (index < part.Length && ((part[index] >= '0' && part[index] <= '9') || part[index] == '.'))
+                if (contents[i] != '\\')
                 {
-                    index++;
-                }
-
-                scaled.Append("\\H");
-
-                if (index < part.Length && part[index] == 'x')
-                {
-                    scaled.Append(part);
+                    scaled.Append(contents[i++]);
                     continue;
                 }
 
-                if (Numbers.TryRead(part.Substring(0, index), out double size))
+                if (i + 1 < contents.Length && contents[i + 1] == '\\')
                 {
-                    scaled.Append(General(size * factor));
+                    scaled.Append("\\\\");
+                    i += 2;
+                    continue;
                 }
 
-                scaled.Append(part, index, part.Length - index);
+                if (i + 1 < contents.Length && contents[i + 1] == 'H')
+                {
+                    scaled.Append("\\H");
+                    i += 2;
+                    int start = i;
+
+                    while (i < contents.Length && ((contents[i] >= '0' && contents[i] <= '9') || contents[i] == '.'))
+                    {
+                        i++;
+                    }
+
+                    // Accept optional scientific exponent (e.g. 1e+03, 2.5E-2) produced by General().
+                    if (i > start && i < contents.Length && (contents[i] == 'e' || contents[i] == 'E'))
+                    {
+                        int exp = i + 1;
+
+                        if (exp < contents.Length && (contents[exp] == '+' || contents[exp] == '-'))
+                        {
+                            exp++;
+                        }
+
+                        int digits = exp;
+
+                        while (exp < contents.Length && contents[exp] >= '0' && contents[exp] <= '9')
+                        {
+                            exp++;
+                        }
+
+                        if (exp > digits)
+                        {
+                            i = exp;
+                        }
+                    }
+
+                    if (i < contents.Length && (contents[i] == 'x' || contents[i] == 'X'))
+                    {
+                        scaled.Append(contents, start, i - start + 1);
+                        i++;
+                        continue;
+                    }
+
+                    if (i > start && Numbers.TryRead(contents.Substring(start, i - start), out double size))
+                    {
+                        scaled.Append(General(size * factor));
+                    }
+                    else
+                    {
+                        scaled.Append(contents, start, i - start);
+                    }
+
+                    continue;
+                }
+
+                scaled.Append(contents[i++]);
             }
 
             return scaled.ToString();
@@ -3854,7 +3912,7 @@ namespace GeometryHelper.Dxf
 
             var written = new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
             written.AddRange(rest);
-            XData = written;
+            WriteXData(written, false);
 
             DxfTypedValue Short(int value) => new DxfTypedValue(1070, value.ToString(CultureInfo.InvariantCulture));
         }

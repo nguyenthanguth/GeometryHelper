@@ -1117,15 +1117,38 @@ namespace GeometryHelper.Dxf
             }
             else
             {
-                DateTime utc = TimeZoneInfo.ConvertTimeToUtc(
-                    DateTime.SpecifyKind(date, DateTimeKind.Unspecified),
-                    TimeZoneInfo.Local
-                );
-                bytes.AddRange(
-                    BitConverter.GetBytes(
-                        (uint)(utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds
-                    )
-                );
+                uint clamped;
+
+                if (date.Kind == DateTimeKind.Utc)
+                {
+                    double seconds = (date - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+                    clamped =
+                        seconds <= 0.0 ? 0u
+                        : seconds >= uint.MaxValue ? uint.MaxValue
+                        : (uint)seconds;
+                }
+                else if (date < new DateTime(1969, 1, 1, 0, 0, 0, DateTimeKind.Unspecified))
+                {
+                    clamped = 0u;
+                }
+                else if (date > new DateTime(2107, 1, 1, 0, 0, 0, DateTimeKind.Unspecified))
+                {
+                    clamped = uint.MaxValue;
+                }
+                else
+                {
+                    DateTime utc = TimeZoneInfo.ConvertTimeToUtc(
+                        DateTime.SpecifyKind(date, DateTimeKind.Unspecified),
+                        TimeZoneInfo.Local
+                    );
+                    double seconds = (utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+                    clamped =
+                        seconds <= 0.0 ? 0u
+                        : seconds >= uint.MaxValue ? uint.MaxValue
+                        : (uint)seconds;
+                }
+
+                bytes.AddRange(BitConverter.GetBytes(clamped));
                 bytes.AddRange(new byte[4]);
             }
 

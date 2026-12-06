@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using GeometryHelper;
 using GeometryHelper.Core;
@@ -321,7 +322,7 @@ namespace GeometryHelper.Geometry
             double minY = Height * -0.5;
             double maxY = Height * 0.5;
 
-            ExpandLocalBounds(point, cos, sin, ref minX, ref maxX, ref minY, ref maxY);
+            ExpandLocalBounds(point, cos, sin, ref minX, ref maxX, ref minY, ref maxY, nameof(point));
 
             return FromLocalBounds(minX, maxX, minY, maxY, cos, sin, nameof(point));
         }
@@ -365,7 +366,7 @@ namespace GeometryHelper.Geometry
             foreach (var pt in points)
             {
                 anyPoint = true;
-                ExpandLocalBounds(pt, cos, sin, ref minX, ref maxX, ref minY, ref maxY);
+                ExpandLocalBounds(pt, cos, sin, ref minX, ref maxX, ref minY, ref maxY, name);
             }
 
             if (!anyPoint)
@@ -386,7 +387,8 @@ namespace GeometryHelper.Geometry
             ref double minX,
             ref double maxX,
             ref double minY,
-            ref double maxY
+            ref double maxY,
+            string name
         )
         {
             double dx = point.X - Center.X;
@@ -394,6 +396,12 @@ namespace GeometryHelper.Geometry
 
             double localX = dx * cos + dy * sin;
             double localY = -dx * sin + dy * cos;
+
+            Guard.Argument(
+                Guard.IsFinite(localX) && Guard.IsFinite(localY),
+                name,
+                "The rectangle holding it would have a size that is not a finite number."
+            );
 
             if (localX < minX)
                 minX = localX;
@@ -678,7 +686,14 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <returns>A string representation detailing center, width, height, and angle.</returns>
         public override string ToString() =>
-            $"GeoRectangle2[Center:{Center}, Width:{Width:0.###}, Height:{Height:0.###}, AngleRad:{AngleRad:0.###}]";
+            string.Format(
+                CultureInfo.InvariantCulture,
+                "GeoRectangle2[Center:{0}, Width:{1:0.###}, Height:{2:0.###}, AngleRad:{3:0.###}]",
+                Center,
+                Width,
+                Height,
+                AngleRad
+            );
 
         /// <summary>
         /// Gets the area the rectangle encloses. Turning it does not change it.

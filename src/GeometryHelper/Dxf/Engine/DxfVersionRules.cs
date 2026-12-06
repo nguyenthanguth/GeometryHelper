@@ -61,7 +61,7 @@ namespace GeometryHelper.Dxf
             "AcDbTable 280:1024",
             "AcDbLinkedTableData 304:1021",
             "AcDbMaterial 93 94 148 468:1021",
-            "AcDbVisualStyle 421 424 425:1018",
+            "AcDbVisualStyle 421 422 423 424 425:1018",
             "AcDbPlotSettings 76 77 78:1018",
             "AcDbColor 62 420 430:1018",
             "AcDbDetailViewStyle 62 420:1018",

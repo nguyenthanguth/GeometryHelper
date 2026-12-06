@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using GeometryHelper.Geometry;
 
@@ -111,9 +112,12 @@ namespace GeometryHelper.Dxf
             GeoVector3 x = transform.Transform(new GeoVector3(1.0, 0.0, 0.0));
             GeoVector3 y = transform.Transform(new GeoVector3(0.0, 1.0, 0.0));
             GeoVector3 z = transform.Transform(new GeoVector3(0.0, 0.0, 1.0));
+            double xx = x.DotProduct(x);
 
             if (
-                !DxfOcsTransform.IsUniform(x, y)
+                !(xx > 0.0)
+                || double.IsInfinity(xx)
+                || !DxfOcsTransform.IsUniform(x, y)
                 || !DxfOcsTransform.IsUniform(y, z)
                 || !DxfOcsTransform.IsUniform(x, z)
             )
@@ -166,9 +170,16 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < holes.Count; i++)
             {
-                List<AcisCurve> chain = Chain(holes[i], tolerance, "Hole " + (i + 1).ToString());
+                string name = "Hole " + (i + 1).ToString(CultureInfo.InvariantCulture);
+                List<AcisCurve> chain = Chain(holes[i], tolerance, name);
+                AcisVec holeTurn = Turn(chain);
 
-                if (Turn(chain).Dot(normal) > 0.0)
+                if (holeTurn.Length < tolerance * tolerance)
+                {
+                    throw new ArgumentException(name + " encloses no area.", nameof(holes));
+                }
+
+                if (holeTurn.Dot(normal) > 0.0)
                 {
                     chain = Turned(chain, true);
                 }
@@ -186,7 +197,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            return new AcisBody(new[] { new AcisFace(Centre(outerChain), normal, loops) });
+            return new AcisBody(new[] { new AcisFace(Centre(outerChain, normal), normal, loops) });
         }
 
         private static void InPlane(AcisCurve curve, AcisVec origin, AcisVec normal, double tolerance)
@@ -243,8 +254,8 @@ namespace GeometryHelper.Dxf
             return turned;
         }
 
-        /// <summary>A point of the plane near the middle of a loop: that of the bounding box of its ends and, for a whole ellipse, its centre.</summary>
-        private static AcisVec Centre(IReadOnlyList<AcisCurve> chain)
+        /// <summary>A point of the plane near the middle of a loop: the bounding box midpoint of its ends (or centre for a whole ellipse), projected onto the plane.</summary>
+        private static AcisVec Centre(IReadOnlyList<AcisCurve> chain, AcisVec normal)
         {
             var points = new List<AcisVec>();
 
@@ -253,11 +264,12 @@ namespace GeometryHelper.Dxf
                 points.Add(curve.IsFull ? curve.Center : curve.Start);
             }
 
-            return new AcisVec(
+            var mid = new AcisVec(
                 (points.Min(p => p.X) + points.Max(p => p.X)) * 0.5,
                 (points.Min(p => p.Y) + points.Max(p => p.Y)) * 0.5,
                 (points.Min(p => p.Z) + points.Max(p => p.Z)) * 0.5
             );
+            return mid - normal * (mid - points[0]).Dot(normal);
         }
 
         /// <summary>
@@ -285,13 +297,24 @@ namespace GeometryHelper.Dxf
                 return chain;
             }
 
+            int nearFullIndex = -1;
+
             while (true)
             {
                 AcisVec at = chain[chain.Count - 1].End;
+                bool nearFullStart = chain.Count == 1 && !chain[0].IsLine && left.Count > 0;
+                bool nearFullEnd =
+                    left.Count == 1 && !left[0].IsLine && left[0].Start.DistanceTo(left[0].End) <= tolerance;
+                bool nearFullArc = nearFullStart || nearFullEnd;
 
-                if (at.DistanceTo(chain[0].Start) <= tolerance)
+                if (!nearFullArc && at.DistanceTo(chain[0].Start) <= tolerance)
                 {
                     break;
+                }
+
+                if (nearFullArc && at.DistanceTo(chain[0].Start) <= tolerance && nearFullIndex < 0)
+                {
+                    nearFullIndex = nearFullStart ? 0 : chain.Count;
                 }
 
                 int next = left.FindIndex(c => !c.IsFull && c.Start.DistanceTo(at) <= tolerance);
@@ -302,9 +325,24 @@ namespace GeometryHelper.Dxf
                     next = left.FindIndex(c => !c.IsFull && c.End.DistanceTo(at) <= tolerance);
                     turned = true;
                 }
+                else if (!left[next].IsLine && left[next].Start.DistanceTo(left[next].End) <= tolerance)
+                {
+                    double ds = left[next].Start.DistanceTo(at);
+                    double de = left[next].End.DistanceTo(at);
+
+                    if (de <= tolerance && de < ds)
+                    {
+                        turned = true;
+                    }
+                }
 
                 if (next < 0)
                 {
+                    if (at.DistanceTo(chain[0].Start) <= tolerance)
+                    {
+                        break;
+                    }
+
                     throw new ArgumentException(what + " does not close: no edge leaves " + at.X + ", " + at.Y + ".");
                 }
 
@@ -315,6 +353,25 @@ namespace GeometryHelper.Dxf
             if (left.Count > 0)
             {
                 throw new ArgumentException(what + " has edges left over after it closes.");
+            }
+
+            if (nearFullIndex >= 0 && nearFullIndex < chain.Count && chain.Count > 1)
+            {
+                // A single near-full arc whose ends lie within tolerance may only be chained with other edges when
+                // those edges actually bridge its two distinct endpoints, not when they form a second closed lobe
+                // touching at one vertex (a figure-8, which AutoCAD's REGION extracts as two separate loops).
+                AcisCurve arc = chain[nearFullIndex];
+                AcisCurve after = chain[(nearFullIndex + 1) % chain.Count];
+                AcisCurve before = chain[(nearFullIndex + chain.Count - 1) % chain.Count];
+                double gap = arc.Start.DistanceTo(arc.End);
+                double join = arc.End.DistanceTo(after.Start) + before.End.DistanceTo(arc.Start);
+
+                // The 0.5 cut-off is deliberate: a second closed lobe touching at one point satisfies join >= gap by
+                // the triangle inequality, whereas a chain bridging the arc's two distinct ends has join << gap.
+                if (!(join < 0.5 * gap))
+                {
+                    throw new ArgumentException(what + " has edges left over after it closes.");
+                }
             }
 
             return chain;

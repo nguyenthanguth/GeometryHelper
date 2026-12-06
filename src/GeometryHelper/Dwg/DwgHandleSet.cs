@@ -13,9 +13,19 @@ namespace GeometryHelper.Dwg
         private ulong[] _slots;
         private bool _hasZero;
 
+        private const int MaxSlots = 0x40000000;
+
         /// <summary>A set with room for <paramref name="capacity"/> handles before it doubles.</summary>
         public DwgHandleSet(int capacity)
         {
+            if (capacity < 0 || (long)capacity * 2 > MaxSlots)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(capacity),
+                    "Handle set capacity must be between 0 and " + (MaxSlots / 2) + "."
+                );
+            }
+
             int size = 16;
 
             while (size < (long)capacity * 2)
@@ -44,7 +54,7 @@ namespace GeometryHelper.Dwg
                 return true;
             }
 
-            if ((Count + 1) * 2 > _slots.Length)
+            if ((long)(Count + 1) * 2 > _slots.Length)
             {
                 Grow();
             }
@@ -80,6 +90,11 @@ namespace GeometryHelper.Dwg
 
         private void Grow()
         {
+            if (_slots.Length >= MaxSlots)
+            {
+                throw new InvalidOperationException("Handle set reached its maximum table size.");
+            }
+
             var bigger = new ulong[_slots.Length * 2];
 
             foreach (ulong handle in _slots)

@@ -52,15 +52,44 @@ namespace GeometryHelper.Dwg
         {
             _object.Add(100, "AcDbField");
             _object.Add(1, T());
-            string code = Encoding.UTF8.GetString(T());
+            byte[] rawCode = T();
 
-            while (code.Length > 250)
+            if (!R2007Plus)
             {
-                _object.Add(3, Encoding.UTF8.GetBytes(code.Substring(0, 250)));
-                code = code.Substring(250);
-            }
+                int at = 0;
 
-            _object.Add(2, Encoding.UTF8.GetBytes(code));
+                while (rawCode.Length - at > 250)
+                {
+                    var piece = new byte[250];
+                    Buffer.BlockCopy(rawCode, at, piece, 0, 250);
+                    _object.Add(3, piece);
+                    at += 250;
+                }
+
+                if (at == 0)
+                {
+                    _object.Add(2, rawCode);
+                }
+                else
+                {
+                    var tail = new byte[rawCode.Length - at];
+                    Buffer.BlockCopy(rawCode, at, tail, 0, tail.Length);
+                    _object.Add(2, tail);
+                }
+            }
+            else
+            {
+                string code = Encoding.UTF8.GetString(rawCode);
+
+                while (code.Length > 250)
+                {
+                    int take = char.IsHighSurrogate(code[249]) ? 249 : 250;
+                    _object.Add(3, Encoding.UTF8.GetBytes(code.Substring(0, take)));
+                    code = code.Substring(take);
+                }
+
+                _object.Add(2, Encoding.UTF8.GetBytes(code));
+            }
             int children = Count(_data.BitLong());
             _object.Add(90, children);
 
@@ -93,7 +122,7 @@ namespace GeometryHelper.Dwg
             int length = _data.BitLong();
             int named = Count(_data.BitLong());
             _object.Add(93, named);
-            var values = new List<KeyValuePair<byte[], DwgCellValue>>(named);
+            var values = new List<KeyValuePair<byte[], DwgCellValue>>(InitialCapacity(named));
 
             for (int i = 0; i < named; i++)
             {
@@ -168,7 +197,7 @@ namespace GeometryHelper.Dwg
                         byte[] bytes = _data.Bytes(size);
                         value.Text = R2007Plus
                             ? Encoding.Unicode.GetString(bytes, 0, Math.Max(0, size - 2))
-                            : Encoding.UTF8.GetString(bytes, 0, Math.Max(0, size - 1));
+                            : DwgTranscoder.Latin1.GetString(bytes, 0, Math.Max(0, size - 1));
                         break;
                     case 8:
                         value.Bytes = _data.Bytes(Count(_data.BitLong()));
@@ -256,14 +285,16 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>A value of a field in DXF: its flags (from R2007), type, the value, and from R2007 its unit, format, text and the closing 304.</summary>
-        private void AddFieldValue(DwgCellValue value)
+        private void AddFieldValue(DwgCellValue value) => AddFieldValue(value, _object.Body);
+
+        private void AddFieldValue(DwgCellValue value, List<DwgGroup> target)
         {
             if (R2007Plus)
             {
-                _object.Add(93, value.Flags);
+                target.Add(new DwgGroup(93, value.Flags));
             }
 
-            _object.Add(90, value.Type);
+            target.Add(new DwgGroup(90, value.Type));
 
             if ((value.Flags & 1) == 0)
             {
@@ -271,39 +302,39 @@ namespace GeometryHelper.Dwg
                 {
                     case 0:
                     case 1:
-                        _object.Add(91, value.Long);
+                        target.Add(new DwgGroup(91, value.Long));
                         break;
                     case 2:
-                        _object.Add(140, value.Double);
+                        target.Add(new DwgGroup(140, value.Double));
                         break;
                     case 8:
-                        _object.Add(92, value.Bytes.Length);
-                        _object.Add(310, Hex(value.Bytes));
+                        target.Add(new DwgGroup(92, value.Bytes.Length));
+                        target.Add(new DwgGroup(310, Hex(value.Bytes)));
                         break;
                     case 16:
-                        _object.Add(10, value.Point[0]);
-                        _object.Add(20, value.Point[1]);
+                        target.Add(new DwgGroup(10, value.Point[0]));
+                        target.Add(new DwgGroup(20, value.Point[1]));
                         break;
                     case 32:
-                        _object.Add(11, value.Point[0]);
-                        _object.Add(21, value.Point[1]);
-                        _object.Add(31, value.Point[2]);
+                        target.Add(new DwgGroup(11, value.Point[0]));
+                        target.Add(new DwgGroup(21, value.Point[1]));
+                        target.Add(new DwgGroup(31, value.Point[2]));
                         break;
                     case 64:
-                        _object.Add(330, value.Handle);
+                        target.Add(new DwgGroup(330, value.Handle));
                         break;
                     default:
-                        _object.Add(1, Encoding.UTF8.GetBytes(value.Text));
+                        target.Add(new DwgGroup(1, TextBytes(value.Text)));
                         break;
                 }
             }
 
             if (R2007Plus)
             {
-                _object.Add(94, value.Unit);
-                _object.Add(300, Encoding.UTF8.GetBytes(value.Format));
-                _object.Add(302, Encoding.UTF8.GetBytes(value.Shown));
-                _object.Add(304, "ACVALUE_END");
+                target.Add(new DwgGroup(94, value.Unit));
+                target.Add(new DwgGroup(300, TextBytes(value.Format)));
+                target.Add(new DwgGroup(302, TextBytes(value.Shown)));
+                target.Add(new DwgGroup(304, "ACVALUE_END"));
             }
         }
     }

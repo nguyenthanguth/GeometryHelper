@@ -1904,7 +1904,7 @@ namespace GeometryHelper.Dxf
 
                 if (close == open + 1)
                 {
-                    data.RemoveRange(open - 1, 3);
+                    data.RemoveRange(open - 1, Math.Min(3, data.Count - (open - 1)));
                 }
             }
             else if (at >= 0)
@@ -1927,7 +1927,7 @@ namespace GeometryHelper.Dxf
 
             var groups = new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
             groups.AddRange(data);
-            XData = groups;
+            WriteXData(groups, false);
         }
 
         private double OverrideReal(int code, double fallback)

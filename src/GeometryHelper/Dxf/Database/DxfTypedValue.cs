@@ -41,13 +41,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentOutOfRangeException(nameof(typeCode), typeCode, "A group code runs from -5 to 1071.");
             }
 
-            if (value.IndexOf('\n') >= 0 || value.IndexOf('\r') >= 0)
-            {
-                throw new ArgumentException(
-                    "The value of a group is one line, with no line break in it.",
-                    nameof(value)
-                );
-            }
+            CheckSingleLine(value, nameof(value));
 
             TypeCode = (short)typeCode;
             Value = value;
@@ -61,6 +55,15 @@ namespace GeometryHelper.Dxf
 
         /// <summary>A group as a file has it, its code and value taken as they are.</summary>
         internal static DxfTypedValue Read(int code, string value) => new DxfTypedValue(value, code);
+
+        /// <summary>Refuses a text containing a carriage return or line feed, which would break a DXF group pair.</summary>
+        internal static void CheckSingleLine(string value, string parameter)
+        {
+            if (value.IndexOf('\n') >= 0 || value.IndexOf('\r') >= 0)
+            {
+                throw new ArgumentException("The value of a group is one line, with no line break in it.", parameter);
+            }
+        }
 
         /// <summary>
         /// Gets the group code, as AutoCAD's <c>TypeCode</c>: 0 for the type of a record, 8 for a layer, 10, 20 and 30 for the

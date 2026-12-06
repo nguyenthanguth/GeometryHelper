@@ -165,7 +165,11 @@ namespace GeometryHelper.Dwg
             if (written != pageMapSize)
             {
                 throw new InvalidOperationException(
-                    "The page map took " + written + " bytes, not the " + pageMapSize + " it names."
+                    "The page map took "
+                        + written.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " bytes, not the "
+                        + pageMapSize.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        + " it names."
                 );
             }
 
@@ -312,42 +316,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>Data in the compressed form of one run of literal bytes and the closing code: its length does not hang on the bytes.</summary>
-        private static byte[] Stored(byte[] data)
-        {
-            var output = new MemoryStream();
-
-            if (data.Length > 0)
-            {
-                if (data.Length <= 3)
-                {
-                    output.WriteByte((byte)(0x11 + data.Length));
-                }
-                else if (data.Length <= 18)
-                {
-                    output.WriteByte((byte)(data.Length - 3));
-                }
-                else
-                {
-                    output.WriteByte(0);
-                    int rest = data.Length - 3 - 0x0F;
-
-                    while (rest > 0xFF)
-                    {
-                        output.WriteByte(0);
-                        rest -= 0xFF;
-                    }
-
-                    output.WriteByte((byte)rest);
-                }
-
-                output.Write(data, 0, data.Length);
-            }
-
-            output.WriteByte(0x11);
-            output.WriteByte(0);
-            output.WriteByte(0);
-            return output.ToArray();
-        }
+        private static byte[] Stored(byte[] data) => DwgLz77.Store(data);
 
         /// <summary>The bytes <see cref="Stored"/> puts before a run of <paramref name="length"/> literal bytes.</summary>
         private static int LiteralRunLength(int length)

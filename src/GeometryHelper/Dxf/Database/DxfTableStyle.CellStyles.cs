@@ -86,6 +86,11 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentException("The table style has a cell style " + made + " already.", nameof(name));
             }
 
+            if (!HasCellStyle(startWith))
+            {
+                throw new ArgumentException("The table style has no cell style " + startWith + ".", nameof(startWith));
+            }
+
             DxfItem map = MapToChange();
             List<DxfTypedValue> groups = Item.File.TailOf(map, 0);
             List<MapEntry> entries = Entries(groups, out int first);
@@ -141,6 +146,16 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the style is erased or not in a drawing.</exception>
         public void RemoveCellStyle(string name)
         {
+            InFile("remove a cell style from");
+
+            if (GetCellStyleId(name) < FirstUserCellStyle)
+            {
+                throw new ArgumentException(
+                    "The table style has no cell style of a user named " + name + ".",
+                    nameof(name)
+                );
+            }
+
             DxfItem map = MapToChange();
             List<DxfTypedValue> groups = Item.File.TailOf(map, 0);
             List<MapEntry> entries = Entries(groups, out int first);
@@ -169,13 +184,11 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(newName));
             }
 
-            DxfItem map = MapToChange();
-            List<DxfTypedValue> groups = Item.File.TailOf(map, 0);
-            List<MapEntry> entries = Entries(groups, out int first);
-            MapEntry entry = EntryNamed(entries, name);
+            DxfTypedValue.CheckSingleLine(newName, nameof(newName));
+            InFile("rename a cell style of");
             string made = newName.Trim();
 
-            if (entry == null || entry.Id < FirstUserCellStyle)
+            if (GetCellStyleId(name) < FirstUserCellStyle)
             {
                 throw new ArgumentException(
                     "The table style has no cell style of a user named " + name + ".",
@@ -193,6 +206,11 @@ namespace GeometryHelper.Dxf
                     nameof(newName)
                 );
             }
+
+            DxfItem map = MapToChange();
+            List<DxfTypedValue> groups = Item.File.TailOf(map, 0);
+            List<MapEntry> entries = Entries(groups, out int first);
+            MapEntry entry = EntryNamed(entries, name);
 
             var copy = new List<KeyValuePair<int, string>>();
 

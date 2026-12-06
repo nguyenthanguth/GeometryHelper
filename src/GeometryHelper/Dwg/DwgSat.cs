@@ -268,6 +268,11 @@ namespace GeometryHelper.Dwg
         /// </summary>
         internal static string ToSat(byte[] sab, AcisFormat form)
         {
+            if (sab == null)
+            {
+                return null;
+            }
+
             List<List<Token>> records;
 
             try
@@ -337,16 +342,23 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
-            return Print(
-                records,
-                records.Count - 1,
-                form == null ? Int(sab, 15) : form.Version,
-                form != null && form.Version == Acis4Version ? form.Roots : Int(sab, 23),
-                form == null ? Int(sab, 27) : form.Flags,
-                strings,
-                reals,
-                form != null && form.Version == Acis4Version
-            );
+            try
+            {
+                return Print(
+                    records,
+                    records.Count - 1,
+                    form == null ? Int(sab, 15) : form.Version,
+                    form != null && form.Version == Acis4Version ? form.Roots : Int(sab, 23),
+                    form == null ? Int(sab, 27) : form.Flags,
+                    strings,
+                    reals,
+                    form != null && form.Version == Acis4Version
+                );
+            }
+            catch (FormatException)
+            {
+                return null;
+            }
         }
 
         /// <summary>The SAT of the first <paramref name="count"/> records (the end of the data after them is not written) under the head of the version, roots and flags given, in the form of ACIS 4.00 where <paramref name="acis4"/>.</summary>
@@ -363,13 +375,13 @@ namespace GeometryHelper.Dwg
         {
             var text = new StringBuilder();
             string counted = count.ToString(CultureInfo.InvariantCulture);
-            text.Append(version)
+            text.Append(version.ToString(CultureInfo.InvariantCulture))
                 .Append(' ')
                 .Append(counted)
                 .Append(' ')
-                .Append(roots)
+                .Append(roots.ToString(CultureInfo.InvariantCulture))
                 .Append(' ')
-                .Append(flags)
+                .Append(flags.ToString(CultureInfo.InvariantCulture))
                 .Append(' ')
                 .Append(' ', Math.Max(0, 11 - counted.Length))
                 .Append('\n');
@@ -981,7 +993,32 @@ namespace GeometryHelper.Dwg
                             length = 1.0;
                         }
 
-                        if (!(length > 0))
+                        if (!token.Exact && (double.IsInfinity(length) || length == 0.0))
+                        {
+                            double scale = Math.Max(Math.Abs(v[0]), Math.Max(Math.Abs(v[1]), Math.Abs(v[2])));
+
+                            if (!(scale > 0.0) || double.IsInfinity(scale))
+                            {
+                                return false;
+                            }
+
+                            double sx = v[0] / scale;
+                            double sy = v[1] / scale;
+                            double sz = v[2] / scale;
+                            double norm = Math.Sqrt(sx * sx + sy * sy + sz * sz);
+
+                            if (!(norm > 0.0) || double.IsInfinity(norm))
+                            {
+                                return false;
+                            }
+
+                            Emit(Number(sx / norm));
+                            Emit(Number(sy / norm));
+                            Emit(Number(sz / norm));
+                            return true;
+                        }
+
+                        if (!(length > 0.0) || double.IsInfinity(length))
                         {
                             return false;
                         }
@@ -1332,12 +1369,21 @@ namespace GeometryHelper.Dwg
                     return false;
                 }
 
-                return Points((uSum - u.Whole + 1) * (vSum - v.Whole + 1), 3 + (rational ? 1 : 0));
+                long uCount = uSum - u.Whole + 1;
+                long vCount = vSum - v.Whole + 1;
+                int size = 3 + (rational ? 1 : 0);
+
+                if (uCount <= 0 || vCount <= 0 || uCount > (_tokens.Count - _at) / vCount)
+                {
+                    return false;
+                }
+
+                return Points(uCount * vCount, size);
             }
 
             private bool Points(long count, int size)
             {
-                if (count < 0 || count * size > _tokens.Count - _at)
+                if (count < 0 || count > (_tokens.Count - _at) / size)
                 {
                     return false;
                 }

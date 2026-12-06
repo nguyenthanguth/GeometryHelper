@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 
 namespace GeometryHelper.Geometry
 {
@@ -33,7 +34,7 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="matrix">The matrix, row-major, copied on construction.</param>
         /// <exception cref="ArgumentNullException">Thrown when the matrix is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the array is not 3x3.</exception>
+        /// <exception cref="ArgumentException">Thrown when the array is not 3x3 or its last row is not [0, 0, 1].</exception>
         public GeoTransform2(double[,] matrix)
         {
             if (matrix == null)
@@ -44,6 +45,14 @@ namespace GeometryHelper.Geometry
             if (matrix.GetLength(0) != 3 || matrix.GetLength(1) != 3)
             {
                 throw new ArgumentException("A 2D transformation needs a 3x3 matrix.", nameof(matrix));
+            }
+
+            if (!(matrix[2, 0] == 0.0 && matrix[2, 1] == 0.0 && matrix[2, 2] == 1.0))
+            {
+                throw new ArgumentException(
+                    "The last row of a 2D affine transformation matrix must be [0, 0, 1].",
+                    nameof(matrix)
+                );
             }
 
             _m = new double[3, 3];
@@ -241,7 +250,7 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public static GeoTransform2 FromFrame(GeoPoint2 origin, GeoVector2 xAxis)
         {
-            if (!xAxis.TryGetNormal(out GeoVector2 unit))
+            if (!xAxis.TryGetNormal(out GeoVector2 unit, default(Tolerance)))
             {
                 Guard.Argument(xAxis.IsValid, nameof(xAxis), "The axis has a coordinate that is not a finite number.");
 
@@ -316,7 +325,7 @@ namespace GeometryHelper.Geometry
 
             double[,] result = new double[3, 3];
 
-            for (int row = 0; row < 3; row++)
+            for (int row = 0; row < 2; row++)
             {
                 for (int column = 0; column < 3; column++)
                 {
@@ -328,6 +337,8 @@ namespace GeometryHelper.Geometry
                     result[row, column] = sum;
                 }
             }
+
+            result[2, 2] = 1.0;
 
             return new GeoTransform2(result);
         }
@@ -407,9 +418,20 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public bool TryGetInverse(out GeoTransform2 inverse, Tolerance tolerance)
         {
-            double determinant = GetDeterminant();
+            if (!IsFinite)
+            {
+                inverse = Identity;
+                return false;
+            }
 
-            if (Math.Abs(determinant) <= tolerance.EqualVector * GetAxisScale())
+            double determinant = GetDeterminant();
+            double axisScale = GetAxisScale();
+
+            if (
+                !Guard.IsFinite(determinant)
+                || !Guard.IsFinite(axisScale)
+                || !(Math.Abs(determinant) > tolerance.EqualVector * axisScale)
+            )
             {
                 inverse = Identity;
                 return false;
@@ -428,7 +450,15 @@ namespace GeometryHelper.Geometry
             result[1, 2] = -(result[1, 0] * _m[0, 2] + result[1, 1] * _m[1, 2]);
             result[2, 2] = 1.0;
 
-            inverse = new GeoTransform2(result);
+            GeoTransform2 candidate = new GeoTransform2(result);
+
+            if (!candidate.IsFinite)
+            {
+                inverse = Identity;
+                return false;
+            }
+
+            inverse = candidate;
             return true;
         }
 
@@ -474,12 +504,12 @@ namespace GeometryHelper.Geometry
         {
             GeoVector2 direction = Transform(ray.Direction);
 
-            if (direction.IsZeroLength())
+            if (!direction.TryGetNormal(out GeoVector2 unit, default(Tolerance)))
             {
                 throw new InvalidOperationException("This transformation collapses the ray direction.");
             }
 
-            return new GeoRay2(Transform(ray.Origin), direction);
+            return new GeoRay2(Transform(ray.Origin), unit, true);
         }
 
         /// <summary>
@@ -496,12 +526,12 @@ namespace GeometryHelper.Geometry
         {
             GeoVector2 direction = Transform(xline.Direction);
 
-            if (direction.IsZeroLength())
+            if (!direction.TryGetNormal(out GeoVector2 unit, default(Tolerance)))
             {
                 throw new InvalidOperationException("This transformation collapses the line direction.");
             }
 
-            return new GeoXLine2(Transform(xline.Origin), direction);
+            return new GeoXLine2(Transform(xline.Origin), unit, true);
         }
 
         /// <summary>
@@ -622,8 +652,15 @@ namespace GeometryHelper.Geometry
             double alongX = movedX.Length;
             double alongY = movedY.Length;
 
-            return Math.Max(alongX, alongY) > 0.0
-                && !(RoundGap(alongX, alongY, movedX.DotProduct(movedY), radius) > Tolerance.Global.EqualPoint);
+            if (!Guard.IsFinite(alongX) || !Guard.IsFinite(alongY) || !(alongX > 0.0) || !(alongY > 0.0))
+            {
+                return false;
+            }
+
+            double unitCross = (movedX.X / alongX) * (movedY.Y / alongY) - (movedX.Y / alongX) * (movedY.X / alongY);
+
+            return Math.Abs(unitCross) > 0.0
+                && RoundGap(alongX, alongY, movedX.DotProduct(movedY), radius) <= Tolerance.Global.EqualPoint;
         }
 
         /// <summary>
@@ -828,7 +865,7 @@ namespace GeometryHelper.Geometry
             {
                 for (int column = 0; column < 3; column++)
                 {
-                    if (Math.Abs(_m[row, column] - other._m[row, column]) > tolerance.EqualVector)
+                    if (!(Math.Abs(_m[row, column] - other._m[row, column]) <= tolerance.EqualVector))
                     {
                         return false;
                     }
@@ -843,8 +880,16 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public override string ToString()
         {
-            return $"GeoTransform2[[{_m[0, 0]:0.###}, {_m[0, 1]:0.###}, {_m[0, 2]:0.###}], "
-                + $"[{_m[1, 0]:0.###}, {_m[1, 1]:0.###}, {_m[1, 2]:0.###}]]";
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "GeoTransform2[[{0:0.###}, {1:0.###}, {2:0.###}], [{3:0.###}, {4:0.###}, {5:0.###}]]",
+                _m[0, 0],
+                _m[0, 1],
+                _m[0, 2],
+                _m[1, 0],
+                _m[1, 1],
+                _m[1, 2]
+            );
         }
 
         #endregion

@@ -155,6 +155,9 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public double MinAngle => Math.Min(AngleAt(A, B, C), Math.Min(AngleAt(B, C, A), AngleAt(C, A, B)));
 
+        private static double MaxMagnitude(double a, double b, double c, double d) =>
+            Math.Max(Math.Max(Math.Abs(a), Math.Abs(b)), Math.Max(Math.Abs(c), Math.Abs(d)));
+
         private static double AngleAt(GeoPoint2 vertex, GeoPoint2 next, GeoPoint2 previous)
         {
             double ux = next.X - vertex.X,
@@ -162,7 +165,32 @@ namespace GeometryHelper.Geometry
             double vx = previous.X - vertex.X,
                 vy = previous.Y - vertex.Y;
 
-            return Math.Atan2(Math.Abs(ux * vy - uy * vx), ux * vx + uy * vy);
+            double cross = ux * vy - uy * vx;
+            double dot = ux * vx + uy * vy;
+
+            if (
+                (!Guard.IsFinite(cross) || !Guard.IsFinite(dot) || (cross == 0.0 && dot == 0.0))
+                && Guard.IsFinite(ux)
+                && Guard.IsFinite(uy)
+                && Guard.IsFinite(vx)
+                && Guard.IsFinite(vy)
+            )
+            {
+                double uScale = Math.Max(Math.Abs(ux), Math.Abs(uy));
+                double vScale = Math.Max(Math.Abs(vx), Math.Abs(vy));
+
+                if (uScale > 0.0 && vScale > 0.0)
+                {
+                    ux /= uScale;
+                    uy /= uScale;
+                    vx /= vScale;
+                    vy /= vScale;
+                    cross = ux * vy - uy * vx;
+                    dot = ux * vx + uy * vy;
+                }
+            }
+
+            return Math.Atan2(Math.Abs(cross), dot);
         }
 
         /// <summary>
@@ -172,7 +200,7 @@ namespace GeometryHelper.Geometry
         /// <returns>false when the triangle is degenerate, so that the three vertices lie on no one circle.</returns>
         public bool TryGetCircumcircle(out GeoCircle2 circle)
         {
-            if (IsDegenerate())
+            if (!IsValid || IsDegenerate())
             {
                 circle = default;
                 return false;
@@ -188,8 +216,42 @@ namespace GeometryHelper.Geometry
             double c2 = cx * cx + cy * cy;
             double ux = (cy * b2 - by * c2) / d;
             double uy = (bx * c2 - cx * b2) / d;
+            double radius = Math.Sqrt(ux * ux + uy * uy);
 
-            circle = new GeoCircle2(new GeoPoint2(A.X + ux, A.Y + uy), Math.Sqrt(ux * ux + uy * uy));
+            if (!Guard.IsFinite(ux) || !Guard.IsFinite(uy) || !Guard.IsFinite(radius))
+            {
+                double scale = MaxMagnitude(bx, by, cx, cy);
+
+                if (!(scale > 0.0) || !Guard.IsFinite(scale))
+                {
+                    circle = default;
+                    return false;
+                }
+
+                double sbx = bx / scale,
+                    sby = by / scale;
+                double scx = cx / scale,
+                    scy = cy / scale;
+                double sd = 2.0 * (sbx * scy - sby * scx);
+                double sb2 = sbx * sbx + sby * sby;
+                double sc2 = scx * scx + scy * scy;
+                double sux = (scy * sb2 - sby * sc2) / sd;
+                double suy = (sbx * sc2 - scx * sb2) / sd;
+
+                ux = sux * scale;
+                uy = suy * scale;
+                radius = Math.Sqrt(sux * sux + suy * suy) * scale;
+            }
+
+            var center = new GeoPoint2(A.X + ux, A.Y + uy);
+
+            if (!center.IsValid || !Guard.IsFinite(radius) || !(radius >= 0.0))
+            {
+                circle = default;
+                return false;
+            }
+
+            circle = new GeoCircle2(center, radius);
             return true;
         }
 
@@ -200,22 +262,65 @@ namespace GeometryHelper.Geometry
         /// <returns>false when the triangle is degenerate and has no inside for a circle to fit.</returns>
         public bool TryGetIncircle(out GeoCircle2 circle)
         {
-            double a = B.DistanceTo(C);
-            double b = C.DistanceTo(A);
-            double c = A.DistanceTo(B);
-            double perimeter = a + b + c;
-
-            if (IsDegenerate() || !(perimeter > 0.0))
+            if (!IsValid || IsDegenerate())
             {
                 circle = default;
                 return false;
             }
 
+            double a = B.DistanceTo(C);
+            double b = C.DistanceTo(A);
+            double c = A.DistanceTo(B);
+            double perimeter = a + b + c;
             var center = new GeoPoint2(
                 (a * A.X + b * B.X + c * C.X) / perimeter,
                 (a * A.Y + b * B.Y + c * C.Y) / perimeter
             );
-            circle = new GeoCircle2(center, 2.0 * Area / perimeter);
+            double radius = 2.0 * Area / perimeter;
+
+            if (!Guard.IsFinite(perimeter) || !(perimeter > 0.0) || !center.IsValid || !Guard.IsFinite(radius))
+            {
+                double bx = B.X - A.X,
+                    by = B.Y - A.Y;
+                double cx = C.X - A.X,
+                    cy = C.Y - A.Y;
+                double scale = MaxMagnitude(bx, by, cx, cy);
+
+                if (!(scale > 0.0) || !Guard.IsFinite(scale))
+                {
+                    circle = default;
+                    return false;
+                }
+
+                double sbx = bx / scale,
+                    sby = by / scale;
+                double scx = cx / scale,
+                    scy = cy / scale;
+                double sa = Math.Sqrt((scx - sbx) * (scx - sbx) + (scy - sby) * (scy - sby));
+                double sb = Math.Sqrt(scx * scx + scy * scy);
+                double sc = Math.Sqrt(sbx * sbx + sby * sby);
+                double sp = sa + sb + sc;
+
+                if (!(sp > 0.0) || !Guard.IsFinite(sp))
+                {
+                    circle = default;
+                    return false;
+                }
+
+                double scross = Math.Abs(sbx * scy - sby * scx);
+                double ox = (sb * sbx + sc * scx) / sp * scale;
+                double oy = (sb * sby + sc * scy) / sp * scale;
+                center = new GeoPoint2(A.X + ox, A.Y + oy);
+                radius = (scross / sp) * scale;
+            }
+
+            if (!center.IsValid || !Guard.IsFinite(radius) || !(radius >= 0.0))
+            {
+                circle = default;
+                return false;
+            }
+
+            circle = new GeoCircle2(center, radius);
             return true;
         }
 
@@ -232,7 +337,35 @@ namespace GeometryHelper.Geometry
         /// triangle in space read its area vector. A sliver whose vertices are far apart but almost in a row is caught by the
         /// same threshold as three coincident points.
         /// </remarks>
-        public bool IsDegenerate(Tolerance tolerance) => !(Math.Abs(Cross) > tolerance.EqualVector);
+        public bool IsDegenerate(Tolerance tolerance)
+        {
+            if (!IsValid)
+            {
+                return true;
+            }
+
+            double cross = Cross;
+
+            if (Guard.IsFinite(cross))
+            {
+                return !(Math.Abs(cross) > tolerance.EqualVector);
+            }
+
+            double bx = B.X - A.X,
+                by = B.Y - A.Y;
+            double cx = C.X - A.X,
+                cy = C.Y - A.Y;
+            double scale = MaxMagnitude(bx, by, cx, cy);
+
+            if (!(scale > 0.0) || !Guard.IsFinite(scale))
+            {
+                return true;
+            }
+
+            double scaledCross = Math.Abs((bx / scale) * (cy / scale) - (by / scale) * (cx / scale));
+
+            return !(scaledCross > (tolerance.EqualVector / scale) / scale);
+        }
 
         #region Barycentric coordinates
 
@@ -250,9 +383,7 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public bool TryGetBarycentric(GeoPoint2 point, out double u, out double v, out double w)
         {
-            double cross = Cross;
-
-            if (IsDegenerate() || !IsValid || !point.IsValid)
+            if (!IsValid || !point.IsValid || IsDegenerate())
             {
                 u = 0.0;
                 v = 0.0;
@@ -266,10 +397,56 @@ namespace GeometryHelper.Geometry
                 by = B.Y - A.Y;
             double cx = C.X - A.X,
                 cy = C.Y - A.Y;
+            double cross = bx * cy - by * cx;
 
             v = (px * cy - py * cx) / cross;
             w = (bx * py - by * px) / cross;
             u = 1.0 - v - w;
+
+            if (!Guard.IsFinite(cross) || !Guard.IsFinite(u) || !Guard.IsFinite(v) || !Guard.IsFinite(w))
+            {
+                double edgeScale = MaxMagnitude(bx, by, cx, cy);
+                double pointScale = Math.Max(Math.Max(Math.Abs(px), Math.Abs(py)), edgeScale);
+
+                if (!(edgeScale > 0.0) || !Guard.IsFinite(edgeScale) || !Guard.IsFinite(pointScale))
+                {
+                    u = 0.0;
+                    v = 0.0;
+                    w = 0.0;
+                    return false;
+                }
+
+                double sbx = bx / edgeScale,
+                    sby = by / edgeScale;
+                double scx = cx / edgeScale,
+                    scy = cy / edgeScale;
+                double scross = sbx * scy - sby * scx;
+
+                if (!(Math.Abs(scross) > 0.0))
+                {
+                    u = 0.0;
+                    v = 0.0;
+                    w = 0.0;
+                    return false;
+                }
+
+                double spx = px / pointScale,
+                    spy = py / pointScale;
+                double ratio = pointScale / edgeScale;
+
+                v = ((spx * scy - spy * scx) / scross) * ratio;
+                w = ((sbx * spy - sby * spx) / scross) * ratio;
+                u = 1.0 - v - w;
+
+                if (!Guard.IsFinite(u) || !Guard.IsFinite(v) || !Guard.IsFinite(w))
+                {
+                    u = 0.0;
+                    v = 0.0;
+                    w = 0.0;
+                    return false;
+                }
+            }
+
             return true;
         }
 

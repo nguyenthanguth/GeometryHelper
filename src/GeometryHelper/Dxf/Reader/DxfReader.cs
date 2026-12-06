@@ -255,16 +255,23 @@ namespace GeometryHelper.Dxf
                 byte[] utf8 = new UTF8Encoding(false).GetBytes(text);
 
                 // As many bytes as letters: all ASCII.
-                if (utf8.Length == text.Length || text[0] == '\uFEFF')
+                if (utf8.Length == text.Length)
                 {
                     return utf8;
                 }
 
-                Header(text, out string version, out string codePage);
+                bool bom = text[0] == '\uFEFF';
+                string version = null;
+                string codePage = null;
 
-                if (string.CompareOrdinal(version ?? string.Empty, "AC1021") >= 0)
+                if (!bom)
                 {
-                    return utf8;
+                    Header(text, out version, out codePage);
+                }
+
+                if (bom || string.CompareOrdinal(version ?? string.Empty, "AC1021") >= 0)
+                {
+                    return EscapeSurrogatesUtf8(text, utf8);
                 }
 
                 var none = new TextDecoding(0, Latin1, false, null);
@@ -309,6 +316,48 @@ namespace GeometryHelper.Dxf
 
                 decoding = page.CodePage != null && beyond ? page : null;
                 return bytes.ToArray();
+            }
+
+            /// <summary>
+            /// Returns <paramref name="utf8"/> untouched when <paramref name="text"/> has no UTF-16 surrogates, or re-encodes
+            /// it as UTF-8 with every surrogate escaped as <c>\U+XXXX</c> so AutoCAD 2021 opens the DXF without a read error.
+            /// </summary>
+            private static byte[] EscapeSurrogatesUtf8(string text, byte[] utf8)
+            {
+                int first = -1;
+
+                for (int i = 0; i < text.Length; i++)
+                {
+                    if (char.IsSurrogate(text[i]))
+                    {
+                        first = i;
+                        break;
+                    }
+                }
+
+                if (first < 0)
+                {
+                    return utf8;
+                }
+
+                var escaped = new StringBuilder(text.Length + 16);
+                escaped.Append(text, 0, first);
+
+                for (int i = first; i < text.Length; i++)
+                {
+                    char c = text[i];
+
+                    if (char.IsSurrogate(c))
+                    {
+                        escaped.Append("\\U+").Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        escaped.Append(c);
+                    }
+                }
+
+                return new UTF8Encoding(false).GetBytes(escaped.ToString());
             }
 
             /// <summary>
@@ -1135,6 +1184,7 @@ namespace GeometryHelper.Dxf
             private readonly List<string> _warnings = new List<string>();
             private string _version;
             private int _unitCode = -1;
+            private bool _hasUnitCode;
             private double _scale = 1.0;
             private int _paperEntities;
 
@@ -1340,6 +1390,7 @@ namespace GeometryHelper.Dxf
                 )
                 {
                     _unitCode = units;
+                    _hasUnitCode = true;
                 }
             }
 
@@ -1420,7 +1471,7 @@ namespace GeometryHelper.Dxf
                     _warnings.Add(
                         listed
                             ? (
-                                _unitCode < 0
+                                !_hasUnitCode
                                     ? "The file names no unit, so its numbers were kept as they are and not scaled to millimetres."
                                     : "The file says it has no unit, so its numbers were kept as they are and not scaled to millimetres."
                             )
@@ -1530,7 +1581,7 @@ namespace GeometryHelper.Dxf
 
             private DxfUnits Units(out bool listed)
             {
-                listed = _unitCode <= 0 || _unitCode <= (int)DxfUnits.USSurveyMile;
+                listed = !_hasUnitCode || (_unitCode >= 0 && _unitCode <= (int)DxfUnits.USSurveyMile);
                 return _unitCode > 0 && _unitCode <= (int)DxfUnits.USSurveyMile
                     ? (DxfUnits)_unitCode
                     : DxfUnits.Undefined;

@@ -24,16 +24,16 @@ namespace GeometryHelper.Dwg
             new[] { 0x20, 140, 'D' },
             new[] { 0x40, 69, 'C' },
             new[] { 0x400, 279, 'S' },
-            new[] { 0x400, 289, 'S' },
+            new[] { 0x4000, 289, 'S' },
             new[] { 0x80, 65, 'C' },
             new[] { 0x800, 275, 'S' },
-            new[] { 0x800, 285, 'S' },
+            new[] { 0x8000, 285, 'S' },
             new[] { 0x100, 66, 'C' },
             new[] { 0x1000, 276, 'S' },
-            new[] { 0x1000, 286, 'S' },
+            new[] { 0x10000, 286, 'S' },
             new[] { 0x200, 68, 'C' },
             new[] { 0x2000, 278, 'S' },
-            new[] { 0x2000, 288, 'S' },
+            new[] { 0x20000, 288, 'S' },
         };
 
         /// <summary>The overrides of the whole table that name a value, by the bit of the flags of 93: bit, code, kind.</summary>
@@ -224,10 +224,12 @@ namespace GeometryHelper.Dwg
             bool autoFit = at.Int(174) != 0;
             int width = at.Int(175, 1);
             int height = at.Int(176, 1);
-            int flags = at.Int(R2007Plus ? 91 : 177);
+            int flags = at.At(91) ? at.Int(91) : at.Int(177);
             int state = at.Int(178);
             ulong block = DwgRecord.Hex(FirstOf(own, 340, "0"));
             ulong field = DwgRecord.Hex(FirstOf(own, 344, "0"));
+            block = _written.Contains(block) ? block : 0;
+            field = _written.Contains(field) ? field : 0;
             _data.BitShort(type);
             _data.RawChar(edges);
             _data.Bit(merged);
@@ -354,6 +356,9 @@ namespace GeometryHelper.Dwg
                     held.Point[0] = DwgRecord.Double(FirstOf(value, first, "0"));
                     held.Point[1] = DwgRecord.Double(FirstOf(value, first + 10, "0"));
                     held.Point[2] = held.Type == 32 ? DwgRecord.Double(FirstOf(value, 31, "0")) : 0.0;
+                    break;
+                case 64:
+                    held.Handle = DwgRecord.Hex(FirstOf(value, 330, "0"));
                     break;
                 default:
                     var text = new StringBuilder();

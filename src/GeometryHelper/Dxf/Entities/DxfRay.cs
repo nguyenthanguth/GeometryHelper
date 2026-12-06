@@ -464,7 +464,7 @@ namespace GeometryHelper.Dxf
         {
             var line = new DxfLine(start, end);
             line.SetPropertiesFrom(of);
-            line.XData = of.XData;
+            line.WriteXData(of.XData, false);
             return line;
         }
 

@@ -111,6 +111,7 @@ namespace GeometryHelper.Dxf
                 case "ARC_DIMENSION":
                     ArcKind(record);
                     break;
+                case "ACDBASSOCACTION":
                 case "ACDBASSOCNETWORK":
                 case "ACDBASSOCVARIABLE":
                 case "ACDBASSOC2DCONSTRAINTGROUP":

@@ -718,11 +718,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>A whole number given to a group as AutoCAD writes it: the width of its range of codes where the file pads.</summary>
-        private Group Whole(int code, int value)
+        private Group Whole(int code, int value) => Whole(code, value, _padded);
+
+        private static Group Whole(int code, int value, bool padded)
         {
             string number = value.ToString(CultureInfo.InvariantCulture);
             int width =
-                !_padded ? 0
+                !padded ? 0
                 : (code >= 90 && code <= 99) || code == 1071 ? 9
                 : 6;
             return new Group(code, number.PadLeft(width));
@@ -1198,11 +1200,21 @@ namespace GeometryHelper.Dxf
             List<Group> kept = null;
             bool data = false;
             bool dictionary = record.Type == "DICTIONARY" || record.Type == "ACDBDICTIONARYWDFLT";
+            bool defaultDictionary = record.Type == "ACDBDICTIONARYWDFLT";
+            bool sortents = record.Type == "SORTENTSTABLE";
+            bool hatch = record.Type == "HATCH";
+            bool inHatchBody = false;
+            int droppedDefaultAt = -1;
 
             for (int i = 1; i < groups.Count; i++)
             {
                 Group group = groups[i];
                 data = data || group.Code == 1001;
+
+                if (!data && hatch && group.Code == 100)
+                {
+                    inHatchBody = group.Value == "AcDbHatch";
+                }
 
                 if (data || !IsPointer(group.Code) || !gone.Contains(group.Value.Trim()))
                 {
@@ -1223,6 +1235,39 @@ namespace GeometryHelper.Dxf
                     kept.RemoveAt(kept.Count - 1);
                     record.Lost = true;
                 }
+                else if (defaultDictionary && group.Code == 340)
+                {
+                    // Remember where the default pointer stood so we can re-point it to a remaining entry.
+                    droppedDefaultAt = kept.Count;
+                }
+                else if (sortents && group.Code == 331)
+                {
+                    // Each SORTENTSTABLE entry is a (331 entity handle, 5 sort handle) pair.
+                    if (i + 1 < groups.Count && groups[i + 1].Code == 5)
+                    {
+                        i++;
+                    }
+                }
+                else if (inHatchBody && group.Code == 330)
+                {
+                    // Each HATCH loop prefixes its source boundary 330 handles with a 97 count.
+                    int countAt = kept.Count - 1;
+
+                    while (countAt >= 0 && kept[countAt].Code == 330)
+                    {
+                        countAt--;
+                    }
+
+                    if (
+                        countAt >= 0
+                        && kept[countAt].Code == 97
+                        && Number(kept[countAt].Value, out int count)
+                        && count > 0
+                    )
+                    {
+                        kept[countAt] = Whole(97, count - 1);
+                    }
+                }
                 else if (
                     group.Code == 360
                     && before.Code == 102
@@ -1236,6 +1281,22 @@ namespace GeometryHelper.Dxf
                     kept.RemoveAt(kept.Count - 1);
                     i++;
                 }
+            }
+
+            if (droppedDefaultAt >= 0 && kept != null)
+            {
+                string replacement = "0";
+
+                for (int k = 1; k < kept.Count; k++)
+                {
+                    if ((kept[k].Code == 350 || kept[k].Code == 360) && kept[k - 1].Code == 3)
+                    {
+                        replacement = kept[k].Value;
+                        break;
+                    }
+                }
+
+                kept.Insert(droppedDefaultAt, new Group(340, replacement));
             }
 
             if (kept != null)

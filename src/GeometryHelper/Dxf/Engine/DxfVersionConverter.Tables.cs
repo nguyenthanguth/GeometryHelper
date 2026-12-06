@@ -181,7 +181,65 @@ namespace GeometryHelper.Dxf
         /// as its handle where the words would stand. False where the cell is not made of these: a 92 of a link, a value that is
         /// none of those, or groups after the value of the last cell, which may be the table's own.
         /// </summary>
-        private bool CellDown(List<Group> cell, bool last, List<Group> made, List<CellData> data, List<Group> text)
+        /// <summary>
+        /// Converts one R2007+ cell group list into the pre-R2007 form using <see cref="CellDownCore"/> so callers such as
+        /// <see cref="DxfTable"/> appending into an R2000/R2004 drawing share the exact converter rules without duplicating them.
+        /// </summary>
+        internal static bool TryCellDown(
+            IReadOnlyList<KeyValuePair<int, string>> cell,
+            bool last,
+            bool padded,
+            Func<string, bool> isField,
+            List<KeyValuePair<int, string>> made
+        )
+        {
+            var source = new List<Group>(cell.Count);
+
+            for (int i = 0; i < cell.Count; i++)
+            {
+                source.Add(new Group(cell[i].Key, cell[i].Value));
+            }
+
+            var converted = new List<Group>(cell.Count);
+            var text = new List<Group>(2);
+
+            if (
+                !CellDownCore(
+                    source,
+                    last,
+                    isField,
+                    (code, value) => Whole(code, value, padded),
+                    converted,
+                    null,
+                    text,
+                    null
+                )
+            )
+            {
+                return false;
+            }
+
+            for (int i = 0; i < converted.Count; i++)
+            {
+                made.Add(new KeyValuePair<int, string>(converted[i].Code, converted[i].Value));
+            }
+
+            return true;
+        }
+
+        private bool CellDown(List<Group> cell, bool last, List<Group> made, List<CellData> data, List<Group> text) =>
+            CellDownCore(cell, last, h => ObjectAt(h)?.Type == "FIELD", Whole, made, data, text, FieldValue);
+
+        private static bool CellDownCore(
+            List<Group> cell,
+            bool last,
+            Func<string, bool> isField,
+            Func<int, int, Group> wholeGroup,
+            List<Group> made,
+            List<CellData> data,
+            List<Group> text,
+            Func<string, List<Group>> fieldValue
+        )
         {
             if (!Has(cell, NewCellHead))
             {
@@ -222,7 +280,7 @@ namespace GeometryHelper.Dxf
                 {
                     // A field the drawing does not hold is no field: AutoCAD keeps none of it either and writes the cell with no
                     // words (the handle would be a null one in the file, and the cell would then be read as one with words).
-                    if (ObjectAt(cell[i].Value)?.Type == "FIELD")
+                    if (isField != null && isField(cell[i].Value))
                     {
                         field = i;
                     }
@@ -265,7 +323,7 @@ namespace GeometryHelper.Dxf
                 made.Add(cell[g]);
             }
 
-            made.Add(Whole(177, (short)(flags & 0xFFFF)));
+            made.Add(wholeGroup(177, (short)(flags & 0xFFFF)));
             made.Add(cell[7]);
             made.Add(cell[8]);
 
@@ -305,16 +363,20 @@ namespace GeometryHelper.Dxf
                 made.Add(cell[i]);
             }
 
-            data.Add(
-                new CellData(
-                    flags & 0xFFFF,
-                    field >= 0 ? string.Empty : whole,
-                    block,
-                    field < 0 && (type == 4 || text.Count > 0),
-                    field < 0 ? kept : FieldValue(cell[field].Value),
-                    MaskOverrides(cell, NewCellHead.Length, at, end)
-                )
-            );
+            if (data != null)
+            {
+                data.Add(
+                    new CellData(
+                        flags & 0xFFFF,
+                        field >= 0 ? string.Empty : whole,
+                        block,
+                        field < 0 && (type == 4 || text.Count > 0),
+                        field < 0 ? kept : fieldValue(cell[field].Value),
+                        MaskOverrides(cell, NewCellHead.Length, at, end)
+                    )
+                );
+            }
+
             return true;
         }
 
@@ -521,6 +583,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            int shownStart = i + 2;
+
             for (i += 2; i < end && cell[i].Code == 303; i++) { }
 
             if (i != end - 1 || cell[i].Code != 302)
@@ -531,7 +595,22 @@ namespace GeometryHelper.Dxf
             if (number || (type == 512 && text.Count == 0))
             {
                 kept = cell.GetRange(from, end - from);
-                whole = cell[i].Value;
+
+                if (shownStart == i)
+                {
+                    whole = cell[i].Value;
+                }
+                else
+                {
+                    var all = new StringBuilder();
+
+                    for (int j = shownStart; j <= i; j++)
+                    {
+                        all.Append(cell[j].Value);
+                    }
+
+                    whole = all.ToString();
+                }
             }
             else if (text.Count == 1)
             {
@@ -1102,15 +1181,7 @@ namespace GeometryHelper.Dxf
                         }
                     );
                     _added.Add(made);
-                    table.Groups.InsertRange(
-                        2,
-                        new[]
-                        {
-                            new Group(102, "{ACAD_XDICTIONARY"),
-                            new Group(360, dictionaryHandle),
-                            new Group(102, "}"),
-                        }
-                    );
+                    AttachExtensionDictionary(table, dictionaryHandle);
                 }
                 else
                 {
@@ -1274,7 +1345,16 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static List<Group> RecordValue(List<Group> value)
         {
-            int type = value.Count > 1 && int.TryParse(value[1].Value.Trim(), out int found) ? found : 0;
+            int type =
+                value.Count > 1
+                && int.TryParse(
+                    value[1].Value.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int found
+                )
+                    ? found
+                    : 0;
 
             if (type != 8 && type != 16)
             {
@@ -1334,7 +1414,7 @@ namespace GeometryHelper.Dxf
                     + "00"
                     + trimmed.Substring(12);
             }
-            catch (ArgumentOutOfRangeException)
+            catch (Exception exception) when (exception is ArgumentOutOfRangeException || exception is FormatException)
             {
                 return hex;
             }
@@ -1550,6 +1630,11 @@ namespace GeometryHelper.Dxf
                 else if (groups[i + 2].Value.Trim() == "512" && unit == i + 3)
                 {
                     // A general value holds the words it shows, as its type 4 does (none, in a table drawn with nothing in it).
+                    for (int g = shown; g < end - 1; g++)
+                    {
+                        made.Add(new Group(2, groups[g].Value));
+                    }
+
                     made.Add(new Group(1, groups[end - 1].Value));
                 }
 
@@ -1604,11 +1689,17 @@ namespace GeometryHelper.Dxf
 
             for (int k = 0; k < 8; k++)
             {
-                part[k] = int.Parse(
-                    trimmed.Substring(4 * k + 2, 2) + trimmed.Substring(4 * k, 2),
-                    NumberStyles.HexNumber,
-                    CultureInfo.InvariantCulture
-                );
+                if (
+                    !int.TryParse(
+                        trimmed.Substring(4 * k + 2, 2) + trimmed.Substring(4 * k, 2),
+                        NumberStyles.HexNumber,
+                        CultureInfo.InvariantCulture,
+                        out part[k]
+                    )
+                )
+                {
+                    return hex;
+                }
             }
 
             DateTime local;
@@ -1617,7 +1708,7 @@ namespace GeometryHelper.Dxf
             {
                 local = new DateTime(part[0], part[1], part[3], part[4], part[5], part[6], DateTimeKind.Unspecified);
             }
-            catch (ArgumentOutOfRangeException)
+            catch (Exception exception) when (exception is ArgumentOutOfRangeException || exception is FormatException)
             {
                 return hex;
             }
@@ -1674,7 +1765,15 @@ namespace GeometryHelper.Dxf
                 }
 
                 string type = groups[i + 1].Value.Trim();
-                bool text = type == "4" && groups[i + 2].Code == 1;
+                int textEnd = i + 2;
+
+                while (textEnd < groups.Count && groups[textEnd].Code == 2)
+                {
+                    textEnd++;
+                }
+
+                bool hasText = textEnd < groups.Count && groups[textEnd].Code == 1;
+                bool text = type == "4" && hasText;
                 bool none = type == "0" && groups[i + 2].Code == 91 && groups[i + 2].Value.Trim() == "0";
 
                 if (none)
@@ -1689,11 +1788,11 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                // The value of a cell is a whole number (91), a real (140), words (1) or a general value that holds its words in 1
-                // and shows them in 302; the checksum of the cell (a DATAMAP_VALUE) is a real with the flags 2.
+                // The value of a cell is a whole number (91), a real (140), words (2* + 1) or a general value that holds its words
+                // in 2* + 1 and shows them in 303* + 302; the checksum of the cell (a DATAMAP_VALUE) is a real with the flags 2.
                 bool cell = groups[i].Code == 300;
                 bool whole = cell && type == "1" && groups[i + 2].Code == 91;
-                bool general = cell && type == "512" && groups[i + 2].Code == 1;
+                bool general = cell && type == "512" && hasText;
 
                 if (!text && !whole && !general && !(type == "2" && groups[i + 2].Code == 140))
                 {
@@ -1712,14 +1811,38 @@ namespace GeometryHelper.Dxf
 
                 if (!general)
                 {
-                    made.Add(groups[i + 2]);
+                    if (text)
+                    {
+                        for (int k = i + 2; k <= textEnd; k++)
+                        {
+                            made.Add(groups[k]);
+                        }
+                    }
+                    else
+                    {
+                        made.Add(groups[i + 2]);
+                    }
                 }
 
                 made.Add(Whole(94, 0));
                 made.Add(new Group(300, string.Empty));
-                made.Add(new Group(302, text || whole || general ? groups[i + 2].Value : string.Empty));
+
+                if (text || general)
+                {
+                    for (int k = i + 2; k < textEnd; k++)
+                    {
+                        made.Add(new Group(303, groups[k].Value));
+                    }
+
+                    made.Add(new Group(302, groups[textEnd].Value));
+                }
+                else
+                {
+                    made.Add(new Group(302, whole ? groups[i + 2].Value : string.Empty));
+                }
+
                 made.Add(new Group(304, ValueEnd));
-                i += 2;
+                i = text || general ? textEnd : i + 2;
             }
 
             changes.Add(() => content.Groups = made);
@@ -1980,31 +2103,34 @@ namespace GeometryHelper.Dxf
 
             if (Subclass(groups, "AcDbTableStyle", out int start, out int end))
             {
-                int row = 2;
+                var rows = new List<int>(3);
 
-                for (int i = end - 1; i >= start && row >= 0; i--)
+                for (int i = start; i < end && rows.Count < 3; i++)
                 {
-                    if (groups[i].Code != 283)
+                    if (groups[i].Code == 283)
+                    {
+                        rows.Add(i);
+                    }
+                }
+
+                for (int row = rows.Count - 1; row >= 0; row--)
+                {
+                    int at = rows[row];
+
+                    if (at + 1 < end && groups[at + 1].Code == 90)
                     {
                         continue;
                     }
 
-                    if (i + 1 < end && groups[i + 1].Code == 90)
-                    {
-                        row--;
-                        continue;
-                    }
-
-                    groups.Insert(i + 1, new Group(1, formats.Count == 0 ? string.Empty : formats[3 * row + 2].Value));
+                    groups.Insert(at + 1, new Group(1, formats.Count == 0 ? string.Empty : formats[3 * row + 2].Value));
                     groups.Insert(
-                        i + 1,
+                        at + 1,
                         formats.Count == 0 ? Whole(91, 0) : Whole(91, Parse(formats[3 * row + 1].Value))
                     );
                     groups.Insert(
-                        i + 1,
+                        at + 1,
                         formats.Count == 0 ? Whole(90, 512) : Whole(90, Parse(formats[3 * row].Value))
                     );
-                    row--;
                 }
             }
 
@@ -2025,7 +2151,7 @@ namespace GeometryHelper.Dxf
                     dictionary.Groups.RemoveRange(entry, 2);
                 }
 
-                xrecord.Dropped = true;
+                Drop(xrecord, _quiet);
             }
         }
 

@@ -387,7 +387,7 @@ namespace GeometryHelper.Dxf
         {
             var ray = new DxfRay { BasePoint = origin, UnitDir = direction };
             ray.SetPropertiesFrom(this);
-            ray.XData = XData;
+            ray.WriteXData(XData, false);
             return ray;
         }
 

@@ -78,7 +78,7 @@ namespace GeometryHelper.Dxf
         {
             var data = new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
             data.AddRange(NewOleData(WcsWidth, WcsHeight));
-            XData = data;
+            WriteXData(data, false);
         }
 
         private DxfOle2Frame(DxfItem item)
@@ -981,14 +981,19 @@ namespace GeometryHelper.Dxf
 
             if (begin < 0)
             {
-                groups.InsertRange(end, NewOleData(WcsWidth, WcsHeight));
+                List<DxfTypedValue> added = NewOleData(WcsWidth, WcsHeight);
+                groups.InsertRange(end, added);
                 begin = end;
+                end += added.Count;
             }
 
-            int close = groups.FindIndex(begin + 1, g =>
-                g.TypeCode == 1000 && string.Equals(g.Value?.Trim(), "OLEEND", StringComparison.Ordinal)
-            );
-            close = close < 0 ? groups.Count : close;
+            int close =
+                begin + 1 < end
+                    ? groups.FindIndex(begin + 1, end - begin - 1, g =>
+                        g.TypeCode == 1000 && string.Equals(g.Value?.Trim(), "OLEEND", StringComparison.Ordinal)
+                    )
+                    : -1;
+            close = close < 0 ? end : close;
 
             for (int i = begin + 1; i + 1 < close; i++)
             {
@@ -1010,7 +1015,7 @@ namespace GeometryHelper.Dxf
                     if (at == code)
                     {
                         groups[i + 1] = new DxfTypedValue(kind, text);
-                        XData = groups;
+                        WriteXData(groups, false);
                         return;
                     }
 
@@ -1026,7 +1031,7 @@ namespace GeometryHelper.Dxf
                     new DxfTypedValue(kind, text),
                 }
             );
-            XData = groups;
+            WriteXData(groups, false);
         }
 
         /// <summary>The extended data AutoCAD 2021 writes for a picture pasted of a size, from OLEBEGIN to OLEEND.</summary>

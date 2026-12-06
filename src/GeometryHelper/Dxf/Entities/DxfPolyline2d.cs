@@ -159,7 +159,16 @@ namespace GeometryHelper.Dxf
 
                 if (!Same(value, Elevation))
                 {
-                    SetGroups(PointGroups(10, new GeoPoint3(GetDouble(10, 0.0), GetDouble(20, 0.0), value), Origin));
+                    if (GetString(30) == null && Same(value, 0.0))
+                    {
+                        SetGroups(new KeyValuePair<int, string>(30, Numbers.Exact(0.0)));
+                    }
+                    else
+                    {
+                        SetGroups(
+                            PointGroups(10, new GeoPoint3(GetDouble(10, 0.0), GetDouble(20, 0.0), value), Origin)
+                        );
+                    }
                 }
             }
         }
@@ -255,15 +264,32 @@ namespace GeometryHelper.Dxf
             set
             {
                 Guard.NonNegative(value, nameof(value), "A width has to be a finite number, nought or more.");
+                List<KeyValuePair<int, IReadOnlyList<DxfTypedValue>>> vertices = DxfFollowers.Vertices(Item);
+                bool already = Same(value, DefaultStartWidth) && Same(value, DefaultEndWidth);
 
-                if (Same(value, ConstantWidth))
+                if (already)
+                {
+                    foreach (KeyValuePair<int, IReadOnlyList<DxfTypedValue>> vertex in vertices)
+                    {
+                        if (
+                            !Same(DxfFollowers.Number(vertex.Value, 40, 0.0), value)
+                            || !Same(DxfFollowers.Number(vertex.Value, 41, 0.0), value)
+                        )
+                        {
+                            already = false;
+                            break;
+                        }
+                    }
+                }
+
+                if (already)
                 {
                     return;
                 }
 
                 var records = new List<KeyValuePair<int, KeyValuePair<int, string>[]>>();
 
-                foreach (KeyValuePair<int, IReadOnlyList<DxfTypedValue>> vertex in DxfFollowers.Vertices(Item))
+                foreach (KeyValuePair<int, IReadOnlyList<DxfTypedValue>> vertex in vertices)
                 {
                     records.Add(
                         new KeyValuePair<int, KeyValuePair<int, string>[]>(

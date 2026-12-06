@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
@@ -1143,12 +1144,12 @@ namespace GeometryHelper.Dxf
             ReplaceGroups(0, codes, run.ToArray());
         }
 
-        /// <summary>Leaves out the embedded MTEXT (group 101 on) of an attribute, its text's part keeping the words of its group 1; nothing where it has none.</summary>
+        /// <summary>Leaves out the embedded MTEXT (group 101 on) of an attribute, its text's part keeping the words of its group 1 and resetting group 71 to 1; nothing where it has none.</summary>
         internal void DropEmbedded()
         {
             if (IsAttribute && Embedded)
             {
-                Rewrite(new KeyValuePair<int, string>[0], null, new DxfTypedValue[0]);
+                Rewrite(new KeyValuePair<int, string>[0], null, new DxfTypedValue[0], 1);
             }
         }
 
@@ -1738,11 +1739,38 @@ namespace GeometryHelper.Dxf
 
             if (factor != 1.0)
             {
+                var joined = new StringBuilder();
+                int firstText = -1;
+
                 for (int i = 1; i < tail.Count; i++)
                 {
                     if (tail[i].TypeCode == 1 || tail[i].TypeCode == 3)
                     {
-                        tail[i] = DxfTypedValue.Read(tail[i].TypeCode, DxfMText.ScaledHeights(tail[i].Value, factor));
+                        if (firstText < 0)
+                        {
+                            firstText = i;
+                        }
+
+                        joined.Append(tail[i].Value);
+                    }
+                }
+
+                if (firstText >= 0)
+                {
+                    string scaled = DxfMText.ScaledHeights(joined.ToString(), factor);
+                    List<KeyValuePair<int, string>> chunks = DxfMText.TextChunks(scaled);
+
+                    for (int i = tail.Count - 1; i >= 1; i--)
+                    {
+                        if (tail[i].TypeCode == 1 || tail[i].TypeCode == 3)
+                        {
+                            tail.RemoveAt(i);
+                        }
+                    }
+
+                    for (int c = 0; c < chunks.Count; c++)
+                    {
+                        tail.Insert(firstText + c, DxfTypedValue.Read(chunks[c].Key, chunks[c].Value));
                     }
                 }
             }

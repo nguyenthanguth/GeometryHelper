@@ -97,7 +97,7 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            SetPoint(10 + index, WorldToOcs(Normal, point), Fallback(index));
+            SetGroups(CornerGroups(index, WorldToOcs(Normal, point), Local(index)));
         }
 
         /// <summary>
@@ -214,13 +214,28 @@ namespace GeometryHelper.Dxf
 
             var ocs = DxfOcsTransform.OfImage(Normal, transform);
             var parts = new List<KeyValuePair<int, string>[]>();
+            bool hasFourth = GetString(13) != null || GetString(23) != null || GetString(33) != null;
+            int count = hasFourth ? 4 : 3;
+            var moved = new GeoPoint3[count];
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < count; i++)
             {
-                if (GetString(10 + i) != null || GetString(20 + i) != null || GetString(30 + i) != null)
-                {
-                    parts.Add(PointGroups(10 + i, ocs.Vertex(GetPoint(10 + i, Origin)), Origin));
-                }
+                moved[i] = ocs.Vertex(Local(i));
+            }
+
+            double newFirstZ = moved[0].Z;
+
+            for (int i = 0; i < count; i++)
+            {
+                GeoPoint3 current =
+                    i == 0
+                        ? GetPoint(10, Origin)
+                        : new GeoPoint3(
+                            GetDouble(10 + i, 0.0),
+                            GetDouble(20 + i, 0.0),
+                            GetString(30 + i) != null ? GetDouble(30 + i, 0.0) : newFirstZ
+                        );
+                parts.Add(CornerGroups(i, moved[i], current));
             }
 
             if (GetString(39) != null)
@@ -252,8 +267,28 @@ namespace GeometryHelper.Dxf
             return GetString(30 + at) != null || at == 0 ? p : new GeoPoint3(p.X, p.Y, first.Z);
         }
 
-        /// <summary>What a corner reads as where the record gives none of its groups, for the setter's comparison.</summary>
-        private GeoPoint3 Fallback(int index) => index == 3 ? GetPoint(12, Origin) : Origin;
+        /// <summary>The changed coordinate groups for a corner compared against its effective current value.</summary>
+        private static KeyValuePair<int, string>[] CornerGroups(int index, GeoPoint3 value, GeoPoint3 current)
+        {
+            var groups = new List<KeyValuePair<int, string>>(3);
+
+            if (!Same(value.X, current.X))
+            {
+                groups.Add(new KeyValuePair<int, string>(10 + index, Numbers.Exact(value.X + 0.0)));
+            }
+
+            if (!Same(value.Y, current.Y))
+            {
+                groups.Add(new KeyValuePair<int, string>(20 + index, Numbers.Exact(value.Y + 0.0)));
+            }
+
+            if (!Same(value.Z, current.Z))
+            {
+                groups.Add(new KeyValuePair<int, string>(30 + index, Numbers.Exact(value.Z + 0.0)));
+            }
+
+            return groups.ToArray();
+        }
 
         private static void Corner(short index)
         {

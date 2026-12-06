@@ -1752,7 +1752,7 @@ namespace GeometryHelper.Dxf
             {
                 // The 1000 DSTYLE before the opening brace, the brace and what it holds, and the closing brace.
                 data.RemoveRange(open - 1, close - open + 2);
-                XData = data;
+                WriteXData(data, false);
             }
 
             // The blocks, linetypes and text styles set while the dimension is in no drawing are overrides too.
@@ -2901,7 +2901,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            XData = data;
+            WriteXData(data, false);
         }
 
         /// <summary>The extended data of ACAD, its 1001 first, as a list to be changed; null where the dimension has none.</summary>

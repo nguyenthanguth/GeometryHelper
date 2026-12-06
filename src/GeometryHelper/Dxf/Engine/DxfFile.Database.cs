@@ -1042,7 +1042,7 @@ namespace GeometryHelper.Dxf
 
                 if (annotative != null && Database != null && Database.BlockTable.Has(_blockCopies[block]))
                 {
-                    Database.BlockTable[_blockCopies[block]].XData = annotative;
+                    Database.BlockTable[_blockCopies[block]].WriteXData(annotative, false);
                 }
 
                 bool? scales = null;
@@ -8356,12 +8356,8 @@ namespace GeometryHelper.Dxf
                     if (p <= nine || p >= end)
                     {
                         b.Raw(record, pairs[p]);
-                        continue;
-                    }
 
-                    if (!sameCodes)
-                    {
-                        if (p == nine + 1)
+                        if (p == nine && !sameCodes)
                         {
                             foreach (DxfTypedValue group in groups)
                             {
@@ -8371,6 +8367,11 @@ namespace GeometryHelper.Dxf
                             changed = true;
                         }
 
+                        continue;
+                    }
+
+                    if (!sameCodes)
+                    {
                         continue;
                     }
 
@@ -8388,17 +8389,9 @@ namespace GeometryHelper.Dxf
                     changed = true;
                 }
 
-                if (!changed && sameCodes)
-                {
-                    return;
-                }
-
                 if (!changed)
                 {
-                    foreach (DxfTypedValue group in groups)
-                    {
-                        b.Group(group.TypeCode, group.Value);
-                    }
+                    return;
                 }
             }
 

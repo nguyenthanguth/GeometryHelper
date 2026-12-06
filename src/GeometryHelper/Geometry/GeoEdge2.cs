@@ -116,8 +116,16 @@ namespace GeometryHelper.Geometry
         )]
         private bool BowsPlainly()
         {
+            double dx = EndPoint.X - StartPoint.X;
+            double dy = EndPoint.Y - StartPoint.Y;
+
+            if (dx * dx + dy * dy == 0.0)
+            {
+                return false;
+            }
+
             double magnitude = Math.Abs(Bulge);
-            double along = Math.Abs(EndPoint.X - StartPoint.X) + Math.Abs(EndPoint.Y - StartPoint.Y);
+            double along = Math.Abs(dx) + Math.Abs(dy);
             double middle = Math.Abs(StartPoint.X + EndPoint.X) + Math.Abs(StartPoint.Y + EndPoint.Y);
 
             return !(magnitude <= 1.0)
@@ -127,11 +135,16 @@ namespace GeometryHelper.Geometry
 
         /// <summary>
         /// Determines whether the edge, carrying a bulge of no more than one, bows so little that its chord is read for it, as
-        /// <see cref="Core.Arc2.IsFlat"/> reads its arc; an edge with no chord is an arc as before.
+        /// <see cref="Core.Arc2.IsFlat"/> reads its arc; a finite edge with no chord is read as its chord rather than throwing.
         /// </summary>
         private bool ReadsAsChord()
         {
             double chord = StartPoint.DistanceTo(EndPoint);
+
+            if (chord == 0.0)
+            {
+                return true;
+            }
 
             if (!(chord > 0.0))
             {
@@ -390,17 +403,21 @@ namespace GeometryHelper.Geometry
             GeoVector2 alongX = transform.Transform(GeoVector2.XAxis);
             GeoVector2 alongY = transform.Transform(GeoVector2.YAxis);
 
-            // A turn, a shift, a mirror or an even scaling: the arc refuses nothing and works the new bulge out for it.
+            // A turn, a shift, a mirror or an even scaling keeps the bulge directly, flipping its sign on a mirror.
             if (GeoTransform2.KeepsRound(alongX, alongY))
             {
-                return new GeoEdge2(ToArc().TransformBy(transform));
+                double signedBulge = alongX.CrossProduct(alongY) < 0.0 ? -Bulge : Bulge;
+                var moved = new GeoEdge2(start, end, signedBulge);
+
+                if (!IsArc || IsExactSimilarity(alongX, alongY) || ToArc().LandsWithin(transform, moved.ToArc()))
+                {
+                    return moved;
+                }
             }
 
             // The middle stands half the chord times the bulge off the chord's middle, to the right of the chord for a
             // positive bulge: worked out from the chord, so however little the edge bows.
-            GeoVector2 chord = StartPoint.GetVectorTo(EndPoint);
-            GeoVector2 right = new GeoVector2(chord.Y, -chord.X);
-            GeoVector2 toMiddle = chord.Multiply(0.5).Add(right.Multiply(Bulge * 0.5));
+            GeoVector2 toMiddle = VectorToArcMidPoint();
 
             if (!Core.Arc2.TryBulgeThrough(start.GetVectorTo(end), transform.Transform(toMiddle), out double bulge))
             {
@@ -417,6 +434,15 @@ namespace GeometryHelper.Geometry
             }
 
             return through;
+        }
+
+        private static bool IsExactSimilarity(GeoVector2 alongX, GeoVector2 alongY)
+        {
+            double square = (alongX.LengthSquared + alongY.LengthSquared) * 0.5;
+            double slack = 1E-12 * square;
+
+            return Math.Abs(alongX.LengthSquared - alongY.LengthSquared) <= slack
+                && Math.Abs(alongX.DotProduct(alongY)) <= slack;
         }
 
         /// <summary>
@@ -492,9 +518,39 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public bool IsEqualTo(GeoEdge2 other, Tolerance tolerance)
         {
-            return StartPoint.IsEqualTo(other.StartPoint, tolerance)
-                && EndPoint.IsEqualTo(other.EndPoint, tolerance)
-                && Math.Abs(Bulge - other.Bulge) <= tolerance.EqualVector;
+            double tolSquared = tolerance.EqualPoint * tolerance.EqualPoint;
+
+            if (
+                !(StartPoint.GetDistanceSquaredTo(other.StartPoint) <= tolSquared)
+                || !(EndPoint.GetDistanceSquaredTo(other.EndPoint) <= tolSquared)
+            )
+            {
+                return false;
+            }
+
+            if (Bulge == 0.0 && other.Bulge == 0.0)
+            {
+                return true;
+            }
+
+            return ArcMidPoint().GetDistanceSquaredTo(other.ArcMidPoint()) <= tolSquared;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(
+            System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
+        private GeoPoint2 ArcMidPoint() => StartPoint.Add(VectorToArcMidPoint());
+
+        [System.Runtime.CompilerServices.MethodImpl(
+            System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining
+        )]
+        private GeoVector2 VectorToArcMidPoint()
+        {
+            double dx = EndPoint.X - StartPoint.X;
+            double dy = EndPoint.Y - StartPoint.Y;
+            double halfBulge = Bulge * 0.5;
+
+            return new GeoVector2(dx * 0.5 + dy * halfBulge, dy * 0.5 - dx * halfBulge);
         }
 
         /// <summary>
