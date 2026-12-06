@@ -407,6 +407,20 @@ namespace GeometryHelper.Geometry
 
             double offset = Direction.CrossProduct(Origin.GetVectorTo(point));
 
+            if (!Guard.IsFinite(offset))
+            {
+                double quarterDx = point.X * 0.25 - Origin.X * 0.25;
+                double quarterDy = point.Y * 0.25 - Origin.Y * 0.25;
+                double quarterOffset = Direction.X * quarterDy - Direction.Y * quarterDx;
+
+                if (Math.Abs(quarterOffset) <= tolerance.EqualPoint * 0.25)
+                {
+                    return LineSide.On;
+                }
+
+                return quarterOffset > 0.0 ? LineSide.Left : LineSide.Right;
+            }
+
             if (Math.Abs(offset) <= tolerance.EqualPoint)
             {
                 return LineSide.On;

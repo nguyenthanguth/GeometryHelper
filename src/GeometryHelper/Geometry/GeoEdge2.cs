@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
@@ -234,15 +235,38 @@ namespace GeometryHelper.Geometry
                 return ToArc().GetParameterAtPoint(point, tolerance);
             }
 
-            double length = StartPoint.DistanceTo(EndPoint);
+            if (!point.IsValid || !StartPoint.IsValid || !EndPoint.IsValid)
+            {
+                return double.NaN;
+            }
+
+            GeoVector2 along = StartPoint.GetVectorTo(EndPoint);
+            double length = along.Length;
 
             if (length <= tolerance.EqualPoint)
             {
                 return 0.0;
             }
 
-            GeoVector2 along = StartPoint.GetVectorTo(EndPoint);
             double reach = StartPoint.GetVectorTo(point).DotProduct(along) / (length * length);
+
+            if (!Guard.IsFinite(reach))
+            {
+                double ux = along.X / length;
+                double uy = along.Y / length;
+                GeoVector2 toPoint = StartPoint.GetVectorTo(point);
+
+                if (toPoint.IsValid)
+                {
+                    reach = (toPoint.X / length) * ux + (toPoint.Y / length) * uy;
+                }
+                else
+                {
+                    double halfDx = point.X * 0.5 - StartPoint.X * 0.5;
+                    double halfDy = point.Y * 0.5 - StartPoint.Y * 0.5;
+                    reach = 2.0 * ((halfDx / length) * ux + (halfDy / length) * uy);
+                }
+            }
 
             return reach < 0.0 ? 0.0
                 : reach > 1.0 ? 1.0
@@ -409,10 +433,25 @@ namespace GeometryHelper.Geometry
                 double signedBulge = alongX.CrossProduct(alongY) < 0.0 ? -Bulge : Bulge;
                 var moved = new GeoEdge2(start, end, signedBulge);
 
-                if (!IsArc || IsExactSimilarity(alongX, alongY) || ToArc().LandsWithin(transform, moved.ToArc()))
+                if (!IsArc)
                 {
                     return moved;
                 }
+
+                GeoArc2 sourceArc = ToArc();
+
+                if (
+                    IsExactSimilarity(alongX, alongY, sourceArc.Radius)
+                    || sourceArc.LandsWithin(transform, moved.ToArc())
+                )
+                {
+                    return moved;
+                }
+            }
+
+            if (!IsArc)
+            {
+                return new GeoEdge2(start, end);
             }
 
             // The middle stands half the chord times the bulge off the chord's middle, to the right of the chord for a
@@ -436,13 +475,13 @@ namespace GeometryHelper.Geometry
             return through;
         }
 
-        private static bool IsExactSimilarity(GeoVector2 alongX, GeoVector2 alongY)
+        private static bool IsExactSimilarity(GeoVector2 alongX, GeoVector2 alongY, double radius)
         {
-            double square = (alongX.LengthSquared + alongY.LengthSquared) * 0.5;
-            double slack = 1E-12 * square;
+            double lengthX = alongX.Length;
+            double lengthY = alongY.Length;
+            double gap = GeoTransform2.RoundGap(alongX, alongY, lengthX, lengthY, radius);
 
-            return Math.Abs(alongX.LengthSquared - alongY.LengthSquared) <= slack
-                && Math.Abs(alongX.DotProduct(alongY)) <= slack;
+            return Guard.IsFinite(gap) && gap <= Tolerance.Global.EqualPoint * 1E-3;
         }
 
         /// <summary>
@@ -579,8 +618,14 @@ namespace GeometryHelper.Geometry
         public override string ToString()
         {
             return IsArc
-                ? $"GeoEdge2[{StartPoint} -> {EndPoint}, bulge {Bulge:0.####}]"
-                : $"GeoEdge2[{StartPoint} -> {EndPoint}]";
+                ? string.Format(
+                    CultureInfo.InvariantCulture,
+                    "GeoEdge2[{0} -> {1}, bulge {2:0.####}]",
+                    StartPoint,
+                    EndPoint,
+                    Bulge
+                )
+                : string.Format(CultureInfo.InvariantCulture, "GeoEdge2[{0} -> {1}]", StartPoint, EndPoint);
         }
 
         #region Extending and trimming

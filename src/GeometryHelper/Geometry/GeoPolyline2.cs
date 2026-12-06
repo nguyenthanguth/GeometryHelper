@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using GeometryHelper;
 using GeometryHelper.Core;
@@ -697,7 +698,13 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Returns the string representation of the polyline.
         /// </summary>
-        public override string ToString() => $"GeoPolyline2[{VertexCount} vertices, Length:{Length:0.###}]";
+        public override string ToString() =>
+            string.Format(
+                CultureInfo.InvariantCulture,
+                "GeoPolyline2[{0} vertices, Length:{1:0.###}]",
+                VertexCount,
+                Length
+            );
 
         /// <summary>
         /// Puts this chain of the plane back into space, on the plane of a frame.

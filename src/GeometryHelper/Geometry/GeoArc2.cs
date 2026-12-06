@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using GeometryHelper.Core;
 using GeometryHelper.Enums;
 
@@ -149,29 +150,89 @@ namespace GeometryHelper.Geometry
             GeoVector2 toEnd = start.GetVectorTo(end);
 
             double twiceArea = toMiddle.CrossProduct(toEnd);
+            GeoVector2 offset;
+            double radius;
+            bool clockwise;
 
-            if (OnOneLine(Math.Abs(twiceArea), toEnd.Length, tolerance))
+            if (Guard.IsFinite(twiceArea) && twiceArea != 0.0)
             {
-                throw new InvalidOperationException("Three points on one line have no arc through them.");
+                if (OnOneLine(Math.Abs(twiceArea), toEnd.Length, tolerance))
+                {
+                    throw new InvalidOperationException("Three points on one line have no arc through them.");
+                }
+
+                // The centre is where the perpendicular bisectors of the two chords meet, written in terms of
+                // the squared lengths so that it needs no division until the end.
+                double middleSquared = toMiddle.LengthSquared;
+                double endSquared = toEnd.LengthSquared;
+                double factor = 0.5 / twiceArea;
+
+                offset = new GeoVector2(
+                    (toEnd.Y * middleSquared - toMiddle.Y * endSquared) * factor,
+                    (toMiddle.X * endSquared - toEnd.X * middleSquared) * factor
+                );
+                radius = offset.Length;
+                clockwise = twiceArea < 0.0;
+            }
+            else
+            {
+                offset = new GeoVector2(double.NaN, double.NaN);
+                radius = double.NaN;
+                clockwise = false;
             }
 
-            // The centre is where the perpendicular bisectors of the two chords meet, written in terms of
-            // the squared lengths so that it needs no division until the end.
-            double middleSquared = toMiddle.LengthSquared;
-            double endSquared = toEnd.LengthSquared;
-            double factor = 0.5 / twiceArea;
+            if (!offset.IsValid || !Guard.IsFinite(radius))
+            {
+                double scale = Math.Max(
+                    Math.Max(Math.Abs(toMiddle.X), Math.Abs(toMiddle.Y)),
+                    Math.Max(Math.Abs(toEnd.X), Math.Abs(toEnd.Y))
+                );
 
-            var offset = new GeoVector2(
-                (toEnd.Y * middleSquared - toMiddle.Y * endSquared) * factor,
-                (toMiddle.X * endSquared - toEnd.X * middleSquared) * factor
-            );
+                if (!(scale > 0.0) || !Guard.IsFinite(scale))
+                {
+                    throw new InvalidOperationException("Three points on one line have no arc through them.");
+                }
+
+                double smx = toMiddle.X / scale;
+                double smy = toMiddle.Y / scale;
+                double sex = toEnd.X / scale;
+                double sey = toEnd.Y / scale;
+                double scaledTwiceArea = smx * sey - smy * sex;
+                double scaledChord = Math.Sqrt(sex * sex + sey * sey);
+                double absScaledArea = Math.Abs(scaledTwiceArea);
+                double point = tolerance.EqualPoint;
+
+                if (
+                    !(absScaledArea > 0.0)
+                    || !(absScaledArea * scale > point * scaledChord)
+                    || !(absScaledArea * scale > point * (point / scale))
+                )
+                {
+                    throw new InvalidOperationException("Three points on one line have no arc through them.");
+                }
+
+                double sm2 = smx * smx + smy * smy;
+                double se2 = sex * sex + sey * sey;
+                double sFactor = 0.5 / scaledTwiceArea;
+                double sox = (sey * sm2 - smy * se2) * sFactor;
+                double soy = (smx * se2 - sex * sm2) * sFactor;
+
+                offset = new GeoVector2(sox * scale, soy * scale);
+                radius = GeoVector2.Hypot(sox, soy) * scale;
+                clockwise = scaledTwiceArea < 0.0;
+            }
 
             GeoPoint2 center = start.Add(offset);
-            double radius = offset.Length;
+
+            if (!center.IsValid || !Guard.IsFinite(radius) || !(radius > 0.0))
+            {
+                throw new InvalidOperationException(
+                    "Three points so nearly on one line have no arc through them that the digits can hold."
+                );
+            }
 
             // The arc turns the way that carries it through the middle point, which is the way the three
             // points wind.
-            bool clockwise = twiceArea < 0.0;
             var arc = new GeoArc2(center, radius, AngleOf(center, start), AngleOf(center, end), clockwise);
 
             // A circle of a radius past the reach of the digits misses the points it was solved through.
@@ -454,7 +515,7 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public double GetParameterAtPoint(GeoPoint2 point, Tolerance tolerance)
         {
-            if (!point.IsValid || !Center.IsValid)
+            if (!point.IsValid || !IsValid || SweptAngle == 0.0)
             {
                 return double.NaN;
             }
@@ -1081,7 +1142,14 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public override string ToString()
         {
-            return $"GeoArc2[Center:{Center}, R:{Radius:0.###}, {StartAngle * 180.0 / Math.PI:0.#}° sweep {SweptAngle * 180.0 / Math.PI:0.#}°]";
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "GeoArc2[Center:{0}, R:{1:0.###}, {2:0.#}° sweep {3:0.#}°]",
+                Center,
+                Radius,
+                StartAngle * 180.0 / Math.PI,
+                SweptAngle * 180.0 / Math.PI
+            );
         }
 
         #endregion

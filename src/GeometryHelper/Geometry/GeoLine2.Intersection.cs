@@ -47,13 +47,14 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets every point where this segment crosses the boundary of a face, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoFace2 face) => Face2.GetIntersections(face, this);
+        public GeoPoint2[] GetIntersections(GeoFace2 face) =>
+            (face ?? throw new ArgumentNullException(nameof(face))).GetIntersections(this);
 
         /// <summary>
         /// Gets every point where this segment crosses the boundary of a face, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoFace2 face, Tolerance tolerance) =>
-            Face2.GetIntersections(face, this, tolerance);
+            (face ?? throw new ArgumentNullException(nameof(face))).GetIntersections(this, tolerance);
 
         /// <summary>
         /// Tries to calculate the intersection with another line segment using default tolerance.

@@ -105,7 +105,7 @@ namespace GeometryHelper.UnitTest.Plane
             Assert.False(nanLinear.IsEqualTo(GeoTransform2.Identity, Strict));
             Assert.False(GeoTransform2.Identity.IsEqualTo(nanLinear, Strict));
 
-            Assert.False(GeoTransform2.Scaling(1E200).TryGetInverse(out GeoTransform2 inv3, default(Tolerance)));
+            Assert.False(GeoTransform2.Scaling(1E-310).TryGetInverse(out GeoTransform2 inv3, default(Tolerance)));
             Assert.True(inv3.IsEqualTo(GeoTransform2.Identity, Tight));
         }
 

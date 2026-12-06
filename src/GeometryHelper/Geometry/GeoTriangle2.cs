@@ -138,7 +138,26 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets the centroid of the triangle, where its three medians meet.
         /// </summary>
-        public GeoPoint2 Centroid => new GeoPoint2((A.X + B.X + C.X) / 3.0, (A.Y + B.Y + C.Y) / 3.0);
+        public GeoPoint2 Centroid
+        {
+            get
+            {
+                double cx = (A.X + B.X + C.X) / 3.0;
+                double cy = (A.Y + B.Y + C.Y) / 3.0;
+
+                if (!Guard.IsFinite(cx) && Guard.IsFinite(A.X) && Guard.IsFinite(B.X) && Guard.IsFinite(C.X))
+                {
+                    cx = A.X / 3.0 + B.X / 3.0 + C.X / 3.0;
+                }
+
+                if (!Guard.IsFinite(cy) && Guard.IsFinite(A.Y) && Guard.IsFinite(B.Y) && Guard.IsFinite(C.Y))
+                {
+                    cy = A.Y / 3.0 + B.Y / 3.0 + C.Y / 3.0;
+                }
+
+                return new GeoPoint2(cx, cy);
+            }
+        }
 
         /// <summary>
         /// Gets the angles at A, B and C, in radians.

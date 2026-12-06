@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using GeometryHelper;
 using GeometryHelper.Core;
 using GeometryHelper.Enums;
@@ -239,7 +240,8 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Returns the string representation of the circle.
         /// </summary>
-        public override string ToString() => $"GeoCircle2[Center:{Center}, Radius:{Radius:0.###}]";
+        public override string ToString() =>
+            string.Format(CultureInfo.InvariantCulture, "GeoCircle2[Center:{0}, Radius:{1:0.###}]", Center, Radius);
 
         /// <summary>
         /// Applies a transformation to this circle.

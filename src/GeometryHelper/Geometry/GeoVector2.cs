@@ -60,7 +60,44 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets the length of the vector.
         /// </summary>
-        public double Length => Math.Sqrt(LengthSquared);
+        public double Length => Hypot(X, Y);
+
+        /// <summary>
+        /// Gets the Euclidean norm of two components without intermediate overflow or underflow, keeping the direct
+        /// formula bit-for-bit on ordinary magnitudes.
+        /// </summary>
+        internal static double Hypot(double x, double y)
+        {
+            double sum = x * x + y * y;
+
+            if (sum >= 1E-292 && sum <= double.MaxValue)
+            {
+                return Math.Sqrt(sum);
+            }
+
+            if (double.IsNaN(x) || double.IsNaN(y))
+            {
+                return double.NaN;
+            }
+
+            double ax = Math.Abs(x);
+            double ay = Math.Abs(y);
+
+            if (double.IsInfinity(ax) || double.IsInfinity(ay))
+            {
+                return double.PositiveInfinity;
+            }
+
+            double max = ax > ay ? ax : ay;
+
+            if (max == 0.0)
+            {
+                return 0.0;
+            }
+
+            double ratio = (ax > ay ? ay : ax) / max;
+            return max * Math.Sqrt(1.0 + ratio * ratio);
+        }
 
         /// <summary>
         /// Gets the squared length of the vector.
@@ -95,17 +132,44 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public bool TryGetNormal(out GeoVector2 normal, Tolerance tolerance)
         {
-            double len = Length;
-
-            // Written as what the length has to be, so that a vector of NaNs has no direction.
-            if (!(len > tolerance.EqualVector) || double.IsInfinity(len))
+            if (!IsValid)
             {
                 normal = Zero;
                 return false;
             }
 
-            normal = new GeoVector2(X / len, Y / len);
-            return true;
+            double len = Length;
+
+            // Written as what the length has to be, so that a vector of NaNs has no direction.
+            if (len > tolerance.EqualVector && Guard.IsFinite(len))
+            {
+                GeoVector2 unit = new GeoVector2(X / len, Y / len);
+
+                if (unit.IsValid)
+                {
+                    normal = unit;
+                    return true;
+                }
+            }
+
+            // Finite components whose Euclidean length overflows double.MaxValue still have a unit direction.
+            double max = Math.Max(Math.Abs(X), Math.Abs(Y));
+
+            if (max > tolerance.EqualVector && Guard.IsFinite(max))
+            {
+                double sx = X / max;
+                double sy = Y / max;
+                double sLen = Math.Sqrt(sx * sx + sy * sy);
+
+                if (sLen > 0.0 && max * sLen > tolerance.EqualVector)
+                {
+                    normal = new GeoVector2(sx / sLen, sy / sLen);
+                    return true;
+                }
+            }
+
+            normal = Zero;
+            return false;
         }
 
         /// <summary>
@@ -162,7 +226,8 @@ namespace GeometryHelper.Geometry
             // vectors are nearly collinear or nearly opposite: its derivative approaches infinity near
             // ±1, so rounding errors around 1e-16 of the dot product are amplified to angle errors around 1e-8.
             // Atan2 is stable across the entire range and does not require normalization: both arguments are proportional to |a|*|b|.
-            return Math.Atan2(Math.Abs(CrossProduct(other)), DotProduct(other));
+            GetCrossAndDot(other, out double cross, out double dot);
+            return Math.Atan2(Math.Abs(cross), dot);
         }
 
         /// <summary>
@@ -175,7 +240,37 @@ namespace GeometryHelper.Geometry
                 throw new InvalidOperationException("Cannot calculate the angle to or from a zero-length vector.");
             }
 
-            return Math.Atan2(CrossProduct(other), DotProduct(other));
+            GetCrossAndDot(other, out double cross, out double dot);
+            return Math.Atan2(cross, dot);
+        }
+
+        private void GetCrossAndDot(GeoVector2 other, out double cross, out double dot)
+        {
+            cross = CrossProduct(other);
+            dot = DotProduct(other);
+
+            if (Guard.IsFinite(cross) && Guard.IsFinite(dot) && (cross != 0.0 || dot != 0.0))
+            {
+                return;
+            }
+
+            if (!IsValid || !other.IsValid)
+            {
+                return;
+            }
+
+            double s1 = Math.Max(Math.Abs(X), Math.Abs(Y));
+            double s2 = Math.Max(Math.Abs(other.X), Math.Abs(other.Y));
+
+            if (s1 > 0.0 && s2 > 0.0)
+            {
+                double ax = X / s1;
+                double ay = Y / s1;
+                double bx = other.X / s2;
+                double by = other.Y / s2;
+                cross = ax * by - ay * bx;
+                dot = ax * bx + ay * by;
+            }
         }
 
         /// <summary>
@@ -186,7 +281,18 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Checks whether the vector has zero length within tolerance.
         /// </summary>
-        public bool IsZeroLength(Tolerance tolerance) => LengthSquared <= tolerance.EqualVector * tolerance.EqualVector;
+        public bool IsZeroLength(Tolerance tolerance)
+        {
+            double tol = tolerance.EqualVector;
+            double sq = LengthSquared;
+
+            if (sq == 0.0 && (X != 0.0 || Y != 0.0))
+            {
+                return Length <= tol;
+            }
+
+            return sq <= tol * tol;
+        }
 
         /// <summary>
         /// Compares whether this vector equals another vector using default tolerance.

@@ -229,13 +229,13 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets every point where this circle meets the edges of a triangle, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoTriangle2 triangle) => Triangle2.GetIntersections(triangle, this);
+        public GeoPoint2[] GetIntersections(GeoTriangle2 triangle) => triangle.GetIntersections(this);
 
         /// <summary>
         /// Gets every point where this circle meets the edges of a triangle, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoTriangle2 triangle, Tolerance tolerance) =>
-            Triangle2.GetIntersections(triangle, this, tolerance);
+            triangle.GetIntersections(this, tolerance);
 
         #endregion
 

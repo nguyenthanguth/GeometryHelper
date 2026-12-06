@@ -138,7 +138,9 @@ namespace GeometryHelper.Geometry
                 throw new ArgumentNullException(nameof(face));
             }
 
-            return IsValid ? Triangle2.GetIntersections(this, face, tolerance) : Array.Empty<GeoPoint2>();
+            return IsValid && face.IsFinite()
+                ? Triangle2.GetIntersections(this, face, tolerance)
+                : Array.Empty<GeoPoint2>();
         }
 
         /// <summary>

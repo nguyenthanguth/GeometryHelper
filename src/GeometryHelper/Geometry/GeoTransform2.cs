@@ -372,8 +372,7 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         private double GetAxisScale()
         {
-            return Math.Sqrt(_m[0, 0] * _m[0, 0] + _m[1, 0] * _m[1, 0])
-                * Math.Sqrt(_m[0, 1] * _m[0, 1] + _m[1, 1] * _m[1, 1]);
+            return GeoVector2.Hypot(_m[0, 0], _m[1, 0]) * GeoVector2.Hypot(_m[0, 1], _m[1, 1]);
         }
 
         /// <summary>
@@ -426,24 +425,59 @@ namespace GeometryHelper.Geometry
 
             double determinant = GetDeterminant();
             double axisScale = GetAxisScale();
+            double[,] result = new double[3, 3];
 
             if (
-                !Guard.IsFinite(determinant)
-                || !Guard.IsFinite(axisScale)
-                || !(Math.Abs(determinant) > tolerance.EqualVector * axisScale)
+                Guard.IsFinite(determinant)
+                && Guard.IsFinite(axisScale)
+                && axisScale > 0.0
+                && Math.Abs(determinant) > tolerance.EqualVector * axisScale
             )
+            {
+                double inverseDeterminant = 1.0 / determinant;
+                result[0, 0] = _m[1, 1] * inverseDeterminant;
+                result[0, 1] = -_m[0, 1] * inverseDeterminant;
+                result[1, 0] = -_m[1, 0] * inverseDeterminant;
+                result[1, 1] = _m[0, 0] * inverseDeterminant;
+            }
+            else if (!Guard.IsFinite(determinant) || !Guard.IsFinite(axisScale) || axisScale == 0.0)
+            {
+                // Very large or tiny linear entries overflow or underflow determinant and axisScale;
+                // scale the 2x2 block by its largest entry before checking invertibility and inverting.
+                double scale = Math.Max(
+                    Math.Max(Math.Abs(_m[0, 0]), Math.Abs(_m[0, 1])),
+                    Math.Max(Math.Abs(_m[1, 0]), Math.Abs(_m[1, 1]))
+                );
+
+                if (!(scale > 0.0) || !Guard.IsFinite(scale))
+                {
+                    inverse = Identity;
+                    return false;
+                }
+
+                double a = _m[0, 0] / scale;
+                double b = _m[0, 1] / scale;
+                double c = _m[1, 0] / scale;
+                double d = _m[1, 1] / scale;
+                double scaledDet = a * d - b * c;
+                double scaledAxis = Math.Sqrt(a * a + c * c) * Math.Sqrt(b * b + d * d);
+
+                if (!(Math.Abs(scaledDet) > tolerance.EqualVector * scaledAxis))
+                {
+                    inverse = Identity;
+                    return false;
+                }
+
+                result[0, 0] = (d / scaledDet) / scale;
+                result[0, 1] = (-b / scaledDet) / scale;
+                result[1, 0] = (-c / scaledDet) / scale;
+                result[1, 1] = (a / scaledDet) / scale;
+            }
+            else
             {
                 inverse = Identity;
                 return false;
             }
-
-            double inverseDeterminant = 1.0 / determinant;
-            double[,] result = new double[3, 3];
-
-            result[0, 0] = _m[1, 1] * inverseDeterminant;
-            result[0, 1] = -_m[0, 1] * inverseDeterminant;
-            result[1, 0] = -_m[1, 0] * inverseDeterminant;
-            result[1, 1] = _m[0, 0] * inverseDeterminant;
 
             // The translation moves by the inverse of the linear part applied to it, negated.
             result[0, 2] = -(result[0, 0] * _m[0, 2] + result[0, 1] * _m[1, 2]);
@@ -660,26 +694,84 @@ namespace GeometryHelper.Geometry
             double unitCross = (movedX.X / alongX) * (movedY.Y / alongY) - (movedX.Y / alongX) * (movedY.X / alongY);
 
             return Math.Abs(unitCross) > 0.0
-                && RoundGap(alongX, alongY, movedX.DotProduct(movedY), radius) <= Tolerance.Global.EqualPoint;
+                && RoundGap(movedX, movedY, alongX, alongY, radius) <= Tolerance.Global.EqualPoint;
         }
 
         /// <summary>
         /// Determines whether the X and Y axes come out of the transformation of one length to the rounding of its numbers,
         /// as a turn, a skew or an even scaling leaves them, so that an arc under it is not stretched into part of an ellipse.
         /// </summary>
-        internal static bool EquallyLong(GeoVector2 movedX, GeoVector2 movedY) =>
-            !(
-                Math.Abs(movedX.LengthSquared - movedY.LengthSquared)
-                > RoundSlack * (movedX.LengthSquared + movedY.LengthSquared) * 0.5
-            );
+        internal static bool EquallyLong(GeoVector2 movedX, GeoVector2 movedY)
+        {
+            double x2 = movedX.LengthSquared;
+            double y2 = movedY.LengthSquared;
+
+            if (Guard.IsFinite(x2) && Guard.IsFinite(y2) && (x2 > 0.0 || y2 > 0.0))
+            {
+                return !(Math.Abs(x2 - y2) > RoundSlack * (x2 + y2) * 0.5);
+            }
+
+            double alongX = movedX.Length;
+            double alongY = movedY.Length;
+
+            if (alongX == 0.0 && alongY == 0.0)
+            {
+                return true;
+            }
+
+            if (!Guard.IsFinite(alongX) || !Guard.IsFinite(alongY))
+            {
+                return false;
+            }
+
+            double scale = Math.Max(alongX, alongY);
+            double rx = alongX / scale;
+            double ry = alongY / scale;
+            double rx2 = rx * rx;
+            double ry2 = ry * ry;
+
+            return !(Math.Abs(rx2 - ry2) > RoundSlack * (rx2 + ry2) * 0.5);
+        }
 
         /// <summary>
         /// Gets how far, at the most, a circle of a radius moved by two axes whose images are so long and lean on each other
         /// so much strays from where the transformation puts its points: the radius times the difference of the two lengths
         /// and the lean, the dot product over the longer of them.
         /// </summary>
-        internal static double RoundGap(double alongX, double alongY, double dot, double radius) =>
-            radius * (Math.Abs(alongX - alongY) + Math.Abs(dot) / Math.Max(alongX, alongY));
+        internal static double RoundGap(double alongX, double alongY, double dot, double radius)
+        {
+            double longer = Math.Max(alongX, alongY);
+
+            if (longer == 0.0)
+            {
+                return 0.0;
+            }
+
+            return radius * (Math.Abs(alongX - alongY) + Math.Abs(dot) / longer);
+        }
+
+        internal static double RoundGap(
+            GeoVector2 movedX,
+            GeoVector2 movedY,
+            double alongX,
+            double alongY,
+            double radius
+        )
+        {
+            double longer = Math.Max(alongX, alongY);
+
+            if (longer == 0.0)
+            {
+                return 0.0;
+            }
+
+            double dot = movedX.DotProduct(movedY);
+            double lean = Guard.IsFinite(dot)
+                ? Math.Abs(dot) / longer
+                : Math.Abs((movedX.X / longer) * movedY.X + (movedX.Y / longer) * movedY.Y);
+
+            return radius * (Math.Abs(alongX - alongY) + lean);
+        }
 
         /// <summary>
         /// Determines whether the X and Y axes come out of the transformation square to each other and of one length to the
@@ -693,12 +785,31 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         internal static bool KeepsRound(GeoVector2 movedX, GeoVector2 movedY)
         {
-            double square = (movedX.LengthSquared + movedY.LengthSquared) * 0.5;
-            double slack = RoundSlack * square;
+            double x2 = movedX.LengthSquared;
+            double y2 = movedY.LengthSquared;
+            double square = (x2 + y2) * 0.5;
 
-            return square > 0.0
-                && Math.Abs(movedX.LengthSquared - movedY.LengthSquared) <= slack
-                && Math.Abs(movedX.DotProduct(movedY)) <= slack;
+            if (square > 0.0 && Guard.IsFinite(square))
+            {
+                double slack = RoundSlack * square;
+                return Math.Abs(x2 - y2) <= slack && Math.Abs(movedX.DotProduct(movedY)) <= slack;
+            }
+
+            double alongX = movedX.Length;
+            double alongY = movedY.Length;
+            double scale = Math.Max(alongX, alongY);
+
+            if (!(scale > 0.0) || !Guard.IsFinite(scale))
+            {
+                return false;
+            }
+
+            GeoVector2 sx = new GeoVector2(movedX.X / scale, movedX.Y / scale);
+            GeoVector2 sy = new GeoVector2(movedY.X / scale, movedY.Y / scale);
+            double sSquare = (sx.LengthSquared + sy.LengthSquared) * 0.5;
+            double sSlack = RoundSlack * sSquare;
+
+            return Math.Abs(sx.LengthSquared - sy.LengthSquared) <= sSlack && Math.Abs(sx.DotProduct(sy)) <= sSlack;
         }
 
         /// <summary>
@@ -727,17 +838,18 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         public GeoRectangle2 Transform(GeoRectangle2 rectangle)
         {
+            if (!IsFinite)
+            {
+                throw new InvalidOperationException("This transformation turns the rectangle into a parallelogram.");
+            }
+
             GeoVector2 alongX = Transform(GeoVector2.XAxis);
             GeoVector2 alongY = Transform(GeoVector2.YAxis);
-            double halfDiagonal =
-                0.5 * Math.Sqrt(rectangle.Width * rectangle.Width + rectangle.Height * rectangle.Height);
+            double lengthX = alongX.Length;
+            double lengthY = alongY.Length;
+            double halfDiagonal = 0.5 * GeoVector2.Hypot(rectangle.Width, rectangle.Height);
 
-            // Written as what a rectangle needs, so that a scaling to nought, which leaves no lengths to weigh, still gives a
-            // rectangle of no size, as it did.
-            if (
-                RoundGap(alongX.Length, alongY.Length, alongX.DotProduct(alongY), halfDiagonal)
-                > Tolerance.Global.EqualPoint
-            )
+            if (!(RoundGap(alongX, alongY, lengthX, lengthY, halfDiagonal) <= Tolerance.Global.EqualPoint))
             {
                 throw new InvalidOperationException("This transformation turns the rectangle into a parallelogram.");
             }
@@ -748,8 +860,8 @@ namespace GeometryHelper.Geometry
 
             return new GeoRectangle2(
                 Transform(rectangle.Center),
-                rectangle.Width * alongX.Length,
-                rectangle.Height * alongY.Length,
+                rectangle.Width * lengthX,
+                rectangle.Height * lengthY,
                 Math.Atan2(edge.Y, edge.X)
             );
         }

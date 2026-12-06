@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using GeometryHelper;
 using GeometryHelper.Core;
@@ -698,7 +699,8 @@ namespace GeometryHelper.Geometry
         /// Returns the string representation of the polygon.
         /// </summary>
         /// <returns>A string representation of vertex count and area.</returns>
-        public override string ToString() => $"GeoPolygon2[{VertexCount} vertices, Area:{Area:0.###}]";
+        public override string ToString() =>
+            string.Format(CultureInfo.InvariantCulture, "GeoPolygon2[{0} vertices, Area:{1:0.###}]", VertexCount, Area);
 
         /// <summary>
         /// Puts this polygon of the plane back into space, on the plane of a frame.
