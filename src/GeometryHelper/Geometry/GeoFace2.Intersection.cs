@@ -190,11 +190,12 @@ namespace GeometryHelper.Geometry
         /// <param name="tolerance">The tolerance.</param>
         /// <returns>true when they meet anywhere; otherwise, false.</returns>
         /// <remarks>
-        /// A segment or a face with a coordinate that is not a finite number meets nothing, and the answer is false.
+        /// A segment with a coordinate that is not a finite number meets nothing, and the answer is false. For a face
+        /// with a non-finite vertex, its finite sides still meet the segment, matching <see cref="GetIntersections(GeoLine2, Tolerance)"/>.
         /// </remarks>
         public bool TryIntersectWith(GeoLine2 line, out GeoPoint2[] intersections, Tolerance tolerance)
         {
-            if (!line.IsValid || !IsFinite())
+            if (!line.IsValid)
             {
                 intersections = Array.Empty<GeoPoint2>();
                 return false;
@@ -203,27 +204,6 @@ namespace GeometryHelper.Geometry
             intersections = GetIntersections(line, tolerance);
 
             return intersections.Length > 0;
-        }
-
-        /// <summary>
-        /// Determines whether every vertex of the boundary and of the holes is a valid point.
-        /// </summary>
-        private bool IsFinite()
-        {
-            if (!Guard.AreValid(Boundary.Vertices))
-            {
-                return false;
-            }
-
-            foreach (GeoPolygon2 hole in _holes)
-            {
-                if (!Guard.AreValid(hole.Vertices))
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         /// <summary>
@@ -331,13 +311,13 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Gets every point where this face meets the edges of a triangle, using the default tolerance.
         /// </summary>
-        public GeoPoint2[] GetIntersections(GeoTriangle2 triangle) => Triangle2.GetIntersections(triangle, this);
+        public GeoPoint2[] GetIntersections(GeoTriangle2 triangle) => triangle.GetIntersections(this);
 
         /// <summary>
         /// Gets every point where this face meets the edges of a triangle, within a tolerance.
         /// </summary>
         public GeoPoint2[] GetIntersections(GeoTriangle2 triangle, Tolerance tolerance) =>
-            Triangle2.GetIntersections(triangle, this, tolerance);
+            triangle.GetIntersections(this, tolerance);
 
         /// <summary>
         /// Tries to find where this face meets the edges of a triangle, using the default tolerance.

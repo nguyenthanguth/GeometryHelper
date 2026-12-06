@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using GeometryHelper;
 using GeometryHelper.Core;
 using GeometryHelper.Enums;
@@ -359,7 +360,8 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Returns the string representation of the face.
         /// </summary>
-        public override string ToString() => $"GeoFace2[Area:{Area:0.###}, Holes:{_holes.Length}]";
+        public override string ToString() =>
+            string.Format(CultureInfo.InvariantCulture, "GeoFace2[Area:{0:0.###}, Holes:{1}]", Area, _holes.Length);
 
         /// <summary>
         /// Breaks the face into triangles that each lie within its material, holes left open, using the default
@@ -479,14 +481,19 @@ namespace GeometryHelper.Geometry
                     return boundaryCentroid;
                 }
 
-                // Only switch to coordinates shifted to the boundary centroid when far from the origin or under heavy
-                // area cancellation, keeping ordinary faces bit-for-bit identical to the direct formula.
+                // Only switch to coordinates shifted to the boundary centroid when far from the origin, under heavy
+                // area cancellation, or when the direct weighted sum overflows, keeping ordinary faces bit-for-bit identical.
                 if (_holes.Length > 0)
                 {
                     double span = Math.Sqrt(boundaryArea);
                     double far = Math.Max(Math.Abs(boundaryCentroid.X), Math.Abs(boundaryCentroid.Y));
 
-                    if (far > 1E5 * span || (whole > 16.0 * area && far > 16.0 * span))
+                    if (
+                        !Guard.IsFinite(x)
+                        || !Guard.IsFinite(y)
+                        || far > 1E5 * span
+                        || (whole > 16.0 * area && far > 16.0 * span)
+                    )
                     {
                         double dx = 0.0;
                         double dy = 0.0;
@@ -499,8 +506,28 @@ namespace GeometryHelper.Geometry
                             dy -= (holeCentroid.Y - boundaryCentroid.Y) * holeArea;
                         }
 
-                        return new GeoPoint2(boundaryCentroid.X + dx / area, boundaryCentroid.Y + dy / area);
+                        if (Guard.IsFinite(dx) && Guard.IsFinite(dy))
+                        {
+                            return new GeoPoint2(boundaryCentroid.X + dx / area, boundaryCentroid.Y + dy / area);
+                        }
+
+                        dx = 0.0;
+                        dy = 0.0;
+
+                        foreach (GeoPolygon2 hole in _holes)
+                        {
+                            double share = hole.Area / area;
+                            GeoPoint2 holeCentroid = hole.Centroid;
+                            dx -= (holeCentroid.X - boundaryCentroid.X) * share;
+                            dy -= (holeCentroid.Y - boundaryCentroid.Y) * share;
+                        }
+
+                        return new GeoPoint2(boundaryCentroid.X + dx, boundaryCentroid.Y + dy);
                     }
+                }
+                else if (!Guard.IsFinite(x) || !Guard.IsFinite(y))
+                {
+                    return boundaryCentroid;
                 }
 
                 return new GeoPoint2(x / area, y / area);

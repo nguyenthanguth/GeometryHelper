@@ -59,8 +59,21 @@ namespace GeometryHelper.Geometry
         /// Gets the eccentricity of the ellipse, the root of 1 - b²/a²: nought for a circle, nearer one the thinner it is;
         /// an ellipse 300 by 100 has 0.943.
         /// </summary>
-        public double Eccentricity =>
-            Math.Sqrt((MajorRadius - MinorRadius) * (MajorRadius + MinorRadius)) / MajorRadius;
+        public double Eccentricity
+        {
+            get
+            {
+                double product = (MajorRadius - MinorRadius) * (MajorRadius + MinorRadius);
+
+                if ((product >= 2.2250738585072014E-308 && product <= double.MaxValue) || MajorRadius == MinorRadius)
+                {
+                    return Math.Sqrt(product) / MajorRadius;
+                }
+
+                double ratio = MinorRadius / MajorRadius;
+                return Math.Sqrt((1.0 - ratio) * (1.0 + ratio));
+            }
+        }
 
         /// <summary>
         /// Gets the length of the rim, the perimeter: an ellipse 300 by 100 measures 1 336.489 round. Named as it is on
@@ -97,9 +110,7 @@ namespace GeometryHelper.Geometry
                 );
             }
 
-            double length = majorAxis.Length;
-
-            if (!(length > 0.0) || double.IsInfinity(length))
+            if (!majorAxis.TryGetNormal(out GeoVector2 unitAxis, default(Tolerance)))
             {
                 throw new ArgumentException(
                     "The major axis needs a direction: a finite vector of some length.",
@@ -108,7 +119,7 @@ namespace GeometryHelper.Geometry
             }
 
             Center = center;
-            MajorAxis = new GeoVector2(majorAxis.X / length, majorAxis.Y / length);
+            MajorAxis = unitAxis;
             MajorRadius = majorRadius;
             MinorRadius = minorRadius;
         }

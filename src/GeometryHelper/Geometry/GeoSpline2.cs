@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using GeometryHelper.Core;
 using GeometryHelper.Internal;
 using GeometryHelper.Internal.Nurbs;
@@ -686,7 +687,7 @@ namespace GeometryHelper.Geometry
             double[][] derivatives = _curve.Derivatives(knot, 2);
             double x1 = derivatives[1][0];
             double y1 = derivatives[1][1];
-            double speed = Math.Sqrt(x1 * x1 + y1 * y1);
+            double speed = GeoVector2.Hypot(x1, y1);
 
             if (!(speed > _curve.StillSpeed))
             {
@@ -695,7 +696,19 @@ namespace GeometryHelper.Geometry
                 );
             }
 
-            return (x1 * derivatives[2][1] - y1 * derivatives[2][0]) / (speed * speed * speed);
+            double x2 = derivatives[2][0];
+            double y2 = derivatives[2][1];
+            double cross = x1 * y2 - y1 * x2;
+            double denom = speed * speed * speed;
+
+            if (Guard.IsFinite(cross) && Guard.IsFinite(denom) && denom > 0.0)
+            {
+                return cross / denom;
+            }
+
+            double tx = x1 / speed;
+            double ty = y1 / speed;
+            return (tx * (y2 / speed) - ty * (x2 / speed)) / speed;
         }
 
         /// <summary>
@@ -954,12 +967,16 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Translates a spline by a vector.
         /// </summary>
-        public static GeoSpline2 operator +(GeoSpline2 spline, GeoVector2 vector) => spline.Translate(vector);
+        /// <exception cref="ArgumentNullException">Thrown when the spline is null.</exception>
+        public static GeoSpline2 operator +(GeoSpline2 spline, GeoVector2 vector) =>
+            (spline ?? throw new ArgumentNullException(nameof(spline))).Translate(vector);
 
         /// <summary>
         /// Translates a spline backwards by a vector.
         /// </summary>
-        public static GeoSpline2 operator -(GeoSpline2 spline, GeoVector2 vector) => spline.Translate(-vector);
+        /// <exception cref="ArgumentNullException">Thrown when the spline is null.</exception>
+        public static GeoSpline2 operator -(GeoSpline2 spline, GeoVector2 vector) =>
+            (spline ?? throw new ArgumentNullException(nameof(spline))).Translate(-vector);
 
         /// <summary>
         /// Puts this spline of the plane into space, exactly, on the plane of a frame: each control point laid where the
@@ -1126,7 +1143,15 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public override string ToString()
         {
-            return $"GeoSpline2[Degree:{Degree}, {ControlPointCount} control points, Domain:[{DomainStart:0.###}, {DomainEnd:0.###}]{(IsRational ? ", Rational" : string.Empty)}]";
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "GeoSpline2[Degree:{0}, {1} control points, Domain:[{2:0.###}, {3:0.###}]{4}]",
+                Degree,
+                ControlPointCount,
+                DomainStart,
+                DomainEnd,
+                IsRational ? ", Rational" : string.Empty
+            );
         }
 
         #endregion

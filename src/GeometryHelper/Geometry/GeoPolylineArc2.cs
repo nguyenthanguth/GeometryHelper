@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using GeometryHelper.Core;
 using GeometryHelper.Enums;
 
@@ -54,6 +55,7 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the vertices are null.</exception>
         /// <exception cref="ArgumentException">Thrown when fewer than two distinct vertices are given.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when a bulge is not a finite number.</exception>
         public GeoPolylineArc2(IEnumerable<GeoPoint2> vertices, IEnumerable<double> bulges)
             : this(vertices, bulges, Tolerance.Global) { }
 
@@ -103,6 +105,11 @@ namespace GeometryHelper.Geometry
             // The last vertex of an open chain has no edge leaving it, so any bulge given past the last edge is ignored.
             keptBulges[keptBulges.Count - 1] = 0.0;
 
+            for (int i = 0; i < keptBulges.Count - 1; i++)
+            {
+                Guard.Finite(keptBulges[i], nameof(bulges), "A bulge must be a number.");
+            }
+
             _vertices = kept.ToArray();
             _bulges = keptBulges.ToArray();
         }
@@ -110,9 +117,9 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Initializes a chain from edges that run end to end.
         /// </summary>
-        /// <param name="edges">The edges, each starting where the one before it ended.</param>
+        /// <param name="edges">The edges, each starting where the one before it ended; zero-length edges are dropped.</param>
         /// <exception cref="ArgumentNullException">Thrown when the edges are null.</exception>
-        /// <exception cref="ArgumentException">Thrown when no edges are given, or one does not start where the one before it ended.</exception>
+        /// <exception cref="ArgumentException">Thrown when no non-zero edges are given, or one does not start where the one before it ended.</exception>
         public GeoPolylineArc2(IEnumerable<GeoEdge2> edges)
             : this(edges, Tolerance.Global) { }
 
@@ -142,6 +149,12 @@ namespace GeometryHelper.Geometry
                 else if (!vertices[vertices.Count - 1].IsEqualTo(edge.StartPoint, tolerance))
                 {
                     throw new ArgumentException("The edges of a chain must run end to end.", nameof(edges));
+                }
+
+                // Skip true zero-length edges (without underflowing tiny finite chords) so consecutive vertices stay distinct.
+                if (vertices[vertices.Count - 1].GetVectorTo(edge.EndPoint).Length == 0.0)
+                {
+                    continue;
                 }
 
                 bulges.Add(edge.Bulge);
@@ -577,7 +590,13 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public override string ToString()
         {
-            return $"GeoPolylineArc2[{VertexCount} vertices, {EdgeCount} edges, Length:{Length:0.###}]";
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "GeoPolylineArc2[{0} vertices, {1} edges, Length:{2:0.###}]",
+                VertexCount,
+                EdgeCount,
+                Length
+            );
         }
 
         #region Asking and measuring

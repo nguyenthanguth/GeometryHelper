@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using GeometryHelper.Core;
 using GeometryHelper.Enums;
 
@@ -56,6 +57,7 @@ namespace GeometryHelper.Geometry
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the vertices are null.</exception>
         /// <exception cref="ArgumentException">Thrown when fewer than three distinct vertices are given.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when a bulge is not a finite number.</exception>
         public GeoPolygonArc2(IEnumerable<GeoPoint2> vertices, IEnumerable<double> bulges)
             : this(vertices, bulges, true, Tolerance.Global) { }
 
@@ -117,6 +119,11 @@ namespace GeometryHelper.Geometry
             if (kept.Count < 3)
             {
                 throw new ArgumentException("A loop needs at least 3 distinct vertices.", nameof(vertices));
+            }
+
+            for (int i = 0; i < keptBulges.Count; i++)
+            {
+                Guard.Finite(keptBulges[i], nameof(bulges), "A bulge must be a number.");
             }
 
             _vertices = kept.ToArray();
@@ -902,7 +909,13 @@ namespace GeometryHelper.Geometry
         /// </summary>
         public override string ToString()
         {
-            return $"GeoPolygonArc2[{VertexCount} vertices, {EdgeCount} edges, Length:{Length:0.###}]";
+            return string.Format(
+                CultureInfo.InvariantCulture,
+                "GeoPolygonArc2[{0} vertices, {1} edges, Length:{2:0.###}]",
+                VertexCount,
+                EdgeCount,
+                Length
+            );
         }
 
         #region Asking and measuring
@@ -1041,7 +1054,7 @@ namespace GeometryHelper.Geometry
                 // centre + reach cancel) or loops far from the origin; ordinary loops keep base arithmetic bit-for-bit.
                 if (hasShallowArc || refFar > 1E5 * span)
                 {
-                    return ShiftedCentroid(straight, straightCentroid);
+                    return ShiftedCentroid(straight, straightCentroid, span);
                 }
 
                 double weight = straight.SignedArea;
@@ -1094,22 +1107,32 @@ namespace GeometryHelper.Geometry
                     return straightCentroid;
                 }
 
-                if (whole > 16.0 * Math.Abs(weight) && refFar > 16.0 * span)
+                if (
+                    !Guard.IsFinite(x)
+                    || !Guard.IsFinite(y)
+                    || (whole > 16.0 * Math.Abs(weight) && refFar > 16.0 * span)
+                )
                 {
-                    return ShiftedCentroid(straight, straightCentroid);
+                    return ShiftedCentroid(straight, straightCentroid, span);
                 }
 
                 return new GeoPoint2(x / weight, y / weight);
             }
         }
 
-        private GeoPoint2 ShiftedCentroid(GeoPolygon2 straight, GeoPoint2 straightCentroid)
+        private GeoPoint2 ShiftedCentroid(GeoPolygon2 straight, GeoPoint2 straightCentroid, double span)
         {
             GeoPoint2 reference = _vertices[0];
-            double weight = straight.SignedArea;
+            double straightArea = straight.SignedArea;
+            double areaScale =
+                span > 1E95 || Math.Abs(straightArea) > 1E190 ? Math.Max(Math.Abs(straightArea), span * span) : 1.0;
+            bool scaled = areaScale != 1.0 && Guard.IsFinite(areaScale) && areaScale > 0.0;
+            double invScale = scaled ? 1.0 / areaScale : 1.0;
+
+            double weight = scaled ? straightArea * invScale : straightArea;
             double x = (straightCentroid.X - reference.X) * weight;
             double y = (straightCentroid.Y - reference.Y) * weight;
-            double rounding = straight.GetAreaRounding();
+            double rounding = scaled ? straight.GetAreaRounding() * invScale : straight.GetAreaRounding();
             double whole = Math.Abs(weight);
             int pieces = 1;
 
@@ -1146,11 +1169,12 @@ namespace GeometryHelper.Geometry
 
                 double midX = 0.5 * ((edge.StartPoint.X - reference.X) + (edge.EndPoint.X - reference.X));
                 double midY = 0.5 * ((edge.StartPoint.Y - reference.Y) + (edge.EndPoint.Y - reference.Y));
+                double pieceWeight = scaled ? area * invScale : area;
 
-                x += (midX + dy * scale) * area;
-                y += (midY - dx * scale) * area;
-                weight += area;
-                whole += Math.Abs(area);
+                x += (midX + dy * scale) * pieceWeight;
+                y += (midY - dx * scale) * pieceWeight;
+                weight += pieceWeight;
+                whole += Math.Abs(pieceWeight);
                 pieces++;
             }
 
