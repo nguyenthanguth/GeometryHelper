@@ -48,7 +48,17 @@ namespace GeometryHelper.Internal
         {
             RequirePositive(radius, nameof(radius));
             RequirePositive(sweptAngle, nameof(sweptAngle));
+            RequireChordTolerance(chordTolerance);
 
+            return Clamp(sweptAngle, PerSegmentAngle(radius, chordTolerance));
+        }
+
+        /// <summary>
+        /// Refuses a chord tolerance that is negative or not a number.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the tolerance is negative or NaN.</exception>
+        internal static void RequireChordTolerance(double chordTolerance)
+        {
             if (double.IsNaN(chordTolerance) || chordTolerance < 0.0)
             {
                 throw new ArgumentOutOfRangeException(
@@ -56,8 +66,6 @@ namespace GeometryHelper.Internal
                     "The chord tolerance must be zero (automatic) or a positive distance."
                 );
             }
-
-            return Clamp(sweptAngle, PerSegmentAngle(radius, chordTolerance));
         }
 
         /// <summary>
