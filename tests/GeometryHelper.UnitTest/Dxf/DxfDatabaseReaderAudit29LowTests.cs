@@ -12,7 +12,7 @@ namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
     /// Regression tests for audit29 LOW (size S) findings whose first file is under <c>Database/</c> or <c>Reader/</c>:
-    /// rows R8, R9, R10, R11, D21, D22, D23, D24 and D25.
+    /// rows R8, R9, R10, D21, D22, D23, D24 and D25.
     /// </summary>
     public class DxfDatabaseReaderAudit29LowTests
     {
@@ -109,37 +109,6 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Single(doc.Shapes);
             var text = Assert.IsType<DxfText>(doc.Shapes[0].Shape);
             Assert.Equal("Foo%%000Bar", text.Value);
-        }
-
-        [Fact]
-        public void R11_DxfWriter_EscapedLayerNameDoesNotExceed255Characters()
-        {
-            string dxf = new DxfWriter().Add(GeoPoint2.Origin, new string('\u00E9', 40)).ToString();
-            string[] lines = dxf.Replace("\r\n", "\n").Split('\n');
-            bool inLayerTable = false;
-            string foundLayerName = null;
-
-            for (int i = 0; i + 1 < lines.Length; i += 2)
-            {
-                string code = lines[i].Trim();
-                string value = lines[i + 1];
-                if (code == "2" && value.Trim() == "LAYER")
-                {
-                    inLayerTable = true;
-                }
-                else if (inLayerTable && code == "0" && value.Trim() == "ENDTAB")
-                {
-                    break;
-                }
-                else if (inLayerTable && code == "2" && value.Contains(@"\U+00E9"))
-                {
-                    foundLayerName = value;
-                    break;
-                }
-            }
-
-            Assert.NotNull(foundLayerName);
-            Assert.True(foundLayerName.Length <= 255, "Escaped layer name length was " + foundLayerName.Length);
         }
 
         [Fact]

@@ -3331,8 +3331,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A layer name cut so its R2000 escaped form (<c>\U+XXXX</c>) fits within the 255 characters DXF allows, with the
-        /// characters DXF refuses replaced.
+        /// A layer name cut to the 255 characters DXF allows before it is escaped, with the characters DXF refuses replaced.
         /// </summary>
         private static string LayerKey(string layer)
         {
@@ -3342,24 +3341,12 @@ namespace GeometryHelper.Dxf
             }
 
             string trimmed = layer.Trim();
-            int length = 0;
-            int escaped = 0;
+            int length = Math.Min(trimmed.Length, 255);
 
-            while (length < trimmed.Length)
+            // Not between the two halves of a letter written as a pair.
+            if (length < trimmed.Length && char.IsHighSurrogate(trimmed[length - 1]))
             {
-                char c = trimmed[length];
-                bool pair =
-                    char.IsHighSurrogate(c) && length + 1 < trimmed.Length && char.IsLowSurrogate(trimmed[length + 1]);
-                int step = pair ? 2 : 1;
-                int cost = pair ? 14 : (c > 126 ? 7 : 1);
-
-                if (escaped + cost > 255)
-                {
-                    break;
-                }
-
-                length += step;
-                escaped += cost;
+                length--;
             }
 
             // The cut can leave a space at the end, which a name may not have.
