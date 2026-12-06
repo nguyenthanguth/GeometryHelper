@@ -949,6 +949,69 @@ namespace GeometryHelper.UnitTest.Dxf
             Refused<ArgumentOutOfRangeException>(() => dim.TextAttachment = (DxfAttachmentPoint)10, "nine points");
         }
 
+        [Fact]
+        public void AnArcDimension_WritesGroup70Before40And41_AsAutoCadDoes()
+        {
+            var tol = new Tolerance(1E-6, 1E-6);
+            var db = new DxfDatabase("AC1032");
+            var dimBlock = new DxfBlockTableRecord { Name = "ArcDimOrderBlk" };
+            db.BlockTable.Add(dimBlock);
+            var arcDim = new DxfArcDimension(
+                new GeoPoint3(300, 0, 0),
+                new GeoPoint3(360, 0, 0),
+                new GeoPoint3(300, 60, 0),
+                new GeoPoint3(343.3, 5, 0),
+                string.Empty,
+                db.DimStyleTable["Standard"]
+            )
+            {
+                DimBlock = dimBlock,
+                IsPartial = true,
+                ArcStartParam = 0.2,
+                ArcEndParam = 1.4,
+                HasLeader = true,
+                Leader1Point = new GeoPoint3(311, 12, 0),
+                Leader2Point = new GeoPoint3(322, 44, 0),
+            };
+            db.ModelSpace.AppendEntity(arcDim);
+
+            string record = Records(db.ToText()).Single(r => HandleOf(r) == arcDim.Handle);
+            int subAt = record.IndexOf("100\nAcDbArcDimension\n", StringComparison.Ordinal);
+            Assert.True(subAt >= 0);
+            string sub = record.Substring(subAt);
+
+            int at70 = sub.IndexOf("\n 70\n1\n", StringComparison.Ordinal);
+            int at40 = sub.IndexOf("\n 40\n0.2\n", StringComparison.Ordinal);
+            int at41 = sub.IndexOf("\n 41\n1.4\n", StringComparison.Ordinal);
+            int at71 = sub.IndexOf("\n 71\n1\n", StringComparison.Ordinal);
+            int at16 = sub.IndexOf("\n 16\n311\n", StringComparison.Ordinal);
+            int at17 = sub.IndexOf("\n 17\n322\n", StringComparison.Ordinal);
+
+            Assert.True(at70 >= 0 && at40 > at70 && at41 > at40 && at71 > at41 && at16 > at71 && at17 > at16);
+
+            // Round-trip preserves every property.
+            DxfArcDimension read = Dim<DxfArcDimension>(DxfDatabase.Parse(db.ToText()), arcDim.Handle);
+            Assert.True(read.IsPartial);
+            Assert.Equal(0.2, read.ArcStartParam, 9);
+            Assert.Equal(1.4, read.ArcEndParam, 9);
+            Assert.True(read.HasLeader);
+            Assert.True(new GeoPoint3(311, 12, 0).IsEqualTo(read.Leader1Point, tol));
+            Assert.True(new GeoPoint3(322, 44, 0).IsEqualTo(read.Leader2Point, tol));
+
+            // Inserting missing 70 into a record that already holds 40/41 places 70 before 40 (SubOrder).
+            string without70 = db.ToText().Replace("\n 70\n1\n 40\n0.2\n", "\n 40\n0.2\n");
+            DxfDatabase edited = DxfDatabase.Parse(without70);
+            DxfArcDimension parsed = Dim<DxfArcDimension>(edited, arcDim.Handle);
+            parsed.IsPartial = true;
+            string editedRecord = Records(edited.ToText()).Single(r => HandleOf(r) == arcDim.Handle);
+            string editedSub = editedRecord.Substring(
+                editedRecord.IndexOf("100\nAcDbArcDimension\n", StringComparison.Ordinal)
+            );
+            int inserted70 = editedSub.IndexOf("\n 70\n1\n", StringComparison.Ordinal);
+            int existing40 = editedSub.IndexOf("\n 40\n0.2\n", StringComparison.Ordinal);
+            Assert.True(inserted70 >= 0 && existing40 > inserted70);
+        }
+
         private static void Refused<T>(Action action, string part)
             where T : Exception
         {

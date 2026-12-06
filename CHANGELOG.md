@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfArcDimension` now writes `AcDbArcDimension` group `70` (`IsPartial`) before groups `40` and `41` (`ArcStartParam`, `ArcEndParam`), matching AutoCAD 2021's `DXFOUT` group order (`70, 40, 41, 71, 16, 17`).
+
 **FIXED.** Opening an R2013 or R2018 DWG (`AC1027`/`AC1032`) saved by AutoCAD 2021 now preserves the closed and periodic flags of fit-point `SPLINE` entities (`70=1067` for closed periodic splines, `70=1065` for coincident-end non-periodic splines) instead of reading them as open (`70=1064`).
 
 **FIXED.** `DxfDatabase.SetDimstyleData` no longer throws `ArgumentOutOfRangeException` when a dimension style stores an out-of-range real variable (such as `DIMTXT` of `0` or a negative `DIMSCALE`): finite real variables outside AutoCAD 2021's header bounds are skipped so the header keeps its existing value while every valid variable of the style is applied, matching AutoCAD 2021's `Database.SetDimstyleData` and `-DIMSTYLE Restore`; direct header setters and out-of-range integer variables remain checked.
