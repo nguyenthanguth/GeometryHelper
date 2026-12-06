@@ -207,9 +207,9 @@ rectangle 100 by 60 is 2 SOLIDs and 2 LINEs, with a hole 40 by 20 in it 8 and 8,
 LINEs (32 of 36 probes of polygons, holes and notches equal AutoCAD's own R12 record for record). A gradient is the same SOLIDs
 with no lines, in one colour: AutoCAD writes 2 for a LINEAR gradient of a rectangle, as here, but the triangles of its own display
 mesh for the others, 152 for a CYLINDER, 332 for a SPHERICAL one on a rectangle 100 by 60, which are not worked out here. A whole
-circle is cut as AutoCAD cuts it, into the fewest chords that stand 0.1 off it at the most and 33 at the least (36 for a radius of
-25, 76 for 30, 48 for 50, 140 for 100; the 62 circles of 5 to 70 and 200 probed equal AutoCAD's own R12 record for record). A bulge, an arc and an ellipse are cut as a circle is: an arc into the fewest chords that stand 0.1 off it at the most and
-the share of 33 its sweep is of a turn at the least (17 for a bulge of 0.5 over a chord of 100), an ellipse into as many chords as a
+circle is cut as AutoCAD cuts it, into the fewest chords that stand 0.1 off it at the most, 33 at the least, and 1 500 at the most (36 for a radius of
+25, 76 for 30, 48 for 50, 140 for 100, and 1 500 from radius 45 595 up, giving 1 498 SOLIDs and 1 500 LINEs at radii 50 000, 200 000 and 1 000 000; the 62 circles of 5 to 70 and 200 probed equal AutoCAD's own R12 record for record). A bulge, an arc and an ellipse are cut as a circle is: an arc into the fewest chords that stand 0.1 off it at the most,
+the share of 33 its sweep is of a turn at the least, and 1 500 at the most (17 for a bulge of 0.5 over a chord of 100), an ellipse into as many chords as a
 circle of its major radius, at equal steps of its parameter (50 for 50 by 25); 19 probes of arcs, bulges and ellipses alone in a
 fill equal AutoCAD's own R12 record for record. A fill in a plane other than that of the drawing is the SOLIDs and LINEs of the
 strips of its plane, the SOLIDs' corners as the plane of the opposite normal reads the world points of the strips, the LINEs in the

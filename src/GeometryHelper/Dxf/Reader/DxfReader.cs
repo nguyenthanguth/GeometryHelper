@@ -819,46 +819,54 @@ namespace GeometryHelper.Dxf
             internal int Line => _line;
 
             /// <summary>
-            /// Reads the next pair; false at the end of the text.
+            /// Reads the next pair, passing over comments (group 999); false at the end of the text.
             /// </summary>
             /// <exception cref="FormatException">Thrown when a code is not a whole number, or the text ends after a code with no value.</exception>
             internal bool Next(out int code, out string value, out int line)
             {
-                code = 0;
-                value = null;
-                line = _line + 1;
-
-                if (!NextLine(out int start, out int end))
+                while (true)
                 {
-                    return false;
-                }
+                    code = 0;
+                    value = null;
+                    line = _line + 1;
 
-                if (!TryCode(_text, start, end, out code))
-                {
-                    string said =
-                        _text.Substring(start, Math.Min(end - start, 24)) + (end - start > 24 ? "..." : string.Empty);
-                    throw new FormatException(
-                        "This is not a DXF that can be read: line "
-                            + Number(line)
-                            + " should be a group code, a whole number, and is '"
-                            + said
-                            + "'."
-                    );
-                }
+                    if (!NextLine(out int start, out int end))
+                    {
+                        return false;
+                    }
 
-                if (!NextLine(out start, out end))
-                {
-                    throw new FormatException(
-                        "The DXF is cut short: the group code "
-                            + Number(code)
-                            + " on line "
-                            + Number(line)
-                            + ", the last, has no value after it."
-                    );
-                }
+                    if (!TryCode(_text, start, end, out code))
+                    {
+                        string said =
+                            _text.Substring(start, Math.Min(end - start, 24))
+                            + (end - start > 24 ? "..." : string.Empty);
+                        throw new FormatException(
+                            "This is not a DXF that can be read: line "
+                                + Number(line)
+                                + " should be a group code, a whole number, and is '"
+                                + said
+                                + "'."
+                        );
+                    }
 
-                value = _text.Substring(start, end - start);
-                return true;
+                    if (!NextLine(out start, out end))
+                    {
+                        throw new FormatException(
+                            "The DXF is cut short: the group code "
+                                + Number(code)
+                                + " on line "
+                                + Number(line)
+                                + ", the last, has no value after it."
+                        );
+                    }
+
+                    value = _text.Substring(start, end - start);
+
+                    if (code != 999)
+                    {
+                        return true;
+                    }
+                }
             }
 
             private bool NextLine(out int start, out int end)
@@ -1233,11 +1241,6 @@ namespace GeometryHelper.Dxf
 
                 while (pairs.Next(out int code, out string value, out int line))
                 {
-                    if (code == 999)
-                    {
-                        continue;
-                    }
-
                     if (code != 0)
                     {
                         if (section == "HEADER")

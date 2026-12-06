@@ -1466,7 +1466,9 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// A LEADER: the kind of its annotation and path, its points, its plane and offsets, the size of the box of its
         /// text, its hook line and arrow, and the handles of its annotation and dimension style. DXF leaves the arrow out
-        /// where it is on, the path where it is straight, the annotation kind and the box where there is none.
+        /// where it is on, the path where it is straight, the annotation kind and the box where there is none, and the
+        /// hook line (75) where there is none; group 74 is written only when a hook line is drawn and its direction is
+        /// opposite to the horizontal axis (74=0), as AutoCAD 2021 DXFOUT writes it.
         /// </summary>
         private void ReadLeader()
         {
@@ -1490,7 +1492,7 @@ namespace GeometryHelper.Dwg
             // puts in place of these.
             double boxHeight = R2010Plus ? double.NaN : _data.BitDouble();
             double boxWidth = R2010Plus ? double.NaN : _data.BitDouble();
-            _data.Bit();
+            bool hookOnX = _data.Bit();
             bool arrow = _data.Bit();
             _data.BitShort();
             _data.Bit();
@@ -1511,6 +1513,17 @@ namespace GeometryHelper.Dwg
             if (annotation != 3)
             {
                 _object.Add(73, annotation);
+
+                if (LeaderHasHookLine(annotation, path, points, horizontal))
+                {
+                    if (!hookOnX)
+                    {
+                        _object.Add(74, 0);
+                    }
+
+                    _object.Add(75, 1);
+                }
+
                 _object.Add(40, boxHeight);
                 _object.Add(41, boxWidth);
             }
@@ -1543,6 +1556,39 @@ namespace GeometryHelper.Dwg
             {
                 _object.AddPoint(213, annotationOffset);
             }
+        }
+
+        /// <summary>
+        /// Whether AutoCAD 2021 draws a hook line on a DWG LEADER (DXF group 75 = 1): straight (<c>path == 0</c>), pointing to
+        /// MTEXT (<c>annotation == 0</c>), with at least two vertices whose last segment stands more than 15 degrees off the
+        /// horizontal direction (<c>211</c>) either way.
+        /// </summary>
+        private static bool LeaderHasHookLine(int annotation, int path, List<double[]> points, double[] horizontal)
+        {
+            if (annotation != 0 || path != 0 || points.Count < 2)
+            {
+                return false;
+            }
+
+            double[] from = points[points.Count - 2];
+            double[] to = points[points.Count - 1];
+            double sx = to[0] - from[0];
+            double sy = to[1] - from[1];
+            double sz = to[2] - from[2];
+            double sLen = Math.Sqrt(sx * sx + sy * sy + sz * sz);
+            double hLen = Math.Sqrt(
+                horizontal[0] * horizontal[0] + horizontal[1] * horizontal[1] + horizontal[2] * horizontal[2]
+            );
+
+            if (!(sLen > 0.0) || !(hLen > 0.0))
+            {
+                return false;
+            }
+
+            // cos(15 deg) = 0.9659258262890683: AutoCAD adds a hook when the angle to +/-horizontal exceeds 15 degrees
+            // (measured in AutoCAD 2021 at 14 and 16 degrees; the exact 15-degree boundary is untested).
+            double cosAngle = Math.Abs(sx * horizontal[0] + sy * horizontal[1] + sz * horizontal[2]) / (sLen * hLen);
+            return cosAngle < 0.9659258262890683;
         }
 
         /// <summary>

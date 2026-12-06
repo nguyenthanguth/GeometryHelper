@@ -678,9 +678,10 @@ namespace GeometryHelper.Dxf
                         double vLen = vector.Length;
                         double tLen = turned.Length;
 
-                        if (Guard.IsFinite(vLen) && Guard.IsFinite(tLen))
+                        // Below ~1.5E-154 the squared norm underflows or goes subnormal, losing direction or collapsing to 0.
+                        if (vLen >= 1.5E-154 && tLen >= 1.5E-154 && Guard.IsFinite(vLen) && Guard.IsFinite(tLen))
                         {
-                            turned = tLen > 0.0 ? turned.Multiply(vLen / tLen) : vector;
+                            turned = turned.Multiply(vLen / tLen);
                         }
                         else
                         {

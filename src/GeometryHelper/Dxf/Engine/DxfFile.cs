@@ -1930,7 +1930,7 @@ namespace GeometryHelper.Dxf
                         Add(codeStart, word);
 
                         if (
-                            !Next(out int nameCode, out _, out int nameStart, out int nameEnd, out int nameLine, true)
+                            !Next(out int nameCode, out _, out int nameStart, out int nameEnd, out int nameLine)
                             || nameCode != 2
                         )
                         {
@@ -2071,17 +2071,10 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>
-            /// Reads the next pair, a comment (999) passed over unless asked for, as the reader reads it; false at the end of
-            /// the file. The line is that of the code.
+            /// Reads the next pair, passing over comments (999), as the reader reads it; false at the end of the file. The line
+            /// is that of the code.
             /// </summary>
-            private bool Next(
-                out int code,
-                out int codeStart,
-                out int valueStart,
-                out int valueEnd,
-                out int line,
-                bool comments = false
-            )
+            private bool Next(out int code, out int codeStart, out int valueStart, out int valueEnd, out int line)
             {
                 while (true)
                 {
@@ -2136,7 +2129,7 @@ namespace GeometryHelper.Dxf
                     valueEnd = _file.LineEnd(_at, out _at);
                     _line++;
 
-                    if (code != 999 || comments)
+                    if (code != 999)
                     {
                         return true;
                     }

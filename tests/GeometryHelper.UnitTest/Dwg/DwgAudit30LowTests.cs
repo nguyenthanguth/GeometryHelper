@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Text;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dwg
@@ -260,6 +261,104 @@ namespace GeometryHelper.UnitTest.Dwg
 
             Assert.Equal(BitConverter.DoubleToInt64Bits(expectedFrom), BitConverter.DoubleToInt64Bits(actualFrom));
             Assert.Equal(BitConverter.DoubleToInt64Bits(expectedTo), BitConverter.DoubleToInt64Bits(actualTo));
+        }
+
+        [Fact]
+        public void Row54_LeaderWithMTextAndHookLine_PreservesGroup74And75AcrossDwgRoundTrip()
+        {
+            // Measured in AutoCAD 2021 DXFOUT (R2000 and R2018):
+            // - MTEXT (73=0), straight (72=0), last segment > 15 deg from +/-X has a hookline (75=1):
+            //   - 74=0 (text on right, hook opposite +X): AutoCAD writes 74=0 and 75=1;
+            //   - 74=1 (text on left, hook along +X): AutoCAD omits 74 (default 1) and writes 75=1.
+            // - Angle <= 15 deg (no hookline), or splined (72=1), or non-MTEXT (73!=0): AutoCAD omits both 74 and 75.
+            var db = new DxfDatabase("AC1032");
+
+            DxfLeader AddLeader(bool withMText, bool splined, int? group74, params GeoPoint3[] vertices)
+            {
+                var ldr = new DxfLeader();
+                ldr.IsSplined = splined;
+                foreach (GeoPoint3 v in vertices)
+                {
+                    ldr.AppendVertex(v);
+                }
+
+                db.ModelSpace.AppendEntity(ldr);
+
+                if (withMText)
+                {
+                    var mtext = new DxfMText
+                    {
+                        Contents = "Note",
+                        Location = vertices[vertices.Length - 1],
+                        TextHeight = 2.5,
+                    };
+                    db.ModelSpace.AppendEntity(mtext);
+                    ldr.Annotation = mtext;
+                }
+
+                // Set DXF 74 as AutoCAD writes it (or omit it when null to verify default 1 in DwgObjectWriter).
+                if (group74.HasValue)
+                {
+                    ldr.SetMade(true, group74.Value != 0, 2.5, 5.0, new GeoVector3(1, 0, 0));
+                }
+
+                return ldr;
+            }
+
+            DxfLeader rightHook = AddLeader(true, false, 0, new GeoPoint3(0, 0, 0), new GeoPoint3(10, 10, 0));
+            DxfLeader leftHookOmitted74 = AddLeader(
+                true,
+                false,
+                null,
+                new GeoPoint3(100, 0, 0),
+                new GeoPoint3(90, 10, 0)
+            );
+            DxfLeader shallowNoHook = AddLeader(true, false, 0, new GeoPoint3(0, 50, 0), new GeoPoint3(10, 52.493, 0));
+            DxfLeader splinedNoHook = AddLeader(true, true, 0, new GeoPoint3(0, 80, 0), new GeoPoint3(10, 90, 0));
+            DxfLeader noAnnot = AddLeader(false, false, 0, new GeoPoint3(0, 110, 0), new GeoPoint3(10, 120, 0));
+
+            // Strip explicit 74 and 75 from leftHookOmitted74 in the DXF text, as AutoCAD's DXFOUT writes a 74=1 hookline leader.
+            string dxf = db.ToText();
+            int leftMarker = dxf.IndexOf("\n  5\n" + leftHookOmitted74.Handle + "\n", StringComparison.Ordinal);
+            Assert.True(leftMarker >= 0);
+            int leftEnd = dxf.IndexOf("\n  0\n", leftMarker, StringComparison.Ordinal);
+            string leftRecord = dxf.Substring(leftMarker, leftEnd - leftMarker);
+            string stripped = leftRecord
+                .Replace("\n 74\n     1\n", "\n")
+                .Replace("\n 74\n1\n", "\n")
+                .Replace("\n 75\n     0\n", "\n")
+                .Replace("\n 75\n0\n", "\n");
+            Assert.NotEqual(leftRecord, stripped);
+            dxf = dxf.Substring(0, leftMarker) + stripped + dxf.Substring(leftEnd);
+            byte[] dwg = DwgWriter.ToDwg(dxf, "AC1032");
+
+            // Check the DWG bits written by DwgObjectWriter (leftHookOmitted74 must carry hooklineonxdir = 1 even when 74 is omitted).
+            DwgContainer container = DwgContainer.Read(dwg);
+            List<DwgClass> classes = DwgClass.ReadAll(container.Classes, container.Version);
+            var objReader = new DwgObjectReader(container.Objects, classes, container.Version);
+
+            DwgObject ReadByHandle(string hex)
+            {
+                ulong h = Convert.ToUInt64(hex, 16);
+                long offset = container.ObjectMap.Single(e => e.Key == h).Value;
+                return objReader.Read(h, offset);
+            }
+
+            DwgObject rightObj = ReadByHandle(rightHook.Handle);
+            DwgObject leftObj = ReadByHandle(leftHookOmitted74.Handle);
+            DwgObject shallowObj = ReadByHandle(shallowNoHook.Handle);
+            DwgObject splinedObj = ReadByHandle(splinedNoHook.Handle);
+            DwgObject noAnnotObj = ReadByHandle(noAnnot.Handle);
+
+            Assert.Contains(rightObj.Body, g => g.Code == 74 && Equals(g.Value, 0));
+            Assert.Contains(rightObj.Body, g => g.Code == 75 && Equals(g.Value, 1));
+
+            Assert.DoesNotContain(leftObj.Body, g => g.Code == 74);
+            Assert.Contains(leftObj.Body, g => g.Code == 75 && Equals(g.Value, 1));
+
+            Assert.DoesNotContain(shallowObj.Body, g => g.Code == 74 || g.Code == 75);
+            Assert.DoesNotContain(splinedObj.Body, g => g.Code == 74 || g.Code == 75);
+            Assert.DoesNotContain(noAnnotObj.Body, g => g.Code == 74 || g.Code == 75);
         }
     }
 }
