@@ -738,6 +738,31 @@ namespace GeometryHelper.Dxf
             Set(name, code, Numbers.Exact(value + 0.0));
         }
 
+        private static bool RealInBound(double value, Bound bound)
+        {
+            if (double.IsNaN(value) || double.IsInfinity(value))
+            {
+                return false;
+            }
+
+            if (bound == Bound.Positive)
+            {
+                return value > 0.0;
+            }
+
+            if (bound == Bound.NonNegative)
+            {
+                return value >= 0.0;
+            }
+
+            if (bound == Bound.NonZero)
+            {
+                return value != 0.0;
+            }
+
+            return true;
+        }
+
         private static void CheckReal(string variable, double value, Bound bound, string parameter)
         {
             string what = variable.Substring(1) + " has to be a finite number";

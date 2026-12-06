@@ -799,8 +799,10 @@ namespace GeometryHelper.Dxf
         /// SAVEAS to that version leaves it out: DIMDEC in a file of R12, and DIMARCSYM, which a style holds from R2000 and the
         /// header from R2007, in one of R2000 (a dimension's and a leader's <c>SetDimstyleData</c> refuse such a variable where
         /// the record holds another value than AutoCAD's own). A whole number is checked against AutoCAD's range, as each
-        /// property checks it. A record that names no text style leaves <see cref="Dimtxsty"/> as it is. Every value is checked
-        /// before any is written.
+        /// property checks it, whereas a finite real outside AutoCAD's header range (such as a <c>DIMTXT</c> of nought or a
+        /// negative <c>DIMSCALE</c> stored in a style) is passed over, leaving the header's value as it is, matching AutoCAD
+        /// 2021's <c>Database.SetDimstyleData</c> and <c>-DIMSTYLE Restore</c>. A record that names no text style leaves
+        /// <see cref="Dimtxsty"/> as it is. Every value is checked before any is written.
         /// </summary>
         /// <param name="style">The record: of the <see cref="DimStyleTable"/>, or made in code, as <see cref="GetDimstyleData"/> gives one.</param>
         /// <exception cref="ArgumentNullException">Thrown when the record is null.</exception>
@@ -835,6 +837,13 @@ namespace GeometryHelper.Dxf
                 if (
                     (value == null && header.Kind == DxfDimKind.TextStyle)
                     || (header.Name == "Dimadec" && (int)value == -1)
+                    || (
+                        header.Kind == DxfDimKind.Real
+                        && value is double real
+                        && !double.IsNaN(real)
+                        && !double.IsInfinity(real)
+                        && !RealInBound(real, header.Bound)
+                    )
                     || !File.Supports(header.Since)
                     || (leftOutOnly && File.HeaderOf(header.Variable) != null)
                 )

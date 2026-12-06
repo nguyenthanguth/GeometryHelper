@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfDatabase.SetDimstyleData` no longer throws `ArgumentOutOfRangeException` when a dimension style stores an out-of-range real variable (such as `DIMTXT` of `0` or a negative `DIMSCALE`): finite real variables outside AutoCAD 2021's header bounds are skipped so the header keeps its existing value while every valid variable of the style is applied, matching AutoCAD 2021's `Database.SetDimstyleData` and `-DIMSTYLE Restore`; direct header setters and out-of-range integer variables remain checked.
+
 **FIXED.** Saving to R12 keeps application names of up to 31 characters, as AutoCAD 2021 does (such as `ACAD_DSTYLE_DIMJAG_POSITION`, which `DIMJOGLINE` uses); a longer name, or one that clashes with another once cleaned, is cut to 26 characters, and every other symbol table stays cut at 26.
 
 **FIXED.** DXF/DWG follow-ups matching AutoCAD 2021 and extreme-scale geometry handling:
