@@ -549,6 +549,11 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains("DIMRND", rndEx.Message, StringComparison.Ordinal);
             Assert.Contains("nought or more", rndEx.Message, StringComparison.Ordinal);
             Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimaltrnd = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimdle = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimdli = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimexe = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimexo = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimtsz = -1.0);
             Assert.Equal(text, db.ToText());
 
             // Negative DIMLFAC and zero DIMRND/DIMALTRND are accepted.
@@ -603,14 +608,39 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimdec = 12);
             Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimtad = 9);
             Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimzin = 99);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimadec = -1);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimadec = 9);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimdle = -0.5);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimdli = -0.5);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimexe = -0.5);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimexo = -0.5);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimtsz = -0.5);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimaunit = -1);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimaunit = 5);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimazin = -1);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimazin = 16);
 
-            // Valid direct values (including DIMSCALE = 0, negative DIMLFAC, zero DIMRND) are accepted.
+            // Valid direct values (including DIMSCALE = 0, negative DIMLFAC, zero DIMRND/DIMDLE/DIMDLI/DIMEXE/DIMEXO/DIMTSZ,
+            // DIMAUNIT 4, DIMAZIN 15, and unbounded DIMATFIT/DIMTMOVE as AutoCAD 2021's .NET Dimension accepts) are accepted.
             dim.Dimscale = 0.0;
             dim.Dimlfac = -2.0;
             dim.Dimrnd = 0.0;
+            dim.Dimdle = 0.0;
+            dim.Dimdli = 0.0;
+            dim.Dimexe = 0.0;
+            dim.Dimexo = 0.0;
+            dim.Dimtsz = 0.0;
+            dim.Dimaunit = 4;
+            dim.Dimazin = 15;
+            dim.Dimatfit = 99;
+            dim.Dimtmove = -2;
             Assert.Equal(0.0, dim.Dimscale);
             Assert.Equal(-2.0, dim.Dimlfac);
             Assert.Equal(0.0, dim.Dimrnd);
+            Assert.Equal(4, dim.Dimaunit);
+            Assert.Equal(15, dim.Dimazin);
+            Assert.Equal(99, dim.Dimatfit);
+            Assert.Equal(-2, dim.Dimtmove);
         }
 
         #endregion

@@ -1026,6 +1026,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimadec"/>, as AutoCAD's <c>Dimadec</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimadec
         {
@@ -1042,6 +1043,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltd"/>, as AutoCAD's <c>Dimaltd</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public int Dimaltd
         {
@@ -1050,7 +1052,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltf"/>, as AutoCAD's <c>Dimaltf</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number above nought.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimaltf
         {
@@ -1059,7 +1061,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltrnd"/>, as AutoCAD's <c>Dimaltrnd</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public double Dimaltrnd
         {
@@ -1068,6 +1070,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimalttd"/>, as AutoCAD's <c>Dimalttd</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimalttd
         {
@@ -1076,6 +1079,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimalttz"/>, as AutoCAD's <c>Dimalttz</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimalttz
         {
@@ -1084,6 +1088,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltu"/>, as AutoCAD's <c>Dimaltu</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 1 to 8.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimaltu
         {
@@ -1092,6 +1097,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltz"/>, as AutoCAD's <c>Dimaltz</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimaltz
         {
@@ -1110,6 +1116,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimarcsym"/>, as AutoCAD's <c>Dimarcsym</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimarcsym
         {
@@ -1118,7 +1125,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimasz"/>, as AutoCAD's <c>Dimasz</c>: its override, else its style's; 4.5 where it overrides the style's 2.5 with 4.5 (1070 41, 1040 4.5).</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimasz
         {
@@ -1135,6 +1142,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaunit"/>, as AutoCAD's <c>Dimaunit</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 4.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimaunit
         {
@@ -1143,6 +1151,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimazin"/>, as AutoCAD's <c>Dimazin</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimazin
         {
@@ -1217,6 +1226,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimdec"/>, as AutoCAD's <c>Dimdec</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimdec
         {
@@ -1225,7 +1235,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimdle"/>, as AutoCAD's <c>Dimdle</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimdle
         {
@@ -1234,7 +1244,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimdli"/>, as AutoCAD's <c>Dimdli</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimdli
         {
@@ -1251,7 +1261,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimexe"/>, as AutoCAD's <c>Dimexe</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimexe
         {
@@ -1260,7 +1270,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimexo"/>, as AutoCAD's <c>Dimexo</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimexo
         {
@@ -1269,6 +1279,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimfrac"/>, as AutoCAD's <c>Dimfrac</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimfrac
         {
@@ -1312,6 +1323,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimjust"/>, as AutoCAD's <c>Dimjust</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 4.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimjust
         {
@@ -1329,7 +1341,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimlfac"/>, as AutoCAD's <c>Dimlfac</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is nought or not finite.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimlfac
         {
@@ -1373,6 +1385,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimlunit"/>, as AutoCAD's <c>Dimlunit</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 1 to 6.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimlunit
         {
@@ -1409,7 +1422,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimrnd"/>, as AutoCAD's <c>Dimrnd</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimrnd
         {
@@ -1426,7 +1439,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimscale"/>, as AutoCAD's <c>Dimscale</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimscale
         {
@@ -1475,6 +1488,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtad"/>, as AutoCAD's <c>Dimtad</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 4.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public int Dimtad
         {
@@ -1483,6 +1497,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtdec"/>, as AutoCAD's <c>Dimtdec</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 8.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimtdec
         {
@@ -1491,7 +1506,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtfac"/>, as AutoCAD's <c>Dimtfac</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number above nought.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimtfac
         {
@@ -1500,6 +1515,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtfill"/>, as AutoCAD's <c>Dimtfill</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2007.</exception>
         public int Dimtfill
         {
@@ -1575,6 +1591,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtolj"/>, as AutoCAD's <c>Dimtolj</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 2.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimtolj
         {
@@ -1592,7 +1609,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtsz"/>, as AutoCAD's <c>Dimtsz</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimtsz
         {
@@ -1610,7 +1627,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtxt"/>, as AutoCAD's <c>Dimtxt</c>: its override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not a finite number above nought.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public double Dimtxt
         {
@@ -1627,6 +1644,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtzin"/>, as AutoCAD's <c>Dimtzin</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
         public int Dimtzin
         {
@@ -1643,6 +1661,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimzin"/>, as AutoCAD's <c>Dimzin</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased.</exception>
         public int Dimzin
         {
@@ -1675,8 +1694,8 @@ namespace GeometryHelper.Dxf
         /// where it holds another; a record that names no text style leaves the dimension's as it is. Finite real and whole
         /// number values stored in the record are taken as written (including out-of-range values such as a <c>DIMTXT</c> of
         /// nought or a <c>DIMDEC</c> of 12), matching AutoCAD 2021's <c>Dimension.SetDimstyleData</c>, while direct property
-        /// setters on the dimension enforce AutoCAD's header bounds. Every value is checked for finiteness, validity, version
-        /// support and drawing ownership before any is written.
+        /// setters on the dimension enforce AutoCAD 2021's .NET entity bounds. Every value is checked for finiteness, validity,
+        /// version support and drawing ownership before any is written.
         /// </summary>
         /// <param name="style">The record: of a table, or made in code, as <see cref="GetDimstyleData"/> gives one.</param>
         /// <exception cref="ArgumentNullException">Thrown when the record is null, or holds a null text or colour.</exception>
@@ -1686,49 +1705,15 @@ namespace GeometryHelper.Dxf
         /// AutoCAD's own of a variable the dimension's file is too old to hold.</exception>
         public void SetDimstyleData(DxfDimStyleTableRecord style)
         {
-            if (style == null)
-            {
-                throw new ArgumentNullException(nameof(style));
-            }
-
-            var changes = new List<KeyValuePair<DxfDimVariable, object>>();
-            DxfFile file = Item.File;
-
-            foreach (DxfDimVariable variable in DxfDimVariable.All)
-            {
-                object value = style.Get(variable);
-
-                if (
-                    (value == null && variable.Kind == DxfDimKind.TextStyle)
-                    || (
-                        IsResident
-                        && !file.Supports(variable.Since)
-                        && (variable.IsReference ? value == null : variable.SameValue(value, variable.Read(null)))
-                    )
-                    || variable.SameValue(value, Get(variable))
+            foreach (
+                KeyValuePair<DxfDimVariable, object> change in DxfDimStyleTableRecord.CollectEntityOverrides(
+                    this,
+                    style,
+                    Get,
+                    allowNonResidentReference: true,
+                    ownerNoun: "dimension"
                 )
-                {
-                    continue;
-                }
-
-                variable.Check(value, nameof(style));
-                file.Requires(variable.Since, variable.Name.ToUpperInvariant(), variable.SinceSaid);
-
-                if (IsResident && variable.IsReference && value != null)
-                {
-                    DxfDimStyleTableRecord.Reference(
-                        file,
-                        variable,
-                        (DxfDBObject)value,
-                        !file.HasMarkers,
-                        nameof(style)
-                    );
-                }
-
-                changes.Add(new KeyValuePair<DxfDimVariable, object>(variable, value));
-            }
-
-            foreach (KeyValuePair<DxfDimVariable, object> change in changes)
+            )
             {
                 Set(change.Key, change.Value, checkRange: false);
             }

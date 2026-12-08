@@ -176,5 +176,37 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(style.Dimgap * 3.0, copy.GetDimstyleData().Dimgap, 12);
             Assert.Null(plain.GetXDataForApplication("ACAD"));
         }
+
+        [Fact]
+        public void SetDimstyleData_TakesStoredOutOfRangeValues_AsAutoCad2021Does()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfTolerance frame = Frame(db, Full, new GeoPoint3(0, 0, 0), new GeoVector3(1, 0, 0), false);
+            string before = db.ToText();
+
+            // A reference from another drawing is still refused before anything is written.
+            var other = new DxfDatabase("AC1032");
+            DxfDimStyleTableRecord invalid = frame.GetDimstyleData();
+            invalid.Dimasz = 4.25;
+            invalid.Dimtxsty = other.TextStyleTable["Standard"];
+            Assert.Throws<ArgumentException>(() => frame.SetDimstyleData(invalid));
+            Assert.Equal(before, db.ToText());
+
+            // Stored out-of-range reals and whole numbers are taken as overrides, matching AutoCAD 2021's FeatureControlFrame.SetDimstyleData.
+            DxfDimStyleTableRecord stored = frame.GetDimstyleData();
+            stored.Dimtxt = 0.0;
+            stored.Dimasz = 0.0;
+            stored.Dimscale = -1.0;
+            stored.Dimdec = 12;
+            stored.Dimzin = 99;
+            frame.SetDimstyleData(stored);
+
+            DxfDimStyleTableRecord read = frame.GetDimstyleData();
+            Assert.Equal(0.0, read.Dimtxt);
+            Assert.Equal(0.0, read.Dimasz);
+            Assert.Equal(-1.0, read.Dimscale);
+            Assert.Equal(12, read.Dimdec);
+            Assert.Equal(99, read.Dimzin);
+        }
     }
 }

@@ -956,11 +956,33 @@ namespace GeometryHelper.UnitTest.Dxf
             string leaderText = DxfHatchLeaderDrawings.R2018;
             DxfDatabase leaders = DxfDatabase.Parse(leaderText);
             DxfLeader leader = ByHandle<DxfLeader>(leaders, "B3");
-            DxfDimStyleTableRecord leaderData = leader.GetDimstyleData();
-            leaderData.Dimasz = 4.25;
-            leaderData.Dimzin = 16;
-            Assert.Throws<ArgumentOutOfRangeException>(() => leader.SetDimstyleData(leaderData));
+            DxfDimStyleTableRecord leaderBad = leader.GetDimstyleData();
+            leaderBad.Dimasz = 4.25;
+            leaderBad.Dimblk = DxfDatabase.Parse(text).BlockTable["_DOT"];
+            Assert.Throws<ArgumentException>(() => leader.SetDimstyleData(leaderBad));
             Assert.Equal(leaderText, leaders.ToText());
+
+            // Direct setters on a leader enforce AutoCAD 2021 bounds before writing anything.
+            Assert.Throws<ArgumentOutOfRangeException>(() => leader.Dimtxt = 0.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => leader.Dimtxt = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => leader.Dimtad = -1);
+            Assert.Throws<ArgumentOutOfRangeException>(() => leader.Dimtad = 5);
+            Assert.Equal(leaderText, leaders.ToText());
+
+            // SetDimstyleData on a leader takes stored out-of-range values as AutoCAD 2021's Leader.SetDimstyleData does.
+            DxfDimStyleTableRecord leaderStored = leader.GetDimstyleData();
+            leaderStored.Dimtxt = 0.0;
+            leaderStored.Dimasz = 0.0;
+            leaderStored.Dimscale = -1.0;
+            leaderStored.Dimdec = 12;
+            leaderStored.Dimzin = 99;
+            leader.SetDimstyleData(leaderStored);
+            DxfDimStyleTableRecord leaderRead = leader.GetDimstyleData();
+            Assert.Equal(0.0, leader.Dimtxt);
+            Assert.Equal(0.0, leader.Dimasz);
+            Assert.Equal(-1.0, leader.Dimscale);
+            Assert.Equal(12, leaderRead.Dimdec);
+            Assert.Equal(99, leaderRead.Dimzin);
         }
 
         #endregion

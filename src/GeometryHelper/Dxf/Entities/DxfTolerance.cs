@@ -365,12 +365,14 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gives the frame the variables of a record that differ from what it reads, each as an override (the list DSTYLE of
-        /// its extended data of ACAD), as AutoCAD writes one: an override it has already changed where it stands, a new one put
-        /// last; a block, linetype or text style by its handle. A variable the file's version has not is passed over where the
-        /// record holds AutoCAD's own value of it.
+        /// its extended data of ACAD), as AutoCAD 2021's <c>FeatureControlFrame.SetDimstyleData</c> writes one: an override it
+        /// has already changed where it stands, a new one put last; a block, linetype or text style by its handle. A variable
+        /// the file's version has not is passed over where the record holds AutoCAD's own value of it. Finite real and whole
+        /// number values stored in the record are taken as written (including out-of-range values such as a <c>DIMTXT</c> of
+        /// nought or a <c>DIMDEC</c> of 12).
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the record is null.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when a value is one AutoCAD does not take.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when a value is not finite or not a valid lineweight.</exception>
         /// <exception cref="ArgumentException">Thrown when a record of the record is of another drawing, or the frame is in none.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the frame is erased, or its file is too old for a variable given.</exception>
         internal void SetDimstyleData(DxfDimStyleTableRecord style)
@@ -381,67 +383,13 @@ namespace GeometryHelper.Dxf
             }
 
             DxfDimStyleTableRecord now = GetDimstyleData();
-            DxfFile file = Item.File;
-            var changes = new List<KeyValuePair<int, DxfTypedValue>>();
-
-            foreach (DxfDimVariable variable in DxfDimVariable.All)
-            {
-                object value = style.Get(variable);
-
-                if (
-                    (value == null && variable.Kind == DxfDimKind.TextStyle)
-                    || variable.SameValue(value, now.Get(variable))
-                    || (
-                        !file.Supports(variable.Since)
-                        && (variable.IsReference ? value == null : variable.SameValue(value, variable.Read(null)))
-                    )
-                )
-                {
-                    continue;
-                }
-
-                variable.Check(value, nameof(style));
-                DxfDatabase.CheckDimRange(variable, value, nameof(style));
-
-                if (IsErased)
-                {
-                    throw new InvalidOperationException(
-                        "The TOLERANCE " + (Handle ?? string.Empty) + " is erased, and is not changed."
-                    );
-                }
-
-                file.Requires(variable.Since, variable.Name.ToUpperInvariant(), variable.SinceSaid);
-                string text;
-
-                if (!variable.IsReference)
-                {
-                    text = variable.Write(value);
-                }
-                else if (value == null)
-                {
-                    text = "0";
-                }
-                else if (!IsResident)
-                {
-                    throw new ArgumentException(
-                        "The "
-                            + variable.Name
-                            + " of a frame is a record of its own drawing, and the frame is in none.",
-                        nameof(style)
-                    );
-                }
-                else
-                {
-                    text = DxfDimStyleTableRecord.Reference(file, variable, (DxfDBObject)value, false, nameof(style));
-                }
-
-                changes.Add(
-                    new KeyValuePair<int, DxfTypedValue>(
-                        variable.Code,
-                        new DxfTypedValue(variable.DataCode(false), text)
-                    )
-                );
-            }
+            List<KeyValuePair<DxfDimVariable, object>> changes = DxfDimStyleTableRecord.CollectEntityOverrides(
+                this,
+                style,
+                now.Get,
+                allowNonResidentReference: false,
+                ownerNoun: "frame"
+            );
 
             if (changes.Count == 0)
             {
@@ -459,18 +407,19 @@ namespace GeometryHelper.Dxf
                 close = data.Count - 1;
             }
 
-            foreach (KeyValuePair<int, DxfTypedValue> change in changes)
+            foreach (KeyValuePair<DxfDimVariable, object> change in changes)
             {
-                int at = OverrideAt(data, open, close, change.Key);
+                DxfTypedValue typed = DxfDimStyleTableRecord.FormatEntityOverride(Item.File, change.Key, change.Value);
+                int at = OverrideAt(data, open, close, change.Key.Code);
 
                 if (at >= 0)
                 {
-                    data[at + 1] = change.Value;
+                    data[at + 1] = typed;
                     continue;
                 }
 
-                data.Insert(close, change.Value);
-                data.Insert(close, new DxfTypedValue(1070, change.Key.ToString(CultureInfo.InvariantCulture)));
+                data.Insert(close, typed);
+                data.Insert(close, new DxfTypedValue(1070, change.Key.Code.ToString(CultureInfo.InvariantCulture)));
                 close += 2;
             }
 
