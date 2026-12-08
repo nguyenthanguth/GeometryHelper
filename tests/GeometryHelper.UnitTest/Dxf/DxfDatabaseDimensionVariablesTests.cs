@@ -665,6 +665,76 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void SetDimstyleData_OfAStyleWithOutOfRangeRealVariables_SkipsThemAndAppliesTheRest()
+        {
+            DxfDatabase db = DxfDatabase.Parse(DxfDimensionDrawings.R2018);
+            db.Dimtxt = 5.0;
+            db.Dimscale = 3.0;
+            db.Dimasz = 4.0;
+            db.Dimlfac = 2.0;
+            db.Dimtfac = 0.5;
+            db.Dimaltf = 10.0;
+            db.Dimrnd = 0.25;
+            db.Dimaltrnd = 0.5;
+            db.Dimdec = 2;
+
+            // Style holding DIMTXT = 0 and valid DIMASZ = 7: AutoCAD 2021 keeps the header's DIMTXT and applies the rest.
+            DxfDimStyleTableRecord zeroTxt = db.DimStyleTable["Standard"];
+            zeroTxt.Dimasz = 7.0;
+            zeroTxt.Dimtxt = 0.0;
+            db.SetDimstyleData(zeroTxt);
+            Assert.Equal(5.0, db.Dimtxt);
+            Assert.Equal(7.0, db.Dimasz);
+            Assert.Equal(zeroTxt.Dimscale, db.Dimscale);
+            Assert.Equal(zeroTxt.Dimdec, db.Dimdec);
+
+            // Style holding all eight bounded real variables out of range plus valid DIMEXE = 3.5:
+            // AutoCAD 2021 leaves every out-of-range header real as it was and writes DIMEXE = 3.5.
+            db.Dimtxt = 5.0;
+            db.Dimscale = 3.0;
+            db.Dimasz = 4.0;
+            db.Dimlfac = 2.0;
+            db.Dimtfac = 0.5;
+            db.Dimaltf = 10.0;
+            db.Dimrnd = 0.25;
+            db.Dimaltrnd = 0.5;
+
+            var badReal = new DxfDimStyleTableRecord
+            {
+                Dimtxt = 0.0,
+                Dimscale = -1.0,
+                Dimasz = -2.0,
+                Dimlfac = 0.0,
+                Dimtfac = 0.0,
+                Dimaltf = 0.0,
+                Dimrnd = -1.0,
+                Dimaltrnd = -1.0,
+                Dimexe = 3.5,
+            };
+            db.SetDimstyleData(badReal);
+
+            Assert.Equal(3.5, db.Dimexe);
+            Assert.Equal(5.0, db.Dimtxt);
+            Assert.Equal(3.0, db.Dimscale);
+            Assert.Equal(4.0, db.Dimasz);
+            Assert.Equal(2.0, db.Dimlfac);
+            Assert.Equal(0.5, db.Dimtfac);
+            Assert.Equal(10.0, db.Dimaltf);
+            Assert.Equal(0.25, db.Dimrnd);
+            Assert.Equal(0.5, db.Dimaltrnd);
+
+            // Out-of-range whole numbers are still refused before writing anything (AutoCAD .NET eMustBe0to8).
+            string beforeBadInt = db.ToText();
+            var badInt = new DxfDimStyleTableRecord { Dimasz = 6.0, Dimdec = 12 };
+            Assert.Throws<ArgumentOutOfRangeException>(() => db.SetDimstyleData(badInt));
+            Assert.Equal(beforeBadInt, db.ToText());
+
+            // Direct header setters still enforce AutoCAD 2021 bounds.
+            Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimtxt = 0.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => db.Dimscale = -1.0);
+        }
+
+        [Fact]
         public void SetDimstyleData_InAFileOfAnOlderVersion_PassesOverWhatItsHeaderHasNot()
         {
             // The data of the header of R2018, the same where R12 has the variables, changes nothing in R12; nor DIMDEC, which

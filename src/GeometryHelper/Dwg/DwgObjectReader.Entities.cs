@@ -248,11 +248,11 @@ namespace GeometryHelper.Dwg
                 endGiven = end.IsValid && end.Length > 0.0;
                 flags |= 1024 | 32;
 
-                if (!R2013Plus && fitPoints.Count >= 3 && Finite(fitPoints))
+                if (fitPoints.Count >= 3 && Finite(fitPoints))
                 {
-                    // Before R2013 a fit-point spline (scenario 2) stores no closed/periodic bits in DWG. AutoCAD
-                    // infers closed (bit 1) when first and last fit points coincide, and periodic (bit 2) when
-                    // non-zero start and end tangents are equal.
+                    // Fit-point splines (scenario 2) in AutoCAD DWG files — including R2013+ (AC1027/AC1032), where
+                    // AutoCAD writes splineFlags = 9 without bit 4 — infer closed (bit 1) when first and last fit
+                    // points coincide, and periodic (bit 2) when non-zero start and end tangents are equal.
                     double closedTol = Math.Max(fitTolerance > 0.0 ? fitTolerance : 1E-10, 1E-10);
 
                     if (fitPoints[0].DistanceTo(fitPoints[fitPoints.Count - 1]) <= closedTol)

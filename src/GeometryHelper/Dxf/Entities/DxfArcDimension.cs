@@ -21,7 +21,7 @@ namespace GeometryHelper.Dxf
     {
         // The groups of AcDbArcDimension in the order AutoCAD writes them.
         private static readonly IReadOnlyList<int> Order = Array.AsReadOnly(
-            new[] { 100, 13, 23, 33, 14, 24, 34, 15, 25, 35, 40, 41, 70, 71, 16, 26, 36, 17, 27, 37 }
+            new[] { 100, 13, 23, 33, 14, 24, 34, 15, 25, 35, 70, 40, 41, 71, 16, 26, 36, 17, 27, 37 }
         );
 
         private static readonly IReadOnlyList<int> World = Array.AsReadOnly(new[] { 13, 14, 15, 16, 17 });
@@ -207,9 +207,9 @@ namespace GeometryHelper.Dxf
             groups.AddRange(PointGroups(13, line1));
             groups.AddRange(PointGroups(14, line2));
             groups.AddRange(PointGroups(15, center));
+            groups.Add(new DxfTypedValue(70, "0"));
             groups.Add(new DxfTypedValue(40, "0.0"));
             groups.Add(new DxfTypedValue(41, "0.0"));
-            groups.Add(new DxfTypedValue(70, "0"));
             groups.Add(new DxfTypedValue(71, "0"));
             return groups;
         }
