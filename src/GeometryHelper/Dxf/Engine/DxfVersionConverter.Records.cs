@@ -126,7 +126,11 @@ namespace GeometryHelper.Dxf
 
                     break;
                 case "BLOCK_RECORD":
-                    if (_source < 1021 && _target >= 1021)
+                    if (_source >= 1021 && _target < 1021)
+                    {
+                        KeepBlockRecordSettings(record);
+                    }
+                    else if (_source < 1021 && _target >= 1021)
                     {
                         SpaceSettings(record);
                     }
@@ -713,6 +717,12 @@ namespace GeometryHelper.Dxf
 
             info.Add(new Group(1000, "ACAD_MTEXT_COLUMN_INFO_END"));
             groups.RemoveRange(embedded, end - embedded);
+            AppendAcadXData(groups, info);
+        }
+
+        /// <summary>Appends <paramref name="data"/> to the record's <c>ACAD</c> extended data application, creating one if absent.</summary>
+        private static void AppendAcadXData(List<Group> groups, List<Group> data)
+        {
             int app = groups.FindIndex(g =>
                 g.Code == 1001 && string.Equals(g.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase)
             );
@@ -720,12 +730,12 @@ namespace GeometryHelper.Dxf
             if (app < 0)
             {
                 groups.Add(new Group(1001, "ACAD"));
-                groups.AddRange(info);
+                groups.AddRange(data);
                 return;
             }
 
             int next = groups.FindIndex(app + 1, g => g.Code == 1001);
-            groups.InsertRange(next < 0 ? groups.Count : next, info);
+            groups.InsertRange(next < 0 ? groups.Count : next, data);
         }
 
         /// <summary>
@@ -1087,20 +1097,508 @@ namespace GeometryHelper.Dxf
 
         #region What a version holds that the record has not
 
-        /// <summary>Gives a block record its unit (none), that it may be exploded and its scaling, which AutoCAD writes from R2007.</summary>
+        /// <summary>
+        /// Keeps a block record's insert units (70), explodable flag (280) and block scaling (281) when saving to R2000 or
+        /// R2004, as AutoCAD 2021 writes them: non-zero units in <c>ACAD</c> <c>DesignCenter Data</c> extended data
+        /// (<c>1070=1</c>, <c>1070=units</c>), and non-default explodable/scaling (<c>280 != 1</c> or <c>281 != 0</c>) in
+        /// the extension dictionary under <c>AcDbBlockTableRecordData</c> -&gt; <c>Edit</c> (<c>1070=0</c>, <c>1070=281</c>,
+        /// <c>1070=280</c>), preserving any existing extension dictionary entries and extended data.
+        /// </summary>
+        private void KeepBlockRecordSettings(Record record)
+        {
+            List<Group> groups = record.Groups;
+
+            if (!Subclass(groups, "AcDbBlockTableRecord", out int start, out int end))
+            {
+                return;
+            }
+
+            int units = 0;
+            int explodable = 1;
+            int scaling = 0;
+
+            for (int i = start + 1; i < end; i++)
+            {
+                if (groups[i].Code == 70 && Number(groups[i].Value, out int u))
+                {
+                    units = u;
+                }
+                else if (groups[i].Code == 280 && Number(groups[i].Value, out int exp))
+                {
+                    explodable = exp;
+                }
+                else if (groups[i].Code == 281 && Number(groups[i].Value, out int scl))
+                {
+                    scaling = scl;
+                }
+            }
+
+            if (FindDesignCenterUnits(groups, out int appAt, out int dcStart, out int dcEnd, out _))
+            {
+                if (units != 0)
+                {
+                    groups.RemoveRange(dcStart, dcEnd - dcStart);
+                    groups.InsertRange(
+                        dcStart,
+                        new[]
+                        {
+                            new Group(1000, "DesignCenter Data"),
+                            new Group(1002, "{"),
+                            Whole(1070, 1),
+                            Whole(1070, units),
+                            new Group(1002, "}"),
+                        }
+                    );
+                }
+                else
+                {
+                    RemoveDesignCenterUnits(groups, appAt, dcStart, dcEnd);
+                }
+            }
+            else if (units != 0)
+            {
+                AppendAcadXData(
+                    groups,
+                    new List<Group>
+                    {
+                        new Group(1000, "DesignCenter Data"),
+                        new Group(1002, "{"),
+                        Whole(1070, 1),
+                        Whole(1070, units),
+                        new Group(1002, "}"),
+                    }
+                );
+            }
+
+            string ownerHandle = HandleOf(record);
+
+            if (ownerHandle == null || Find("OBJECTS") == null)
+            {
+                return;
+            }
+
+            int xdAt = groups.FindIndex(g => g.Code == 102 && g.Value == "{ACAD_XDICTIONARY");
+
+            if (xdAt >= 0)
+            {
+                if (xdAt + 1 >= groups.Count || groups[xdAt + 1].Code != 360)
+                {
+                    return;
+                }
+
+                Record extDict = ObjectAt(groups[xdAt + 1].Value);
+
+                if (extDict == null || extDict.Type != "DICTIONARY")
+                {
+                    return;
+                }
+
+                int existingBtrAt = extDict.Groups.FindIndex(g =>
+                    g.Code == 3
+                    && string.Equals(g.Value, "AcDbBlockTableRecordData", StringComparison.OrdinalIgnoreCase)
+                );
+
+                if (existingBtrAt >= 0)
+                {
+                    if (
+                        existingBtrAt + 1 < extDict.Groups.Count
+                        && (
+                            extDict.Groups[existingBtrAt + 1].Code == 350
+                            || extDict.Groups[existingBtrAt + 1].Code == 360
+                        )
+                    )
+                    {
+                        Record existingSub = ObjectAt(extDict.Groups[existingBtrAt + 1].Value);
+
+                        if (existingSub != null && existingSub.Type == "DICTIONARY")
+                        {
+                            UpdateBlockRecordEditXrecord(existingSub, scaling, explodable);
+                        }
+                    }
+
+                    return;
+                }
+
+                if (explodable == 1 && scaling == 0)
+                {
+                    return;
+                }
+
+                string[] handles = NewHandles(2);
+
+                if (handles == null)
+                {
+                    return;
+                }
+
+                string extDictHandle = groups[xdAt + 1].Value.Trim();
+                string subDictHandle = handles[0];
+                string xrecHandle = handles[1];
+                bool hardOwner = extDict.Groups.Exists(g => g.Code == 280 && Number(g.Value, out int h) && h != 0);
+                int xdataAt = extDict.Groups.FindIndex(g => g.Code == 1001);
+                int insertAt = xdataAt < 0 ? extDict.Groups.Count : xdataAt;
+                extDict.Groups.InsertRange(
+                    insertAt,
+                    new[] { new Group(3, "AcDbBlockTableRecordData"), new Group(hardOwner ? 360 : 350, subDictHandle) }
+                );
+                AddBlockRecordSubDictAndXrecord(extDictHandle, subDictHandle, xrecHandle, scaling, explodable);
+                return;
+            }
+
+            if (explodable == 1 && scaling == 0)
+            {
+                return;
+            }
+
+            string[] newHandles = NewHandles(3);
+
+            if (newHandles == null)
+            {
+                return;
+            }
+
+            var madeExtDict = new Record();
+            madeExtDict.Groups.AddRange(
+                new[]
+                {
+                    new Group(0, "DICTIONARY"),
+                    new Group(5, newHandles[0]),
+                    new Group(330, ownerHandle),
+                    new Group(100, "AcDbDictionary"),
+                    Whole(280, 1),
+                    Whole(281, 1),
+                    new Group(3, "AcDbBlockTableRecordData"),
+                    new Group(360, newHandles[1]),
+                }
+            );
+            _added.Add(madeExtDict);
+            AttachExtensionDictionary(record, newHandles[0]);
+            AddBlockRecordSubDictAndXrecord(newHandles[0], newHandles[1], newHandles[2], scaling, explodable);
+        }
+
+        private void AddBlockRecordSubDictAndXrecord(
+            string extDictHandle,
+            string subDictHandle,
+            string xrecHandle,
+            int scaling,
+            int explodable
+        )
+        {
+            var subDict = new Record();
+            subDict.Groups.AddRange(
+                new[]
+                {
+                    new Group(0, "DICTIONARY"),
+                    new Group(5, subDictHandle),
+                    new Group(102, "{ACAD_REACTORS"),
+                    new Group(330, extDictHandle),
+                    new Group(102, "}"),
+                    new Group(330, extDictHandle),
+                    new Group(100, "AcDbDictionary"),
+                    Whole(280, 1),
+                    Whole(281, 1),
+                    new Group(3, "Edit"),
+                    new Group(360, xrecHandle),
+                }
+            );
+
+            var xrec = MakeBlockRecordEditXrecord(subDictHandle, xrecHandle, scaling, explodable);
+            _added.Add(subDict);
+            _added.Add(xrec);
+        }
+
+        private Record MakeBlockRecordEditXrecord(string subDictHandle, string xrecHandle, int scaling, int explodable)
+        {
+            var xrec = new Record();
+            xrec.Groups.AddRange(
+                new[]
+                {
+                    new Group(0, "XRECORD"),
+                    new Group(5, xrecHandle),
+                    new Group(102, "{ACAD_REACTORS"),
+                    new Group(330, subDictHandle),
+                    new Group(102, "}"),
+                    new Group(330, subDictHandle),
+                    new Group(100, "AcDbXrecord"),
+                    Whole(280, 1),
+                    Whole(1070, 0),
+                    Whole(1070, scaling),
+                    Whole(1070, explodable),
+                }
+            );
+            return xrec;
+        }
+
+        /// <summary>Rewrites an existing <c>AcDbBlockTableRecordData</c> -&gt; <c>Edit</c> xrecord from the record's 280/281 values, creating <c>Edit</c> when missing and non-default.</summary>
+        private void UpdateBlockRecordEditXrecord(Record subDict, int scaling, int explodable)
+        {
+            int editAt = subDict.Groups.FindIndex(g =>
+                g.Code == 3 && string.Equals(g.Value, "Edit", StringComparison.OrdinalIgnoreCase)
+            );
+
+            if (
+                editAt >= 0
+                && editAt + 1 < subDict.Groups.Count
+                && (subDict.Groups[editAt + 1].Code == 350 || subDict.Groups[editAt + 1].Code == 360)
+            )
+            {
+                Record xrec = ObjectAt(subDict.Groups[editAt + 1].Value);
+
+                if (
+                    xrec != null
+                    && xrec.Type == "XRECORD"
+                    && Subclass(xrec.Groups, "AcDbXrecord", out int xStart, out int xEnd)
+                )
+                {
+                    xrec.Groups.RemoveRange(xStart + 1, xEnd - (xStart + 1));
+                    xrec.Groups.InsertRange(
+                        xStart + 1,
+                        new[] { Whole(280, 1), Whole(1070, 0), Whole(1070, scaling), Whole(1070, explodable) }
+                    );
+                }
+
+                return;
+            }
+
+            if (explodable == 1 && scaling == 0)
+            {
+                return;
+            }
+
+            string subHandle = HandleOf(subDict);
+            string[] handles = subHandle == null ? null : NewHandles(1);
+
+            if (handles == null)
+            {
+                return;
+            }
+
+            bool hardOwner = subDict.Groups.Exists(g => g.Code == 280 && Number(g.Value, out int h) && h != 0);
+            int xdataAt = subDict.Groups.FindIndex(g => g.Code == 1001);
+            int insertAt = xdataAt < 0 ? subDict.Groups.Count : xdataAt;
+            subDict.Groups.InsertRange(
+                insertAt,
+                new[] { new Group(3, "Edit"), new Group(hardOwner ? 360 : 350, handles[0]) }
+            );
+            _added.Add(MakeBlockRecordEditXrecord(subHandle, handles[0], scaling, explodable));
+        }
+
+        private static void RemoveDesignCenterUnits(List<Group> groups, int appAt, int dcStart, int dcEnd)
+        {
+            groups.RemoveRange(dcStart, dcEnd - dcStart);
+
+            if (appAt + 1 == groups.Count || groups[appAt + 1].Code == 1001)
+            {
+                groups.RemoveAt(appAt);
+            }
+        }
+
+        /// <summary>
+        /// Gives a block record its unit (70), explodable flag (280) and scaling (281), which AutoCAD writes from R2007,
+        /// restoring values preserved in R2000/R2004 <c>DesignCenter Data</c> extended data and
+        /// <c>AcDbBlockTableRecordData</c> -&gt; <c>Edit</c> extension-dictionary xrecords when present.
+        /// </summary>
         private void SpaceSettings(Record record)
         {
             List<Group> groups = record.Groups;
 
             if (
                 !Subclass(groups, "AcDbBlockTableRecord", out int start, out int end)
-                || groups.Exists(g => g.Code == 280)
+                || groups.FindIndex(start, end - start, g => g.Code == 280) >= 0
             )
             {
                 return;
             }
 
-            groups.InsertRange(end, new[] { Whole(70, 0), Whole(280, 1), Whole(281, 0) });
+            int units = 0;
+
+            if (FindDesignCenterUnits(groups, out int appAt, out int dcStart, out int dcEnd, out int foundUnits))
+            {
+                units = foundUnits;
+                RemoveDesignCenterUnits(groups, appAt, dcStart, dcEnd);
+            }
+
+            int explodable = 1;
+            int scaling = 0;
+            ReadAndDropBlockRecordData(groups, ref explodable, ref scaling);
+
+            groups.InsertRange(end, new[] { Whole(70, units), Whole(280, explodable), Whole(281, scaling) });
+        }
+
+        /// <summary>
+        /// Finds <c>DesignCenter Data { 1070=1, 1070=units }</c> inside a block record's <c>ACAD</c> extended data.
+        /// </summary>
+        private static bool FindDesignCenterUnits(
+            List<Group> groups,
+            out int appAt,
+            out int dcStart,
+            out int dcEnd,
+            out int units
+        )
+        {
+            appAt = -1;
+            dcStart = -1;
+            dcEnd = -1;
+            units = 0;
+
+            int app = groups.FindIndex(g =>
+                g.Code == 1001 && string.Equals(g.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase)
+            );
+
+            if (app < 0)
+            {
+                return false;
+            }
+
+            int stop = groups.FindIndex(app + 1, g => g.Code == 1001);
+
+            if (stop < 0)
+            {
+                stop = groups.Count;
+            }
+
+            for (int i = app + 1; i + 1 < stop; i++)
+            {
+                if (
+                    groups[i].Code == 1000
+                    && groups[i].Value == "DesignCenter Data"
+                    && groups[i + 1].Code == 1002
+                    && groups[i + 1].Value == "{"
+                )
+                {
+                    int depth = 1;
+                    int seen1070 = 0;
+                    int foundUnits = 0;
+                    int j = i + 2;
+
+                    for (; j < stop && depth > 0; j++)
+                    {
+                        if (groups[j].Code == 1002 && groups[j].Value == "{")
+                        {
+                            depth++;
+                        }
+                        else if (groups[j].Code == 1002 && groups[j].Value == "}")
+                        {
+                            depth--;
+                        }
+                        else if (depth == 1 && groups[j].Code == 1070 && Number(groups[j].Value, out int val))
+                        {
+                            seen1070++;
+
+                            if (seen1070 == 2)
+                            {
+                                foundUnits = val;
+                            }
+                        }
+                    }
+
+                    if (depth == 0)
+                    {
+                        appAt = app;
+                        dcStart = i;
+                        dcEnd = j;
+                        units = foundUnits;
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Reads <c>AcDbBlockTableRecordData</c> -&gt; <c>Edit</c> (<c>1070=0</c>, <c>1070=scaling</c>, <c>1070=explodable</c>)
+        /// from a block record's extension dictionary and drops those pre-R2007 round-trip objects so <see cref="Clean"/>
+        /// removes their dictionary entries (and any extension dictionary left empty).
+        /// </summary>
+        private void ReadAndDropBlockRecordData(List<Group> groups, ref int explodable, ref int scaling)
+        {
+            int xdAt = groups.FindIndex(g => g.Code == 102 && g.Value == "{ACAD_XDICTIONARY");
+
+            if (xdAt < 0 || xdAt + 1 >= groups.Count || groups[xdAt + 1].Code != 360)
+            {
+                return;
+            }
+
+            Record extDict = ObjectAt(groups[xdAt + 1].Value);
+
+            if (extDict == null || extDict.Type != "DICTIONARY")
+            {
+                return;
+            }
+
+            int btrAt = extDict.Groups.FindIndex(g =>
+                g.Code == 3 && string.Equals(g.Value, "AcDbBlockTableRecordData", StringComparison.OrdinalIgnoreCase)
+            );
+
+            if (
+                btrAt < 0
+                || btrAt + 1 >= extDict.Groups.Count
+                || (extDict.Groups[btrAt + 1].Code != 350 && extDict.Groups[btrAt + 1].Code != 360)
+            )
+            {
+                return;
+            }
+
+            Record subDict = ObjectAt(extDict.Groups[btrAt + 1].Value);
+
+            if (subDict == null || subDict.Type != "DICTIONARY")
+            {
+                return;
+            }
+
+            int editAt = subDict.Groups.FindIndex(g =>
+                g.Code == 3 && string.Equals(g.Value, "Edit", StringComparison.OrdinalIgnoreCase)
+            );
+
+            if (
+                editAt < 0
+                || editAt + 1 >= subDict.Groups.Count
+                || (subDict.Groups[editAt + 1].Code != 350 && subDict.Groups[editAt + 1].Code != 360)
+            )
+            {
+                return;
+            }
+
+            Record xrec = ObjectAt(subDict.Groups[editAt + 1].Value);
+
+            if (xrec == null || xrec.Type != "XRECORD")
+            {
+                return;
+            }
+
+            if (Subclass(xrec.Groups, "AcDbXrecord", out int xStart, out int xEnd))
+            {
+                int seen = 0;
+
+                for (int i = xStart + 1; i < xEnd; i++)
+                {
+                    if (xrec.Groups[i].Code == 1070 && Number(xrec.Groups[i].Value, out int val))
+                    {
+                        seen++;
+
+                        if (seen == 2)
+                        {
+                            scaling = val;
+                        }
+                        else if (seen == 3)
+                        {
+                            explodable = val;
+                        }
+                    }
+                }
+            }
+
+            Drop(xrec, _quiet);
+
+            if (
+                !subDict.Groups.Exists(g =>
+                    g.Code == 3 && !string.Equals(g.Value, "Edit", StringComparison.OrdinalIgnoreCase)
+                )
+            )
+            {
+                Drop(subDict, _quiet);
+            }
         }
 
         /// <summary>Gives a layout's page set-up its shade plot as displayed (76), at normal quality (77) and 300 dots an inch (78), as AutoCAD writes it from R2004.</summary>
