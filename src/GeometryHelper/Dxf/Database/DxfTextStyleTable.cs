@@ -100,6 +100,7 @@ namespace GeometryHelper.Dxf
         private string _fileName = "txt";
         private string _bigFontFileName = string.Empty;
         private double _textSize;
+        private double? _priorSize;
         private double _xScale = 1.0;
         private double _obliquing;
         private bool _vertical;
@@ -226,8 +227,33 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets the height last used with the style (group 42), as AutoCAD's <c>PriorSize</c>: 2.5 for a style made in code.</summary>
-        public double PriorSize => Item == null ? 2.5 : Real(42, 0.0);
+        /// <summary>
+        /// Gets or sets the height last used with the style (group 42), as AutoCAD's <c>PriorSize</c>: on a style not yet in a
+        /// table, the value set, else <see cref="TextSize"/> when above nought, else 2.5.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        public double PriorSize
+        {
+            get => Item == null ? (_priorSize ?? (_textSize > 0.0 ? _textSize : 2.5)) : Real(42, 0.0);
+            set
+            {
+                Guard.Positive(
+                    value,
+                    nameof(value),
+                    "The last height of a style's texts has to be a finite number above nought."
+                );
+
+                if (Item == null)
+                {
+                    _priorSize = value;
+                }
+                else if (!Same(value, PriorSize))
+                {
+                    Set(42, Numbers.Exact(value + 0.0));
+                }
+            }
+        }
 
         /// <summary>Gets or sets the flags of the style's text generation (group 71), as AutoCAD's <c>FlagBits</c>: 2 backwards, 4 upside down.</summary>
         /// <value>Set, 0, 2, 4 or 6, as AutoCAD's Text Style dialog writes them: a style both backwards and upside down is 6.</value>
@@ -359,7 +385,8 @@ namespace GeometryHelper.Dxf
                 _xScale,
                 _obliquing,
                 _fileName,
-                _bigFontFileName
+                _bigFontFileName,
+                _priorSize
             );
 
             if (item == null)

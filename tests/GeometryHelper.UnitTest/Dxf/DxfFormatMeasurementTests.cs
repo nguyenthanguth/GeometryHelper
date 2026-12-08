@@ -23,11 +23,12 @@ namespace GeometryHelper.UnitTest.Dxf
             L(0.00076, 0.5, 6, 12, ',', "0"),
             L(-0.000189586, 0.0, 4, 8, ',', "-0,0002"),
             L(0.0576327, 0.0, 3, 8, ',', "0,058"),
-            L(0.02481, 0.25, 3, 4, ',', "0"),
+            // AutoCAD 2021 keeps the decimal part on zero with leading-only suppression (DIMZIN=4): ",000" / ".0000" (ezdxf gave "0").
+            L(0.02481, 0.25, 3, 4, ',', ",000"),
             L(4236.997265601, 0.0, 3, 8, ',', "4236,997"),
             L(0.7558204, 0.0, 1, 12, ',', ",8"),
             L(82.265525207, 0.0, 2, 12, ',', "82,27"),
-            L(-2e-05, 0.25, 4, 4, '.', "0"),
+            L(-2e-05, 0.25, 4, 4, '.', ".0000"),
             L(87.704, 0.0, 6, 12, ',', "87,704"),
             L(1.717, 0.25, 5, 4, '.', "1.75000"),
             L(-46.88404, 5.0, 0, 8, ',', "-45"),
@@ -392,9 +393,10 @@ namespace GeometryHelper.UnitTest.Dxf
             };
             dim.SetDimstyleData(style);
 
-            Assert.Equal("1234,5", dim.FormatMeasurement(1234.5, string.Empty));
-            Assert.Equal("60", dim.FormatMeasurement(60.0, string.Empty));
-            Assert.Equal("0,5", dim.FormatMeasurement(0.5, string.Empty));
+            // Default Dimtolj of a DxfDimStyleTableRecord made in code is 1, so AutoCAD 2021 prepends \A1;.
+            Assert.Equal("\\A1;1234,5", dim.FormatMeasurement(1234.5, string.Empty));
+            Assert.Equal("\\A1;60", dim.FormatMeasurement(60.0, string.Empty));
+            Assert.Equal("\\A1;0,5", dim.FormatMeasurement(0.5, string.Empty));
         }
 
         /// <summary>The dimension given the variables of no prefix, rounding or alternate units, decimal and a point.</summary>

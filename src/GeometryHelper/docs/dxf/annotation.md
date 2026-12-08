@@ -377,8 +377,8 @@ in `Dimlunit`: scientific `1.55E+01`, decimal `15.50`, engineering `1'-3.50"`, a
 thread; `Dimzin` leaves zeros out (8 makes 12.50 12.5; the low two bits keep or leave nought feet and nought inches),
 `Dimdsep` is the decimal separator, `Dimpost` (`<> mm`, or `mm` alone as a suffix) goes about it, tolerances (`Dimtol`) or
 limits (`Dimlim`) write symmetrical `±`, stacked deviation `\S+0.2000^-0.1000;` or limits `\S10.2000^9.9000;` with
-`Dimtdec`, `Dimtzin`, `Dimtolj` (a leading `\A1;` or `\A2;` is written only with tolerances or limits; plain measurements
-have no `\A` code) and `Dimtfac` (as absolute MTEXT height `{\H...;}`, scaled from the text style's fixed `TextSize` when
+`Dimtdec`, `Dimtzin`, `Dimtolj` (prepending `\A1;` for 1 or `\A2;` for 2, and nothing for 0, whether tolerances or limits
+are on or not, matching AutoCAD 2021) and `Dimtfac` (as absolute MTEXT height `{\H...;}`, scaled from the text style's fixed `TextSize` when
 positive, else `Dimtxt * Dimscale`), and where `Dimalt` is on its alternate units follow after a space in brackets,
 `10" [254.00mm]` (with `Dimalttd`, `Dimalttz` and scaled brackets `{\o\l\H...;[}` when stacked), or replace the first `[]`
 with the same bracketed text when `dimensionText` also contains `<>` (`<> ([])` giving `10" ( [254.00mm])`; without `<>`,

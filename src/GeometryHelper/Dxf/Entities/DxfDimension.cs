@@ -1762,8 +1762,8 @@ namespace GeometryHelper.Dxf
         /// as <see cref="Dimfrac"/> says in AutoCAD's codes of an MTEXT; its zeros left out as <see cref="Dimzin"/> says,
         /// <see cref="Dimdsep"/> its decimal separator, <see cref="Dimpost"/> about it; tolerances (<see cref="Dimtol"/>) or
         /// limits (<see cref="Dimlim"/>) formatted with <see cref="Dimtp"/>, <see cref="Dimtm"/>, <see cref="Dimtdec"/>,
-        /// <see cref="Dimtzin"/>, <see cref="Dimtolj"/> (a leading <c>\A1;</c> or <c>\A2;</c> is written only with tolerances
-        /// or limits; plain measurements have no <c>\A</c> code) and <see cref="Dimtfac"/> (as absolute text height, scaled from
+        /// <see cref="Dimtzin"/>, <see cref="Dimtolj"/> (a leading <c>\A1;</c> for 1 or <c>\A2;</c> for 2 is written whenever
+        /// <see cref="Dimtolj"/> is non-zero, whether tolerances or limits are on or not; 0 writes no <c>\A</c> code) and <see cref="Dimtfac"/> (as absolute text height, scaled from
         /// the text style's fixed <see cref="DxfTextStyleTableRecord.TextSize"/> when positive, else <see cref="Dimtxt"/> times
         /// <see cref="Dimscale"/>); and where <see cref="Dimalt"/> is on, its alternate units after a space in brackets (with
         /// <see cref="Dimalttd"/> and <see cref="Dimalttz"/> for alternate tolerances and limits, and scaled brackets when
