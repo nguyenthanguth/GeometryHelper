@@ -980,7 +980,8 @@ namespace GeometryHelper.Dxf
         /// <param name="draft">The field draft to lay out.</param>
         /// <param name="r2007">Whether to write the R2007 and later value layout (AC1021 and newer); false for R2004 (AC1018).</param>
         /// <param name="childHandles">The handles to write in groups 360 when updating an existing FIELD in place; null to write
-        /// a <c>"0"</c> placeholder for each child in <see cref="DxfFieldDraft.Children"/>.</param>
+        /// a <c>"0"</c> placeholder for each child in <see cref="DxfFieldDraft.Children"/>. When given, the child count in
+        /// group 90 is <c>childHandles.Count</c>.</param>
         /// <returns>The code-value groups after <c>100 AcDbField</c>.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="draft"/> is null.</exception>
         internal static List<KeyValuePair<int, string>> LayoutGroups(
