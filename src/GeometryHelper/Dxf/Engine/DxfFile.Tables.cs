@@ -554,6 +554,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            HashSet<ulong> layerStates = LayerStateRecords();
+
             foreach (Section section in _sections)
             {
                 if (section.Name == "HEADER")
@@ -566,6 +568,11 @@ namespace GeometryHelper.Dxf
                     List<Pair> pairs = PairsOf(record);
                     bool braced = false;
                     bool owner = false;
+                    bool layerState =
+                        layerStates != null
+                        && record.Type == "XRECORD"
+                        && HandleOf(record, out ulong recHandle)
+                        && layerStates.Contains(recHandle);
 
                     for (int i = 1; i < pairs.Count; i++)
                     {
@@ -588,12 +595,8 @@ namespace GeometryHelper.Dxf
                             continue;
                         }
 
-                        bool pointer =
-                            (pair.Code >= 320 && pair.Code <= 369)
-                            || (pair.Code >= 390 && pair.Code <= 399)
-                            || pair.Code == 480
-                            || pair.Code == 481
-                            || pair.Code == 1005;
+                        bool soft = (pair.Code >= 320 && pair.Code <= 339) || (pair.Code >= 350 && pair.Code <= 359);
+                        bool pointer = (!layerState && soft) || IsHard(pair.Code) || pair.Code == 1005;
 
                         if (
                             pointer

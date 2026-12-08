@@ -167,6 +167,7 @@ namespace GeometryHelper.Dwg
             byte[] dxf = ToDxfBuffer(
                 File.ReadAllBytes(path),
                 out int length,
+                out DxfColor currentColor,
                 out HashSet<ulong> skippedHandles,
                 options?.SupportFolders,
                 steps,
@@ -177,6 +178,7 @@ namespace GeometryHelper.Dwg
 
             // The bytes are the DXF's own from here, made for it alone: no copy of them is made to read them.
             DxfDatabase database = DxfDatabase.Open(dxf, length, stop);
+            database.File.CurrentTrueColor = currentColor;
             database.File.SetSkippedHandles(skippedHandles);
             steps?.Done();
             return database;
@@ -193,15 +195,12 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, supportFolders, progress, stop);
 
-        /// <summary>
-        /// The DXF that <see cref="ToDxf"/> gives, also returning the handles of unread DWG object types left out during
-        /// transcoding so <see cref="DxfDatabase.Audit"/> treats pointers to them as live.
-        /// </summary>
-        internal static byte[] ToDxfBuffer(
+        private static byte[] ToDxfBuffer(
             byte[] file,
             out int length,
+            out DxfColor currentColor,
             out HashSet<ulong> skippedHandles,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
@@ -210,7 +209,15 @@ namespace GeometryHelper.Dwg
         {
             try
             {
-                return DwgTranscoder.ToDxfBuffer(file, out length, out skippedHandles, supportFolders, progress, stop);
+                return DwgTranscoder.ToDxfBuffer(
+                    file,
+                    out length,
+                    out currentColor,
+                    out skippedHandles,
+                    supportFolders,
+                    progress,
+                    stop
+                );
             }
             catch (Exception fault)
                 when (!(fault is FormatException)
@@ -232,11 +239,19 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
+        ) => ToDxfWithColor(file, out _, supportFolders, progress, stop);
+
+        private static byte[] ToDxfWithColor(
+            byte[] file,
+            out DxfColor currentColor,
+            IList<string> supportFolders = null,
+            ProgressSteps progress = null,
+            CancellationToken stop = default
         )
         {
             try
             {
-                return DwgTranscoder.ToDxf(file, supportFolders, progress, stop);
+                return DwgTranscoder.ToDxf(file, out currentColor, supportFolders, progress, stop);
             }
             catch (Exception fault)
                 when (!(fault is FormatException)
@@ -261,8 +276,15 @@ namespace GeometryHelper.Dwg
 
         private static DxfDatabase Open(byte[] file, DxfReadOptions options)
         {
-            byte[] dxf = ToDxfBuffer(file, out int length, out HashSet<ulong> skippedHandles, options?.SupportFolders);
+            byte[] dxf = ToDxfBuffer(
+                file,
+                out int length,
+                out DxfColor currentColor,
+                out HashSet<ulong> skippedHandles,
+                options?.SupportFolders
+            );
             DxfDatabase database = DxfDatabase.Open(dxf, length);
+            database.File.CurrentTrueColor = currentColor;
             database.File.SetSkippedHandles(skippedHandles);
             return database;
         }

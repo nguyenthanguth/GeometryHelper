@@ -424,6 +424,19 @@ namespace GeometryHelper.Dwg
             return ToDxf(DwgContainer.Read(file, stop), supportFolders, progress, stop);
         }
 
+        internal static byte[] ToDxf(
+            byte[] file,
+            out Dxf.DxfColor currentColor,
+            IList<string> supportFolders = null,
+            ProgressSteps progress = null,
+            CancellationToken stop = default
+        )
+        {
+            progress?.Stage(0.0, 0.05);
+            return Transcode(DwgContainer.Read(file, stop), supportFolders, progress, stop, out currentColor, out _)
+                .ToArray();
+        }
+
         /// <summary>
         /// The DXF of the DWG in <paramref name="file"/> as <see cref="ToDxf(byte[], IList{string}, ProgressSteps, CancellationToken)"/>
         /// makes it, in the array it was written in and not in a copy of it cut to its length, for a reader of it that is given
@@ -436,16 +449,17 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, supportFolders, progress, stop);
 
         /// <summary>
         /// The DXF of the DWG in <paramref name="file"/> as <see cref="ToDxfBuffer(byte[], out int, IList{string}, ProgressSteps, CancellationToken)"/>
-        /// makes it, also returning the handles of objects the file held whose types are not decoded yet so that
-        /// <see cref="Dxf.DxfDatabase.Audit"/> treats dictionary pointers to them as live.
+        /// makes it, also returning the true-colour <c>CECOLOR</c> and the handles of objects the file held whose types are not
+        /// decoded yet so that <see cref="Dxf.DxfDatabase.Audit"/> treats dictionary pointers to them as live.
         /// </summary>
         internal static byte[] ToDxfBuffer(
             byte[] file,
             out int length,
+            out Dxf.DxfColor currentColor,
             out HashSet<ulong> skippedHandles,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
@@ -453,14 +467,15 @@ namespace GeometryHelper.Dwg
         )
         {
             progress?.Stage(0.0, 0.05);
-            return ToDxfBuffer(
-                DwgContainer.Read(file, stop),
-                out length,
-                out skippedHandles,
-                supportFolders,
-                progress,
-                stop
-            );
+            return Transcode(
+                    DwgContainer.Read(file, stop),
+                    supportFolders,
+                    progress,
+                    stop,
+                    out currentColor,
+                    out skippedHandles
+                )
+                .Take(out length);
         }
 
         /// <summary>The DXF buffer and skipped-handle set for an already-read <see cref="DwgContainer"/>.</summary>
@@ -471,7 +486,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => Transcode(container, supportFolders, progress, stop, out skippedHandles).Take(out length);
+        ) => Transcode(container, supportFolders, progress, stop, out _, out skippedHandles).Take(out length);
 
         /// <summary>
         /// The DXF of the DWG whose parts <paramref name="container"/> holds, as
@@ -482,13 +497,14 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => Transcode(container, supportFolders, progress, stop, out _).ToArray();
+        ) => Transcode(container, supportFolders, progress, stop, out _, out _).ToArray();
 
         private static DwgDxfWriter Transcode(
             DwgContainer container,
             IList<string> supportFolders,
             ProgressSteps progress,
             CancellationToken stop,
+            out Dxf.DxfColor currentColor,
             out HashSet<ulong> skippedHandles
         )
         {
@@ -505,7 +521,33 @@ namespace GeometryHelper.Dwg
             transcoder.LogSummary();
             skippedHandles = transcoder.SkippedHandles();
             progress?.Report(1.0);
+            currentColor = transcoder.CurrentTrueColor();
             return transcoder._dxf;
+        }
+
+        /// <summary>The true-colour (or colour-book) value of <c>CECOLOR</c> from the DWG header; null where it is an index.</summary>
+        private Dxf.DxfColor CurrentTrueColor()
+        {
+            if (!(_header.Get("CECOLOR") is DwgColour colour) || colour.Rgb < 0)
+            {
+                return null;
+            }
+
+            string name = null;
+
+            if (colour.Name != null && colour.Name.Length > 0)
+            {
+                byte[] joined =
+                    colour.BookName != null && colour.BookName.Length > 0
+                        ? DwgObjectReader.Join(colour.BookName, colour.Name)
+                        : colour.Name;
+                name =
+                    _version >= 1021
+                        ? Encoding.UTF8.GetString(joined)
+                        : Dxf.DxfReader.TextDecoding.OfPage(_container.CodePage).GetString(joined, 0, joined.Length);
+            }
+
+            return Dxf.DxfColor.OfRgb(colour.Rgb, name);
         }
 
         /// <summary>
@@ -1444,7 +1486,12 @@ namespace GeometryHelper.Dwg
 
                 _dxf.Write(9, "$" + name);
 
-                if (value is ulong handle && name != "HANDSEED" && (code < 330 || code > 369) && code != 390)
+                if (value is DwgColour colour)
+                {
+                    // DXF $CECOLOR holds only group 62 (AutoCAD 2021 refuses 420/430 there); the RGB stays in CurrentTrueColor().
+                    _dxf.Write(code, colour.Index);
+                }
+                else if (value is ulong handle && name != "HANDSEED" && (code < 330 || code > 369) && code != 390)
                 {
                     _dxf.Write(code, NameOf(handle) ?? NameWhereNoneIsNamed(name));
                 }

@@ -559,7 +559,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets or sets how much the layer's entities by layer let show through them, as AutoCAD's <c>Transparency</c>, kept as
         /// AutoCAD keeps it: the 1071 of the layer's extended data of the application <c>AcCmTransparency</c>, 0x020000TT; solid,
-        /// the alpha 255, where it has none.
+        /// the alpha 255, where it has none or its 1071 is 0 (as AutoCAD 2021 writes when restoring a layer state).
         /// </summary>
         /// <value>
         /// Set, an alpha: the 50 per cent of AutoCAD's dialog, <c>new DxfTransparency(127)</c>, is written as
@@ -588,7 +588,8 @@ namespace GeometryHelper.Dxf
                         )
                     )
                     {
-                        return DxfTransparency.OfValue(value);
+                        DxfTransparency transparency = DxfTransparency.OfValue(value);
+                        return transparency.IsByAlpha ? transparency : new DxfTransparency(255);
                     }
                 }
 

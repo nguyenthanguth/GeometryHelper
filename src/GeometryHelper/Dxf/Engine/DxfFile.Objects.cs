@@ -1020,6 +1020,89 @@ namespace GeometryHelper.Dxf
             return null;
         }
 
+        /// <summary>
+        /// The handles of the <c>DICTIONARY</c> records in the OBJECTS section that contain an <c>ACAD_MLATT</c> entry
+        /// (multiline attribute round-trip from R2000 to R2013); empty on drawings that hold none.
+        /// </summary>
+        internal List<string> AcadMlattDictionaryHandles()
+        {
+            var found = new List<string>();
+
+            foreach (Section section in _sections)
+            {
+                if (section.Name != "OBJECTS")
+                {
+                    continue;
+                }
+
+                foreach (Rec record in Current(section.First, section.Last + 1))
+                {
+                    if (record.Type != "DICTIONARY")
+                    {
+                        continue;
+                    }
+
+                    bool hasEntry = false;
+                    EachGroup(record, (code, start, end) =>
+                    {
+                        if (
+                            !hasEntry
+                            && code == 3
+                            && Text(record, start, end).Trim() == DxfVersionConverter.MTextAttributeEntry
+                        )
+                        {
+                            hasEntry = true;
+                        }
+                    });
+
+                    if (hasEntry && HandleOf(record, out ulong handle) && handle != 0)
+                    {
+                        found.Add(handle.ToString("X", CultureInfo.InvariantCulture));
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>Whether any <c>ATTDEF</c> or <c>ATTRIB</c> in BLOCKS or ENTITIES currently carries an inline embedded MTEXT (group 101).</summary>
+        internal bool HasEmbeddedMTextAttribute()
+        {
+            foreach (Section section in _sections)
+            {
+                if (section.Name != "BLOCKS" && section.Name != "ENTITIES")
+                {
+                    continue;
+                }
+
+                if (
+                    DxfVersionConverter.HasEmbeddedMTextAttribute(
+                        Current(section.First, section.Last + 1),
+                        record => record.Type,
+                        HasGroupCode
+                    )
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool HasGroupCode(Rec record, int targetCode)
+        {
+            bool found = false;
+            EachGroup(record, (code, start, end) =>
+            {
+                if (code == targetCode)
+                {
+                    found = true;
+                }
+            });
+            return found;
+        }
+
         #endregion
     }
 }

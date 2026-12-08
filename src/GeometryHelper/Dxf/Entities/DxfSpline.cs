@@ -1208,6 +1208,38 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the spline's data do not make a spline.</exception>
         public override double EndParam => Nurbs().End;
 
+        /// <summary>
+        /// Gets the area the spline encloses in the plane it lies in, as AutoCAD's <c>vlax-curve-getArea</c> gives it: by
+        /// Green's theorem over its pieces with the origin shifted to its first control point, an open spline taken as closed
+        /// by the chord from its end to its start. It is the size of the signed sum, so the lobes of a spline that crosses
+        /// itself or its closing chord cancel (a figure eight gives about 0, where the <c>AREA</c> command adds them); nought
+        /// where the spline does not lie in one plane or its data do not make a spline.
+        /// </summary>
+        public override double Area
+        {
+            get
+            {
+                DxfNurbs nurbs;
+
+                try
+                {
+                    nurbs = Nurbs();
+                }
+                catch (InvalidOperationException)
+                {
+                    return 0.0;
+                }
+
+                if (!DxfCurveTools.TryPlane(nurbs.ControlPoints, Direction(210), out GeoVector3 normal))
+                {
+                    return 0.0;
+                }
+
+                OcsAxes(normal, out GeoVector3 u, out GeoVector3 v);
+                return nurbs.Area(u, v);
+            }
+        }
+
         /// <summary>Gets the point at a parameter, a knot value, as AutoCAD's <c>GetPointAtParameter</c>.</summary>
         /// <param name="value">The parameter, from <see cref="StartParam"/> to <see cref="EndParam"/>.</param>
         /// <returns>The point.</returns>

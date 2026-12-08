@@ -745,6 +745,7 @@ namespace GeometryHelper.Dxf
             Plan();
             Own();
             RoundTripOf2007();
+            MTextAttributes();
 
             // The data store of the file holds the bodies of R2013 and later, binary; no version before has it.
             if (_target < 1027)

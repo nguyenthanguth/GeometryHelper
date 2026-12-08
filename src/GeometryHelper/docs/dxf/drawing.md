@@ -37,10 +37,13 @@ more the header has, `$PEXTMIN` and `$PEXTMAX`, which ezdxf leaves empty, grow t
 ### The header
 
 The header is read and set raw by `GetHeader("$INSUNITS")` and `SetHeader("$LTSCALE", new DxfTypedValue(40, "2"))`, and
-through AutoCAD's properties: `Clayer`, `Insunits`, `Extmin`, `Extmax`, `Handseed`, `Celtype`, `Cecolor`, `Celweight`,
+through AutoCAD's properties: `Clayer`, `Insunits`, `Extmin`, `Extmax`, `Handseed`, `Celtype`, `Cecolor`, `CurrentColor`, `Celweight`,
 `Ltscale`, `Limmin`, `Limmax`, `Insbase`, `Pdmode`, `Pdsize`, `Textsize`, `Textstyle`, `Dimstyle`, `Lunits`, `Luprec`,
 `Aunits`, `Auprec`, `Angbase` (in radians; the file writes degrees), `Angdir`, `Orthomode`, `Fillmode`, `Mirrtext`,
-`LineWeightDisplay`, `Saveproxygraphics`, `Splinesegs`, `Splinetype`, `Surftype`, `Surfu` and `Surfv`. A variable R2000
+`LineWeightDisplay`, `Saveproxygraphics`, `Splinesegs`, `Splinetype`, `Surftype`, `Surfu` and `Surfv`. `Cecolor` reads
+and sets the index alone (BYLAYER, BYBLOCK or 1 to 255); `CurrentColor` also takes true colours (`DxfColor.FromRgb`) and
+colour-book colours from R2004 (AC1018) on, writing only group 62 (the nearest index) into DXF as AutoCAD 2021 does while
+keeping the full colour in memory (for `DxfEntity.SetDatabaseDefaults`) and round-tripping it through R2004–R2018 DWG. A variable R2000
 brought, `$INSUNITS`, `$CELWEIGHT`, `$LWDISPLAY` and `$PROXYGRAPHICS` among them, is refused in a file of R12, as AutoCAD
 writes none there. Setting `Clayer` to a layer the table does not list adds it, as an entity's `Layer` does. Where the
 header gives no `$AUPREC` and no `$MIRRTEXT`, `Auprec` reads 0 and `Mirrtext` false, as AutoCAD 2021 reads them: angles to

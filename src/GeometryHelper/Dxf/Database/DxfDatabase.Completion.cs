@@ -12,16 +12,20 @@ namespace GeometryHelper.Dxf
         /// table names, its map of cell styles (<see cref="DxfTableStyle"/>). The drawing itself is not changed. Null where there
         /// is nothing to make: no table or style written, a drawing before R2007, or every one written already has its own.
         /// </summary>
-        private DxfFile Completed()
+        private DxfFile Completed(int target = 0)
         {
-            if (!File.Supports(1021))
+            int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
+            bool needTables = File.Supports(1021);
+            bool needMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032 && File.HasEmbeddedMTextAttribute();
+
+            if (!needTables && !needMlatt)
             {
                 return null;
             }
 
             // A drawing saved again as it stands (to another version, say) is completed once: what was made is kept, weakly, for as
             // long as the file has had no change since.
-            if (_completedAt == File.EditCount)
+            if (_completedAt == File.EditCount && _completedTarget == effectiveTarget)
             {
                 if (_completedFile == null)
                 {
@@ -34,8 +38,24 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            DxfFile made = Complete();
+            DxfFile made = needTables ? Complete() : null;
+
+            if (needMlatt)
+            {
+                byte[] converted = DxfVersionConverter.ConvertToBytes(
+                    (made ?? File).ToText(),
+                    effectiveTarget,
+                    null,
+                    FontSearchPath,
+                    out int convertedLength,
+                    out string convertedText,
+                    out _
+                );
+                made = converted != null ? DxfFile.OpenText(converted, convertedLength) : DxfFile.Parse(convertedText);
+            }
+
             _completedAt = File.EditCount;
+            _completedTarget = effectiveTarget;
             _completedFile = made == null ? null : new WeakReference<DxfFile>(made);
             return made;
         }
@@ -43,6 +63,145 @@ namespace GeometryHelper.Dxf
         // What Completed made last, and the count of changes of the file once it had.
         private WeakReference<DxfFile> _completedFile;
         private int _completedAt = -1;
+        private int _completedTarget = -1;
+
+        /// <summary>
+        /// Reassembles multiline attributes stored via AutoCAD's <c>ACAD_MLATT</c> round-trip XRECORD (R2000 to R2013 DXF
+        /// and DWG) into the single inline embedded-MTEXT representation used in memory, erasing the split <c>_002</c>+
+        /// helper entities and cleaning up the round-trip XRECORDs, as AutoCAD 2021 does on opening.
+        /// </summary>
+        private void ReassembleMTextAttributes()
+        {
+            if (!File.Supports(1015) || !File.HoldsObjects)
+            {
+                return;
+            }
+
+            List<string> dictHandles = File.AcadMlattDictionaryHandles();
+
+            if (dictHandles.Count == 0)
+            {
+                return;
+            }
+
+            foreach (string dictHandle in dictHandles)
+            {
+                if (
+                    !(ObjectByHandle(dictHandle) is DxfDBDictionary dict)
+                    || !dict.Contains(DxfVersionConverter.MTextAttributeEntry)
+                    || !(dict.GetAt(DxfVersionConverter.MTextAttributeEntry) is DxfXrecord mlatt)
+                )
+                {
+                    continue;
+                }
+
+                string ownerHandle = dict.OwnerHandle;
+
+                if (
+                    string.IsNullOrEmpty(ownerHandle)
+                    || !TryGetObject(ownerHandle, out DxfDBObject ownerObj)
+                    || !(ownerObj is DxfDBText attr)
+                    || !(ownerObj is DxfAttributeDefinition || ownerObj is DxfAttributeReference)
+                )
+                {
+                    continue;
+                }
+
+                DxfVersionConverter.ReassembleOneMTextAttribute(
+                    File.ObjectGroupsOf(mlatt.Item),
+                    extraHandle =>
+                    {
+                        if (
+                            TryGetObject(extraHandle, out DxfDBObject extraObj)
+                            && extraObj is DxfEntity extraEntity
+                            && !extraEntity.IsErased
+                        )
+                        {
+                            if (extraEntity.ExtensionDictionary is DxfDBDictionary extraDict && extraDict.Count == 0)
+                            {
+                                extraEntity.ReleaseExtensionDictionary();
+                            }
+
+                            extraEntity.Erase();
+                        }
+                    },
+                    () =>
+                    {
+                        dict.Remove(DxfVersionConverter.MTextAttributeEntry);
+
+                        if (!mlatt.IsErased)
+                        {
+                            mlatt.Erase();
+                        }
+                    },
+                    () => StripRoundTripHeight(dict),
+                    () =>
+                    {
+                        if (dict.Count == 0)
+                        {
+                            ownerObj.ReleaseExtensionDictionary();
+                        }
+                    },
+                    (_, reallyLocked, originalTag, mtextGroups) =>
+                    {
+                        if (originalTag != null)
+                        {
+                            if (ownerObj is DxfAttributeDefinition def)
+                            {
+                                def.Tag = originalTag;
+                            }
+                            else if (ownerObj is DxfAttributeReference att)
+                            {
+                                att.Tag = originalTag;
+                            }
+                        }
+
+                        attr.RestoreEmbeddedMText(mtextGroups, reallyLocked);
+                    }
+                );
+            }
+        }
+
+        private static void StripRoundTripHeight(DxfDBDictionary dict)
+        {
+            if (
+                !dict.Contains(DxfVersionConverter.RoundTripXrecordEntry)
+                || !(dict.GetAt(DxfVersionConverter.RoundTripXrecordEntry) is DxfXrecord rt)
+            )
+            {
+                return;
+            }
+
+            var data = new List<DxfTypedValue>(rt.Data);
+
+            if (
+                !DxfVersionConverter.StripRoundTripHeight(
+                    data,
+                    0,
+                    data.Count,
+                    g => g.TypeCode,
+                    g => g.Value,
+                    out bool hasOtherData
+                )
+            )
+            {
+                return;
+            }
+
+            if (!hasOtherData)
+            {
+                dict.Remove(DxfVersionConverter.RoundTripXrecordEntry);
+
+                if (!rt.IsErased)
+                {
+                    rt.Erase();
+                }
+            }
+            else
+            {
+                rt.SetKept(data);
+            }
+        }
 
         /// <summary>The copy of the file with the content of its tables and styles made, as <see cref="Completed"/> describes it; null where there is nothing to make.</summary>
         private DxfFile Complete()

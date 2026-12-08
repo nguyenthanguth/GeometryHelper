@@ -59,6 +59,7 @@ namespace GeometryHelper.Dxf
             _blockTable = new DxfBlockTable(this, file.TableItem("BLOCK_RECORD"));
             _blockTable.Load();
             DxfPdfDefinition.MigrateLegacyDictionary(this);
+            ReassembleMTextAttributes();
         }
 
         /// <summary>
@@ -385,12 +386,14 @@ namespace GeometryHelper.Dxf
             }
 
             said = Array.Empty<string>();
-            DxfFile completed = target == DxfVersions.R12 ? null : Completed();
+            int source = DxfVersions.Number(File.Version);
 
-            if (DxfVersions.Number(File.Version) == target)
+            if (source == target)
             {
-                return completed;
+                return target == DxfVersions.R12 ? null : Completed(target);
             }
+
+            DxfFile completed = target == DxfVersions.R12 ? null : Completed(1032);
 
             var told = new List<string>();
 

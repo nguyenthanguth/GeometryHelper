@@ -186,7 +186,7 @@ namespace GeometryHelper.Dxf
         /// says. Set false, the MTEXT
         /// taken out, the text keeping its first line, as an attribute of one line (71 of 1).
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased, or set true in a file older than R2018 (AC1032).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the definition is erased, or set true in a file older than R2000 (AC1015).</exception>
         public bool IsMTextAttributeDefinition
         {
             get => Embedded;
@@ -207,7 +207,7 @@ namespace GeometryHelper.Dxf
         /// one line.</value>
         /// <exception cref="ArgumentNullException">Thrown when null is set on a definition of several lines.</exception>
         /// <exception cref="ArgumentException">Thrown when the MTEXT's text style is not in the file's text style table.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the definition is erased, or set in a file older than R2018 (AC1032).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the definition is erased, or set in a file older than R2000 (AC1015).</exception>
         public DxfMText MTextAttributeDefinition
         {
             get => MTextOf();
