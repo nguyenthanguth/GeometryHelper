@@ -10,8 +10,117 @@ namespace GeometryHelper.Dxf
     internal sealed partial class DxfVersionConverter
     {
         internal const string MTextAttributeEntry = "ACAD_MLATT";
+        internal const string RoundTripXrecordEntry = "ACAD_XREC_ROUNDTRIP";
         internal const string MTextAttributeHeightMarker = "ACAD_MATT_HEIGHT";
         internal const string AttributeXDataApp = "AcDbAttr";
+        internal const int EmbeddedMTextGroupCode = 101;
+
+        /// <summary>Whether <paramref name="entityType"/> is an attribute entity (<c>ATTDEF</c> or <c>ATTRIB</c>) that can hold an inline embedded MTEXT.</summary>
+        internal static bool IsMTextAttributeEntity(string entityType) =>
+            entityType == "ATTDEF" || entityType == "ATTRIB";
+
+        /// <summary>
+        /// Whether any record in <paramref name="records"/> is an <c>ATTDEF</c> or <c>ATTRIB</c> carrying an inline
+        /// embedded MTEXT (group code 101). Shared by <see cref="DxfFile"/> and <see cref="Dwg.DwgWriter"/>.
+        /// </summary>
+        internal static bool HasEmbeddedMTextAttribute<TRecord>(
+            IEnumerable<TRecord> records,
+            Func<TRecord, string> typeOf,
+            Func<TRecord, int, bool> hasGroupCode
+        )
+        {
+            foreach (TRecord record in records)
+            {
+                if (IsMTextAttributeEntity(typeOf(record)) && hasGroupCode(record, EmbeddedMTextGroupCode))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Removes every <c>102 ACAD_MATT_HEIGHT</c> marker (and its immediately following <c>140</c> value, if present)
+        /// from an <c>ACAD_XREC_ROUNDTRIP</c> XRECORD's data range [<paramref name="start"/>, <paramref name="end"/>),
+        /// returning whether any marker was removed and setting <paramref name="hasOtherData"/> to whether any other
+        /// data groups remain in that range. Shared by <see cref="DxfDatabase"/> and <see cref="DxfVersionConverter"/>.
+        /// </summary>
+        internal static bool StripRoundTripHeight<T>(
+            IList<T> groups,
+            int start,
+            int end,
+            Func<T, int> codeOf,
+            Func<T, string> valueOf,
+            out bool hasOtherData
+        )
+        {
+            bool removed = false;
+            int i = start;
+
+            while (i < end)
+            {
+                if (codeOf(groups[i]) == 102 && valueOf(groups[i]) == MTextAttributeHeightMarker)
+                {
+                    int removeCount = i + 1 < end && codeOf(groups[i + 1]) == 140 ? 2 : 1;
+
+                    for (int k = 0; k < removeCount; k++)
+                    {
+                        groups.RemoveAt(i);
+                    }
+
+                    end -= removeCount;
+                    removed = true;
+                    continue;
+                }
+
+                i++;
+            }
+
+            hasOtherData = end > start;
+            return removed;
+        }
+
+        /// <summary>
+        /// Reassembles one <c>ACAD_MLATT</c> multiline attribute in canonical order: parses the XRECORD, erases each
+        /// split <c>_002</c>+ helper entity, removes <c>ACAD_MLATT</c>, strips <c>ACAD_MATT_HEIGHT</c> from
+        /// <c>ACAD_XREC_ROUNDTRIP</c>, releases the owner's extension dictionary when empty, and restores the inline
+        /// embedded MTEXT on the owner. Shared by <see cref="DxfDatabase"/> and <see cref="DxfVersionConverter"/>.
+        /// </summary>
+        internal static bool ReassembleOneMTextAttribute(
+            IReadOnlyList<DxfTypedValue> mlattGroups,
+            Action<string> removeExtraEntity,
+            Action removeMlattEntry,
+            Action stripRoundTripHeight,
+            Action releaseDictionaryIfEmpty,
+            Action<int, int, string, List<DxfTypedValue>> restoreOwner
+        )
+        {
+            if (
+                !ParseAcadMlatt(
+                    mlattGroups,
+                    out int attrType,
+                    out int reallyLocked,
+                    out List<string> extraHandles,
+                    out string originalTag,
+                    out List<DxfTypedValue> mtextGroups
+                )
+            )
+            {
+                return false;
+            }
+
+            foreach (string extraHandle in extraHandles)
+            {
+                removeExtraEntity(extraHandle);
+            }
+
+            removeMlattEntry();
+            stripRoundTripHeight();
+            releaseDictionaryIfEmpty();
+            restoreOwner(attrType, reallyLocked, originalTag, mtextGroups);
+            return true;
+        }
 
         /// <summary>
         /// Parses an <c>ACAD_MLATT</c> XRECORD's groups as AutoCAD 2021 writes them for R2000 (AC1015) to R2013 (AC1027):
@@ -168,7 +277,7 @@ namespace GeometryHelper.Dxf
                 {
                     Record record = records[i];
 
-                    if (record.Dropped || (record.Type != "ATTDEF" && record.Type != "ATTRIB"))
+                    if (record.Dropped || !IsMTextAttributeEntity(record.Type))
                     {
                         continue;
                     }
@@ -191,7 +300,7 @@ namespace GeometryHelper.Dxf
                 return 0;
             }
 
-            int embedded = groups.FindIndex(attrStart, attrEnd - attrStart, g => g.Code == 101);
+            int embedded = groups.FindIndex(attrStart, attrEnd - attrStart, g => g.Code == EmbeddedMTextGroupCode);
 
             if (embedded < 0)
             {
@@ -409,7 +518,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (Record record in section.Records)
                 {
-                    if (record.Dropped || (record.Type != "ATTDEF" && record.Type != "ATTRIB"))
+                    if (record.Dropped || !IsMTextAttributeEntity(record.Type))
                     {
                         continue;
                     }
@@ -447,50 +556,38 @@ namespace GeometryHelper.Dxf
                         xrecTyped.Add(DxfTypedValue.Read(g.Code, g.Value));
                     }
 
-                    if (
-                        !ParseAcadMlatt(
-                            xrecTyped,
-                            out int attrType,
-                            out int reallyLocked,
-                            out List<string> extraHandles,
-                            out string originalTag,
-                            out List<DxfTypedValue> mtextGroups
-                        )
-                    )
-                    {
-                        continue;
-                    }
-
-                    // Drop split helper entities and any empty extension dictionaries on them.
-                    if (extraHandles.Count > 0)
-                    {
-                        if (entitiesByHandle == null)
+                    ReassembleOneMTextAttribute(
+                        xrecTyped,
+                        extraHandle =>
                         {
-                            entitiesByHandle = IndexEntitiesByHandle();
-                        }
+                            if (entitiesByHandle == null)
+                            {
+                                entitiesByHandle = IndexEntitiesByHandle();
+                            }
 
-                        foreach (string extraHandle in extraHandles)
-                        {
                             if (entitiesByHandle.TryGetValue(extraHandle, out Record extra) && !extra.Dropped)
                             {
                                 DropEmptyExtensionDictionary(extra, objects);
                                 extra.Dropped = true;
                             }
-                        }
-                    }
-
-                    // Remove ACAD_MLATT and ACAD_MATT_HEIGHT round-trip records.
-                    dictionary.Groups.RemoveRange(entryAt, 2);
-                    xrecord.Dropped = true;
-                    RemoveRoundTripHeight(dictionary, objects);
-
-                    if (!dictionary.Groups.Exists(g => g.Code == 3))
-                    {
-                        dictionary.Dropped = true;
-                        RemoveExtensionDictionaryPointer(record.Groups);
-                    }
-
-                    RebuildInlineMTextAttribute(record, attrType, reallyLocked, originalTag, mtextGroups);
+                        },
+                        () =>
+                        {
+                            dictionary.Groups.RemoveRange(entryAt, 2);
+                            xrecord.Dropped = true;
+                        },
+                        () => RemoveRoundTripHeight(dictionary, objects),
+                        () =>
+                        {
+                            if (!dictionary.Groups.Exists(g => g.Code == 3))
+                            {
+                                dictionary.Dropped = true;
+                                RemoveExtensionDictionaryPointer(record.Groups);
+                            }
+                        },
+                        (attrType, reallyLocked, originalTag, mtextGroups) =>
+                            RebuildInlineMTextAttribute(record, attrType, reallyLocked, originalTag, mtextGroups)
+                    );
                 }
             }
         }
@@ -920,7 +1017,7 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            int existing = FindDictionaryEntry(dictionary.Groups, "ACAD_XREC_ROUNDTRIP");
+            int existing = FindDictionaryEntry(dictionary.Groups, RoundTripXrecordEntry);
 
             if (
                 existing >= 0
@@ -929,18 +1026,30 @@ namespace GeometryHelper.Dxf
                 && xrecord.Type == "XRECORD"
             )
             {
-                if (!xrecord.Groups.Exists(g => g.Code == 102 && g.Value == MTextAttributeHeightMarker))
+                int insertAt = xrecord.Groups.Count;
+
+                if (Subclass(xrecord.Groups, "AcDbXrecord", out int start, out int end))
                 {
-                    xrecord.Groups.Add(new Group(102, MTextAttributeHeightMarker));
-                    xrecord.Groups.Add(new Group(140, Numbers.Exact(height + 0.0)));
+                    int dataStart = start + 1;
+
+                    if (dataStart < end && xrecord.Groups[dataStart].Code == 280)
+                    {
+                        dataStart++;
+                    }
+
+                    int beforeCount = xrecord.Groups.Count;
+                    StripRoundTripHeight(xrecord.Groups, dataStart, end, g => g.Code, g => g.Value, out _);
+                    insertAt = end - (beforeCount - xrecord.Groups.Count);
                 }
 
+                xrecord.Groups.Insert(insertAt, new Group(102, MTextAttributeHeightMarker));
+                xrecord.Groups.Insert(insertAt + 1, new Group(140, Numbers.Exact(height + 0.0)));
                 return;
             }
 
             PutExtensionXrecord(
                 entity,
-                "ACAD_XREC_ROUNDTRIP",
+                RoundTripXrecordEntry,
                 new List<Group>
                 {
                     new Group(102, MTextAttributeHeightMarker),
@@ -964,46 +1073,33 @@ namespace GeometryHelper.Dxf
 
         private static void RemoveRoundTripHeight(Record dictionary, Dictionary<string, Record> objects)
         {
-            int entry = FindDictionaryEntry(dictionary.Groups, "ACAD_XREC_ROUNDTRIP");
+            int entry = FindDictionaryEntry(dictionary.Groups, RoundTripXrecordEntry);
 
             if (
                 entry < 0
                 || !objects.TryGetValue(dictionary.Groups[entry + 1].Value.Trim(), out Record xrecord)
                 || xrecord.Dropped
                 || xrecord.Type != "XRECORD"
+                || !Subclass(xrecord.Groups, "AcDbXrecord", out int start, out int end)
             )
             {
                 return;
             }
 
-            int at = xrecord.Groups.FindIndex(g => g.Code == 102 && g.Value == MTextAttributeHeightMarker);
+            int dataStart = start + 1;
 
-            if (at < 0)
+            if (dataStart < end && xrecord.Groups[dataStart].Code == 280)
             {
-                return;
+                dataStart++;
             }
 
-            int removeCount = at + 1 < xrecord.Groups.Count && xrecord.Groups[at + 1].Code == 140 ? 2 : 1;
-            xrecord.Groups.RemoveRange(at, removeCount);
-
-            if (Subclass(xrecord.Groups, "AcDbXrecord", out int start, out int end))
+            if (
+                StripRoundTripHeight(xrecord.Groups, dataStart, end, g => g.Code, g => g.Value, out bool hasOtherData)
+                && !hasOtherData
+            )
             {
-                bool hasData = false;
-
-                for (int i = start + 1; i < end; i++)
-                {
-                    if (xrecord.Groups[i].Code != 280)
-                    {
-                        hasData = true;
-                        break;
-                    }
-                }
-
-                if (!hasData)
-                {
-                    dictionary.Groups.RemoveRange(entry, 2);
-                    xrecord.Dropped = true;
-                }
+                dictionary.Groups.RemoveRange(entry, 2);
+                xrecord.Dropped = true;
             }
         }
 

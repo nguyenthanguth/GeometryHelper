@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Threading;
 using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
@@ -64,6 +65,11 @@ namespace GeometryHelper.Dwg
     {
         /// <summary>The version written where none is given: AC1032, AutoCAD 2018 and later.</summary>
         public const string DefaultVersion = "AC1032";
+
+        private static int _conversionCount;
+
+        /// <summary>How many times <see cref="DwgWriter"/> invoked <see cref="DxfVersionConverter"/>; internal for tests.</summary>
+        internal static int ConversionCount => Volatile.Read(ref _conversionCount);
 
         /// <summary>
         /// Writes a drawing database as a DWG file at a path, replacing whatever is there.
@@ -184,20 +190,12 @@ namespace GeometryHelper.Dwg
             int target = DxfVersions.Number(named);
             int source = DwgDrawing.SourceOf(text);
 
-            if (
-                !NeedsConversion(source, target)
-                && !(target < 1032 && source >= 1015 && text.IndexOf("Embedded Object", StringComparison.Ordinal) >= 0)
-                && !(
-                    target >= 1032
-                    && source >= 1015
-                    && source < 1032
-                    && text.IndexOf(DxfVersionConverter.MTextAttributeEntry, StringComparison.Ordinal) >= 0
-                )
-            )
+            if (!NeedsConversion(source, target))
             {
                 return text;
             }
 
+            Interlocked.Increment(ref _conversionCount);
             var told = new List<string>();
             string converted = DxfVersionConverter.Convert(text, target, told, null, true);
             LogConversion(named, told);
@@ -264,16 +262,24 @@ namespace GeometryHelper.Dwg
             drawing.Objects.Exists(r => r.Type == "VISUALSTYLE" && DwgObjectWriter.IsListedVisualStyle(r));
 
         private static bool HasEmbeddedAttribute(DwgDrawing drawing) =>
-            drawing.Entities.Exists(IsEmbeddedAttribute)
-            || drawing.Blocks.Exists(b => b.Entities.Exists(IsEmbeddedAttribute));
-
-        private static bool IsEmbeddedAttribute(DwgRecord record) =>
-            (record.Type == "ATTDEF" || record.Type == "ATTRIB") && record.Body.Exists(g => g.Key == 101);
+            DxfVersionConverter.HasEmbeddedMTextAttribute(
+                drawing.All,
+                r => r.Type,
+                (r, code) => r.Body.Exists(g => g.Key == code)
+            );
 
         private static bool HasAcadMlatt(DwgDrawing drawing) =>
             drawing.Objects.Exists(r =>
                 r.Type == "DICTIONARY"
                 && r.Body.Exists(g => g.Key == 3 && g.Value.Trim() == DxfVersionConverter.MTextAttributeEntry)
+            );
+
+        private static bool NeedsPostParseConversion(DwgDrawing drawing, int source, int target) =>
+            source >= DxfVersions.Number("AC1015")
+            && (
+                (target < 1027 && HasListedVisualStyle(drawing))
+                || (target < 1032 && HasEmbeddedAttribute(drawing))
+                || (target >= 1032 && source < 1032 && HasAcadMlatt(drawing))
             );
 
         private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)
@@ -285,17 +291,14 @@ namespace GeometryHelper.Dwg
             {
                 DwgDrawing parsed = DwgDrawing.Parse(file, steps);
 
-                if (
-                    (target >= 1027 || source < DxfVersions.Number("AC1015") || !HasListedVisualStyle(parsed))
-                    && (target >= 1032 || source < 1015 || !HasEmbeddedAttribute(parsed))
-                    && (target < 1032 || source < 1015 || source >= 1032 || !HasAcadMlatt(parsed))
-                )
+                if (!NeedsPostParseConversion(parsed, source, target))
                 {
                     parsed.CurrentTrueColor = file.CurrentTrueColor;
                     return parsed;
                 }
             }
 
+            Interlocked.Increment(ref _conversionCount);
             var told = new List<string>();
             DwgDrawing drawing = DwgDrawing.ParseConverted(file, target, told, steps);
             drawing.CurrentTrueColor = file.CurrentTrueColor;
@@ -345,13 +348,9 @@ namespace GeometryHelper.Dwg
             int target = DxfVersions.Number(named);
             DwgDrawing drawing = DwgDrawing.Parse(InVersion(text, named), steps, source > 0 && source < 1021);
 
-            if (
-                target < 1027
-                && source >= DxfVersions.Number("AC1015")
-                && !NeedsConversion(source, target)
-                && HasListedVisualStyle(drawing)
-            )
+            if (!NeedsConversion(source, target) && NeedsPostParseConversion(drawing, source, target))
             {
+                Interlocked.Increment(ref _conversionCount);
                 var told = new List<string>();
                 string converted = DxfVersionConverter.Convert(text, target, told, null, true);
                 LogConversion(named, told);

@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Opening a pre-R2018 multiline attribute now strips only the `ACAD_MATT_HEIGHT` marker pair from `ACAD_XREC_ROUNDTRIP` (preserving any other round-trip entries, or releasing the XRECORD and empty extension dictionary when nothing else remains) so saving after changing `TextHeight` writes the updated height; `DwgWriter` also checks `ATTDEF`/`ATTRIB` records (including nested `ATTRIB`s on `INSERT`) instead of searching raw DXF text for `"Embedded Object"`.
+
 **FIXED.** `DxfDatabase.Purge`, `DxfLayerTableRecord.Erase` and `DxfLinetypeTableRecord.Erase` no longer treat soft pointers (`330`/`331`) inside layer-state `XRECORD`s (`ACAD_LAYERSTATES`, including named-view snapshots `ACAD_VIEWS_*`) as active references: unused layers and linetypes referenced only by saved layer states can now be purged and erased, leaving the pointers dangling in the layer-state `XRECORD` as AutoCAD 2021 does.
 
 **NEW.** `DxfDatabase.CurrentColor` reads and writes true-colour (`RGB`) and colour-book values on `$CECOLOR` from R2004 (`AC1018`) on: DXF writes only group `62` (the nearest index, such as `168` for `RGB(10, 20, 30)`) as AutoCAD 2021 does, while the full RGB and colour-book name stay in memory for `DxfEntity.SetDatabaseDefaults` (`62` + `420`) and round-trip through R2004–R2018 DWG (`CMC CECOLOR`, opening as `RGB:10,20,30` in AutoCAD 2021 with zero `AUDIT` errors). `DxfDatabase.Cecolor` keeps its index-only API unchanged.

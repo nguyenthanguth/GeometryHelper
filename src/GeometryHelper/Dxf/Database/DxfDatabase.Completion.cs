@@ -95,22 +95,6 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                IReadOnlyList<DxfTypedValue> xrecGroups = File.ObjectGroupsOf(mlatt.Item);
-
-                if (
-                    !DxfVersionConverter.ParseAcadMlatt(
-                        xrecGroups,
-                        out _,
-                        out int reallyLocked,
-                        out List<string> extraHandles,
-                        out string originalTag,
-                        out List<DxfTypedValue> mtextGroups
-                    )
-                )
-                {
-                    continue;
-                }
-
                 string ownerHandle = dict.OwnerHandle;
 
                 if (
@@ -123,106 +107,100 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                foreach (string extraHandle in extraHandles)
-                {
-                    if (
-                        TryGetObject(extraHandle, out DxfDBObject extraObj)
-                        && extraObj is DxfEntity extraEntity
-                        && !extraEntity.IsErased
-                    )
+                DxfVersionConverter.ReassembleOneMTextAttribute(
+                    File.ObjectGroupsOf(mlatt.Item),
+                    extraHandle =>
                     {
-                        if (extraEntity.ExtensionDictionary is DxfDBDictionary extraDict && extraDict.Count == 0)
+                        if (
+                            TryGetObject(extraHandle, out DxfDBObject extraObj)
+                            && extraObj is DxfEntity extraEntity
+                            && !extraEntity.IsErased
+                        )
                         {
-                            extraEntity.ReleaseExtensionDictionary();
+                            if (extraEntity.ExtensionDictionary is DxfDBDictionary extraDict && extraDict.Count == 0)
+                            {
+                                extraEntity.ReleaseExtensionDictionary();
+                            }
+
+                            extraEntity.Erase();
+                        }
+                    },
+                    () =>
+                    {
+                        dict.Remove(DxfVersionConverter.MTextAttributeEntry);
+
+                        if (!mlatt.IsErased)
+                        {
+                            mlatt.Erase();
+                        }
+                    },
+                    () => StripRoundTripHeight(dict),
+                    () =>
+                    {
+                        if (dict.Count == 0)
+                        {
+                            ownerObj.ReleaseExtensionDictionary();
+                        }
+                    },
+                    (_, reallyLocked, originalTag, mtextGroups) =>
+                    {
+                        if (originalTag != null)
+                        {
+                            if (ownerObj is DxfAttributeDefinition def)
+                            {
+                                def.Tag = originalTag;
+                            }
+                            else if (ownerObj is DxfAttributeReference att)
+                            {
+                                att.Tag = originalTag;
+                            }
                         }
 
-                        extraEntity.Erase();
+                        attr.RestoreEmbeddedMText(mtextGroups, reallyLocked);
                     }
-                }
-
-                dict.Remove(DxfVersionConverter.MTextAttributeEntry);
-
-                if (!mlatt.IsErased)
-                {
-                    mlatt.Erase();
-                }
-
-                if (
-                    dict.Contains("ACAD_XREC_ROUNDTRIP")
-                    && dict.GetAt("ACAD_XREC_ROUNDTRIP") is DxfXrecord rt
-                    && IsOnlyMTextHeightRoundTrip(File.ObjectGroupsOf(rt.Item))
-                )
-                {
-                    dict.Remove("ACAD_XREC_ROUNDTRIP");
-
-                    if (!rt.IsErased)
-                    {
-                        rt.Erase();
-                    }
-                }
-
-                if (dict.Count == 0)
-                {
-                    ownerObj.ReleaseExtensionDictionary();
-                }
-
-                if (originalTag != null)
-                {
-                    if (ownerObj is DxfAttributeDefinition def)
-                    {
-                        def.Tag = originalTag;
-                    }
-                    else if (ownerObj is DxfAttributeReference att)
-                    {
-                        att.Tag = originalTag;
-                    }
-                }
-
-                attr.RestoreEmbeddedMText(mtextGroups, reallyLocked);
+                );
             }
         }
 
-        private static bool IsOnlyMTextHeightRoundTrip(IReadOnlyList<DxfTypedValue> groups)
+        private static void StripRoundTripHeight(DxfDBDictionary dict)
         {
-            bool sawMarker = false;
-            bool sawData = false;
-            int start = 0;
-
-            for (int i = 0; i < groups.Count; i++)
+            if (
+                !dict.Contains(DxfVersionConverter.RoundTripXrecordEntry)
+                || !(dict.GetAt(DxfVersionConverter.RoundTripXrecordEntry) is DxfXrecord rt)
+            )
             {
-                if (groups[i].TypeCode == 100 && groups[i].Value.Trim() == "AcDbXrecord")
-                {
-                    start = i + 1;
-                    break;
-                }
+                return;
             }
 
-            for (int i = start; i < groups.Count; i++)
+            var data = new List<DxfTypedValue>(rt.Data);
+
+            if (
+                !DxfVersionConverter.StripRoundTripHeight(
+                    data,
+                    0,
+                    data.Count,
+                    g => g.TypeCode,
+                    g => g.Value,
+                    out bool hasOtherData
+                )
+            )
             {
-                int code = groups[i].TypeCode;
-
-                if (code == 280)
-                {
-                    continue;
-                }
-
-                if (code == 102 && groups[i].Value == DxfVersionConverter.MTextAttributeHeightMarker)
-                {
-                    sawMarker = true;
-
-                    if (i + 1 < groups.Count && groups[i + 1].TypeCode == 140)
-                    {
-                        i++;
-                    }
-
-                    continue;
-                }
-
-                sawData = true;
-                break;
+                return;
             }
 
-            return sawMarker && !sawData;
+            if (!hasOtherData)
+            {
+                dict.Remove(DxfVersionConverter.RoundTripXrecordEntry);
+
+                if (!rt.IsErased)
+                {
+                    rt.Erase();
+                }
+            }
+            else
+            {
+                rt.SetKept(data);
+            }
         }
 
         /// <summary>The copy of the file with the content of its tables and styles made, as <see cref="Completed"/> describes it; null where there is nothing to make.</summary>
