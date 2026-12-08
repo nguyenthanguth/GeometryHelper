@@ -103,7 +103,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public string Tag
         {
-            get => TextValue(2) ?? string.Empty;
+            get => TagValue;
             set => SetTag(value);
         }
 
@@ -113,7 +113,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the definition is erased.</exception>
         public string Prompt
         {
-            get => DxfReader.Decode(TextValue(3) ?? string.Empty);
+            get => DxfReader.Decode(DxfReader.Carets(TextValue(3) ?? string.Empty));
             set
             {
                 if (value != null && string.Equals(value, Prompt, StringComparison.Ordinal))
@@ -122,7 +122,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 CheckLine(value, nameof(value));
-                SetText(Pair(3, value));
+                SetText(Pair(3, DxfReader.InCaretForm(value)));
             }
         }
 
@@ -303,8 +303,8 @@ namespace GeometryHelper.Dxf
             }
 
             groups.Add(new DxfTypedValue(100, "AcDbAttributeDefinition"));
-            groups.Add(new DxfTypedValue(3, prompt));
-            groups.Add(new DxfTypedValue(2, tag));
+            groups.Add(new DxfTypedValue(3, DxfReader.InCaretForm(prompt)));
+            groups.Add(new DxfTypedValue(2, DxfReader.InCaretForm(tag)));
             groups.Add(new DxfTypedValue(70, "0"));
             return groups;
         }

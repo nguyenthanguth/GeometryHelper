@@ -508,7 +508,7 @@ namespace GeometryHelper.Dwg
                     _data.RawChar(1);
                 }
 
-                T(attribute.Text(2));
+                T(DxfReader.Carets(attribute.Text(2)));
                 _data.BitShort(attribute.Int(73));
                 _data.RawChar(attribute.Int(70));
 
@@ -525,7 +525,7 @@ namespace GeometryHelper.Dwg
                         _data.RawChar(version);
                     }
 
-                    T(attribute.Text(3));
+                    T(DxfReader.Carets(attribute.Text(3)));
                 }
 
                 if (R2018Plus && embedded >= 0)
