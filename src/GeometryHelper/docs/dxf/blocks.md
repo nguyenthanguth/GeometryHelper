@@ -50,10 +50,9 @@ and normal; a clip is kept against the block, so that the INSERT moved, turned, 
 whose origin is (10, 20) clipped to the rectangle that covers its lower left corner 40 by 30 is (10, 20), (50, 20), (50, 50),
 (10, 50), whatever the INSERT is moved to. `insert.SpatialFilter` reads the filter, null for an INSERT not clipped: its
 `Points`, `Normal` and `Origin`, the matrices `InverseBlockTransform` and `WorldToClip` (twelve numbers each, row by row), and
-`IsEnabled`, `FrontClip` and `BackClip`, which are set (the clip off, the planes at a distance from the boundary or none).
+`IsEnabled`, `IsInverted`, `FrontClip` and `BackClip`, which are set (the clip off, inverted, or the planes at a distance from the boundary or none).
 `insert.RemoveClip()` takes the filter off, and the dictionary ACAD_FILTER with it where that holds nothing else, leaving the
-extension dictionary as AutoCAD leaves it. A clip turned inside out is kept as a polygon with a slit round the block's
-extents, as AutoCAD keeps it: `CadXClips.Inverted` of the presenter makes it. A
+extension dictionary as AutoCAD leaves it. A clip turned inside out (`IsInverted`) is persisted across R2000 to R2018 DXF and DWG in the filter's extension dictionary under `ACAD_XREC_ROUNDTRIP` (`ACAD_INVERTEDCLIP_ROUNDTRIP` and `ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE`), as AutoCAD 2021 writes it (never emitting group 290 into DXF, which AutoCAD 2021 rejects, while exposing the clean boundary from AutoCAD-saved inverted clips in `Points` and `GetRing()`). A
 filter is read from and written to a DWG of R2000 and later with the rest of the objects, and AutoCAD 2021 reads both, its AUDIT
 finding nothing. A boundary in a plane tilted to the drawing's is kept whole; the presenter draws its frame as its projection on the plan and
 the block where the boundary's prism cuts the block's plane, as AutoCAD 2021 does (a line or a curve that does not lie flat where its path

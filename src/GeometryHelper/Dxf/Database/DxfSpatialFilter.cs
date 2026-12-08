@@ -22,13 +22,20 @@ namespace GeometryHelper.Dxf
     /// still shows its corner 20 by 20 in from its lower left, in whatever place it is moved to.
     /// </para>
     /// <para>
-    /// A clip turned inside out (XCLIP Invert) is kept as AutoCAD keeps it: a polygon that goes round the outside of the block
-    /// and in along a slit to the boundary and round that, so that what the polygon holds is the part cut away.
+    /// A clip turned inside out (<see cref="IsInverted"/>, XCLIP Invert) is persisted as AutoCAD 2021 persists it across every
+    /// DXF and DWG version from R2000 to R2018: in the filter's extension dictionary under <c>ACAD_XREC_ROUNDTRIP</c> (groups
+    /// <c>102 = ACAD_INVERTEDCLIP_ROUNDTRIP</c> for the clean boundary and <c>102 = ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE</c>
+    /// matching the stored boundary points). Group 290 is never written to DXF or DWG files because AutoCAD 2021 discards DXF
+    /// files containing 290 inside SPATIAL_FILTER (ErrorStatus=53), though a foreign 290 is read defensively.
     /// </para>
     /// </remarks>
     public sealed class DxfSpatialFilter : DxfDBObject
     {
         private const string Marker = "AcDbSpatialFilter";
+        private const string RoundtripEntry = "ACAD_XREC_ROUNDTRIP";
+        private const string InvertedRoundtripMarker = "ACAD_INVERTEDCLIP_ROUNDTRIP";
+        private const string InvertedCompareMarker = "ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE";
+        private const double CompareTolerance = 1E-6;
 
         internal DxfSpatialFilter(DxfItem item)
             : base(item) { }
@@ -62,6 +69,64 @@ namespace GeometryHelper.Dxf
                 {
                     state.Enabled = value;
                     Write(state);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets whether the clip boundary hides the inside and shows the outside, as AutoCAD's XCLIP Invert sets it
+        /// (reported as group 290 by AutoLISP <c>entget</c> and persisted in DXF and DWG files via the extension dictionary entry
+        /// <c>ACAD_XREC_ROUNDTRIP</c> with <c>ACAD_INVERTEDCLIP_ROUNDTRIP</c> and <c>ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE</c>).
+        /// </summary>
+        /// <value>
+        /// Set true, writes <c>ACAD_XREC_ROUNDTRIP</c> in the filter's extension dictionary across all R2000+ DXF and DWG
+        /// versions without emitting group 290 into the record; set false, removes <c>ACAD_XREC_ROUNDTRIP</c> (releasing the
+        /// extension dictionary when empty) and restores the clean boundary points in the record. Setting the value the filter
+        /// already has changes nothing.
+        /// </value>
+        /// <exception cref="InvalidOperationException">Thrown when the filter is in no file or is erased.</exception>
+        public bool IsInverted
+        {
+            get => Read().Inverted;
+            set
+            {
+                InFile("be changed");
+                State state = Read();
+
+                if (value)
+                {
+                    if (state.Inverted && state.HasRoundtrip && !state.HasGroup290)
+                    {
+                        return;
+                    }
+
+                    state.Inverted = true;
+
+                    if (state.HasGroup290)
+                    {
+                        Write(state);
+                    }
+                    else
+                    {
+                        WriteRoundtrip(state.Points, state.StoredPoints ?? state.Points);
+                    }
+                }
+                else
+                {
+                    if (!state.Inverted && !state.HasGroup290)
+                    {
+                        return;
+                    }
+
+                    bool hadKeyhole = state.StoredPoints != null;
+                    state.Inverted = false;
+                    state.StoredPoints = null;
+                    RemoveRoundtrip();
+
+                    if (hadKeyhole || state.HasGroup290)
+                    {
+                        Write(state);
+                    }
                 }
             }
         }
@@ -360,6 +425,7 @@ namespace GeometryHelper.Dxf
         {
             State state = Read();
             state.Points = new List<GeoPoint2>(points);
+            state.StoredPoints = null;
             Write(state);
         }
 
@@ -383,9 +449,13 @@ namespace GeometryHelper.Dxf
         internal sealed class State
         {
             public List<GeoPoint2> Points = new List<GeoPoint2>();
+            public List<GeoPoint2> StoredPoints;
             public GeoVector3 Normal = new GeoVector3(0.0, 0.0, 1.0);
             public GeoPoint3 Origin = new GeoPoint3(0.0, 0.0, 0.0);
             public bool Enabled = true;
+            public bool Inverted;
+            public bool HasRoundtrip;
+            public bool HasGroup290;
             public double? Front;
             public double? Back;
             public double[] Inverse = Identity();
@@ -394,12 +464,13 @@ namespace GeometryHelper.Dxf
             /// <summary>The groups, in the order AutoCAD writes them.</summary>
             public List<KeyValuePair<int, string>> Groups()
             {
+                List<GeoPoint2> writtenPoints = StoredPoints ?? Points;
                 var groups = new List<KeyValuePair<int, string>>
                 {
-                    Pair(70, Points.Count.ToString(CultureInfo.InvariantCulture)),
+                    Pair(70, writtenPoints.Count.ToString(CultureInfo.InvariantCulture)),
                 };
 
-                foreach (GeoPoint2 point in Points)
+                foreach (GeoPoint2 point in writtenPoints)
                 {
                     groups.Add(Pair(10, Real(point.X)));
                     groups.Add(Pair(20, Real(point.Y)));
@@ -641,6 +712,10 @@ namespace GeometryHelper.Dxf
                         }
 
                         break;
+                    case 290:
+                        state.HasGroup290 = true;
+                        state.Inverted = v != 0.0;
+                        break;
                 }
             }
 
@@ -654,7 +729,164 @@ namespace GeometryHelper.Dxf
                 state.Clip = matrices.GetRange(12, 12).ToArray();
             }
 
+            if (TryReadRoundtrip(points, out List<GeoPoint2> clean))
+            {
+                state.StoredPoints = points;
+                state.Points = clean;
+                state.Inverted = true;
+                state.HasRoundtrip = true;
+            }
+
             return state;
+        }
+
+        /// <summary>
+        /// Reads AutoCAD's <c>ACAD_XREC_ROUNDTRIP</c> extension dictionary entry: true when <c>ACAD_INVERTEDCLIP_ROUNDTRIP</c>
+        /// holds at least two points and <c>ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE</c> matches the record's stored boundary points.
+        /// </summary>
+        private bool TryReadRoundtrip(List<GeoPoint2> storedPoints, out List<GeoPoint2> clean)
+        {
+            clean = null;
+            DxfDBDictionary extension = ExtensionDictionary;
+
+            if (extension == null || !extension.Contains(RoundtripEntry))
+            {
+                return false;
+            }
+
+            if (!(extension.GetAt(RoundtripEntry) is DxfXrecord xrecord))
+            {
+                return false;
+            }
+
+            var roundtrip = new List<GeoPoint2>();
+            var compare = new List<GeoPoint2>();
+            List<GeoPoint2> target = null;
+            double x = 0.0;
+            bool hasX = false;
+
+            foreach (DxfTypedValue group in xrecord.Data)
+            {
+                if (group.TypeCode == 102)
+                {
+                    string marker = (group.Value ?? string.Empty).Trim();
+
+                    if (string.Equals(marker, InvertedRoundtripMarker, StringComparison.Ordinal))
+                    {
+                        target = roundtrip;
+                    }
+                    else if (string.Equals(marker, InvertedCompareMarker, StringComparison.Ordinal))
+                    {
+                        target = compare;
+                    }
+                    else
+                    {
+                        target = null;
+                    }
+
+                    hasX = false;
+                }
+                else if (target != null && group.TypeCode == 10)
+                {
+                    x = Number(group.Value);
+                    hasX = true;
+                }
+                else if (target != null && group.TypeCode == 20 && hasX)
+                {
+                    target.Add(new GeoPoint2(x, Number(group.Value)));
+                    hasX = false;
+                }
+            }
+
+            if (roundtrip.Count < 2 || !SamePoints(compare, storedPoints))
+            {
+                return false;
+            }
+
+            clean = roundtrip;
+            return true;
+        }
+
+        private static bool SamePoints(List<GeoPoint2> a, List<GeoPoint2> b)
+        {
+            if (a.Count != b.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (Math.Abs(a[i].X - b[i].X) > CompareTolerance || Math.Abs(a[i].Y - b[i].Y) > CompareTolerance)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private void WriteRoundtrip(List<GeoPoint2> boundary, List<GeoPoint2> compared)
+        {
+            CreateExtensionDictionary();
+            var data = new List<DxfTypedValue>(2 + (boundary.Count + compared.Count) * 3)
+            {
+                new DxfTypedValue(102, InvertedRoundtripMarker),
+            };
+
+            foreach (GeoPoint2 point in boundary)
+            {
+                data.Add(new DxfTypedValue(10, Real(point.X)));
+                data.Add(new DxfTypedValue(20, Real(point.Y)));
+                data.Add(new DxfTypedValue(30, "0.0"));
+            }
+
+            data.Add(new DxfTypedValue(102, InvertedCompareMarker));
+
+            foreach (GeoPoint2 point in compared)
+            {
+                data.Add(new DxfTypedValue(10, Real(point.X)));
+                data.Add(new DxfTypedValue(20, Real(point.Y)));
+                data.Add(new DxfTypedValue(30, "0.0"));
+            }
+
+            DxfDBDictionary extension = ExtensionDictionary;
+
+            if (extension.Contains(RoundtripEntry) && extension.GetAt(RoundtripEntry) is DxfXrecord existing)
+            {
+                existing.SetKept(data);
+                return;
+            }
+
+            extension.Add(RoundtripEntry, "XRECORD", b =>
+            {
+                b.Group(100, "AcDbXrecord");
+                b.Group(280, "1");
+
+                foreach (DxfTypedValue group in data)
+                {
+                    b.Group(group.TypeCode, group.Value);
+                }
+            });
+        }
+
+        private void RemoveRoundtrip()
+        {
+            DxfDBDictionary extension = ExtensionDictionary;
+
+            if (extension == null)
+            {
+                return;
+            }
+
+            if (extension.Contains(RoundtripEntry))
+            {
+                extension.Remove(RoundtripEntry);
+            }
+
+            if (extension.Count == 0)
+            {
+                ReleaseExtensionDictionary();
+            }
         }
 
         private static double Number(string text) =>
@@ -665,6 +897,16 @@ namespace GeometryHelper.Dxf
         {
             DxfFile file = InFile("be changed");
             file.ReplaceTail(Item, Start(), state.Groups());
+
+            if (state.Inverted)
+            {
+                List<GeoPoint2> compared = state.StoredPoints ?? state.Points;
+
+                if (!TryReadRoundtrip(compared, out List<GeoPoint2> current) || !SamePoints(current, state.Points))
+                {
+                    WriteRoundtrip(state.Points, compared);
+                }
+            }
         }
     }
 }

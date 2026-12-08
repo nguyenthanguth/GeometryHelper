@@ -117,10 +117,10 @@ namespace GeometryHelper.Dxf
                 112,
                 122,
                 132,
-                79,
-                146,
                 345,
                 346,
+                79,
+                146,
                 73,
                 332,
                 334,
@@ -136,6 +136,14 @@ namespace GeometryHelper.Dxf
         private double _height = 1.0;
         private double _width = 1.0;
         private bool _paper;
+        private bool _ucsAssociated;
+        private GeoPoint3 _ucsOrigin = GeoPoint3.Origin;
+        private GeoVector3 _ucsXAxis = GeoVector3.XAxis;
+        private GeoVector3 _ucsYAxis = GeoVector3.YAxis;
+        private DxfOrthographicView _ucsOrthographic = DxfOrthographicView.NonOrthoView;
+        private double _elevation;
+        private string _ucsHandle;
+        private string _ucsName;
 
         /// <summary>Initializes a view made in code, of model space about the origin, to be added to a <see cref="DxfViewTable"/> with its <see cref="DxfSymbolTableRecord.Name"/> given.</summary>
         public DxfViewTableRecord() { }
@@ -223,6 +231,349 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets the twist of the view about its direction (group 50), as AutoCAD's <c>ViewTwist</c>, in radians.</summary>
         public double ViewTwist => Item == null ? 0.0 : Real(50, 0.0) * Math.PI / 180.0;
+
+        /// <summary>
+        /// Gets or sets whether a user coordinate system is associated with the view (group 72), as AutoCAD's
+        /// <c>IsUcsAssociatedToView</c>: true when the view stores a UCS origin, axes, orthographic type, elevation and optional
+        /// named UCS handle (R2000 and later); false otherwise.
+        /// </summary>
+        /// <value>
+        /// Set true, writes group 72 of 1 with the UCS groups (110, 111, 112, optional 345, 79, 146); set false, writes 72 of 0
+        /// and removes any stored UCS groups. Setting the value the view already has changes nothing.
+        /// </value>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased, or set on a file older than R2000 (AC1015).</exception>
+        public bool IsUcsAssociated
+        {
+            get => Item == null ? _ucsAssociated : Whole(72, 0) != 0;
+            set
+            {
+                if (Item == null)
+                {
+                    _ucsAssociated = value;
+                    return;
+                }
+
+                CheckNotErased();
+
+                if (value == IsUcsAssociated)
+                {
+                    return;
+                }
+
+                Item.File.Requires(1015, "a view's UCS", "R2000 (AC1015)");
+
+                if (value)
+                {
+                    WriteFullUcs(UcsOrigin, UcsXAxis, UcsYAxis, UcsOrthographicType, Elevation, UcsHandle);
+                }
+                else
+                {
+                    SetValues(
+                        new KeyValuePair<int, string>(72, "0"),
+                        new KeyValuePair<int, string>(110, null),
+                        new KeyValuePair<int, string>(120, null),
+                        new KeyValuePair<int, string>(130, null),
+                        new KeyValuePair<int, string>(111, null),
+                        new KeyValuePair<int, string>(121, null),
+                        new KeyValuePair<int, string>(131, null),
+                        new KeyValuePair<int, string>(112, null),
+                        new KeyValuePair<int, string>(122, null),
+                        new KeyValuePair<int, string>(132, null),
+                        new KeyValuePair<int, string>(345, null),
+                        new KeyValuePair<int, string>(346, null),
+                        new KeyValuePair<int, string>(79, null),
+                        new KeyValuePair<int, string>(146, null)
+                    );
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the origin of the view's associated user coordinate system (groups 110, 120, 130) in world coordinates;
+        /// the world origin where the record gives none.
+        /// </summary>
+        /// <value>Set, associates a UCS with the view when none is associated yet and writes groups 110, 120 and 130.</value>
+        /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased, or set on a file older than R2000 (AC1015).</exception>
+        public GeoPoint3 UcsOrigin
+        {
+            get => Item == null ? _ucsOrigin : Triple(110, 0.0, 0.0, 0.0, (x, y, z) => new GeoPoint3(x, y, z));
+            set
+            {
+                if (!value.IsValid)
+                {
+                    throw new ArgumentException(
+                        "A point has to be of finite numbers: " + value + " is not.",
+                        nameof(value)
+                    );
+                }
+
+                if (Item == null)
+                {
+                    _ucsOrigin = value;
+                    _ucsAssociated = true;
+                    return;
+                }
+
+                CheckNotErased();
+                GeoPoint3 now = UcsOrigin;
+
+                if (!IsUcsAssociated)
+                {
+                    Item.File.Requires(1015, "a view's UCS", "R2000 (AC1015)");
+                    WriteFullUcs(value, UcsXAxis, UcsYAxis, UcsOrthographicType, Elevation, UcsHandle);
+                }
+                else if (!(Same(value.X, now.X) && Same(value.Y, now.Y) && Same(value.Z, now.Z)))
+                {
+                    Item.File.Requires(1015, "a view's UCS", "R2000 (AC1015)");
+                    SetTriple(110, value.X, value.Y, value.Z);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the X axis of the view's associated user coordinate system (groups 111, 121, 131) in world coordinates;
+        /// the world X axis where the record gives none.
+        /// </summary>
+        /// <value>Set, associates a UCS with the view when none is associated yet and writes groups 111, 121 and 131.</value>
+        /// <exception cref="ArgumentException">Thrown when the direction set is not of finite numbers or has no length.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased, or set on a file older than R2000 (AC1015).</exception>
+        public GeoVector3 UcsXAxis
+        {
+            get => Item == null ? _ucsXAxis : Triple(111, 1.0, 0.0, 0.0, (x, y, z) => new GeoVector3(x, y, z));
+            set => SetUcsAxis(111, value, UcsXAxis, ref _ucsXAxis, isX: true);
+        }
+
+        /// <summary>
+        /// Gets or sets the Y axis of the view's associated user coordinate system (groups 112, 122, 132) in world coordinates;
+        /// the world Y axis where the record gives none.
+        /// </summary>
+        /// <value>Set, associates a UCS with the view when none is associated yet and writes groups 112, 122 and 132.</value>
+        /// <exception cref="ArgumentException">Thrown when the direction set is not of finite numbers or has no length.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased, or set on a file older than R2000 (AC1015).</exception>
+        public GeoVector3 UcsYAxis
+        {
+            get => Item == null ? _ucsYAxis : Triple(112, 0.0, 1.0, 0.0, (x, y, z) => new GeoVector3(x, y, z));
+            set => SetUcsAxis(112, value, UcsYAxis, ref _ucsYAxis, isX: false);
+        }
+
+        /// <summary>
+        /// Gets or sets the orthographic type of the view's associated user coordinate system (group 79), as AutoCAD's
+        /// <c>UcsOrthographic</c>; <see cref="DxfOrthographicView.NonOrthoView"/> where the record gives none.
+        /// </summary>
+        /// <value>Set, associates a UCS with the view when none is associated yet and writes group 79.</value>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is not a defined <see cref="DxfOrthographicView"/>.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased, or set on a file older than R2000 (AC1015).</exception>
+        public DxfOrthographicView UcsOrthographicType
+        {
+            get
+            {
+                if (Item == null)
+                {
+                    return _ucsOrthographic;
+                }
+
+                int view = Whole(79, 0);
+                return view >= 0 && view <= 6 ? (DxfOrthographicView)view : DxfOrthographicView.NonOrthoView;
+            }
+            set
+            {
+                if ((int)value < 0 || (int)value > 6)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(value),
+                        value,
+                        "An orthographic type is one of DxfOrthographicView (0 to 6)."
+                    );
+                }
+
+                if (Item == null)
+                {
+                    _ucsOrthographic = value;
+                    _ucsAssociated = true;
+                    return;
+                }
+
+                CheckNotErased();
+
+                if (!IsUcsAssociated)
+                {
+                    Item.File.Requires(1015, "a view's UCS", "R2000 (AC1015)");
+                    WriteFullUcs(UcsOrigin, UcsXAxis, UcsYAxis, value, Elevation, UcsHandle);
+                }
+                else if (value != UcsOrthographicType)
+                {
+                    Item.File.Requires(1015, "a view's UCS", "R2000 (AC1015)");
+                    SetValues(new KeyValuePair<int, string>(79, ((int)value).ToString(CultureInfo.InvariantCulture)));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the elevation of the view's associated user coordinate system (group 146), as AutoCAD's
+        /// <c>Elevation</c>; nought where the record gives none.
+        /// </summary>
+        /// <value>Set, associates a UCS with the view when none is associated yet and writes group 146.</value>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the elevation set is not a finite number.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased, or set on a file older than R2000 (AC1015).</exception>
+        public double Elevation
+        {
+            get => Item == null ? _elevation : Real(146, 0.0);
+            set
+            {
+                Guard.Finite(value, nameof(value), "An elevation has to be a finite number.");
+
+                if (Item == null)
+                {
+                    _elevation = value;
+                    _ucsAssociated = true;
+                    return;
+                }
+
+                CheckNotErased();
+
+                if (!IsUcsAssociated)
+                {
+                    Item.File.Requires(1015, "a view's UCS", "R2000 (AC1015)");
+                    WriteFullUcs(UcsOrigin, UcsXAxis, UcsYAxis, UcsOrthographicType, value, UcsHandle);
+                }
+                else if (!Same(value, Elevation))
+                {
+                    Item.File.Requires(1015, "a view's UCS", "R2000 (AC1015)");
+                    SetValues(new KeyValuePair<int, string>(146, Numbers.Exact(value + 0.0)));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the hexadecimal handle of the named UCS table record associated with the view (group 345); null when
+        /// the view has no named UCS.
+        /// </summary>
+        /// <value>
+        /// Set to a hexadecimal handle, associates a UCS with the view when none is associated yet and writes group 345; set to
+        /// null, empty or <c>"0"</c>, removes group 345.
+        /// </value>
+        /// <exception cref="ArgumentException">Thrown when a non-empty value is not a valid non-zero hexadecimal handle.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased, or set on a file older than R2000 (AC1015).</exception>
+        public string UcsHandle
+        {
+            get
+            {
+                if (Item == null)
+                {
+                    return _ucsHandle;
+                }
+
+                string handle = Item.File.ValueOf(Item, 345)?.Trim();
+                return string.IsNullOrEmpty(handle) || handle == "0" ? null : handle;
+            }
+            set
+            {
+                string normalized = NormalizeHandle(value, nameof(value));
+
+                if (Item == null)
+                {
+                    _ucsHandle = normalized;
+                    _ucsName = null;
+
+                    if (normalized != null)
+                    {
+                        _ucsAssociated = true;
+                    }
+
+                    return;
+                }
+
+                CheckNotErased();
+
+                if (string.Equals(normalized, UcsHandle, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                Item.File.Requires(1015, "a view's UCS", "R2000 (AC1015)");
+
+                if (normalized == null)
+                {
+                    SetValues(new KeyValuePair<int, string>(345, null));
+                }
+                else if (!IsUcsAssociated)
+                {
+                    WriteFullUcs(UcsOrigin, UcsXAxis, UcsYAxis, UcsOrthographicType, Elevation, normalized);
+                }
+                else
+                {
+                    SetValues(new KeyValuePair<int, string>(345, normalized));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the name of the named user coordinate system associated with the view (the UCS table record referenced
+        /// by group 345), as AutoCAD's <c>UcsName</c> gives its id; null when the view names none.
+        /// </summary>
+        /// <value>
+        /// Set to the name of a record in the drawing's <see cref="DxfDatabase.UcsTable"/>, writes its handle in group 345 (and
+        /// associates a UCS when none is associated yet); set to null or empty, clears group 345. On a view made in code, the
+        /// name is resolved against the file's UCS table when added to <see cref="DxfViewTable"/>.
+        /// </value>
+        /// <exception cref="ArgumentException">Thrown when the UCS table has no record of the given name.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the view is erased, or set on a file older than R2000 (AC1015).</exception>
+        public string UcsName
+        {
+            get
+            {
+                if (Item == null)
+                {
+                    return _ucsName;
+                }
+
+                string handle = UcsHandle;
+
+                if (handle == null)
+                {
+                    return null;
+                }
+
+                foreach (DxfItem record in Item.File.TableItems("UCS"))
+                {
+                    if (!record.IsRemoved && string.Equals(record.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return DxfReader.NameOf(Item.File.ValueOf(record, 2) ?? string.Empty);
+                    }
+                }
+
+                return null;
+            }
+            set
+            {
+                string normalized = string.IsNullOrEmpty(value) ? null : value;
+
+                if (Item == null)
+                {
+                    _ucsName = normalized;
+                    _ucsHandle = null;
+
+                    if (normalized != null)
+                    {
+                        _ucsAssociated = true;
+                    }
+
+                    return;
+                }
+
+                CheckNotErased();
+
+                if (normalized == null)
+                {
+                    UcsHandle = null;
+                    return;
+                }
+
+                string handle = FindUcsHandle(Item.File, normalized, nameof(value));
+                UcsHandle = handle;
+            }
+        }
 
         /// <summary>
         /// Gets or sets the layer state the view's layer snapshot is kept in, as AutoCAD's <c>LayerState</c>: the group 302 of
@@ -418,6 +769,10 @@ namespace GeometryHelper.Dxf
             bool since2000 = file.Supports(1015);
             bool since2007 = file.Supports(1021);
             string wireframe = since2007 ? VisualStyle(file) : null;
+            string ucsHandle =
+                since2000 && _ucsAssociated
+                    ? (_ucsHandle ?? (_ucsName != null ? FindUcsHandle(file, _ucsName, nameof(UcsName)) : null))
+                    : null;
             DxfItem item = file.AddTableRecord("VIEW", "AcDbViewTableRecord", b =>
             {
                 b.Group(2, Name);
@@ -441,7 +796,26 @@ namespace GeometryHelper.Dxf
                 if (since2000)
                 {
                     b.Group(281, "0");
-                    b.Group(72, "0");
+
+                    if (_ucsAssociated)
+                    {
+                        b.Group(72, "1");
+                        WriteTriple(b, 110, _ucsOrigin.X, _ucsOrigin.Y, _ucsOrigin.Z);
+                        WriteTriple(b, 111, _ucsXAxis.X, _ucsXAxis.Y, _ucsXAxis.Z);
+                        WriteTriple(b, 112, _ucsYAxis.X, _ucsYAxis.Y, _ucsYAxis.Z);
+
+                        if (ucsHandle != null)
+                        {
+                            b.Group(345, ucsHandle);
+                        }
+
+                        b.Group(79, ((int)_ucsOrthographic).ToString(CultureInfo.InvariantCulture));
+                        b.Group(146, Numbers.Exact(_elevation + 0.0));
+                    }
+                    else
+                    {
+                        b.Group(72, "0");
+                    }
                 }
 
                 if (since2007)
@@ -539,13 +913,174 @@ namespace GeometryHelper.Dxf
 
         private void SetValues(params KeyValuePair<int, string>[] values)
         {
+            CheckNotErased();
+            Item.File.SetValues(Item, values, Order, false);
+        }
+
+        private void CheckNotErased()
+        {
             if (IsErased)
             {
                 throw new InvalidOperationException("The view " + Name + " is erased, and is not changed.");
             }
-
-            Item.File.SetValues(Item, values, Order, false);
         }
+
+        private void SetUcsAxis(int code, GeoVector3 value, GeoVector3 now, ref GeoVector3 field, bool isX)
+        {
+            if (!(Guard.IsFinite(value.X) && Guard.IsFinite(value.Y) && Guard.IsFinite(value.Z)) || value.Length <= 0.0)
+            {
+                throw new ArgumentException(
+                    "An axis has to be a direction of finite numbers and some length: " + value + " is not.",
+                    nameof(value)
+                );
+            }
+
+            if (Item == null)
+            {
+                field = value;
+                _ucsAssociated = true;
+                return;
+            }
+
+            CheckNotErased();
+
+            if (!IsUcsAssociated)
+            {
+                Item.File.Requires(1015, "a view's UCS", "R2000 (AC1015)");
+                WriteFullUcs(
+                    UcsOrigin,
+                    isX ? value : UcsXAxis,
+                    isX ? UcsYAxis : value,
+                    UcsOrthographicType,
+                    Elevation,
+                    UcsHandle
+                );
+            }
+            else if (!(Same(value.X, now.X) && Same(value.Y, now.Y) && Same(value.Z, now.Z)))
+            {
+                Item.File.Requires(1015, "a view's UCS", "R2000 (AC1015)");
+                SetTriple(code, value.X, value.Y, value.Z);
+            }
+        }
+
+        private void WriteFullUcs(
+            GeoPoint3 origin,
+            GeoVector3 xAxis,
+            GeoVector3 yAxis,
+            DxfOrthographicView ortho,
+            double elevation,
+            string handle
+        )
+        {
+            var groups = new List<KeyValuePair<int, string>>(14)
+            {
+                new KeyValuePair<int, string>(72, "1"),
+                new KeyValuePair<int, string>(110, Numbers.Exact(origin.X + 0.0)),
+                new KeyValuePair<int, string>(120, Numbers.Exact(origin.Y + 0.0)),
+                new KeyValuePair<int, string>(130, Numbers.Exact(origin.Z + 0.0)),
+                new KeyValuePair<int, string>(111, Numbers.Exact(xAxis.X + 0.0)),
+                new KeyValuePair<int, string>(121, Numbers.Exact(xAxis.Y + 0.0)),
+                new KeyValuePair<int, string>(131, Numbers.Exact(xAxis.Z + 0.0)),
+                new KeyValuePair<int, string>(112, Numbers.Exact(yAxis.X + 0.0)),
+                new KeyValuePair<int, string>(122, Numbers.Exact(yAxis.Y + 0.0)),
+                new KeyValuePair<int, string>(132, Numbers.Exact(yAxis.Z + 0.0)),
+            };
+
+            if (handle != null)
+            {
+                groups.Add(new KeyValuePair<int, string>(345, handle));
+            }
+
+            groups.Add(new KeyValuePair<int, string>(79, ((int)ortho).ToString(CultureInfo.InvariantCulture)));
+            groups.Add(new KeyValuePair<int, string>(146, Numbers.Exact(elevation + 0.0)));
+            SetValues(groups.ToArray());
+        }
+
+        private void SetTriple(int code, double x, double y, double z) =>
+            SetValues(
+                new KeyValuePair<int, string>(code, Numbers.Exact(x + 0.0)),
+                new KeyValuePair<int, string>(code + 10, Numbers.Exact(y + 0.0)),
+                new KeyValuePair<int, string>(code + 20, Numbers.Exact(z + 0.0))
+            );
+
+        private static void WriteTriple(DxfFile.Builder b, int code, double x, double y, double z)
+        {
+            b.Group(code, Numbers.Exact(x + 0.0));
+            b.Group(code + 10, Numbers.Exact(y + 0.0));
+            b.Group(code + 20, Numbers.Exact(z + 0.0));
+        }
+
+        private T Triple<T>(int code, double fx, double fy, double fz, Func<double, double, double, T> make)
+        {
+            bool hasX = Numbers.TryRead(Item.File.ValueOf(Item, code), out double x) && Guard.IsFinite(x);
+            bool hasY = Numbers.TryRead(Item.File.ValueOf(Item, code + 10), out double y) && Guard.IsFinite(y);
+            bool hasZ = Numbers.TryRead(Item.File.ValueOf(Item, code + 20), out double z) && Guard.IsFinite(z);
+
+            if (!hasX && !hasY && !hasZ)
+            {
+                return make(fx, fy, fz);
+            }
+
+            return make(hasX ? x : 0.0, hasY ? y : 0.0, hasZ ? z : 0.0);
+        }
+
+        private static string NormalizeHandle(string value, string parameter)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            string trimmed = value.Trim();
+
+            if (trimmed == "0")
+            {
+                return null;
+            }
+
+            if (
+                !ulong.TryParse(trimmed, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out ulong parsed)
+                || parsed == 0
+            )
+            {
+                throw new ArgumentException(
+                    "A handle has to be a non-zero hexadecimal number: " + value + " is not.",
+                    parameter
+                );
+            }
+
+            return trimmed.ToUpperInvariant();
+        }
+
+        private static string FindUcsHandle(DxfFile file, string name, string parameter)
+        {
+            foreach (DxfItem record in file.TableItems("UCS"))
+            {
+                if (
+                    !record.IsRemoved
+                    && string.Equals(
+                        DxfReader.NameOf(file.ValueOf(record, 2) ?? string.Empty),
+                        name,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                )
+                {
+                    return record.Handle;
+                }
+            }
+
+            throw new ArgumentException("The UCS table has no record named " + name + ".", parameter);
+        }
+
+        private int Whole(int code, int fallback) =>
+            int.TryParse(
+                Item.File.ValueOf(Item, code)?.Trim(),
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out int value
+            )
+                ? value
+                : fallback;
 
         private double Real(int code, double fallback) =>
             Numbers.TryRead(Item.File.ValueOf(Item, code), out double value) && Guard.IsFinite(value)
