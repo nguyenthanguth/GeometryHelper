@@ -24,6 +24,7 @@ namespace GeometryHelper.Dxf
         private readonly double[] _u;
         private readonly GeoPoint3[] _points;
         private readonly double[] _w;
+        private readonly bool _rational;
 
         // The lengths to the knots, worked out at the first asking: the spline's data are fixed once made.
         private double[] _knotLengths;
@@ -122,6 +123,9 @@ namespace GeometryHelper.Dxf
                 _u[i] = knots[i];
             }
 
+            bool rational = false;
+            double firstWeight = 0.0;
+
             for (int i = 0; i < n; i++)
             {
                 _points[i] = points[i];
@@ -132,8 +136,19 @@ namespace GeometryHelper.Dxf
                     throw new InvalidOperationException("The weights of the spline must be finite non-zero numbers.");
                 }
 
+                if (i == 0)
+                {
+                    firstWeight = weight;
+                }
+                else if (weight != firstWeight)
+                {
+                    rational = true;
+                }
+
                 _w[i] = weight;
             }
+
+            _rational = rational;
 
             if (!(End > Start))
             {
@@ -146,6 +161,70 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The parameter at the end: the knot of index count of the control points.</summary>
         internal double End => _u[_points.Length];
+
+        /// <summary>The control points of the spline, in the world.</summary>
+        internal IReadOnlyList<GeoPoint3> ControlPoints => _points;
+
+        /// <summary>
+        /// The area enclosed by the spline in the plane of the orthonormal axes <paramref name="u"/> and <paramref name="v"/>,
+        /// by Green's theorem over each knot span with the origin shifted to the first control point and an open spline closed by
+        /// the chord from its end to its start. Polynomial pieces of degree up to 20 are integrated exactly by the 20-point
+        /// Gauss-Legendre rule; rational or higher-degree spans are halved adaptively until they settle.
+        /// </summary>
+        internal double Area(GeoVector3 u, GeoVector3 v)
+        {
+            int n = _points.Length;
+            GeoPoint3 origin = _points[0];
+            var xs = new double[n];
+            var ys = new double[n];
+            double scale = 0.0;
+
+            for (int i = 0; i < n; i++)
+            {
+                double dx = _points[i].X - origin.X;
+                double dy = _points[i].Y - origin.Y;
+                double dz = _points[i].Z - origin.Z;
+                double x = dx * u.X + dy * u.Y + dz * u.Z;
+                double y = dx * v.X + dy * v.Y + dz * v.Z;
+                xs[i] = x;
+                ys[i] = y;
+                double r2 = x * x + y * y;
+
+                if (r2 > scale)
+                {
+                    scale = r2;
+                }
+            }
+
+            if (!(scale > 0.0))
+            {
+                return 0.0;
+            }
+
+            bool exactSinglePass = !_rational && _p <= Nodes.Length;
+            var scratch = new BasisScratch(_p, 1);
+            double signedArea = 0.0;
+
+            for (int k = _p; k < n; k++)
+            {
+                double a = _u[k];
+                double b = _u[k + 1];
+
+                if (!(b > a))
+                {
+                    continue;
+                }
+
+                signedArea += exactSinglePass
+                    ? GaussAreaSpan(k, a, b, xs, ys, scratch)
+                    : IntegrateAreaSpan(k, a, b, 0, xs, ys, scale, scratch);
+            }
+
+            Point2DInSpan(Span(Start), Start, xs, ys, scratch, out double xStart, out double yStart);
+            Point2DInSpan(Span(End), End, xs, ys, scratch, out double xEnd, out double yEnd);
+            signedArea += 0.5 * (xEnd * yStart - yEnd * xStart);
+            return Math.Abs(signedArea);
+        }
 
         /// <summary>The length of the whole spline.</summary>
         internal double Length
@@ -691,6 +770,118 @@ namespace GeometryHelper.Dxf
             }
 
             return h * sum;
+        }
+
+        private double AreaIntegrandInSpan(int span, double t, double[] xs, double[] ys, BasisScratch scratch)
+        {
+            Derivatives(span, t, 1, scratch);
+            double[,] ders = scratch.Ders;
+            double ax = 0.0,
+                ay = 0.0,
+                aw = 0.0,
+                dx = 0.0,
+                dy = 0.0;
+
+            for (int j = 0; j <= _p; j++)
+            {
+                int i = span - _p + j;
+                double w = _w[i];
+                double n0 = ders[0, j] * w;
+                double n1 = ders[1, j] * w;
+                double px = xs[i];
+                double py = ys[i];
+                ax += n0 * px;
+                ay += n0 * py;
+                aw += n0;
+                dx += n1 * px;
+                dy += n1 * py;
+            }
+
+            // (x * y' - y * x') / 2 simplifies to (ax * dy - ay * dx) / (2 * aw^2) because the dw terms cancel identically.
+            return aw == 0.0 ? 0.0 : 0.5 * (ax * dy - ay * dx) / (aw * aw);
+        }
+
+        private void Point2DInSpan(
+            int span,
+            double t,
+            double[] xs,
+            double[] ys,
+            BasisScratch scratch,
+            out double x,
+            out double y
+        )
+        {
+            Derivatives(span, t, 0, scratch);
+            double[,] ders = scratch.Ders;
+            double ax = 0.0,
+                ay = 0.0,
+                aw = 0.0;
+
+            for (int j = 0; j <= _p; j++)
+            {
+                int i = span - _p + j;
+                double n0 = ders[0, j] * _w[i];
+                ax += n0 * xs[i];
+                ay += n0 * ys[i];
+                aw += n0;
+            }
+
+            if (aw == 0.0)
+            {
+                x = 0.0;
+                y = 0.0;
+                return;
+            }
+
+            x = ax / aw;
+            y = ay / aw;
+        }
+
+        private double GaussAreaSpan(int span, double a, double b, double[] xs, double[] ys, BasisScratch scratch)
+        {
+            double h = 0.5 * (b - a);
+            double m = 0.5 * (a + b);
+            double sum = 0.0;
+
+            for (int i = 0; i < Nodes.Length; i++)
+            {
+                sum += NodeWeights[i] * AreaIntegrandInSpan(span, m + h * Nodes[i], xs, ys, scratch);
+            }
+
+            return h * sum;
+        }
+
+        private double IntegrateAreaSpan(
+            int span,
+            double a,
+            double b,
+            int depth,
+            double[] xs,
+            double[] ys,
+            double scale,
+            BasisScratch scratch
+        )
+        {
+            double whole = GaussAreaSpan(span, a, b, xs, ys, scratch);
+            double middle = 0.5 * (a + b);
+            double halves =
+                GaussAreaSpan(span, a, middle, xs, ys, scratch) + GaussAreaSpan(span, middle, b, xs, ys, scratch);
+            double reference = double.IsInfinity(scale) ? Math.Abs(halves) : Math.Max(scale, Math.Abs(halves));
+
+            if (
+                depth > 30
+                || middle == a
+                || middle == b
+                || !Guard.IsFinite(whole)
+                || !Guard.IsFinite(halves)
+                || Math.Abs(whole - halves) <= 1E-15 * reference
+            )
+            {
+                return halves;
+            }
+
+            return IntegrateAreaSpan(span, a, middle, depth + 1, xs, ys, scale, scratch)
+                + IntegrateAreaSpan(span, middle, b, depth + 1, xs, ys, scale, scratch);
         }
 
         private sealed class BasisScratch

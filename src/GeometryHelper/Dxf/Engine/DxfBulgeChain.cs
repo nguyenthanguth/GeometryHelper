@@ -168,14 +168,19 @@ namespace GeometryHelper.Dxf
                 int n = _points.Count;
                 double area = 0.0;
 
-                for (int i = 0; i < n; i++)
+                if (n >= 3)
                 {
-                    GeoPoint3 p = _points[i];
-                    GeoPoint3 q = _points[(i + 1) % n];
-                    area += p.X * q.Y - q.X * p.Y;
-                }
+                    GeoPoint3 origin = _points[0];
 
-                area *= 0.5;
+                    for (int i = 1; i + 1 < n; i++)
+                    {
+                        GeoPoint3 p = _points[i];
+                        GeoPoint3 q = _points[i + 1];
+                        area += (p.X - origin.X) * (q.Y - origin.Y) - (q.X - origin.X) * (p.Y - origin.Y);
+                    }
+
+                    area *= 0.5;
+                }
 
                 foreach (Segment segment in _segments)
                 {
