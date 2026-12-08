@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
 using Xunit;
 using static GeometryHelper.UnitTest.Dxf.DxfModel;
 
@@ -687,8 +688,29 @@ namespace GeometryHelper.UnitTest.Dxf
                     + G(100, "AcDbDimension", 2, "*D2", 70, 37, 100, "AcDbArcDimension", 40, 1.0)
             );
             Assert.Equal(
-                "40",
+                "37",
                 Record(As(older, "AC1032"), "ENTITIES", "ARC_DIMENSION").First(g => g.Key == 70).Value.Trim()
+            );
+
+            // A fresh DxfArcDimension appended to an R2018 drawing also writes group 70 = 37 (kind 5), matching AutoCAD 2021 DXFOUT.
+            var fresh = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "*D" };
+            fresh.BlockTable.Add(block);
+            var arcDim = new DxfArcDimension(
+                new GeoPoint3(200, 100, 0),
+                new GeoPoint3(240, 100, 0),
+                new GeoPoint3(200, 140, 0),
+                new GeoPoint3(230, 130, 0),
+                string.Empty,
+                fresh.DimStyleTable["Standard"]
+            )
+            {
+                DimBlock = block,
+            };
+            fresh.ModelSpace.AppendEntity(arcDim);
+            Assert.Equal(
+                "37",
+                Record(fresh.ToText(), "ENTITIES", "ARC_DIMENSION").First(g => g.Key == 70).Value.Trim()
             );
         }
 

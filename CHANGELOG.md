@@ -6,13 +6,17 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfDimension.SetDimstyleData` now applies stored dimension style values (including out-of-range real or integer values such as `DIMTXT` of `0` or `DIMDEC` of `12`), matching AutoCAD 2021's `.NET` `Dimension.SetDimstyleData`, while direct `DxfDimension` property setters (such as `Dimtxt = 0`, `Dimscale = -1` or `Dimdec = 12`) enforce AutoCAD 2021 bounds.
+
+**FIXED.** `DxfArcDimension` and DXF version conversion now write `AcDbDimension` group `70` kind `5` (such as `37` with bit `32`) in R2018 (`AC1032`) and every other version, matching AutoCAD 2021's `DXFOUT` and GeometryHelper's DWG reader.
+
 **FIXED.** `DxfArcDimension` now writes `AcDbArcDimension` group `70` (`IsPartial`) before groups `40` and `41` (`ArcStartParam`, `ArcEndParam`), matching AutoCAD 2021's `DXFOUT` group order (`70, 40, 41, 71, 16, 17`).
 
 **FIXED.** Opening an R2013 or R2018 DWG (`AC1027`/`AC1032`) saved by AutoCAD 2021 now preserves the closed and periodic flags of fit-point `SPLINE` entities (`70=1067` for closed periodic splines, `70=1065` for coincident-end non-periodic splines) instead of reading them as open (`70=1064`).
 
-**FIXED.** `DxfDatabase.SetDimstyleData` no longer throws `ArgumentOutOfRangeException` when a dimension style stores an out-of-range real variable (such as `DIMTXT` of `0` or a negative `DIMSCALE`): finite real variables outside AutoCAD 2021's header bounds are skipped so the header keeps its existing value while every valid variable of the style is applied, matching AutoCAD 2021's `Database.SetDimstyleData` and `-DIMSTYLE Restore`; direct header setters and out-of-range integer variables remain checked.
+**FIXED.** `DxfDatabase.SetDimstyleData` no longer throws `ArgumentOutOfRangeException` when a dimension style stores an out-of-range real variable (such as `DIMTXT` of `0` or a negative `DIMSCALE`): finite real variables outside AutoCAD 2021's header bounds are skipped so the header keeps its existing value while every valid variable of the style is applied, matching AutoCAD 2021's `Database.SetDimstyleData` (and `-DIMSTYLE Restore` for real values); direct header setters and out-of-range integer variables remain checked.
 
-- **FIXED.** Reading `ARC_DIMENSION` from R2018 (`AC1032`) DWG files now emits `AcDbDimension` group `70` kind `5` (matching AutoCAD 2021 across `AC1015`–`AC1032`), and writing dimension text (`DimensionText`) to DWG now decodes DXF caret escapes (`^J` to line feed) so multi-line `ARC_DIMENSION`, `LARGE_RADIAL_DIMENSION`, and other dimensions open identically in AutoCAD 2021 and round-trip without literal `^J` across `AC1015`–`AC1032`.
+**FIXED.** Reading `ARC_DIMENSION` from R2018 (`AC1032`) DWG files now emits `AcDbDimension` group `70` kind `5`, matching AutoCAD 2021 across `AC1015`–`AC1032`. Writing dimension text to DWG now decodes DXF caret escapes (`^J` to line feed) so multi-line dimensions round-trip without literal `^J`.
 
 **FIXED.** Saving to R12 keeps application names of up to 31 characters, as AutoCAD 2021 does (such as `ACAD_DSTYLE_DIMJAG_POSITION`, which `DIMJOGLINE` uses); a longer name, or one that clashes with another once cleaned, is cut to 26 characters, and every other symbol table stays cut at 26.
 

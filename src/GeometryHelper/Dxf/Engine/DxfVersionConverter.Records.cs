@@ -1065,7 +1065,7 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gives an arc dimension the kind the version writes in its group 70: 5, and 8 from R2018.</summary>
+        /// <summary>Gives an arc dimension the kind AutoCAD 2021 writes in its group 70: 5 in every version, its flags kept.</summary>
         private void ArcKind(Record record)
         {
             List<Group> groups = record.Groups;
@@ -1079,7 +1079,7 @@ namespace GeometryHelper.Dxf
 
             if (at >= 0 && Number(groups[at].Value, out int kind))
             {
-                groups[at] = Whole(70, (kind & ~15) | (_target >= 1032 ? 8 : 5));
+                groups[at] = Whole(70, (kind & ~15) | 5);
             }
         }
 

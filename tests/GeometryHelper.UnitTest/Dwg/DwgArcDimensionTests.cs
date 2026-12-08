@@ -265,6 +265,7 @@ namespace GeometryHelper.UnitTest.Dwg
                 21,
                 31,
                 1,
+                70,
                 71,
                 72,
                 41,
@@ -408,6 +409,45 @@ namespace GeometryHelper.UnitTest.Dwg
                 DxfArcDimension psDim = Assert.Single(after.PaperSpace.OfType<DxfArcDimension>());
                 Assert.Equal("Paper <>", psDim.DimensionText);
                 AssertPointEqual(new GeoPoint3(10, 10, 0), psDim.CenterPoint);
+            }
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1032")]
+        public void PlainLinearDimension_RoundTripsCaretEscapedTextThroughDwg(string version)
+        {
+            var db = new DxfDatabase("AC1032");
+            var dimBlock = new DxfBlockTableRecord { Name = "*D" };
+            db.BlockTable.Add(dimBlock);
+            dimBlock.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0)));
+
+            var linear = new DxfRotatedDimension(
+                0.0,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(100, 0, 0),
+                new GeoPoint3(50, 20, 0),
+                "A^2\nB <>",
+                db.DimStyleTable["Standard"]
+            )
+            {
+                DimBlock = dimBlock,
+            };
+            db.ModelSpace.AppendEntity(linear);
+
+            byte[] dxfRouteBytes = SaveDxfBytes(db, version);
+            byte[] dwgBytes = WriteDwgAndVerifyStreamingMatchesText(db, version);
+            byte[] dwgRouteBytes = DwgReader.ToDxf(dwgBytes);
+
+            DwgAnswerKey.Record dxfRec = Assert.Single(DwgAnswerKey.Parse(dxfRouteBytes), r => r.Type == "DIMENSION");
+            DwgAnswerKey.Record dwgRec = Assert.Single(DwgAnswerKey.Parse(dwgRouteBytes), r => r.Type == "DIMENSION");
+            AssertSubclassMatchesDxfRoute(dxfRec, dwgRec, "AcDbDimension", 1);
+
+            using (var ms = new MemoryStream(dwgBytes, false))
+            {
+                DxfDatabase after = DwgReader.Open(ms);
+                DxfRotatedDimension read = Assert.Single(after.ModelSpace.OfType<DxfRotatedDimension>());
+                Assert.Equal("A^2\nB <>", read.DimensionText);
             }
         }
     }
