@@ -557,28 +557,60 @@ namespace GeometryHelper.UnitTest.Dxf
             db.Dimaltrnd = 0.0;
             Assert.Equal(-2.0, db.Dimlfac);
 
-            // SetDimstyleData on a dimension enforces the same limits.
+            // SetDimstyleData on a dimension takes the stored record's values as AutoCAD 2021's .NET Dimension.SetDimstyleData does.
             DxfRotatedDimension dim = ByHandle<DxfRotatedDimension>(db, "61");
-            var bad = dim.GetDimstyleData();
+            DxfDimStyleTableRecord bad = dim.GetDimstyleData();
             bad.Dimtxt = 0.0;
-            ArgumentOutOfRangeException styleEx = Assert.Throws<ArgumentOutOfRangeException>(() =>
-                dim.SetDimstyleData(bad)
-            );
-            Assert.Equal("style", styleEx.ParamName);
-            Assert.Contains("DIMTXT", styleEx.Message, StringComparison.Ordinal);
-            Assert.Contains("above nought", styleEx.Message, StringComparison.Ordinal);
-            bad.Dimtxt = 2.5;
+            bad.Dimscale = -1.0;
+            bad.Dimasz = -2.0;
             bad.Dimlfac = 0.0;
-            Assert.Throws<ArgumentOutOfRangeException>(() => dim.SetDimstyleData(bad));
-            bad.Dimlfac = 1.0;
             bad.Dimtfac = 0.0;
-            Assert.Throws<ArgumentOutOfRangeException>(() => dim.SetDimstyleData(bad));
-            bad.Dimtfac = 1.0;
             bad.Dimaltf = -1.0;
-            Assert.Throws<ArgumentOutOfRangeException>(() => dim.SetDimstyleData(bad));
-            bad.Dimaltf = 25.4;
             bad.Dimrnd = -0.5;
-            Assert.Throws<ArgumentOutOfRangeException>(() => dim.SetDimstyleData(bad));
+            bad.Dimaltrnd = -1.0;
+            bad.Dimexe = 3.5;
+            bad.Dimdec = 12;
+            bad.Dimtad = 9;
+            bad.Dimzin = 99;
+            dim.SetDimstyleData(bad);
+
+            Assert.Equal(0.0, dim.Dimtxt);
+            Assert.Equal(-1.0, dim.Dimscale);
+            Assert.Equal(-2.0, dim.Dimasz);
+            Assert.Equal(0.0, dim.Dimlfac);
+            Assert.Equal(0.0, dim.Dimtfac);
+            Assert.Equal(-1.0, dim.Dimaltf);
+            Assert.Equal(-0.5, dim.Dimrnd);
+            Assert.Equal(-1.0, dim.Dimaltrnd);
+            Assert.Equal(3.5, dim.Dimexe);
+            Assert.Equal(12, dim.Dimdec);
+            Assert.Equal(9, dim.Dimtad);
+            Assert.Equal(99, dim.Dimzin);
+
+            // Direct setters on a dimension enforce AutoCAD 2021 bounds.
+            ArgumentOutOfRangeException dimTxtEx = Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimtxt = 0.0);
+            Assert.Equal("value", dimTxtEx.ParamName);
+            Assert.Contains("DIMTXT", dimTxtEx.Message, StringComparison.Ordinal);
+            Assert.Contains("above nought", dimTxtEx.Message, StringComparison.Ordinal);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimtxt = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimscale = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimasz = -2.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimlfac = 0.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimtfac = 0.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimaltf = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimrnd = -0.5);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimaltrnd = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimdec = 12);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimtad = 9);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimzin = 99);
+
+            // Valid direct values (including DIMSCALE = 0, negative DIMLFAC, zero DIMRND) are accepted.
+            dim.Dimscale = 0.0;
+            dim.Dimlfac = -2.0;
+            dim.Dimrnd = 0.0;
+            Assert.Equal(0.0, dim.Dimscale);
+            Assert.Equal(-2.0, dim.Dimlfac);
+            Assert.Equal(0.0, dim.Dimrnd);
         }
 
         #endregion

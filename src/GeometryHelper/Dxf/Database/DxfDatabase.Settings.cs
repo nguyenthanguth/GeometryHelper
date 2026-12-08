@@ -738,56 +738,29 @@ namespace GeometryHelper.Dxf
             Set(name, code, Numbers.Exact(value + 0.0));
         }
 
-        private static bool RealInBound(double value, Bound bound)
-        {
-            if (double.IsNaN(value) || double.IsInfinity(value))
-            {
-                return false;
-            }
-
-            if (bound == Bound.Positive)
-            {
-                return value > 0.0;
-            }
-
-            if (bound == Bound.NonNegative)
-            {
-                return value >= 0.0;
-            }
-
-            if (bound == Bound.NonZero)
-            {
-                return value != 0.0;
-            }
-
-            return true;
-        }
+        private static bool RealInBound(double value, Bound bound) =>
+            bound == Bound.Positive ? value > 0.0
+            : bound == Bound.NonNegative ? value >= 0.0
+            : bound == Bound.NonZero ? value != 0.0
+            : true;
 
         private static void CheckReal(string variable, double value, Bound bound, string parameter)
         {
-            string what = variable.Substring(1) + " has to be a finite number";
+            if (Guard.IsFinite(value) && RealInBound(value, bound))
+            {
+                return;
+            }
 
-            if (bound == Bound.Positive)
-            {
-                Guard.Positive(value, parameter, what + " above nought.");
-            }
-            else if (bound == Bound.NonNegative)
-            {
-                Guard.NonNegative(value, parameter, what + " of nought or more.");
-            }
-            else if (bound == Bound.NonZero)
-            {
-                Guard.Finite(value, parameter, what + " other than nought.");
-
-                if (value == 0.0)
-                {
-                    throw new ArgumentOutOfRangeException(parameter, value, what + " other than nought.");
-                }
-            }
-            else
-            {
-                Guard.Finite(value, parameter, what + ".");
-            }
+            string suffix =
+                bound == Bound.Positive ? " above nought."
+                : bound == Bound.NonNegative ? " of nought or more."
+                : bound == Bound.NonZero ? " other than nought."
+                : ".";
+            throw new ArgumentOutOfRangeException(
+                parameter,
+                value,
+                variable.Substring(1) + " has to be a finite number" + suffix
+            );
         }
 
         private void PutText(string name, int code, string value, string now, int since)

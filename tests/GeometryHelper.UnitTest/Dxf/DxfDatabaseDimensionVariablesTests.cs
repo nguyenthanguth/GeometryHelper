@@ -944,14 +944,13 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfRotatedDimension dim = ByHandle<DxfRotatedDimension>(db, "61");
             DxfDimStyleTableRecord data = dim.GetDimstyleData();
             data.Dimasz = 4.25;
-            data.Dimdec = 12;
-            Assert.Throws<ArgumentOutOfRangeException>(() => dim.SetDimstyleData(data));
-            data.Dimdec = 2;
-            data.Dimtxt = -1.0;
-            Assert.Throws<ArgumentOutOfRangeException>(() => dim.SetDimstyleData(data));
-            data.Dimtxt = 2.5;
             data.Dimblk = DxfDatabase.Parse(text).BlockTable["_DOT"];
             Assert.Throws<ArgumentException>(() => dim.SetDimstyleData(data));
+            Assert.Equal(text, db.ToText());
+
+            // Direct setters on a dimension refuse out-of-range values before writing anything.
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimdec = 12);
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimtxt = -1.0);
             Assert.Equal(text, db.ToText());
 
             string leaderText = DxfHatchLeaderDrawings.R2018;
