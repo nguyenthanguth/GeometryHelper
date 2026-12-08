@@ -226,7 +226,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void EN9_PreR2018Database_MultilineAttributeSetFromBlockAndAppendAttribute_DropsEmbedded101()
+        public void EN9_MultilineAttributeSetFromBlockAndAppendAttribute_KeepsEmbedded101FromR2000_R12DropsIt()
         {
             // R2000 (AC1015) to R2013 (AC1027) accept multiline attributes (written via ACAD_MLATT on save, as AutoCAD 2021
             // does); R12 (AC1009), which has no MTEXT or OBJECTS section, drops the embedded 101 on AppendAttribute and
