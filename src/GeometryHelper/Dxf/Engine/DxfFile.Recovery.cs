@@ -17,6 +17,12 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Whether this file carries handles of unread DWG object types left out by <see cref="Dwg.DwgReader"/>.</summary>
+        internal bool HasSkippedHandles => _skippedHandles != null && _skippedHandles.Count > 0;
+
+        /// <summary>The handles of unread DWG object types left out by <see cref="Dwg.DwgReader"/>; null when none were skipped.</summary>
+        internal HashSet<ulong> SkippedHandles => _skippedHandles;
+
         /// <summary>Whether the file has a TABLES section in which table records can be added.</summary>
         internal bool HasTables => Array.Exists(_sections, s => s.Name == "TABLES");
 
@@ -213,7 +219,7 @@ namespace GeometryHelper.Dxf
             {
                 foreach (Rec record in section.Name == "OBJECTS" ? Inside(section) : new List<Rec>())
                 {
-                    if (record.Type != "DICTIONARY" && record.Type != "ACDBDICTIONARYWDFLT")
+                    if (!IsDictionaryRecord(record))
                     {
                         continue;
                     }
@@ -223,108 +229,62 @@ namespace GeometryHelper.Dxf
                         handles = LiveHandles();
                     }
 
-                    var walk = new GroupWalk(record);
                     var found = new List<Tuple<DxfItem, int, int, string, string>>();
-                    bool own = false;
-                    bool braced = false;
-                    int index = 0;
-                    int name = -1;
-                    string named = null;
-                    string handle = null;
-
-                    while (walk.Next(out int code, out int start, out int end))
+                    WalkDictionaryEntries(record, out string handle, (nameIndex, pointerIndex, nameText, pointerText) =>
                     {
-                        string text =
-                            code == 5 || code == 100 || code == 3 || code == 350 || code == 360
-                                ? Text(record, start, end)
-                                : null;
-
-                        if (code == 5 && handle == null && !own)
+                        if (pointerIndex < 0)
                         {
-                            handle = text.Trim();
+                            found.Add(
+                                Tuple.Create<DxfItem, int, int, string, string>(null, nameIndex, 1, nameText, null)
+                            );
                         }
-                        else if (code == 1001)
+                        else if (nameIndex < 0)
                         {
-                            own = false;
-                        }
-                        else if (code == 100)
-                        {
-                            own = text.Trim() == "AcDbDictionary";
-                        }
-                        else if (code == 102)
-                        {
-                            braced = StartsWithBrace(record, start, end);
-                        }
-                        else if (own && !braced && (code == 3 || code == 350 || code == 360))
-                        {
-                            bool pointer = code != 3;
-
-                            if (name >= 0 && !pointer)
-                            {
-                                found.Add(Tuple.Create<DxfItem, int, int, string, string>(null, name, 1, named, null));
-                            }
-                            else if (
-                                pointer
-                                && (
-                                    name < 0
-                                    || !DxfRecovery.TryHex(text, out ulong pointed)
-                                    || pointed == 0
-                                    || !handles.Contains(pointed)
+                            found.Add(
+                                Tuple.Create<DxfItem, int, int, string, string>(
+                                    null,
+                                    pointerIndex,
+                                    1,
+                                    null,
+                                    pointerText
                                 )
-                            )
-                            {
-                                if (name < 0)
-                                {
-                                    found.Add(
-                                        Tuple.Create<DxfItem, int, int, string, string>(
-                                            null,
-                                            index,
-                                            1,
-                                            null,
-                                            text.Trim()
-                                        )
-                                    );
-                                }
-                                else if (index == name + 1)
-                                {
-                                    found.Add(
-                                        Tuple.Create<DxfItem, int, int, string, string>(
-                                            null,
-                                            name,
-                                            2,
-                                            named,
-                                            text.Trim()
-                                        )
-                                    );
-                                }
-                                else
-                                {
-                                    found.Add(
-                                        Tuple.Create<DxfItem, int, int, string, string>(null, name, 1, named, null)
-                                    );
-                                    found.Add(
-                                        Tuple.Create<DxfItem, int, int, string, string>(
-                                            null,
-                                            index,
-                                            1,
-                                            null,
-                                            text.Trim()
-                                        )
-                                    );
-                                }
-                            }
-
-                            name = pointer ? -1 : index;
-                            named = pointer ? null : text;
+                            );
                         }
-
-                        index++;
-                    }
-
-                    if (name >= 0)
-                    {
-                        found.Add(Tuple.Create<DxfItem, int, int, string, string>(null, name, 1, named, null));
-                    }
+                        else if (
+                            !DxfRecovery.TryHex(pointerText, out ulong pointed)
+                            || pointed == 0
+                            || !handles.Contains(pointed)
+                        )
+                        {
+                            if (pointerIndex == nameIndex + 1)
+                            {
+                                found.Add(
+                                    Tuple.Create<DxfItem, int, int, string, string>(
+                                        null,
+                                        nameIndex,
+                                        2,
+                                        nameText,
+                                        pointerText
+                                    )
+                                );
+                            }
+                            else
+                            {
+                                found.Add(
+                                    Tuple.Create<DxfItem, int, int, string, string>(null, nameIndex, 1, nameText, null)
+                                );
+                                found.Add(
+                                    Tuple.Create<DxfItem, int, int, string, string>(
+                                        null,
+                                        pointerIndex,
+                                        1,
+                                        null,
+                                        pointerText
+                                    )
+                                );
+                            }
+                        }
+                    });
 
                     DxfItem item = found.Count > 0 ? ObjectItem(handle) : null;
 
@@ -338,10 +298,205 @@ namespace GeometryHelper.Dxf
             return broken;
         }
 
-        /// <summary>The non-zero handles of every live record across TABLES, BLOCKS, ENTITIES and OBJECTS, plus handles of unread DWG object types left out by <see cref="Dwg.DwgReader"/>.</summary>
-        private HashSet<ulong> LiveHandles()
+        /// <summary>Whether any dictionary in OBJECTS has an entry pointing at a handle in <paramref name="skipped"/> that no live record holds.</summary>
+        internal bool HasSkippedDictionaryEntries(HashSet<ulong> skipped)
         {
-            var handles = _skippedHandles != null ? new HashSet<ulong>(_skippedHandles) : new HashSet<ulong>();
+            if (skipped == null || skipped.Count == 0)
+            {
+                return false;
+            }
+
+            HashSet<ulong> live = null;
+
+            foreach (Section section in _sections)
+            {
+                if (section.Name != "OBJECTS")
+                {
+                    continue;
+                }
+
+                foreach (Rec record in Inside(section))
+                {
+                    if (!IsDictionaryRecord(record))
+                    {
+                        continue;
+                    }
+
+                    bool hit = false;
+                    WalkDictionaryEntries(record, out _, (nameIndex, pointerIndex, _, pointerText) =>
+                    {
+                        if (
+                            !hit
+                            && nameIndex >= 0
+                            && pointerIndex >= 0
+                            && DxfRecovery.TryHex(pointerText, out ulong pointed)
+                            && pointed != 0
+                            && skipped.Contains(pointed)
+                        )
+                        {
+                            if (live == null)
+                            {
+                                live = LiveHandles(false);
+                            }
+
+                            if (!live.Contains(pointed))
+                            {
+                                hit = true;
+                            }
+                        }
+                    });
+
+                    if (hit)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Removes every paired dictionary entry (name 3 + pointer 350/360) in OBJECTS whose target handle is in
+        /// <paramref name="skipped"/> and not held by any live record, keeping every other byte of the file verbatim.
+        /// </summary>
+        internal void RemoveSkippedDictionaryEntries(HashSet<ulong> skipped)
+        {
+            if (skipped == null || skipped.Count == 0)
+            {
+                return;
+            }
+
+            HashSet<ulong> live = LiveHandles(false);
+
+            foreach (Section section in _sections)
+            {
+                if (section.Name != "OBJECTS")
+                {
+                    continue;
+                }
+
+                VisitInside(section, (Rec record, out Rec? now) =>
+                {
+                    if (!IsDictionaryRecord(record))
+                    {
+                        now = null;
+                        return false;
+                    }
+
+                    HashSet<int> drop = null;
+                    WalkDictionaryEntries(record, out _, (nameIndex, pointerIndex, _, pointerText) =>
+                    {
+                        if (
+                            nameIndex >= 0
+                            && pointerIndex >= 0
+                            && DxfRecovery.TryHex(pointerText, out ulong pointed)
+                            && pointed != 0
+                            && skipped.Contains(pointed)
+                            && !live.Contains(pointed)
+                        )
+                        {
+                            (drop ?? (drop = new HashSet<int>())).Add(nameIndex);
+                            drop.Add(pointerIndex);
+                        }
+                    });
+
+                    if (drop == null)
+                    {
+                        now = null;
+                        return false;
+                    }
+
+                    List<Pair> pairs = PairsOf(record);
+                    var b = new Builder(this);
+                    int counted = 0;
+
+                    for (int i = 0; i < pairs.Count; i++)
+                    {
+                        if (i == 0 || pairs[i].Code == 999 || !drop.Contains(counted++))
+                        {
+                            b.Raw(record, pairs[i]);
+                        }
+                    }
+
+                    now = b.Done(record.Type);
+                    return true;
+                });
+            }
+        }
+
+        private static bool IsDictionaryRecord(Rec record) =>
+            record.Type == "DICTIONARY" || record.Type == "ACDBDICTIONARYWDFLT";
+
+        /// <summary>
+        /// Walks the <c>AcDbDictionary</c> name (3) and pointer (350/360) entries of one dictionary record, giving each
+        /// entry's group indices (or -1 when half of a pair is missing), name text and trimmed pointer text, and the
+        /// record's own handle (group 5).
+        /// </summary>
+        private void WalkDictionaryEntries(Rec record, out string handle, Action<int, int, string, string> visit)
+        {
+            var walk = new GroupWalk(record);
+            bool own = false;
+            bool braced = false;
+            int index = 0;
+            int name = -1;
+            string named = null;
+            handle = null;
+
+            while (walk.Next(out int code, out int start, out int end))
+            {
+                string text =
+                    code == 5 || code == 100 || code == 3 || code == 350 || code == 360
+                        ? Text(record, start, end)
+                        : null;
+
+                if (code == 5 && handle == null && !own)
+                {
+                    handle = text.Trim();
+                }
+                else if (code == 1001)
+                {
+                    own = false;
+                }
+                else if (code == 100)
+                {
+                    own = text.Trim() == "AcDbDictionary";
+                }
+                else if (code == 102)
+                {
+                    braced = StartsWithBrace(record, start, end);
+                }
+                else if (own && !braced && (code == 3 || code == 350 || code == 360))
+                {
+                    bool pointer = code != 3;
+
+                    if (name >= 0 && !pointer)
+                    {
+                        visit(name, -1, named, null);
+                    }
+                    else if (pointer)
+                    {
+                        visit(name, index, named, text.Trim());
+                    }
+
+                    name = pointer ? -1 : index;
+                    named = pointer ? null : text;
+                }
+
+                index++;
+            }
+
+            if (name >= 0)
+            {
+                visit(name, -1, named, null);
+            }
+        }
+
+        /// <summary>The non-zero handles of every live record across TABLES, BLOCKS, ENTITIES and OBJECTS, optionally including handles of unread DWG object types left out by <see cref="Dwg.DwgReader"/>.</summary>
+        private HashSet<ulong> LiveHandles(bool includeSkipped = true)
+        {
+            var handles =
+                includeSkipped && _skippedHandles != null ? new HashSet<ulong>(_skippedHandles) : new HashSet<ulong>();
 
             foreach (Section section in _sections)
             {

@@ -7,18 +7,19 @@ namespace GeometryHelper.Dxf
     {
         /// <summary>
         /// The drawing's file as it is saved when it holds tables or table styles written in this session that AutoCAD 2021 would
-        /// have to build the round trip of when it reads the file: a copy of the file in which each such table has its
-        /// TABLECONTENT, TABLEGEOMETRY and extension dictionary (<see cref="DxfTable"/>) and each such style, and the style a
-        /// table names, its map of cell styles (<see cref="DxfTableStyle"/>). The drawing itself is not changed. Null where there
-        /// is nothing to make: no table or style written, a drawing before R2007, or every one written already has its own.
+        /// have to build the round trip of when it reads the file, embedded multiline attributes downgraded for pre-R2018 DXF, or
+        /// dictionary entries pointing at unread DWG object handles left out by <see cref="Dwg.DwgReader"/> (omitted from the
+        /// saved DXF so the saved file holds no dangling entries): a copy of the file with those adjustments applied. The drawing
+        /// itself is not changed. Null where nothing needs to be adjusted (so drawings without skipped objects keep identical bytes).
         /// </summary>
         private DxfFile Completed(int target = 0)
         {
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
             bool needTables = File.Supports(1021);
+            bool needSkipped = File.HasSkippedHandles;
             bool needMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032 && File.HasEmbeddedMTextAttribute();
 
-            if (!needTables && !needMlatt)
+            if (!needTables && !needSkipped && !needMlatt)
             {
                 return null;
             }
@@ -39,6 +40,16 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFile made = needTables ? Complete() : null;
+
+            if (needSkipped && (made ?? File).HasSkippedDictionaryEntries(File.SkippedHandles))
+            {
+                if (made == null)
+                {
+                    made = File.CopyRaw();
+                }
+
+                made.RemoveSkippedDictionaryEntries(File.SkippedHandles);
+            }
 
             if (needMlatt)
             {
