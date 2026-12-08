@@ -2952,26 +2952,29 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// An IMAGEDEF written into the drawing, made in code or brought with a copy: its class listed and counted, and the
-        /// variables of images (ACAD_IMAGE_VARS) made where the drawing has none, as AutoCAD 2021 gives a drawing it opens with
-        /// images: frames shown (70 of 1), pictures finely (71 of 1), no unit (72 of 0), its class listed.
+        /// variables of images (ACAD_IMAGE_VARS) made where the drawing has none, as AutoCAD 2021 makes them for a drawing
+        /// with images: frames shown (70 of 1), pictures finely (71 of 1), the unit of the drawing from <c>$INSUNITS</c> (72),
+        /// its class listed.
         /// </summary>
         internal void ImageDefWritten()
         {
             AddClass("IMAGEDEF", "AcDbRasterImageDef", 0, "ISM", 1);
             CountClass("IMAGEDEF");
-            ImageVariables(0);
+            ImageVariables();
         }
 
         /// <summary>
         /// The variables of images (ACAD_IMAGE_VARS) made where the drawing has none: frames shown (70 of 1), pictures finely
-        /// (71 of 1), the unit given (72), its class listed and counted. Nothing where the drawing has them or no dictionary.
+        /// (71 of 1), the unit of the drawing from <c>$INSUNITS</c> (72), its class listed and counted. Nothing where the
+        /// drawing already has them or has no named object dictionary.
         /// </summary>
-        internal void ImageVariables(int units)
+        internal void ImageVariables()
         {
             DxfDBDictionary root = Database?.NamedObjectsDictionary;
 
             if (root != null && !root.Contains("ACAD_IMAGE_VARS"))
             {
+                int units = DxfRasterVariables.UnitNumber(Database.Insunits);
                 root.Add("ACAD_IMAGE_VARS", "RASTERVARIABLES", b =>
                 {
                     b.Group(100, "AcDbRasterVariables");

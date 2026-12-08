@@ -111,9 +111,9 @@ They are made as AutoCAD 2021's API makes them, as the example above shows.
   changeable through `IsLoaded`), a
   pixel (1, 1) in no unit until set. A definition added under a name the dictionary has is refused, as AutoCAD 2021's
   `SetAt` erases the one there and leaves its images out of the file it writes.
-- **The drawing** is given its variables of images (ACAD_IMAGE_VARS: frames shown, pictures finely, no unit) and of
-  wipeouts (ACAD_WIPEOUT_VARS: frames shown) where it has none, as AutoCAD gives a drawing it opens, and the CLASS rows of
-  each class written, counted.
+- **The drawing** is given its variables of images (ACAD_IMAGE_VARS: frames shown, pictures finely, and the unit of the
+  drawing from `$INSUNITS`, as AutoCAD numbers it in group 72) and of wipeouts (ACAD_WIPEOUT_VARS: frames shown) where it
+  has none, and the CLASS rows of each class written, counted.
 - **The image** is written as AutoCAD 2021 writes one given its definition: shown and clipped by the whole picture (70 of
   7, 280 of 0), its brightness and contrast 50. Appended to a block of the definition's drawing (model space, paper space
   or a block placed by INSERTs), it is given its IMAGEDEF_REACTOR, as AutoCAD's `AssociateRasterDef` gives one, owned by
