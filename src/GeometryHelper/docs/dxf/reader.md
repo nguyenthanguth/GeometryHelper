@@ -248,7 +248,7 @@ left out, and `\M+1A4A1`, kept as written in a TEXT, is the letter of its first 
 it. The pieces of 250 characters an MTEXT is written in (group 3) run on into its last (1). In both, the special
 characters are read from the left as AutoCAD reads them: %%c, %%d and %%p, in either case, are the diameter (∅, U+2205),
 degree and plus-minus signs, so `%%c20 at 45%%d` is `∅20 at 45°`; in a TEXT %%% is a per cent sign, so `50%%%d` is `50%d`,
-and %%nnn, three digits, the character of that code, `%%065` an A (with `%%000` kept as written), where an MTEXT keeps both as written, as AutoCAD 2021's
+and %%nnn, one to three digits, the character of that code, `%%65` and `%%065` an A and `%%1234` a `{` followed by `4` (with zero codes such as `%%000` kept as written), where an MTEXT keeps both as written, as AutoCAD 2021's
 `Text` gives them and draws them (an MTEXT `x%%%y` 10 high is 46.7 wide, a TEXT of it 26.7, as wide as `x%y`); %%u, %%o
 and any other are kept as written. A letter written as an
 escape, `\U+00E9`, is the letter, as in a name, and so is the text `\U+0041` written in the words, which reads as an A: the

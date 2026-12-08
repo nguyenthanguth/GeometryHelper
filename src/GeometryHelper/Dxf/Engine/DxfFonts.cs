@@ -436,8 +436,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The letters of the words of a TEXT, ATTRIB or ATTDEF measured in a font, as AutoCAD 2021 lays them out: %%c, %%d and
         /// %%p the diameter, degree and plus-minus signs (U+2205, U+00B0 and U+00B1 of a unifont, 129, 127 and 128 of a font of
-        /// shapes, and of a TrueType font U+00B0, U+00B1 and its U+2205, else its U+00D8), %%% a per cent sign, %%nnn the letter
-        /// of that number; a letter the font has not drawn as its question mark. Beside a big font that is read, each letter
+        /// shapes, and of a TrueType font U+00B0, U+00B1 and its U+2205, else its U+00D8), %%% a per cent sign, %%nnn (one to
+        /// three digits) the letter of that number; a letter the font has not drawn as its question mark. Beside a big font that is read, each letter
         /// from the font or the big font as <see cref="Pick"/> says, a letter neither has drawn as the big font's question mark
         /// where it has one and else the font's, and the first letter of the font after letters of the big font that puts its
         /// pen down where it starts inked too where they began, as AutoCAD 2021 boxes it (check F3): txt and gbcbig "中A" 4
@@ -477,15 +477,9 @@ namespace GeometryHelper.Dxf
                         number = code == '%' ? '%' : Sign(font, code);
                         i += 3;
                     }
-                    else if (
-                        i + 4 < words.Length
-                        && IsDigit(words[i + 2])
-                        && IsDigit(words[i + 3])
-                        && IsDigit(words[i + 4])
-                    )
+                    else if (DxfReader.TryReadControlCodeNumber(words, i, out number, out int consumed))
                     {
-                        number = ((words[i + 2] - '0') * 100) + ((words[i + 3] - '0') * 10) + (words[i + 4] - '0');
-                        i += 5;
+                        i += consumed;
                     }
                     else
                     {
@@ -1289,8 +1283,6 @@ namespace GeometryHelper.Dxf
 
             return Drawn(line, font, big, numbers, drawn, 1.0, height, false) ? line : null;
         }
-
-        private static bool IsDigit(char c) => c >= '0' && c <= '9';
 
         /// <summary>The number of a sign of %%c, %%d or %%p in a font: U+2205, U+00B0 and U+00B1 of a unifont, 129, 127 and 128 of a font of shapes, and of a TrueType font U+2205 where it has one and U+00D8 where it has not, as AutoCAD 2021 draws them (checks F1a and F2: Arial's U+00D8, isocpeur.ttf's U+2205).</summary>
         private static int Sign(DxfFont font, char code)

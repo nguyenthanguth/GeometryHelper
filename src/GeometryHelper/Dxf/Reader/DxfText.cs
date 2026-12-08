@@ -211,7 +211,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the words: a TEXT's as written, an MTEXT's with its formatting taken out and its paragraphs (\P) a line feed
         /// apart. In both, %%c, %%d and %%p (either case) are the diameter (∅, U+2205), degree and plus-minus signs; in a
-        /// TEXT %%% is a per cent sign and %%nnn the character of the code nnn, which an MTEXT keeps as written, as AutoCAD 2021
+        /// TEXT %%% is a per cent sign and %%nnn (one to three digits) the character of the code nnn, which an MTEXT keeps as written, as AutoCAD 2021
         /// does; an MTEXT's <c>\~</c> is the space that does not break, U+00A0; a letter written as an escape,
         /// <c>\U+00E9</c>, is the letter, and so is the text <c>\U+0041</c> written in the words, which reads as A, an MTEXT's escapes read before its formatting, as
         /// AutoCAD 2021 reads them: <c>\\U+0110</c> is a backslash and Đ, <c>\U+005CP</c> a new line; a control character in
