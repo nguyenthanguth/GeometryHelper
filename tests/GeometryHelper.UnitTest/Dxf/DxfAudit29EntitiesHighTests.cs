@@ -228,6 +228,9 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void EN9_PreR2018Database_MultilineAttributeSetFromBlockAndAppendAttribute_DropsEmbedded101()
         {
+            // R2000 (AC1015) to R2013 (AC1027) accept multiline attributes (written via ACAD_MLATT on save, as AutoCAD 2021
+            // does); R12 (AC1009), which has no MTEXT or OBJECTS section, drops the embedded 101 on AppendAttribute and
+            // SetAttributeFromBlock.
             var db = new DxfDatabase("AC1027");
             var block = new DxfBlockTableRecord { Name = "B" };
             db.BlockTable.Add(block);
@@ -239,20 +242,34 @@ namespace GeometryHelper.UnitTest.Dxf
             var insert = new DxfBlockReference(new GeoPoint3(0.0, 0.0, 0.0), block);
             db.ModelSpace.AppendEntity(insert);
 
-            // 1. AppendAttribute with an in-memory multiline ATTRIB into R2013 drawing
             var multilineAttrib = new DxfAttributeReference(new GeoPoint3(0.0, 0.0, 0.0), "A", "T", null);
             multilineAttrib.IsMTextAttribute = true;
             multilineAttrib.MTextAttribute = new DxfMText { Contents = @"A\PB" };
             insert.AttributeCollection.AppendAttribute(multilineAttrib);
 
-            Assert.DoesNotContain(OwnGroups(multilineAttrib), g => g.TypeCode == 101);
-            Assert.False(multilineAttrib.IsMTextAttribute);
+            Assert.True(multilineAttrib.IsMTextAttribute);
+            Assert.Equal(@"A\PB", multilineAttrib.MTextAttribute.Contents);
 
-            // 2. SetAttributeFromBlock using a multiline ATTDEF (in-memory) on a resident R2013 ATTRIB
             multilineAttrib.SetAttributeFromBlock(def, GeoTransform3.Identity);
 
-            Assert.DoesNotContain(OwnGroups(multilineAttrib), g => g.TypeCode == 101);
-            Assert.False(multilineAttrib.IsMTextAttribute);
+            Assert.True(multilineAttrib.IsMTextAttribute);
+            Assert.Equal(@"Line1\PLine2", multilineAttrib.MTextAttribute.Contents);
+
+            // In R12 (AC1009), AppendAttribute and SetAttributeFromBlock drop embedded 101.
+            DxfDatabase r12 = DxfDatabase.Parse(DxfFileEzdxfDrawings.R12);
+            DxfBlockReference r12Insert = r12.ModelSpace.OfType<DxfBlockReference>().First();
+            var r12Attrib = new DxfAttributeReference(new GeoPoint3(0.0, 0.0, 0.0), "A", "T", null);
+            r12Attrib.IsMTextAttribute = true;
+            r12Attrib.MTextAttribute = new DxfMText { Contents = @"A\PB" };
+            r12Insert.AttributeCollection.AppendAttribute(r12Attrib);
+
+            Assert.DoesNotContain(OwnGroups(r12Attrib), g => g.TypeCode == 101);
+            Assert.False(r12Attrib.IsMTextAttribute);
+
+            r12Attrib.SetAttributeFromBlock(def, GeoTransform3.Identity);
+
+            Assert.DoesNotContain(OwnGroups(r12Attrib), g => g.TypeCode == 101);
+            Assert.False(r12Attrib.IsMTextAttribute);
         }
 
         [Fact]

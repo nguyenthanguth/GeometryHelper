@@ -286,7 +286,9 @@ namespace GeometryHelper.Dxf
                 Whole(280, 1),
             };
             body.AddRange(data);
-            _added.Add(new Record { Groups = body });
+            var xrecord = new Record { Groups = body };
+            _added.Add(xrecord);
+            ObjectsByHandle()[xrecordHandle] = xrecord;
 
             if (dictionary != null)
             {
@@ -310,6 +312,7 @@ namespace GeometryHelper.Dxf
                 }
             );
             _added.Add(made);
+            ObjectsByHandle()[dictionaryHandle] = made;
             AttachExtensionDictionary(entity, dictionaryHandle);
         }
 
