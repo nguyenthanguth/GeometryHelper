@@ -880,43 +880,52 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Refuses a value of a dimension variable set directly on an entity (a dimension or a leader) that AutoCAD 2021's .NET
-        /// API refuses: a whole number out of AutoCAD's entity range (0 to 8 for <c>DIMADEC</c>, 0 to 4 for <c>DIMAUNIT</c>, 0 to
-        /// 15 for <c>DIMAZIN</c>, unbounded for <c>DIMATFIT</c> and <c>DIMTMOVE</c>, and the header's range for the rest), a
-        /// non-finite real, a zero or negative <c>DIMTXT</c>, <c>DIMTFAC</c> or <c>DIMALTF</c>, a zero <c>DIMLFAC</c>, or a
-        /// negative <c>DIMASZ</c>, <c>DIMDLE</c>, <c>DIMDLI</c>, <c>DIMEXE</c>, <c>DIMEXO</c>, <c>DIMSCALE</c>, <c>DIMRND</c>,
-        /// <c>DIMALTRND</c> or <c>DIMTSZ</c>.
+        /// Refuses a value of a dimension variable that AutoCAD 2021 does not take in the header (SETVAR): a whole number out of
+        /// its header range (including <c>DIMADEC</c> -1 to 8, <c>DIMAUNIT</c> and <c>DIMAZIN</c> 0 to 3, <c>DIMATFIT</c> 0 to 3,
+        /// <c>DIMTMOVE</c> 0 to 2), a non-finite real, a zero or negative <c>DIMTXT</c>, <c>DIMTFAC</c> or <c>DIMALTF</c>, a zero
+        /// <c>DIMLFAC</c>, or a negative <c>DIMASZ</c>, <c>DIMDLE</c>, <c>DIMDLI</c>, <c>DIMEXE</c>, <c>DIMEXO</c>,
+        /// <c>DIMSCALE</c>, <c>DIMRND</c>, <c>DIMALTRND</c> or <c>DIMTSZ</c>.
         /// </summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is out of AutoCAD 2021's range.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is out of AutoCAD 2021's header range.</exception>
         internal static void CheckDimRange(DxfDimVariable variable, object value, string parameter)
         {
             DimHeader header = DimHeaders[variable.Name];
 
             if (header.Kind == DxfDimKind.Whole)
             {
-                switch (header.Name)
-                {
-                    case "Dimatfit":
-                    case "Dimtmove":
-                        return;
-                    case "Dimadec":
-                        InRange((int)value, 0, 8, parameter);
-                        return;
-                    case "Dimaunit":
-                        InRange((int)value, 0, 4, parameter);
-                        return;
-                    case "Dimazin":
-                        InRange((int)value, 0, 15, parameter);
-                        return;
-                    default:
-                        InRange((int)value, header.Least, header.Most, parameter);
-                        return;
-                }
+                InRange((int)value, header.Least, header.Most, parameter);
             }
-
-            if (header.Kind == DxfDimKind.Real)
+            else if (header.Kind == DxfDimKind.Real)
             {
                 CheckReal(header.Variable, (double)value, header.Bound, parameter);
+            }
+        }
+
+        /// <summary>
+        /// Refuses a value of a dimension variable set directly on an entity (a dimension or a leader) that AutoCAD 2021's .NET
+        /// API refuses: 0 to 8 for <c>DIMADEC</c> (refusing -1), 0 to 4 for <c>DIMAUNIT</c>, 0 to 15 for <c>DIMAZIN</c>,
+        /// unbounded for <c>DIMATFIT</c> and <c>DIMTMOVE</c>, and <see cref="CheckDimRange"/> for every other variable.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is out of AutoCAD 2021's .NET entity range.</exception>
+        internal static void CheckEntityDimRange(DxfDimVariable variable, object value, string parameter)
+        {
+            switch (variable.Name)
+            {
+                case "Dimatfit":
+                case "Dimtmove":
+                    return;
+                case "Dimadec":
+                    InRange((int)value, 0, 8, parameter);
+                    return;
+                case "Dimaunit":
+                    InRange((int)value, 0, 4, parameter);
+                    return;
+                case "Dimazin":
+                    InRange((int)value, 0, 15, parameter);
+                    return;
+                default:
+                    CheckDimRange(variable, value, parameter);
+                    return;
             }
         }
 

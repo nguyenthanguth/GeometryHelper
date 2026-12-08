@@ -192,6 +192,13 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentException>(() => frame.SetDimstyleData(invalid));
             Assert.Equal(before, db.ToText());
 
+            // ZEROSTYLE (DIMASZ 0, DIMTXT 0): pins exact ACAD DSTYLE override list measured in AutoCAD 2021.
+            DxfDimStyleTableRecord zero = frame.GetDimstyleData();
+            zero.Dimasz = 0.0;
+            zero.Dimtxt = 0.0;
+            frame.SetDimstyleData(zero);
+            Assert.Equal("1000:DSTYLE 1002:{ 1070:41 1040:0 1070:140 1040:0 1002:}", Dstyle(frame));
+
             // Stored out-of-range reals and whole numbers are taken as overrides, matching AutoCAD 2021's FeatureControlFrame.SetDimstyleData.
             DxfDimStyleTableRecord stored = frame.GetDimstyleData();
             stored.Dimtxt = 0.0;
@@ -207,6 +214,10 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(-1.0, read.Dimscale);
             Assert.Equal(12, read.Dimdec);
             Assert.Equal(99, read.Dimzin);
+            Assert.Equal(
+                "1000:DSTYLE 1002:{ 1070:41 1040:0 1070:140 1040:0 1070:40 1040:-1 1070:78 1070:99 1070:271 1070:12 1002:}",
+                Dstyle(frame)
+            );
         }
     }
 }

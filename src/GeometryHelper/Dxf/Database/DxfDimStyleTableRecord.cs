@@ -1188,7 +1188,7 @@ namespace GeometryHelper.Dxf
 
             var changes = new List<KeyValuePair<DxfDimVariable, object>>();
             DxfFile file = entity.Item.File;
-            bool r12 = !file.HasMarkers;
+            bool r12 = allowNonResidentReference && !file.HasMarkers;
 
             foreach (DxfDimVariable variable in DxfDimVariable.All)
             {

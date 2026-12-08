@@ -2665,7 +2665,7 @@ namespace GeometryHelper.Dxf
         {
             if (checkRange)
             {
-                DxfDatabase.CheckDimRange(variable, value, nameof(value));
+                DxfDatabase.CheckEntityDimRange(variable, value, nameof(value));
             }
 
             if (variable.SameValue(value, Get(variable)) && !WritesAnew(variable))

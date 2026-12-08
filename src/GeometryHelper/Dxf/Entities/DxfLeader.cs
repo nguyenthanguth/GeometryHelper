@@ -976,7 +976,7 @@ namespace GeometryHelper.Dxf
             get => OverrideInteger(77, 0);
             set
             {
-                DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimtad"), value, nameof(value));
+                DxfDatabase.CheckEntityDimRange(DxfDimVariable.Named("Dimtad"), value, nameof(value));
                 SetOverrideInteger(77, value);
             }
         }
@@ -1972,7 +1972,7 @@ namespace GeometryHelper.Dxf
 
         private void SetReal(string name, int code, double value)
         {
-            DxfDatabase.CheckDimRange(DxfDimVariable.Named(name), value, nameof(value));
+            DxfDatabase.CheckEntityDimRange(DxfDimVariable.Named(name), value, nameof(value));
 
             if (
                 Same(value, OverrideReal(code, double.NaN))
