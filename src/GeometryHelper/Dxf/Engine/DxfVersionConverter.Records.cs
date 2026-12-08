@@ -71,11 +71,7 @@ namespace GeometryHelper.Dxf
                         ColumnHeight(record);
                     }
 
-                    if (_target < 1032)
-                    {
-                        Columns(record);
-                    }
-                    else if (_source < 1032)
+                    if (_target >= 1032 && _source < 1032)
                     {
                         ColumnsUp(record);
                     }
@@ -634,92 +630,6 @@ namespace GeometryHelper.Dxf
 
         #region Text
 
-        /// <summary>
-        /// Gives an MTEXT of R2018 in columns, whose columns are an embedded object after its text, the form of R2013 and
-        /// before: the columns' type, count, width, gutter and heights in its extended data of ACAD
-        /// (<c>ACAD_MTEXT_COLUMN_INFO_BEGIN</c>), the embedded object out. An MTEXT with no embedded object as it is.
-        /// </summary>
-        private void Columns(Record record)
-        {
-            List<Group> groups = record.Groups;
-
-            if (!Subclass(groups, "AcDbMText", out int start, out int end))
-            {
-                return;
-            }
-
-            int embedded = groups.FindIndex(start, end - start, g => g.Code == 101);
-
-            if (embedded < 0)
-            {
-                return;
-            }
-
-            string type = "2";
-            string count = "1";
-            string width = "0.0";
-            string gutter = "0.0";
-            string auto = "0";
-            string reversed = "0";
-            var heights = new List<string>();
-
-            for (int i = embedded + 1; i < end; i++)
-            {
-                switch (groups[i].Code)
-                {
-                    case 71:
-                        type = groups[i].Value.Trim();
-                        break;
-                    case 72:
-                        count = groups[i].Value.Trim();
-                        break;
-                    case 44:
-                        width = groups[i].Value;
-                        break;
-                    case 45:
-                        gutter = groups[i].Value;
-                        break;
-                    case 73:
-                        auto = groups[i].Value.Trim();
-                        break;
-                    case 74:
-                        reversed = groups[i].Value.Trim();
-                        break;
-                    case 46:
-                        heights.Add(groups[i].Value);
-                        break;
-                }
-            }
-
-            var info = new List<Group>
-            {
-                new Group(1000, "ACAD_MTEXT_COLUMN_INFO_BEGIN"),
-                Whole(1070, 75),
-                new Group(1070, type.PadLeft(_padded ? 6 : 0)),
-                Whole(1070, 79),
-                new Group(1070, auto.PadLeft(_padded ? 6 : 0)),
-                Whole(1070, 76),
-                new Group(1070, count.PadLeft(_padded ? 6 : 0)),
-                Whole(1070, 78),
-                new Group(1070, reversed.PadLeft(_padded ? 6 : 0)),
-                Whole(1070, 48),
-                new Group(1040, width),
-                Whole(1070, 49),
-                new Group(1040, gutter),
-                Whole(1070, 50),
-                Whole(1070, heights.Count),
-            };
-
-            foreach (string height in heights)
-            {
-                info.Add(new Group(1040, height));
-            }
-
-            info.Add(new Group(1000, "ACAD_MTEXT_COLUMN_INFO_END"));
-            groups.RemoveRange(embedded, end - embedded);
-            AppendAcadXData(groups, info);
-        }
-
         /// <summary>Appends <paramref name="data"/> to the record's <c>ACAD</c> extended data application, creating one if absent.</summary>
         private static void AppendAcadXData(List<Group> groups, List<Group> data)
         {
@@ -888,19 +798,23 @@ namespace GeometryHelper.Dxf
             groups.InsertRange(first < 0 ? groups.Count : first, data);
         }
 
-        /// <summary>Gives an MTEXT going to R2007 or later the height of its column (46) AutoCAD writes after its width (41), a nought where it has none.</summary>
+        /// <summary>
+        /// Gives an MTEXT going to R2007 or later the height of its column (46) AutoCAD writes after its width (41): from its
+        /// <c>ACAD_MTEXT_DEFINED_HEIGHT</c> extended data when present (stripping that pre-R2007 block), else nought.
+        /// </summary>
         private static void ColumnHeight(Record record)
         {
             List<Group> groups = record.Groups;
+            string defined = TakeDefinedHeightXData(groups);
 
             if (
                 Subclass(groups, "AcDbMText", out int start, out int end)
-                && !groups.Exists(g => g.Code == 46)
+                && groups.FindIndex(start, end - start, g => g.Code == 46) < 0
                 && groups.FindIndex(start, end - start, g => g.Code == 41) is int width
                 && width >= 0
             )
             {
-                groups.Insert(width + 1, new Group(46, "0.0"));
+                groups.Insert(width + 1, new Group(46, defined ?? "0.0"));
             }
         }
 

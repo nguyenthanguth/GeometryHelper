@@ -217,12 +217,12 @@ namespace GeometryHelper.UnitTest.Dxf
                 new[] { dynamic.GetColumnHeight(0), dynamic.GetColumnHeight(1), dynamic.GetColumnHeight(2) }
             );
 
-            // Dynamic columns of auto height write no count (72 of 0), as AutoCAD does: it is read back from the width of all.
+            // Dynamic columns of auto height write the column count in group 72, as AutoCAD 2021 writes it (72=3 for 3 columns).
             mtext.ColumnAutoHeight = true;
             mtext.ColumnFlowReversed = true;
             DxfMText auto = ByHandle<DxfMText>(DxfDatabase.Parse(db.ToText()), "73");
             Assert.Contains(
-                " 72\n0\n",
+                " 72\n3\n",
                 Records(db.ToText()).Single(r => HandleOf(r) == "73"),
                 StringComparison.Ordinal
             );

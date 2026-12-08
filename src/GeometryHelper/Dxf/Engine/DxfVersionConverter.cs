@@ -747,6 +747,11 @@ namespace GeometryHelper.Dxf
             RoundTripOf2007();
             MTextAttributes();
 
+            if (_target < 1032)
+            {
+                SplitColumns();
+            }
+
             // The data store of the file holds the bodies of R2013 and later, binary; no version before has it.
             if (_target < 1027)
             {
