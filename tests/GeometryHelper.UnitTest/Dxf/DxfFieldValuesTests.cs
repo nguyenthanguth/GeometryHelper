@@ -258,5 +258,273 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.EndsWith("100\nAcDbFieldList\n", record, StringComparison.Ordinal);
             Assert.Contains("  1\nFIELDLIST\n  2\nAcDbFieldList\n", db.ToText(), StringComparison.Ordinal);
         }
+
+        /// <summary>A TEXT in a drawing of a version holding children of every value kind (string, long, double, 2D/3D point, handle, date, blank) and a code over 250 characters.</summary>
+        private static DxfDatabase AllValueKinds(string version, out DxfDBText text, out DxfFieldDraft root)
+        {
+            var db = new DxfDatabase(version);
+            var circle = new DxfCircle { Center = new GeoPoint3(100, 100, 0), Radius = 10 };
+            db.ModelSpace.AppendEntity(circle);
+            text = new DxfDBText
+            {
+                TextString = "x",
+                Position = new GeoPoint3(0, 0, 0),
+                Height = 2.5,
+            };
+            db.ModelSpace.AppendEntity(text);
+
+            DxfFieldDraft textValue = Child(
+                "AcVar",
+                "\\AcVar DwgName",
+                "Grid A",
+                new DxfFieldValue { Type = 4, Text = "Grid A" }
+            );
+            textValue.Data.Add(new KeyValuePair<string, DxfFieldValue>("Variable", DxfFieldValue.Named("DwgName")));
+
+            DxfFieldDraft longValue = Child("AcExpr", "\\AcExpr 42", "42", new DxfFieldValue { Type = 1, Long = 42 });
+            longValue.Data.Add(
+                new KeyValuePair<string, DxfFieldValue>(
+                    "NegLong",
+                    new DxfFieldValue
+                    {
+                        Flags = 2,
+                        Type = 1,
+                        Long = -7,
+                    }
+                )
+            );
+
+            DxfFieldDraft doubleValue = Child(
+                "AcObjProp",
+                "\\AcObjProp Object(%<\\_ObjIdx 0>%).Area \\f \"%lu2%pr2\"",
+                "314.16",
+                new DxfFieldValue
+                {
+                    Type = 2,
+                    Double = Math.PI * 100.0,
+                    Unit = 2,
+                }
+            );
+            doubleValue.Objects.Add(circle.Handle);
+            doubleValue.Data.Add(
+                new KeyValuePair<string, DxfFieldValue>(
+                    "Whole",
+                    new DxfFieldValue
+                    {
+                        Flags = 2,
+                        Type = 2,
+                        Double = 42.0,
+                    }
+                )
+            );
+            doubleValue.Data.Add(
+                new KeyValuePair<string, DxfFieldValue>(
+                    "NegZero",
+                    new DxfFieldValue
+                    {
+                        Flags = 2,
+                        Type = 2,
+                        Double = -0.0,
+                    }
+                )
+            );
+
+            DxfFieldDraft point2d = Child(
+                "AcObjProp",
+                "\\AcObjProp Object(%<\\_ObjIdx 0>%).Position2D",
+                "12.50, 25.00",
+                new DxfFieldValue
+                {
+                    Type = 16,
+                    X = 12.5,
+                    Y = 25.0,
+                }
+            );
+            point2d.Objects.Add(circle.Handle);
+
+            DxfFieldDraft point3d = Child(
+                "AcObjProp",
+                "\\AcObjProp Object(%<\\_ObjIdx 0>%).Center",
+                "100.0, 200.5, 0.0",
+                new DxfFieldValue
+                {
+                    Type = 32,
+                    X = 100.0,
+                    Y = 200.5,
+                    Z = 0.0,
+                }
+            );
+            point3d.Objects.Add(circle.Handle);
+
+            DxfFieldDraft handleValue = Child(
+                "AcObjProp",
+                "\\AcObjProp Object(%<\\_ObjIdx 0>%).ObjectId",
+                circle.Handle,
+                new DxfFieldValue { Type = 64, Handle = circle.Handle }
+            );
+            handleValue.Objects.Add(circle.Handle);
+            handleValue.Data.Add(
+                new KeyValuePair<string, DxfFieldValue>("ObjectPropertyId", DxfFieldValue.Object(circle.Handle))
+            );
+
+            DxfFieldDraft dateValue = Child(
+                "AcVar",
+                "\\AcVar Date \\f \"dd/MM/yyyy\"",
+                "17/11/2026",
+                new DxfFieldValue { Type = 8, Date = Moment }
+            );
+            dateValue.Option = DxfFieldDraft.OnDemand;
+            dateValue.Data.Add(new KeyValuePair<string, DxfFieldValue>("Variable", DxfFieldValue.Named("Date")));
+
+            var blankValue = new DxfFieldDraft
+            {
+                Evaluator = "AcVar",
+                Code = "\\AcVar SaveDate \\f \"dd/MM/yyyy\"",
+                Format = "dd/MM/yyyy",
+                Option = DxfFieldDraft.Automatic,
+                Filing = 1,
+                State = 37,
+                Status = 1,
+                Error = 3,
+                Message = "not evaluated",
+                Value = DxfFieldValue.None("dd/MM/yyyy"),
+                Shown = "####",
+            };
+
+            DxfFieldDraft longCodeValue = Child(
+                "AcDiesel",
+                "\\AcDiesel " + new string('a', 520),
+                "ok",
+                new DxfFieldValue { Type = 4, Text = "ok" }
+            );
+
+            string words = "All value kinds";
+            root = new DxfFieldDraft
+            {
+                Evaluator = "_text",
+                Code =
+                    "%<\\_FldIdx 0>% %<\\_FldIdx 1>% %<\\_FldIdx 2>% %<\\_FldIdx 3>% %<\\_FldIdx 4>% %<\\_FldIdx 5>% %<\\_FldIdx 6>% %<\\_FldIdx 7>% %<\\_FldIdx 8>%",
+                State = 9,
+                Status = 2,
+                Value = new DxfFieldValue { Flags = 3 },
+            };
+            root.Children.Add(textValue);
+            root.Children.Add(longValue);
+            root.Children.Add(doubleValue);
+            root.Children.Add(point2d);
+            root.Children.Add(point3d);
+            root.Children.Add(handleValue);
+            root.Children.Add(dateValue);
+            root.Children.Add(blankValue);
+            root.Children.Add(longCodeValue);
+            root.Data.Add(
+                new KeyValuePair<string, DxfFieldValue>(
+                    DxfField.ChecksumKey,
+                    DxfFieldValue.Checksum(DxfField.Checksum(words))
+                )
+            );
+
+            text.SetField("TEXT", root);
+            text.TextString = words;
+            return db;
+        }
+
+        private static int FieldTailFrom(DxfFile file, DxfItem item)
+        {
+            IReadOnlyList<DxfTypedValue> groups = file.GroupsOf(item);
+            bool braced = false;
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                DxfTypedValue group = groups[i];
+
+                if (group.TypeCode == 102)
+                {
+                    braced = group.Value.Trim().StartsWith("{", StringComparison.Ordinal);
+                }
+                else if (!braced && group.TypeCode == 100 && group.Value.Trim() == "AcDbField")
+                {
+                    return i + 1;
+                }
+            }
+
+            return -1;
+        }
+
+        private static void AssertLayoutGroupsMatchAndRewriteInPlace(DxfFieldDraft draft, DxfField written, bool r2007)
+        {
+            DxfFile file = written.Item.File;
+            int tailFrom = FieldTailFrom(file, written.Item);
+            Assert.True(tailFrom > 0);
+            List<DxfTypedValue> actual = file.TailOf(written.Item, tailFrom);
+
+            DxfField[] children = written.GetChildren();
+            Assert.Equal(draft.Children.Count, children.Length);
+            string[] childHandles = children.Select(c => c.Handle).ToArray();
+
+            List<KeyValuePair<int, string>> groups = DxfField.LayoutGroups(draft, r2007, childHandles);
+            Assert.Equal(actual.Count, groups.Count);
+
+            for (int i = 0; i < actual.Count; i++)
+            {
+                Assert.Equal(actual[i].TypeCode, groups[i].Key);
+                Assert.Equal(actual[i].Value, groups[i].Value);
+            }
+
+            List<KeyValuePair<int, string>> placeholders = DxfField.LayoutGroups(draft, r2007);
+            Assert.Equal(groups.Count, placeholders.Count);
+
+            for (int i = 0; i < groups.Count; i++)
+            {
+                Assert.Equal(groups[i].Key, placeholders[i].Key);
+                Assert.Equal(groups[i].Key == 360 ? "0" : groups[i].Value, placeholders[i].Value);
+            }
+
+            file.ReplaceTail(written.Item, tailFrom, groups);
+
+            for (int i = 0; i < children.Length; i++)
+            {
+                AssertLayoutGroupsMatchAndRewriteInPlace(draft.Children[i], children[i], r2007);
+            }
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1018")]
+        public void LayoutGroups_OfEveryValueKind_MatchesWrittenFieldAndInPlaceRewriteByteForByte(string version)
+        {
+            DxfDatabase db = AllValueKinds(version, out DxfDBText text, out DxfFieldDraft root);
+            string before = db.ToText();
+            bool r2007 = version != "AC1018";
+
+            // Confirm every value kind and a >250-character code split are present in the written DXF.
+            Assert.Contains(" 90\n4\n  1\nGrid A\n", before, StringComparison.Ordinal);
+            Assert.Contains(" 90\n1\n 91\n42\n", before, StringComparison.Ordinal);
+            Assert.Contains(" 90\n2\n140\n314.1592653589793\n", before, StringComparison.Ordinal);
+            Assert.Contains(" 90\n2\n140\n42.0\n", before, StringComparison.Ordinal);
+            Assert.Contains(" 90\n16\n 11\n12.5\n 21\n25.0\n", before, StringComparison.Ordinal);
+            Assert.Contains(" 90\n32\n 11\n100.0\n 21\n200.5\n 31\n0.0\n", before, StringComparison.Ordinal);
+            Assert.Contains(" 90\n64\n330\n", before, StringComparison.Ordinal);
+            Assert.Contains(" 90\n8\n 92\n", before, StringComparison.Ordinal);
+            Assert.Contains("301\n####\n 98\n4\n", before, StringComparison.Ordinal);
+            Assert.Contains(
+                "  3\n" + new string('a', 250) + "\n  3\n" + new string('a', 30) + "\n",
+                before,
+                StringComparison.Ordinal
+            );
+
+            DxfField written = text.GetField();
+            Assert.NotNull(written);
+            AssertLayoutGroupsMatchAndRewriteInPlace(root, written, r2007);
+
+            Assert.Equal(before, db.ToText());
+        }
+
+        [Fact]
+        public void LayoutGroups_WithNullDraft_ThrowsArgumentNullException()
+        {
+            Assert.Throws<ArgumentNullException>(() => DxfField.LayoutGroups(null, true));
+            Assert.Throws<ArgumentNullException>(() => DxfField.LayoutGroups(null, false, Array.Empty<string>()));
+        }
     }
 }
