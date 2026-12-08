@@ -174,18 +174,9 @@ namespace GeometryHelper.Dwg
             {
                 return
                     (
-                        type == "VISUALSTYLE"
-                        && (
-                            R2013Plus
-                                ? !IsListedVisualStyle(record) && RoundTripOfVisualStyle(record) == null
-                                : IsListedVisualStyle(record)
-                        )
-                    )
-                    || (
                         type == "ACDBASSOC2DCONSTRAINTGROUP"
                         && (!NodesAreKnown(record) || (!R2010Plus && !HoldsRoundTripOf2007))
-                    )
-                    || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
+                    ) || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
                     ? -1
                     : number;
             }
@@ -797,7 +788,8 @@ namespace GeometryHelper.Dwg
             && groups[start].Value.Trim() == "ACAD"
             && groups[start + 1].Value.Trim() == "AcDbSavedByObjectVersion"
             && R2018Plus
-            && RoundTripOfVisualStyle(_record) != null;
+            && _record.Type == "VISUALSTYLE"
+            && !IsListedVisualStyle(_record);
 
         /// <summary>
         /// The extended data: for each application its size in bytes, the handle of its APPID and its values, each a byte of

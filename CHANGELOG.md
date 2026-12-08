@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Writing an R2007 or R2010 drawing (`AC1021`/`AC1024`) to an R2013 or R2018 DWG (`AC1027`/`AC1032`) now upgrades `VISUALSTYLE` objects that carry no `ACAD_XREC_ROUNDTRIP` record (such as built-in or custom styles in older drawings or drawings built in code) to AutoCAD 2021's 58-property form (`177=3`, `70=58`) and synthesizes the `VISUALSTYLE` class record when absent, instead of dropping the style and leaving a viewport's shade-plot reference (group `333`) pointing at nothing.
+
 **FIXED.** `DxfArcDimension` now writes `AcDbArcDimension` group `70` (`IsPartial`) before groups `40` and `41` (`ArcStartParam`, `ArcEndParam`), matching AutoCAD 2021's `DXFOUT` group order (`70, 40, 41, 71, 16, 17`).
 
 **FIXED.** Opening an R2013 or R2018 DWG (`AC1027`/`AC1032`) saved by AutoCAD 2021 now preserves the closed and periodic flags of fit-point `SPLINE` entities (`70=1067` for closed periodic splines, `70=1065` for coincident-end non-periodic splines) instead of reading them as open (`70=1064`).

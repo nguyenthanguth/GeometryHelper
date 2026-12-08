@@ -1,8 +1,12 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dwg
@@ -67,6 +71,371 @@ namespace GeometryHelper.UnitTest.Dwg
                 r.Type == "XRECORD" && r.Groups.Any(g => g.Value.Trim().StartsWith("RTVSPost2010Prop"))
             );
             Assert.DoesNotContain(back, r => r.Type == "VISUALSTYLE" && r.Groups.Any(g => g.Key == 360));
+        }
+
+        [Theory]
+        [InlineData("AC1021", "AC1027")]
+        [InlineData("AC1021", "AC1032")]
+        [InlineData("AC1024", "AC1027")]
+        [InlineData("AC1024", "AC1032")]
+        public void R2007AndR2010VisualStylesWithoutRoundTrip_SavedAsDwg_SurviveWithViewportReference(
+            string sourceVersion,
+            string targetVersion
+        )
+        {
+            bool r2010 = sourceVersion == "AC1024";
+            DxfDatabase db = BuildDrawingWithOlderVisualStyles(sourceVersion, r2010);
+
+            byte[] dwg = DwgWriter.ToDwg(db, targetVersion, out IDictionary<string, int> leftOut);
+            Assert.DoesNotContain("VISUALSTYLE", leftOut.Keys);
+
+            byte[] dxf = DwgReader.ToDxf(dwg);
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+
+            DxfDBDictionary vsDict = reopened.VisualStyleDictionary;
+            Assert.NotNull(vsDict);
+            Assert.True(vsDict.Contains("Realistic"));
+            Assert.True(vsDict.Contains("MyCustomStyle"));
+
+            DxfDBObject realistic = vsDict.GetAt("Realistic");
+            DxfDBObject custom = vsDict.GetAt("MyCustomStyle");
+
+            List<DxfViewport> viewports = reopened.PaperSpace.OfType<DxfViewport>().ToList();
+            Assert.Equal(2, viewports.Count);
+            Assert.Contains(viewports, v =>
+                v.ShadePlot == DxfShadePlotType.VisualStyle
+                && string.Equals(ShadePlotHandle(v), realistic.Handle, StringComparison.OrdinalIgnoreCase)
+            );
+            Assert.Contains(viewports, v =>
+                v.ShadePlot == DxfShadePlotType.VisualStyle
+                && string.Equals(ShadePlotHandle(v), custom.Handle, StringComparison.OrdinalIgnoreCase)
+            );
+
+            // Verify both upgraded VISUALSTYLE records have full 58-property R2013+ form and AutoCAD's default tail.
+            List<DwgAnswerKey.Record> styles = DwgAnswerKey.Parse(dxf).Where(r => r.Type == "VISUALSTYLE").ToList();
+            Assert.Equal(2, styles.Count);
+
+            DwgAnswerKey.Record customRec = styles.Single(r =>
+                r.Groups.Any(g => g.Key == 2 && g.Value.Trim() == "MyCustomStyle")
+            );
+            DwgAnswerKey.Record realisticRec = styles.Single(r =>
+                r.Groups.Any(g => g.Key == 2 && g.Value.Trim() == "Realistic")
+            );
+
+            foreach (DwgAnswerKey.Record rec in new[] { realisticRec, customRec })
+            {
+                Assert.Contains(rec.Groups, g => g.Key == 70 && g.Value.Trim() == "58");
+                Assert.Contains(rec.Groups, g => g.Key == 177 && g.Value.Trim() == "3");
+                Assert.Equal(58, rec.Groups.Count(g => g.Key == 176));
+                Assert.Contains(rec.Groups, g => g.Key == 1 && g.Value.Trim() == "strokes_ogs.tif");
+                Assert.Contains(rec.Groups, g => g.Key == 62 && g.Value.Trim() == "256");
+
+                if (targetVersion == "AC1032")
+                {
+                    Assert.DoesNotContain(rec.Groups, g =>
+                        g.Key == 1000 && g.Value.Trim() == "AcDbSavedByObjectVersion"
+                    );
+                }
+            }
+
+            // Custom style's properties survive upgrade (including R2007 negative opacity -0.75 -> 0.75 and RGB red).
+            Assert.Contains(customRec.Groups, g =>
+                g.Key == 40
+                && double.TryParse(g.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
+                && Math.Abs(v - 0.75) < 1e-6
+            );
+            Assert.Contains(customRec.Groups, g =>
+                g.Key == 40
+                && double.TryParse(g.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
+                && Math.Abs(v - 25.0) < 1e-6
+            );
+            Assert.Contains(customRec.Groups, g => g.Key == 420 && g.Value.Trim() == "16711680");
+        }
+
+        [Theory]
+        [InlineData("matvis_AC1021", "AC1027")]
+        [InlineData("matvis_AC1021", "AC1032")]
+        [InlineData("matvis_AC1024", "AC1027")]
+        [InlineData("matvis_AC1024", "AC1032")]
+        public void MatvisOlderDxfWithoutRoundTripOnRealistic_WrittenAsDwg_KeepsAllStyles(
+            string keyName,
+            string targetVersion
+        )
+        {
+            string text = StripExtensionDictionary(Encoding.UTF8.GetString(DwgAnswerKey.Key(keyName)), "33");
+
+            byte[] dwg = DwgWriter.ToDwg(text, targetVersion, out IDictionary<string, int> leftOut);
+            Assert.DoesNotContain("VISUALSTYLE", leftOut.Keys);
+
+            List<DwgAnswerKey.Record> styles = DwgAnswerKey
+                .Parse(DwgReader.ToDxf(dwg))
+                .Where(r => r.Type == "VISUALSTYLE")
+                .ToList();
+            Assert.Equal(25, styles.Count);
+
+            DwgAnswerKey.Record realistic = styles.Single(r =>
+                r.Groups.Any(g => g.Key == 2 && g.Value.Trim() == "Realistic")
+            );
+            Assert.Contains(realistic.Groups, g => g.Key == 70 && g.Value.Trim() == "58");
+            Assert.Contains(realistic.Groups, g => g.Key == 177 && g.Value.Trim() == "3");
+            Assert.Contains(realistic.Groups, g => g.Key == 1 && g.Value.Trim() == "strokes_ogs.tif");
+        }
+
+        [Theory]
+        [InlineData("AC1021")]
+        [InlineData("AC1024")]
+        public void ListedVisualStyleInOlderDrawing_SavedAsSameOlderDwgVersion_IsNotDropped(string version)
+        {
+            var db = new DxfDatabase(version);
+            var vsDict = new DxfDBDictionary();
+            db.NamedObjectsDictionary.SetAt("ACAD_VISUALSTYLE", vsDict);
+            vsDict.Add("Realistic", "VISUALSTYLE", b => AddListedRealisticGroups(b));
+            DxfDBObject realistic = vsDict.GetAt("Realistic");
+
+            var vp = new DxfViewport
+            {
+                CenterPoint = new GeoPoint3(50, 50, 0),
+                Width = 80,
+                Height = 60,
+            };
+            db.PaperSpace.AppendEntity(vp);
+            vp.SetShadePlot(DxfShadePlotType.VisualStyle, realistic);
+
+            byte[] dwg = DwgWriter.ToDwg(db, version, out IDictionary<string, int> leftOut);
+            Assert.DoesNotContain("VISUALSTYLE", leftOut.Keys);
+
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+            Assert.NotNull(reopened.VisualStyleDictionary);
+            Assert.True(reopened.VisualStyleDictionary.Contains("Realistic"));
+            DxfDBObject backStyle = reopened.VisualStyleDictionary.GetAt("Realistic");
+            DxfViewport backVp = reopened.PaperSpace.OfType<DxfViewport>().Single();
+            Assert.Equal(DxfShadePlotType.VisualStyle, backVp.ShadePlot);
+            Assert.Equal(backStyle.Handle, ShadePlotHandle(backVp), StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static string ShadePlotHandle(DxfViewport viewport) =>
+            viewport.Item.Groups.FirstOrDefault(g => g.TypeCode == 333).Value?.Trim();
+
+        private static DxfDatabase BuildDrawingWithOlderVisualStyles(string version, bool r2010)
+        {
+            var db = new DxfDatabase(version);
+            var vsDict = new DxfDBDictionary();
+            db.NamedObjectsDictionary.SetAt("ACAD_VISUALSTYLE", vsDict);
+
+            vsDict.Add("Realistic", "VISUALSTYLE", b =>
+            {
+                AddOlderVisualStyleGroups(
+                    b,
+                    r2010,
+                    name: "Realistic",
+                    styleType: 8,
+                    lightingModel: r2010 ? 3 : 2,
+                    opacity: r2010 ? "0.6" : "-0.6",
+                    specular: "30.0",
+                    monoAci: 7,
+                    monoRgb: 16777215
+                );
+                b.Group(1001, "ACAD");
+                b.Group(1000, "AcDbSavedByObjectVersion");
+                b.Group(1070, "0");
+            });
+
+            vsDict.Add("MyCustomStyle", "VISUALSTYLE", b =>
+                AddOlderVisualStyleGroups(
+                    b,
+                    r2010,
+                    name: "MyCustomStyle",
+                    styleType: 10,
+                    lightingModel: 1,
+                    opacity: r2010 ? "0.75" : "-0.75",
+                    specular: "25.0",
+                    monoAci: 1,
+                    monoRgb: 16711680
+                )
+            );
+
+            DxfDBObject realistic = vsDict.GetAt("Realistic");
+            DxfDBObject custom = vsDict.GetAt("MyCustomStyle");
+
+            var vp1 = new DxfViewport
+            {
+                CenterPoint = new GeoPoint3(50, 50, 0),
+                Width = 80,
+                Height = 60,
+            };
+            db.PaperSpace.AppendEntity(vp1);
+            vp1.SetShadePlot(DxfShadePlotType.VisualStyle, realistic);
+
+            var vp2 = new DxfViewport
+            {
+                CenterPoint = new GeoPoint3(150, 50, 0),
+                Width = 80,
+                Height = 60,
+            };
+            db.PaperSpace.AppendEntity(vp2);
+            vp2.SetShadePlot(DxfShadePlotType.VisualStyle, custom);
+
+            return db;
+        }
+
+        private static void AddOlderVisualStyleGroups(
+            DxfFile.Builder b,
+            bool r2010,
+            string name,
+            int styleType,
+            int lightingModel,
+            string opacity,
+            string specular,
+            int monoAci,
+            int monoRgb
+        )
+        {
+            b.Group(100, "AcDbVisualStyle");
+            b.Group(2, name);
+            b.Group(70, styleType.ToString(CultureInfo.InvariantCulture));
+
+            if (r2010)
+            {
+                b.Group(177, "2");
+                b.Group(291, "0");
+            }
+
+            void Prop(int code, string value)
+            {
+                b.Group(code, value);
+
+                if (r2010)
+                {
+                    b.Group(176, "1");
+                }
+            }
+
+            Prop(71, "2");
+            Prop(72, lightingModel.ToString(CultureInfo.InvariantCulture));
+            Prop(73, "0");
+            Prop(90, "2");
+            Prop(40, opacity);
+            Prop(41, specular);
+
+            if (!r2010)
+            {
+                b.Group(62, "5");
+            }
+
+            b.Group(63, monoAci.ToString(CultureInfo.InvariantCulture));
+            b.Group(421, monoRgb.ToString(CultureInfo.InvariantCulture));
+
+            if (r2010)
+            {
+                b.Group(176, "1");
+            }
+
+            Prop(74, "0");
+            Prop(91, "0");
+            Prop(64, "7");
+            Prop(65, "257");
+            Prop(75, "1");
+            Prop(175, "1");
+            Prop(42, "1.0");
+            Prop(92, "8");
+            Prop(66, "257");
+            Prop(43, "1.0");
+            Prop(76, "1");
+            Prop(77, "6");
+            Prop(78, "2");
+            Prop(67, "7");
+            Prop(79, "3");
+            Prop(170, "0");
+            Prop(171, "0");
+            Prop(290, "0");
+
+            if (!r2010)
+            {
+                b.Group(174, "0");
+            }
+
+            Prop(93, "13");
+            Prop(44, "0.0");
+            Prop(173, "0");
+
+            if (!r2010)
+            {
+                b.Group(291, "0");
+                b.Group(45, "0.0");
+            }
+        }
+
+        private static void AddListedRealisticGroups(DxfFile.Builder b)
+        {
+            DwgAnswerKey.Record realistic = DwgAnswerKey
+                .Parse(DwgAnswerKey.Key("matvis_AC1032"))
+                .First(r => r.Type == "VISUALSTYLE" && r.Groups.Any(g => g.Key == 2 && g.Value.Trim() == "Realistic"));
+            int start = realistic.Groups.FindIndex(g => g.Key == 100 && g.Value.Trim() == "AcDbVisualStyle");
+
+            for (int i = start; i < realistic.Groups.Count && realistic.Groups[i].Key != 1001; i++)
+            {
+                b.Group(realistic.Groups[i].Key, realistic.Groups[i].Value.Trim());
+            }
+        }
+
+        private static string StripExtensionDictionary(string dxfText, string recordHandle)
+        {
+            string[] lines = dxfText.Replace("\r\n", "\n").Split('\n');
+            var output = new List<string>(lines.Length);
+
+            for (int i = 0; i + 1 < lines.Length; )
+            {
+                if (lines[i].Trim() == "0" && lines[i + 1].Trim() == "VISUALSTYLE")
+                {
+                    var rec = new List<string>();
+                    rec.Add(lines[i]);
+                    rec.Add(lines[i + 1]);
+                    int j = i + 2;
+                    string handle = null;
+
+                    while (j + 1 < lines.Length && lines[j].Trim() != "0")
+                    {
+                        if (lines[j].Trim() == "5")
+                        {
+                            handle = lines[j + 1].Trim();
+                        }
+
+                        rec.Add(lines[j]);
+                        rec.Add(lines[j + 1]);
+                        j += 2;
+                    }
+
+                    i = j;
+
+                    if (string.Equals(handle, recordHandle, StringComparison.OrdinalIgnoreCase))
+                    {
+                        for (int k = 0; k + 1 < rec.Count; )
+                        {
+                            if (rec[k].Trim() == "102" && rec[k + 1].Trim() == "{ACAD_XDICTIONARY")
+                            {
+                                k += 6;
+                                continue;
+                            }
+
+                            output.Add(rec[k]);
+                            output.Add(rec[k + 1]);
+                            k += 2;
+                        }
+                    }
+                    else
+                    {
+                        output.AddRange(rec);
+                    }
+
+                    continue;
+                }
+
+                output.Add(lines[i]);
+                output.Add(lines[i + 1]);
+                i += 2;
+            }
+
+            return string.Join("\n", output) + "\n";
         }
     }
 }

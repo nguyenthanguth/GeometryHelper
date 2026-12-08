@@ -212,13 +212,16 @@ namespace GeometryHelper.Dxf
         private static int WholeValue(string text) => Number(text, out int value) ? value : 0;
 
         /// <summary>The opacity and the specular level of R2007, negative where the face modifiers (90) do not use them: bit 1 for the first, bit 2 for the second.</summary>
-        private static string Signed(string value, int code, int modifiers)
+        internal static string SignedVisualStyleProperty(string value, int code, int modifiers)
         {
             string plain = value.TrimStart('-');
             bool used = (modifiers & (code == 40 ? 1 : 2)) != 0;
             bool zero = Numbers.TryRead(plain, out double number) && number == 0.0;
             return used || zero || (code != 40 && code != 41) ? plain : "-" + plain;
         }
+
+        private static string Signed(string value, int code, int modifiers) =>
+            SignedVisualStyleProperty(value, code, modifiers);
 
         /// <summary>
         /// The 28 properties of a style in the form of a version, each as a kind, value, true colour and how it is set; null where
@@ -433,17 +436,14 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
-        /// <summary>The groups of the 30 properties R2013 added to a style: those of its round trip record where it keeps one, else the usual ones.</summary>
-        private List<Group> StyleTailGroups(Record record)
+        /// <summary>
+        /// The 30 properties R2013 added to a visual style that has no round-trip record, as AutoCAD 2021 writes them:
+        /// each property's DXF group code and raw value (a colour with its true colour 420 where set), followed by its
+        /// applied flag (176).
+        /// </summary>
+        internal static List<KeyValuePair<int, string>> DefaultVisualStyleTail()
         {
-            List<Group> kept = RoundTripTail(record);
-
-            if (kept != null)
-            {
-                return kept;
-            }
-
-            var groups = new List<Group>();
+            var groups = new List<KeyValuePair<int, string>>(64);
 
             foreach (string item in StyleTail.Split(' '))
             {
@@ -461,30 +461,55 @@ namespace GeometryHelper.Dxf
                 switch (parts[0])
                 {
                     case "2":
-                        groups.Add(Whole(290, WholeValue(value)));
+                        groups.Add(new KeyValuePair<int, string>(290, value));
                         break;
                     case "9":
-                        groups.Add(Whole(90, WholeValue(value)));
+                        groups.Add(new KeyValuePair<int, string>(90, value));
                         break;
                     case "4":
-                        groups.Add(new Group(40, value));
+                        groups.Add(new KeyValuePair<int, string>(40, value));
                         break;
                     case "1":
-                        groups.Add(new Group(1, value));
+                        groups.Add(new KeyValuePair<int, string>(1, value));
                         break;
                     default:
                         string[] colour = value.Split(',');
-                        groups.Add(Whole(62, WholeValue(colour[0])));
+                        groups.Add(new KeyValuePair<int, string>(62, colour[0]));
 
                         if (colour[1] != "-16777216")
                         {
-                            groups.Add(Whole(420, WholeValue(colour[1])));
+                            groups.Add(new KeyValuePair<int, string>(420, colour[1]));
                         }
 
                         break;
                 }
 
-                groups.Add(Whole(176, WholeValue(set)));
+                groups.Add(new KeyValuePair<int, string>(176, set));
+            }
+
+            return groups;
+        }
+
+        /// <summary>The groups of the 30 properties R2013 added to a style: those of its round trip record where it keeps one, else the usual ones.</summary>
+        private List<Group> StyleTailGroups(Record record)
+        {
+            List<Group> kept = RoundTripTail(record);
+
+            if (kept != null)
+            {
+                return kept;
+            }
+
+            List<KeyValuePair<int, string>> defaults = DefaultVisualStyleTail();
+            var groups = new List<Group>(defaults.Count);
+
+            foreach (KeyValuePair<int, string> pair in defaults)
+            {
+                groups.Add(
+                    pair.Key == 40 || pair.Key == 1
+                        ? new Group(pair.Key, pair.Value)
+                        : Whole(pair.Key, WholeValue(pair.Value))
+                );
             }
 
             return groups;

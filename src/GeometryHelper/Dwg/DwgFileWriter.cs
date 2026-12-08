@@ -304,6 +304,7 @@ namespace GeometryHelper.Dwg
             new[] { "ACDBASSOCARRAYACTIONBODY", "AcDbAssocArrayActionBody", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "ACDBASSOCVERTEXACTIONPARAM", "AcDbAssocVertexActionParam", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "ACDBASSOCEDGEACTIONPARAM", "AcDbAssocEdgeActionParam", "ObjectDBX Classes", "1025", "0", "0" },
+            new[] { "VISUALSTYLE", "AcDbVisualStyle", "ObjectDBX Classes", "4095", "0", "0" },
         };
 
         /// <summary>
