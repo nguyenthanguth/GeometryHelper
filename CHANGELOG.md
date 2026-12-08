@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Setting block attribute values on a `MULTILEADER` (`DxfMLeader.SetBlockAttribute`) now writes 1-based attribute indices (group `177` starting at `1`, `2`, `3`, ...) matching AutoCAD 2021 so AutoCAD preserves every attribute value when saving and reopening the drawing, while reading (`GetBlockAttribute`, `Explode` and DWG export) continues to accept both 1-based and legacy 0-based indices.
+
+**FIXED.** Saving an R2007+ drawing as R2000 (`AC1015`) or R2004 (`AC1018`) DXF or DWG now preserves each block record's insert units (group `70`, such as inches `1` or millimetres `4`) in `ACAD` `DesignCenter Data` extended data and preserves non-default explodable (`280`) and uniform-scaling (`281`) settings in the block record's extension dictionary (`AcDbBlockTableRecordData` -> `Edit`) alongside any existing extension-dictionary entries, matching AutoCAD 2021; upgrading an R2000 or R2004 drawing to R2007 or later restores those `70`, `280` and `281` groups and cleans up the pre-R2007 round-trip data.
+
 **FIXED.** Saving to R12 keeps application names of up to 31 characters, as AutoCAD 2021 does (such as `ACAD_DSTYLE_DIMJAG_POSITION`, which `DIMJOGLINE` uses); a longer name, or one that clashes with another once cleaned, is cut to 26 characters, and every other symbol table stays cut at 26.
 
 **FIXED.** DXF/DWG follow-ups matching AutoCAD 2021 and extreme-scale geometry handling:

@@ -1013,8 +1013,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gives an attribute of the block a value, as AutoCAD's <c>SetBlockAttribute</c>: the 302 of the definition's entry
-        /// written, or an entry made after the others (its handle 330, index 177, width 44 of 1 and value 302), as ezdxf writes
-        /// one, from R2007.
+        /// written, or an entry made after the others (its handle 330, 1-based index 177, width 44 of 1 and value 302), as
+        /// AutoCAD 2021 writes one, from R2007.
         /// </summary>
         /// <param name="attDefId">The definition, an ATTDEF of the block, in the drawing.</param>
         /// <param name="attributeValue">The attribute whose value is taken, its <see cref="DxfDBText.TextString"/>.</param>
@@ -1072,33 +1072,43 @@ namespace GeometryHelper.Dxf
             else
             {
                 int count = 0;
+                int maxIndex = 0;
+                bool hasIndex = false;
                 int last = -1;
 
                 for (int i = 0; i < rec.After.Count; i++)
                 {
-                    if (rec.After[i].Key == 330)
+                    int key = rec.After[i].Key;
+
+                    if (key == 330)
                     {
                         count++;
                     }
+                    else if (key == 177)
+                    {
+                        int current = Whole(rec.After[i].Value, 0);
 
-                    if (
-                        rec.After[i].Key == 330
-                        || rec.After[i].Key == 177
-                        || rec.After[i].Key == 44
-                        || rec.After[i].Key == 302
-                        || rec.After[i].Key == 345
-                        || rec.After[i].Key == 94
-                    )
+                        if (!hasIndex || current > maxIndex)
+                        {
+                            maxIndex = current;
+                        }
+
+                        hasIndex = true;
+                    }
+
+                    if (key == 330 || key == 177 || key == 44 || key == 302 || key == 345 || key == 94)
                     {
                         last = i;
                     }
                 }
 
+                // AutoCAD 2021 numbers MULTILEADER block attribute indices (177) starting at 1.
+                int index = hasIndex ? Math.Max(1, maxIndex + 1) : count + 1;
                 int put = last >= 0 ? last + 1 : Math.Max(0, rec.After.FindIndex(g => g.Key == 294));
                 put = last < 0 && rec.After.FindIndex(g => g.Key == 294) < 0 ? rec.After.Count : put;
                 rec.After.InsertRange(
                     put,
-                    new[] { G(330, attDefId.Handle), G(177, count), G(44, "1.0"), G(302, encoded) }
+                    new[] { G(330, attDefId.Handle), G(177, index), G(44, "1.0"), G(302, encoded) }
                 );
             }
 
