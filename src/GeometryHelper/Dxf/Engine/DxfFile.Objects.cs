@@ -984,32 +984,59 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                if (
-                    DxfVersionConverter.HasEmbeddedMTextAttribute(
-                        Current(section.First, section.Last + 1),
-                        record => record.Type,
-                        HasGroupCode
-                    )
-                )
+                for (int i = section.First; i <= section.Last; i++)
                 {
-                    return true;
+                    List<Piece> slot = _slots?[i];
+
+                    if (slot == null)
+                    {
+                        if (
+                            DxfVersionConverter.IsMTextAttributeEntity(_types[i])
+                            && HasGroupCode(Original(i), DxfVersionConverter.EmbeddedMTextGroupCode)
+                        )
+                        {
+                            return true;
+                        }
+
+                        continue;
+                    }
+
+                    for (int p = 0; p < slot.Count; p++)
+                    {
+                        List<Rec> records = slot[p].Records;
+
+                        for (int r = 0; r < records.Count; r++)
+                        {
+                            Rec record = records[r];
+
+                            if (
+                                DxfVersionConverter.IsMTextAttributeEntity(record.Type)
+                                && HasGroupCode(record, DxfVersionConverter.EmbeddedMTextGroupCode)
+                            )
+                            {
+                                return true;
+                            }
+                        }
+                    }
                 }
             }
 
             return false;
         }
 
-        private bool HasGroupCode(Rec record, int targetCode)
+        private static bool HasGroupCode(Rec record, int targetCode)
         {
-            bool found = false;
-            EachGroup(record, (code, start, end) =>
+            var walk = new GroupWalk(record);
+
+            while (walk.Next(out int code, out _, out _))
             {
                 if (code == targetCode)
                 {
-                    found = true;
+                    return true;
                 }
-            });
-            return found;
+            }
+
+            return false;
         }
 
         #endregion

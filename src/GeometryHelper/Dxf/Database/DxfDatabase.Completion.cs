@@ -16,9 +16,9 @@ namespace GeometryHelper.Dxf
         {
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
             bool needTables = File.Supports(1021);
-            bool needMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032 && File.HasEmbeddedMTextAttribute();
+            bool mayNeedMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032;
 
-            if (!needTables && !needMlatt)
+            if (!needTables && !mayNeedMlatt)
             {
                 return null;
             }
@@ -36,6 +36,16 @@ namespace GeometryHelper.Dxf
                 {
                     return kept;
                 }
+            }
+
+            bool needMlatt = mayNeedMlatt && File.HasEmbeddedMTextAttribute();
+
+            if (!needTables && !needMlatt)
+            {
+                _completedAt = File.EditCount;
+                _completedTarget = effectiveTarget;
+                _completedFile = null;
+                return null;
             }
 
             DxfFile made = needTables ? Complete() : null;
