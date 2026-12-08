@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using GeometryHelper.Dxf;
+using GeometryHelper.Enums;
 using GeometryHelper.Geometry;
 using Xunit;
 using static GeometryHelper.UnitTest.Dxf.DxfLines;
@@ -85,6 +86,21 @@ namespace GeometryHelper.UnitTest.Dxf
             return letters;
         }
 
+        private static Dictionary<int, byte[]> RomansLikeLetters()
+        {
+            // AutoCAD 2021 romans.shx metrics (above=21, below=7, scale=10/21 at height 10):
+            // 'A' ink 1..17 adv 18 (w=7.619048, AA w=16.190476), '?' ink 3..15 adv 18 (w=5.714286, A?A w=24.761905),
+            // 'x' ink 3..14 y 0..14 adv 17 (w=5.238095), '%' ink 3..21 adv 24 (w=8.571429, %% w=20.000000).
+            return new Dictionary<int, byte[]>
+            {
+                { ' ', new byte[] { 2, 8, 18, 0, 0 } },
+                { 'A', new byte[] { 2, 8, 1, 0, 1, 8, 16, 21, 2, 8, 1, unchecked((byte)-21), 0 } },
+                { '?', new byte[] { 2, 8, 3, 0, 1, 8, 12, 21, 2, 8, 3, unchecked((byte)-21), 0 } },
+                { 'x', new byte[] { 2, 8, 3, 0, 1, 8, 11, 14, 2, 8, 3, unchecked((byte)-14), 0 } },
+                { '%', new byte[] { 2, 8, 3, 0, 1, 8, 18, 21, 2, 8, 3, unchecked((byte)-21), 0 } },
+            };
+        }
+
         private static void WithFontFolder(Action<string> test, bool includeCode6 = false)
         {
             string folder = Path.Combine(Path.GetTempPath(), "gh-ctrl-" + Guid.NewGuid().ToString("N"));
@@ -96,6 +112,11 @@ namespace GeometryHelper.UnitTest.Dxf
                     Path.Combine(folder, "txt.shx"),
                     Unifont(6, 2, TxtLikeLetters(includeCode6))
                 );
+                System.IO.File.WriteAllBytes(Path.Combine(folder, "romans.shx"), Unifont(21, 7, RomansLikeLetters()));
+                System.IO.File.WriteAllBytes(
+                    Path.Combine(folder, "arial.ttf"),
+                    TrueTypeFile.Font(TrueTypeFile.Letters(), "Arial")
+                );
                 test(folder);
             }
             finally
@@ -104,14 +125,22 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
-        private static double MeasureWidth(string folder, string words)
+        private static double MeasureWidth(string folder, string words, string fontFile = null)
         {
             var db = new DxfDatabase("AC1032") { FontSearchPath = folder };
+            string style = "Standard";
+
+            if (fontFile != null)
+            {
+                style = "TEST_STYLE";
+                db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = style, FileName = fontFile });
+            }
+
             var text = new DxfDBText
             {
                 TextString = words,
                 Height = 10.0,
-                TextStyleName = "Standard",
+                TextStyleName = style,
             };
             db.ModelSpace.AppendEntity(text);
             GeoAabb3 extents = text.GeometricExtents;
@@ -260,18 +289,26 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Theory]
-        // Three-digit codes and strings with no digits after %% lay out identically to before.
+        // Three-digit codes and no-digit %% sequences lay out as AutoCAD 2021 measures (txt.shx h=10):
+        // %%065=6.666667, %%065A=16.666667, %%123=3.333333, AB=16.666667, %%%=6.666667, %%=0, A%%=6.666667,
+        // %%x=6.666667, %%%%=16.666667, %%%%%=6.666667, %%%%%%=16.666667, %%%%%65=16.666667, A%=16.666667.
         [InlineData("%%065", 6.666666666666667)]
         [InlineData("%%065A", 16.666666666666668)]
         [InlineData("%%123", 3.3333333333333335)]
         [InlineData("AB", 16.666666666666668)]
         [InlineData("%%%", 6.666666666666667)]
+        [InlineData("%%%%", 16.666666666666668)]
+        [InlineData("%%%%%", 6.666666666666667)]
+        [InlineData("%%%%%%", 16.666666666666668)]
+        [InlineData("%%%%%65", 16.666666666666668)]
+        [InlineData("A%", 16.666666666666668)]
         [InlineData("%%c", 6.666666666666667)]
         [InlineData("%%d", 3.3333333333333335)]
         [InlineData("%%p", 6.666666666666667)]
-        [InlineData("A%%", 26.666666666666668)]
-        [InlineData("%%x", 26.666666666666668)]
-        public void ThreeDigitAndNoDigitControlCodes_LayOutAsBefore(string written, double expectedWidth)
+        [InlineData("%%", 0.0)]
+        [InlineData("A%%", 6.666666666666667)]
+        [InlineData("%%x", 6.666666666666667)]
+        public void ThreeDigitAndNoDigitControlCodes_MatchAutoCadLayout(string written, double expectedWidth)
         {
             WithFontFolder(folder =>
             {
@@ -280,6 +317,87 @@ namespace GeometryHelper.UnitTest.Dxf
                     Math.Abs(expectedWidth - actual) <= Near,
                     $"written '{written}': expected {expectedWidth:R}, got {actual:R}"
                 );
+            });
+        }
+
+        [Theory]
+        // AutoCAD 2021 txt.shx h=10 (rv-ghfu18-acad/probe.out): %%0=0, %%0A=6.666667, A%%0A=A%%00A=A%%000A=16.666667.
+        [InlineData("txt.shx", "%%0", 0.0)]
+        [InlineData("txt.shx", "%%00", 0.0)]
+        [InlineData("txt.shx", "%%000", 0.0)]
+        [InlineData("txt.shx", "%%0A", 20.0 / 3.0)]
+        [InlineData("txt.shx", "A%%0A", 50.0 / 3.0)]
+        [InlineData("txt.shx", "A%%00A", 50.0 / 3.0)]
+        [InlineData("txt.shx", "A%%000A", 50.0 / 3.0)]
+        // AutoCAD 2021 romans.shx h=10 (rv-ghfu18-acad/probe.out): %%0=0, %%0A=7.619048, A%%0A=A%%00A=A%%000A=16.190476,
+        // %%x=5.238095, A%%=7.619048, %%=0, %%%%%=8.571429, %%%%%%=20.000000.
+        [InlineData("romans.shx", "%%0", 0.0)]
+        [InlineData("romans.shx", "%%0A", 160.0 / 21.0)]
+        [InlineData("romans.shx", "A%%0A", 340.0 / 21.0)]
+        [InlineData("romans.shx", "A%%00A", 340.0 / 21.0)]
+        [InlineData("romans.shx", "A%%000A", 340.0 / 21.0)]
+        [InlineData("romans.shx", "%%x", 110.0 / 21.0)]
+        [InlineData("romans.shx", "A%%", 160.0 / 21.0)]
+        [InlineData("romans.shx", "%%", 0.0)]
+        [InlineData("romans.shx", "%%%%%", 180.0 / 21.0)]
+        [InlineData("romans.shx", "%%%%%%", 420.0 / 21.0)]
+        public void ShxZeroAndNoDigitControlCodes_MatchAutoCadLayout_InTxtAndRomans(
+            string fontFile,
+            string written,
+            double expectedWidth
+        )
+        {
+            WithFontFolder(folder =>
+            {
+                double actual = MeasureWidth(folder, written, fontFile);
+                Assert.True(
+                    Math.Abs(expectedWidth - actual) <= Near,
+                    $"{fontFile} '{written}': expected {expectedWidth:R}, got {actual:R}"
+                );
+            });
+        }
+
+        [Fact]
+        public void TrueTypeZeroControlCode_DoesNotCollapseToEmpty_AndTrailingOrUnknownPercentPercentMatchAutoCad()
+        {
+            // AutoCAD 2021 arial.ttf h=10 (rv-ghfu18-acad/probe2.out): %%0A w=14.263302 vs ref:A w=9.358799,
+            // so a TrueType font draws a glyph for code 0 rather than skipping it as SHX does; because arial.ttf
+            // has no cmap entry for code 0 (Windows draws a fallback glyph), DxfFonts leaves %%0A unmeasured
+            // rather than falsely collapsing it to "A". By contrast A%% (w=9.358799 == ref:A) and %%H (== ref:H)
+            // strip the %% prefix and measure identically to AutoCAD 2021.
+            WithFontFolder(folder =>
+            {
+                GeoPoint3 AlignCenter(string fontPath, string words)
+                {
+                    var db = new DxfDatabase("AC1032") { FontSearchPath = fontPath };
+                    db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "ARIAL", FileName = "arial.ttf" });
+                    var text = new DxfDBText
+                    {
+                        TextString = words,
+                        Height = 7.0,
+                        TextStyleName = "ARIAL",
+                        HorizontalMode = DxfTextHorizontalMode.TextCenter,
+                        VerticalMode = DxfTextVerticalMode.TextBase,
+                        AlignmentPoint = new GeoPoint3(100, 50, 0),
+                    };
+                    db.ModelSpace.AppendEntity(text);
+                    return text.Position;
+                }
+
+                GeoPoint3 centeredA = AlignCenter(folder, "A");
+                GeoPoint3 centeredH = AlignCenter(folder, "H");
+                GeoPoint3 unmeasuredZeroA = AlignCenter(string.Empty, "%%0A");
+
+                Assert.True(new GeoPoint3(97, 50, 0).IsEqualTo(centeredA, new Tolerance(Near, Near)));
+                Assert.True(unmeasuredZeroA.IsEqualTo(AlignCenter(folder, "%%0A"), new Tolerance(Near, Near)));
+                Assert.True(unmeasuredZeroA.IsEqualTo(AlignCenter(folder, "%%00A"), new Tolerance(Near, Near)));
+                Assert.True(unmeasuredZeroA.IsEqualTo(AlignCenter(folder, "%%000A"), new Tolerance(Near, Near)));
+                Assert.False(centeredA.IsEqualTo(AlignCenter(folder, "%%0A"), new Tolerance(Near, Near)));
+
+                Assert.True(centeredA.IsEqualTo(AlignCenter(folder, "%%65"), new Tolerance(Near, Near)));
+                Assert.True(centeredA.IsEqualTo(AlignCenter(folder, "A%%"), new Tolerance(Near, Near)));
+                Assert.True(centeredH.IsEqualTo(AlignCenter(folder, "%%H"), new Tolerance(Near, Near)));
+                Assert.True(Math.Abs(MeasureWidth(folder, "%%", "arial.ttf")) <= Near);
             });
         }
     }
