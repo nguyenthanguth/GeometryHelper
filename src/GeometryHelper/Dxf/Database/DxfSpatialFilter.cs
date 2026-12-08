@@ -446,22 +446,47 @@ namespace GeometryHelper.Dxf
             return new Slab(x, y, z, offset, state.Front, state.Back);
         }
 
-        /// <summary>Writes the points of the boundary, the rest of the filter as it is: how a vertex of the boundary is dragged.</summary>
+        /// <summary>
+        /// Writes the points of the boundary verbatim into groups 10 and 20, the rest of the filter as it is: how a vertex of
+        /// the boundary is dragged or flipped by a grip. On an inverted filter, a slit (keyhole) polygon keeps
+        /// <see cref="IsInverted"/> true and updates <c>ACAD_XREC_ROUNDTRIP</c> with its inner boundary and new compare points;
+        /// a non-slit polygon (such as flipping back to a plain 2-point rectangle) removes <c>ACAD_XREC_ROUNDTRIP</c> so the
+        /// filter becomes non-inverted.
+        /// </summary>
         internal void SetPoints(IReadOnlyList<GeoPoint2> points)
         {
             State state = Read();
             var next = new List<GeoPoint2>(points);
+            state.Points = next;
 
             if (state.Inverted)
             {
-                state.InvertedBoundary = next;
-                state.Points = next.Count >= 2 ? BuildSlitPolygon(next, state) : next;
-            }
-            else
-            {
-                state.Points = next;
+                if (TryExtractSlitInner(next, out List<GeoPoint2> inner))
+                {
+                    state.InvertedBoundary = inner;
+                }
+                else
+                {
+                    state.Inverted = false;
+                    state.InvertedBoundary = null;
+                    RemoveRoundtrip();
+                }
             }
 
+            Write(state);
+        }
+
+        /// <summary>
+        /// Replaces the plain boundary of an inverted clip, wrapping it in AutoCAD's slit (keyhole) polygon in groups 10 and
+        /// 20 and updating <c>ACAD_XREC_ROUNDTRIP</c>.
+        /// </summary>
+        internal void SetInvertedBoundary(IReadOnlyList<GeoPoint2> boundary)
+        {
+            State state = Read();
+            var plain = new List<GeoPoint2>(boundary);
+            state.InvertedBoundary = plain;
+            state.Points = plain.Count >= 2 ? BuildSlitPolygon(plain, state) : plain;
+            state.Inverted = true;
             Write(state);
         }
 
@@ -1006,6 +1031,137 @@ namespace GeometryHelper.Dxf
             }
 
             return ring;
+        }
+
+        /// <summary>
+        /// Detects AutoCAD's 7-vertex slit + axis-aligned outer box inside a keyhole polygon and extracts the inner boundary
+        /// polygon; false when the ring is not a keyhole polygon (such as a plain 2-point rectangle or un-inverted polygon).
+        /// </summary>
+        private static bool TryExtractSlitInner(IReadOnlyList<GeoPoint2> ring, out List<GeoPoint2> inner)
+        {
+            inner = null;
+            int n = ring.Count;
+
+            if (n < 10)
+            {
+                return false;
+            }
+
+            for (int k = 0; k < n; k++)
+            {
+                if (!IsSlitAt(ring, k))
+                {
+                    continue;
+                }
+
+                var kept = new List<GeoPoint2>(n - 7);
+
+                if (k + 7 <= n)
+                {
+                    for (int i = 0; i < k; i++)
+                    {
+                        kept.Add(ring[i]);
+                    }
+
+                    for (int i = k + 7; i < n; i++)
+                    {
+                        kept.Add(ring[i]);
+                    }
+                }
+                else
+                {
+                    for (int i = 7; i < n; i++)
+                    {
+                        kept.Add(ring[(k + i) % n]);
+                    }
+                }
+
+                inner = kept;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsSlitAt(IReadOnlyList<GeoPoint2> ring, int k)
+        {
+            const double Eps = 1E-6;
+            int n = ring.Count;
+            GeoPoint2 a = ring[k];
+            GeoPoint2 b = ring[(k + 1) % n];
+            GeoPoint2 t = ring[(k + 6) % n];
+            GeoPoint2 v = ring[(k + 7) % n];
+
+            // Four corners of an axis-aligned outer box with non-zero width and height.
+            var corners = new GeoPoint2[4];
+            double minX = double.MaxValue;
+            double minY = double.MaxValue;
+            double maxX = double.MinValue;
+            double maxY = double.MinValue;
+
+            for (int i = 0; i < 4; i++)
+            {
+                corners[i] = ring[(k + 2 + i) % n];
+                minX = Math.Min(minX, corners[i].X);
+                maxX = Math.Max(maxX, corners[i].X);
+                minY = Math.Min(minY, corners[i].Y);
+                maxY = Math.Max(maxY, corners[i].Y);
+            }
+
+            if (maxX - minX <= Eps || maxY - minY <= Eps)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                GeoPoint2 from = corners[i];
+                GeoPoint2 to = corners[(i + 1) % 4];
+                bool atX = Math.Abs(from.X - minX) <= Eps || Math.Abs(from.X - maxX) <= Eps;
+                bool atY = Math.Abs(from.Y - minY) <= Eps || Math.Abs(from.Y - maxY) <= Eps;
+                bool alongX = Math.Abs(from.Y - to.Y) <= Eps && Math.Abs(from.X - to.X) > Eps;
+                bool alongY = Math.Abs(from.X - to.X) <= Eps && Math.Abs(from.Y - to.Y) > Eps;
+
+                if (!atX || !atY || alongX == alongY)
+                {
+                    return false;
+                }
+            }
+
+            bool onVertical = Math.Abs(t.X - minX) <= Eps || Math.Abs(t.X - maxX) <= Eps;
+            bool onHorizontal = Math.Abs(t.Y - minY) <= Eps || Math.Abs(t.Y - maxY) <= Eps;
+            bool insideX = t.X >= minX - Eps && t.X <= maxX + Eps;
+            bool insideY = t.Y >= minY - Eps && t.Y <= maxY + Eps;
+
+            if (!insideX || !insideY || (!onVertical && !onHorizontal))
+            {
+                return false;
+            }
+
+            // Two parallel slit passes separated by SlitWidth (4E-5) perpendicular to the box edge.
+            if (
+                onHorizontal
+                && Math.Abs(b.Y - t.Y) <= Eps
+                && Math.Abs(Math.Abs(b.X - t.X) - SlitWidth) <= Eps
+                && Math.Abs(t.X - v.X) <= Eps
+                && Math.Abs(a.X - b.X) <= Eps
+            )
+            {
+                return true;
+            }
+
+            if (
+                onVertical
+                && Math.Abs(b.X - t.X) <= Eps
+                && Math.Abs(Math.Abs(b.Y - t.Y) - SlitWidth) <= Eps
+                && Math.Abs(t.Y - v.Y) <= Eps
+                && Math.Abs(a.Y - b.Y) <= Eps
+            )
+            {
+                return true;
+            }
+
+            return false;
         }
 
         /// <summary>

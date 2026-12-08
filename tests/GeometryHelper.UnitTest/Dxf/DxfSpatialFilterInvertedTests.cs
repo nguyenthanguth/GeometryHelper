@@ -169,7 +169,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void InvertedState_IsKeptThroughIsEnabledFrontClipBackClipAndSetPoints()
+        public void InvertedState_IsKeptThroughIsEnabledFrontClipBackClipAndSetInvertedBoundary()
         {
             DxfBlockReference insert = Inserted(out DxfDatabase db);
             insert.ClipTo(
@@ -200,7 +200,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Null(filter.FrontClip);
             Assert.Null(filter.BackClip);
 
-            filter.SetPoints(new[] { new GeoPoint2(225, 25), new GeoPoint2(275, 25), new GeoPoint2(250, 55) });
+            filter.SetInvertedBoundary(
+                new[] { new GeoPoint2(225, 25), new GeoPoint2(275, 25), new GeoPoint2(250, 55) }
+            );
             Assert.True(filter.IsInverted);
             Assert.Equal(10, filter.Points.Count);
             Assert.Equal(3, filter.InvertedBoundary.Count);
@@ -216,6 +218,74 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(3, back.InvertedBoundary.Count);
             SamePoint(new GeoPoint2(225.0, 25.0), back.InvertedBoundary[0], ExactTol);
             SamePoint(new GeoPoint2(250.0, 55.0), back.InvertedBoundary[2], ExactTol);
+        }
+
+        [Fact]
+        public void SetPoints_OnAutoCadInvertedFilter_StoresKeyholeVerbatimKeepingInverted_AndStoresPlainTwoPointsNonInverted()
+        {
+            // OpenCAD2D's clip grips (CadGrips.Clip.cs:207 and :350) pass the stored form to SetPoints: a moved
+            // 11-point keyhole for a drag, or a plain 2-point rectangle to flip an inverted clip back to normal.
+            DxfDatabase fromDwg = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("xclip_AC1032"), false));
+            DxfSpatialFilter filter = fromDwg
+                .ModelSpace.OfType<DxfBlockReference>()
+                .OrderBy(b => b.Position.X)
+                .ElementAt(2)
+                .SpatialFilter;
+            Assert.True(filter.IsInverted);
+            Assert.Equal(11, filter.Points.Count);
+
+            // 1) SetPoints with the stored 11 points moved by (-5, -5): keeps 11 points verbatim (no double-slit) and IsInverted == true.
+            GeoPoint2[] moved11 = filter.Points.Select(p => new GeoPoint2(p.X - 5.0, p.Y - 5.0)).ToArray();
+            filter.SetPoints(moved11);
+            Assert.True(filter.IsInverted);
+            Assert.Equal(11, filter.Points.Count);
+            Assert.Equal(4, filter.InvertedBoundary.Count);
+
+            for (int i = 0; i < moved11.Length; i++)
+            {
+                SamePoint(moved11[i], filter.Points[i], ExactTol);
+            }
+
+            SamePoint(new GeoPoint2(1625.0, 515.0), filter.InvertedBoundary[0], AutoCadTol);
+            SamePoint(new GeoPoint2(1675.0, 565.0), filter.InvertedBoundary[2], AutoCadTol);
+
+            foreach (DxfDatabase back in new[] { RoundTripDxf(fromDwg, "AC1032"), RoundTripDwg(fromDwg, "AC1032") })
+            {
+                DxfSpatialFilter reloaded = back
+                    .ModelSpace.OfType<DxfBlockReference>()
+                    .OrderBy(b => b.Position.X)
+                    .ElementAt(2)
+                    .SpatialFilter;
+                Assert.True(reloaded.IsInverted);
+                Assert.Equal(11, reloaded.Points.Count);
+                Assert.Equal(4, reloaded.InvertedBoundary.Count);
+                SamePoint(new GeoPoint2(1625.0, 515.0), reloaded.InvertedBoundary[0], AutoCadTol);
+            }
+
+            // 2) SetPoints with a plain 2-point rectangle (as CadGrips.ClickClipFlip does) flips it cleanly to plain non-inverted.
+            GeoPoint2[] plainTwo = { new GeoPoint2(1630.0, 520.0), new GeoPoint2(1680.0, 570.0) };
+            filter.SetPoints(plainTwo);
+            Assert.False(filter.IsInverted);
+            Assert.Empty(filter.InvertedBoundary);
+            Assert.Equal(2, filter.Points.Count);
+            SamePoint(plainTwo[0], filter.Points[0], ExactTol);
+            SamePoint(plainTwo[1], filter.Points[1], ExactTol);
+            Assert.Null(filter.ExtensionDictionary);
+
+            // 3) Setting IsInverted = false then SetPoints(2 points) also yields the plain clip.
+            DxfDatabase second = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("xclip_AC1032"), false));
+            DxfSpatialFilter secondFilter = second
+                .ModelSpace.OfType<DxfBlockReference>()
+                .OrderBy(b => b.Position.X)
+                .ElementAt(2)
+                .SpatialFilter;
+            secondFilter.IsInverted = false;
+            secondFilter.SetPoints(plainTwo);
+            Assert.False(secondFilter.IsInverted);
+            Assert.Empty(secondFilter.InvertedBoundary);
+            Assert.Equal(2, secondFilter.Points.Count);
+            SamePoint(plainTwo[0], secondFilter.Points[0], ExactTol);
+            SamePoint(plainTwo[1], secondFilter.Points[1], ExactTol);
         }
 
         [Fact]
