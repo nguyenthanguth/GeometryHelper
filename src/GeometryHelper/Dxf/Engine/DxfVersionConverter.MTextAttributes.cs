@@ -778,11 +778,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                if (
-                    g.TypeCode == 50
-                    && double.TryParse(g.Value.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double rot)
-                    && Math.Abs(rot) <= 1E-12
-                )
+                if (g.TypeCode == 50 && Numbers.TryRead(g.Value.Trim(), out double rot) && Math.Abs(rot) <= 1E-12)
                 {
                     continue;
                 }
