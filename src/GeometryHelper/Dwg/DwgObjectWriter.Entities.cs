@@ -1178,7 +1178,7 @@ namespace GeometryHelper.Dwg
             // Bit 1 where the text is where the dimension puts it; bit 2 mirrors flag 32 of group 70 (the block belongs to
             // this dimension alone: clear for dimensional constraints and for dimensions inside a block shifted by group 12).
             _data.RawChar(((flags & 128) != 0 ? 0 : 1) | ((flags & 32) != 0 ? 2 : 0) | 8);
-            T(dimension.Text(1));
+            T(DxfReader.Carets(dimension.Text(1)));
             _data.BitDouble(Radians(dimension.Double(53)));
             _data.BitDouble(Radians(dimension.Double(51)));
             _data.Point3(new[] { 1.0, 1.0, 1.0 });
