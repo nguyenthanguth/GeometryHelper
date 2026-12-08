@@ -8046,6 +8046,9 @@ namespace GeometryHelper.Dxf
         /// <summary>The drawing the file is opened as; null for a file that holds entities not yet in one.</summary>
         internal DxfDatabase Database { get; set; }
 
+        /// <summary>Whether the file has a HEADER section.</summary>
+        internal bool HasHeader => Array.Exists(_sections, s => s.Name == "HEADER");
+
         /// <summary>
         /// Adds a LAYER record of a layer made in code: its name, flags, colour (below nought where it is off), true colour,
         /// linetype, plotting (always 290 = 0 for Defpoints from R2000 on, as AutoCAD 2021 refuses a plotted Defpoints),

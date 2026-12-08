@@ -117,9 +117,9 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             DxfDatabase source = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
             source.Textsize = 8.5;
-            source.TextStyleTable["Standard"].PriorSize = 10.0;
             source.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "S_FIX5", TextSize = 5.0 });
             source.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "S_VAR" });
+            source.TextStyleTable["Standard"].PriorSize = 10.0;
 
             foreach (string version in DxfVersions)
             {
@@ -128,6 +128,7 @@ namespace GeometryHelper.UnitTest.Dxf
                     source.Save(stream, version);
                     stream.Position = 0;
                     DxfDatabase read = DxfDatabase.Open(stream);
+                    Assert.Equal(10.0, read.Textsize, 12);
                     Assert.Equal(10.0, read.TextStyleTable["Standard"].PriorSize, 12);
                     Assert.Equal(5.0, read.TextStyleTable["S_FIX5"].PriorSize, 12);
                     Assert.Equal(8.5, read.TextStyleTable["S_VAR"].PriorSize, 12);
@@ -141,6 +142,7 @@ namespace GeometryHelper.UnitTest.Dxf
                     DwgWriter.Write(source, stream, version);
                     stream.Position = 0;
                     DxfDatabase read = DwgReader.Open(stream);
+                    Assert.Equal(10.0, read.Textsize, 12);
                     Assert.Equal(10.0, read.TextStyleTable["Standard"].PriorSize, 12);
                     Assert.Equal(5.0, read.TextStyleTable["S_FIX5"].PriorSize, 12);
                     Assert.Equal(8.5, read.TextStyleTable["S_VAR"].PriorSize, 12);
@@ -174,6 +176,228 @@ namespace GeometryHelper.UnitTest.Dxf
                         }
                     }
 
+                    db.Save(output);
+                    Assert.Equal(original, output.ToArray());
+                }
+            }
+        }
+
+        [Fact]
+        public void SettingDatabaseTextsize_UpdatesCurrentStylePriorSize_WithoutTouchingOtherStyles()
+        {
+            // Measured in AutoCAD 2021 (accoreconsole, probe-style + DXFOUT):
+            // Step 1: TEXTSTYLE=Standard (40=0, 42=2.5), (setvar "TEXTSIZE" 7.5) -> $TEXTSIZE=7.5, Standard 42=7.5.
+            // Step 2B: TEXTSTYLE=S_VAR1 (40=0, 42=7.5), (setvar "TEXTSIZE" 12.0) -> $TEXTSIZE=12.0, S_VAR1 42=12.0, Standard 42=7.5.
+            // Step 7A: TEXTSTYLE=S_FIX5 (40=5.0, 42=5.0), (setvar "TEXTSIZE" 8.0) -> $TEXTSIZE=8.0, S_FIX5 40=5.0 42=8.0.
+            foreach (
+                string text in new[]
+                {
+                    DxfFileEzdxfDrawings.R12,
+                    DxfFileEzdxfDrawings.R2000,
+                    DxfFileEzdxfDrawings.R2018,
+                }
+            )
+            {
+                DxfDatabase db = DxfDatabase.Parse(text);
+                db.Textsize = 7.5;
+                Assert.Equal(7.5, db.TextStyleTable["Standard"].PriorSize, 12);
+
+                db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "S_VAR1", FileName = "txt.shx" });
+                Assert.Equal(7.5, db.TextStyleTable["S_VAR1"].PriorSize, 12);
+
+                db.Textstyle = "S_VAR1";
+                db.Textsize = 12.0;
+                Assert.Equal(12.0, db.TextStyleTable["S_VAR1"].PriorSize, 12);
+                Assert.Equal(7.5, db.TextStyleTable["Standard"].PriorSize, 12);
+
+                db.TextStyleTable.Add(
+                    new DxfTextStyleTableRecord
+                    {
+                        Name = "S_FIX5",
+                        FileName = "txt.shx",
+                        TextSize = 5.0,
+                    }
+                );
+                db.Textstyle = "S_FIX5";
+                Assert.Equal(5.0, db.Textsize, 12);
+
+                db.Textsize = 8.0;
+                Assert.Equal(5.0, db.TextStyleTable["S_FIX5"].TextSize, 12);
+                Assert.Equal(8.0, db.TextStyleTable["S_FIX5"].PriorSize, 12);
+                Assert.Equal(12.0, db.TextStyleTable["S_VAR1"].PriorSize, 12);
+                Assert.Equal(7.5, db.TextStyleTable["Standard"].PriorSize, 12);
+
+                DxfDatabase reread = DxfDatabase.Parse(db.ToText());
+                Assert.Equal("S_FIX5", reread.Textstyle);
+                Assert.Equal(8.0, reread.Textsize, 12);
+                Assert.Equal(5.0, reread.TextStyleTable["S_FIX5"].TextSize, 12);
+                Assert.Equal(8.0, reread.TextStyleTable["S_FIX5"].PriorSize, 12);
+                Assert.Equal(12.0, reread.TextStyleTable["S_VAR1"].PriorSize, 12);
+                Assert.Equal(7.5, reread.TextStyleTable["Standard"].PriorSize, 12);
+            }
+        }
+
+        [Fact]
+        public void SwitchingDatabaseTextstyle_SyncsTextsizeFromSelectedStylePriorSize()
+        {
+            // Measured in AutoCAD 2021 (accoreconsole, probe-style + DXFOUT):
+            // Step 3A: S_VAR1 (42=12.0) current -> (setvar "TEXTSTYLE" "Standard") where Standard 42=7.5 -> $TEXTSIZE=7.5.
+            // Step 8A: (setvar "TEXTSTYLE" "S_VAR1") where S_VAR1 42=15.5 -> $TEXTSIZE=15.5.
+            // Step 8B: (setvar "TEXTSTYLE" "S_FIX5") where S_FIX5 40=5.0 42=8.0 -> $TEXTSIZE=8.0 (group 42, not group 40).
+            DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
+            db.Textsize = 7.5;
+            db.TextStyleTable.Add(
+                new DxfTextStyleTableRecord
+                {
+                    Name = "S_VAR1",
+                    FileName = "txt.shx",
+                    PriorSize = 15.5,
+                }
+            );
+            db.TextStyleTable.Add(
+                new DxfTextStyleTableRecord
+                {
+                    Name = "S_FIX5",
+                    FileName = "txt.shx",
+                    TextSize = 5.0,
+                    PriorSize = 8.0,
+                }
+            );
+
+            db.Textstyle = "S_VAR1";
+            Assert.Equal(15.5, db.Textsize, 12);
+
+            db.Textstyle = "S_FIX5";
+            Assert.Equal(8.0, db.Textsize, 12);
+
+            db.Textstyle = "Standard";
+            Assert.Equal(7.5, db.Textsize, 12);
+
+            // Case-insensitive lookup still syncs $TEXTSIZE.
+            db.Textstyle = "s_var1";
+            Assert.Equal(15.5, db.Textsize, 12);
+
+            DxfDatabase reread = DxfDatabase.Parse(db.ToText());
+            Assert.Equal("s_var1", reread.Textstyle);
+            Assert.Equal(15.5, reread.Textsize, 12);
+        }
+
+        [Fact]
+        public void SettingPriorSizeOnCurrentStyle_UpdatesDatabaseTextsize_WhileNonCurrentAndTextSizeLeaveItAlone()
+        {
+            // Measured in AutoCAD 2021 (accoreconsole, probe-style entmod + DXFOUT):
+            // Step 10A: TEXTSTYLE=Standard (40=0, 42=6.0), $TEXTSIZE=6.0, S_ENT (40=0, 42=6.0).
+            // Step 10B: entmod non-current S_ENT 40->7.0 -> S_ENT 42 stays 6.0, $TEXTSIZE stays 6.0.
+            // Step 10C: entmod non-current S_ENT 42->11.0 -> S_ENT 42=11.0, $TEXTSIZE stays 6.0.
+            // Step 10D: entmod current Standard 42->13.0 -> Standard 42=13.0 AND $TEXTSIZE=13.0.
+            // Step 10E: entmod current Standard 40->3.5 -> Standard 40=3.5, Standard 42 stays 13.0, $TEXTSIZE stays 13.0.
+            DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
+            db.Textsize = 6.0;
+            db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "S_ENT", FileName = "txt.shx" });
+
+            DxfTextStyleTableRecord standard = db.TextStyleTable["Standard"];
+            DxfTextStyleTableRecord other = db.TextStyleTable["S_ENT"];
+
+            other.TextSize = 7.0;
+            Assert.Equal(6.0, other.PriorSize, 12);
+            Assert.Equal(6.0, db.Textsize, 12);
+
+            other.PriorSize = 11.0;
+            Assert.Equal(11.0, other.PriorSize, 12);
+            Assert.Equal(6.0, db.Textsize, 12);
+
+            standard.PriorSize = 13.0;
+            Assert.Equal(13.0, standard.PriorSize, 12);
+            Assert.Equal(13.0, db.Textsize, 12);
+
+            standard.TextSize = 3.5;
+            Assert.Equal(3.5, standard.TextSize, 12);
+            Assert.Equal(13.0, standard.PriorSize, 12);
+            Assert.Equal(13.0, db.Textsize, 12);
+
+            DxfDatabase reread = DxfDatabase.Parse(db.ToText());
+            Assert.Equal(13.0, reread.Textsize, 12);
+            Assert.Equal(3.5, reread.TextStyleTable["Standard"].TextSize, 12);
+            Assert.Equal(13.0, reread.TextStyleTable["Standard"].PriorSize, 12);
+            Assert.Equal(7.0, reread.TextStyleTable["S_ENT"].TextSize, 12);
+            Assert.Equal(11.0, reread.TextStyleTable["S_ENT"].PriorSize, 12);
+        }
+
+        [Fact]
+        public void SettingPriorSizeOnCurrentStyle_WithoutHeaderSection_UpdatesStyleWithoutThrowing()
+        {
+            string headerless = string.Join(
+                "\n",
+                "0",
+                "SECTION",
+                "2",
+                "TABLES",
+                "0",
+                "TABLE",
+                "2",
+                "STYLE",
+                "70",
+                "1",
+                "0",
+                "STYLE",
+                "2",
+                "Standard",
+                "70",
+                "0",
+                "40",
+                "0.0",
+                "41",
+                "1.0",
+                "50",
+                "0.0",
+                "71",
+                "0",
+                "42",
+                "2.5",
+                "3",
+                "txt",
+                "4",
+                "",
+                "0",
+                "ENDTAB",
+                "0",
+                "ENDSEC",
+                "0",
+                "SECTION",
+                "2",
+                "ENTITIES",
+                "0",
+                "ENDSEC",
+                "0",
+                "EOF",
+                ""
+            );
+
+            DxfDatabase db = DxfDatabase.Parse(headerless);
+            db.TextStyleTable["Standard"].PriorSize = 9.0;
+            Assert.Equal(9.0, db.TextStyleTable["Standard"].PriorSize, 12);
+            Assert.Equal(9.0, DxfDatabase.Parse(db.ToText()).TextStyleTable["Standard"].PriorSize, 12);
+        }
+
+        [Fact]
+        public void UntouchedFile_SettingSameTextsizeAndTextstyle_KeepsExactBytes()
+        {
+            foreach (
+                string text in new[]
+                {
+                    DxfFileEzdxfDrawings.R12,
+                    DxfFileEzdxfDrawings.R2000,
+                    DxfFileEzdxfDrawings.R2018,
+                }
+            )
+            {
+                byte[] original = Encoding.UTF8.GetBytes(text);
+                using (var input = new MemoryStream(original))
+                using (var output = new MemoryStream())
+                {
+                    DxfDatabase db = DxfDatabase.Open(input);
+                    db.Textsize = db.Textsize;
+                    db.Textstyle = db.Textstyle;
                     db.Save(output);
                     Assert.Equal(original, output.ToArray());
                 }

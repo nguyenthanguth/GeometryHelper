@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Threading;
 using GeometryHelper.Dxf;
 using Xunit;
 using static GeometryHelper.UnitTest.Dxf.DxfModel;
@@ -235,6 +237,101 @@ namespace GeometryHelper.UnitTest.Dxf
             ang.Dimazin = azin;
 
             Assert.Equal(expected, ang.FormatMeasurement(0.0, string.Empty));
+        }
+
+        [Fact]
+        public void DesktopLeadingSuppressionOnZero_MatchesAutoCad2021()
+        {
+            // Measured in AutoCAD 2021 (accoreconsole, DIMLUNIT=6, DIMTOLJ=0, en-US Windows locale):
+            // 0.0 at DIMDEC=4: DIMZIN 0 -> "0.0000", 4 -> ".0000", 8 -> "0", 12 -> "0".
+            // 0.00004 at DIMDEC=4, DIMZIN=4 -> ".0000"; 0.0 at DIMDEC=2, DIMZIN=4 -> ".00".
+            // 0.0 at DIMDEC=0: DIMZIN 0/4/8/12 -> "0".
+            // 0.5 at DIMDEC=4: DIMZIN 0 -> "0.5000", 4 -> ".5000", 8 -> "0.5", 12 -> ".5".
+            // 1234.5 at DIMDEC=4, DIMZIN=4 -> "1,234.5000".
+            // DIMDSEP=',' is ignored by Desktop units (still ".0000" under en-US).
+            // DIMTOL=1, DIMTDEC=3, DIMTP=DIMTM=0 on 10.0: DIMTZIN 4 -> "10.0000±.000", 8 -> "10.0000±0".
+            // DIMLIM=1, DIMTDEC=3, DIMTP=DIMTM=0 on 0.0: DIMTZIN 4 -> "\S.000^.000;".
+            CultureInfo saved = CultureInfo.CurrentCulture;
+
+            try
+            {
+                DxfRotatedDimension dim = Linear(out _);
+                dim.Dimtolj = 0;
+                dim.Dimlunit = 6;
+                dim.Dimdec = 4;
+
+                Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+                dim.Dimzin = 0;
+                Assert.Equal("0.0000", dim.FormatMeasurement(0.0, string.Empty));
+                dim.Dimzin = 4;
+                Assert.Equal(".0000", dim.FormatMeasurement(0.0, string.Empty));
+                Assert.Equal(".0000", dim.FormatMeasurement(0.00004, string.Empty));
+                Assert.Equal("1,234.5000", dim.FormatMeasurement(1234.5, string.Empty));
+                dim.Dimzin = 8;
+                Assert.Equal("0", dim.FormatMeasurement(0.0, string.Empty));
+                dim.Dimzin = 12;
+                Assert.Equal("0", dim.FormatMeasurement(0.0, string.Empty));
+
+                // DIMDEC 2 and 0.
+                dim.Dimdec = 2;
+                dim.Dimzin = 4;
+                Assert.Equal(".00", dim.FormatMeasurement(0.0, string.Empty));
+                dim.Dimdec = 0;
+                foreach (int zin in new[] { 0, 4, 8, 12 })
+                {
+                    dim.Dimzin = zin;
+                    Assert.Equal("0", dim.FormatMeasurement(0.0, string.Empty));
+                }
+
+                // Non-zero fractional values and DIMDSEP ignored.
+                dim.Dimdec = 4;
+                dim.Dimzin = 0;
+                Assert.Equal("0.5000", dim.FormatMeasurement(0.5, string.Empty));
+                dim.Dimzin = 4;
+                Assert.Equal(".5000", dim.FormatMeasurement(0.5, string.Empty));
+                dim.Dimzin = 8;
+                Assert.Equal("0.5", dim.FormatMeasurement(0.5, string.Empty));
+                dim.Dimzin = 12;
+                Assert.Equal(".5", dim.FormatMeasurement(0.5, string.Empty));
+                dim.Dimdsep = ',';
+                dim.Dimzin = 4;
+                Assert.Equal(".0000", dim.FormatMeasurement(0.0, string.Empty));
+                dim.Dimdsep = '.';
+
+                // Tolerances and limits under DIMLUNIT 6 on zero.
+                dim.Dimzin = 0;
+                dim.Dimtol = true;
+                dim.Dimtdec = 3;
+                dim.Dimtp = 0.0;
+                dim.Dimtm = 0.0;
+                dim.Dimtzin = 4;
+                Assert.Equal("10.0000\u00B1.000", dim.FormatMeasurement(10.0, string.Empty));
+                dim.Dimtzin = 8;
+                Assert.Equal("10.0000\u00B10", dim.FormatMeasurement(10.0, string.Empty));
+
+                dim.Dimtol = false;
+                dim.Dimlim = true;
+                dim.Dimtzin = 4;
+                Assert.Equal("\\S.000^.000;", dim.FormatMeasurement(0.0, string.Empty));
+
+                // Comma decimal culture (de-DE) uses the thread culture's separator and group symbol.
+                dim.Dimlim = false;
+                dim.Dimdec = 4;
+                dim.Dimzin = 4;
+                Thread.CurrentThread.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+                Assert.Equal(",0000", dim.FormatMeasurement(0.0, string.Empty));
+                Assert.Equal("1.234,5000", dim.FormatMeasurement(1234.5, string.Empty));
+                dim.Dimzin = 0;
+                Assert.Equal("0,0000", dim.FormatMeasurement(0.0, string.Empty));
+                dim.Dimzin = 8;
+                Assert.Equal("0", dim.FormatMeasurement(0.0, string.Empty));
+                dim.Dimzin = 12;
+                Assert.Equal("0", dim.FormatMeasurement(0.0, string.Empty));
+            }
+            finally
+            {
+                Thread.CurrentThread.CurrentCulture = saved;
+            }
         }
     }
 }

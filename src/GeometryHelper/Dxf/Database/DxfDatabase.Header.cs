@@ -344,7 +344,10 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Gets or sets the height new texts are given (<c>$TEXTSIZE</c>): 2.5 where the header gives none.</summary>
+        /// <summary>
+        /// Gets or sets the height new texts are given (<c>$TEXTSIZE</c>): 2.5 where the header gives none. Setting a new value
+        /// also updates the current text style's <see cref="DxfTextStyleTableRecord.PriorSize"/> (group 42), matching AutoCAD 2021.
+        /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
         public double Textsize
         {
@@ -355,11 +358,30 @@ namespace GeometryHelper.Dxf
                 {
                     Guard.Positive(value, nameof(value), "A text height has to be a finite number above nought.");
                     SetReal("$TEXTSIZE", 40, value, Textsize);
+                    string current = Textstyle;
+
+                    if (TextStyleTable.Has(current))
+                    {
+                        TextStyleTable[current].SetPriorSizeDirect(value);
+                    }
                 }
             }
         }
 
-        /// <summary>Gets or sets the style new texts are written in (<c>$TEXTSTYLE</c>), by name: <c>Standard</c> where the header gives none.</summary>
+        /// <summary>Sets <c>$TEXTSIZE</c> without touching the current style's group 42, used when <see cref="DxfTextStyleTableRecord.PriorSize"/> syncs the header.</summary>
+        internal void SetTextsizeDirect(double value)
+        {
+            if (File.HasHeader)
+            {
+                SetReal("$TEXTSIZE", 40, value, Textsize);
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the style new texts are written in (<c>$TEXTSTYLE</c>), by name: <c>Standard</c> where the header gives
+        /// none. Changing the current style also sets <c>$TEXTSIZE</c> to that style's positive
+        /// <see cref="DxfTextStyleTableRecord.PriorSize"/> (group 42), matching AutoCAD 2021.
+        /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the style set is not in the text style table.</exception>
         public string Textstyle
@@ -386,6 +408,12 @@ namespace GeometryHelper.Dxf
                 }
 
                 Set("$TEXTSTYLE", 7, value);
+                double prior = TextStyleTable[value].PriorSize;
+
+                if (prior > 0.0 && Guard.IsFinite(prior))
+                {
+                    SetReal("$TEXTSIZE", 40, prior, Textsize);
+                }
             }
         }
 
