@@ -933,12 +933,12 @@ namespace GeometryHelper.Dxf
         #region The overrides of the dimension style
 
         /// <summary>Gets or sets the size of the arrow (DIMASZ, 41), as AutoCAD's <c>Dimasz</c>: the leader's override, else its style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the size set is below nought or not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the size set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public double Dimasz
         {
             get => OverrideReal(41, 0.18);
-            set => SetReal(41, value, true);
+            set => SetReal("Dimasz", 41, value);
         }
 
         /// <summary>Gets or sets the gap between the leader's hook and its words (DIMGAP, 147), as AutoCAD's <c>Dimgap</c>: the override, else the style's.</summary>
@@ -947,33 +947,38 @@ namespace GeometryHelper.Dxf
         public double Dimgap
         {
             get => OverrideReal(147, 0.09);
-            set => SetReal(147, value, false);
+            set => SetReal("Dimgap", 147, value);
         }
 
         /// <summary>Gets or sets the scale of the sizes of the style (DIMSCALE, 40), as AutoCAD's <c>Dimscale</c>: the override, else the style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale set is below nought or not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale set is not a finite number of nought or more.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public double Dimscale
         {
             get => OverrideReal(40, 1.0);
-            set => SetReal(40, value, true);
+            set => SetReal("Dimscale", 40, value);
         }
 
         /// <summary>Gets or sets the height of the words (DIMTXT, 140), as AutoCAD's <c>Dimtxt</c>: the override, else the style's.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is below nought or not finite.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public double Dimtxt
         {
             get => OverrideReal(140, 0.18);
-            set => SetReal(140, value, true);
+            set => SetReal("Dimtxt", 140, value);
         }
 
         /// <summary>Gets or sets where the words stand against the hook (DIMTAD, 77), as AutoCAD's <c>Dimtad</c>: 0 centred, 1 above; the override, else the style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 4.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set on a leader that is erased.</exception>
         public int Dimtad
         {
             get => OverrideInteger(77, 0);
-            set => SetOverrideInteger(77, value);
+            set
+            {
+                DxfDatabase.CheckEntityDimRange(DxfDimVariable.Named("Dimtad"), value, nameof(value));
+                SetOverrideInteger(77, value);
+            }
         }
 
         /// <summary>Gets or sets whether the arrows are blocks of their own (DIMSAH, 173), as AutoCAD's <c>Dimsah</c>: the override, else the style's.</summary>
@@ -1965,9 +1970,9 @@ namespace GeometryHelper.Dxf
             return Whole(pair != null ? pair[1].Value : StyleValue(code), fallback);
         }
 
-        private void SetReal(int code, double value, bool nonNegative)
+        private void SetReal(string name, int code, double value)
         {
-            Guard.Finite(value, nameof(value), "The variable has to be a finite number.");
+            DxfDatabase.CheckEntityDimRange(DxfDimVariable.Named(name), value, nameof(value));
 
             if (
                 Same(value, OverrideReal(code, double.NaN))
@@ -1975,11 +1980,6 @@ namespace GeometryHelper.Dxf
             )
             {
                 return;
-            }
-
-            if (nonNegative)
-            {
-                Guard.NonNegative(value, nameof(value), "The variable has to be a finite number, nought or more.");
             }
 
             WriteOverride(code, new DxfTypedValue(1040, Real(value)));

@@ -93,12 +93,10 @@ value before it writes any; a record that names no text style leaves the text st
   file's version has not is passed over whatever the record holds, as AutoCAD's SAVEAS to that version leaves it out:
   DIMARCSYM, which a style holds from R2000 and the header from R2007, in a drawing of R2000. A whole number out of AutoCAD's
   range is refused, as the properties refuse it.
-- `dim.SetDimstyleData(style)` and `leader.SetDimstyleData(style)` write them as overrides. A dimension takes a stored value
-  out of AutoCAD's range (a `Dimtxt` of 0, a `Dimdec` of 12) as AutoCAD's own `SetDimstyleData` does; for a leader the rest
-  of this item holds. A variable the file's version has
-  not is passed over where the record holds AutoCAD's own value and refused where it holds another, as their properties
-  refuse it; a whole number out of AutoCAD's range, a `Dimdec` of 9, and a size of the arrows, the text or the scale below
-  nought are refused, as the header refuses them.
+- `dim.SetDimstyleData(style)` and `leader.SetDimstyleData(style)` write them as overrides, taking finite real and whole
+  number values stored in the record (including out-of-range values such as a `Dimtxt` of 0 or a `Dimdec` of 12) as
+  AutoCAD 2021's own `SetDimstyleData` does, while direct property setters enforce AutoCAD 2021's `.NET` bounds. A variable
+  the file's version has not is passed over where the record holds AutoCAD's own value and refused where it holds another.
 
 ### Extents
 

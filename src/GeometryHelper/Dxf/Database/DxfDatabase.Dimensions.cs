@@ -50,11 +50,11 @@ namespace GeometryHelper.Dxf
                 ["Dimclre"] = DimOf("$DIMCLRE", 70, 1009, DxfDimKind.Colour, "0"),
                 ["Dimclrt"] = DimOf("$DIMCLRT", 70, 1009, DxfDimKind.Colour, "0"),
                 ["Dimdec"] = DimWhole("$DIMDEC", 1015, 2, 0, 8),
-                ["Dimdle"] = DimReal("$DIMDLE", 1009, 0.0, Bound.Finite),
-                ["Dimdli"] = DimReal("$DIMDLI", 1009, 3.75, Bound.Finite),
+                ["Dimdle"] = DimReal("$DIMDLE", 1009, 0.0, Bound.NonNegative),
+                ["Dimdli"] = DimReal("$DIMDLI", 1009, 3.75, Bound.NonNegative),
                 ["Dimdsep"] = DimOf("$DIMDSEP", 70, 1015, DxfDimKind.Letter, "44"),
-                ["Dimexe"] = DimReal("$DIMEXE", 1009, 1.25, Bound.Finite),
-                ["Dimexo"] = DimReal("$DIMEXO", 1009, 0.625, Bound.Finite),
+                ["Dimexe"] = DimReal("$DIMEXE", 1009, 1.25, Bound.NonNegative),
+                ["Dimexo"] = DimReal("$DIMEXO", 1009, 0.625, Bound.NonNegative),
                 ["Dimfrac"] = DimWhole("$DIMFRAC", 1015, 0, 0, 2),
                 ["Dimfxlen"] = DimReal("$DIMFXL", 1021, 1.0, Bound.Finite),
                 ["DimfxlenOn"] = DimOf("$DIMFXLON", 70, 1021, DxfDimKind.Flag, "0"),
@@ -94,7 +94,7 @@ namespace GeometryHelper.Dxf
                 ["Dimtol"] = DimOf("$DIMTOL", 70, 1009, DxfDimKind.Flag, "0"),
                 ["Dimtolj"] = DimWhole("$DIMTOLJ", 1015, 0, 0, 2),
                 ["Dimtp"] = DimReal("$DIMTP", 1009, 0.0, Bound.Finite),
-                ["Dimtsz"] = DimReal("$DIMTSZ", 1009, 0.0, Bound.Finite),
+                ["Dimtsz"] = DimReal("$DIMTSZ", 1009, 0.0, Bound.NonNegative),
                 ["Dimtvp"] = DimReal("$DIMTVP", 1009, 0.0, Bound.Finite),
                 ["Dimtxsty"] = DimOf("$DIMTXSTY", 7, 1015, DxfDimKind.TextStyle, "Standard"),
                 ["Dimtxt"] = DimReal("$DIMTXT", 1009, 2.5, Bound.Positive),
@@ -338,7 +338,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets how far the dimension line runs past the extension lines where it ends in ticks (<c>$DIMDLE</c>), as AutoCAD's <c>Dimdle</c>; nought where the header gives none.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is not a finite number of nought or more.</exception>
         public double Dimdle
         {
             get => (double)Dim("Dimdle");
@@ -346,7 +346,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets how far apart baseline dimensions stand (<c>$DIMDLI</c>), as AutoCAD's <c>Dimdli</c>; 3.75 where the header gives none.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the spacing set is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the spacing set is not a finite number of nought or more.</exception>
         public double Dimdli
         {
             get => (double)Dim("Dimdli");
@@ -362,7 +362,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets how far the extension lines run past the dimension line (<c>$DIMEXE</c>), as AutoCAD's <c>Dimexe</c>; 1.25 where the header gives none.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is not a finite number of nought or more.</exception>
         public double Dimexe
         {
             get => (double)Dim("Dimexe");
@@ -370,7 +370,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets how far the extension lines stand off the points measured (<c>$DIMEXO</c>), as AutoCAD's <c>Dimexo</c>; 0.625 where the header gives none.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the offset set is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the offset set is not a finite number of nought or more.</exception>
         public double Dimexo
         {
             get => (double)Dim("Dimexo");
@@ -700,7 +700,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets the size of the ticks drawn in place of arrowheads (<c>$DIMTSZ</c>), as AutoCAD's <c>Dimtsz</c>: nought draws arrowheads; nought where the header gives none.</summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the size set is not a finite number.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the size set is not a finite number of nought or more.</exception>
         public double Dimtsz
         {
             get => (double)Dim("Dimtsz");
@@ -880,11 +880,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Refuses a value of a dimension variable, set on a dimension or a leader as a style's, that AutoCAD does not take in the
-        /// header: a whole number out of its range, a non-finite real, a zero or negative DIMTXT, DIMTFAC or DIMALTF, a zero
-        /// DIMLFAC, or a negative DIMASZ, DIMSCALE, DIMRND or DIMALTRND.
+        /// Refuses a value of a dimension variable that AutoCAD 2021 does not take in the header (SETVAR): a whole number out of
+        /// its header range (including <c>DIMADEC</c> -1 to 8, <c>DIMAUNIT</c> and <c>DIMAZIN</c> 0 to 3, <c>DIMATFIT</c> 0 to 3,
+        /// <c>DIMTMOVE</c> 0 to 2), a non-finite real, a zero or negative <c>DIMTXT</c>, <c>DIMTFAC</c> or <c>DIMALTF</c>, a zero
+        /// <c>DIMLFAC</c>, or a negative <c>DIMASZ</c>, <c>DIMDLE</c>, <c>DIMDLI</c>, <c>DIMEXE</c>, <c>DIMEXO</c>,
+        /// <c>DIMSCALE</c>, <c>DIMRND</c>, <c>DIMALTRND</c> or <c>DIMTSZ</c>.
         /// </summary>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is out of AutoCAD's range.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is out of AutoCAD 2021's header range.</exception>
         internal static void CheckDimRange(DxfDimVariable variable, object value, string parameter)
         {
             DimHeader header = DimHeaders[variable.Name];
@@ -896,6 +898,34 @@ namespace GeometryHelper.Dxf
             else if (header.Kind == DxfDimKind.Real)
             {
                 CheckReal(header.Variable, (double)value, header.Bound, parameter);
+            }
+        }
+
+        /// <summary>
+        /// Refuses a value of a dimension variable set directly on an entity (a dimension or a leader) that AutoCAD 2021's .NET
+        /// API refuses: 0 to 8 for <c>DIMADEC</c> (refusing -1), 0 to 4 for <c>DIMAUNIT</c>, 0 to 15 for <c>DIMAZIN</c>,
+        /// unbounded for <c>DIMATFIT</c> and <c>DIMTMOVE</c>, and <see cref="CheckDimRange"/> for every other variable.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is out of AutoCAD 2021's .NET entity range.</exception>
+        internal static void CheckEntityDimRange(DxfDimVariable variable, object value, string parameter)
+        {
+            switch (variable.Name)
+            {
+                case "Dimatfit":
+                case "Dimtmove":
+                    return;
+                case "Dimadec":
+                    InRange((int)value, 0, 8, parameter);
+                    return;
+                case "Dimaunit":
+                    InRange((int)value, 0, 4, parameter);
+                    return;
+                case "Dimazin":
+                    InRange((int)value, 0, 15, parameter);
+                    return;
+                default:
+                    CheckDimRange(variable, value, parameter);
+                    return;
             }
         }
 

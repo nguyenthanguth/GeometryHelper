@@ -31,18 +31,20 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives the leader the variables of a record, as AutoCAD's <c>SetDimstyleData</c>: each that differs from what the
-        /// leader reads written as an override, as AutoCAD writes one (<c>1070 41, 1040 3.5</c>), its dimension style left as it
-        /// is; those it reads already change nothing, so that the record of its own style writes only where an override differs
-        /// from the style. A block, linetype or text style is written by its handle, none by the handle 0; a record that names no
-        /// text style leaves the leader's as it is. A variable the file's version has not is passed over where the record holds
-        /// AutoCAD's own value of it, and refused where it holds another. A whole number is checked against AutoCAD's range as
-        /// <see cref="DxfDatabase.SetDimstyleData"/> checks it, a <c>Dimdec</c> of 9 refused, and a size of the arrow, the text or
-        /// the scale below nought. Every value is checked before any is written.
+        /// Gives the leader the variables of a record, as AutoCAD 2021's .NET <c>Leader.SetDimstyleData</c>: each that differs
+        /// from what the leader reads written as an override, as AutoCAD writes one (<c>1070 41, 1040 3.5</c>), its dimension
+        /// style left as it is; those it reads already change nothing, so that the record of its own style writes only where an
+        /// override differs from the style. A block, linetype or text style is written by its handle, none by the handle 0; a
+        /// record that names no text style leaves the leader's as it is. A variable the file's version has not is passed over
+        /// where the record holds AutoCAD's own value of it, and refused where it holds another. Finite real and whole number
+        /// values stored in the record are taken as written (including out-of-range values such as a <c>DIMTXT</c> of nought or a
+        /// <c>DIMDEC</c> of 12), matching AutoCAD 2021's <c>Leader.SetDimstyleData</c>, while direct property setters on the
+        /// leader enforce AutoCAD 2021's bounds. Every value is checked for finiteness, validity, version support and drawing
+        /// ownership before any is written.
         /// </summary>
         /// <param name="style">The record: of a table, or made in code, as <see cref="GetDimstyleData"/> gives one.</param>
         /// <exception cref="ArgumentNullException">Thrown when the record is null, or holds a null text or colour.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when a value of the record is one AutoCAD does not take: a number not finite, a whole number out of its range, a lineweight not one of AutoCAD's.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when a value of the record is not finite or not a valid lineweight.</exception>
         /// <exception cref="ArgumentException">Thrown when a block, linetype or text style of the record is of another drawing,
         /// or the leader is in none; when a colour is a true colour.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the leader is erased, or the record holds another value than
@@ -55,71 +57,21 @@ namespace GeometryHelper.Dxf
             }
 
             StyleReading reading = ReadStyle();
-            DxfFile file = Item.File;
-            var changes = new List<KeyValuePair<int, DxfTypedValue>>();
 
-            foreach (DxfDimVariable variable in DxfDimVariable.All)
-            {
-                object value = style.Get(variable);
-
-                if (
-                    (value == null && variable.Kind == DxfDimKind.TextStyle)
-                    || variable.SameValue(value, reading.Value(variable))
-                    || (
-                        !file.Supports(variable.Since)
-                        && (variable.IsReference ? value == null : variable.SameValue(value, variable.Read(null)))
-                    )
+            foreach (
+                KeyValuePair<DxfDimVariable, object> change in DxfDimStyleTableRecord.CollectEntityOverrides(
+                    this,
+                    style,
+                    reading.Value,
+                    allowNonResidentReference: false,
+                    ownerNoun: "leader"
                 )
-                {
-                    continue;
-                }
-
-                variable.Check(value, nameof(style));
-                DxfDatabase.CheckDimRange(variable, value, nameof(style));
-
-                if (IsErased)
-                {
-                    throw new InvalidOperationException(
-                        "The LEADER " + (Handle ?? string.Empty) + " is erased, and is not changed."
-                    );
-                }
-
-                file.Requires(variable.Since, variable.Name.ToUpperInvariant(), variable.SinceSaid);
-                string text;
-
-                if (!variable.IsReference)
-                {
-                    text = variable.Write(value);
-                }
-                else if (value == null)
-                {
-                    text = "0";
-                }
-                else if (!IsResident)
-                {
-                    throw new ArgumentException(
-                        "The "
-                            + variable.Name
-                            + " of a leader is a record of its own drawing, and the leader is in none.",
-                        nameof(style)
-                    );
-                }
-                else
-                {
-                    text = DxfDimStyleTableRecord.Reference(file, variable, (DxfDBObject)value, false, nameof(style));
-                }
-
-                changes.Add(
-                    new KeyValuePair<int, DxfTypedValue>(
-                        variable.Code,
-                        new DxfTypedValue(variable.DataCode(false), text)
-                    )
-                );
-            }
-
-            foreach (KeyValuePair<int, DxfTypedValue> change in changes)
+            )
             {
-                WriteOverride(change.Key, change.Value);
+                WriteOverride(
+                    change.Key.Code,
+                    DxfDimStyleTableRecord.FormatEntityOverride(Item.File, change.Key, change.Value)
+                );
             }
         }
 

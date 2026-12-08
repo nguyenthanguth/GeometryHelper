@@ -723,6 +723,31 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(0.25, db.Dimrnd);
             Assert.Equal(0.5, db.Dimaltrnd);
 
+            // Style holding negative DIMDLE, DIMDLI, DIMEXE, DIMEXO, DIMTSZ plus valid DIMASZ = 7:
+            // AutoCAD 2021 (-DIMSTYLE Restore NEG5) skips all five negatives, keeping header values, and applies DIMASZ = 7.
+            db.Dimdle = 1.5;
+            db.Dimdli = 4.5;
+            db.Dimexe = 2.25;
+            db.Dimexo = 0.75;
+            db.Dimtsz = 0.5;
+            db.Dimasz = 2.5;
+            var negFive = new DxfDimStyleTableRecord
+            {
+                Dimasz = 7.0,
+                Dimdle = -1.0,
+                Dimdli = -1.0,
+                Dimexe = -1.0,
+                Dimexo = -0.5,
+                Dimtsz = -1.0,
+            };
+            db.SetDimstyleData(negFive);
+            Assert.Equal(1.5, db.Dimdle);
+            Assert.Equal(4.5, db.Dimdli);
+            Assert.Equal(2.25, db.Dimexe);
+            Assert.Equal(0.75, db.Dimexo);
+            Assert.Equal(0.5, db.Dimtsz);
+            Assert.Equal(7.0, db.Dimasz);
+
             // Out-of-range whole numbers are still refused before writing anything (AutoCAD .NET eMustBe0to8).
             string beforeBadInt = db.ToText();
             var badInt = new DxfDimStyleTableRecord { Dimasz = 6.0, Dimdec = 12 };
@@ -956,11 +981,128 @@ namespace GeometryHelper.UnitTest.Dxf
             string leaderText = DxfHatchLeaderDrawings.R2018;
             DxfDatabase leaders = DxfDatabase.Parse(leaderText);
             DxfLeader leader = ByHandle<DxfLeader>(leaders, "B3");
-            DxfDimStyleTableRecord leaderData = leader.GetDimstyleData();
-            leaderData.Dimasz = 4.25;
-            leaderData.Dimzin = 16;
-            Assert.Throws<ArgumentOutOfRangeException>(() => leader.SetDimstyleData(leaderData));
+            DxfDimStyleTableRecord leaderBad = leader.GetDimstyleData();
+            leaderBad.Dimasz = 4.25;
+            leaderBad.Dimblk = DxfDatabase.Parse(text).BlockTable["_DOT"];
+            Assert.Throws<ArgumentException>(() => leader.SetDimstyleData(leaderBad));
             Assert.Equal(leaderText, leaders.ToText());
+
+            // Direct setters on a leader enforce AutoCAD 2021 bounds before writing anything.
+            Assert.Throws<ArgumentOutOfRangeException>(() => leader.Dimtxt = 0.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => leader.Dimtxt = -1.0);
+            Assert.Throws<ArgumentOutOfRangeException>(() => leader.Dimtad = -1);
+            Assert.Throws<ArgumentOutOfRangeException>(() => leader.Dimtad = 5);
+            Assert.Equal(leaderText, leaders.ToText());
+
+            // SetDimstyleData on a leader takes stored out-of-range values as AutoCAD 2021's Leader.SetDimstyleData does,
+            // writing DSTYLE overrides in AutoCAD's group order (ZEROSTYLE: 1070=41 1040=0 1070=140 1040=0).
+            DxfDimStyleTableRecord leaderZero = leader.GetDimstyleData();
+            leaderZero.Dimasz = 0.0;
+            leaderZero.Dimtxt = 0.0;
+            leader.SetDimstyleData(leaderZero);
+            Assert.Equal(
+                "1001:ACAD 1000:DSTYLE 1002:{ 1070:41 1040:0 1070:140 1040:0 1002:}",
+                string.Join(" ", leader.GetXDataForApplication("ACAD").Select(v => v.TypeCode + ":" + v.Value))
+            );
+
+            DxfDimStyleTableRecord leaderStored = leader.GetDimstyleData();
+            leaderStored.Dimtxt = 0.0;
+            leaderStored.Dimasz = 0.0;
+            leaderStored.Dimscale = -1.0;
+            leaderStored.Dimdec = 12;
+            leaderStored.Dimzin = 99;
+            leader.SetDimstyleData(leaderStored);
+            DxfDimStyleTableRecord leaderRead = leader.GetDimstyleData();
+            Assert.Equal(0.0, leader.Dimtxt);
+            Assert.Equal(0.0, leader.Dimasz);
+            Assert.Equal(-1.0, leader.Dimscale);
+            Assert.Equal(12, leaderRead.Dimdec);
+            // The order below is GeometryHelper's append order on a second call (unchanged from before); AutoCAD's order for a
+            // second SetDimstyleData on the same leader was not measured, so only the values are AutoCAD's here.
+            Assert.Equal(99, leaderRead.Dimzin);
+            Assert.Equal(
+                "1001:ACAD 1000:DSTYLE 1002:{ 1070:41 1040:0 1070:140 1040:0 1070:40 1040:-1 1070:78 1070:99 1070:271 1070:12 1002:}",
+                string.Join(" ", leader.GetXDataForApplication("ACAD").Select(v => v.TypeCode + ":" + v.Value))
+            );
+        }
+
+        [Fact]
+        public void CheckDimRange_KeepsHeaderSetvarBounds_WhileDimensionEntitySetterEnforcesAutoCadNetEntityBounds()
+        {
+            // Header/SETVAR check (used by OpenCAD2D SETVAR/DIMADEC): DIMADEC -1 is accepted, while header limits
+            // on DIMAUNIT (0..3), DIMAZIN (0..3), DIMATFIT (0..3), DIMTMOVE (0..2) and negative reals are enforced.
+            DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimadec"), -1, "value");
+            DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimadec"), 0, "value");
+            DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimadec"), 8, "value");
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimadec"), -2, "value")
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimadec"), 9, "value")
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimaunit"), 4, "value")
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimazin"), 4, "value")
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimatfit"), 4, "value")
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimtmove"), 3, "value")
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimdle"), -1.0, "value")
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                DxfDatabase.CheckDimRange(DxfDimVariable.Named("Dimexo"), -0.5, "value")
+            );
+
+            // Entity direct setter enforces AutoCAD 2021 .NET entity bounds (DIMADEC -1 throws eMustBe0to8).
+            DxfDatabase db = DxfDatabase.Parse(DxfDimensionDrawings.R2018);
+            DxfRotatedDimension dim = ByHandle<DxfRotatedDimension>(db, "61");
+            Assert.Throws<ArgumentOutOfRangeException>(() => dim.Dimadec = -1);
+            dim.Dimaunit = 4;
+            dim.Dimazin = 15;
+            dim.Dimatfit = 99;
+            dim.Dimtmove = -2;
+            Assert.Equal(4, dim.Dimaunit);
+            Assert.Equal(15, dim.Dimazin);
+            Assert.Equal(99, dim.Dimatfit);
+            Assert.Equal(-2, dim.Dimtmove);
+        }
+
+        [Fact]
+        public void SetDimstyleData_OfALeaderInR12WithUnhandledReference_ThrowsBeforeWritingAny()
+        {
+            string r12Text = DxfDimensionDrawings.R12;
+            int endEntities = r12Text.IndexOf("  0\nENDSEC\n  0\nEOF", StringComparison.Ordinal);
+            Assert.True(endEntities > 0);
+            string leaderRecord =
+                "  0\nLEADER\n  8\n0\n  3\nStandard\n 71\n1\n 72\n0\n 73\n3\n 74\n1\n 75\n0\n 76\n2\n"
+                + " 10\n0\n 20\n0\n 30\n0\n 10\n10\n 20\n10\n 30\n0\n";
+            string withLeader = r12Text
+                .Replace("  5\n3A\n", string.Empty)
+                .Insert(
+                    r12Text
+                        .Replace("  5\n3A\n", string.Empty)
+                        .IndexOf("  0\nENDSEC\n  0\nEOF", StringComparison.Ordinal),
+                    leaderRecord
+                );
+
+            DxfDatabase r12 = DxfDatabase.Parse(withLeader);
+            DxfLeader leader = r12.ModelSpace.OfType<DxfLeader>().Single();
+            DxfBlockTableRecord dot = r12.BlockTable["_DOT"];
+            Assert.Null(dot.Handle);
+
+            string before = r12.ToText();
+            DxfDimStyleTableRecord data = leader.GetDimstyleData();
+            data.Dimasz = 4.25;
+            data.Dimblk = dot;
+
+            Assert.Throws<ArgumentException>(() => leader.SetDimstyleData(data));
+            Assert.Equal(before, r12.ToText());
         }
 
         #endregion

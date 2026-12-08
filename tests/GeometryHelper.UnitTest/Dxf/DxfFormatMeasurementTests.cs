@@ -250,9 +250,11 @@ namespace GeometryHelper.UnitTest.Dxf
                 dim.FormatMeasurement((59.0 / 60.0 + 59.6 / 3600.0) * Math.PI / 180.0, string.Empty)
             );
 
-            // DIMADEC -1 takes the places of DIMDEC; DIMAZIN 2 leaves out the trailing zeros, 1 the leading ones.
+            // DIMADEC -1 (from a stored style/override) takes the places of DIMDEC; DIMAZIN 2 leaves out the trailing zeros, 1 the leading ones.
             dim.Dimaunit = 0;
-            dim.Dimadec = -1;
+            DxfDimStyleTableRecord negAdec = dim.GetDimstyleData();
+            negAdec.Dimadec = -1;
+            dim.SetDimstyleData(negAdec);
             dim.Dimdec = 3;
             Assert.Equal("30.000\u00B0", dim.FormatMeasurement(Math.PI / 6.0, string.Empty));
             dim.Dimazin = 2;

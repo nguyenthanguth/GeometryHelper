@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfLeader.SetDimstyleData` and `DxfTolerance.SetDimstyleData` now accept stored out-of-range real and integer dimension style values (such as `DIMTXT` of `0` or `DIMDEC` of `12`), matching `DxfDimension.SetDimstyleData` and AutoCAD 2021's `Leader`/`FeatureControlFrame` `SetDimstyleData`.
+
+**CHANGED.** Direct `DxfDimension`, `DxfLeader` and `DxfDatabase` dimension-variable property setters now match AutoCAD 2021's `.NET` bounds (`DxfDimension.Dimadec = -1` now throws `ArgumentOutOfRangeException`, accepting `0..8`; `Dimdle`, `Dimdli`, `Dimexe`, `Dimexo` and `Dimtsz` refuse negative values, and `DxfDatabase.SetDimstyleData` skips stored negative values of those five variables as AutoCAD 2021's `-DIMSTYLE Restore` does; `DxfLeader.Dimtxt` refuses `0` and `DxfLeader.Dimtad` accepts `0..4`; `DxfDimension.Dimaunit` accepts `0..4`, `Dimazin` accepts `0..15`, and `Dimatfit`/`Dimtmove` accept any integer), with `<exception cref="ArgumentOutOfRangeException">` XML docs stating each property's range.
+
 **FIXED.** Writing an R2007 or R2010 drawing (`AC1021`/`AC1024`) to an R2013 or R2018 DWG (`AC1027`/`AC1032`) upgrades its `VISUALSTYLE` objects instead of leaving them out, so a viewport's shade plot keeps its style. A listed (R2013) visual style in an R2007 or R2010 drawing, written as DWG or DXF of that version, is downgraded with a round-trip record instead of being dropped. A viewport whose shade-plot style is not written falls back to As Displayed.
 
 **FIXED.** `DxfAttributeDefinition.Tag` and `.Prompt` and `DxfAttributeReference.Tag` read and write DXF caret escapes as AutoCAD 2021 does (`TAG^ 1` in a DXF is the tag `TAG^1`). The DWG writer decodes them, and a MULTILEADER's text, instead of storing `^` followed by a space.

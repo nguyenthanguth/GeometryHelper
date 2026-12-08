@@ -1168,6 +1168,98 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Collects the dimension variable overrides that differ from what an entity currently reads, checking finiteness,
+        /// validity, version support and reference ownership before any override is written (without applying header SETVAR
+        /// bounds to stored values, matching AutoCAD 2021's <c>Dimension</c>, <c>Leader</c> and <c>FeatureControlFrame</c>
+        /// <c>SetDimstyleData</c>).
+        /// </summary>
+        internal static List<KeyValuePair<DxfDimVariable, object>> CollectEntityOverrides(
+            DxfEntity entity,
+            DxfDimStyleTableRecord style,
+            Func<DxfDimVariable, object> current,
+            bool allowNonResidentReference,
+            string ownerNoun
+        )
+        {
+            if (style == null)
+            {
+                throw new ArgumentNullException(nameof(style));
+            }
+
+            var changes = new List<KeyValuePair<DxfDimVariable, object>>();
+            DxfFile file = entity.Item.File;
+            bool r12 = allowNonResidentReference && !file.HasMarkers;
+
+            foreach (DxfDimVariable variable in DxfDimVariable.All)
+            {
+                object value = style.Get(variable);
+
+                if (
+                    (value == null && variable.Kind == DxfDimKind.TextStyle)
+                    || (
+                        (!allowNonResidentReference || entity.IsResident)
+                        && !file.Supports(variable.Since)
+                        && (variable.IsReference ? value == null : variable.SameValue(value, variable.Read(null)))
+                    )
+                    || variable.SameValue(value, current(variable))
+                )
+                {
+                    continue;
+                }
+
+                variable.Check(value, nameof(style));
+
+                if (entity.IsErased)
+                {
+                    throw new InvalidOperationException(
+                        "The "
+                            + entity.Item.Type
+                            + " "
+                            + (entity.Handle ?? string.Empty)
+                            + " is erased, and is not changed."
+                    );
+                }
+
+                file.Requires(variable.Since, variable.Name.ToUpperInvariant(), variable.SinceSaid);
+
+                if (variable.IsReference && value != null)
+                {
+                    if (entity.IsResident)
+                    {
+                        Reference(file, variable, (DxfDBObject)value, r12, nameof(style));
+                    }
+                    else if (!allowNonResidentReference)
+                    {
+                        throw new ArgumentException(
+                            "The "
+                                + variable.Name
+                                + " of a "
+                                + ownerNoun
+                                + " is a record of its own drawing, and the "
+                                + ownerNoun
+                                + " is in none.",
+                            nameof(style)
+                        );
+                    }
+                }
+
+                changes.Add(new KeyValuePair<DxfDimVariable, object>(variable, value));
+            }
+
+            return changes;
+        }
+
+        /// <summary>Formats one validated entity override (R2000+ ACAD DSTYLE typed value) for a leader or tolerance.</summary>
+        internal static DxfTypedValue FormatEntityOverride(DxfFile file, DxfDimVariable variable, object value)
+        {
+            string text =
+                !variable.IsReference ? variable.Write(value)
+                : value == null ? "0"
+                : Reference(file, variable, (DxfDBObject)value, false, "style");
+            return new DxfTypedValue(variable.DataCode(false), text);
+        }
+
+        /// <summary>
         /// Writes the style made in code into a file's dimension style table, and stands for its record from then on: every
         /// variable the file's version has, in AutoCAD's order, its handle as group 105.
         /// </summary>
