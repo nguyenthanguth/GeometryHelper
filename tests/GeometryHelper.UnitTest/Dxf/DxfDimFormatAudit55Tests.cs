@@ -1,17 +1,13 @@
-using System;
-using System.Linq;
 using GeometryHelper.Dxf;
-using GeometryHelper.Geometry;
 using Xunit;
 using static GeometryHelper.UnitTest.Dxf.DxfModel;
 
 namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
-    /// Dimension text formatting verified against AutoCAD 2021 (audit55 rows M1 and M5):
+    /// Dimension text formatting verified against AutoCAD 2021 (audit55 row M1):
     /// leading-only zero suppression on zero values (<c>DIMZIN=4</c>, <c>DIMALTZ=4</c>, <c>DIMTZIN=4</c>,
-    /// <c>DIMALTTZ=4</c>, <c>DIMAZIN=1</c>) and vertical-alignment prefix (<c>\A1;</c>, <c>\A2;</c>, or none for
-    /// <c>DIMTOLJ=0</c>) across dimension kinds and user overrides even when <c>DIMTOL=0</c> and <c>DIMLIM=0</c>.
+    /// <c>DIMALTTZ=4</c>, <c>DIMAZIN=1</c>), including engineering zero and whole-foot measurements.
     /// </summary>
     public class DxfDimFormatAudit55Tests
     {
@@ -65,19 +61,24 @@ namespace GeometryHelper.UnitTest.Dxf
             dim.Dimscale = 1.0;
         }
 
-        #region Audit55 M1: Leading-only zero suppression on zero value
-
         [Theory]
-        [InlineData(4, 0, '.', "0.0000")]
-        [InlineData(4, 4, '.', ".0000")]
-        [InlineData(4, 8, '.', "0")]
-        [InlineData(4, 12, '.', "0")]
-        [InlineData(0, 0, '.', "0")]
-        [InlineData(0, 4, '.', "0")]
-        [InlineData(0, 8, '.', "0")]
-        [InlineData(0, 12, '.', "0")]
-        [InlineData(4, 4, ',', ",0000")]
-        public void DimzinLeadingSuppressionOnZero_MatchesAutoCad2021(int dec, int zin, char sep, string expected)
+        [InlineData(0.0, 4, 0, '.', "0.0000")]
+        [InlineData(0.0, 4, 4, '.', ".0000")]
+        [InlineData(0.00004, 4, 4, '.', ".0000")]
+        [InlineData(0.0, 4, 8, '.', "0")]
+        [InlineData(0.0, 4, 12, '.', "0")]
+        [InlineData(0.0, 0, 0, '.', "0")]
+        [InlineData(0.0, 0, 4, '.', "0")]
+        [InlineData(0.0, 0, 8, '.', "0")]
+        [InlineData(0.0, 0, 12, '.', "0")]
+        [InlineData(0.0, 4, 4, ',', ",0000")]
+        public void DimzinLeadingSuppressionOnZero_MatchesAutoCad2021(
+            double value,
+            int dec,
+            int zin,
+            char sep,
+            string expected
+        )
         {
             DxfRotatedDimension dim = Linear(out _);
             dim.Dimtolj = 0;
@@ -85,17 +86,18 @@ namespace GeometryHelper.UnitTest.Dxf
             dim.Dimzin = zin;
             dim.Dimdsep = sep;
 
-            Assert.Equal(expected, dim.FormatMeasurement(0.0, string.Empty));
+            Assert.Equal(expected, dim.FormatMeasurement(value, string.Empty));
         }
 
         [Fact]
-        public void EngineeringLeadingSuppressionOnZero_MatchesAutoCad2021()
+        public void EngineeringLeadingSuppressionOnZeroAndWholeFeet_MatchesAutoCad2021()
         {
             DxfRotatedDimension dim = Linear(out _);
             dim.Dimtolj = 0;
             dim.Dimlunit = 3;
             dim.Dimdec = 2;
 
+            // Zero length.
             dim.Dimzin = 0;
             Assert.Equal("0.00\"", dim.FormatMeasurement(0.0, string.Empty));
             dim.Dimzin = 1;
@@ -112,6 +114,26 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("0\"", dim.FormatMeasurement(0.0, string.Empty));
             dim.Dimzin = 12;
             Assert.Equal("0\"", dim.FormatMeasurement(0.0, string.Empty));
+
+            // Whole feet (12" and 24"): DIMZIN 5 and 7 keep the zero-inch decimal part (1'-.00", 2'-.00").
+            dim.Dimzin = 1;
+            Assert.Equal("1'-0.00\"", dim.FormatMeasurement(12.0, string.Empty));
+            dim.Dimzin = 3;
+            Assert.Equal("1'-0.00\"", dim.FormatMeasurement(12.0, string.Empty));
+            dim.Dimzin = 4;
+            Assert.Equal("1'", dim.FormatMeasurement(12.0, string.Empty));
+            dim.Dimzin = 5;
+            Assert.Equal("1'-.00\"", dim.FormatMeasurement(12.0, string.Empty));
+            Assert.Equal("2'-.00\"", dim.FormatMeasurement(24.0, string.Empty));
+            dim.Dimzin = 6;
+            Assert.Equal("1'", dim.FormatMeasurement(12.0, string.Empty));
+            dim.Dimzin = 7;
+            Assert.Equal("1'-.00\"", dim.FormatMeasurement(12.0, string.Empty));
+            Assert.Equal("2'-.00\"", dim.FormatMeasurement(24.0, string.Empty));
+            dim.Dimzin = 8;
+            Assert.Equal("1'", dim.FormatMeasurement(12.0, string.Empty));
+            dim.Dimzin = 12;
+            Assert.Equal("1'", dim.FormatMeasurement(12.0, string.Empty));
         }
 
         [Fact]
@@ -124,13 +146,13 @@ namespace GeometryHelper.UnitTest.Dxf
             dim.Dimalt = true;
             dim.Dimaltd = 3;
             dim.Dimaltz = 0;
-            Assert.Equal("\\A1;0.0000 [0.000]", dim.FormatMeasurement(0.0, string.Empty));
+            Assert.Equal("0.0000 [0.000]", dim.FormatMeasurement(0.0, string.Empty));
             dim.Dimaltz = 4;
-            Assert.Equal("\\A1;0.0000 [.000]", dim.FormatMeasurement(0.0, string.Empty));
+            Assert.Equal("0.0000 [.000]", dim.FormatMeasurement(0.0, string.Empty));
             dim.Dimaltz = 8;
-            Assert.Equal("\\A1;0.0000 [0]", dim.FormatMeasurement(0.0, string.Empty));
+            Assert.Equal("0.0000 [0]", dim.FormatMeasurement(0.0, string.Empty));
             dim.Dimaltz = 12;
-            Assert.Equal("\\A1;0.0000 [0]", dim.FormatMeasurement(0.0, string.Empty));
+            Assert.Equal("0.0000 [0]", dim.FormatMeasurement(0.0, string.Empty));
 
             // DIMTZIN on symmetric tolerance 0.0 and deviation tolerance +0.0 / -0.1.
             dim.Dimalt = false;
@@ -214,113 +236,5 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Equal(expected, ang.FormatMeasurement(0.0, string.Empty));
         }
-
-        #endregion
-
-        #region Audit55 M5: Vertical alignment prefix (\A1; / \A2;) without tolerances or limits
-
-        [Fact]
-        public void PlainDimensionText_AppliesDimtoljAlignmentPrefixAcrossAllDimensionKindsAndVersions()
-        {
-            foreach (string drawing in new[] { DxfDimensionDrawings.R2000, DxfDimensionDrawings.R2018 })
-            {
-                DxfDatabase db = DxfDatabase.Parse(drawing);
-                var aligned = new DxfAlignedDimension(
-                    GeoPoint3.Origin,
-                    new GeoPoint3(10.0, 0.0, 0.0),
-                    new GeoPoint3(5.0, 5.0, 0.0),
-                    string.Empty,
-                    db.DimStyleTable["Standard"]
-                );
-                var block = new DxfBlockTableRecord { Name = "*D" };
-                db.BlockTable.Add(block);
-                aligned.DimBlock = block;
-                db.ModelSpace.AppendEntity(aligned);
-
-                // Linear (rotated), aligned, radial, diametric, ordinate, plus arc length and jogged where the version carries them.
-                DxfDimension[] linearKinds =
-                {
-                    db.ModelSpace.OfType<DxfRotatedDimension>().First(),
-                    aligned,
-                    db.ModelSpace.OfType<DxfRadialDimension>().First(),
-                    db.ModelSpace.OfType<DxfDiametricDimension>().First(),
-                    db.ModelSpace.OfType<DxfOrdinateDimension>().First(),
-                    db.ModelSpace.OfType<DxfArcDimension>().FirstOrDefault(),
-                    db.ModelSpace.OfType<DxfRadialDimensionLarge>().FirstOrDefault(),
-                };
-
-                foreach (DxfDimension dim in linearKinds.Where(d => d != null))
-                {
-                    Plain(dim);
-                    dim.Dimtolj = 0;
-                    Assert.Equal("10.0000", dim.FormatMeasurement(10.0, string.Empty));
-                    dim.Dimtolj = 1;
-                    Assert.Equal("\\A1;10.0000", dim.FormatMeasurement(10.0, string.Empty));
-                    dim.Dimtolj = 2;
-                    Assert.Equal("\\A2;10.0000", dim.FormatMeasurement(10.0, string.Empty));
-                }
-
-                // Angular (2-line and 3-point).
-                DxfDimension[] angularKinds =
-                {
-                    db.ModelSpace.OfType<DxfLineAngularDimension2>().First(),
-                    db.ModelSpace.OfType<DxfPoint3AngularDimension>().First(),
-                };
-
-                foreach (DxfDimension ang in angularKinds)
-                {
-                    Plain(ang);
-                    ang.Dimadec = 0;
-                    ang.Dimtolj = 0;
-                    Assert.Equal("45\u00B0", ang.FormatMeasurement(Math.PI / 4.0, string.Empty));
-                    ang.Dimtolj = 1;
-                    Assert.Equal("\\A1;45\u00B0", ang.FormatMeasurement(Math.PI / 4.0, string.Empty));
-                    ang.Dimtolj = 2;
-                    Assert.Equal("\\A2;45\u00B0", ang.FormatMeasurement(Math.PI / 4.0, string.Empty));
-                }
-            }
-
-            // Internal prefix overload (R for radius/jogged, ∅ for diameter) places prefix after \A1; / \A2;.
-            DxfRotatedDimension linear = Linear(out _);
-            linear.Dimtolj = 1;
-            Assert.Equal("\\A1;R8.0000", linear.FormatMeasurement(8.0, string.Empty, "R"));
-            Assert.Equal("\\A1;\u220516.0000", linear.FormatMeasurement(16.0, string.Empty, "\u2205"));
-            linear.Dimtolj = 0;
-            Assert.Equal("R8.0000", linear.FormatMeasurement(8.0, string.Empty, "R"));
-            Assert.Equal("\u220516.0000", linear.FormatMeasurement(16.0, string.Empty, "\u2205"));
-        }
-
-        [Fact]
-        public void UserOverridesWithoutToleranceOrLimits_ReceiveDimtoljPrefixAsAutoCad2021Writes()
-        {
-            DxfRotatedDimension dim = Linear(out _);
-
-            dim.Dimtolj = 1;
-            Assert.Equal("\\A1;CUSTOM", dim.FormatMeasurement(10.0, "CUSTOM"));
-            Assert.Equal("\\A1;TYP 10.0000 mm", dim.FormatMeasurement(10.0, "TYP <> mm"));
-            Assert.Equal("\\A1;10.0000 TYP", dim.FormatMeasurement(10.0, "<> TYP"));
-            Assert.Equal("\\A1;10.0000", dim.FormatMeasurement(10.0, "<>"));
-            Assert.Equal(string.Empty, dim.FormatMeasurement(10.0, " "));
-            Assert.Equal("\\A1;\\A0;10.0000 mm", dim.FormatMeasurement(10.0, "\\A0;<> mm"));
-            Assert.Equal("\\A1;\\A2;CUSTOM", dim.FormatMeasurement(10.0, "\\A2;CUSTOM"));
-            Assert.Equal("\\A1;RAD R8.0000", dim.FormatMeasurement(8.0, "RAD <>", "R"));
-            Assert.Equal("\\A1;DIA \u220516.0000", dim.FormatMeasurement(16.0, "DIA <>", "\u2205"));
-
-            dim.Dimpost = "L=<> mm";
-            Assert.Equal("\\A1;L=10.0000 mm", dim.FormatMeasurement(10.0, string.Empty));
-            dim.Dimpost = "mm";
-            Assert.Equal("\\A1;10.0000mm", dim.FormatMeasurement(10.0, string.Empty));
-            dim.Dimpost = string.Empty;
-
-            dim.Dimtolj = 0;
-            Assert.Equal("CUSTOM", dim.FormatMeasurement(10.0, "CUSTOM"));
-            Assert.Equal("TYP 10.0000", dim.FormatMeasurement(10.0, "TYP <>"));
-
-            dim.Dimtolj = 2;
-            Assert.Equal("\\A2;CUSTOM", dim.FormatMeasurement(10.0, "CUSTOM"));
-            Assert.Equal("\\A2;TYP 10.0000", dim.FormatMeasurement(10.0, "TYP <>"));
-        }
-
-        #endregion
     }
 }

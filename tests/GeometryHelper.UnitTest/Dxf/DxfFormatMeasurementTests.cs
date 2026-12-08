@@ -390,13 +390,13 @@ namespace GeometryHelper.UnitTest.Dxf
                 Dimdsep = ',',
                 Dimzin = 8,
                 Dimtad = 1,
+                Dimtolj = 0,
             };
             dim.SetDimstyleData(style);
 
-            // Default Dimtolj of a DxfDimStyleTableRecord made in code is 1, so AutoCAD 2021 prepends \A1;.
-            Assert.Equal("\\A1;1234,5", dim.FormatMeasurement(1234.5, string.Empty));
-            Assert.Equal("\\A1;60", dim.FormatMeasurement(60.0, string.Empty));
-            Assert.Equal("\\A1;0,5", dim.FormatMeasurement(0.5, string.Empty));
+            Assert.Equal("1234,5", dim.FormatMeasurement(1234.5, string.Empty));
+            Assert.Equal("60", dim.FormatMeasurement(60.0, string.Empty));
+            Assert.Equal("0,5", dim.FormatMeasurement(0.5, string.Empty));
         }
 
         /// <summary>The dimension given the variables of no prefix, rounding or alternate units, decimal and a point.</summary>

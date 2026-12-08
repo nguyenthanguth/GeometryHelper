@@ -40,7 +40,7 @@ namespace GeometryHelper.Dxf
         /// size in paper space and as 1 elsewhere, as AutoCAD takes it), rounded by DIMRND (half to even) and written in
         /// DIMLUNIT. Tolerances (DIMTOL) and limits (DIMLIM) use DIMTP, DIMTM, DIMTDEC, DIMTZIN, DIMTFAC (as absolute MTEXT
         /// height from the text style's fixed height when positive, else DIMTXT * DIMSCALE) and DIMTOLJ (prepending
-        /// <c>\A1;</c> when 1 or <c>\A2;</c> when 2, and nothing when 0, whether tolerances or limits are on or not). Where DIMALT is on, alternate units follow after a
+        /// <c>\A1;</c> or <c>\A2;</c> only when tolerances or limits are on). Where DIMALT is on, alternate units follow after a
         /// space in brackets (scaled brackets when stacked and taller than the text), or replace the first <c>[]</c> when the
         /// text also holds <c>&lt;&gt;</c>; a <c>[]</c> without <c>&lt;&gt;</c> is left literal.
         /// </summary>
@@ -252,16 +252,19 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            int just = (int)value("Dimtolj");
-
-            if (just == 1)
+            if (tol || lim)
             {
-                return "\\A1;" + result;
-            }
+                int just = (int)value("Dimtolj");
 
-            if (just == 2)
-            {
-                return "\\A2;" + result;
+                if (just == 1)
+                {
+                    return "\\A1;" + result;
+                }
+
+                if (just == 2)
+                {
+                    return "\\A2;" + result;
+                }
             }
 
             return result;

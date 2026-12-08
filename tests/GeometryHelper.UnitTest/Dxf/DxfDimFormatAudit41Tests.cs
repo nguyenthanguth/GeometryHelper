@@ -357,21 +357,21 @@ namespace GeometryHelper.UnitTest.Dxf
         #region Row 9: DIMRND midpoint rounding (ToEven) while DIMDEC stays AwayFromZero
 
         [Theory]
-        [InlineData(5.0, 2.5, "\\A1;0.0000")]
-        [InlineData(5.0, 7.5, "\\A1;10.0000")]
-        [InlineData(5.0, 12.5, "\\A1;10.0000")]
-        [InlineData(5.0, 17.5, "\\A1;20.0000")]
-        [InlineData(5.0, 22.5, "\\A1;20.0000")]
-        [InlineData(5.0, 27.5, "\\A1;30.0000")]
-        [InlineData(1.0, 0.5, "\\A1;0.0000")]
-        [InlineData(1.0, 1.5, "\\A1;2.0000")]
-        [InlineData(1.0, 2.5, "\\A1;2.0000")]
-        [InlineData(0.5, 0.25, "\\A1;0.0000")]
-        [InlineData(0.5, 0.75, "\\A1;1.0000")]
-        [InlineData(0.5, 1.25, "\\A1;1.0000")]
-        [InlineData(0.1, 0.05, "\\A1;0.0000")]
-        [InlineData(0.1, 0.15, "\\A1;0.2000")]
-        [InlineData(0.1, 0.25, "\\A1;0.2000")]
+        [InlineData(5.0, 2.5, "0.0000")]
+        [InlineData(5.0, 7.5, "10.0000")]
+        [InlineData(5.0, 12.5, "10.0000")]
+        [InlineData(5.0, 17.5, "20.0000")]
+        [InlineData(5.0, 22.5, "20.0000")]
+        [InlineData(5.0, 27.5, "30.0000")]
+        [InlineData(1.0, 0.5, "0.0000")]
+        [InlineData(1.0, 1.5, "2.0000")]
+        [InlineData(1.0, 2.5, "2.0000")]
+        [InlineData(0.5, 0.25, "0.0000")]
+        [InlineData(0.5, 0.75, "1.0000")]
+        [InlineData(0.5, 1.25, "1.0000")]
+        [InlineData(0.1, 0.05, "0.0000")]
+        [InlineData(0.1, 0.15, "0.2000")]
+        [InlineData(0.1, 0.25, "0.2000")]
         public void Dimrnd_RoundsHalfwayTiesToEven(double step, double value, string expected)
         {
             DxfRotatedDimension dim = Linear(out _);
@@ -388,17 +388,17 @@ namespace GeometryHelper.UnitTest.Dxf
             dim.Dimaltf = 1.0;
             dim.Dimaltrnd = 5.0;
             dim.Dimaltd = 4;
-            Assert.Equal("\\A1;2.5000 [0.0000]", dim.FormatMeasurement(2.5, string.Empty));
-            Assert.Equal("\\A1;7.5000 [10.0000]", dim.FormatMeasurement(7.5, string.Empty));
-            Assert.Equal("\\A1;12.5000 [10.0000]", dim.FormatMeasurement(12.5, string.Empty));
-            Assert.Equal("\\A1;17.5000 [20.0000]", dim.FormatMeasurement(17.5, string.Empty));
+            Assert.Equal("2.5000 [0.0000]", dim.FormatMeasurement(2.5, string.Empty));
+            Assert.Equal("7.5000 [10.0000]", dim.FormatMeasurement(7.5, string.Empty));
+            Assert.Equal("12.5000 [10.0000]", dim.FormatMeasurement(12.5, string.Empty));
+            Assert.Equal("17.5000 [20.0000]", dim.FormatMeasurement(17.5, string.Empty));
 
             dim.Dimalt = false;
             dim.Dimdec = 2;
-            Assert.Equal("\\A1;10.01", dim.FormatMeasurement(10.005, string.Empty));
-            Assert.Equal("\\A1;10.02", dim.FormatMeasurement(10.015, string.Empty));
-            Assert.Equal("\\A1;10.03", dim.FormatMeasurement(10.025, string.Empty));
-            Assert.Equal("\\A1;10.04", dim.FormatMeasurement(10.035, string.Empty));
+            Assert.Equal("10.01", dim.FormatMeasurement(10.005, string.Empty));
+            Assert.Equal("10.02", dim.FormatMeasurement(10.015, string.Empty));
+            Assert.Equal("10.03", dim.FormatMeasurement(10.025, string.Empty));
+            Assert.Equal("10.04", dim.FormatMeasurement(10.035, string.Empty));
         }
 
         #endregion
@@ -410,8 +410,8 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             DxfRotatedDimension dim = Linear(out _);
             dim.Dimalt = true;
-            Assert.Equal("\\A1;10.0000 [254.00]", dim.FormatMeasurement(10.0, string.Empty));
-            Assert.Equal("\\A1;10.0000 [254.00] TYP", dim.FormatMeasurement(10.0, "<> TYP"));
+            Assert.Equal("10.0000 [254.00]", dim.FormatMeasurement(10.0, string.Empty));
+            Assert.Equal("10.0000 [254.00] TYP", dim.FormatMeasurement(10.0, "<> TYP"));
         }
 
         [Fact]
@@ -420,16 +420,16 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfRotatedDimension dim = Linear(out _);
             dim.Dimalt = true;
 
-            // audit39 3(b) / rv.out: six AutoCAD 2021 override rows (Plain sets Dimtolj = 1 -> \A1;).
-            Assert.Equal("\\A1;10.0000 (alt:  [254.00])", dim.FormatMeasurement(10.0, "<> (alt: [])"));
-            Assert.Equal("\\A1;x [] y", dim.FormatMeasurement(10.0, "x [] y"));
-            Assert.Equal("\\A1; [254.00] then 10.0000", dim.FormatMeasurement(10.0, "[] then <>"));
+            // audit39 3(b) / rv.out: six AutoCAD 2021 override rows.
+            Assert.Equal("10.0000 (alt:  [254.00])", dim.FormatMeasurement(10.0, "<> (alt: [])"));
+            Assert.Equal("x [] y", dim.FormatMeasurement(10.0, "x [] y"));
+            Assert.Equal(" [254.00] then 10.0000", dim.FormatMeasurement(10.0, "[] then <>"));
 
             dim.Dimlunit = 4;
             dim.Dimdec = 4;
             dim.Dimapost = "mm";
-            Assert.Equal("\\A1;10\" ( [254.00mm])", dim.FormatMeasurement(10.0, "<> ([])"));
-            Assert.Equal("\\A1;[] []", dim.FormatMeasurement(10.0, "[] []"));
+            Assert.Equal("10\" ( [254.00mm])", dim.FormatMeasurement(10.0, "<> ([])"));
+            Assert.Equal("[] []", dim.FormatMeasurement(10.0, "[] []"));
 
             // Stacked limits with DIMTFAC 0.5, DIMTXT 2.5, DIMSCALE 2: [] gets the tall-bracket form.
             Plain(dim);
@@ -517,8 +517,8 @@ namespace GeometryHelper.UnitTest.Dxf
             dim.Dimlim = false;
             dim.Dimalt = true;
             dim.Dimaltf = 10.0;
-            Assert.Equal("\\A1;R10.0000 [R100.00]", dim.FormatMeasurement(10.0, string.Empty, "R"));
-            Assert.Equal("\\A1;R10.0000 ( [R100.00])", dim.FormatMeasurement(10.0, "<> ([])", "R"));
+            Assert.Equal("R10.0000 [R100.00]", dim.FormatMeasurement(10.0, string.Empty, "R"));
+            Assert.Equal("R10.0000 ( [R100.00])", dim.FormatMeasurement(10.0, "<> ([])", "R"));
         }
 
         #endregion
