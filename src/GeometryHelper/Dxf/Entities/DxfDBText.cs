@@ -1828,17 +1828,20 @@ namespace GeometryHelper.Dxf
             SetText(WholeGroup(70, on ? now | mask : now & ~mask, now));
         }
 
+        /// <summary>Gets the tag of an attribute (group 2) decoded from DXF caret and Unicode escapes.</summary>
+        private protected string TagValue => DxfReader.Decode(DxfReader.Carets(TextValue(2) ?? string.Empty));
+
         /// <summary>Sets the tag of an attribute (group 2), checked as AutoCAD checks one.</summary>
         private protected void SetTag(string value)
         {
             // The tag it has changes nothing, though AutoCAD would not take it.
-            if (value != null && string.Equals(value, TextValue(2) ?? string.Empty, StringComparison.Ordinal))
+            if (value != null && string.Equals(value, TagValue, StringComparison.Ordinal))
             {
                 return;
             }
 
             CheckTag(value, nameof(value));
-            SetText(Pair(2, value));
+            SetText(Pair(2, DxfReader.InCaretForm(value)));
         }
 
         /// <summary>Refuses a tag AutoCAD does not take: null, empty, or with a space or line break in it.</summary>

@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Saving and reopening DWG (`AC1015`–`AC1032`) and DXF files now decodes and encodes DXF caret escapes (`^ `, `^I`, etc.) for `MULTILEADER` mtext content (group `304`), `ATTDEF`/`ATTRIB` tags (group `2`) and `ATTDEF` prompts (group `3`), matching AutoCAD 2021 on round-trip.
+
 **FIXED.** Saving a drawing to DWG (`AC1015`–`AC1032`) now decodes DXF caret escapes in `TEXT`, `ATTDEF`, `ATTRIB` and `MTEXT` strings (such as `^ ` for a literal caret and `^I` for a tab), so values like `T^2 x` and `\S1^2;` round-trip without adding spaces after `^` or turning tabs into literal `^I` in AutoCAD 2021.
 
 **FIXED.** `DxfArcDimension` now writes `AcDbArcDimension` group `70` (`IsPartial`) before groups `40` and `41` (`ArcStartParam`, `ArcEndParam`), matching AutoCAD 2021's `DXFOUT` group order (`70, 40, 41, 71, 16, 17`).

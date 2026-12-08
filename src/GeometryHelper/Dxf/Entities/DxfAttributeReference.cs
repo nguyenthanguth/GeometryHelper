@@ -88,7 +88,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the attribute is erased.</exception>
         public string Tag
         {
-            get => TextValue(2) ?? string.Empty;
+            get => TagValue;
             set => SetTag(value);
         }
 
@@ -478,7 +478,7 @@ namespace GeometryHelper.Dxf
             }
 
             groups.Add(new DxfTypedValue(100, "AcDbAttribute"));
-            groups.Add(new DxfTypedValue(2, tag));
+            groups.Add(new DxfTypedValue(2, DxfReader.InCaretForm(tag)));
             groups.Add(new DxfTypedValue(70, "0"));
             return groups;
         }

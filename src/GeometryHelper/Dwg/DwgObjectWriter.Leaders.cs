@@ -171,7 +171,7 @@ namespace GeometryHelper.Dwg
 
             if (text)
             {
-                T(context.Text(304));
+                T(DxfReader.Carets(context.Text(304)));
                 _data.Point3(context.At(11) ? context.Point(11) : new[] { 0.0, 0.0, 1.0 });
                 H(5, context.Handle(340));
                 _data.Point3(context.Point(12));
