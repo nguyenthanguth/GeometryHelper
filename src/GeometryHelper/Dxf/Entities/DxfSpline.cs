@@ -1209,9 +1209,11 @@ namespace GeometryHelper.Dxf
         public override double EndParam => Nurbs().End;
 
         /// <summary>
-        /// Gets the area the spline encloses in the plane it lies in, as AutoCAD's <c>Area</c>: by Green's theorem over its
-        /// pieces with the origin shifted to its first control point, an open spline taken as closed by the chord from its
-        /// end to its start; nought where the spline does not lie in one plane or its data do not make a spline.
+        /// Gets the area the spline encloses in the plane it lies in, as AutoCAD's <c>vlax-curve-getArea</c> gives it: by
+        /// Green's theorem over its pieces with the origin shifted to its first control point, an open spline taken as closed
+        /// by the chord from its end to its start. It is the size of the signed sum, so the lobes of a spline that crosses
+        /// itself or its closing chord cancel (a figure eight gives about 0, where the <c>AREA</c> command adds them); nought
+        /// where the spline does not lie in one plane or its data do not make a spline.
         /// </summary>
         public override double Area
         {
