@@ -133,7 +133,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void Row04_CurrentColor_RoundTripsTrueColourInDxfAndDwg_AndAppliesInSetDatabaseDefaults()
+        public void Row04_CurrentColor_KeepsDxfIndexOnly_RoundTripsRgbAndBookInDwg_AndAppliesInSetDatabaseDefaults()
         {
             DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
             Assert.Equal(DxfColor.ByLayer, db.CurrentColor);
@@ -150,50 +150,86 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfColor.FromColorIndex(DxfColorMethod.ByAci, 168), db.Cecolor);
             Assert.Throws<ArgumentException>(() => db.Cecolor = rgb);
 
+            // DXF writes only group 62 under $CECOLOR (never 420 or 430), as AutoCAD 2021 requires.
             IReadOnlyList<DxfTypedValue> header = db.GetHeader("$CECOLOR");
             Assert.NotNull(header);
-            Assert.Contains(header, g => g.TypeCode == 62 && g.Value.Trim() == "168");
-            Assert.Contains(header, g => g.TypeCode == 420 && g.Value.Trim() == "660510");
+            DxfTypedValue onlyGroup = Assert.Single(header);
+            Assert.Equal(62, onlyGroup.TypeCode);
+            Assert.Equal("168", onlyGroup.Value.Trim());
 
             // Setting the same true colour again writes nothing.
             string dxfText = db.ToText();
             db.CurrentColor = DxfColor.FromRgb(10, 20, 30);
             Assert.Equal(dxfText, db.ToText());
 
-            // DXF round-trip preserves true colour.
+            // DXF round-trip carries only the nearest index (168), with no 420/430 under $CECOLOR.
             DxfDatabase fromDxf = DxfDatabase.Parse(dxfText);
-            Assert.Equal(rgb, fromDxf.CurrentColor);
+            Assert.Equal(DxfColor.FromColorIndex(DxfColorMethod.ByAci, 168), fromDxf.CurrentColor);
             Assert.Equal(168, fromDxf.Cecolor.ColorIndex);
+            Assert.Single(fromDxf.GetHeader("$CECOLOR"));
 
-            // SetDatabaseDefaults copies 62 + 420 to new entities.
+            // SetDatabaseDefaults copies 62 + 420 from the in-memory CurrentColor to new entities.
             var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0));
-            line.SetDatabaseDefaults(fromDxf);
+            line.SetDatabaseDefaults(db);
             Assert.Equal(rgb, line.Color);
             Assert.Equal(168, line.ColorIndex);
             Assert.Equal(660510, line.TrueColor);
 
-            // DWG round-trip (R2004 and R2018) preserves CMC true colour in header; R2000 falls back to index 168.
+            // DWG round-trip (R2004 and R2018) preserves CMC true colour in header, while saving that DWG to DXF keeps only 62.
             foreach (string version in new[] { "AC1018", "AC1032" })
             {
                 using (var dwgStream = new MemoryStream())
                 {
-                    DwgWriter.Write(fromDxf, dwgStream, version);
+                    DwgWriter.Write(db, dwgStream, version);
                     dwgStream.Position = 0;
                     DxfDatabase fromDwg = DwgReader.Open(dwgStream);
                     Assert.Equal(rgb, fromDwg.CurrentColor);
                     Assert.Equal(168, fromDwg.Cecolor.ColorIndex);
+
+                    DxfTypedValue dwgToDxfGroup = Assert.Single(fromDwg.GetHeader("$CECOLOR"));
+                    Assert.Equal(62, dwgToDxfGroup.TypeCode);
+                    Assert.Equal("168", dwgToDxfGroup.Value.Trim());
+
+                    // Re-saving that opened DWG database as DXF keeps only group 62 under $CECOLOR.
+                    DxfDatabase savedDxf = DxfDatabase.Parse(fromDwg.ToText());
+                    Assert.Single(savedDxf.GetHeader("$CECOLOR"));
+                    Assert.DoesNotContain(savedDxf.GetHeader("$CECOLOR"), g => g.TypeCode == 420 || g.TypeCode == 430);
                 }
             }
 
+            // Colour-book CECOLOR round-trips through R2004 and R2018 DWG (CMC RawChar(3) + colour name + book name),
+            // while DXF keeps only group 62.
+            DxfColor bookColor = DxfColor.OfRgb(0xC5BC8E, "RAL CLASSIC$RAL 1000");
+            db.CurrentColor = bookColor;
+            Assert.Equal(bookColor, db.CurrentColor);
+            Assert.Equal("RAL CLASSIC$RAL 1000", db.CurrentColor.ColorName);
+            Assert.Single(db.GetHeader("$CECOLOR"));
+
+            foreach (string version in new[] { "AC1018", "AC1032" })
+            {
+                using (var bookDwgStream = new MemoryStream())
+                {
+                    DwgWriter.Write(db, bookDwgStream, version);
+                    bookDwgStream.Position = 0;
+                    DxfDatabase bookFromDwg = DwgReader.Open(bookDwgStream);
+                    Assert.Equal(bookColor, bookFromDwg.CurrentColor);
+                    Assert.Equal("RAL CLASSIC$RAL 1000", bookFromDwg.CurrentColor.ColorName);
+                    Assert.Equal(0xC5BC8E, bookFromDwg.CurrentColor.ColorValue);
+                    Assert.Single(bookFromDwg.GetHeader("$CECOLOR"));
+                }
+            }
+
+            // R2000 DWG falls back to the nearest index and R2000 DXF refuses true colours on set.
+            db.CurrentColor = rgb;
+
             using (var dwg2000Stream = new MemoryStream())
             {
-                DwgWriter.Write(fromDxf, dwg2000Stream, "AC1015");
+                DwgWriter.Write(db, dwg2000Stream, "AC1015");
                 dwg2000Stream.Position = 0;
                 DxfDatabase fromDwg2000 = DwgReader.Open(dwg2000Stream);
                 Assert.Equal(DxfColor.FromColorIndex(DxfColorMethod.ByAci, 168), fromDwg2000.CurrentColor);
             }
 
-            // Downgrading to R2000 strips 420 and keeps 62.
             using (var ms = new MemoryStream())
             {
                 db.Save(ms, "AC1015");
@@ -203,10 +239,10 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Throws<InvalidOperationException>(() => r2000.CurrentColor = rgb);
             }
 
-            // Setting Cecolor to the same index (168) clears the 420 true colour.
+            // Setting Cecolor to the same index (168) clears the in-memory true colour.
             db.Cecolor = DxfColor.FromColorIndex(DxfColorMethod.ByAci, 168);
             Assert.Equal(DxfColor.FromColorIndex(DxfColorMethod.ByAci, 168), db.CurrentColor);
-            Assert.DoesNotContain(db.GetHeader("$CECOLOR"), g => g.TypeCode == 420);
+            Assert.Equal(DxfColorMethod.ByAci, db.CurrentColor.ColorMethod);
         }
 
         [Fact]
@@ -339,6 +375,62 @@ namespace GeometryHelper.UnitTest.Dxf
                 PointAfter(dogGroups, 300, "CONTEXT_DATA{", 10).IsEqualTo(new GeoPoint3(10.36, 120.0, 0.0), Tol)
             );
             Assert.True(PointAfter(dogGroups, 302, "LEADER{", 10).IsEqualTo(dogLanding, Tol));
+
+            // Splined leader with EnableDogleg = true (measured in AutoCAD 2021 ML_SPLINE_DOG1_RIGHT):
+            // CONTEXT_DATA 10 stays at landing and LEADER 10 is set back by dogleg length.
+            var splMl = new DxfMLeader
+            {
+                MText = new DxfMText
+                {
+                    Contents = "SplDog1",
+                    TextHeight = 0.18,
+                    Location = new GeoPoint3(10.09, 70.12, 0.0),
+                    Attachment = DxfAttachmentPoint.TopLeft,
+                },
+            };
+            db.ModelSpace.AppendEntity(splMl);
+            splMl.LeaderLineType = DxfLeaderType.SplineLeader;
+            splMl.EnableLanding = true;
+            splMl.EnableDogleg = true;
+            splMl.DoglegLength = 0.36;
+            splMl.Scale = 1.0;
+
+            var splLanding = new GeoPoint3(10.0, 70.0, 0.0);
+            int splIdx = splMl.AddMadeLeader(new GeoPoint3(0.0, 60.0, 0.0), splLanding, new GeoVector3(1.0, 0.0, 0.0));
+            Assert.True(splMl.GetLastVertex(splIdx).IsEqualTo(splLanding, Tol));
+            List<KeyValuePair<int, string>> splGroups = GroupsOf(db.ToText(), splMl.Handle);
+            Assert.True(PointAfter(splGroups, 300, "CONTEXT_DATA{", 10).IsEqualTo(splLanding, Tol));
+            Assert.True(PointAfter(splGroups, 302, "LEADER{", 10).IsEqualTo(new GeoPoint3(9.64, 70.0, 0.0), Tol));
+
+            // Vertical attachment (271 = 1) with EnableDogleg = true (measured in AutoCAD 2021 ML_VERT_DOG1_ABOVE):
+            // both CONTEXT_DATA 10 and LEADER 10 stay at landing.
+            var vertMl = new DxfMLeader
+            {
+                MText = new DxfMText
+                {
+                    Contents = "VertDog1",
+                    TextHeight = 0.18,
+                    Location = new GeoPoint3(10.0, 10.33, 0.0),
+                    Attachment = DxfAttachmentPoint.TopCenter,
+                },
+            };
+            db.ModelSpace.AppendEntity(vertMl);
+            vertMl.TextAttachmentDirection = DxfTextAttachmentDirection.AttachmentVertical;
+            vertMl.EnableLanding = true;
+            vertMl.EnableDogleg = true;
+            vertMl.DoglegLength = 0.36;
+            vertMl.Scale = 1.0;
+
+            var vertLanding = new GeoPoint3(10.0, 10.0, 0.0);
+            int vertIdx = vertMl.AddMadeLeader(
+                new GeoPoint3(0.0, 0.0, 0.0),
+                vertLanding,
+                new GeoVector3(1.0, 0.0, 0.0)
+            );
+            Assert.True(vertMl.GetLastVertex(vertIdx).IsEqualTo(vertLanding, Tol));
+            List<KeyValuePair<int, string>> vertGroups = GroupsOf(db.ToText(), vertMl.Handle);
+            Assert.True(PointAfter(vertGroups, 300, "CONTEXT_DATA{", 10).IsEqualTo(vertLanding, Tol));
+            Assert.True(PointAfter(vertGroups, 302, "LEADER{", 10).IsEqualTo(vertLanding, Tol));
         }
 
         private static List<KeyValuePair<int, string>> GroupsOf(string dxfText, string handle)

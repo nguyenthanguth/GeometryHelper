@@ -86,6 +86,12 @@ namespace GeometryHelper.Dwg
         /// </summary>
         public byte[] Thumbnail { get; private set; }
 
+        /// <summary>
+        /// The true-colour (or colour-book) value of <c>CECOLOR</c> to write into R2004+ DWG header <c>CMC</c>;
+        /// null where <c>CECOLOR</c> is an index colour.
+        /// </summary>
+        internal DxfColor CurrentTrueColor;
+
         /// <summary>The version the file names, <c>$ACADVER</c>.</summary>
         public string Version => HeaderText("ACADVER", "AC1032");
 

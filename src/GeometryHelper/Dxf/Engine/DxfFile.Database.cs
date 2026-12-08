@@ -8321,6 +8321,11 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void SetHeader(string name, IReadOnlyList<DxfTypedValue> groups)
         {
+            if (name == "$CECOLOR")
+            {
+                CurrentTrueColor = null;
+            }
+
             FlushHeader();
             int at = -1;
             int nine = -1;

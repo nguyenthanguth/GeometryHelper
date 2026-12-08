@@ -130,7 +130,7 @@ namespace GeometryHelper.Dwg
                     }
                 }
 
-                header._values[name] = Value(data, strings, handles, code, version);
+                header._values[name] = Value(data, strings, handles, code, name, version);
             }
 
             int flags = header.Int("_FLAGS");
@@ -173,6 +173,7 @@ namespace GeometryHelper.Dwg
             DwgBitReader strings,
             DwgBitReader handles,
             string code,
+            string name,
             int version
         )
         {
@@ -198,43 +199,72 @@ namespace GeometryHelper.Dwg
                     return data.Handle();
                 case "CMC":
                 {
-                    var colour = new DwgColour { Index = data.BitShort() };
+                    int index = data.BitShort();
+
+                    if (name == "CECOLOR")
+                    {
+                        var colour = new DwgColour { Index = index };
+
+                        if (version >= 1018)
+                        {
+                            int rgb = data.BitLong();
+                            int names = data.RawChar();
+                            colour.Raw = rgb;
+
+                            switch ((rgb >> 24) & 0xFF)
+                            {
+                                case 0xC0:
+                                    colour.Index = 256;
+                                    break;
+                                case 0xC1:
+                                    colour.Index = 0;
+                                    break;
+                                case 0xC2:
+                                    colour.Rgb = rgb & 0xFFFFFF;
+                                    colour.Index = GeometryHelper.Dxf.DxfColor.OfRgb(colour.Rgb, null).ColorIndex;
+                                    break;
+                                case 0xC3:
+                                    colour.Index = rgb & 0xFF;
+                                    break;
+                            }
+
+                            if ((names & 1) != 0)
+                            {
+                                colour.Name = Text(data, strings, version);
+                            }
+
+                            if ((names & 2) != 0)
+                            {
+                                colour.BookName = Text(data, strings, version);
+                            }
+                        }
+
+                        return colour;
+                    }
 
                     if (version >= 1018)
                     {
+                        // From R2004 a colour also has its RGB value and the names of a colour of a book; the header writes the index.
                         int rgb = data.BitLong();
                         int names = data.RawChar();
-                        colour.Raw = rgb;
-
-                        switch ((rgb >> 24) & 0xFF)
-                        {
-                            case 0xC0:
-                                colour.Index = 256;
-                                break;
-                            case 0xC1:
-                                colour.Index = 0;
-                                break;
-                            case 0xC2:
-                                colour.Rgb = rgb & 0xFFFFFF;
-                                colour.Index = GeometryHelper.Dxf.DxfColor.OfRgb(colour.Rgb, null).ColorIndex;
-                                break;
-                            case 0xC3:
-                                colour.Index = rgb & 0xFF;
-                                break;
-                        }
+                        index =
+                            ((rgb >> 24) & 0xFF) == 0xC3 ? rgb & 0xFF
+                            : ((rgb >> 24) & 0xFF) == 0xC0 ? 256
+                            : ((rgb >> 24) & 0xFF) == 0xC1 ? 0
+                            : index;
 
                         if ((names & 1) != 0)
                         {
-                            colour.Name = Text(data, strings, version);
+                            Text(data, strings, version);
                         }
 
                         if ((names & 2) != 0)
                         {
-                            colour.BookName = Text(data, strings, version);
+                            Text(data, strings, version);
                         }
                     }
 
-                    return colour;
+                    return index;
                 }
                 case "3BD":
                     return data.Point3();

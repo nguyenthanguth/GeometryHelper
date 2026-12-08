@@ -2282,51 +2282,34 @@ namespace GeometryHelper.Dwg
                 return;
             }
 
-            int rgb = -1;
-            string bookName = null;
-            List<KeyValuePair<int, string>> groups = _drawing.Header(name);
+            DxfColor trueColor = name == "CECOLOR" ? _drawing.CurrentTrueColor : null;
 
-            if (groups != null)
+            if (trueColor != null && trueColor.IsByColor)
             {
-                for (int i = 0; i < groups.Count; i++)
+                data.BitShort(0);
+                data.BitLong(unchecked((int)0xC2000000) | (trueColor.ColorValue & 0xFFFFFF));
+                string bookName = trueColor.ColorName;
+                int split = !string.IsNullOrEmpty(bookName) ? bookName.IndexOf('$') : -1;
+
+                if (split < 0)
                 {
-                    if (
-                        groups[i].Key == 420
-                        && int.TryParse(
-                            groups[i].Value.Trim(),
-                            NumberStyles.Integer,
-                            CultureInfo.InvariantCulture,
-                            out int parsed
-                        )
-                    )
-                    {
-                        rgb = parsed & 0xFFFFFF;
-                    }
-                    else if (groups[i].Key == 430 && !string.IsNullOrEmpty(groups[i].Value))
-                    {
-                        bookName = groups[i].Value;
-                    }
+                    data.RawChar(0);
+                    return;
                 }
+
+                data.RawChar(3);
+                Text(data, strings, bookName.Substring(split + 1));
+                Text(data, strings, bookName.Substring(0, split));
+                return;
             }
 
             data.BitShort(0);
             data.BitLong(
-                rgb >= 0 ? unchecked((int)0xC2000000) | rgb
-                : index == 256 ? unchecked((int)0xC0000000)
+                index == 256 ? unchecked((int)0xC0000000)
                 : index == 0 ? unchecked((int)0xC1000000)
                 : unchecked((int)0xC3000000) | (index & 0xFF)
             );
-            int split = rgb >= 0 && !string.IsNullOrEmpty(bookName) ? bookName.IndexOf('$') : -1;
-
-            if (split < 0)
-            {
-                data.RawChar(0);
-                return;
-            }
-
-            data.RawChar(3);
-            Text(data, strings, bookName.Substring(split + 1));
-            Text(data, strings, bookName.Substring(0, split));
+            data.RawChar(0);
         }
 
         private string Value(string name, string otherwise) => _drawing.HeaderText(name, otherwise);

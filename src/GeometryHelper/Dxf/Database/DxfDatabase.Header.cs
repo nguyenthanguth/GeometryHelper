@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Globalization;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
@@ -80,11 +79,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets or sets the colour new entities are drawn in (<c>$CECOLOR</c>), including true colours (group 420) and colour
-        /// book names (group 430) from R2004 (AC1018) on: BYLAYER where the header gives none. Setting a true colour writes
-        /// the nearest index in group 62 beside the RGB in group 420 (and the book name in 430 where present), which DWG
-        /// stores in its full <c>CMC</c> header field as AutoCAD 2021 does and DXF keeps alongside group 62 without breaking
-        /// AutoCAD 2021's <c>AUDIT</c>. <see cref="Cecolor"/> keeps the index-only API.
+        /// Gets or sets the colour new entities are drawn in (<c>$CECOLOR</c>), including true colours and colour-book
+        /// colours from R2004 (AC1018) on: BYLAYER where the header gives none. DXF writes only group 62 (the nearest index
+        /// for a true colour), as AutoCAD 2021 does (AutoCAD refuses group 420 under <c>$CECOLOR</c> in DXF); the full RGB
+        /// and colour-book name stay in memory on the database and round-trip through R2004–R2018 DWG (<c>CMC CECOLOR</c>).
+        /// <see cref="Cecolor"/> keeps the index-only API.
         /// </summary>
         /// <value>Set, BYLAYER, BYBLOCK, a colour of the index, or a true colour.</value>
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
@@ -92,52 +91,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when a true colour is set in a file older than R2004 (AC1018), which has no true colours.</exception>
         public DxfColor CurrentColor
         {
-            get
-            {
-                IReadOnlyList<DxfTypedValue> groups = File.HeaderOf("$CECOLOR");
-                int index = 256;
-                int? rgb = null;
-                string bookName = null;
-
-                if (groups != null)
-                {
-                    for (int i = 0; i < groups.Count; i++)
-                    {
-                        DxfTypedValue group = groups[i];
-
-                        if (
-                            group.TypeCode == 62
-                            && int.TryParse(
-                                group.Value?.Trim(),
-                                NumberStyles.Integer,
-                                CultureInfo.InvariantCulture,
-                                out int aci
-                            )
-                        )
-                        {
-                            index = aci;
-                        }
-                        else if (
-                            group.TypeCode == 420
-                            && int.TryParse(
-                                group.Value?.Trim(),
-                                NumberStyles.Integer,
-                                CultureInfo.InvariantCulture,
-                                out int value
-                            )
-                        )
-                        {
-                            rgb = value & 0xFFFFFF;
-                        }
-                        else if (group.TypeCode == 430 && !string.IsNullOrEmpty(group.Value))
-                        {
-                            bookName = group.Value;
-                        }
-                    }
-                }
-
-                return rgb.HasValue ? DxfColor.OfRgb(rgb.Value, bookName) : DxfColor.OfIndex(index);
-            }
+            get => File.CurrentTrueColor != null && File.Supports(1018) ? File.CurrentTrueColor : Cecolor;
             set
             {
                 if (value == null)
@@ -166,18 +120,8 @@ namespace GeometryHelper.Dxf
                 if (value.ColorMethod == DxfColorMethod.ByColor)
                 {
                     File.Requires(1018, "$CECOLOR", "R2004 (AC1018)");
-                    var groups = new List<DxfTypedValue>(3)
-                    {
-                        new DxfTypedValue(62, value.ColorIndex.ToString(CultureInfo.InvariantCulture)),
-                        new DxfTypedValue(420, (value.ColorValue & 0xFFFFFF).ToString(CultureInfo.InvariantCulture)),
-                    };
-
-                    if (!string.IsNullOrEmpty(value.ColorName))
-                    {
-                        groups.Add(new DxfTypedValue(430, value.ColorName));
-                    }
-
-                    File.SetHeader("$CECOLOR", groups);
+                    Set("$CECOLOR", 62, value.ColorIndex.ToString(CultureInfo.InvariantCulture));
+                    File.CurrentTrueColor = value;
                 }
                 else
                 {

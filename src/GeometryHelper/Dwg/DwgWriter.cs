@@ -264,12 +264,14 @@ namespace GeometryHelper.Dwg
 
                 if (target >= 1027 || source < DxfVersions.Number("AC1015") || !HasListedVisualStyle(parsed))
                 {
+                    parsed.CurrentTrueColor = file.CurrentTrueColor;
                     return parsed;
                 }
             }
 
             var told = new List<string>();
             DwgDrawing drawing = DwgDrawing.ParseConverted(file, target, told, steps);
+            drawing.CurrentTrueColor = file.CurrentTrueColor;
             LogConversion(named, told);
             return drawing;
         }

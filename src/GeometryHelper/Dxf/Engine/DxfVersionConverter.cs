@@ -826,10 +826,6 @@ namespace GeometryHelper.Dxf
                             ? Whole(90, DxfVersions.Maintenance(_target))
                             : Whole(70, DxfVersions.Maintenance(_target));
                 }
-                else if (name == "$CECOLOR" && _target < 1018)
-                {
-                    record.Groups.RemoveAll(g => g.Code == 420 || g.Code == 430);
-                }
                 else if (name == "$XCLIPFRAME" && record.Groups.Count > 1)
                 {
                     // Whether the frame of an xref clip shows: a flag (290) before R2010, a number (280) of nought, one or two
