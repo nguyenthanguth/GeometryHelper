@@ -285,8 +285,16 @@ ezdxf's three static columns 30 high, and the first column's for dynamic columns
 columns 15, 25 and 0 high, as AutoCAD 2021 read them; from R2007 such columns with no group 46 are of no height, as it read
 the library's. Before R2007, which brought columns, the column data are columns only with those linked
 MTEXTs: AutoCAD 2021 read three MTEXTs of R2000 given the column data alone as of no columns, each 50 wide, the one of a
-defined height of 15 that high, and so does the library, which refuses columns to such an MTEXT (`SetStaticColumns`,
-`SetDynamicColumns`, `ColumnType`), as it makes no column MTEXT.
+defined height of 15 that high, and so does the library, which refuses direct column setters (`SetStaticColumns`,
+`SetDynamicColumns`, `ColumnType`) on an unlinked pre-R2007 MTEXT. When saving an R2018 drawing down to R2000–R2013
+(`DxfDatabase.Save`), the version converter converts R2018 embedded columns (`101`) to `ACAD_MTEXT_COLUMN_INFO`, lowers
+group `41` to a single column width, splits overflowing columns into linked sibling MTEXTs (`ACAD_MTEXT_COLUMNS`,
+keeping an `ACAD_MTEXT_COLUMNS` marker on unsplit static sets below R2007 so GeometryHelper reads them back as static
+columns), and below R2007 preserves positive height in `ACAD_MTEXT_DEFINED_HEIGHT` and lists primary column MTEXTs in
+`ACDB_RECOMPOSE_DATA` so AutoCAD 2021 recomposes them on open. The down-save content split counts paragraphs (`\P`/`^J`
+and explicit `\N`), not wrapped lines, so it is approximate; AutoCAD reflows the text on open. On an R2018 MTEXT in
+dynamic columns of auto height, setting `Width` writes group `41` and recounts `ColumnCount`, keeping the embedded
+object's `40`, `42` and `72` in step.
 
 ### Fields
 

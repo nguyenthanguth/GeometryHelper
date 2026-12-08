@@ -129,9 +129,13 @@ and the 3D polyline of point 13 fitted at SPLINETYPE 5 its `Type mismatch`, as A
    - AutoCAD 2021 (plugin v9, 09-d of R2000, the column data alone, no column MTEXTs): takes none of the three as columns,
      `ColumnType` NoColumns, `Width` 50, `Height` 0, 0 and 15 (the defined height of 8F); saved as R2000 it drops the column
      data and keeps the defined height, saved as R2018 it keeps the data as extended data, 41 50.
-   - Now (D17): before R2007 the column data are columns only with the column MTEXTs linked (`ACAD_MTEXT_COLUMNS`), as AutoCAD
-     and ezdxf write them; the data alone read as no columns, the defined height as `Height`, and `SetStaticColumns`,
-     `SetDynamicColumns` and `ColumnType` refuse such an MTEXT columns, as the library makes no column MTEXT. Still to see:
+   - Now (D17, updated by ghfu17): before R2007 the column data are columns only with the column MTEXTs linked (`ACAD_MTEXT_COLUMNS`), as AutoCAD
+     and ezdxf write them; the data alone read as no columns, the defined height as `Height`, and direct setters (`SetStaticColumns`,
+     `SetDynamicColumns` and `ColumnType`) still refuse an unlinked pre-R2007 MTEXT. When saving an R2018 drawing down to R2000–R2013,
+     `DxfVersionConverter` now writes single-column `41`, splits overflowing columns into linked sibling MTEXTs (`ACAD_MTEXT_COLUMNS`,
+     counting paragraphs rather than wrapped lines so the split is approximate and AutoCAD reflows on open), writes
+     `ACAD_MTEXT_DEFINED_HEIGHT` and lists primary column MTEXTs in `ACDB_RECOMPOSE_DATA` below R2007, and keeps an `ACAD_MTEXT_COLUMNS`
+     marker on unsplit static sets below R2007. Still to see:
      whether AutoCAD takes its own 09-a of R2000, with its column MTEXTs, as columns, and the library's columns of R2007,
      the extended data alone (09-e of after-d17).
    - AutoCAD 2021 (plugin v10): takes both as columns. Its own 09-a of R2000, 41 50 on each: 8D static, 2 columns, `Width`

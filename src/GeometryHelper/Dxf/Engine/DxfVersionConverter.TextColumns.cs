@@ -11,14 +11,21 @@ namespace GeometryHelper.Dxf
     {
         #region Columns going down
 
+        private Dictionary<Record, List<string>> _joinedColumnTexts;
+        private Dictionary<Record, double> _joinedMaxActualHeight;
+
         /// <summary>
         /// Converts R2018 multi-column MTEXT entities (embedded object <c>101</c>) to the pre-R2018 form
         /// (<c>ACAD_MTEXT_COLUMN_INFO_BEGIN</c>, single-column group <c>41</c>, optional sibling MTEXT entities linked by
-        /// <c>ACAD_MTEXT_COLUMNS_BEGIN</c>, and <c>ACAD_MTEXT_DEFINED_HEIGHT_BEGIN</c> below R2007), and preserves column
-        /// height in <c>ACAD_MTEXT_DEFINED_HEIGHT_BEGIN</c> when saving R2007..R2013 column MTEXTs below R2007.
+        /// <c>ACAD_MTEXT_COLUMNS_BEGIN</c>, and <c>ACAD_MTEXT_DEFINED_HEIGHT_BEGIN</c> plus <c>ACDB_RECOMPOSE_DATA</c>
+        /// below R2007), and preserves positive group <c>46</c> in <c>ACAD_MTEXT_DEFINED_HEIGHT_BEGIN</c> for any MTEXT
+        /// saved below R2007. Content splitting across columns counts paragraphs, not wrapped lines, so it is approximate;
+        /// AutoCAD reflows the text on open.
         /// </summary>
         private void SplitColumns()
         {
+            List<string> recompose = _target < 1021 ? new List<string>() : null;
+
             foreach (string name in new[] { "BLOCKS", "ENTITIES" })
             {
                 Section section = Find(name);
@@ -43,7 +50,7 @@ namespace GeometryHelper.Dxf
 
                     if (!record.Dropped && record.Type == "MTEXT")
                     {
-                        ColumnsDown(record, pending);
+                        ColumnsDown(record, pending, recompose);
                     }
                 }
 
@@ -58,14 +65,21 @@ namespace GeometryHelper.Dxf
                     section.Records.AddRange(rebuilt);
                 }
             }
+
+            if (recompose != null && recompose.Count > 0)
+            {
+                ListMTextsForRecompose(recompose);
+            }
         }
 
         /// <summary>
         /// Gives one MTEXT of R2018 in columns its pre-R2018 form and appends any overflow column siblings to
-        /// <paramref name="siblings"/>; for a pre-R2018 column MTEXT going below R2007, moves group <c>46</c> to
-        /// <c>ACAD_MTEXT_DEFINED_HEIGHT</c> extended data before <see cref="Trim"/> removes group <c>46</c>.
+        /// <paramref name="siblings"/>; for any MTEXT without an embedded object going below R2007, moves a positive
+        /// group <c>46</c> to <c>ACAD_MTEXT_DEFINED_HEIGHT</c> extended data before <see cref="Trim"/> removes group
+        /// <c>46</c>. When <paramref name="recompose"/> is non-null, records the primary handle of every MTEXT that
+        /// carries <c>ACAD_MTEXT_COLUMN_INFO</c> for <c>ACDB_RECOMPOSE_DATA</c>.
         /// </summary>
-        private void ColumnsDown(Record record, List<Record> siblings)
+        private void ColumnsDown(Record record, List<Record> siblings, List<string> recompose)
         {
             List<Group> groups = record.Groups;
 
@@ -78,18 +92,25 @@ namespace GeometryHelper.Dxf
 
             if (embedded < 0)
             {
-                // Pre-R2018 column MTEXT saved down below R2007: preserve group 46 in ACAD_MTEXT_DEFINED_HEIGHT.
-                if (
-                    _target < 1021
-                    && HasAcadBlock(groups, "ACAD_MTEXT_COLUMN_INFO_BEGIN")
-                    && !HasAcadBlock(groups, "ACAD_MTEXT_DEFINED_HEIGHT_BEGIN")
-                )
+                if (_target < 1021)
                 {
-                    int hAt = groups.FindIndex(start, end - start, g => g.Code == 46);
-
-                    if (hAt >= 0 && Numbers.TryRead(groups[hAt].Value, out double hVal) && hVal > 0.0)
+                    if (!HasAcadBlock(groups, "ACAD_MTEXT_DEFINED_HEIGHT_BEGIN"))
                     {
-                        AppendAcadXData(groups, BuildDefinedHeightXData(groups[hAt].Value));
+                        int hAt = groups.FindIndex(start, end - start, g => g.Code == 46);
+
+                        if (hAt >= 0 && Numbers.TryRead(groups[hAt].Value, out double hVal) && hVal > 0.0)
+                        {
+                            AppendAcadXData(groups, BuildDefinedHeightXData(groups[hAt].Value));
+                        }
+                    }
+
+                    if (
+                        recompose != null
+                        && HasAcadBlock(groups, "ACAD_MTEXT_COLUMN_INFO_BEGIN")
+                        && HandleOf(record) is string existingHandle
+                    )
+                    {
+                        recompose.Add(existingHandle);
                     }
                 }
 
@@ -247,9 +268,24 @@ namespace GeometryHelper.Dxf
                     )
                     : new List<string> { fullText };
 
-            if (!isStatic && chunks.Count > colCount)
+            // Keep column count (76) consistent with the dynamic columns actually written (47); never 76=5 with 47=2.
+            if (!isStatic && !isManual)
             {
                 colCount = chunks.Count;
+            }
+            else if (isManual && chunks.Count > 1)
+            {
+                colCount = chunks.Count;
+
+                while (heights.Count < colCount)
+                {
+                    heights.Add("0.0");
+                }
+
+                if (heights.Count > colCount)
+                {
+                    heights.RemoveRange(colCount, heights.Count - colCount);
+                }
             }
 
             groups.RemoveRange(embedded, end - embedded);
@@ -332,6 +368,14 @@ namespace GeometryHelper.Dxf
 
                 extraXData.Add(new Group(1000, "ACAD_MTEXT_COLUMNS_END"));
             }
+            else if (isStatic && _target < 1021)
+            {
+                // Keep ACAD_MTEXT_COLUMNS on an unsplit static column set below R2007 so GH's reader preserves StaticColumns.
+                extraXData.Add(new Group(1000, "ACAD_MTEXT_COLUMNS_BEGIN"));
+                extraXData.Add(Whole(1070, 47));
+                extraXData.Add(Whole(1070, 1));
+                extraXData.Add(new Group(1000, "ACAD_MTEXT_COLUMNS_END"));
+            }
 
             if (_target < 1021 && primaryHeightVal > 0.0 && !HasAcadBlock(groups, "ACAD_MTEXT_DEFINED_HEIGHT_BEGIN"))
             {
@@ -339,12 +383,186 @@ namespace GeometryHelper.Dxf
             }
 
             AppendAcadXData(groups, extraXData);
+
+            if (recompose != null && HandleOf(record) is string primaryHandle)
+            {
+                recompose.Add(primaryHandle);
+            }
+        }
+
+        /// <summary>
+        /// Lists primary column MTEXT handles in the root dictionary's <c>ACDB_RECOMPOSE_DATA</c> XRECORD (group
+        /// <c>330</c>, ordered by <see cref="DxfTable.CompareHandles"/>), creating the XRECORD where absent, so AutoCAD
+        /// 2021 recomposes columns when opening a pre-R2007 DXF.
+        /// </summary>
+        private void ListMTextsForRecompose(List<string> wanted)
+        {
+            Section objects = Find("OBJECTS");
+
+            if (objects == null)
+            {
+                return;
+            }
+
+            Record root = objects.Records.Find(r => !r.Dropped && r.Type == "DICTIONARY" && OwnerOf(r) == "0");
+
+            if (root == null)
+            {
+                return;
+            }
+
+            string existingHandle = null;
+
+            for (int i = 1; i + 1 < root.Groups.Count; i++)
+            {
+                if (
+                    root.Groups[i].Code == 3
+                    && string.Equals(root.Groups[i].Value.Trim(), "ACDB_RECOMPOSE_DATA", StringComparison.Ordinal)
+                    && (root.Groups[i + 1].Code == 350 || root.Groups[i + 1].Code == 360)
+                )
+                {
+                    existingHandle = root.Groups[i + 1].Value.Trim();
+                    break;
+                }
+            }
+
+            Record xrecord =
+                existingHandle == null
+                    ? null
+                    : objects.Records.Find(r =>
+                        !r.Dropped
+                        && r.Type == "XRECORD"
+                        && string.Equals(HandleOf(r), existingHandle, StringComparison.OrdinalIgnoreCase)
+                    )
+                        ?? _added.Find(r =>
+                            !r.Dropped
+                            && r.Type == "XRECORD"
+                            && string.Equals(HandleOf(r), existingHandle, StringComparison.OrdinalIgnoreCase)
+                        );
+
+            if (xrecord != null)
+            {
+                MergeRecomposeHandles(xrecord, wanted);
+                return;
+            }
+
+            var listed = new List<string>();
+            var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string handle in wanted)
+            {
+                if (have.Add(handle))
+                {
+                    listed.Add(handle);
+                }
+            }
+
+            if (listed.Count == 0)
+            {
+                return;
+            }
+
+            listed.Sort(DxfTable.CompareHandles);
+            string rootHandle = HandleOf(root);
+            string newHandle = NewHandle() ?? HandleAfterTheLast();
+
+            if (rootHandle == null || newHandle == null)
+            {
+                return;
+            }
+
+            int insertAt = root.Groups.FindIndex(g => g.Code == 1001);
+
+            if (insertAt < 0)
+            {
+                insertAt = root.Groups.Count;
+            }
+
+            root.Groups.InsertRange(insertAt, new[] { new Group(3, "ACDB_RECOMPOSE_DATA"), new Group(350, newHandle) });
+
+            var groups = new List<Group>(9 + listed.Count)
+            {
+                new Group(0, "XRECORD"),
+                new Group(5, newHandle),
+                new Group(102, "{ACAD_REACTORS"),
+                new Group(330, rootHandle),
+                new Group(102, "}"),
+                new Group(330, rootHandle),
+                new Group(100, "AcDbXrecord"),
+                Whole(280, 1),
+                Whole(90, 1),
+            };
+
+            foreach (string handle in listed)
+            {
+                groups.Add(new Group(330, handle));
+            }
+
+            _added.Add(new Record { Groups = groups });
+        }
+
+        /// <summary>Merges <paramref name="wanted"/> into an existing <c>ACDB_RECOMPOSE_DATA</c> XRECORD's <c>330</c> list.</summary>
+        private void MergeRecomposeHandles(Record xrecord, List<string> wanted)
+        {
+            List<Group> groups = xrecord.Groups;
+
+            if (!Subclass(groups, "AcDbXrecord", out int start, out int end))
+            {
+                return;
+            }
+
+            int at = groups.FindIndex(start + 1, end - start - 1, g => g.Code == 90);
+
+            if (at < 0)
+            {
+                groups.Insert(end, Whole(90, 1));
+                at = end;
+                end++;
+            }
+
+            var listed = new List<string>();
+            int runStart = at + 1;
+            int runEnd = runStart;
+
+            while (runEnd < end && groups[runEnd].Code == 330)
+            {
+                listed.Add(groups[runEnd].Value.Trim());
+                runEnd++;
+            }
+
+            int before = listed.Count;
+            var have = new HashSet<string>(listed, StringComparer.OrdinalIgnoreCase);
+
+            foreach (string handle in wanted)
+            {
+                if (have.Add(handle))
+                {
+                    listed.Add(handle);
+                }
+            }
+
+            if (listed.Count == before)
+            {
+                return;
+            }
+
+            listed.Sort(DxfTable.CompareHandles);
+            var replacement = new List<Group>(listed.Count);
+
+            foreach (string handle in listed)
+            {
+                replacement.Add(new Group(330, handle));
+            }
+
+            groups.RemoveRange(runStart, runEnd - runStart);
+            groups.InsertRange(runStart, replacement);
         }
 
         /// <summary>
         /// Splits an MTEXT's contents across columns so that concatenating the returned chunks reproduces
         /// <paramref name="text"/> verbatim: explicit <c>\N</c> column breaks first, else paragraph (<c>\P</c>/<c>^J</c>)
-        /// overflow against each column's height.
+        /// overflow against each column's height. Paragraph counting does not measure line wrapping, so the split is
+        /// approximate and AutoCAD reflows the text on open.
         /// </summary>
         private static List<string> SplitColumnContents(
             string text,
@@ -726,26 +944,44 @@ namespace GeometryHelper.Dxf
             return new GeoVector3(1.0, 0.0, 0.0);
         }
 
-        /// <summary>Translates an MTEXT's insertion point (<c>10/20/30</c>) by <paramref name="delta"/>.</summary>
+        /// <summary>Formats a real value in DXF style (exact round-trip digits via <see cref="Numbers.Exact"/>, with <c>.0</c> on whole numbers).</summary>
+        private static string FormatReal(double value)
+        {
+            string text = Numbers.Exact(value + 0.0);
+            return text.IndexOf('.') < 0 && text.IndexOf('E') < 0 && text.IndexOf('e') < 0 ? text + ".0" : text;
+        }
+
+        /// <summary>Translates an MTEXT's insertion point (<c>10/20/30</c>) by <paramref name="delta"/>, leaving unchanged axes untouched.</summary>
         private static void ShiftMTextLocation(List<Group> groups, int start, int stop, GeoVector3 delta)
         {
-            int xAt = groups.FindIndex(start, stop - start, g => g.Code == 10);
-            int yAt = groups.FindIndex(start, stop - start, g => g.Code == 20);
-            int zAt = groups.FindIndex(start, stop - start, g => g.Code == 30);
-
-            if (xAt >= 0 && Numbers.TryRead(groups[xAt].Value, out double x))
+            if (Math.Abs(delta.X) > 1E-12)
             {
-                groups[xAt] = new Group(10, Numbers.Exact(x + delta.X + 0.0));
+                int xAt = groups.FindIndex(start, stop - start, g => g.Code == 10);
+
+                if (xAt >= 0 && Numbers.TryRead(groups[xAt].Value, out double x))
+                {
+                    groups[xAt] = new Group(10, FormatReal(x + delta.X));
+                }
             }
 
-            if (yAt >= 0 && Numbers.TryRead(groups[yAt].Value, out double y))
+            if (Math.Abs(delta.Y) > 1E-12)
             {
-                groups[yAt] = new Group(20, Numbers.Exact(y + delta.Y + 0.0));
+                int yAt = groups.FindIndex(start, stop - start, g => g.Code == 20);
+
+                if (yAt >= 0 && Numbers.TryRead(groups[yAt].Value, out double y))
+                {
+                    groups[yAt] = new Group(20, FormatReal(y + delta.Y));
+                }
             }
 
-            if (zAt >= 0 && Numbers.TryRead(groups[zAt].Value, out double z))
+            if (Math.Abs(delta.Z) > 1E-12)
             {
-                groups[zAt] = new Group(30, Numbers.Exact(z + delta.Z + 0.0));
+                int zAt = groups.FindIndex(start, stop - start, g => g.Code == 30);
+
+                if (zAt >= 0 && Numbers.TryRead(groups[zAt].Value, out double z))
+                {
+                    groups[zAt] = new Group(30, FormatReal(z + delta.Z));
+                }
             }
         }
 
@@ -814,7 +1050,10 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
-                    var joined = new StringBuilder(TextOf(record));
+                    string firstText = TextOf(record);
+                    var joined = new StringBuilder(firstText);
+                    var colTexts = new List<string> { firstText };
+                    double maxActualHeight = ExistingActualHeight(record);
                     int joinedCount = 1;
 
                     for (int i = begin + 1; i < end; i++)
@@ -826,10 +1065,36 @@ namespace GeometryHelper.Dxf
                             && !column.Dropped
                         )
                         {
-                            joined.Append(TextOf(column));
+                            string colText = TextOf(column);
+                            joined.Append(colText);
+                            colTexts.Add(colText);
+                            double sibHeight = ExistingActualHeight(column);
+
+                            if (sibHeight > maxActualHeight)
+                            {
+                                maxActualHeight = sibHeight;
+                            }
+
                             Drop(column, _quiet);
                             joinedCount++;
                         }
+                    }
+
+                    if (_joinedColumnTexts == null)
+                    {
+                        _joinedColumnTexts = new Dictionary<Record, List<string>>();
+                    }
+
+                    _joinedColumnTexts[record] = colTexts;
+
+                    if (maxActualHeight > 0.0)
+                    {
+                        if (_joinedMaxActualHeight == null)
+                        {
+                            _joinedMaxActualHeight = new Dictionary<Record, double>();
+                        }
+
+                        _joinedMaxActualHeight[record] = maxActualHeight;
                     }
 
                     record.Groups.RemoveRange(begin, end - begin + 1);
@@ -1106,6 +1371,9 @@ namespace GeometryHelper.Dxf
                 dirZ = "0.0";
             }
 
+            string totalText = total.ToString("0.0###############", CultureInfo.InvariantCulture);
+            double actualHeight = ComputeColumnsActualHeight(record, groups, start, stop);
+
             var embedded = new List<Group>
             {
                 new Group(101, "Embedded Object"),
@@ -1116,10 +1384,10 @@ namespace GeometryHelper.Dxf
                 new Group(11, ValueOf(groups, start, stop, 10, "0.0")),
                 new Group(21, ValueOf(groups, start, stop, 20, "0.0")),
                 new Group(31, ValueOf(groups, start, stop, 30, "0.0")),
-                new Group(40, total.ToString("0.0###############", CultureInfo.InvariantCulture)),
+                new Group(40, totalText),
                 new Group(41, defined),
-                new Group(42, "0.0"),
-                new Group(43, "0.0"),
+                new Group(42, totalText),
+                new Group(43, FormatReal(actualHeight)),
                 Whole(71, Whole(type, 1)),
                 Whole(72, columns),
                 new Group(44, width),
@@ -1147,6 +1415,84 @@ namespace GeometryHelper.Dxf
             groups.RemoveRange(nowBegin, nowEnd - nowBegin + 1);
             TakeDefinedHeightXData(groups);
             RemoveEmptyAcadApp(groups);
+        }
+
+        /// <summary>Reads an MTEXT's existing actual height (group <c>43</c> in <c>AcDbMText</c>); nought where absent.</summary>
+        private static double ExistingActualHeight(Record record)
+        {
+            if (
+                Subclass(record.Groups, "AcDbMText", out int start, out int stop)
+                && record.Groups.FindIndex(start, stop - start, g => g.Code == 43) is int at
+                && at >= 0
+                && Numbers.TryRead(record.Groups[at].Value, out double h)
+                && h > 0.0
+            )
+            {
+                return h;
+            }
+
+            return 0.0;
+        }
+
+        /// <summary>
+        /// Estimates the embedded actual height (group <c>43</c>) for an MTEXT upgraded to R2018: the tallest existing
+        /// group <c>43</c> across its columns if present, else the tallest paragraph-counted column content height.
+        /// </summary>
+        private double ComputeColumnsActualHeight(Record record, List<Group> groups, int start, int stop)
+        {
+            if (
+                _joinedMaxActualHeight != null
+                && _joinedMaxActualHeight.TryGetValue(record, out double joinedH)
+                && joinedH > 0.0
+            )
+            {
+                return joinedH;
+            }
+
+            double ownH = ExistingActualHeight(record);
+
+            if (ownH > 0.0)
+            {
+                return ownH;
+            }
+
+            double textHeight =
+                Numbers.TryRead(ValueOf(groups, start, stop, 40, "2.5"), out double th) && th > 0.0 ? th : 2.5;
+            double spacingFactor =
+                Numbers.TryRead(ValueOf(groups, start, stop, 44, "1.0"), out double sf) && sf > 0.0 ? sf : 1.0;
+            bool exactSpacing = Whole(ValueOf(groups, start, stop, 73, "1"), 1) == 2;
+            double lineStep = textHeight * (5.0 / 3.0) * spacingFactor;
+
+            List<string> colTexts =
+                _joinedColumnTexts != null && _joinedColumnTexts.TryGetValue(record, out List<string> joined)
+                    ? joined
+                    : new List<string> { TextOf(record) };
+
+            double maxHeight = 0.0;
+
+            foreach (string colText in colTexts)
+            {
+                if (string.IsNullOrEmpty(colText))
+                {
+                    continue;
+                }
+
+                int lines = SplitParagraphs(colText).Count;
+
+                if (lines <= 0)
+                {
+                    continue;
+                }
+
+                double h = textHeight + (lines - 1) * lineStep + (exactSpacing ? textHeight / 3.0 : 0.0);
+
+                if (h > maxHeight)
+                {
+                    maxHeight = h;
+                }
+            }
+
+            return maxHeight;
         }
 
         /// <summary>A whole number read from a group's value; <paramref name="otherwise"/> where it is none.</summary>

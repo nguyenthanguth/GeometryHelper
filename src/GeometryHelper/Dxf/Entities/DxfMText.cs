@@ -436,11 +436,13 @@ namespace GeometryHelper.Dxf
         /// whatever its default (check D35b).
         /// </summary>
         /// <value>
-        /// Set, written as group 41. An MTEXT in columns before R2018 is left as it is, its 41 and its columns, as AutoCAD 2021
-        /// saves one: its 8D of two static columns 50 wide with a gutter of 10, of R2000 and of R2007, given the width 80, read
-        /// 80 until it was saved, and was saved with 41 50 and its columns as they were, 110 wide when opened again (its 09-h);
-        /// the library, whose drawing is its file, reads it 110 wide straight away. Its columns are given their widths by
-        /// <see cref="ColumnWidth"/>, <see cref="ColumnGutterWidth"/> and <see cref="ColumnCount"/>.
+        /// Set, written as group 41. On an R2018 MTEXT in dynamic columns of auto height, setting <see cref="Width"/> also
+        /// recounts <see cref="ColumnCount"/> from the total width, column width and gutter, keeping groups 40, 42 and 72 of
+        /// its embedded object in step. An MTEXT in columns before R2018 is left as it is, its 41 and its columns, as AutoCAD
+        /// 2021 saves one: its 8D of two static columns 50 wide with a gutter of 10, of R2000 and of R2007, given the width
+        /// 80, read 80 until it was saved, and was saved with 41 50 and its columns as they were, 110 wide when opened again
+        /// (its 09-h); the library, whose drawing is its file, reads it 110 wide straight away. Its columns are given their
+        /// widths by <see cref="ColumnWidth"/>, <see cref="ColumnGutterWidth"/> and <see cref="ColumnCount"/>.
         /// </value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is below nought or not a finite number.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
@@ -1426,8 +1428,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets how many columns the MTEXT has (group 72 of its embedded object, 76 of its extended data), as AutoCAD's
-        /// <c>ColumnCount</c>: where the embedded object gives none, as for dynamic columns of auto height, worked out from the
-        /// width of all the columns (42) as ezdxf works it out; nought where the MTEXT has no columns.
+        /// <c>ColumnCount</c>: written as group 72 in R2018 (including dynamic columns of auto height, as AutoCAD 2021 writes
+        /// it), and where an older file's embedded object gives 0, worked out from the width of all the columns (42) as ezdxf
+        /// works it out; nought where the MTEXT has no columns.
         /// </summary>
         /// <value>Set, 1 or more, written as <see cref="ColumnType"/> says, the MTEXT's <see cref="Width"/> made to agree, as
         /// <see cref="SetStaticColumns"/> makes it; columns of their own heights given one of the MTEXT's <see cref="Height"/> for

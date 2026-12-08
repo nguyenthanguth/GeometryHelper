@@ -760,5 +760,267 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(45.0, restored.ColumnWidth, 6);
             Assert.Equal(10.0, restored.ColumnGutterWidth, 6);
         }
+
+        private static List<string> RecomposeHandles(string dxfText)
+        {
+            string[] lines = dxfText.Replace("\r\n", "\n").Split('\n');
+            bool inObjects = false;
+            string currentType = null;
+            string currentHandle = null;
+            string recomposeHandle = null;
+            var records = new Dictionary<string, List<KeyValuePair<int, string>>>(StringComparer.OrdinalIgnoreCase);
+            List<KeyValuePair<int, string>> current = null;
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                if (!int.TryParse(lines[i].Trim(), out int code))
+                {
+                    continue;
+                }
+
+                string value = lines[i + 1].Trim();
+
+                if (code == 2 && value == "OBJECTS")
+                {
+                    inObjects = true;
+                    continue;
+                }
+
+                if (inObjects && code == 0 && value == "ENDSEC")
+                {
+                    if (current != null && currentHandle != null)
+                    {
+                        records[currentHandle] = current;
+                    }
+
+                    break;
+                }
+
+                if (!inObjects)
+                {
+                    continue;
+                }
+
+                if (code == 0)
+                {
+                    if (current != null && currentHandle != null)
+                    {
+                        records[currentHandle] = current;
+                    }
+
+                    currentType = value;
+                    currentHandle = null;
+                    current = new List<KeyValuePair<int, string>> { new KeyValuePair<int, string>(0, value) };
+                }
+                else if (current != null)
+                {
+                    if (code == 5 && currentHandle == null)
+                    {
+                        currentHandle = value;
+                    }
+
+                    if (
+                        currentType == "DICTIONARY"
+                        && current.Count > 0
+                        && current[current.Count - 1].Key == 3
+                        && current[current.Count - 1].Value == "ACDB_RECOMPOSE_DATA"
+                        && (code == 350 || code == 360)
+                    )
+                    {
+                        recomposeHandle = value;
+                    }
+
+                    current.Add(new KeyValuePair<int, string>(code, value));
+                }
+            }
+
+            if (
+                recomposeHandle == null
+                || !records.TryGetValue(recomposeHandle, out List<KeyValuePair<int, string>> xrec)
+            )
+            {
+                return new List<string>();
+            }
+
+            int xrecStart = xrec.FindIndex(g => g.Key == 100 && g.Value == "AcDbXrecord");
+            if (xrecStart < 0)
+            {
+                return new List<string>();
+            }
+
+            return xrec.Skip(xrecStart + 1).Where(g => g.Key == 330).Select(g => g.Value).ToList();
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void Round2_M1_DownSavingBelowR2007_ListsPrimaryColumnMTextsInAcdbRecomposeData(string targetVersion)
+        {
+            var db = new DxfDatabase("AC1032");
+            var plain = new DxfMText
+            {
+                Location = new GeoPoint3(0.0, 100.0, 0.0),
+                TextHeight = 10.0,
+                Width = 80.0,
+                Contents = "PlainOnly",
+            };
+            db.ModelSpace.AppendEntity(plain);
+
+            var statUnsplit = new DxfMText
+            {
+                Location = new GeoPoint3(0.0, 200.0, 0.0),
+                TextHeight = 10.0,
+                Contents = "StatA\\PStatB",
+            };
+            db.ModelSpace.AppendEntity(statUnsplit);
+            statUnsplit.SetStaticColumns(45.0, 10.0, 2);
+            statUnsplit.Height = 40.0;
+
+            var dynSplit = new DxfMText
+            {
+                Location = new GeoPoint3(0.0, 300.0, 0.0),
+                TextHeight = 10.0,
+                Contents = "DynA\\PDynB\\PDynC",
+            };
+            db.ModelSpace.AppendEntity(dynSplit);
+            dynSplit.SetDynamicColumns(30.0, 5.0, true);
+            dynSplit.Height = 20.0;
+            dynSplit.Width = 100.0;
+
+            string saved = SaveAs(db, targetVersion);
+            List<string> handles = RecomposeHandles(saved);
+
+            // Both primary column MTEXTs (unsplit static and split dynamic) are listed, never plain or siblings.
+            Assert.Contains(statUnsplit.Handle, handles);
+            Assert.Contains(dynSplit.Handle, handles);
+            Assert.DoesNotContain(plain.Handle, handles);
+            Assert.Equal(2, handles.Count);
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void Round2_S1_PlainMTextWithDefinedHeight_PreservesHeightBelowR2007AndRoundTrips(string targetVersion)
+        {
+            var db = new DxfDatabase("AC1032");
+            var plain = new DxfMText
+            {
+                Location = new GeoPoint3(0.0, 400.0, 0.0),
+                TextHeight = 10.0,
+                Width = 30.0,
+                Height = 40.0,
+                Contents = "DynOne",
+            };
+            db.ModelSpace.AppendEntity(plain);
+
+            string downText = SaveAs(db, targetVersion);
+            List<KeyValuePair<int, string>> groups = EntitiesOfType(downText, "MTEXT").Single();
+            Assert.Null(FirstValue(groups, 46, 1001));
+            List<string> xdata = AcadXDataPairs(groups);
+            int dhAt = xdata.IndexOf("1000=ACAD_MTEXT_DEFINED_HEIGHT_BEGIN");
+            Assert.True(dhAt >= 0);
+            Assert.Equal("1070=46", xdata[dhAt + 1]);
+            Assert.Equal(40.0, Numbers.Parse(xdata[dhAt + 2].Substring(5)), 6);
+
+            if (targetVersion == "AC1015")
+            {
+                int mtextEnd = xdata.IndexOf("1000=MTEXTEND");
+                Assert.True(mtextEnd >= 0 && mtextEnd < dhAt);
+            }
+
+            DxfDatabase downDb = DxfDatabase.Parse(downText);
+            Assert.Equal(40.0, downDb.ModelSpace.OfType<DxfMText>().Single().Height, 6);
+
+            DxfDatabase upDb = DxfDatabase.Parse(SaveAs(downDb, "AC1032"));
+            Assert.Equal(40.0, upDb.ModelSpace.OfType<DxfMText>().Single().Height, 6);
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        [InlineData("AC1027")]
+        public void Round2_S2_ColumnsUpWritesNonZeroEmbedded42And43(string targetVersion)
+        {
+            DxfDatabase db = NewR2018WithMText(
+                "Stat1\\PStat2\\PStat3\\PStat4",
+                new GeoPoint3(0.0, 300.0, 0.0),
+                10.0,
+                m =>
+                {
+                    m.SetStaticColumns(45.0, 10.0, 2);
+                    m.Height = 20.0;
+                },
+                out _
+            );
+
+            string downText = SaveAs(db, targetVersion);
+            string upText = SaveAs(DxfDatabase.Parse(downText), "AC1032");
+            List<KeyValuePair<int, string>> embedded = EmbeddedGroups(EntitiesOfType(upText, "MTEXT").Single());
+
+            Assert.Equal(100.0, Numbers.Parse(FirstValue(embedded, 40)), 6);
+            Assert.Equal(100.0, Numbers.Parse(FirstValue(embedded, 42)), 6);
+            // Col 2 has 3 lines of height 10 with 5/3 line spacing: 10 + 2 * 16.6667 = 43.3333.
+            Assert.Equal(10.0 + 2.0 * (10.0 * 5.0 / 3.0), Numbers.Parse(FirstValue(embedded, 43)), 6);
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void Round2_S3_WrappedParagraphsKeep76And47ConsistentAndUnsplitStaticKeepsColumns(string targetVersion)
+        {
+            string sixLongParagraphs =
+                "Alpha beta gamma delta epsilon zeta eta theta\\P"
+                + "Iota kappa lambda mu nu xi omicron pi rho\\P"
+                + "Sigma tau upsilon phi chi psi omega alpha\\P"
+                + "Beta gamma delta epsilon zeta eta theta iota\\P"
+                + "Kappa lambda mu nu xi omicron pi rho sigma\\P"
+                + "Tau upsilon phi chi psi omega alpha beta";
+
+            var db = new DxfDatabase("AC1032");
+            var dyn = new DxfMText
+            {
+                Location = new GeoPoint3(0.0, 0.0, 0.0),
+                TextHeight = 2.5,
+                Contents = sixLongParagraphs,
+            };
+            db.ModelSpace.AppendEntity(dyn);
+            dyn.SetDynamicColumns(30.0, 5.0, true);
+            dyn.Height = 20.0;
+            dyn.ColumnCount = 5;
+
+            var stat = new DxfMText
+            {
+                Location = new GeoPoint3(0.0, 100.0, 0.0),
+                TextHeight = 2.5,
+                Contents = sixLongParagraphs,
+            };
+            db.ModelSpace.AppendEntity(stat);
+            stat.SetStaticColumns(30.0, 5.0, 3);
+            stat.Height = 30.0;
+
+            string downText = SaveAs(db, targetVersion);
+            List<List<KeyValuePair<int, string>>> mtexts = EntitiesOfType(downText, "MTEXT");
+            List<KeyValuePair<int, string>> dynRec = mtexts.Single(m => FirstValue(m, 5, 100) == dyn.Handle);
+            List<string> dynXd = AcadXDataPairs(dynRec);
+
+            // Dynamic split counts paragraphs -> 2 columns: both 76 and 47 must agree (2, never 76=5 with 47=2).
+            int idx76 = dynXd.IndexOf("1070=76");
+            int idx47 = dynXd.IndexOf("1070=47");
+            Assert.True(idx76 >= 0 && idx47 >= 0);
+            Assert.Equal("1070=2", dynXd[idx76 + 1]);
+            Assert.Equal("1070=2", dynXd[idx47 + 1]);
+
+            // Unsplit static 3-column MTEXT below R2007 still writes ACAD_MTEXT_COLUMNS so GH's reader keeps StaticColumns.
+            List<KeyValuePair<int, string>> statRec = mtexts.Single(m => FirstValue(m, 5, 100) == stat.Handle);
+            Assert.Contains("1000=ACAD_MTEXT_COLUMNS_BEGIN", AcadXDataPairs(statRec));
+
+            DxfDatabase downDb = DxfDatabase.Parse(downText);
+            DxfMText downStat = downDb.ModelSpace.OfType<DxfMText>().Single(m => m.Handle == stat.Handle);
+            Assert.Equal(DxfColumnType.StaticColumns, downStat.ColumnType);
+            Assert.Equal(3, downStat.ColumnCount);
+            Assert.Equal(30.0, downStat.ColumnWidth, 6);
+            Assert.Equal(5.0, downStat.ColumnGutterWidth, 6);
+            Assert.Equal(30.0, downStat.Height, 6);
+        }
     }
 }
