@@ -6,7 +6,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**FIXED.** Saving and reopening DWG (`AC1015`–`AC1032`) and DXF files now decodes and encodes DXF caret escapes (`^ `, `^I`, etc.) for `MULTILEADER` mtext content (group `304`), `ATTDEF`/`ATTRIB` tags (group `2`) and `ATTDEF` prompts (group `3`), matching AutoCAD 2021 on round-trip.
+**FIXED.** `DxfAttributeDefinition.Tag` and `.Prompt` and `DxfAttributeReference.Tag` read and write DXF caret escapes as AutoCAD 2021 does (`TAG^ 1` in a DXF is the tag `TAG^1`). The DWG writer decodes them, and a MULTILEADER's text, instead of storing `^` followed by a space.
 
 **FIXED.** Saving a drawing to DWG (`AC1015`–`AC1032`) now decodes DXF caret escapes in `TEXT`, `ATTDEF`, `ATTRIB` and `MTEXT` strings (such as `^ ` for a literal caret and `^I` for a tab), so values like `T^2 x` and `\S1^2;` round-trip without adding spaces after `^` or turning tabs into literal `^I` in AutoCAD 2021.
 
