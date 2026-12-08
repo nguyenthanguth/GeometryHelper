@@ -2459,7 +2459,8 @@ namespace GeometryHelper.Dwg
             switch (type)
             {
                 case -1:
-                    kind = R2018Plus ? 8 : 5;
+                    // AutoCAD 2021 writes kind 5 (group 70 = 37 with bit 32) for ARC_DIMENSION across AC1015-AC1032.
+                    kind = 5;
                     subclass = "AcDbArcDimension";
                     points[10] = _data.Point3();
                     points[13] = _data.Point3();
