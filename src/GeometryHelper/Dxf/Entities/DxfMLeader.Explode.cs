@@ -647,20 +647,30 @@ namespace GeometryHelper.Dxf
             insert.Linetype = Linetype;
             insert.LineWeight = LineWeight;
 
+            List<AttrEntry> entries = ReadAttributeEntries(rec.After);
+            int attDefPosition = 0;
+
             foreach (DxfEntity entity in block)
             {
-                if (
-                    entity is DxfAttributeDefinition definition
-                    && definition.Handle != null
-                    && AttributeAt(rec.After, definition.Handle) >= 0
-                )
+                if (entity is DxfAttributeDefinition definition)
                 {
-                    var attribute = new DxfAttributeReference();
-                    attribute.SetAttributeFromBlock(definition, insert.BlockTransform);
-                    int attrAt = AttributeAt(rec.After, definition.Handle);
-                    int textAt = AttributeTextIndex(rec.After, attrAt, out _);
-                    attribute.SetWrittenText(textAt >= 0 ? rec.After[textAt].Value : string.Empty);
-                    insert.AttributeCollection.AppendAttribute(attribute);
+                    attDefPosition++;
+
+                    if (definition.Constant)
+                    {
+                        continue;
+                    }
+
+                    int found = FindAttributeEntry(entries, definition, attDefPosition);
+
+                    if (found >= 0)
+                    {
+                        var attribute = new DxfAttributeReference();
+                        attribute.SetAttributeFromBlock(definition, insert.BlockTransform);
+                        int textAt = entries[found].TextAt;
+                        attribute.SetWrittenText(textAt >= 0 ? rec.After[textAt].Value : string.Empty);
+                        insert.AttributeCollection.AppendAttribute(attribute);
+                    }
                 }
             }
 

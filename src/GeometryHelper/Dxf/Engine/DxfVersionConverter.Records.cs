@@ -126,11 +126,11 @@ namespace GeometryHelper.Dxf
 
                     break;
                 case "BLOCK_RECORD":
-                    if (_target < 1021)
+                    if (_source >= 1021 && _target < 1021)
                     {
                         KeepBlockRecordSettings(record);
                     }
-                    else if (_source < 1021)
+                    else if (_source < 1021 && _target >= 1021)
                     {
                         SpaceSettings(record);
                     }
@@ -1133,7 +1133,29 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (units != 0 && !FindDesignCenterUnits(groups, out _, out _, out _, out _))
+            if (FindDesignCenterUnits(groups, out int appAt, out int dcStart, out int dcEnd, out _))
+            {
+                if (units != 0)
+                {
+                    groups.RemoveRange(dcStart, dcEnd - dcStart);
+                    groups.InsertRange(
+                        dcStart,
+                        new[]
+                        {
+                            new Group(1000, "DesignCenter Data"),
+                            new Group(1002, "{"),
+                            Whole(1070, 1),
+                            Whole(1070, units),
+                            new Group(1002, "}"),
+                        }
+                    );
+                }
+                else
+                {
+                    RemoveDesignCenterUnits(groups, appAt, dcStart, dcEnd);
+                }
+            }
+            else if (units != 0)
             {
                 AppendAcadXData(
                     groups,
@@ -1148,11 +1170,6 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (explodable == 1 && scaling == 0)
-            {
-                return;
-            }
-
             string ownerHandle = HandleOf(record);
 
             if (ownerHandle == null || Find("OBJECTS") == null)
@@ -1161,9 +1178,6 @@ namespace GeometryHelper.Dxf
             }
 
             int xdAt = groups.FindIndex(g => g.Code == 102 && g.Value == "{ACAD_XDICTIONARY");
-            string extDictHandle;
-            string subDictHandle;
-            string xrecHandle;
 
             if (xdAt >= 0)
             {
@@ -1174,14 +1188,38 @@ namespace GeometryHelper.Dxf
 
                 Record extDict = ObjectAt(groups[xdAt + 1].Value);
 
-                if (
-                    extDict == null
-                    || extDict.Type != "DICTIONARY"
-                    || extDict.Groups.Exists(g =>
-                        g.Code == 3
-                        && string.Equals(g.Value, "AcDbBlockTableRecordData", StringComparison.OrdinalIgnoreCase)
+                if (extDict == null || extDict.Type != "DICTIONARY")
+                {
+                    return;
+                }
+
+                int existingBtrAt = extDict.Groups.FindIndex(g =>
+                    g.Code == 3
+                    && string.Equals(g.Value, "AcDbBlockTableRecordData", StringComparison.OrdinalIgnoreCase)
+                );
+
+                if (existingBtrAt >= 0)
+                {
+                    if (
+                        existingBtrAt + 1 < extDict.Groups.Count
+                        && (
+                            extDict.Groups[existingBtrAt + 1].Code == 350
+                            || extDict.Groups[existingBtrAt + 1].Code == 360
+                        )
                     )
-                )
+                    {
+                        Record existingSub = ObjectAt(extDict.Groups[existingBtrAt + 1].Value);
+
+                        if (existingSub != null && existingSub.Type == "DICTIONARY")
+                        {
+                            UpdateBlockRecordEditXrecord(existingSub, scaling, explodable);
+                        }
+                    }
+
+                    return;
+                }
+
+                if (explodable == 1 && scaling == 0)
                 {
                     return;
                 }
@@ -1193,9 +1231,9 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                extDictHandle = groups[xdAt + 1].Value.Trim();
-                subDictHandle = handles[0];
-                xrecHandle = handles[1];
+                string extDictHandle = groups[xdAt + 1].Value.Trim();
+                string subDictHandle = handles[0];
+                string xrecHandle = handles[1];
                 bool hardOwner = extDict.Groups.Exists(g => g.Code == 280 && Number(g.Value, out int h) && h != 0);
                 int xdataAt = extDict.Groups.FindIndex(g => g.Code == 1001);
                 int insertAt = xdataAt < 0 ? extDict.Groups.Count : xdataAt;
@@ -1203,38 +1241,49 @@ namespace GeometryHelper.Dxf
                     insertAt,
                     new[] { new Group(3, "AcDbBlockTableRecordData"), new Group(hardOwner ? 360 : 350, subDictHandle) }
                 );
+                AddBlockRecordSubDictAndXrecord(extDictHandle, subDictHandle, xrecHandle, scaling, explodable);
+                return;
             }
-            else
+
+            if (explodable == 1 && scaling == 0)
             {
-                string[] handles = NewHandles(3);
-
-                if (handles == null)
-                {
-                    return;
-                }
-
-                extDictHandle = handles[0];
-                subDictHandle = handles[1];
-                xrecHandle = handles[2];
-
-                var extDict = new Record();
-                extDict.Groups.AddRange(
-                    new[]
-                    {
-                        new Group(0, "DICTIONARY"),
-                        new Group(5, extDictHandle),
-                        new Group(330, ownerHandle),
-                        new Group(100, "AcDbDictionary"),
-                        Whole(280, 1),
-                        Whole(281, 1),
-                        new Group(3, "AcDbBlockTableRecordData"),
-                        new Group(360, subDictHandle),
-                    }
-                );
-                _added.Add(extDict);
-                AttachExtensionDictionary(record, extDictHandle);
+                return;
             }
 
+            string[] newHandles = NewHandles(3);
+
+            if (newHandles == null)
+            {
+                return;
+            }
+
+            var madeExtDict = new Record();
+            madeExtDict.Groups.AddRange(
+                new[]
+                {
+                    new Group(0, "DICTIONARY"),
+                    new Group(5, newHandles[0]),
+                    new Group(330, ownerHandle),
+                    new Group(100, "AcDbDictionary"),
+                    Whole(280, 1),
+                    Whole(281, 1),
+                    new Group(3, "AcDbBlockTableRecordData"),
+                    new Group(360, newHandles[1]),
+                }
+            );
+            _added.Add(madeExtDict);
+            AttachExtensionDictionary(record, newHandles[0]);
+            AddBlockRecordSubDictAndXrecord(newHandles[0], newHandles[1], newHandles[2], scaling, explodable);
+        }
+
+        private void AddBlockRecordSubDictAndXrecord(
+            string extDictHandle,
+            string subDictHandle,
+            string xrecHandle,
+            int scaling,
+            int explodable
+        )
+        {
             var subDict = new Record();
             subDict.Groups.AddRange(
                 new[]
@@ -1253,6 +1302,13 @@ namespace GeometryHelper.Dxf
                 }
             );
 
+            var xrec = MakeBlockRecordEditXrecord(subDictHandle, xrecHandle, scaling, explodable);
+            _added.Add(subDict);
+            _added.Add(xrec);
+        }
+
+        private Record MakeBlockRecordEditXrecord(string subDictHandle, string xrecHandle, int scaling, int explodable)
+        {
             var xrec = new Record();
             xrec.Groups.AddRange(
                 new[]
@@ -1270,9 +1326,71 @@ namespace GeometryHelper.Dxf
                     Whole(1070, explodable),
                 }
             );
+            return xrec;
+        }
 
-            _added.Add(subDict);
-            _added.Add(xrec);
+        /// <summary>Rewrites an existing <c>AcDbBlockTableRecordData</c> -&gt; <c>Edit</c> xrecord from the record's 280/281 values, creating <c>Edit</c> when missing and non-default.</summary>
+        private void UpdateBlockRecordEditXrecord(Record subDict, int scaling, int explodable)
+        {
+            int editAt = subDict.Groups.FindIndex(g =>
+                g.Code == 3 && string.Equals(g.Value, "Edit", StringComparison.OrdinalIgnoreCase)
+            );
+
+            if (
+                editAt >= 0
+                && editAt + 1 < subDict.Groups.Count
+                && (subDict.Groups[editAt + 1].Code == 350 || subDict.Groups[editAt + 1].Code == 360)
+            )
+            {
+                Record xrec = ObjectAt(subDict.Groups[editAt + 1].Value);
+
+                if (
+                    xrec != null
+                    && xrec.Type == "XRECORD"
+                    && Subclass(xrec.Groups, "AcDbXrecord", out int xStart, out int xEnd)
+                )
+                {
+                    xrec.Groups.RemoveRange(xStart + 1, xEnd - (xStart + 1));
+                    xrec.Groups.InsertRange(
+                        xStart + 1,
+                        new[] { Whole(280, 1), Whole(1070, 0), Whole(1070, scaling), Whole(1070, explodable) }
+                    );
+                }
+
+                return;
+            }
+
+            if (explodable == 1 && scaling == 0)
+            {
+                return;
+            }
+
+            string subHandle = HandleOf(subDict);
+            string[] handles = subHandle == null ? null : NewHandles(1);
+
+            if (handles == null)
+            {
+                return;
+            }
+
+            bool hardOwner = subDict.Groups.Exists(g => g.Code == 280 && Number(g.Value, out int h) && h != 0);
+            int xdataAt = subDict.Groups.FindIndex(g => g.Code == 1001);
+            int insertAt = xdataAt < 0 ? subDict.Groups.Count : xdataAt;
+            subDict.Groups.InsertRange(
+                insertAt,
+                new[] { new Group(3, "Edit"), new Group(hardOwner ? 360 : 350, handles[0]) }
+            );
+            _added.Add(MakeBlockRecordEditXrecord(subHandle, handles[0], scaling, explodable));
+        }
+
+        private static void RemoveDesignCenterUnits(List<Group> groups, int appAt, int dcStart, int dcEnd)
+        {
+            groups.RemoveRange(dcStart, dcEnd - dcStart);
+
+            if (appAt + 1 == groups.Count || groups[appAt + 1].Code == 1001)
+            {
+                groups.RemoveAt(appAt);
+            }
         }
 
         /// <summary>
@@ -1297,12 +1415,7 @@ namespace GeometryHelper.Dxf
             if (FindDesignCenterUnits(groups, out int appAt, out int dcStart, out int dcEnd, out int foundUnits))
             {
                 units = foundUnits;
-                groups.RemoveRange(dcStart, dcEnd - dcStart);
-
-                if (appAt + 1 == groups.Count || groups[appAt + 1].Code == 1001)
-                {
-                    groups.RemoveAt(appAt);
-                }
+                RemoveDesignCenterUnits(groups, appAt, dcStart, dcEnd);
             }
 
             int explodable = 1;

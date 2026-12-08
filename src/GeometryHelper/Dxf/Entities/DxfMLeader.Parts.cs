@@ -1302,51 +1302,241 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>Where the entry of an attribute's definition begins among the MULTILEADER's own groups (its 330); -1 where it has none.</summary>
-        private static int AttributeAt(List<KeyValuePair<int, string>> after, string handle)
+        /// <summary>One block-attribute entry in <see cref="Rec.After"/>: its span, ATTDEF handle (330), index (177), width (44) and text (302).</summary>
+        private readonly struct AttrEntry
         {
-            if (handle == null)
+            internal AttrEntry(int start, int end, string handle, bool hasIndex, int index, string width, int textAt)
+            {
+                Start = start;
+                End = end;
+                Handle = handle;
+                HasIndex = hasIndex;
+                Index = index;
+                Width = width;
+                TextAt = textAt;
+            }
+
+            internal int Start { get; }
+
+            internal int End { get; }
+
+            internal string Handle { get; }
+
+            internal bool HasIndex { get; }
+
+            internal int Index { get; }
+
+            internal string Width { get; }
+
+            internal int TextAt { get; }
+        }
+
+        /// <summary>Parses every block-attribute entry (starting at group 330) in <paramref name="after"/>, supporting both DXF (330, 177, 44, 302) and DWG (330, 302, 177, 44) group orders.</summary>
+        private static List<AttrEntry> ReadAttributeEntries(List<KeyValuePair<int, string>> after)
+        {
+            var entries = new List<AttrEntry>();
+
+            for (int i = 0; i < after.Count; i++)
+            {
+                if (after[i].Key != 330)
+                {
+                    continue;
+                }
+
+                string handle = after[i].Value.Trim();
+                bool hasIndex = false;
+                int index = 0;
+                string width = "1.0";
+                int textAt = -1;
+                int end = i + 1;
+
+                while (end < after.Count)
+                {
+                    int key = after[end].Key;
+
+                    if (key == 177 && !hasIndex)
+                    {
+                        index = Whole(after[end].Value, 0);
+                        hasIndex = true;
+                    }
+                    else if (key == 44)
+                    {
+                        width = after[end].Value;
+                    }
+                    else if (key == 302 && textAt < 0)
+                    {
+                        textAt = end;
+                    }
+                    else
+                    {
+                        break;
+                    }
+
+                    end++;
+                }
+
+                entries.Add(new AttrEntry(i, end, handle, hasIndex, index, width, textAt));
+                i = end - 1;
+            }
+
+            return entries;
+        }
+
+        /// <summary>All ATTDEFs of the MULTILEADER's content block in block order (including constant and invisible definitions, as AutoCAD 2021 numbers group 177); null when no block is resolved.</summary>
+        private List<DxfAttributeDefinition> BlockAttributeDefinitions(Rec rec)
+        {
+            string handle = BlockText(rec, 341) ?? Text(rec.After, 344);
+            DxfBlockTableRecord block = handle == null ? null : BlockByHandle(handle.Trim());
+
+            if (block == null)
+            {
+                return null;
+            }
+
+            var defs = new List<DxfAttributeDefinition>();
+
+            foreach (DxfEntity entity in block)
+            {
+                if (entity is DxfAttributeDefinition definition)
+                {
+                    defs.Add(definition);
+                }
+            }
+
+            return defs;
+        }
+
+        /// <summary>The 1-based position of <paramref name="attDefId"/> in <paramref name="defs"/>; 0 when not found.</summary>
+        private static int BlockAttributePosition(List<DxfAttributeDefinition> defs, DxfAttributeDefinition attDefId)
+        {
+            if (defs == null || attDefId == null)
+            {
+                return 0;
+            }
+
+            for (int i = 0; i < defs.Count; i++)
+            {
+                if (
+                    ReferenceEquals(defs[i], attDefId)
+                    || (
+                        defs[i].Handle != null
+                        && attDefId.Handle != null
+                        && string.Equals(defs[i].Handle, attDefId.Handle, StringComparison.OrdinalIgnoreCase)
+                    )
+                )
+                {
+                    return i + 1;
+                }
+            }
+
+            return 0;
+        }
+
+        /// <summary>
+        /// Finds the entry in <paramref name="entries"/> for <paramref name="attDefId"/> (at 1-based block position
+        /// <paramref name="position"/>, or 0 when no block is resolved): matches 1-based entries by handle + position then
+        /// by 1-based position (matching AutoCAD 2021), while still reading legacy 0-based entries by ATTDEF handle.
+        /// Returns -1 when none matches.
+        /// </summary>
+        private static int FindAttributeEntry(List<AttrEntry> entries, DxfAttributeDefinition attDefId, int position)
+        {
+            if (entries.Count == 0 || attDefId == null)
             {
                 return -1;
             }
 
-            for (int i = 0; i < after.Count; i++)
+            string handle = attDefId.Handle;
+            bool zeroBased = entries.Exists(e => e.HasIndex && e.Index == 0);
+
+            if (!zeroBased && position > 0)
             {
-                if (
-                    after[i].Key == 330
-                    && string.Equals(after[i].Value.Trim(), handle, StringComparison.OrdinalIgnoreCase)
-                )
+                if (handle != null)
                 {
-                    return i;
+                    for (int i = 0; i < entries.Count; i++)
+                    {
+                        if (
+                            entries[i].HasIndex
+                            && entries[i].Index == position
+                            && string.Equals(entries[i].Handle, handle, StringComparison.OrdinalIgnoreCase)
+                        )
+                        {
+                            return i;
+                        }
+                    }
+                }
+
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (entries[i].HasIndex && entries[i].Index == position)
+                    {
+                        return i;
+                    }
+                }
+
+                if (handle != null)
+                {
+                    for (int i = 0; i < entries.Count; i++)
+                    {
+                        if (
+                            !entries[i].HasIndex
+                            && string.Equals(entries[i].Handle, handle, StringComparison.OrdinalIgnoreCase)
+                        )
+                        {
+                            return i;
+                        }
+                    }
+                }
+
+                return -1;
+            }
+
+            if (handle != null)
+            {
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (string.Equals(entries[i].Handle, handle, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return i;
+                    }
+                }
+            }
+
+            if (zeroBased && position > 0)
+            {
+                for (int i = 0; i < entries.Count; i++)
+                {
+                    if (entries[i].HasIndex && entries[i].Index + 1 == position)
+                    {
+                        return i;
+                    }
                 }
             }
 
             return -1;
         }
 
-        /// <summary>The index of group 302 inside the attribute entry starting at <paramref name="at"/>, or -1 (with <paramref name="end"/> just past the entry).</summary>
-        private static int AttributeTextIndex(List<KeyValuePair<int, string>> after, int at, out int end)
+        /// <summary>Whether <paramref name="entries"/> already lists every ATTDEF of <paramref name="defs"/> in block order with 1-based indices 1..N and matching handles.</summary>
+        private static bool AreEntriesCompleteAndOrdered(List<AttrEntry> entries, List<DxfAttributeDefinition> defs)
         {
-            end = at + 1;
-
-            while (end < after.Count)
+            if (defs == null || entries.Count != defs.Count)
             {
-                int key = after[end].Key;
-
-                if (key == 302)
-                {
-                    return end;
-                }
-
-                if (key != 177 && key != 44)
-                {
-                    break;
-                }
-
-                end++;
+                return false;
             }
 
-            return -1;
+            for (int i = 0; i < defs.Count; i++)
+            {
+                if (
+                    defs[i].Handle == null
+                    || !entries[i].HasIndex
+                    || entries[i].Index != i + 1
+                    || !string.Equals(entries[i].Handle, defs[i].Handle, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         private DxfDatabase Database() => IsResident ? Item.File.Database : null;

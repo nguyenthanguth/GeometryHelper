@@ -980,8 +980,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets the value of an attribute of the block, as AutoCAD's <c>GetBlockAttribute</c>: an ATTRIB in no file of the tag of
-        /// the attribute's definition and the value the MULTILEADER gives it (group 302 after the 330 of the definition's handle);
-        /// the definition's own value where the MULTILEADER gives none.
+        /// the attribute's definition and the value the MULTILEADER gives it (matched by its 1-based block ATTDEF position in
+        /// group 177 and its handle in group 330, and by handle for legacy 0-based files); the definition's own value where the
+        /// MULTILEADER gives none.
         /// </summary>
         /// <param name="attDefId">The definition, an ATTDEF of the block.</param>
         /// <returns>The attribute.</returns>
@@ -993,15 +994,17 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(attDefId));
             }
 
-            List<KeyValuePair<int, string>> after = Read().After;
-            int at = AttributeAt(after, attDefId.Handle);
+            Rec rec = Read();
+            List<AttrEntry> entries = ReadAttributeEntries(rec.After);
+            int position = BlockAttributePosition(BlockAttributeDefinitions(rec), attDefId);
+            int found = FindAttributeEntry(entries, attDefId, position);
             var attribute = new DxfAttributeReference { Tag = attDefId.Tag };
 
-            if (at >= 0)
+            if (found >= 0)
             {
                 // The value as the entry writes it, carets and all.
-                int text = AttributeTextIndex(after, at, out _);
-                attribute.SetWrittenText(text >= 0 ? after[text].Value : string.Empty);
+                int text = entries[found].TextAt;
+                attribute.SetWrittenText(text >= 0 ? rec.After[text].Value : string.Empty);
             }
             else
             {
@@ -1012,9 +1015,10 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives an attribute of the block a value, as AutoCAD's <c>SetBlockAttribute</c>: the 302 of the definition's entry
-        /// written, or an entry made after the others (its handle 330, 1-based index 177, width 44 of 1 and value 302), as
-        /// AutoCAD 2021 writes one, from R2007.
+        /// Gives an attribute of the block a value, as AutoCAD's <c>SetBlockAttribute</c>: writes the block's attribute entries
+        /// in block ATTDEF order with 1-based position indices (group 177: 1..N, counting every ATTDEF in the block including
+        /// constant definitions, with default values or empty text for constant definitions on unset entries), as AutoCAD 2021
+        /// expects, from R2007.
         /// </summary>
         /// <param name="attDefId">The definition, an ATTDEF of the block, in the drawing.</param>
         /// <param name="attributeValue">The attribute whose value is taken, its <see cref="DxfDBText.TextString"/>.</param>
@@ -1043,76 +1047,165 @@ namespace GeometryHelper.Dxf
 
             string value = attributeValue.TextString;
             string encoded = DxfReader.InCaretForm(value);
+            Rec rec = Read();
+            List<AttrEntry> entries = ReadAttributeEntries(rec.After);
+            List<DxfAttributeDefinition> defs = BlockAttributeDefinitions(rec);
+            int position = BlockAttributePosition(defs, attDefId);
 
-            if (
-                string.Equals(value, GetBlockAttribute(attDefId).TextString, StringComparison.Ordinal)
-                && AttributeAt(Read().After, attDefId.Handle) >= 0
-            )
+            if (position > 0 && AreEntriesCompleteAndOrdered(entries, defs))
             {
+                AttrEntry target = entries[position - 1];
+
+                if (
+                    target.TextAt >= 0
+                    && string.Equals(value, DxfReader.Carets(rec.After[target.TextAt].Value), StringComparison.Ordinal)
+                )
+                {
+                    return;
+                }
+
+                Item.File.Requires(1021, "the attributes of a MULTILEADER's block", "R2007 (AC1021)");
+
+                if (target.TextAt >= 0)
+                {
+                    rec.After[target.TextAt] = G(302, encoded);
+                }
+                else
+                {
+                    rec.After.Insert(target.End, G(302, encoded));
+                }
+
+                Write(rec);
+                return;
+            }
+
+            if (position == 0)
+            {
+                int found = FindAttributeEntry(entries, attDefId, 0);
+
+                if (
+                    found >= 0
+                    && entries[found].TextAt >= 0
+                    && string.Equals(
+                        value,
+                        DxfReader.Carets(rec.After[entries[found].TextAt].Value),
+                        StringComparison.Ordinal
+                    )
+                )
+                {
+                    return;
+                }
+
+                Item.File.Requires(1021, "the attributes of a MULTILEADER's block", "R2007 (AC1021)");
+
+                if (found >= 0)
+                {
+                    if (entries[found].TextAt >= 0)
+                    {
+                        rec.After[entries[found].TextAt] = G(302, encoded);
+                    }
+                    else
+                    {
+                        rec.After.Insert(entries[found].End, G(302, encoded));
+                    }
+                }
+                else
+                {
+                    int maxIndex = 0;
+                    bool hasIndex = false;
+
+                    foreach (AttrEntry e in entries)
+                    {
+                        if (e.HasIndex && (!hasIndex || e.Index > maxIndex))
+                        {
+                            maxIndex = e.Index;
+                            hasIndex = true;
+                        }
+                    }
+
+                    int index = hasIndex ? Math.Max(1, maxIndex + 1) : entries.Count + 1;
+                    int put = AttributeInsertAt(rec.After);
+                    rec.After.InsertRange(
+                        put,
+                        new[] { G(330, attDefId.Handle), G(177, index), G(44, "1.0"), G(302, encoded) }
+                    );
+                }
+
+                Write(rec);
                 return;
             }
 
             Item.File.Requires(1021, "the attributes of a MULTILEADER's block", "R2007 (AC1021)");
-            Rec rec = Read();
-            int at = AttributeAt(rec.After, attDefId.Handle);
 
-            if (at >= 0)
+            // AutoCAD 2021 maps MULTILEADER block attribute entries by 1-based block ATTDEF order (1..N, counting constant
+            // definitions too), so emit every ATTDEF of the block in block order, preserving existing values and widths.
+            var rebuilt = new List<KeyValuePair<int, string>>(defs.Count * 4);
+
+            for (int i = 0; i < defs.Count; i++)
             {
-                int text = AttributeTextIndex(rec.After, at, out int end);
+                DxfAttributeDefinition def = defs[i];
 
-                if (text >= 0)
+                if (def.Handle == null)
                 {
-                    rec.After[text] = G(302, encoded);
+                    continue;
+                }
+
+                int existing = FindAttributeEntry(entries, def, i + 1);
+                string width = existing >= 0 ? entries[existing].Width : "1.0";
+                string text;
+
+                if (i + 1 == position)
+                {
+                    text = encoded;
+                }
+                else if (existing >= 0)
+                {
+                    text = entries[existing].TextAt >= 0 ? rec.After[entries[existing].TextAt].Value : string.Empty;
                 }
                 else
                 {
-                    rec.After.Insert(end, G(302, encoded));
+                    text = def.Constant ? string.Empty : DxfReader.InCaretForm(def.TextString);
                 }
+
+                rebuilt.Add(G(330, def.Handle));
+                rebuilt.Add(G(177, i + 1));
+                rebuilt.Add(G(44, width));
+                rebuilt.Add(G(302, text));
             }
-            else
+
+            int insertAt = entries.Count > 0 ? entries[0].Start : AttributeInsertAt(rec.After);
+
+            for (int i = entries.Count - 1; i >= 0; i--)
             {
-                int count = 0;
-                int maxIndex = 0;
-                bool hasIndex = false;
-                int last = -1;
-
-                for (int i = 0; i < rec.After.Count; i++)
-                {
-                    int key = rec.After[i].Key;
-
-                    if (key == 330)
-                    {
-                        count++;
-                    }
-                    else if (key == 177)
-                    {
-                        int current = Whole(rec.After[i].Value, 0);
-
-                        if (!hasIndex || current > maxIndex)
-                        {
-                            maxIndex = current;
-                        }
-
-                        hasIndex = true;
-                    }
-
-                    if (key == 330 || key == 177 || key == 44 || key == 302 || key == 345 || key == 94)
-                    {
-                        last = i;
-                    }
-                }
-
-                // AutoCAD 2021 numbers MULTILEADER block attribute indices (177) starting at 1.
-                int index = hasIndex ? Math.Max(1, maxIndex + 1) : count + 1;
-                int put = last >= 0 ? last + 1 : Math.Max(0, rec.After.FindIndex(g => g.Key == 294));
-                put = last < 0 && rec.After.FindIndex(g => g.Key == 294) < 0 ? rec.After.Count : put;
-                rec.After.InsertRange(
-                    put,
-                    new[] { G(330, attDefId.Handle), G(177, index), G(44, "1.0"), G(302, encoded) }
-                );
+                rec.After.RemoveRange(entries[i].Start, entries[i].End - entries[i].Start);
             }
 
+            rec.After.InsertRange(insertAt, rebuilt);
             Write(rec);
+        }
+
+        /// <summary>Where new block-attribute entries go in <paramref name="after"/>: after existing attribute/arrow-block groups, else before group 294.</summary>
+        private static int AttributeInsertAt(List<KeyValuePair<int, string>> after)
+        {
+            int last = -1;
+
+            for (int i = 0; i < after.Count; i++)
+            {
+                int key = after[i].Key;
+
+                if (key == 330 || key == 177 || key == 44 || key == 302 || key == 345 || key == 94)
+                {
+                    last = i;
+                }
+            }
+
+            if (last >= 0)
+            {
+                return last + 1;
+            }
+
+            int before294 = after.FindIndex(g => g.Key == 294);
+            return before294 >= 0 ? before294 : after.Count;
         }
 
         #endregion
