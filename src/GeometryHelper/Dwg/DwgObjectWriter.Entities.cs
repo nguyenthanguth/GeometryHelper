@@ -458,7 +458,7 @@ namespace GeometryHelper.Dwg
                 _data.RawDouble(width);
             }
 
-            T(text.Text(1));
+            T(DxfReader.Carets(text.Text(1)));
 
             if ((flags & 0x20) == 0)
             {
@@ -669,7 +669,7 @@ namespace GeometryHelper.Dwg
 
             _data.BitDouble(extentsHeight);
             _data.BitDouble(extentsWidth);
-            T(string.Concat(string.Concat(text.Each(3)), text.Text(1)));
+            T(DxfReader.Carets(string.Concat(string.Concat(text.Each(3)), text.Text(1))));
             _data.BitShort(text.Int(73, 1));
             _data.BitDouble(text.Double(44, 1.0));
             H(5, _drawing.HandleOf("STYLE", text.Text(7, "Standard")));
