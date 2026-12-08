@@ -1392,7 +1392,26 @@ namespace GeometryHelper.Dwg
 
                 _dxf.Write(9, "$" + name);
 
-                if (value is ulong handle && name != "HANDSEED" && (code < 330 || code > 369) && code != 390)
+                if (value is DwgColour colour)
+                {
+                    _dxf.Write(code, colour.Index);
+
+                    if (name == "CECOLOR" && colour.Rgb >= 0)
+                    {
+                        _dxf.Write(420, colour.Rgb);
+
+                        if (colour.Name != null && colour.Name.Length > 0)
+                        {
+                            _dxf.WriteValue(
+                                430,
+                                colour.BookName != null && colour.BookName.Length > 0
+                                    ? DwgObjectReader.Join(colour.BookName, colour.Name)
+                                    : colour.Name
+                            );
+                        }
+                    }
+                }
+                else if (value is ulong handle && name != "HANDSEED" && (code < 330 || code > 369) && code != 390)
                 {
                     _dxf.Write(code, NameOf(handle) ?? NameWhereNoneIsNamed(name));
                 }

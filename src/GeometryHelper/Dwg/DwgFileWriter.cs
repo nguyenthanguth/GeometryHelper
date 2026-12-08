@@ -2240,7 +2240,7 @@ namespace GeometryHelper.Dwg
                         data.Handle(0, _handseed);
                         break;
                     case "CMC":
-                        WriteColour(data, Int(name));
+                        WriteColour(data, strings, name);
                         break;
                     case "3BD":
                         data.Point3(Point(name, 3));
@@ -2272,21 +2272,61 @@ namespace GeometryHelper.Dwg
             return Framed(HeaderStart, bytes, HeaderEnd, false);
         }
 
-        private void WriteColour(DwgBitWriter data, int index)
+        private void WriteColour(DwgBitWriter data, DwgBitWriter strings, string name)
         {
+            int index = Int(name);
+
             if (_number < 1018)
             {
                 data.BitShort(index);
                 return;
             }
 
+            int rgb = -1;
+            string bookName = null;
+            List<KeyValuePair<int, string>> groups = _drawing.Header(name);
+
+            if (groups != null)
+            {
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    if (
+                        groups[i].Key == 420
+                        && int.TryParse(
+                            groups[i].Value.Trim(),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int parsed
+                        )
+                    )
+                    {
+                        rgb = parsed & 0xFFFFFF;
+                    }
+                    else if (groups[i].Key == 430 && !string.IsNullOrEmpty(groups[i].Value))
+                    {
+                        bookName = groups[i].Value;
+                    }
+                }
+            }
+
             data.BitShort(0);
             data.BitLong(
-                index == 256 ? unchecked((int)0xC0000000)
+                rgb >= 0 ? unchecked((int)0xC2000000) | rgb
+                : index == 256 ? unchecked((int)0xC0000000)
                 : index == 0 ? unchecked((int)0xC1000000)
                 : unchecked((int)0xC3000000) | (index & 0xFF)
             );
-            data.RawChar(0);
+            int split = rgb >= 0 && !string.IsNullOrEmpty(bookName) ? bookName.IndexOf('$') : -1;
+
+            if (split < 0)
+            {
+                data.RawChar(0);
+                return;
+            }
+
+            data.RawChar(3);
+            Text(data, strings, bookName.Substring(split + 1));
+            Text(data, strings, bookName.Substring(0, split));
         }
 
         private string Value(string name, string otherwise) => _drawing.HeaderText(name, otherwise);

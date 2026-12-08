@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfDatabase.Purge`, `DxfLayerTableRecord.Erase` and `DxfLinetypeTableRecord.Erase` no longer treat soft pointers (`330`/`331`) inside layer-state `XRECORD`s (`ACAD_LAYERSTATES`, including named-view snapshots `ACAD_VIEWS_*`) as active references: unused layers and linetypes referenced only by saved layer states can now be purged and erased, leaving the pointers dangling in the layer-state `XRECORD` as AutoCAD 2021 does.
+
+**NEW.** `DxfDatabase.CurrentColor` reads and writes true-colour (`RGB`) and colour-book values on `$CECOLOR` (groups `62`, `420` and `430` in DXF from R2004 on, and the full `CMC` header field in R2004–R2018 DWG, so `RGB(10, 20, 30)` round-trips as `RGB:10,20,30` in AutoCAD 2021 with zero `AUDIT` errors), while `DxfEntity.SetDatabaseDefaults` copies true colours (`62` + `420`) onto new entities and `DxfDatabase.Cecolor` keeps its index-only API unchanged.
+
+**FIXED.** `DxfLayerTableRecord.Transparency` now reads `AcCmTransparency` extended data with `(1071 . 0)` (written by AutoCAD 2021 when restoring a layer state onto a solid layer) as solid (`ByAlpha 255`) instead of `ByLayer`.
+
+**FIXED.** `DxfMLeader` leader creation with `EnableDogleg` disabled (`291 = 0`, or splined leaders) now keeps the horizontal content base (`CONTEXT_DATA` group `10`) at the landing point and places the leader start (`LEADER` group `10`) back by the scaled dogleg length (for example `(9.64, 60, 0)` for a landing at `(10, 60, 0)` with dogleg length `0.36`), matching AutoCAD 2021 so `GetLastVertex` and `Explode` end cleanly at the landing point with no dogleg segment.
+
 **FIXED.** `DxfLeader.SetDimstyleData` and `DxfTolerance.SetDimstyleData` now accept stored out-of-range real and integer dimension style values (such as `DIMTXT` of `0` or `DIMDEC` of `12`), matching `DxfDimension.SetDimstyleData` and AutoCAD 2021's `Leader`/`FeatureControlFrame` `SetDimstyleData`.
 
 **CHANGED.** Direct `DxfDimension`, `DxfLeader` and `DxfDatabase` dimension-variable property setters now match AutoCAD 2021's `.NET` bounds (`DxfDimension.Dimadec = -1` now throws `ArgumentOutOfRangeException`, accepting `0..8`; `Dimdle`, `Dimdli`, `Dimexe`, `Dimexo` and `Dimtsz` refuse negative values, and `DxfDatabase.SetDimstyleData` skips stored negative values of those five variables as AutoCAD 2021's `-DIMSTYLE Restore` does; `DxfLeader.Dimtxt` refuses `0` and `DxfLeader.Dimtad` accepts `0..4`; `DxfDimension.Dimaunit` accepts `0..4`, `Dimazin` accepts `0..15`, and `Dimatfit`/`Dimtmove` accept any integer), with `<exception cref="ArgumentOutOfRangeException">` XML docs stating each property's range.

@@ -517,7 +517,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gives the entity the look a drawing gives new entities, as AutoCAD's <c>SetDatabaseDefaults</c>: the layer
-        /// (<c>$CLAYER</c>), colour (<c>$CECOLOR</c>), linetype (<c>$CELTYPE</c>) and, in a drawing of R2000 or later,
+        /// (<c>$CLAYER</c>), colour (<c>$CECOLOR</c>, including a true colour from <see cref="DxfDatabase.CurrentColor"/> in R2004
+        /// or later), linetype (<c>$CELTYPE</c>) and, in a drawing of R2000 or later,
         /// linetype scale (<c>$CELTSCALE</c>) and lineweight (<c>$CELWEIGHT</c>) of its header and, in a drawing of R2004 or
         /// later, the transparency of <see cref="DxfDatabase.Cetransparency"/>: a drawing whose CETRANSPARENCY is the alpha 100
         /// gives a line the alpha 100, and one whose CETRANSPARENCY is by layer leaves it by layer. An R2000 drawing has no
@@ -535,7 +536,10 @@ namespace GeometryHelper.Dxf
             }
 
             Layer = database.Clayer;
-            Color = database.Cecolor;
+            Color =
+                database.File.Supports(1018) && (!IsResident || Item.File.Supports(1018))
+                    ? database.CurrentColor
+                    : database.Cecolor;
             Linetype = database.Celtype;
 
             if (!database.File.Supports(1015))

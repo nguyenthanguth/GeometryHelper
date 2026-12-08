@@ -744,7 +744,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>The name DXF gives a colour of a book: the book, a dollar sign, the colour.</summary>
-        private static byte[] Join(byte[] book, byte[] name)
+        internal static byte[] Join(byte[] book, byte[] name)
         {
             var joined = new byte[book.Length + 1 + name.Length];
             Array.Copy(book, joined, book.Length);

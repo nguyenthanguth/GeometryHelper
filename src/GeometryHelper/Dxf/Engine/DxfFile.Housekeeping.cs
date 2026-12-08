@@ -123,6 +123,7 @@ namespace GeometryHelper.Dxf
         internal Uses CountUses()
         {
             var uses = new Uses();
+            HashSet<ulong> layerStates = LayerStateRecords();
 
             foreach (Section section in _sections)
             {
@@ -141,6 +142,11 @@ namespace GeometryHelper.Dxf
                     bool braced = false;
                     bool owner = false;
                     bool overrides = false;
+                    bool layerState =
+                        layerStates != null
+                        && type == "XRECORD"
+                        && HandleOf(record, out ulong recHandle)
+                        && layerStates.Contains(recHandle);
 
                     // A viewport freezes layers by handle (331), held hard as AutoCAD holds them; before R2000 by name (1003 of its
                     // extended data).
@@ -209,11 +215,12 @@ namespace GeometryHelper.Dxf
                             continue;
                         }
 
-                        // The soft pointers, the record's owner (its first 330) aside, as PointedAt finds them.
+                        // The soft pointers, the record's owner (its first 330) and a layer state's own pointers aside, as PointedAt finds them.
                         if ((code >= 320 && code <= 339) || (code >= 350 && code <= 359))
                         {
                             if (
-                                !(code == 330 && !owner)
+                                !layerState
+                                && !(code == 330 && !owner)
                                 && TryHex(record.Bytes, pairs[i].ValueStart, pairs[i].ValueEnd, out handle)
                                 && handle != 0
                             )
@@ -255,6 +262,36 @@ namespace GeometryHelper.Dxf
             || (code >= 390 && code <= 399)
             || code == 480
             || code == 481;
+
+        /// <summary>
+        /// The handles of the XRECORDs in <c>ACAD_LAYERSTATES</c> (including <c>ACAD_VIEWS_*</c> view layer snapshots):
+        /// AutoCAD 2021 purges layers and linetypes whose handles appear as soft pointers (330/331) in a layer state and
+        /// leaves the pointers dangling in the XRECORD. Null where the drawing has no layer states.
+        /// </summary>
+        private HashSet<ulong> LayerStateRecords()
+        {
+            DxfDBDictionary states = Database?.LayerStateManager.LayerStatesDictionary;
+
+            if (states == null)
+            {
+                return null;
+            }
+
+            HashSet<ulong> handles = null;
+
+            foreach (DxfDBDictionaryEntry entry in states)
+            {
+                string handle = entry.Value?.Handle;
+
+                if (handle != null && TryHex(handle.Trim(), out ulong key) && key != 0)
+                {
+                    handles = handles ?? new HashSet<ulong>();
+                    handles.Add(key);
+                }
+            }
+
+            return handles;
+        }
 
         /// <summary>The table whose record a group names by name, as <see cref="CountUses"/> counts them; null for a group that names none.</summary>
         private static string NamedTable(bool entity, string type, int code)

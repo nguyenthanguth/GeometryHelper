@@ -161,6 +161,11 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                if (name == "$CECOLOR")
+                {
+                    record.Groups.RemoveAll(g => g.Code == 420 || g.Code == 430);
+                }
+
                 if (R12Named.TryGetValue(name, out int code))
                 {
                     for (int i = 1; i < record.Groups.Count; i++)
