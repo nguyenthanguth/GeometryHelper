@@ -26,7 +26,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                DxfTextLine line = Words(Height, WidthFactor, out _, out _);
+                DxfTextLine line = Words(Height, WidthFactor, out _, out _, out _);
                 return line == null ? base.GeometricExtents : ExtentsOf(line);
             }
         }
@@ -116,10 +116,17 @@ namespace GeometryHelper.Dxf
         /// lines; and where its style's big font is read and its words hold a multibyte code (<c>\M+1D6D0</c>), which AutoCAD
         /// 2021 draws from the big font by its two bytes, whatever its code page (check F1a), and the words read in their own.
         /// </summary>
-        private DxfTextLine Words(double height, double widthFactor, out DxfFont font, out DxfFonts.Big big)
+        private DxfTextLine Words(
+            double height,
+            double widthFactor,
+            out DxfFont font,
+            out DxfFonts.Big big,
+            out bool verticalStyle
+        )
         {
             font = null;
             big = null;
+            verticalStyle = false;
             DxfFonts fonts = (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
 
             if (fonts == null || IsMirroredInX || IsMirroredInY || (IsAttribute && Embedded))
@@ -127,7 +134,9 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            font = fonts.FontOf(TextStyle, out big);
+            DxfTextStyleTableRecord style = TextStyle;
+            verticalStyle = style != null && style.IsVertical;
+            font = fonts.FontOf(style, out big, allowVertical: true);
             string raw = big?.Font != null ? GetString(1) ?? string.Empty : string.Empty;
 
             if (
@@ -138,7 +147,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            return font == null ? null : DxfFonts.Text(font, big, TextString, height, widthFactor);
+            return font == null ? null : DxfFonts.Text(font, big, TextString, height, widthFactor, verticalStyle);
         }
 
         /// <summary>
@@ -159,7 +168,13 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            DxfTextLine words = Words(Height, WidthFactor, out DxfFont font, out DxfFonts.Big big);
+            DxfTextLine words = Words(
+                Height,
+                WidthFactor,
+                out DxfFont font,
+                out DxfFonts.Big big,
+                out bool verticalStyle
+            );
 
             if (words == null)
             {
@@ -179,7 +194,7 @@ namespace GeometryHelper.Dxf
 
                 if ((horizontal == 3 || horizontal == 5) && vertical == 0)
                 {
-                    Fit(font, big, horizontal, height, widthFactor, first, second);
+                    Fit(font, big, horizontal, height, widthFactor, first, second, verticalStyle);
                     return;
                 }
 
@@ -195,7 +210,8 @@ namespace GeometryHelper.Dxf
                     TextDouble(50, 0.0),
                     second.X,
                     second.Y,
-                    BitConverter.DoubleToInt64Bits(height) == BitConverter.DoubleToInt64Bits(Height) ? words : null
+                    BitConverter.DoubleToInt64Bits(height) == BitConverter.DoubleToInt64Bits(Height) ? words : null,
+                    verticalStyle
                 );
 
                 if (placed != null)
@@ -230,7 +246,9 @@ namespace GeometryHelper.Dxf
                         widthFactor,
                         degrees,
                         context.Value(ContextText.AlignedX, second.X),
-                        context.Value(ContextText.AlignedY, second.Y)
+                        context.Value(ContextText.AlignedY, second.Y),
+                        null,
+                        verticalStyle
                     );
 
                     if (placed != null && context.Has(ContextText.X) && context.Has(ContextText.Y))
@@ -246,7 +264,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Whether the drawing's fonts measure the text's words, as <see cref="GeometricExtents"/> measures them.</summary>
-        internal bool IsMeasured => Words(Height, WidthFactor, out _, out _) != null;
+        internal bool IsMeasured => Words(Height, WidthFactor, out _, out _, out _) != null;
 
         /// <summary>
         /// How far a mirror across a line that crosses the text's baseline square moves the text where it keeps it readable, as
@@ -260,7 +278,13 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal GeoVector3? Readable(GeoTransform3 mirror)
         {
-            DxfTextLine words = Words(Height, WidthFactor, out DxfFont font, out DxfFonts.Big big);
+            DxfTextLine words = Words(
+                Height,
+                WidthFactor,
+                out DxfFont font,
+                out DxfFonts.Big big,
+                out bool verticalStyle
+            );
 
             if (words != null && font is DxfTrueTypeFont)
             {
@@ -287,6 +311,11 @@ namespace GeometryHelper.Dxf
             if (!(mirroredAlong.DotProduct(along) < -1.0 + 1E-9) || !(mirroredUp.DotProduct(up) > 1.0 - 1E-9))
             {
                 return null;
+            }
+
+            if (verticalStyle)
+            {
+                return Position.GetVectorTo(mirror.Transform(Position));
             }
 
             if (vertical == 0 && (horizontal == 2 || horizontal == 3 || horizontal == 5))
@@ -472,14 +501,15 @@ namespace GeometryHelper.Dxf
             along = along.Divide(along.Length);
             up = up.Divide(up.Length);
             bool upright = DxfOcsTransform.AcrossUpright(along, normal, mirror);
+            bool verticalStyle = TextStyle != null && TextStyle.IsVertical;
 
-            if (upright && middle)
+            if (!verticalStyle && upright && middle)
             {
                 first = mirror.Transform(position);
                 return GeoTransform3.Mirror(new GeoPlane3(second, along));
             }
 
-            if (upright && ends)
+            if (!verticalStyle && upright && ends)
             {
                 return GeoTransform3.Mirror(
                     new GeoPlane3(
@@ -489,7 +519,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            DxfTextLine words = Words(height, WidthFactor, out DxfFont font, out DxfFonts.Big big);
+            DxfTextLine words = Words(height, WidthFactor, out DxfFont font, out DxfFonts.Big big, out _);
 
             if (words != null && font is DxfTrueTypeFont)
             {
@@ -503,9 +533,8 @@ namespace GeometryHelper.Dxf
 
             if (upright)
             {
-                return GeoTransform3.Mirror(
-                    new GeoPlane3(position.Add(along.Multiply((words.InkLeft + words.InkRight) / 2.0)), along)
-                );
+                double shift = verticalStyle ? 0.0 : (words.InkLeft + words.InkRight) / 2.0;
+                return GeoTransform3.Mirror(new GeoPlane3(position.Add(along.Multiply(shift)), along));
             }
 
             double across = words.Box(out _, out _, out double bottom, out double top)
@@ -544,7 +573,8 @@ namespace GeometryHelper.Dxf
             double degrees,
             double x,
             double y,
-            DxfTextLine measured = null
+            DxfTextLine measured = null,
+            bool verticalStyle = false
         )
         {
             if (
@@ -560,28 +590,43 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            DxfTextLine line = measured ?? DxfFonts.Text(font, big, text, height, widthFactor);
+            DxfTextLine line = measured ?? DxfFonts.Text(font, big, text, height, widthFactor, verticalStyle);
 
             if (
                 line == null
                 || !line.AlignmentBox(out double left, out double right, out double bottom, out double top)
-                || (vertical == 1 && big != null && big.Font == null)
+                || (!verticalStyle && vertical == 1 && big != null && big.Font == null)
             )
             {
                 return null;
             }
 
-            DxfFont deep = big?.Font ?? font;
-            double across =
-                horizontal == 0 ? 0.0
-                : horizontal == 2 ? -right
-                : -(left + right) / 2.0;
-            double up =
-                horizontal == 4 ? -(bottom + top) / 2.0
-                : vertical == 3 ? -height
-                : vertical == 2 ? -height / 2.0
-                : vertical == 1 ? height * deep.Below / deep.Above
-                : 0.0;
+            double across;
+            double up;
+
+            if (verticalStyle)
+            {
+                across = 0.0;
+                up =
+                    horizontal == 0 ? 0.0
+                    : horizontal == 2 ? -bottom
+                    : -(bottom + top) / 2.0;
+            }
+            else
+            {
+                DxfFont deep = big?.Font ?? font;
+                across =
+                    horizontal == 0 ? 0.0
+                    : horizontal == 2 ? -right
+                    : -(left + right) / 2.0;
+                up =
+                    horizontal == 4 ? -(bottom + top) / 2.0
+                    : vertical == 3 ? -height
+                    : vertical == 2 ? -height / 2.0
+                    : vertical == 1 ? height * deep.Below / deep.Above
+                    : 0.0;
+            }
+
             double radians = degrees * (Math.PI / 180.0);
             double cos = Math.Cos(radians);
             double sin = Math.Sin(radians);
@@ -590,8 +635,10 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The height of an aligned text, or the width factor of a fitted one, its two points apart over the right of the box of
-        /// its words gives the one it has, as AutoCAD 2021 gives them (check F1a): "ABC" of txt.shx 4 high aligned on two points
-        /// 30 apart is 11.25 high. Left as it is where its words have no box, or reach no way right, or its points are one.
+        /// its words (or over the downward reach <c>-bottom</c> for a vertical aligned text) gives the one it has, as AutoCAD 2021
+        /// gives them (check F1a): "ABC" of txt.shx 4 high aligned on two points 30 apart is 11.25 high. Left as it is where its
+        /// words have no box, or reach no way along its axis, or its points are one, or a vertical text is fitted (which AutoCAD
+        /// does not support).
         /// </summary>
         private void Fit(
             DxfFont font,
@@ -600,25 +647,33 @@ namespace GeometryHelper.Dxf
             double height,
             double widthFactor,
             GeoPoint3 first,
-            GeoPoint3 second
+            GeoPoint3 second,
+            bool verticalStyle = false
         )
         {
-            DxfTextLine line = DxfFonts.Text(font, big, TextString, height, widthFactor);
-            double apart = Math.Sqrt(
-                ((second.X - first.X) * (second.X - first.X)) + ((second.Y - first.Y) * (second.Y - first.Y))
-            );
-
-            if (
-                line == null
-                || !line.AlignmentBox(out _, out double right, out _, out _)
-                || !(right > 0.0)
-                || !(apart > 0.0)
-            )
+            if (verticalStyle && horizontal == 5)
             {
                 return;
             }
 
-            double factor = apart / right;
+            DxfTextLine line = DxfFonts.Text(font, big, TextString, height, widthFactor, verticalStyle);
+            double apart = Math.Sqrt(
+                ((second.X - first.X) * (second.X - first.X)) + ((second.Y - first.Y) * (second.Y - first.Y))
+            );
+
+            if (line == null || !line.AlignmentBox(out _, out double right, out double bottom, out _) || !(apart > 0.0))
+            {
+                return;
+            }
+
+            double span = verticalStyle ? -bottom : right;
+
+            if (!(span > 0.0))
+            {
+                return;
+            }
+
+            double factor = apart / span;
 
             if (horizontal == 3)
             {

@@ -17,6 +17,9 @@ namespace GeometryHelper.Dxf
         /// <summary>The letter of a number, read once; null where the font has none.</summary>
         internal abstract Glyph GlyphOf(int number);
 
+        /// <summary>The letter of a number, laid out vertically where <paramref name="vertical"/> is true; null where the font does not lay letters out vertically or has none.</summary>
+        internal virtual Glyph GlyphOf(int number, bool vertical) => vertical ? null : GlyphOf(number);
+
         /// <summary>A letter as it is drawn: the pen's last x, and the points of its ink, in the font's units.</summary>
         internal sealed class Glyph
         {
@@ -27,10 +30,12 @@ namespace GeometryHelper.Dxf
                 bool inksOrigin = false,
                 bool isWhole = true,
                 double penBottom = 0.0,
-                double penTop = 0.0
+                double penTop = 0.0,
+                double advanceY = 0.0
             )
             {
                 Advance = advance;
+                AdvanceY = advanceY;
                 Xs = xs;
                 Ys = ys;
                 InksOrigin = inksOrigin;
@@ -41,6 +46,9 @@ namespace GeometryHelper.Dxf
 
             /// <summary>How far the letter moves the pen along x: its last x.</summary>
             internal double Advance { get; }
+
+            /// <summary>How far the letter moves the pen along y when laid out vertically: its last y (nought for horizontal).</summary>
+            internal double AdvanceY { get; }
 
             /// <summary>The x of each point of the letter's ink.</summary>
             internal double[] Xs { get; }

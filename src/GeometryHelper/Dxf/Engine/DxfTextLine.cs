@@ -12,6 +12,7 @@ namespace GeometryHelper.Dxf
     internal sealed class DxfTextLine
     {
         private readonly DxfFont _font;
+        private readonly bool _vertical;
 
         // The ink up to the last letter that is no space, for the width of an MTEXT, which leaves the spaces after it out.
         private bool _wordsInked;
@@ -47,13 +48,17 @@ namespace GeometryHelper.Dxf
         private double _penLow;
         private double _penHigh;
 
-        internal DxfTextLine(DxfFont font)
+        internal DxfTextLine(DxfFont font, bool vertical = false)
         {
             _font = font;
+            _vertical = vertical;
         }
 
-        /// <summary>The pen's place after the last letter.</summary>
+        /// <summary>The pen's place along x after the last letter.</summary>
         internal double Advance { get; private set; }
+
+        /// <summary>The pen's place along y after the last letter when laid out vertically (nought for horizontal).</summary>
+        internal double AdvanceY { get; private set; }
 
         /// <summary>Whether any letter leaves ink.</summary>
         internal bool HasInk { get; private set; }
@@ -95,7 +100,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal bool Add(int number, double widthFactor, double height, bool strict, double track = 1.0, int marks = 0)
         {
-            DxfFont.Glyph glyph = _font.GlyphOf(number);
+            DxfFont.Glyph glyph = _font.GlyphOf(number, _vertical);
 
             if (glyph == null)
             {
@@ -104,7 +109,7 @@ namespace GeometryHelper.Dxf
                     return false;
                 }
 
-                glyph = _font.GlyphOf('?');
+                glyph = _font.GlyphOf('?', _vertical);
             }
 
             Add(_font, glyph, number, widthFactor, height, track, marks);
@@ -161,7 +166,8 @@ namespace GeometryHelper.Dxf
             for (int k = 0; k < glyph.Xs.Length; k++)
             {
                 double x = Advance + (across * glyph.Xs[k]);
-                Dot(x, scale * glyph.Ys[k]);
+                double y = _vertical ? AdvanceY + (scale * glyph.Ys[k]) : scale * glyph.Ys[k];
+                Dot(x, y);
 
                 if (!EndsWithSpace)
                 {
@@ -173,8 +179,8 @@ namespace GeometryHelper.Dxf
 
             if (font is DxfShxFont shx && shx.IsBig)
             {
-                _penLow = Math.Min(_penLow, scale * glyph.PenBottom);
-                _penHigh = Math.Max(_penHigh, scale * glyph.PenTop);
+                _penLow = Math.Min(_penLow, _vertical ? AdvanceY + (scale * glyph.PenBottom) : scale * glyph.PenBottom);
+                _penHigh = Math.Max(_penHigh, _vertical ? AdvanceY + (scale * glyph.PenTop) : scale * glyph.PenTop);
             }
 
             if (!EndsWithSpace && HasInk)
@@ -190,6 +196,11 @@ namespace GeometryHelper.Dxf
             }
 
             Advance += track == 1.0 ? glyph.Advance * across : glyph.Advance * across * track;
+
+            if (_vertical)
+            {
+                AdvanceY += track == 1.0 ? glyph.AdvanceY * scale : glyph.AdvanceY * scale * track;
+            }
         }
 
         /// <summary>How high the tallest stack of the line reaches above its baseline; nought where the line holds none.</summary>
@@ -321,10 +332,20 @@ namespace GeometryHelper.Dxf
 
             if (Count > 0 && EndsWithSpace)
             {
-                left = HasInk ? Math.Min(0.0, InkLeft) : 0.0;
-                right = HasInk ? Math.Max(Advance, InkRight) : Advance;
-                bottom = HasInk ? Math.Min(0.0, InkBottom) : 0.0;
-                top = HasInk ? Math.Max(0.0, InkTop) : 0.0;
+                if (_vertical)
+                {
+                    left = HasInk ? Math.Min(0.0, Math.Min(Advance, InkLeft)) : Math.Min(0.0, Advance);
+                    right = HasInk ? Math.Max(0.0, Math.Max(Advance, InkRight)) : Math.Max(0.0, Advance);
+                    bottom = HasInk ? Math.Min(0.0, Math.Min(AdvanceY, InkBottom)) : Math.Min(0.0, AdvanceY);
+                    top = HasInk ? Math.Max(0.0, Math.Max(AdvanceY, InkTop)) : Math.Max(0.0, AdvanceY);
+                }
+                else
+                {
+                    left = HasInk ? Math.Min(0.0, InkLeft) : 0.0;
+                    right = HasInk ? Math.Max(Advance, InkRight) : Advance;
+                    bottom = HasInk ? Math.Min(0.0, InkBottom) : 0.0;
+                    top = HasInk ? Math.Max(0.0, InkTop) : 0.0;
+                }
 
                 if (_besideBig)
                 {

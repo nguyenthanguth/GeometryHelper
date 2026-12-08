@@ -80,16 +80,17 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The font of a style, and the big font beside it, null where the style names none or its font is a TrueType font,
         /// whose big font AutoCAD 2021 does not draw (check F3); null where it is not measured: a font of shapes, one written
-        /// down the page, one not found or not read, a big font, and a TrueType font that is not the face AutoCAD 2021 draws
+        /// down the page unless <paramref name="allowVertical"/> is true and the font is SHX (AutoCAD refuses vertical for
+        /// TrueType), one not found or not read, a big font, and a TrueType font that is not the face AutoCAD 2021 draws
         /// the style in (check F2): one of another typeface, bold or italic than the style's <see cref="DxfFontDescriptor"/>
         /// (arial.ttf for Arial bold, which AutoCAD draws in arialbd.ttf), or a collection of a style of no typeface, which
         /// AutoCAD does not load.
         /// </summary>
-        internal DxfFont FontOf(DxfTextStyleTableRecord style, out Big big)
+        internal DxfFont FontOf(DxfTextStyleTableRecord style, out Big big, bool allowVertical = false)
         {
             big = null;
 
-            if (style == null || style.IsShapeFile || style.IsVertical)
+            if (style == null || style.IsShapeFile || (style.IsVertical && !allowVertical))
             {
                 return null;
             }
@@ -117,6 +118,11 @@ namespace GeometryHelper.Dxf
             {
                 big = font != null && bigName.Length > 0 ? BigOf(bigName) : null;
                 return font;
+            }
+
+            if (style.IsVertical)
+            {
+                return null;
             }
 
             DxfFontDescriptor face = style.Font;
@@ -446,9 +452,16 @@ namespace GeometryHelper.Dxf
         /// (txt "%%u%%oA" 4 high centred on -1.4, not on the -1.333 of its letter), which are not measured; but those of %%u
         /// and %%o of a TrueType font, which AutoCAD does not box them by (check F1a, Arial "%%u%%oA" centred as "A").
         /// </summary>
-        internal static DxfTextLine Text(DxfFont font, Big big, string words, double height, double widthFactor)
+        internal static DxfTextLine Text(
+            DxfFont font,
+            Big big,
+            string words,
+            double height,
+            double widthFactor,
+            bool vertical = false
+        )
         {
-            var line = new DxfTextLine(font);
+            var line = new DxfTextLine(font, vertical);
             bool drawn = big?.Font != null;
             List<int> numbers = drawn ? new List<int>() : null;
             int i = 0;
@@ -508,7 +521,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            return !drawn || Drawn(line, font, big, numbers, null, widthFactor, height, true) ? line : null;
+            return !drawn || Drawn(line, font, big, numbers, null, widthFactor, height, true, vertical) ? line : null;
         }
 
         /// <summary>
@@ -526,11 +539,13 @@ namespace GeometryHelper.Dxf
             List<Letter> drawn,
             double widthFactor,
             double height,
-            bool text
+            bool text,
+            bool vertical = false
         )
         {
             bool afterBig = false;
             double began = 0.0;
+            double beganY = 0.0;
             int k = 0;
 
             while (k < numbers.Count)
@@ -569,7 +584,7 @@ namespace GeometryHelper.Dxf
                     number = '?';
                 }
 
-                DxfFont.Glyph glyph = from.GlyphOf(number);
+                DxfFont.Glyph glyph = from.GlyphOf(number, vertical);
 
                 if (glyph != null && !glyph.IsWhole)
                 {
@@ -578,14 +593,19 @@ namespace GeometryHelper.Dxf
 
                 if (from == big.Font)
                 {
-                    began = afterBig ? began : line.Advance;
+                    if (!afterBig)
+                    {
+                        began = line.Advance;
+                        beganY = vertical ? line.AdvanceY : 0.0;
+                    }
+
                     afterBig = true;
                 }
                 else
                 {
                     if (text && afterBig && glyph != null && glyph.InksOrigin)
                     {
-                        line.Dot(began, 0.0);
+                        line.Dot(began, beganY);
                     }
 
                     afterBig = false;

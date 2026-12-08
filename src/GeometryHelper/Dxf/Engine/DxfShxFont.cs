@@ -52,6 +52,7 @@ namespace GeometryHelper.Dxf
 
         private readonly Dictionary<int, byte[]> _codes;
         private readonly Dictionary<int, Glyph> _glyphs = new Dictionary<int, Glyph>();
+        private readonly Dictionary<int, Glyph> _verticalGlyphs = new Dictionary<int, Glyph>();
 
         // A big font's bytes that open a letter of two, as pairs from and to; and an extended big font's cell, width and height.
         private readonly int[] _leads;
@@ -353,19 +354,24 @@ namespace GeometryHelper.Dxf
         internal bool Has(int number) => number != 0 && _codes.ContainsKey(number);
 
         /// <summary>The letter of a number, drawn once; null where the font has none.</summary>
-        internal override Glyph GlyphOf(int number)
+        internal override Glyph GlyphOf(int number) => GlyphOf(number, false);
+
+        /// <summary>The letter of a number, drawn once horizontally or vertically (applying opcode 14 commands); null where the font has none.</summary>
+        internal override Glyph GlyphOf(int number, bool vertical)
         {
             if (!Has(number))
             {
                 return null;
             }
 
-            lock (_glyphs)
+            Dictionary<int, Glyph> cache = vertical ? _verticalGlyphs : _glyphs;
+
+            lock (cache)
             {
-                if (!_glyphs.TryGetValue(number, out Glyph glyph))
+                if (!cache.TryGetValue(number, out Glyph glyph))
                 {
                     var pen = new Pen();
-                    Draw(number, pen);
+                    Draw(number, pen, vertical);
                     glyph = new Glyph(
                         pen.X,
                         pen.Xs.ToArray(),
@@ -373,9 +379,10 @@ namespace GeometryHelper.Dxf
                         pen.InksOrigin,
                         !pen.Broken,
                         pen.Low,
-                        pen.High
+                        pen.High,
+                        vertical ? pen.Y : 0.0
                     );
-                    _glyphs.Add(number, glyph);
+                    cache.Add(number, glyph);
                 }
 
                 return glyph;
@@ -383,7 +390,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Draws a shape where the pen stands, its pen put down first, as a letter and each shape within it start.</summary>
-        private void Draw(int number, Pen pen)
+        private void Draw(int number, Pen pen, bool vertical)
         {
             if (!_codes.TryGetValue(number, out byte[] c) || pen.Depth >= MostDepth)
             {
@@ -479,18 +486,18 @@ namespace GeometryHelper.Dxf
 
                         if (!skip && more == 6)
                         {
-                            Stretched(sub, pen, (sbyte)c[i + 2], (sbyte)c[i + 3], c[i + 4], c[i + 5]);
+                            Stretched(sub, pen, (sbyte)c[i + 2], (sbyte)c[i + 3], c[i + 4], c[i + 5], vertical);
                         }
                         else if (!skip)
                         {
-                            Draw(sub, pen);
+                            Draw(sub, pen, vertical);
                         }
 
                         i += more;
                     }
                     else if (!skip)
                     {
-                        Draw(sub, pen);
+                        Draw(sub, pen, vertical);
                     }
                 }
                 else if (code == 7)
@@ -522,7 +529,7 @@ namespace GeometryHelper.Dxf
 
                     if (!skip)
                     {
-                        Draw(sub, pen);
+                        Draw(sub, pen, vertical);
                     }
                 }
                 else if (code == 8)
@@ -649,7 +656,7 @@ namespace GeometryHelper.Dxf
                 }
                 else if (code == 14)
                 {
-                    skip = true;
+                    skip = !vertical;
                     continue;
                 }
 
@@ -690,7 +697,7 @@ namespace GeometryHelper.Dxf
         /// across where it stood and moved up by as much as the shape moved it from the base point. extfont.shx's 中 (9286) draws
         /// its mouth, a shape of 14 by 15, from (1, 6) into 12 by 6, and its stroke from the pen at (0, 0).
         /// </summary>
-        private void Stretched(int number, Pen pen, int x, int y, int width, int height)
+        private void Stretched(int number, Pen pen, int x, int y, int width, int height, bool vertical)
         {
             if (_cellWidth == 0 || _cellHeight == 0)
             {
@@ -708,7 +715,7 @@ namespace GeometryHelper.Dxf
             pen.Across = across * width / _cellWidth;
             pen.Upward = upward * height / _cellHeight;
             pen.Boxed++;
-            Draw(number, pen);
+            Draw(number, pen, vertical);
             pen.Boxed--;
             pen.Across = across;
             pen.Upward = upward;

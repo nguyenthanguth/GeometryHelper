@@ -27,7 +27,10 @@ db.ModelSpace.AppendEntity(text);   // Position (94.667, 50, 0): the ink of "ABC
   in a space, so that romans "A " centres on 0 to 7.429), up by the height, half of it or the font's depth below its
   baseline. An aligned text takes its height from its two points, a fitted one its width factor: "ABC" of txt.shx aligned
   on two points 30 apart is 11.25 high. An annotative one is put so at every context. Its `GeometricExtents` are the ink of
-  its words, the corners slanted by its oblique: "A" 4 high slanted 15 degrees reaches 3.738.
+  its words, the corners slanted by its oblique: "A" 4 high slanted 15 degrees reaches 3.738. A TEXT of a vertical SHX style
+  (`IsVertical`, group 70 bit 4) applies SHX opcode 14 commands and stacks its letters downwards along their vertical pen
+  advance ("AB1" of txt.shx 10 high at the origin boxes from (-3.333, -40) to (3.333, 0), and centred on (100, 50) stands at
+  (100, 70)), ignoring group 73 and justifying along local y; TrueType styles forced vertical are not measured.
 - A TEXT, ATTDEF or ATTRIB mirrored by `TransformBy` stays readable, as AutoCAD 2021's does, where the drawing's
   `FontSearchPath` measures its words: it is turned over in its own plane first, across
   its upright where its baseline mirrored and reversed reads in the half of the circle it reads in now (in the system of the
