@@ -253,12 +253,6 @@ namespace GeometryHelper.Dwg
         private void WriteVisualStyleOfR2007()
         {
             DwgGroups style = _record.Of("AcDbVisualStyle");
-
-            if (IsListedVisualStyle(_record))
-            {
-                style = UnlistedVisualStyleGroups(style, r2010: false);
-            }
-
             T(style.Text(2));
             _data.BitLong(style.Int(70));
             _data.BitLong(style.Int(71));
@@ -306,12 +300,6 @@ namespace GeometryHelper.Dwg
         private void WriteVisualStyleOfR2010()
         {
             DwgGroups style = _record.Of("AcDbVisualStyle");
-
-            if (IsListedVisualStyle(_record))
-            {
-                style = UnlistedVisualStyleGroups(style, r2010: true);
-            }
-
             T(style.Text(2));
             _data.BitLong(style.Int(70));
             _data.BitShort(style.Int(177, 2));
@@ -360,7 +348,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>Whether a VISUALSTYLE is of the form of R2013 and later, its properties after their count (70 58).</summary>
-        private static bool IsListedVisualStyle(DwgRecord record) =>
+        internal static bool IsListedVisualStyle(DwgRecord record) =>
             new List<KeyValuePair<int, string>>(record.Of("AcDbVisualStyle").All).Exists(g =>
                 g.Key == 70 && g.Value.Trim() == "58"
             );
@@ -392,82 +380,6 @@ namespace GeometryHelper.Dwg
         /// </summary>
         public bool IsRoundTripOfVisualStyle(DwgRecord record) =>
             IsRoundTripRecord(record, owner => RoundTripOfVisualStyle(owner) != null);
-
-        /// <summary>
-        /// Maps the first 28 properties of a listed R2013+ VISUALSTYLE (<c>70 58</c>) into the group codes of R2007 or
-        /// R2010 so a drawing that holds a listed style is never dropped when written as an older DWG version.
-        /// </summary>
-        private static DwgGroups UnlistedVisualStyleGroups(DwgGroups style, bool r2010)
-        {
-            var all = new List<KeyValuePair<int, string>>(style.All);
-            var unlisted = new List<KeyValuePair<int, string>>(64)
-            {
-                new KeyValuePair<int, string>(2, style.Text(2)),
-                new KeyValuePair<int, string>(70, style.Int(70).ToString(CultureInfo.InvariantCulture)),
-                new KeyValuePair<int, string>(177, "2"),
-                new KeyValuePair<int, string>(291, style.Int(291).ToString(CultureInfo.InvariantCulture)),
-            };
-            int at = all.FindIndex(g => g.Key == 70 && g.Value.Trim() == "58") + 1;
-            int[] codes = DwgObjectReader.VisualStyleCodes2010;
-            int modifiers = 0;
-
-            for (int i = 0; i < codes.Length; i++)
-            {
-                int code = codes[i];
-                char kind = DwgObjectReader.VisualStyleKinds[i];
-                int expected =
-                    kind == '9' ? 90
-                    : kind == '4' ? 40
-                    : kind == '6' ? 62
-                    : 290;
-                string value = kind == '6' ? "7" : "0";
-                string rgb = null;
-                string set = "1";
-
-                if (at < all.Count && all[at].Key == expected)
-                {
-                    value = all[at++].Value;
-
-                    if (kind == '6' && at < all.Count && all[at].Key == 420)
-                    {
-                        rgb = all[at++].Value;
-                    }
-
-                    if (at < all.Count && all[at].Key == 176)
-                    {
-                        set = all[at++].Value;
-                    }
-                }
-
-                if (code == 90)
-                {
-                    modifiers = DwgRecord.Int(value);
-                }
-
-                if (!r2010 && code == 72 && DwgRecord.Int(value) > 2)
-                {
-                    value = "2";
-                }
-                else if (!r2010 && (code == 40 || code == 41))
-                {
-                    value = DxfVersionConverter.SignedVisualStyleProperty(value, code, modifiers);
-                }
-
-                unlisted.Add(new KeyValuePair<int, string>(code, value));
-
-                if (kind == '6' && rgb != null)
-                {
-                    unlisted.Add(new KeyValuePair<int, string>(code + 358, rgb));
-                }
-
-                if (r2010)
-                {
-                    unlisted.Add(new KeyValuePair<int, string>(176, set));
-                }
-            }
-
-            return new DwgGroups(unlisted, null);
-        }
 
         /// <summary>
         /// The properties of a VISUALSTYLE of R2007 or R2010 as the style of R2013 lists them: after their count (70 58)

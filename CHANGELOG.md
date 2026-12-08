@@ -6,7 +6,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**FIXED.** Writing an R2007 or R2010 drawing (`AC1021`/`AC1024`) to an R2013 or R2018 DWG (`AC1027`/`AC1032`) now upgrades `VISUALSTYLE` objects that carry no `ACAD_XREC_ROUNDTRIP` record (such as built-in or custom styles in older drawings or drawings built in code) to AutoCAD 2021's 58-property form (`177=3`, `70=58`) and synthesizes the `VISUALSTYLE` class record when absent, instead of dropping the style and leaving a viewport's shade-plot reference (group `333`) pointing at nothing.
+**FIXED.** Writing an R2007 or R2010 drawing (`AC1021`/`AC1024`) to an R2013 or R2018 DWG (`AC1027`/`AC1032`) now upgrades `VISUALSTYLE` objects that have no `ACAD_XREC_ROUNDTRIP` record to AutoCAD 2021's 58-property form (`177=3`, `70=58`), instead of dropping them and leaving viewport shade-plot references (`333`) dangling. Drawings built in code also synthesize the missing `VISUALSTYLE` class record automatically. When an older DWG (`AC1021`/`AC1024`) is written from a database that holds a listed R2013+ `VISUALSTYLE`, the style is downgraded through `DxfVersionConverter` with its `ACAD_XREC_ROUNDTRIP` record intact so the 30 R2013 properties and `176` flags survive.
 
 **FIXED.** `DxfArcDimension` now writes `AcDbArcDimension` group `70` (`IsPartial`) before groups `40` and `41` (`ArcStartParam`, `ArcEndParam`), matching AutoCAD 2021's `DXFOUT` group order (`70, 40, 41, 71, 16, 17`).
 

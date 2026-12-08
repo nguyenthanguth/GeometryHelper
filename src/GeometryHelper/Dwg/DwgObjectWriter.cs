@@ -173,10 +173,12 @@ namespace GeometryHelper.Dwg
             if (_classes.TryGetValue(type, out int number) && Encoder(type) != null)
             {
                 return
-                    (
+                    (type == "VISUALSTYLE" && !R2013Plus && IsListedVisualStyle(record))
+                    || (
                         type == "ACDBASSOC2DCONSTRAINTGROUP"
                         && (!NodesAreKnown(record) || (!R2010Plus && !HoldsRoundTripOf2007))
-                    ) || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
+                    )
+                    || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
                     ? -1
                     : number;
             }

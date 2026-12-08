@@ -12,9 +12,11 @@ using Xunit;
 namespace GeometryHelper.UnitTest.Dwg
 {
     /// <summary>
-    /// The visual styles of a DXF of AutoCAD 2004, 2007 and 2010, which keep 28 properties and a record of the 30 R2013
-    /// added in the extension dictionary of the style, written into a DWG of R2018 as AutoCAD 2021 writes them when it saves
-    /// the same drawing as R2018: the 58 properties in one list, the record and its dictionary taken into the style.
+    /// Tests reading and writing <c>VISUALSTYLE</c> objects across DWG versions:
+    /// AutoCAD 2004/2007/2010 visual styles with <c>ACAD_XREC_ROUNDTRIP</c> upgraded to R2018,
+    /// R2007/R2010 built-in and custom visual styles without <c>ACAD_XREC_ROUNDTRIP</c> saved as AC1027/AC1032 with viewport <c>333</c> links,
+    /// listed R2013+ visual styles in AC1021/AC1024 drawings downgraded via <c>DxfVersionConverter</c> with their round-trip records intact,
+    /// and the viewport <c>170=4</c> fallback when a <c>333</c> target is not written.
     /// </summary>
     /// <remarks>
     /// matvis_AC10xx was made by probe GhW4b in AutoCAD 2021 (a new drawing with a material and the 25 visual styles of a
@@ -184,12 +186,16 @@ namespace GeometryHelper.UnitTest.Dwg
         [Theory]
         [InlineData("AC1021")]
         [InlineData("AC1024")]
-        public void ListedVisualStyleInOlderDrawing_SavedAsSameOlderDwgVersion_IsNotDropped(string version)
+        public void ListedVisualStyleInOlderDrawing_SavedAsSameOlderDwgVersion_PreservesRoundTripAndFlags(
+            string version
+        )
         {
             var db = new DxfDatabase(version);
             var vsDict = new DxfDBDictionary();
             db.NamedObjectsDictionary.SetAt("ACAD_VISUALSTYLE", vsDict);
-            vsDict.Add("Realistic", "VISUALSTYLE", b => AddListedRealisticGroups(b));
+            vsDict.Add("Realistic", "VISUALSTYLE", b =>
+                AddListedRealisticGroups(b, customTailTexture: "custom_strokes.tif", clearFirstFlag: true)
+            );
             DxfDBObject realistic = vsDict.GetAt("Realistic");
 
             var vp = new DxfViewport
@@ -204,6 +210,20 @@ namespace GeometryHelper.UnitTest.Dwg
             byte[] dwg = DwgWriter.ToDwg(db, version, out IDictionary<string, int> leftOut);
             Assert.DoesNotContain("VISUALSTYLE", leftOut.Keys);
 
+            List<DwgAnswerKey.Record> olderRecords = DwgAnswerKey.Parse(DwgReader.ToDxf(dwg));
+            Assert.Contains(olderRecords, r =>
+                r.Type == "XRECORD"
+                && r.Groups.Any(g => g.Key == 102 && g.Value.Trim() == "RTVSPost2010Prop28")
+                && r.Groups.Any(g => g.Key == 1 && g.Value.Trim() == "custom_strokes.tif")
+            );
+
+            if (version == "AC1021")
+            {
+                Assert.Contains(olderRecords, r =>
+                    r.Type == "XRECORD" && r.Groups.Any(g => g.Key == 102 && g.Value.Trim() == "RTVSPropertyOp0")
+                );
+            }
+
             DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
             Assert.NotNull(reopened.VisualStyleDictionary);
             Assert.True(reopened.VisualStyleDictionary.Contains("Realistic"));
@@ -211,6 +231,48 @@ namespace GeometryHelper.UnitTest.Dwg
             DxfViewport backVp = reopened.PaperSpace.OfType<DxfViewport>().Single();
             Assert.Equal(DxfShadePlotType.VisualStyle, backVp.ShadePlot);
             Assert.Equal(backStyle.Handle, ShadePlotHandle(backVp), StringComparer.OrdinalIgnoreCase);
+
+            // Re-saving the downgraded older DWG to AC1032 restores both the custom R2013 tail property and the 176=0 flag.
+            byte[] upgradedDwg = DwgWriter.ToDwg(reopened, "AC1032", out IDictionary<string, int> upgradedLeftOut);
+            Assert.DoesNotContain("VISUALSTYLE", upgradedLeftOut.Keys);
+            DwgAnswerKey.Record upgradedStyle = DwgAnswerKey
+                .Parse(DwgReader.ToDxf(upgradedDwg))
+                .Single(r => r.Type == "VISUALSTYLE" && r.Groups.Any(g => g.Key == 2 && g.Value.Trim() == "Realistic"));
+            Assert.Contains(upgradedStyle.Groups, g => g.Key == 1 && g.Value.Trim() == "custom_strokes.tif");
+            int countAt = upgradedStyle.Groups.FindIndex(g => g.Key == 70 && g.Value.Trim() == "58");
+            Assert.True(countAt >= 0);
+            KeyValuePair<int, string> firstFlag = upgradedStyle.Groups.Skip(countAt + 1).First(g => g.Key == 176);
+            Assert.Equal("0", firstFlag.Value.Trim());
+        }
+
+        [Theory]
+        [InlineData("AC1021")]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ViewportShadePlotVisualStyleWithUnwrittenTarget_FallsBackToAsDisplayed(string version)
+        {
+            var db = new DxfDatabase(version);
+            var customDict = new DxfDBDictionary();
+            db.NamedObjectsDictionary.SetAt("CUSTOM_UNWRITTEN", customDict);
+            customDict.Add("GhostStyle", "UNWRITTEN_CUSTOM_STYLE", b => b.Group(100, "AcDbUnwrittenCustomStyle"));
+            DxfDBObject unwritten = customDict.GetAt("GhostStyle");
+
+            var vp = new DxfViewport
+            {
+                CenterPoint = new GeoPoint3(50, 50, 0),
+                Width = 80,
+                Height = 60,
+            };
+            db.PaperSpace.AppendEntity(vp);
+            vp.SetShadePlot(DxfShadePlotType.VisualStyle, unwritten);
+
+            byte[] dwg = DwgWriter.ToDwg(db, version, out IDictionary<string, int> leftOut);
+            Assert.Contains("UNWRITTEN_CUSTOM_STYLE", leftOut.Keys);
+
+            DxfDatabase reopened = DwgReader.Open(new MemoryStream(dwg, false));
+            DxfViewport backVp = reopened.PaperSpace.OfType<DxfViewport>().Single();
+            Assert.Equal(DxfShadePlotType.AsDisplayed, backVp.ShadePlot);
+            Assert.True(string.IsNullOrEmpty(ShadePlotHandle(backVp)));
         }
 
         private static string ShadePlotHandle(DxfViewport viewport) =>
@@ -365,16 +427,39 @@ namespace GeometryHelper.UnitTest.Dwg
             }
         }
 
-        private static void AddListedRealisticGroups(DxfFile.Builder b)
+        private static void AddListedRealisticGroups(
+            DxfFile.Builder b,
+            string customTailTexture = null,
+            bool clearFirstFlag = false
+        )
         {
             DwgAnswerKey.Record realistic = DwgAnswerKey
                 .Parse(DwgAnswerKey.Key("matvis_AC1032"))
                 .First(r => r.Type == "VISUALSTYLE" && r.Groups.Any(g => g.Key == 2 && g.Value.Trim() == "Realistic"));
             int start = realistic.Groups.FindIndex(g => g.Key == 100 && g.Value.Trim() == "AcDbVisualStyle");
+            bool seenCount = false;
+            bool clearedFlag = false;
 
             for (int i = start; i < realistic.Groups.Count && realistic.Groups[i].Key != 1001; i++)
             {
-                b.Group(realistic.Groups[i].Key, realistic.Groups[i].Value.Trim());
+                int code = realistic.Groups[i].Key;
+                string value = realistic.Groups[i].Value.Trim();
+
+                if (code == 70 && value == "58")
+                {
+                    seenCount = true;
+                }
+                else if (clearFirstFlag && seenCount && !clearedFlag && code == 176)
+                {
+                    value = "0";
+                    clearedFlag = true;
+                }
+                else if (customTailTexture != null && code == 1)
+                {
+                    value = customTailTexture;
+                }
+
+                b.Group(code, value);
             }
         }
 

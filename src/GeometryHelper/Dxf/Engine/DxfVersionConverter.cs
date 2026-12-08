@@ -890,7 +890,13 @@ namespace GeometryHelper.Dxf
                 {
                     string type = record.Type;
 
-                    if (type == "VISUALSTYLE" && Style(_source) != Style(_target))
+                    if (
+                        type == "VISUALSTYLE"
+                        && (
+                            Style(_source) != Style(_target)
+                            || (Style(_target) < 2 && IsListedVisualStyle(record.Groups))
+                        )
+                    )
                     {
                         if (!VisualStyle(record))
                         {

@@ -82,10 +82,18 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            int sourceForm = IsListedVisualStyle(groups) ? 2 : Style(_source);
+            int form = Style(_target);
+
+            if (sourceForm == form)
+            {
+                return true;
+            }
+
             var body = groups.GetRange(start + 1, end - start - 1);
             List<StyleProperty> props = ParseStyle(
                 body,
-                Style(_source),
+                sourceForm,
                 out string flag,
                 out string name,
                 out string type,
@@ -98,7 +106,6 @@ namespace GeometryHelper.Dxf
             }
 
             var made = new List<Group> { new Group(2, name), Whole(70, WholeValue(type)) };
-            int form = Style(_target);
 
             if (form >= 1)
             {
@@ -117,7 +124,7 @@ namespace GeometryHelper.Dxf
             {
                 Number(props[3].Value, out modifiers);
             }
-            else if (Style(_source) == 0)
+            else if (sourceForm == 0)
             {
                 // R2004 and R2007 hold no word on how a property is set: AutoCAD keeps it in the round trip, the style's own
                 // xrecord (RTVSPropertyOp0 to 62), and gives what it reads there back (the edge styles leave all to their parent).
@@ -193,15 +200,15 @@ namespace GeometryHelper.Dxf
             groups.RemoveRange(start + 1, end - start - 1);
             groups.InsertRange(start + 1, made);
 
-            if (form == 2 && Style(_source) < 2)
+            if (form == 2 && sourceForm < 2)
             {
                 ForgetDictionary(record);
             }
-            else if (form < Style(_source))
+            else if (form < sourceForm)
             {
                 KeepRoundTrip(record, props, tailGroups, form);
             }
-            else if (form == 1 && Style(_source) == 0)
+            else if (form == 1 && sourceForm == 0)
             {
                 DropFlags(record);
             }
@@ -209,19 +216,21 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
+        /// <summary>Whether a VISUALSTYLE record is already in the listed R2013+ form (property count <c>70 58</c>).</summary>
+        private static bool IsListedVisualStyle(List<Group> groups) =>
+            Subclass(groups, "AcDbVisualStyle", out int start, out int end)
+            && groups.FindIndex(start + 1, end - start - 1, g => g.Code == 70 && g.Value.Trim() == "58") >= 0;
+
         private static int WholeValue(string text) => Number(text, out int value) ? value : 0;
 
         /// <summary>The opacity and the specular level of R2007, negative where the face modifiers (90) do not use them: bit 1 for the first, bit 2 for the second.</summary>
-        internal static string SignedVisualStyleProperty(string value, int code, int modifiers)
+        private static string Signed(string value, int code, int modifiers)
         {
             string plain = value.TrimStart('-');
             bool used = (modifiers & (code == 40 ? 1 : 2)) != 0;
             bool zero = Numbers.TryRead(plain, out double number) && number == 0.0;
             return used || zero || (code != 40 && code != 41) ? plain : "-" + plain;
         }
-
-        private static string Signed(string value, int code, int modifiers) =>
-            SignedVisualStyleProperty(value, code, modifiers);
 
         /// <summary>
         /// The 28 properties of a style in the form of a version, each as a kind, value, true colour and how it is set; null where

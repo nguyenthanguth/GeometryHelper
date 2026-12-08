@@ -249,16 +249,22 @@ namespace GeometryHelper.Dwg
             return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
         }
 
+        private static bool HasListedVisualStyle(DwgDrawing drawing) =>
+            drawing.Objects.Exists(r => r.Type == "VISUALSTYLE" && DwgObjectWriter.IsListedVisualStyle(r));
+
         private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)
         {
+            int source = DxfVersions.Number(file.CurrentVersion());
             int target = DxfVersions.Number(named);
 
-            if (
-                target == DxfVersions.Number(DefaultVersion)
-                || !NeedsConversion(DxfVersions.Number(file.CurrentVersion()), target)
-            )
+            if (!NeedsConversion(source, target))
             {
-                return DwgDrawing.Parse(file, steps);
+                DwgDrawing parsed = DwgDrawing.Parse(file, steps);
+
+                if (target >= 1027 || source < DxfVersions.Number("AC1015") || !HasListedVisualStyle(parsed))
+                {
+                    return parsed;
+                }
             }
 
             var told = new List<string>();
@@ -306,7 +312,22 @@ namespace GeometryHelper.Dwg
             string named = Check(version);
             ProgressSteps steps = ProgressSteps.Of(progress);
             int source = DwgDrawing.SourceOf(text);
+            int target = DxfVersions.Number(named);
             DwgDrawing drawing = DwgDrawing.Parse(InVersion(text, named), steps, source > 0 && source < 1021);
+
+            if (
+                target < 1027
+                && source >= DxfVersions.Number("AC1015")
+                && !NeedsConversion(source, target)
+                && HasListedVisualStyle(drawing)
+            )
+            {
+                var told = new List<string>();
+                string converted = DxfVersionConverter.Convert(text, target, told, null, true);
+                LogConversion(named, told);
+                drawing = DwgDrawing.Parse(converted, steps, source < 1021);
+            }
+
             return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
         }
 
