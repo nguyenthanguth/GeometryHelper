@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
 {
@@ -152,9 +153,9 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// A VISUALSTYLE, its 58 properties given after their count (70 58), each a value and how it is applied (176); of the
-        /// form of R2010 the 28 it has and the 30 of its round trip record are put into that form first, as AutoCAD does when
-        /// it saves the style as R2013 or later (<see cref="ListedProperties"/>); left out by <see cref="TypeOf"/> where the
-        /// record is of another form.
+        /// form of R2007 or R2010 the 28 it has and the 30 of its round trip record (or AutoCAD's defaults from
+        /// <see cref="DxfVersionConverter.DefaultVisualStyleTail"/> where there is none) are put into that form first, as
+        /// AutoCAD does when it saves the style as R2013 or later (<see cref="ListedProperties"/>).
         /// </summary>
         private void WriteVisualStyle()
         {
@@ -172,17 +173,17 @@ namespace GeometryHelper.Dwg
 
             DwgGroups style = _record.Of("AcDbVisualStyle");
             var groups = new List<KeyValuePair<int, string>>(style.All);
-            DwgRecord roundTrip = RoundTripOfVisualStyle(_record);
+            bool isListed = IsListedVisualStyle(_record);
+            DwgRecord roundTrip = isListed ? null : RoundTripOfVisualStyle(_record);
             T(style.Text(2));
             _data.BitLong(style.Int(70));
-            _data.BitShort(roundTrip != null ? 2 : style.Int(177, 3) - 1);
+            _data.BitShort(!isListed ? 2 : style.Int(177, 3) - 1);
             _data.Bit(style.Int(291) != 0);
-            int at = groups.FindIndex(g => g.Key == 70 && g.Value.Trim() == "58") + 1;
+            int at = isListed ? groups.FindIndex(g => g.Key == 70 && g.Value.Trim() == "58") + 1 : 1;
 
-            if (roundTrip != null)
+            if (!isListed)
             {
                 groups = ListedProperties(groups, roundTrip);
-                at = 1;
             }
 
             for (; at < groups.Count; at++)
@@ -347,7 +348,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>Whether a VISUALSTYLE is of the form of R2013 and later, its properties after their count (70 58).</summary>
-        private static bool IsListedVisualStyle(DwgRecord record) =>
+        internal static bool IsListedVisualStyle(DwgRecord record) =>
             new List<KeyValuePair<int, string>>(record.Of("AcDbVisualStyle").All).Exists(g =>
                 g.Key == 70 && g.Value.Trim() == "58"
             );
@@ -381,8 +382,10 @@ namespace GeometryHelper.Dwg
             IsRoundTripRecord(record, owner => RoundTripOfVisualStyle(owner) != null);
 
         /// <summary>
-        /// The properties of a VISUALSTYLE of R2010 as the style of R2013 lists them: after their count (70 58) the 28 it has,
-        /// each in the group of its kind and followed by how it is applied (176), then the 30 of its round trip record.
+        /// The properties of a VISUALSTYLE of R2007 or R2010 as the style of R2013 lists them: after their count (70 58)
+        /// the 28 it has, each in the group of its kind and followed by how it is applied (176), then the 30 of its round
+        /// trip record or, where there is none, AutoCAD 2021's defaults from
+        /// <see cref="DxfVersionConverter.DefaultVisualStyleTail"/>.
         /// </summary>
         private static List<KeyValuePair<int, string>> ListedProperties(
             List<KeyValuePair<int, string>> older,
@@ -395,19 +398,24 @@ namespace GeometryHelper.Dwg
 
             // The round trip record: each property after the name RTVSPost2010Prop<number>, in the group of its kind (a colour
             // as its index and its true colour, which is given where it is nought or more), and its Op after RTVSPost2010PropOp.
-            var saved = new Dictionary<string, List<KeyValuePair<int, string>>>(StringComparer.Ordinal);
-            List<KeyValuePair<int, string>> current = null;
+            Dictionary<string, List<KeyValuePair<int, string>>> saved = null;
 
-            foreach (KeyValuePair<int, string> group in roundTrip.Of("AcDbXrecord").All)
+            if (roundTrip != null)
             {
-                if (group.Key == 102)
+                saved = new Dictionary<string, List<KeyValuePair<int, string>>>(StringComparer.Ordinal);
+                List<KeyValuePair<int, string>> current = null;
+
+                foreach (KeyValuePair<int, string> group in roundTrip.Of("AcDbXrecord").All)
                 {
-                    current = new List<KeyValuePair<int, string>>();
-                    saved[group.Value.Trim()] = current;
-                }
-                else if (current != null)
-                {
-                    current.Add(group);
+                    if (group.Key == 102)
+                    {
+                        current = new List<KeyValuePair<int, string>>();
+                        saved[group.Value.Trim()] = current;
+                    }
+                    else if (current != null)
+                    {
+                        current.Add(group);
+                    }
                 }
             }
 
@@ -416,7 +424,7 @@ namespace GeometryHelper.Dwg
                 int at = older.FindIndex(g => g.Key == codes[i]);
                 int next = at + 1;
                 char kind = DwgObjectReader.VisualStyleKinds[i];
-                string value = at < 0 ? "0" : older[at].Value;
+                string value = at < 0 ? (kind == '6' ? "7" : "0") : older[at].Value;
 
                 // A style of R2007 and before gives the opacity and the specular gloss it does not apply (40 and 41) as negative.
                 if (
@@ -456,22 +464,25 @@ namespace GeometryHelper.Dwg
                     new KeyValuePair<int, string>(
                         176,
                         applied
-                            ? next < older.Count && older[next].Key == 176
+                            ? at >= 0 && next < older.Count && older[next].Key == 176
                                 ? older[next].Value
                                 : "1"
-                            : Saved(
-                                saved,
-                                "RTVSPropertyOp" + i.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                                70,
-                                "1"
-                            )
+                            : saved != null
+                                ? Saved(saved, "RTVSPropertyOp" + i.ToString(CultureInfo.InvariantCulture), 70, "1")
+                                : "1"
                     )
                 );
             }
 
+            if (saved == null)
+            {
+                listed.AddRange(DxfVersionConverter.DefaultVisualStyleTail());
+                return listed;
+            }
+
             for (int i = codes.Length; i < DwgObjectReader.VisualStyleKinds.Length; i++)
             {
-                string number = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                string number = i.ToString(CultureInfo.InvariantCulture);
                 string name = "RTVSPost2010Prop" + number;
                 char kind = DwgObjectReader.VisualStyleKinds[i];
 

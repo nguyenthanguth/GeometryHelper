@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Writing an R2007 or R2010 drawing (`AC1021`/`AC1024`) to an R2013 or R2018 DWG (`AC1027`/`AC1032`) upgrades its `VISUALSTYLE` objects instead of leaving them out, so a viewport's shade plot keeps its style. A listed (R2013) visual style in an R2007 or R2010 drawing, written as DWG or DXF of that version, is downgraded with a round-trip record instead of being dropped. A viewport whose shade-plot style is not written falls back to As Displayed.
+
 **FIXED.** `DxfAttributeDefinition.Tag` and `.Prompt` and `DxfAttributeReference.Tag` read and write DXF caret escapes as AutoCAD 2021 does (`TAG^ 1` in a DXF is the tag `TAG^1`). The DWG writer decodes them, and a MULTILEADER's text, instead of storing `^` followed by a space.
 
 **FIXED.** Saving a drawing to DWG (`AC1015`–`AC1032`) now decodes DXF caret escapes in `TEXT`, `ATTDEF`, `ATTRIB` and `MTEXT` strings (such as `^ ` for a literal caret and `^I` for a tab), so values like `T^2 x` and `\S1^2;` round-trip without adding spaces after `^` or turning tabs into literal `^I` in AutoCAD 2021.

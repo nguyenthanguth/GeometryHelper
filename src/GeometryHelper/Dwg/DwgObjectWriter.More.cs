@@ -381,7 +381,19 @@ namespace GeometryHelper.Dwg
 
             if (R2004Plus)
             {
-                _data.BitShort(viewport.Int(170));
+                int shadePlot = viewport.Int(170);
+
+                if (R2007Plus && shadePlot == 4)
+                {
+                    ulong shadePlotId = viewport.Handle(333);
+
+                    if (shadePlotId != 0 && !_written.Contains(shadePlotId))
+                    {
+                        shadePlot = 0;
+                    }
+                }
+
+                _data.BitShort(shadePlot);
             }
 
             if (R2007Plus)

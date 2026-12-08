@@ -82,10 +82,18 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            int sourceForm = IsListedVisualStyle(groups) ? 2 : Style(_source);
+            int form = Style(_target);
+
+            if (sourceForm == form)
+            {
+                return true;
+            }
+
             var body = groups.GetRange(start + 1, end - start - 1);
             List<StyleProperty> props = ParseStyle(
                 body,
-                Style(_source),
+                sourceForm,
                 out string flag,
                 out string name,
                 out string type,
@@ -98,7 +106,6 @@ namespace GeometryHelper.Dxf
             }
 
             var made = new List<Group> { new Group(2, name), Whole(70, WholeValue(type)) };
-            int form = Style(_target);
 
             if (form >= 1)
             {
@@ -117,7 +124,7 @@ namespace GeometryHelper.Dxf
             {
                 Number(props[3].Value, out modifiers);
             }
-            else if (Style(_source) == 0)
+            else if (sourceForm == 0)
             {
                 // R2004 and R2007 hold no word on how a property is set: AutoCAD keeps it in the round trip, the style's own
                 // xrecord (RTVSPropertyOp0 to 62), and gives what it reads there back (the edge styles leave all to their parent).
@@ -193,21 +200,26 @@ namespace GeometryHelper.Dxf
             groups.RemoveRange(start + 1, end - start - 1);
             groups.InsertRange(start + 1, made);
 
-            if (form == 2 && Style(_source) < 2)
+            if (form == 2 && sourceForm < 2)
             {
                 ForgetDictionary(record);
             }
-            else if (form < Style(_source))
+            else if (form < sourceForm)
             {
                 KeepRoundTrip(record, props, tailGroups, form);
             }
-            else if (form == 1 && Style(_source) == 0)
+            else if (form == 1 && sourceForm == 0)
             {
                 DropFlags(record);
             }
 
             return true;
         }
+
+        /// <summary>Whether a VISUALSTYLE record is already in the listed R2013+ form (property count <c>70 58</c>).</summary>
+        private static bool IsListedVisualStyle(List<Group> groups) =>
+            Subclass(groups, "AcDbVisualStyle", out int start, out int end)
+            && groups.FindIndex(start + 1, end - start - 1, g => g.Code == 70 && g.Value.Trim() == "58") >= 0;
 
         private static int WholeValue(string text) => Number(text, out int value) ? value : 0;
 
@@ -433,17 +445,14 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
-        /// <summary>The groups of the 30 properties R2013 added to a style: those of its round trip record where it keeps one, else the usual ones.</summary>
-        private List<Group> StyleTailGroups(Record record)
+        /// <summary>
+        /// The 30 properties R2013 added to a visual style that has no round-trip record, as AutoCAD 2021 writes them:
+        /// each property's DXF group code and raw value (a colour with its true colour 420 where set), followed by its
+        /// applied flag (176).
+        /// </summary>
+        internal static List<KeyValuePair<int, string>> DefaultVisualStyleTail()
         {
-            List<Group> kept = RoundTripTail(record);
-
-            if (kept != null)
-            {
-                return kept;
-            }
-
-            var groups = new List<Group>();
+            var groups = new List<KeyValuePair<int, string>>(64);
 
             foreach (string item in StyleTail.Split(' '))
             {
@@ -461,30 +470,55 @@ namespace GeometryHelper.Dxf
                 switch (parts[0])
                 {
                     case "2":
-                        groups.Add(Whole(290, WholeValue(value)));
+                        groups.Add(new KeyValuePair<int, string>(290, value));
                         break;
                     case "9":
-                        groups.Add(Whole(90, WholeValue(value)));
+                        groups.Add(new KeyValuePair<int, string>(90, value));
                         break;
                     case "4":
-                        groups.Add(new Group(40, value));
+                        groups.Add(new KeyValuePair<int, string>(40, value));
                         break;
                     case "1":
-                        groups.Add(new Group(1, value));
+                        groups.Add(new KeyValuePair<int, string>(1, value));
                         break;
                     default:
                         string[] colour = value.Split(',');
-                        groups.Add(Whole(62, WholeValue(colour[0])));
+                        groups.Add(new KeyValuePair<int, string>(62, colour[0]));
 
                         if (colour[1] != "-16777216")
                         {
-                            groups.Add(Whole(420, WholeValue(colour[1])));
+                            groups.Add(new KeyValuePair<int, string>(420, colour[1]));
                         }
 
                         break;
                 }
 
-                groups.Add(Whole(176, WholeValue(set)));
+                groups.Add(new KeyValuePair<int, string>(176, set));
+            }
+
+            return groups;
+        }
+
+        /// <summary>The groups of the 30 properties R2013 added to a style: those of its round trip record where it keeps one, else the usual ones.</summary>
+        private List<Group> StyleTailGroups(Record record)
+        {
+            List<Group> kept = RoundTripTail(record);
+
+            if (kept != null)
+            {
+                return kept;
+            }
+
+            List<KeyValuePair<int, string>> defaults = DefaultVisualStyleTail();
+            var groups = new List<Group>(defaults.Count);
+
+            foreach (KeyValuePair<int, string> pair in defaults)
+            {
+                groups.Add(
+                    pair.Key == 40 || pair.Key == 1
+                        ? new Group(pair.Key, pair.Value)
+                        : Whole(pair.Key, WholeValue(pair.Value))
+                );
             }
 
             return groups;
