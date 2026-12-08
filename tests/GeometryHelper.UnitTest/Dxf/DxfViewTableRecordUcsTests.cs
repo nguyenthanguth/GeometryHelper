@@ -4,6 +4,7 @@ using System.Linq;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
+using GeometryHelper.UnitTest.Dwg;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dxf
@@ -11,12 +12,14 @@ namespace GeometryHelper.UnitTest.Dxf
     /// <summary>
     /// UCS properties on <see cref="DxfViewTableRecord"/>: <c>IsUcsAssociated</c> (72), <c>UcsOrigin</c> (110),
     /// <c>UcsXAxis</c> (111), <c>UcsYAxis</c> (112), <c>UcsOrthographicType</c> (79), <c>Elevation</c> (146),
-    /// <c>UcsHandle</c> (345) and <c>UcsName</c>, written as AutoCAD 2021 writes them on R2000+ (DXF and DWG), with
-    /// views without a UCS left byte-for-byte identical.
+    /// <c>UcsHandle</c> (345) and <c>UcsName</c>, written as AutoCAD 2021 writes them on R2000+ (DXF and DWG), pinned
+    /// against AutoCAD 2021's own R2000 and R2018 DWG answer files, with views without a UCS left byte-for-byte identical.
     /// </summary>
     public class DxfViewTableRecordUcsTests
     {
         private static readonly string[] Versions = { "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032" };
+        private static readonly Tolerance ExactTol = new Tolerance(1E-9, 1E-9);
+        private static readonly Tolerance AutoCadTol = new Tolerance(1E-6, 1E-6);
 
         private static DxfDatabase RoundTripDxf(DxfDatabase db, string version)
         {
@@ -40,6 +43,80 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        private static void SamePoint(GeoPoint3 expected, GeoPoint3 actual, Tolerance tol) =>
+            Assert.True(expected.IsEqualTo(actual, tol), $"Expected {expected} within {tol.EqualPoint}, got {actual}.");
+
+        private static void SameVector(GeoVector3 expected, GeoVector3 actual, Tolerance tol) =>
+            Assert.True(
+                expected.IsEqualTo(actual, tol),
+                $"Expected {expected} within {tol.EqualVector}, got {actual}."
+            );
+
+        private static void SameScalar(double expected, double actual, Tolerance tol) =>
+            Assert.True(
+                Math.Abs(expected - actual) <= tol.EqualPoint,
+                $"Expected {expected} within {tol.EqualPoint}, got {actual}."
+            );
+
+        [Fact]
+        public void AutoCadSavedDwgWithNamedAndOrthographicUcs_ReadsGroup345AndAllUcsFields_AcrossR2000AndR2018()
+        {
+            // AutoCAD 2021 probe drawings (view_ucs_AC1015 and view_ucs_AC1032) holding V_NOUCS, V_UNNAMED, V_NAMED
+            // (referencing UCS U1, handle 169), V_ORTHO_TOP, V_ORTHO_FRONT, V_WORLD_SAVED and V_NOUCS_SAVED.
+            // Pins the DWG 345/346 handle-order fix against AutoCAD's own bytes (red before the swap fix).
+            double c = Math.Cos(Math.PI / 6.0);
+            double s = Math.Sin(Math.PI / 6.0);
+            var expectedOrigin = new GeoPoint3(10.0, 20.0, 30.0);
+            var expectedX = new GeoVector3(c, s, 0.0);
+            var expectedY = new GeoVector3(-s, c, 0.0);
+
+            foreach (string name in new[] { "view_ucs_AC1015", "view_ucs_AC1032" })
+            {
+                byte[] dwgBytes = DwgAnswerKey.Dwg(name);
+                DxfDatabase fromDwg = DwgReader.Open(new MemoryStream(dwgBytes, false));
+                DxfDatabase fromKey = DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key(name), false));
+
+                DxfViewTableRecord keyNamed = fromKey.ViewTable["V_NAMED"];
+                DxfViewTableRecord dwgNamed = fromDwg.ViewTable["V_NAMED"];
+                Assert.True(dwgNamed.IsUcsAssociated);
+                Assert.Equal(keyNamed.UcsHandle, dwgNamed.UcsHandle);
+                Assert.Equal("169", dwgNamed.UcsHandle);
+                Assert.Equal("U1", dwgNamed.UcsName);
+                SamePoint(expectedOrigin, dwgNamed.UcsOrigin, AutoCadTol);
+                SameVector(expectedX, dwgNamed.UcsXAxis, AutoCadTol);
+                SameVector(expectedY, dwgNamed.UcsYAxis, AutoCadTol);
+                Assert.Equal(DxfOrthographicView.NonOrthoView, dwgNamed.UcsOrthographicType);
+                SameScalar(7.5, dwgNamed.Elevation, AutoCadTol);
+
+                DxfViewTableRecord dwgUnnamed = fromDwg.ViewTable["V_UNNAMED"];
+                Assert.True(dwgUnnamed.IsUcsAssociated);
+                Assert.Null(dwgUnnamed.UcsHandle);
+                Assert.Null(dwgUnnamed.UcsName);
+                SamePoint(expectedOrigin, dwgUnnamed.UcsOrigin, AutoCadTol);
+                SameVector(expectedX, dwgUnnamed.UcsXAxis, AutoCadTol);
+                SameVector(expectedY, dwgUnnamed.UcsYAxis, AutoCadTol);
+                SameScalar(5.0, dwgUnnamed.Elevation, AutoCadTol);
+
+                DxfViewTableRecord dwgTop = fromDwg.ViewTable["V_ORTHO_TOP"];
+                Assert.True(dwgTop.IsUcsAssociated);
+                Assert.Equal(DxfOrthographicView.TopView, dwgTop.UcsOrthographicType);
+                SameScalar(2.5, dwgTop.Elevation, AutoCadTol);
+
+                DxfViewTableRecord dwgFront = fromDwg.ViewTable["V_ORTHO_FRONT"];
+                Assert.True(dwgFront.IsUcsAssociated);
+                Assert.Equal(DxfOrthographicView.FrontView, dwgFront.UcsOrthographicType);
+                SameVector(GeoVector3.ZAxis, dwgFront.UcsYAxis, AutoCadTol);
+                SameScalar(0.0, dwgFront.Elevation, AutoCadTol);
+
+                DxfViewTableRecord dwgWorld = fromDwg.ViewTable["V_WORLD_SAVED"];
+                Assert.True(dwgWorld.IsUcsAssociated);
+                Assert.Null(dwgWorld.UcsHandle);
+
+                Assert.False(fromDwg.ViewTable["V_NOUCS"].IsUcsAssociated);
+                Assert.False(fromDwg.ViewTable["V_NOUCS_SAVED"].IsUcsAssociated);
+            }
+        }
+
         [Fact]
         public void AViewWithoutUcs_HasDefaults_AndWritesByteForByteIdenticalDxf()
         {
@@ -52,11 +129,11 @@ namespace GeometryHelper.UnitTest.Dxf
                 Width = 100.0,
             };
             Assert.False(view.IsUcsAssociated);
-            Assert.Equal(GeoPoint3.Origin, view.UcsOrigin);
-            Assert.Equal(GeoVector3.XAxis, view.UcsXAxis);
-            Assert.Equal(GeoVector3.YAxis, view.UcsYAxis);
+            SamePoint(GeoPoint3.Origin, view.UcsOrigin, ExactTol);
+            SameVector(GeoVector3.XAxis, view.UcsXAxis, ExactTol);
+            SameVector(GeoVector3.YAxis, view.UcsYAxis, ExactTol);
             Assert.Equal(DxfOrthographicView.NonOrthoView, view.UcsOrthographicType);
-            Assert.Equal(0.0, view.Elevation);
+            SameScalar(0.0, view.Elevation, ExactTol);
             Assert.Null(view.UcsHandle);
             Assert.Null(view.UcsName);
 
@@ -81,6 +158,9 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             double c = Math.Cos(Math.PI / 6.0);
             double s = Math.Sin(Math.PI / 6.0);
+            var expectedOrigin = new GeoPoint3(10.0, 20.0, 30.0);
+            var expectedX = new GeoVector3(c, s, 0.0);
+            var expectedY = new GeoVector3(-s, c, 0.0);
 
             foreach (string version in Versions)
             {
@@ -93,9 +173,9 @@ namespace GeometryHelper.UnitTest.Dxf
                         Height = 50.0,
                         Width = 80.0,
                         IsUcsAssociated = true,
-                        UcsOrigin = new GeoPoint3(10.0, 20.0, 30.0),
-                        UcsXAxis = new GeoVector3(c, s, 0.0),
-                        UcsYAxis = new GeoVector3(-s, c, 0.0),
+                        UcsOrigin = expectedOrigin,
+                        UcsXAxis = expectedX,
+                        UcsYAxis = expectedY,
                         UcsOrthographicType = DxfOrthographicView.NonOrthoView,
                         Elevation = 5.0,
                     }
@@ -131,25 +211,19 @@ namespace GeometryHelper.UnitTest.Dxf
                 {
                     DxfViewTableRecord u = back.ViewTable["V_UNNAMED"];
                     Assert.True(u.IsUcsAssociated);
-                    Assert.Equal(10.0, u.UcsOrigin.X, 9);
-                    Assert.Equal(20.0, u.UcsOrigin.Y, 9);
-                    Assert.Equal(30.0, u.UcsOrigin.Z, 9);
-                    Assert.Equal(c, u.UcsXAxis.X, 9);
-                    Assert.Equal(s, u.UcsXAxis.Y, 9);
-                    Assert.Equal(0.0, u.UcsXAxis.Z, 9);
-                    Assert.Equal(-s, u.UcsYAxis.X, 9);
-                    Assert.Equal(c, u.UcsYAxis.Y, 9);
-                    Assert.Equal(0.0, u.UcsYAxis.Z, 9);
+                    SamePoint(expectedOrigin, u.UcsOrigin, ExactTol);
+                    SameVector(expectedX, u.UcsXAxis, ExactTol);
+                    SameVector(expectedY, u.UcsYAxis, ExactTol);
                     Assert.Equal(DxfOrthographicView.NonOrthoView, u.UcsOrthographicType);
-                    Assert.Equal(5.0, u.Elevation, 9);
+                    SameScalar(5.0, u.Elevation, ExactTol);
                     Assert.Null(u.UcsHandle);
                     Assert.Null(u.UcsName);
 
                     DxfViewTableRecord o = back.ViewTable["V_ORTHO"];
                     Assert.True(o.IsUcsAssociated);
                     Assert.Equal(DxfOrthographicView.FrontView, o.UcsOrthographicType);
-                    Assert.Equal(2.5, o.Elevation, 9);
-                    Assert.Equal(1.0, o.UcsYAxis.Z, 9);
+                    SameScalar(2.5, o.Elevation, ExactTol);
+                    SameVector(GeoVector3.ZAxis, o.UcsYAxis, ExactTol);
                 }
             }
         }
@@ -159,6 +233,9 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             double c = Math.Cos(Math.PI / 6.0);
             double s = Math.Sin(Math.PI / 6.0);
+            var expectedOrigin = new GeoPoint3(10.0, 20.0, 30.0);
+            var expectedX = new GeoVector3(c, s, 0.0);
+            var expectedY = new GeoVector3(-s, c, 0.0);
 
             foreach (string version in Versions)
             {
@@ -166,9 +243,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 var u1 = new DxfUcsTableRecord
                 {
                     Name = "U1",
-                    Origin = new GeoPoint3(10.0, 20.0, 30.0),
-                    XAxis = new GeoVector3(c, s, 0.0),
-                    YAxis = new GeoVector3(-s, c, 0.0),
+                    Origin = expectedOrigin,
+                    XAxis = expectedX,
+                    YAxis = expectedY,
                 };
                 db.UcsTable.Add(u1);
 
@@ -208,10 +285,10 @@ namespace GeometryHelper.UnitTest.Dxf
                     Assert.True(v.IsUcsAssociated);
                     Assert.Equal(u1Back.Handle, v.UcsHandle);
                     Assert.Equal("U1", v.UcsName);
-                    Assert.Equal(7.5, v.Elevation, 9);
-                    Assert.Equal(10.0, v.UcsOrigin.X, 9);
-                    Assert.Equal(c, v.UcsXAxis.X, 9);
-                    Assert.Equal(c, v.UcsYAxis.Y, 9);
+                    SameScalar(7.5, v.Elevation, ExactTol);
+                    SamePoint(expectedOrigin, v.UcsOrigin, ExactTol);
+                    SameVector(expectedX, v.UcsXAxis, ExactTol);
+                    SameVector(expectedY, v.UcsYAxis, ExactTol);
                 }
             }
         }
@@ -272,7 +349,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.False(view.IsUcsAssociated);
             Assert.Null(view.UcsHandle);
             Assert.Null(view.UcsName);
-            Assert.Equal(0.0, view.Elevation);
+            SameScalar(0.0, view.Elevation, ExactTol);
             Assert.DoesNotContain(db.File.GroupsOf(view.Item), g =>
                 (g.TypeCode >= 110 && g.TypeCode <= 132) || g.TypeCode == 79 || g.TypeCode == 146 || g.TypeCode == 345
             );
@@ -298,7 +375,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfDatabase r12 = RoundTripDxf(db, "AC1009");
             DxfViewTableRecord view = r12.ViewTable["VR12"];
             Assert.False(view.IsUcsAssociated);
-            Assert.Equal(0.0, view.Elevation);
+            SameScalar(0.0, view.Elevation, ExactTol);
             Assert.Throws<InvalidOperationException>(() => view.IsUcsAssociated = true);
             Assert.Throws<InvalidOperationException>(() => view.UcsOrigin = new GeoPoint3(1, 2, 3));
         }

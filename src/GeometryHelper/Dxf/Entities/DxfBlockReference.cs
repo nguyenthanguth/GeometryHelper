@@ -1088,6 +1088,37 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Computes the 2D bounds of the block's placed geometry in a clip coordinate system, reusing <see cref="Box"/>;
+        /// false when the block has no measurable geometry or the transformation cannot be applied.
+        /// </summary>
+        internal bool TryClipBounds(GeoTransform3 transform, out GeoPoint2 min, out GeoPoint2 max)
+        {
+            min = default;
+            max = default;
+
+            if (!IsResident || IsErased || transform == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                GeoAabb3 box = Box(transform, false);
+                min = new GeoPoint2(box.Min.X, box.Min.Y);
+                max = new GeoPoint2(box.Max.X, box.Max.Y);
+                return Guard.IsFinite(min.X) && Guard.IsFinite(min.Y) && Guard.IsFinite(max.X) && Guard.IsFinite(max.Y);
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Explodes the INSERT into the block it is in, as AutoCAD's <c>ExplodeToOwnerSpace</c>: the entities
         /// <see cref="Explode"/> gives, an ATTDEF of the block among them, appended to the INSERT's owner, model space for
         /// one of model space, in the order of the block, with handles of their own. The INSERT itself is kept, with its

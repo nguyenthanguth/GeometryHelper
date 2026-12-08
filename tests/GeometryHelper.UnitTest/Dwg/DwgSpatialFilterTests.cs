@@ -10,8 +10,8 @@ namespace GeometryHelper.UnitTest.Dwg
     /// The SPATIAL_FILTER of a clipped block reference (XCLIP) in a DWG: read from AutoCAD 2021's own DWG of R2004 to R2018 to the
     /// DXF AutoCAD wrote of it, and written by the DWG writer so that the reader reads it back to the same records. The drawing
     /// (made by a probe in accoreconsole, three references of one block: a rectangle clip under a turned UCS, a triangle with a
-    /// front and a back plane switched off, and a clip turned inside out, which AutoCAD keeps with its 4-point clean boundary in
-    /// ACAD_XREC_ROUNDTRIP alongside the 11-point slit polygon) holds three filters.
+    /// front and a back plane switched off, and a clip turned inside out, which AutoCAD keeps as a polygon of eleven points with a
+    /// slit in groups 10/20 and its four-point plain boundary in ACAD_XREC_ROUNDTRIP) holds three filters.
     /// </summary>
     public class DwgSpatialFilterTests
     {
@@ -70,8 +70,9 @@ namespace GeometryHelper.UnitTest.Dwg
 
             DxfSpatialFilter inverted = inserts[2].SpatialFilter;
             Assert.True(inverted.IsInverted);
-            Assert.Equal(4, inverted.Points.Count);
-            Assert.Equal(4, inverted.GetRing().Count);
+            Assert.Equal(11, inverted.Points.Count);
+            Assert.Equal(11, inverted.GetRing().Count);
+            Assert.Equal(4, inverted.InvertedBoundary.Count);
         }
 
         [Fact]
