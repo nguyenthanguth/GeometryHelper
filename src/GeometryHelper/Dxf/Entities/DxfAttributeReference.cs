@@ -144,7 +144,7 @@ namespace GeometryHelper.Dxf
         /// context too, as <see cref="MTextAttribute"/> says; made of one, its contexts are left as they are, as AutoCAD 2021
         /// leaves them (check D35b).
         /// </value>
-        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased, or set true in a file older than R2018 (AC1032).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased, or set true in a file older than R2000 (AC1015).</exception>
         public bool IsMTextAttribute
         {
             get => Embedded;
@@ -184,7 +184,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when null is set on an attribute of several lines: set
         /// <see cref="IsMTextAttribute"/> false to make it one of one line.</exception>
         /// <exception cref="ArgumentException">Thrown when the MTEXT's text style is not in the file's text style table.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased, or set in a file older than R2018 (AC1032).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the attribute is erased, or set in a file older than R2000 (AC1015).</exception>
         public DxfMText MTextAttribute
         {
             get => MTextOf();
@@ -264,7 +264,7 @@ namespace GeometryHelper.Dxf
                     tagged |= group.TypeCode == 2;
                     attribute.Add(new KeyValuePair<int, string>(group.TypeCode, group.Value));
                 }
-                else if (segment > 0 && (group.TypeCode == 71 || group.TypeCode == 72) && Item.File.Supports(1032))
+                else if (segment > 0 && (group.TypeCode == 71 || group.TypeCode == 72) && Item.File.Supports(1015))
                 {
                     // The type from R2018 and the 72 after it: a definition of several lines (4) makes an attribute of several (2).
                     bool several =
@@ -331,7 +331,7 @@ namespace GeometryHelper.Dxf
 
             IReadOnlyList<DxfTypedValue> defined = definition.Item.File.OwnGroupsOf(definition.Item, 0);
 
-            if (markers && Item.File.Supports(1032))
+            if (markers && Item.File.Supports(1015))
             {
                 for (int i = theirs.Count; i < defined.Count; i++)
                 {

@@ -116,7 +116,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Null(mark.MTextAttributeDefinition);
             Assert.Throws<InvalidOperationException>(() =>
                 DxfDatabase
-                    .Parse(DxfFileEzdxfDrawings.R2000)
+                    .Parse(DxfFileEzdxfDrawings.R12)
                     .BlockTable["BOLT"]
                     .OfType<DxfAttributeDefinition>()
                     .Single()

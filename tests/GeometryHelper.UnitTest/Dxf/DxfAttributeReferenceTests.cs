@@ -321,11 +321,11 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AnAttribOfSeveralLines_CopiedIntoADrawingBeforeR2018_LeavesItsEmbeddedMTextOut()
+        public void AnAttribOfSeveralLines_CopiedIntoADrawingBeforeR2000_LeavesItsEmbeddedMTextOut()
         {
-            // R2000 has no MTEXT in an ATTRIB: the copy keeps the first line in its text's part, B-12, and nothing from 101 on.
+            // R12 has no MTEXT in an ATTRIB: the copy keeps the first line in its text's part, B-12, and nothing from 101 on.
             DxfDatabase from = DxfDatabase.Parse(Embedded);
-            DxfDatabase into = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2000);
+            DxfDatabase into = DxfDatabase.Parse(DxfFileEzdxfDrawings.R12);
             var copy = (DxfBlockReference)
                 Bolt(from).GetTransformedCopy(GeoTransform3.Translation(new GeoVector3(0, 0, 0)));
 
@@ -412,8 +412,7 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             Assert.Null(mark.MTextAttribute);
 
-            DxfAttributeReference old = Bolt(DxfDatabase.Parse(DxfFileEzdxfDrawings.R2000))
-                .AttributeCollection.Single();
+            DxfAttributeReference old = Bolt(DxfDatabase.Parse(DxfFileEzdxfDrawings.R12)).AttributeCollection.Single();
             Assert.Throws<InvalidOperationException>(() => old.IsMTextAttribute = true);
             Assert.Throws<InvalidOperationException>(() => old.MTextAttribute = new DxfMText());
 

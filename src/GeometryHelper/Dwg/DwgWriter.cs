@@ -182,8 +182,18 @@ namespace GeometryHelper.Dwg
         private static string InVersion(string text, string named)
         {
             int target = DxfVersions.Number(named);
+            int source = DwgDrawing.SourceOf(text);
 
-            if (!NeedsConversion(DwgDrawing.SourceOf(text), target))
+            if (
+                !NeedsConversion(source, target)
+                && !(target < 1032 && source >= 1015 && text.IndexOf("Embedded Object", StringComparison.Ordinal) >= 0)
+                && !(
+                    target >= 1032
+                    && source >= 1015
+                    && source < 1032
+                    && text.IndexOf(DxfVersionConverter.MTextAttributeEntry, StringComparison.Ordinal) >= 0
+                )
+            )
             {
                 return text;
             }
@@ -253,6 +263,19 @@ namespace GeometryHelper.Dwg
         private static bool HasListedVisualStyle(DwgDrawing drawing) =>
             drawing.Objects.Exists(r => r.Type == "VISUALSTYLE" && DwgObjectWriter.IsListedVisualStyle(r));
 
+        private static bool HasEmbeddedAttribute(DwgDrawing drawing) =>
+            drawing.Entities.Exists(IsEmbeddedAttribute)
+            || drawing.Blocks.Exists(b => b.Entities.Exists(IsEmbeddedAttribute));
+
+        private static bool IsEmbeddedAttribute(DwgRecord record) =>
+            (record.Type == "ATTDEF" || record.Type == "ATTRIB") && record.Body.Exists(g => g.Key == 101);
+
+        private static bool HasAcadMlatt(DwgDrawing drawing) =>
+            drawing.Objects.Exists(r =>
+                r.Type == "DICTIONARY"
+                && r.Body.Exists(g => g.Key == 3 && g.Value.Trim() == DxfVersionConverter.MTextAttributeEntry)
+            );
+
         private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)
         {
             int source = DxfVersions.Number(file.CurrentVersion());
@@ -262,7 +285,11 @@ namespace GeometryHelper.Dwg
             {
                 DwgDrawing parsed = DwgDrawing.Parse(file, steps);
 
-                if (target >= 1027 || source < DxfVersions.Number("AC1015") || !HasListedVisualStyle(parsed))
+                if (
+                    (target >= 1027 || source < DxfVersions.Number("AC1015") || !HasListedVisualStyle(parsed))
+                    && (target >= 1032 || source < 1015 || !HasEmbeddedAttribute(parsed))
+                    && (target < 1032 || source < 1015 || source >= 1032 || !HasAcadMlatt(parsed))
+                )
                 {
                     return parsed;
                 }

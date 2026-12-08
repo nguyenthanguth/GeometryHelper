@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Multiline `ATTDEF` and `ATTRIB` attributes (`IsMTextAttributeDefinition`/`MTextAttributeDefinition`, `IsMTextAttribute`/`MTextAttribute`) are now accepted and round-tripped in every version AutoCAD 2021 writes them (`AC1015`–`AC1032` DXF and DWG, using inline embedded MTEXT in `AC1032` and AutoCAD's `ACAD_MLATT` round-trip XRECORD with split `_001`/`_002` lines in `AC1015`–`AC1027`, and permanently split in `AC1009` R12), refusing only drawings older than R2000 (`AC1015`).
+
 **FIXED.** `DxfLeader.SetDimstyleData` and `DxfTolerance.SetDimstyleData` now accept stored out-of-range real and integer dimension style values (such as `DIMTXT` of `0` or `DIMDEC` of `12`), matching `DxfDimension.SetDimstyleData` and AutoCAD 2021's `Leader`/`FeatureControlFrame` `SetDimstyleData`.
 
 **CHANGED.** Direct `DxfDimension`, `DxfLeader` and `DxfDatabase` dimension-variable property setters now match AutoCAD 2021's `.NET` bounds (`DxfDimension.Dimadec = -1` now throws `ArgumentOutOfRangeException`, accepting `0..8`; `Dimdle`, `Dimdli`, `Dimexe`, `Dimexo` and `Dimtsz` refuse negative values, and `DxfDatabase.SetDimstyleData` skips stored negative values of those five variables as AutoCAD 2021's `-DIMSTYLE Restore` does; `DxfLeader.Dimtxt` refuses `0` and `DxfLeader.Dimtad` accepts `0..4`; `DxfDimension.Dimaunit` accepts `0..4`, `Dimazin` accepts `0..15`, and `Dimatfit`/`Dimtmove` accept any integer), with `<exception cref="ArgumentOutOfRangeException">` XML docs stating each property's range.

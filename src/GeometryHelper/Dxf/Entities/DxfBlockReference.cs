@@ -754,7 +754,7 @@ namespace GeometryHelper.Dxf
             // A record put among an entity's takes the entity's layer; an ATTRIB keeps its own, as AutoCAD keeps it.
             attribute.Layer = layer;
 
-            if (IsResident && !Item.File.Supports(1032))
+            if (IsResident && !Item.File.Supports(1015))
             {
                 attribute.DropEmbedded();
             }
@@ -2034,10 +2034,10 @@ namespace GeometryHelper.Dxf
             DropEmbeddedBefore(owner);
         }
 
-        /// <summary>A drawing older than R2018 has no MTEXT embedded in an ATTRIB: its text's part keeps the words of its group 1.</summary>
+        /// <summary>A drawing older than R2000 (AC1015) has no MTEXT embedded in an ATTRIB: its text's part keeps the words of its group 1.</summary>
         private void DropEmbeddedBefore(DxfBlockTableRecord owner)
         {
-            if (owner.File != null && !owner.File.Supports(1032))
+            if (owner.File != null && !owner.File.Supports(1015))
             {
                 foreach (DxfAttributeReference attribute in Attributes())
                 {

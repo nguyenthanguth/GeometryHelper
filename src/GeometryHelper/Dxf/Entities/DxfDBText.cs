@@ -926,11 +926,11 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Refuses a text style the file of the block has not, unless the entity is a copy of another drawing that has it, which
         /// is copied with it; and leaves out the embedded MTEXT (101) of an attribute added to
-        /// a drawing older than R2018, which has no such object, its text's part keeping the words of its group 1.
+        /// a drawing older than R2000 (AC1015), which has no such object, its text's part keeping the words of its group 1.
         /// </summary>
         internal override void Appending(DxfBlockTableRecord owner)
         {
-            if (owner.File != null && !owner.File.Supports(1032))
+            if (owner.File != null && !owner.File.Supports(1015))
             {
                 DropEmbedded();
             }
@@ -1030,7 +1030,8 @@ namespace GeometryHelper.Dxf
             KeyValuePair<int, string>[] groups,
             string locked,
             IReadOnlyList<DxfTypedValue> newEmbedded = null,
-            int? type = null
+            int? type = null,
+            int? reallyLocked = null
         )
         {
             List<DxfTypedValue> own = new List<DxfTypedValue>(GetOwnGroups(0));
@@ -1111,9 +1112,16 @@ namespace GeometryHelper.Dxf
                     rest.Insert(after < 0 ? rest.Count : after + 1, DxfTypedValue.Read(71, typed));
                     at = after < 0 ? rest.Count - 1 : after + 1;
 
-                    if (rest.FindIndex(1, g => g.TypeCode == 72) < 0)
+                    int lockedAt = rest.FindIndex(1, g => g.TypeCode == 72);
+                    string lockText = (reallyLocked ?? 0).ToString(CultureInfo.InvariantCulture);
+
+                    if (lockedAt < 0)
                     {
-                        rest.Insert(at + 1, DxfTypedValue.Read(72, "0"));
+                        rest.Insert(at + 1, DxfTypedValue.Read(72, lockText));
+                    }
+                    else if (reallyLocked.HasValue)
+                    {
+                        rest[lockedAt] = DxfTypedValue.Read(72, lockText);
                     }
                 }
             }
@@ -1147,10 +1155,61 @@ namespace GeometryHelper.Dxf
         /// <summary>Leaves out the embedded MTEXT (group 101 on) of an attribute, its text's part keeping the words of its group 1 and resetting group 71 to 1; nothing where it has none.</summary>
         internal void DropEmbedded()
         {
-            if (IsAttribute && Embedded)
+            if (!IsAttribute || !Embedded)
+            {
+                return;
+            }
+
+            IReadOnlyList<DxfTypedValue> own = GetOwnGroups(0);
+
+            if (own.Count > 0 && own[0].TypeCode == 100)
             {
                 Rewrite(new KeyValuePair<int, string>[0], null, new DxfTypedValue[0], 1);
+                return;
             }
+
+            // R12 records have no 100 subclass markers: strip group 101 onward (and any 71/72 immediately before it).
+            int embedded = -1;
+
+            for (int i = 0; i < own.Count; i++)
+            {
+                if (own[i].TypeCode == 101)
+                {
+                    embedded = i;
+                    break;
+                }
+            }
+
+            if (embedded < 0)
+            {
+                return;
+            }
+
+            int cut = embedded;
+
+            if (cut >= 2 && own[cut - 2].TypeCode == 71 && own[cut - 1].TypeCode == 72)
+            {
+                cut -= 2;
+            }
+            else if (cut >= 1 && own[cut - 1].TypeCode == 71)
+            {
+                cut -= 1;
+            }
+
+            var codes = new HashSet<int>();
+            var kept = new List<KeyValuePair<int, string>>(cut);
+
+            for (int i = 0; i < own.Count; i++)
+            {
+                codes.Add(own[i].TypeCode);
+
+                if (i < cut)
+                {
+                    kept.Add(new KeyValuePair<int, string>(own[i].TypeCode, own[i].Value));
+                }
+            }
+
+            ReplaceGroups(0, codes, kept.ToArray());
         }
 
         /// <summary>The 71 an ATTRIB or ATTDEF of several lines writes in its attribute's part from R2018: 2 for an ATTRIB, 4 for an ATTDEF, as ezdxf writes them.</summary>
@@ -1231,6 +1290,12 @@ namespace GeometryHelper.Dxf
             return mtext;
         }
 
+        /// <summary>Restores the embedded MTEXT read from an <c>ACAD_MLATT</c> round-trip record on opening.</summary>
+        internal void RestoreEmbeddedMText(IReadOnlyList<DxfTypedValue> mtextGroups, int reallyLocked)
+        {
+            SetMText(DxfMText.OfEmbedded(mtextGroups), keepPoint: false, checkStyle: false, reallyLocked: reallyLocked);
+        }
+
         /// <summary>
         /// Makes the attribute of several lines, of an MTEXT, as AutoCAD's <c>MTextAttribute</c> setter and ezdxf's
         /// <c>set_mtext</c> do: the MTEXT's own groups embedded after a 101, those AutoCAD always writes put in where it lacks
@@ -1240,7 +1305,12 @@ namespace GeometryHelper.Dxf
         /// (10) and its width factor (41) are kept where <paramref name="keepPoint"/> is true, as AutoCAD's
         /// <c>IsMTextAttribute</c> setter keeps them.
         /// </summary>
-        private protected void SetMText(DxfMText value, bool keepPoint = false)
+        private protected void SetMText(
+            DxfMText value,
+            bool keepPoint = false,
+            bool checkStyle = true,
+            int? reallyLocked = null
+        )
         {
             // Null, what an attribute of one line reads, changes nothing on one.
             if (value == null && !Embedded)
@@ -1271,7 +1341,11 @@ namespace GeometryHelper.Dxf
 
             Several();
             string style = DxfMText.StyleOf(value);
-            CheckStyle(style, nameof(value));
+
+            if (checkStyle)
+            {
+                CheckStyle(style, nameof(value));
+            }
             GeoVector3 normal = value.Normal;
             GeoPoint3 location = WorldToOcs(normal, value.Location);
             GeoPoint3 along = WorldToOcs(
@@ -1316,7 +1390,8 @@ namespace GeometryHelper.Dxf
                 ),
                 null,
                 embedded,
-                SeveralLines
+                SeveralLines,
+                reallyLocked
             );
 
             if (contexts != null)
@@ -1537,13 +1612,13 @@ namespace GeometryHelper.Dxf
             return mtext;
         }
 
-        /// <summary>Refuses an attribute of several lines in a file older than R2018 (AC1032), which has no MTEXT embedded in one.</summary>
+        /// <summary>Refuses an attribute of several lines in a file older than R2000 (AC1015), which has no MTEXT or OBJECTS section to hold one.</summary>
         private void Several()
         {
-            if (!Item.File.Supports(1032))
+            if (!Item.File.Supports(1015))
             {
                 throw new InvalidOperationException(
-                    "A DXF older than R2018 (AC1032) has no attribute of several lines: an MTEXT embedded in an ATTRIB or ATTDEF came with it."
+                    "A DXF older than R2000 (AC1015) has no attribute of several lines: an MTEXT embedded in an ATTRIB or ATTDEF needs R2000 (AC1015) or later."
                 );
             }
         }

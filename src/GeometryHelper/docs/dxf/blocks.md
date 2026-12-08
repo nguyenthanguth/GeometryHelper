@@ -17,7 +17,7 @@ the block it places, `BlockTableRecord` that block; `BlockName` is the block it 
 Its attributes are [`DxfAttributeReference`](xref:GeometryHelper.Dxf.DxfAttributeReference) objects (`Tag`, `TextString`, owned by the INSERT) in its
 `AttributeCollection`: `AppendAttribute` adds one, `SetAttributeFromBlock` fills one from its ATTDEF, and erasing one keeps
 the others' handles. An ATTDEF is a [`DxfAttributeDefinition`](xref:GeometryHelper.Dxf.DxfAttributeDefinition) with its `Prompt`. An attribute of several lines embeds an
-MTEXT from R2018: `IsMTextAttribute` makes one of its value where its text stands, or takes it out, `MTextAttribute` gives
+MTEXT from R2000 (`AC1015`) on (written inline in R2018 `AC1032`, via AutoCAD's `ACAD_MLATT` round-trip XRECORD and split `_001`/`_002` lines in R2000–R2013 `AC1015`–`AC1027` DXF and DWG, and split permanently in R12 `AC1009`): `IsMTextAttribute` makes one of its value where its text stands, or takes it out, `MTextAttribute` gives
 and takes the MTEXT, its text made to agree as ezdxf's `set_mtext` makes it but for its value, the words of every line joined
 by spaces as AutoCAD 2021 reads it (`LINE ONE LINE TWO LINE THREE` for three lines, where ezdxf writes the first). AutoCAD
 writes an empty group 1 in an ATTRIB of several lines it makes, but reads the library's as its own, and a reader that does
