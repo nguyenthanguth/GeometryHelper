@@ -1669,16 +1669,18 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives the dimension the variables of a record, as AutoCAD's <c>SetDimstyleData</c>: each that differs from what the
-        /// dimension reads written as an override, as its setter writes one; those the dimension reads already change nothing.
+        /// Gives the dimension the variables of a record, as AutoCAD 2021's .NET <c>Dimension.SetDimstyleData</c>: each that
+        /// differs from what the dimension reads written as an override; those the dimension reads already change nothing.
         /// A variable its file's version has not is passed over where the record holds AutoCAD's own value of it, and refused
-        /// where it holds another; a record that names no text style leaves the dimension's as it is. A whole number is checked
-        /// against AutoCAD's range as <see cref="DxfDatabase.SetDimstyleData"/> checks it, a <c>Dimdec</c> of 9 refused, and a
-        /// size of the arrows, the text or the scale below nought. Every value is checked before any is written.
+        /// where it holds another; a record that names no text style leaves the dimension's as it is. Finite real and whole
+        /// number values stored in the record are taken as written (including out-of-range values such as a <c>DIMTXT</c> of
+        /// nought or a <c>DIMDEC</c> of 12), matching AutoCAD 2021's <c>Dimension.SetDimstyleData</c>, while direct property
+        /// setters on the dimension enforce AutoCAD's header bounds. Every value is checked for finiteness, validity, version
+        /// support and drawing ownership before any is written.
         /// </summary>
         /// <param name="style">The record: of a table, or made in code, as <see cref="GetDimstyleData"/> gives one.</param>
         /// <exception cref="ArgumentNullException">Thrown when the record is null, or holds a null text or colour.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when a value of the record is one AutoCAD does not take.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when a value of the record is not finite or not a valid lineweight.</exception>
         /// <exception cref="ArgumentException">Thrown when a block, linetype or text style of the record is of another drawing.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or the record holds a value other than
         /// AutoCAD's own of a variable the dimension's file is too old to hold.</exception>
@@ -1710,7 +1712,6 @@ namespace GeometryHelper.Dxf
                 }
 
                 variable.Check(value, nameof(style));
-                DxfDatabase.CheckDimRange(variable, value, nameof(style));
                 file.Requires(variable.Since, variable.Name.ToUpperInvariant(), variable.SinceSaid);
 
                 if (IsResident && variable.IsReference && value != null)
@@ -1729,7 +1730,7 @@ namespace GeometryHelper.Dxf
 
             foreach (KeyValuePair<DxfDimVariable, object> change in changes)
             {
-                Set(change.Key, change.Value);
+                Set(change.Key, change.Value, checkRange: false);
             }
         }
 
@@ -2673,8 +2674,15 @@ namespace GeometryHelper.Dxf
         /// linetype or text style set while the dimension is in no drawing is held as the record it is, and taken to the record
         /// of its name in the drawing it is added to.
         /// </summary>
-        private void Set(DxfDimVariable variable, object value)
+        private void Set(DxfDimVariable variable, object value) => Set(variable, value, checkRange: true);
+
+        private void Set(DxfDimVariable variable, object value, bool checkRange)
         {
+            if (checkRange)
+            {
+                DxfDatabase.CheckDimRange(variable, value, nameof(value));
+            }
+
             if (variable.SameValue(value, Get(variable)) && !WritesAnew(variable))
             {
                 return;

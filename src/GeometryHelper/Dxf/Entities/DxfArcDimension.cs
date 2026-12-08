@@ -13,9 +13,9 @@ namespace GeometryHelper.Dxf
     /// The dimension of the arc about (200, 100, 0) from (240, 100, 0) to (200, 140, 0), its own arc through (230, 130, 0), has
     /// <see cref="CenterPoint"/> (group 15), <see cref="XLine1Point"/> and <see cref="XLine2Point"/> (13, 14), <see cref="ArcPoint"/>
     /// (10) and a <see cref="DxfDimension.Measurement"/> of 62.83, a quarter of a circle of radius 40. Its kind (group 70) is 5
-    /// in a file older than R2018 and 8 from R2018 on, as AutoCAD and ezdxf write it; a copy added to a file of the other kind of
-    /// version is written so. As every <see cref="DxfDimension"/>, it is drawn by its block, which is not drawn anew when a
-    /// point is moved.
+    /// in every version (37 with bit 32, the block flag), as AutoCAD 2021 writes it; a copy carrying kind 8 (as ezdxf writes
+    /// from R2018) is normalized to kind 5 when added to a drawing. As every <see cref="DxfDimension"/>, it is drawn by its
+    /// block, which is not drawn anew when a point is moved.
     /// </remarks>
     public sealed class DxfArcDimension : DxfDimension
     {
@@ -48,7 +48,7 @@ namespace GeometryHelper.Dxf
         )
             : base(
                 "ARC_DIMENSION",
-                8,
+                5,
                 arcPoint,
                 dimensionText,
                 dimensionStyle,
@@ -188,12 +188,12 @@ namespace GeometryHelper.Dxf
         /// <inheritdoc/>
         private protected override IReadOnlyList<int> PlanePoints => new int[0];
 
-        /// <summary>The kind written as the drawing's version writes it: 5 before R2018, 8 from R2018 on, its flags kept.</summary>
+        /// <summary>The kind written as AutoCAD 2021 writes it: 5 in every version, its flags kept.</summary>
         internal override void Appending(DxfBlockTableRecord owner)
         {
             base.Appending(owner);
             int kind = Kind;
-            int wanted = (kind & ~15) | (owner.File.Supports(1032) ? 8 : 5);
+            int wanted = (kind & ~15) | 5;
 
             if (wanted != kind)
             {

@@ -8,14 +8,21 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** Saving a drawing to DWG (`AC1015`–`AC1032`) now decodes DXF caret escapes in `TEXT`, `ATTDEF`, `ATTRIB` and `MTEXT` strings (such as `^ ` for a literal caret and `^I` for a tab), so values like `T^2 x` and `\S1^2;` round-trip without adding spaces after `^` or turning tabs into literal `^I` in AutoCAD 2021.
 
+**FIXED.** `DxfDimension.SetDimstyleData` now applies stored dimension style values (including out-of-range real or integer values such as `DIMTXT` of `0` or `DIMDEC` of `12`), matching AutoCAD 2021's `.NET` `Dimension.SetDimstyleData`, while direct `DxfDimension` property setters (such as `Dimtxt = 0`, `Dimscale = -1` or `Dimdec = 12`) enforce AutoCAD 2021 bounds.
+
+**FIXED.** `DxfArcDimension` and DXF version conversion now write `AcDbDimension` group `70` kind `5` (such as `37` with bit `32`) in R2018 (`AC1032`) and every other version, matching AutoCAD 2021's `DXFOUT` and GeometryHelper's DWG reader.
+
 **FIXED.** `DxfArcDimension` now writes `AcDbArcDimension` group `70` (`IsPartial`) before groups `40` and `41` (`ArcStartParam`, `ArcEndParam`), matching AutoCAD 2021's `DXFOUT` group order (`70, 40, 41, 71, 16, 17`).
 
 **FIXED.** Opening an R2013 or R2018 DWG (`AC1027`/`AC1032`) saved by AutoCAD 2021 now preserves the closed and periodic flags of fit-point `SPLINE` entities (`70=1067` for closed periodic splines, `70=1065` for coincident-end non-periodic splines) instead of reading them as open (`70=1064`).
 
 **FIXED.** `DxfDatabase.SetDimstyleData` no longer throws `ArgumentOutOfRangeException` when a dimension style stores an out-of-range real variable (such as `DIMTXT` of `0` or a negative `DIMSCALE`): finite real variables outside AutoCAD 2021's header bounds are skipped so the header keeps its existing value while every valid variable of the style is applied, matching AutoCAD 2021's `Database.SetDimstyleData` and `-DIMSTYLE Restore`; direct header setters and out-of-range integer variables remain checked.
+
 **FIXED.** `DxfMLeader.SetBlockAttribute` now writes block attribute entries in the block's `ATTDEF` order with 1-based position indices (group `177`: `1..N`, counting constant and invisible definitions), so AutoCAD 2021 assigns every value to the right tag even when attributes are set out of order or partially; `GetBlockAttribute`, `Explode` and DWG export match 1-based indices by block position as well as by handle and still read legacy 0-based files.
 
 **FIXED.** Saving an R2007+ drawing as R2000 (`AC1015`) or R2004 (`AC1018`) DXF or DWG now keeps block insert units (group `70`, such as inches `1` or millimetres `4`) in `ACAD` `DesignCenter Data` extended data and non-default explodable (`280`) or uniform-scaling (`281`) flags in `AcDbBlockTableRecordData` -> `Edit`, preserving existing extension-dictionary entries and rewriting stale copies. Upgrading an R2000/R2004 drawing to R2007+ restores groups `70`, `280` and `281` and removes those round-trip entries.
+
+**FIXED.** Reading `ARC_DIMENSION` from R2018 (`AC1032`) DWG files now emits `AcDbDimension` group `70` kind `5`, matching AutoCAD 2021 across `AC1015`–`AC1032`. Writing dimension text to DWG now decodes DXF caret escapes (`^J` to line feed) so multi-line dimensions round-trip without literal `^J`.
 
 **FIXED.** Saving to R12 keeps application names of up to 31 characters, as AutoCAD 2021 does (such as `ACAD_DSTYLE_DIMJAG_POSITION`, which `DIMJOGLINE` uses); a longer name, or one that clashes with another once cleaned, is cut to 26 characters, and every other symbol table stays cut at 26.
 
@@ -31,7 +38,6 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 - `DxfDatabase` dimension-variable setters (and `SetDimstyleData`) now enforce AutoCAD 2021 bounds on `Dimtxt` (`> 0`), `Dimlfac` (`!= 0`), `Dimtfac` (`> 0`), `Dimaltf` (`> 0`), `Dimrnd` (`>= 0`) and `Dimaltrnd` (`>= 0`); setting `DxfDatabase.Dimadec = -1` immediately stores the current `Dimdec` value so later changes to `Dimdec` do not alter `Dimadec`, while `SetDimstyleData` with a style whose `Dimadec` is `-1` preserves the header's current `Dimadec`.
 
 **FIXED.** Saving a drawing as an older DXF version (R2000, R2004 or R2007, `AC1015` to `AC1021`) now keeps dimension style overrides on dimensions, leaders and tolerances (such as a jogged-radius dimension's jog angle `DIMJOGANG`, fixed extension-line length `DIMFXLEN`, linetypes and text direction), as AutoCAD 2021's `DXFOUT` and `SAVEAS` keep them, while still trimming header variables and `DIMSTYLE` table groups to what the target version supports.
-- **FIXED.** Reading `ARC_DIMENSION` from R2018 (`AC1032`) DWG files now emits `AcDbDimension` group `70` kind `5` (matching AutoCAD 2021 across `AC1015`–`AC1032`), and writing dimension text (`DimensionText`) to DWG now decodes DXF caret escapes (`^J` to line feed) so multi-line `ARC_DIMENSION`, `LARGE_RADIAL_DIMENSION`, and other dimensions open identically in AutoCAD 2021 and round-trip without literal `^J` across `AC1015`–`AC1032`.
 
 **FIXED.** Saving and opening DWG files now preserve external references, multileader block attributes, multi-line tolerance frames, arc and jogged radial dimensions, associative dimension links, associative arrays, R2000/R2004 dynamic blocks, closed fit-point splines, dimension breaks, and annotative text contexts across supported DWG versions:
 - Resolved external references (`XREF`) no longer open as `Unloaded` in AutoCAD 2021 when saved to DWG (`AC1015`–`AC1032`); the block-header unloaded bit now tracks `AcDbBlockBegin` group `71` instead of the resolved flag `32` and round-trips cleanly.
