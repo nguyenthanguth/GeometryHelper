@@ -71,7 +71,59 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                if (!value.Equals(Cecolor))
+                if (!value.Equals(CurrentColor))
+                {
+                    Set("$CECOLOR", 62, value.ColorIndex.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the colour new entities are drawn in (<c>$CECOLOR</c>), including true colours and colour-book
+        /// colours from R2004 (AC1018) on: BYLAYER where the header gives none. DXF writes only group 62 (the nearest index
+        /// for a true colour), as AutoCAD 2021 does (AutoCAD refuses group 420 under <c>$CECOLOR</c> in DXF); the full RGB
+        /// and colour-book name stay in memory on the database and round-trip through R2004–R2018 DWG (<c>CMC CECOLOR</c>).
+        /// <see cref="Cecolor"/> keeps the index-only API.
+        /// </summary>
+        /// <value>Set, BYLAYER, BYBLOCK, a colour of the index, or a true colour.</value>
+        /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the colour set is not BYLAYER, BYBLOCK, an index colour or a true colour.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when a true colour is set in a file older than R2004 (AC1018), which has no true colours.</exception>
+        public DxfColor CurrentColor
+        {
+            get => File.CurrentTrueColor != null && File.Supports(1018) ? File.CurrentTrueColor : Cecolor;
+            set
+            {
+                if (value == null)
+                {
+                    throw new ArgumentNullException(nameof(value));
+                }
+
+                if (
+                    value.ColorMethod != DxfColorMethod.ByLayer
+                    && value.ColorMethod != DxfColorMethod.ByBlock
+                    && value.ColorMethod != DxfColorMethod.ByAci
+                    && value.ColorMethod != DxfColorMethod.ByColor
+                )
+                {
+                    throw new ArgumentException(
+                        "The current colour of new entities is by layer, by block, 1 to 255 or a true colour.",
+                        nameof(value)
+                    );
+                }
+
+                if (value.Equals(CurrentColor))
+                {
+                    return;
+                }
+
+                if (value.ColorMethod == DxfColorMethod.ByColor)
+                {
+                    File.Requires(1018, "$CECOLOR", "R2004 (AC1018)");
+                    Set("$CECOLOR", 62, value.ColorIndex.ToString(CultureInfo.InvariantCulture));
+                    File.CurrentTrueColor = value;
+                }
+                else
                 {
                     Set("$CECOLOR", 62, value.ColorIndex.ToString(CultureInfo.InvariantCulture));
                 }

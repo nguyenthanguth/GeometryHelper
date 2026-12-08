@@ -291,12 +291,14 @@ namespace GeometryHelper.Dwg
                     && (target < 1032 || source < 1015 || source >= 1032 || !HasAcadMlatt(parsed))
                 )
                 {
+                    parsed.CurrentTrueColor = file.CurrentTrueColor;
                     return parsed;
                 }
             }
 
             var told = new List<string>();
             DwgDrawing drawing = DwgDrawing.ParseConverted(file, target, told, steps);
+            drawing.CurrentTrueColor = file.CurrentTrueColor;
             LogConversion(named, told);
             return drawing;
         }

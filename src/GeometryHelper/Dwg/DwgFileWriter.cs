@@ -2240,7 +2240,7 @@ namespace GeometryHelper.Dwg
                         data.Handle(0, _handseed);
                         break;
                     case "CMC":
-                        WriteColour(data, Int(name));
+                        WriteColour(data, strings, name);
                         break;
                     case "3BD":
                         data.Point3(Point(name, 3));
@@ -2272,11 +2272,34 @@ namespace GeometryHelper.Dwg
             return Framed(HeaderStart, bytes, HeaderEnd, false);
         }
 
-        private void WriteColour(DwgBitWriter data, int index)
+        private void WriteColour(DwgBitWriter data, DwgBitWriter strings, string name)
         {
+            int index = Int(name);
+
             if (_number < 1018)
             {
                 data.BitShort(index);
+                return;
+            }
+
+            DxfColor trueColor = name == "CECOLOR" ? _drawing.CurrentTrueColor : null;
+
+            if (trueColor != null && trueColor.IsByColor)
+            {
+                data.BitShort(0);
+                data.BitLong(unchecked((int)0xC2000000) | (trueColor.ColorValue & 0xFFFFFF));
+                string bookName = trueColor.ColorName;
+                int split = !string.IsNullOrEmpty(bookName) ? bookName.IndexOf('$') : -1;
+
+                if (split < 0)
+                {
+                    data.RawChar(0);
+                    return;
+                }
+
+                data.RawChar(3);
+                Text(data, strings, bookName.Substring(split + 1));
+                Text(data, strings, bookName.Substring(0, split));
                 return;
             }
 

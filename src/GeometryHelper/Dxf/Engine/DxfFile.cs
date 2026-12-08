@@ -60,6 +60,12 @@ namespace GeometryHelper.Dxf
         private IReadOnlyList<KeyValuePair<string, IReadOnlyList<DxfTypedValue>>> _headerInOrder;
         private string _namedPage;
 
+        /// <summary>
+        /// The true-colour (or colour-book) value of <c>$CECOLOR</c> kept in memory and written to R2004+ DWG; DXF holds
+        /// only the nearest index in group 62 as AutoCAD 2021 does. Cleared whenever <c>$CECOLOR</c> is set via header or index.
+        /// </summary>
+        internal DxfColor CurrentTrueColor { get; set; }
+
         private DxfFile(
             byte[] bytes,
             int length,

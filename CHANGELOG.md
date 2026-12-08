@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfDatabase.Purge`, `DxfLayerTableRecord.Erase` and `DxfLinetypeTableRecord.Erase` no longer treat soft pointers (`330`/`331`) inside layer-state `XRECORD`s (`ACAD_LAYERSTATES`, including named-view snapshots `ACAD_VIEWS_*`) as active references: unused layers and linetypes referenced only by saved layer states can now be purged and erased, leaving the pointers dangling in the layer-state `XRECORD` as AutoCAD 2021 does.
+
+**NEW.** `DxfDatabase.CurrentColor` reads and writes true-colour (`RGB`) and colour-book values on `$CECOLOR` from R2004 (`AC1018`) on: DXF writes only group `62` (the nearest index, such as `168` for `RGB(10, 20, 30)`) as AutoCAD 2021 does, while the full RGB and colour-book name stay in memory for `DxfEntity.SetDatabaseDefaults` (`62` + `420`) and round-trip through R2004–R2018 DWG (`CMC CECOLOR`, opening as `RGB:10,20,30` in AutoCAD 2021 with zero `AUDIT` errors). `DxfDatabase.Cecolor` keeps its index-only API unchanged.
+
+**FIXED.** `DxfLayerTableRecord.Transparency` now reads `AcCmTransparency` extended data with `(1071 . 0)` (written by AutoCAD 2021 when restoring a layer state onto a solid layer) as solid (`ByAlpha 255`) instead of `ByLayer`.
+
+**FIXED.** `DxfMLeader` leader creation now matches AutoCAD 2021 when `EnableDogleg` is disabled (`291 = 0`), when the leader is splined (`170 = 2`, even with `291 = 1`), and when text attachment is vertical (`271 = 1`): horizontal non-doglegged leaders keep the content base (`CONTEXT_DATA` group `10`) at the landing point and place the leader start (`LEADER` group `10`) back by the scaled dogleg length (for example `(9.64, 60, 0)` for a landing at `(10, 60, 0)` with dogleg length `0.36`), while vertical attachment places both at the landing point, so `GetLastVertex` and `Explode` end cleanly at the landing point.
+
 **FIXED.** Multiline `ATTDEF` and `ATTRIB` attributes (`IsMTextAttributeDefinition`/`MTextAttributeDefinition`, `IsMTextAttribute`/`MTextAttribute`) are now accepted and round-tripped in every version AutoCAD 2021 writes them (`AC1015`–`AC1032` DXF and DWG, using inline embedded MTEXT in `AC1032` and AutoCAD's `ACAD_MLATT` round-trip XRECORD with split `_001`/`_002` lines in `AC1015`–`AC1027`, and permanently split in `AC1009` R12), refusing only drawings older than R2000 (`AC1015`).
 
 **FIXED.** `DxfLeader.SetDimstyleData` and `DxfTolerance.SetDimstyleData` now accept stored out-of-range real and integer dimension style values (such as `DIMTXT` of `0` or `DIMDEC` of `12`), matching `DxfDimension.SetDimstyleData` and AutoCAD 2021's `Leader`/`FeatureControlFrame` `SetDimstyleData`.

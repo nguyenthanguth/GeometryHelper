@@ -130,7 +130,7 @@ namespace GeometryHelper.Dwg
                     }
                 }
 
-                header._values[name] = Value(data, strings, handles, code, version);
+                header._values[name] = Value(data, strings, handles, code, name, version);
             }
 
             int flags = header.Int("_FLAGS");
@@ -152,7 +152,14 @@ namespace GeometryHelper.Dwg
         public object Get(string name) => _values.TryGetValue(name, out object value) ? value : null;
 
         /// <summary>The flag or count under <paramref name="name"/>; 0 where there is none.</summary>
-        public int Int(string name) => _values.TryGetValue(name, out object value) && value is int number ? number : 0;
+        public int Int(string name) =>
+            _values.TryGetValue(name, out object value)
+                ? value is int number
+                    ? number
+                    : value is DwgColour colour
+                        ? colour.Index
+                        : 0
+                : 0;
 
         /// <summary>The handle under <paramref name="name"/>; 0 where there is none.</summary>
         public ulong Handle(string name) =>
@@ -166,6 +173,7 @@ namespace GeometryHelper.Dwg
             DwgBitReader strings,
             DwgBitReader handles,
             string code,
+            string name,
             int version
         )
         {
@@ -190,7 +198,49 @@ namespace GeometryHelper.Dwg
                 case "HS":
                     return data.Handle();
                 case "CMC":
+                {
                     int index = data.BitShort();
+
+                    if (name == "CECOLOR")
+                    {
+                        var colour = new DwgColour { Index = index };
+
+                        if (version >= 1018)
+                        {
+                            int rgb = data.BitLong();
+                            int names = data.RawChar();
+                            colour.Raw = rgb;
+
+                            switch ((rgb >> 24) & 0xFF)
+                            {
+                                case 0xC0:
+                                    colour.Index = 256;
+                                    break;
+                                case 0xC1:
+                                    colour.Index = 0;
+                                    break;
+                                case 0xC2:
+                                    colour.Rgb = rgb & 0xFFFFFF;
+                                    colour.Index = GeometryHelper.Dxf.DxfColor.OfRgb(colour.Rgb, null).ColorIndex;
+                                    break;
+                                case 0xC3:
+                                    colour.Index = rgb & 0xFF;
+                                    break;
+                            }
+
+                            if ((names & 1) != 0)
+                            {
+                                colour.Name = Text(data, strings, version);
+                            }
+
+                            if ((names & 2) != 0)
+                            {
+                                colour.BookName = Text(data, strings, version);
+                            }
+                        }
+
+                        return colour;
+                    }
 
                     if (version >= 1018)
                     {
@@ -215,6 +265,7 @@ namespace GeometryHelper.Dwg
                     }
 
                     return index;
+                }
                 case "3BD":
                     return data.Point3();
                 case "2RD":
