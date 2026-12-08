@@ -969,57 +969,97 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A draft as the groups of its FIELD and those of its children, after the marker AcDbField, in the layout of AutoCAD
-        /// 2021: the evaluator (1), the code (2, with pieces of 250 in 3), the children (90, a 360 each), the objects read (97, a 331
-        /// each), before R2007 the format (4), when it is evaluated (91), how it is filed (92), its state (94), its status (95),
-        /// the error and its message (96, 300), the values kept by name (93, a 6 and a value each, in the order of their names),
-        /// ACFD_FIELD_VALUE and its own value, the words it shows (301) and their length (98). A value is, from R2007, its
-        /// flags (93), type (90), value, unit (94), format (300), words (302) and 304 ACVALUE_END; before it, its type and
-        /// value alone.
+        /// The groups of a draft's own FIELD record after the marker <c>AcDbField</c>, in the layout of AutoCAD 2021 for the
+        /// file version: the evaluator (1), the code (2, with pieces of 250 in 3), the children (90, a 360 each), the objects
+        /// read (97, a 331 each), before R2007 the format (4), when it is evaluated (91), how it is filed (92), its state (94),
+        /// its status (95), the error and its message (96, 300), the values kept by name (93, a 6 and a value each, in the order
+        /// of their names), <c>ACFD_FIELD_VALUE</c> and its own value, the words it shows (301) and their length (98). A value
+        /// is, from R2007, its flags (93), type (90), value, unit (94), format (300), words (302) and <c>304 ACVALUE_END</c>;
+        /// before it, its type and value alone.
         /// </summary>
-        private static Node Layout(DxfFieldDraft draft, bool r2007)
+        /// <param name="draft">The field draft to lay out.</param>
+        /// <param name="r2007">Whether to write the R2007 and later value layout (AC1021 and newer); false for R2004 (AC1018).</param>
+        /// <param name="childHandles">The handles to write in groups 360 when updating an existing FIELD in place; null to write
+        /// a <c>"0"</c> placeholder for each child in <see cref="DxfFieldDraft.Children"/>.</param>
+        /// <returns>The code-value groups after <c>100 AcDbField</c>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="draft"/> is null.</exception>
+        internal static List<KeyValuePair<int, string>> LayoutGroups(
+            DxfFieldDraft draft,
+            bool r2007,
+            IReadOnlyList<string> childHandles = null
+        )
         {
-            var node = new Node { Made = draft.Made };
-            node.Groups.Add(G(1, draft.Evaluator));
-            node.Groups.AddRange(CodeGroups(draft.Code));
-            node.Groups.Add(G(90, draft.Children.Count.ToString(CultureInfo.InvariantCulture)));
-
-            foreach (DxfFieldDraft child in draft.Children)
+            if (draft == null)
             {
-                node.Groups.Add(G(360, "0"));
-                node.Children.Add(Layout(child, r2007));
+                throw new ArgumentNullException(nameof(draft));
             }
 
-            node.Groups.Add(G(97, draft.Objects.Count.ToString(CultureInfo.InvariantCulture)));
+            var groups = new List<KeyValuePair<int, string>>(32);
+            groups.Add(G(1, draft.Evaluator));
+            groups.AddRange(CodeGroups(draft.Code));
+
+            if (childHandles != null)
+            {
+                groups.Add(G(90, childHandles.Count.ToString(CultureInfo.InvariantCulture)));
+
+                for (int i = 0; i < childHandles.Count; i++)
+                {
+                    groups.Add(G(360, childHandles[i]));
+                }
+            }
+            else
+            {
+                groups.Add(G(90, draft.Children.Count.ToString(CultureInfo.InvariantCulture)));
+
+                for (int i = 0; i < draft.Children.Count; i++)
+                {
+                    groups.Add(G(360, "0"));
+                }
+            }
+
+            groups.Add(G(97, draft.Objects.Count.ToString(CultureInfo.InvariantCulture)));
 
             foreach (string handle in draft.Objects)
             {
-                node.Groups.Add(G(331, handle));
+                groups.Add(G(331, handle));
             }
 
             if (!r2007)
             {
-                node.Groups.Add(G(4, draft.Format));
+                groups.Add(G(4, draft.Format));
             }
 
-            node.Groups.Add(G(91, draft.Option.ToString(CultureInfo.InvariantCulture)));
-            node.Groups.Add(G(92, draft.Filing.ToString(CultureInfo.InvariantCulture)));
-            node.Groups.Add(G(94, draft.State.ToString(CultureInfo.InvariantCulture)));
-            node.Groups.Add(G(95, draft.Status.ToString(CultureInfo.InvariantCulture)));
-            node.Groups.Add(G(96, draft.Error.ToString(CultureInfo.InvariantCulture)));
-            node.Groups.Add(G(300, draft.Message));
-            node.Groups.Add(G(93, draft.Data.Count.ToString(CultureInfo.InvariantCulture)));
+            groups.Add(G(91, draft.Option.ToString(CultureInfo.InvariantCulture)));
+            groups.Add(G(92, draft.Filing.ToString(CultureInfo.InvariantCulture)));
+            groups.Add(G(94, draft.State.ToString(CultureInfo.InvariantCulture)));
+            groups.Add(G(95, draft.Status.ToString(CultureInfo.InvariantCulture)));
+            groups.Add(G(96, draft.Error.ToString(CultureInfo.InvariantCulture)));
+            groups.Add(G(300, draft.Message));
+            groups.Add(G(93, draft.Data.Count.ToString(CultureInfo.InvariantCulture)));
 
             foreach (KeyValuePair<string, DxfFieldValue> data in draft.Data)
             {
-                node.Groups.Add(G(6, data.Key));
-                AddValue(node.Groups, data.Value, r2007);
+                groups.Add(G(6, data.Key));
+                AddValue(groups, data.Value, r2007);
             }
 
-            node.Groups.Add(G(7, "ACFD_FIELD_VALUE"));
-            AddValue(node.Groups, draft.Value, r2007);
-            node.Groups.Add(G(301, draft.Shown));
-            node.Groups.Add(G(98, draft.Shown.Length.ToString(CultureInfo.InvariantCulture)));
+            groups.Add(G(7, "ACFD_FIELD_VALUE"));
+            AddValue(groups, draft.Value, r2007);
+            groups.Add(G(301, draft.Shown));
+            groups.Add(G(98, draft.Shown.Length.ToString(CultureInfo.InvariantCulture)));
+            return groups;
+        }
+
+        /// <summary>A draft as the groups of its FIELD (from <see cref="LayoutGroups"/>) and those of its children.</summary>
+        private static Node Layout(DxfFieldDraft draft, bool r2007)
+        {
+            var node = new Node(LayoutGroups(draft, r2007)) { Made = draft.Made };
+
+            foreach (DxfFieldDraft child in draft.Children)
+            {
+                node.Children.Add(Layout(child, r2007));
+            }
+
             return node;
         }
 
@@ -1439,7 +1479,15 @@ namespace GeometryHelper.Dxf
         /// <summary>A field to be written: its groups after its marker, a 360 for each child in its children's order, and the field made in code it stands for, where it is one.</summary>
         private sealed class Node
         {
-            internal List<KeyValuePair<int, string>> Groups { get; } = new List<KeyValuePair<int, string>>();
+            internal Node()
+                : this(new List<KeyValuePair<int, string>>()) { }
+
+            internal Node(List<KeyValuePair<int, string>> groups)
+            {
+                Groups = groups;
+            }
+
+            internal List<KeyValuePair<int, string>> Groups { get; }
 
             internal List<Node> Children { get; } = new List<Node>();
 
