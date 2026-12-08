@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Opening a pre-R2018 multiline attribute now strips only the `ACAD_MATT_HEIGHT` marker pair from `ACAD_XREC_ROUNDTRIP` (preserving any other round-trip entries, or releasing the XRECORD and empty extension dictionary when nothing else remains) so saving after changing `TextHeight` writes the updated height; `DwgWriter` also checks `ATTDEF`/`ATTRIB` records (including nested `ATTRIB`s on `INSERT`) instead of searching raw DXF text for `"Embedded Object"`.
+
 **FIXED.** Multiline `ATTDEF` and `ATTRIB` attributes (`IsMTextAttributeDefinition`/`MTextAttributeDefinition`, `IsMTextAttribute`/`MTextAttribute`) are now accepted and round-tripped in every version AutoCAD 2021 writes them (`AC1015`–`AC1032` DXF and DWG, using inline embedded MTEXT in `AC1032` and AutoCAD's `ACAD_MLATT` round-trip XRECORD with split `_001`/`_002` lines in `AC1015`–`AC1027`, and permanently split in `AC1009` R12), refusing only drawings older than R2000 (`AC1015`).
 
 **FIXED.** `DxfLeader.SetDimstyleData` and `DxfTolerance.SetDimstyleData` now accept stored out-of-range real and integer dimension style values (such as `DIMTXT` of `0` or `DIMDEC` of `12`), matching `DxfDimension.SetDimstyleData` and AutoCAD 2021's `Leader`/`FeatureControlFrame` `SetDimstyleData`.

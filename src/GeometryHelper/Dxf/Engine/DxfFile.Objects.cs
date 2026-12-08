@@ -984,30 +984,32 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                foreach (Rec record in Current(section.First, section.Last + 1))
+                if (
+                    DxfVersionConverter.HasEmbeddedMTextAttribute(
+                        Current(section.First, section.Last + 1),
+                        record => record.Type,
+                        HasGroupCode
+                    )
+                )
                 {
-                    if (record.Type != "ATTDEF" && record.Type != "ATTRIB")
-                    {
-                        continue;
-                    }
-
-                    bool has101 = false;
-                    EachGroup(record, (code, start, end) =>
-                    {
-                        if (code == 101)
-                        {
-                            has101 = true;
-                        }
-                    });
-
-                    if (has101)
-                    {
-                        return true;
-                    }
+                    return true;
                 }
             }
 
             return false;
+        }
+
+        private bool HasGroupCode(Rec record, int targetCode)
+        {
+            bool found = false;
+            EachGroup(record, (code, start, end) =>
+            {
+                if (code == targetCode)
+                {
+                    found = true;
+                }
+            });
+            return found;
         }
 
         #endregion
