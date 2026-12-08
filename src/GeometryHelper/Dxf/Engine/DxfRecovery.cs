@@ -364,13 +364,13 @@ namespace GeometryHelper.Dxf
             int line,
             string handle = null,
             bool fixable = true,
-            DxfRepairAction? fixedAction = null,
+            DxfRepairAction actionWhenFixed = DxfRepairAction.Fixed,
             string objectType = null,
             string targetHandle = null
         )
         {
             bool done = _fix && fixable;
-            DxfRepairAction action = done ? (fixedAction ?? DxfRepairAction.Fixed) : DxfRepairAction.Reported;
+            DxfRepairAction action = done ? actionWhenFixed : DxfRepairAction.Reported;
             _repairs.Add(
                 new DxfRepair(
                     kind,

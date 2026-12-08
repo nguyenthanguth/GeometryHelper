@@ -5,6 +5,21 @@ namespace GeometryHelper.Dxf
 {
     internal sealed partial class DxfFile
     {
+        // Handles of objects present in a source DWG whose types DwgReader does not decode yet; treated as live by audit.
+        private HashSet<ulong> _skippedHandles;
+
+        /// <summary>Records handles of unread object types left out when transcoding a DWG so audit treats pointers to them as live.</summary>
+        internal void SetSkippedHandles(HashSet<ulong> handles)
+        {
+            if (handles != null && handles.Count > 0)
+            {
+                _skippedHandles = handles;
+            }
+        }
+
+        /// <summary>Whether the file has a TABLES section in which table records can be added.</summary>
+        internal bool HasTables => Array.Exists(_sections, s => s.Name == "TABLES");
+
         /// <summary>A file read from bytes <see cref="DxfRecovery"/> has repaired, said in the log as from where they came.</summary>
         internal static DxfFile Recovered(byte[] bytes, int length, string source) =>
             new DxfFile(bytes, length, source);
@@ -183,10 +198,11 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The entries of the dictionaries of the OBJECTS section that are broken: a name (3) with no pointer (350 or 360) after
         /// it, a pointer with no name before it, a pointer that is not a handle (not hexadecimal, or nought), or a pointer to a
-        /// handle that no live record of the file holds (as AutoCAD's AUDIT flags <c>ePermanentlyErased</c>). For each, the
-        /// dictionary's item, the index of its first group and how many groups it is, as <see cref="RemoveGroupAt"/> counts them,
-        /// the name and the pointer (either null where there is none). In the order of the file, and in each dictionary from its
-        /// last entry back, so that they are taken out in that order.
+        /// handle that no live record of the file holds (excluding handles of unread DWG object types recorded by
+        /// <see cref="SetSkippedHandles"/>, which exist in the source DWG). For each, the dictionary's item, the index of its
+        /// first group and how many groups it is, as <see cref="RemoveGroupAt"/> counts them, the name and the pointer (either
+        /// null where there is none). In the order of the file, and in each dictionary from its last entry back, so that they
+        /// are taken out in that order.
         /// </summary>
         internal List<Tuple<DxfItem, int, int, string, string>> BrokenEntries()
         {
@@ -322,10 +338,10 @@ namespace GeometryHelper.Dxf
             return broken;
         }
 
-        /// <summary>The non-zero handles of every live record across TABLES, BLOCKS, ENTITIES and OBJECTS.</summary>
+        /// <summary>The non-zero handles of every live record across TABLES, BLOCKS, ENTITIES and OBJECTS, plus handles of unread DWG object types left out by <see cref="Dwg.DwgReader"/>.</summary>
         private HashSet<ulong> LiveHandles()
         {
-            var handles = new HashSet<ulong>();
+            var handles = _skippedHandles != null ? new HashSet<ulong>(_skippedHandles) : new HashSet<ulong>();
 
             foreach (Section section in _sections)
             {

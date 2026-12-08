@@ -31,9 +31,9 @@ namespace GeometryHelper.Dxf
         /// two records have, or one missing, given a new one; an owner that names nothing pointed at the block, table or
         /// polyline the record stands in; an ENDBLK, a SEQEND and <c>$HANDSEED</c> written where missing. The file so written
         /// is then opened, and audited as <see cref="Audit"/> audits it, fixing: layers, linetypes, text styles and dimension
-        /// styles the entities name and the tables lack are added; a broken entry of a dictionary is taken out. An
-        /// INSERT of a block not defined, an entity of a type unknown, a missing TABLES, BLOCKS or OBJECTS section are reported
-        /// and left as they are.
+        /// styles the entities name and the tables lack are added; a broken or dangling entry of a dictionary (including a
+        /// pointer to a handle no live record holds) is taken out. An INSERT of a block not defined, an entity of a type
+        /// unknown, a missing TABLES, BLOCKS or OBJECTS section are reported and left as they are.
         /// </para>
         /// <para>
         /// A drawing of R2018 of 12 INSERTs, a hatch, two polylines, a text, a dimension and three lines, cut off after the code
@@ -93,7 +93,8 @@ namespace GeometryHelper.Dxf
         /// it begins with, or nought, and the count of a LWPOLYLINE's vertices or a HATCH's boundary paths set to their number;
         /// an entity with a number that is not finite is erased (counted in <see cref="DxfRepairReport.ErasedCount"/>); a broken
         /// or dangling entry of a dictionary (a name with no pointer, a pointer with no name, one that is not a handle, or one
-        /// pointing at a handle no record holds) is taken out. A drawing whose line 0 to 100 stands on the layer WALLS, which
+        /// pointing at a handle no live record holds — while treating unread DWG object types left out by
+        /// <see cref="Dwg.DwgReader"/> as live) is taken out. A drawing whose line 0 to 100 stands on the layer WALLS, which
         /// its layer table does not list, gives one error, and fixed, the layer WALLS of colour 7 and the linetype Continuous.
         /// </para>
         /// <para>
@@ -175,6 +176,8 @@ namespace GeometryHelper.Dxf
                         "The audit of the recovered drawing stopped: " + e.Message,
                         0,
                         null,
+                        false,
+                        DxfRepairAction.Reported,
                         false
                     )
                 );
@@ -215,6 +218,8 @@ namespace GeometryHelper.Dxf
                                 + "); it was read as ANSI_1252.",
                             0,
                             null,
+                            true,
+                            DxfRepairAction.Fixed,
                             true
                         )
                     );
@@ -235,6 +240,8 @@ namespace GeometryHelper.Dxf
                             + "); only its entities were kept.",
                         0,
                         null,
+                        true,
+                        DxfRepairAction.Fixed,
                         true
                     )
                 );
@@ -248,6 +255,8 @@ namespace GeometryHelper.Dxf
                         "Nothing of the file could be read (" + e.Message + "); the drawing is empty.",
                         0,
                         null,
+                        false,
+                        DxfRepairAction.Reported,
                         false
                     )
                 );
@@ -397,6 +406,7 @@ namespace GeometryHelper.Dxf
             {
                 string fixedBy = fix ? Add(need) : null;
                 bool added = fixedBy == string.Empty;
+                bool fixable = fix ? added : CanAdd(need);
                 repairs.Add(
                     new DxfRepair(
                         need.Kind,
@@ -419,7 +429,7 @@ namespace GeometryHelper.Dxf
                         null,
                         added,
                         added ? DxfRepairAction.Fixed : DxfRepairAction.Reported,
-                        !fix || added
+                        fixable
                     )
                 );
             }
@@ -528,6 +538,25 @@ namespace GeometryHelper.Dxf
             else
             {
                 found.Count++;
+            }
+        }
+
+        /// <summary>Whether <see cref="Add"/> can add a missing table record without failing name or table validation.</summary>
+        private bool CanAdd(MissingName need)
+        {
+            if (!File.HasTables)
+            {
+                return false;
+            }
+
+            try
+            {
+                DxfSymbolTable.CheckName(need.Name, nameof(need.Name));
+                return true;
+            }
+            catch (ArgumentException)
+            {
+                return false;
             }
         }
 

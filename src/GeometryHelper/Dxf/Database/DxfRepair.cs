@@ -14,8 +14,8 @@ namespace GeometryHelper.Dxf
             int line,
             string handle,
             bool isFixed,
-            DxfRepairAction? action = null,
-            bool? isFixable = null,
+            DxfRepairAction action,
+            bool isFixable,
             string objectType = null,
             string entryName = null,
             string targetHandle = null
@@ -26,8 +26,8 @@ namespace GeometryHelper.Dxf
             Line = line;
             Handle = handle;
             IsFixed = isFixed;
-            Action = action ?? (isFixed ? DxfRepairAction.Fixed : DxfRepairAction.Reported);
-            IsFixable = isFixable ?? isFixed;
+            Action = action;
+            IsFixable = isFixable;
             ObjectType = objectType;
             EntryName = entryName;
             TargetHandle = targetHandle;

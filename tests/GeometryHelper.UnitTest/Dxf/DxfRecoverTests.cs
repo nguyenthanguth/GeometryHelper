@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -1066,6 +1067,164 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Empty(open.Audit(false).Repairs);
             Intact(open);
             Rereads(open);
+        }
+
+        [Fact]
+        public void DictionaryEntryPointingAtDwgObjectOfUnreadClass_IsKeptByAudit_WhileTrulyMissingHandleIsRemoved()
+        {
+            // Build an AC1015 drawing with a custom XRECORD referenced from ACAD_GROUP, write to DWG, then rename the
+            // XRECORD class in the DWG's CLASSES section to an unread class name of the same length ("UNREADX") so
+            // DwgReader genuinely skips decoding that object while keeping its handle in the DWG object map.
+            var made = new DxfDatabase("AC1015");
+            string dxf = made.ToText();
+            if (!dxf.Contains("\nXRECORD\n"))
+            {
+                int classesEnd = dxf.IndexOf(
+                    "  0\nENDSEC\n",
+                    dxf.IndexOf("  2\nCLASSES\n", StringComparison.Ordinal),
+                    StringComparison.Ordinal
+                );
+                dxf = dxf.Insert(
+                    classesEnd,
+                    "  0\nCLASS\n  1\nXRECORD\n  2\nAcDbXrecord\n  3\nObjectDBX Classes\n 90\n0\n280\n0\n281\n0\n"
+                );
+            }
+
+            List<string> recs = Records(dxf);
+            int groupDict = Nth(recs, "DICTIONARY", 1);
+            string groupHandle = ValueOf(recs[groupDict], 5);
+            string xrecHandle = "EEE1";
+            SetHandseed(recs, "FFFF");
+            recs[groupDict] = recs[groupDict] + "  3\nSKIPPED_OBJ\n350\n" + xrecHandle + "\n";
+            recs.Insert(
+                recs.Count - 2,
+                "  0\nXRECORD\n  5\n" + xrecHandle + "\n330\n" + groupHandle + "\n100\nAcDbXrecord\n280\n1\n  1\ndata\n"
+            );
+
+            byte[] dwg = DwgWriter.ToDwg(string.Concat(recs), "AC1015");
+            RenameR2000DwgClass(dwg, "XRECORD", "UNREADX");
+
+            // 1. Only the skipped-class entry: DwgReader leaves UNREADX out, and Audit finds 0 errors and keeps the entry.
+            DxfDatabase opened = DwgReader.Open(new MemoryStream(dwg, false));
+            Assert.DoesNotContain("\nUNREADX\n", opened.ToText());
+            Assert.Contains("SKIPPED_OBJ", opened.ToText());
+            Assert.Empty(opened.Audit(false).Repairs);
+            Assert.Empty(opened.Audit(true).Repairs);
+            Assert.Contains("SKIPPED_OBJ", opened.ToText());
+
+            // 2. Same DWG with a second entry ("MISSING_OBJ" -> EEE2) whose object is absent from the DWG's object map:
+            //    Audit flags and removes only MISSING_OBJ while keeping SKIPPED_OBJ.
+            string absentHandle = "EEE2";
+            recs[groupDict] = recs[groupDict] + "  3\nMISSING_OBJ\n350\n" + absentHandle + "\n";
+            recs.Insert(
+                recs.Count - 2,
+                "  0\nXRECORD\n  5\n"
+                    + absentHandle
+                    + "\n330\n"
+                    + groupHandle
+                    + "\n100\nAcDbXrecord\n280\n1\n  1\ngone\n"
+            );
+            byte[] dwgWithMissing = DwgWriter.ToDwg(string.Concat(recs), "AC1015");
+            RenameR2000DwgClass(dwgWithMissing, "XRECORD", "UNREADX");
+
+            DwgContainer container = DwgContainer.Read(dwgWithMissing);
+            Assert.Equal(1, container.ObjectMap.RemoveAll(pair => pair.Key == 0xEEE2UL));
+            byte[] dxfBytes = DwgTranscoder.ToDxfBuffer(container, out int dxfLen, out HashSet<ulong> skipped);
+            DxfDatabase openedWithMissing = DxfDatabase.Open(dxfBytes, dxfLen);
+            openedWithMissing.File.SetSkippedHandles(skipped);
+
+            DxfRepairReport found = openedWithMissing.Audit(false);
+            DxfRepair one = Assert.Single(found.Repairs);
+            Assert.Equal(DxfRepairKind.BrokenDictionaryEntry, one.Kind);
+            Assert.Equal("MISSING_OBJ", one.EntryName);
+            Assert.Equal(absentHandle, one.TargetHandle);
+            Assert.Equal(DxfRepairAction.Reported, one.Action);
+            Assert.True(one.IsFixable);
+
+            DxfRepairReport repaired = openedWithMissing.Audit(true);
+            DxfRepair fixedOne = Assert.Single(repaired.Repairs);
+            Assert.Equal("MISSING_OBJ", fixedOne.EntryName);
+            Assert.Equal(DxfRepairAction.EntryRemoved, fixedOne.Action);
+            Assert.True(fixedOne.IsFixed);
+
+            string after = openedWithMissing.ToText();
+            Assert.Contains("SKIPPED_OBJ", after);
+            Assert.DoesNotContain("MISSING_OBJ", after);
+            Assert.Empty(openedWithMissing.Audit(false).Repairs);
+        }
+
+        [Fact]
+        public void MissingTableNameWithInvalidCharacters_ReportsIsFixableFalseBeforeFixing()
+        {
+            string text = Damaged(r =>
+            {
+                int line = Nth(r, "LINE", 2);
+                r[line] = Group(r[line], 8, "BAD*LAYER");
+                return r;
+            });
+
+            DxfDatabase open = Opened(Encoding.UTF8.GetBytes(text));
+            DxfRepairReport found = open.Audit(false);
+            DxfRepair repair = Assert.Single(found.Repairs);
+            Assert.Equal(DxfRepairKind.MissingLayer, repair.Kind);
+            Assert.False(repair.IsFixable);
+            Assert.False(repair.IsFixed);
+            Assert.Equal(DxfRepairAction.Reported, repair.Action);
+
+            DxfRepairReport attempted = open.Audit(true);
+            DxfRepair still = Assert.Single(attempted.Repairs);
+            Assert.False(still.IsFixable);
+            Assert.False(still.IsFixed);
+            Assert.Equal(DxfRepairAction.Reported, still.Action);
+        }
+
+        private static void RenameR2000DwgClass(byte[] dwg, string oldName, string newName)
+        {
+            // R2000 section locator table starts at 0x15: count (4 bytes), then 9-byte entries (id, seeker, size).
+            // Section 1 is CLASSES: 16-byte sentinel, 4-byte dataSize, bit-packed classes, 2-byte CRC16, 16-byte end.
+            int count = BitConverter.ToInt32(dwg, 0x15);
+            int seeker = -1;
+
+            for (int i = 0; i < count; i++)
+            {
+                int at = 0x19 + i * 9;
+                if (dwg[at] == 1)
+                {
+                    seeker = BitConverter.ToInt32(dwg, at + 1);
+                    break;
+                }
+            }
+
+            Assert.True(seeker > 0);
+            int dataSize = BitConverter.ToInt32(dwg, seeker + 16);
+            DwgContainer container = DwgContainer.Read(dwg);
+            List<DwgClass> classes = DwgClass.ReadAll(container.Classes, container.Version);
+
+            var writer = new DwgBitWriter();
+            bool renamed = false;
+
+            foreach (DwgClass cls in classes)
+            {
+                bool match = Encoding.ASCII.GetString(cls.DxfName) == oldName;
+                byte[] dxfName = match ? Encoding.ASCII.GetBytes(newName) : cls.DxfName;
+                renamed |= match;
+                writer.BitShort(cls.Number);
+                writer.BitShort(cls.ProxyFlags);
+                writer.Text(cls.Application);
+                writer.Text(cls.CppName);
+                writer.Text(dxfName);
+                writer.Bit(cls.WasZombie);
+                writer.BitShort(cls.IsEntity ? 0x1F2 : 0x1F3);
+            }
+
+            Assert.True(renamed);
+            byte[] encoded = writer.ToArray();
+            Assert.Equal(dataSize, encoded.Length);
+            Buffer.BlockCopy(encoded, 0, dwg, seeker + 20, dataSize);
+
+            int crc = DwgCrc.Of(dwg, seeker + 16, 4 + dataSize, DwgCrc.Seed);
+            dwg[seeker + 20 + dataSize] = (byte)(crc & 0xFF);
+            dwg[seeker + 20 + dataSize + 1] = (byte)((crc >> 8) & 0xFF);
         }
 
         [Fact]
