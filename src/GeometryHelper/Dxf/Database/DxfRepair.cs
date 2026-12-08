@@ -8,13 +8,29 @@ namespace GeometryHelper.Dxf
     /// </summary>
     public sealed class DxfRepair
     {
-        internal DxfRepair(DxfRepairKind kind, string message, int line, string handle, bool isFixed)
+        internal DxfRepair(
+            DxfRepairKind kind,
+            string message,
+            int line,
+            string handle,
+            bool isFixed,
+            DxfRepairAction? action = null,
+            bool? isFixable = null,
+            string objectType = null,
+            string entryName = null,
+            string targetHandle = null
+        )
         {
             Kind = kind;
             Message = message;
             Line = line;
             Handle = handle;
             IsFixed = isFixed;
+            Action = action ?? (isFixed ? DxfRepairAction.Fixed : DxfRepairAction.Reported);
+            IsFixable = isFixable ?? isFixed;
+            ObjectType = objectType;
+            EntryName = entryName;
+            TargetHandle = targetHandle;
         }
 
         /// <summary>Gets what was wrong.</summary>
@@ -31,6 +47,21 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets whether it was fixed: false for what is only reported, as an INSERT of a block the drawing does not define, and for everything <see cref="DxfDatabase.Audit"/> finds without fixing.</summary>
         public bool IsFixed { get; }
+
+        /// <summary>Gets what was done about the finding: reported only, fixed in place, entity erased, or dictionary entry removed.</summary>
+        public DxfRepairAction Action { get; }
+
+        /// <summary>Gets whether the finding can be fixed by <see cref="DxfDatabase.Audit"/> with <c>fix: true</c> (or was fixed by <see cref="DxfDatabase.Recover(string, out DxfRepairReport)"/>); false for findings that are only reported, such as an INSERT of an undefined block or an orphan object with no known owner.</summary>
+        public bool IsFixable { get; }
+
+        /// <summary>Gets the DXF type name of the record it was found in (such as <c>DICTIONARY</c>, <c>ACDBDICTIONARYWDFLT</c>, <c>LINE</c> or <c>POLYLINE</c>); null for whole-file, header or missing-table findings.</summary>
+        public string ObjectType { get; }
+
+        /// <summary>Gets the dictionary entry name for a <see cref="DxfRepairKind.BrokenDictionaryEntry"/> (such as <c>BAD_GRP</c>); null where there is no entry name or for other kinds.</summary>
+        public string EntryName { get; }
+
+        /// <summary>Gets the offending or assigned handle text associated with the finding (such as the missing handle <c>FACE</c> or <c>0</c> of a broken dictionary entry, the bad owner handle of <see cref="DxfRepairKind.BadOwner"/>, the new handle given for <see cref="DxfRepairKind.MissingHandle"/> or <see cref="DxfRepairKind.DuplicateHandle"/>, or the low <c>$HANDSEED</c> text); null where none applies.</summary>
+        public string TargetHandle { get; }
 
         /// <summary>Gives the message.</summary>
         /// <returns>The message.</returns>

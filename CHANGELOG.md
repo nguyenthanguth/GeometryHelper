@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfDatabase.Audit` now matches AutoCAD 2021's `AUDIT`: dictionary entries (`DICTIONARY` and `ACDBDICTIONARYWDFLT`) pointing at handles that no live record holds (`ePermanentlyErased`) are detected and removed alongside invalid or zero pointers (`eNullObjectId`); `Audit(true)` repairs missing handles, duplicate handles (and owned followers), resolvable bad owners (`330`) and low or missing `$HANDSEED` in place on the open drawing; and `DxfRepairReport.ErasedCount` plus `DxfRepair.Action` (`DxfRepairAction`), `IsFixable`, `ObjectType`, `EntryName` and `TargetHandle` expose structured counts and findings for callers.
+
 **FIXED.** `DxfLeader.SetDimstyleData` and `DxfTolerance.SetDimstyleData` now accept stored out-of-range real and integer dimension style values (such as `DIMTXT` of `0` or `DIMDEC` of `12`), matching `DxfDimension.SetDimstyleData` and AutoCAD 2021's `Leader`/`FeatureControlFrame` `SetDimstyleData`.
 
 **CHANGED.** Direct `DxfDimension`, `DxfLeader` and `DxfDatabase` dimension-variable property setters now match AutoCAD 2021's `.NET` bounds (`DxfDimension.Dimadec = -1` now throws `ArgumentOutOfRangeException`, accepting `0..8`; `Dimdle`, `Dimdli`, `Dimexe`, `Dimexo` and `Dimtsz` refuse negative values, and `DxfDatabase.SetDimstyleData` skips stored negative values of those five variables as AutoCAD 2021's `-DIMSTYLE Restore` does; `DxfLeader.Dimtxt` refuses `0` and `DxfLeader.Dimtad` accepts `0..4`; `DxfDimension.Dimaunit` accepts `0..4`, `Dimazin` accepts `0..15`, and `Dimatfit`/`Dimtmove` accept any integer), with `<exception cref="ArgumentOutOfRangeException">` XML docs stating each property's range.

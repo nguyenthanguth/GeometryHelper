@@ -613,6 +613,10 @@ namespace GeometryHelper.UnitTest.Dxf
                 new[] { DxfRepairKind.NonFiniteNumber, DxfRepairKind.BadNumber, DxfRepairKind.NonFiniteNumber },
                 report.Repairs.Select(r => r.Kind).ToArray()
             );
+            Assert.Equal(2, report.ErasedCount);
+            Assert.Equal(DxfRepairAction.Erased, report.Repairs[0].Action);
+            Assert.Equal(DxfRepairAction.Fixed, report.Repairs[1].Action);
+            Assert.Equal(DxfRepairAction.Erased, report.Repairs[2].Action);
             Assert.EndsWith("is no number, '500mm'; it was read as 500.", report.Repairs[1].Message);
             Assert.EndsWith(
                 "has a number that is not finite, 'NaN' in its group 10; it was left out.",
@@ -638,13 +642,23 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Equal(DxfRepairKind.NonFiniteNumber, Assert.Single(found.Repairs).Kind);
             Assert.False(found.Repairs[0].IsFixed);
+            Assert.True(found.Repairs[0].IsFixable);
+            Assert.Equal(DxfRepairAction.Reported, found.Repairs[0].Action);
+            Assert.Equal("LINE", found.Repairs[0].ObjectType);
+            Assert.Equal(0, found.ErasedCount);
             Assert.Equal(before, open.ToText());
             Assert.Equal(lines, Model(open).OfType<DxfLine>().Count(l => !l.IsErased));
 
             DxfRepairReport fixedReport = open.Audit(true);
 
             Assert.True(fixedReport.Repairs[0].IsFixed);
+            Assert.True(fixedReport.Repairs[0].IsFixable);
+            Assert.Equal(DxfRepairAction.Erased, fixedReport.Repairs[0].Action);
+            Assert.Equal("LINE", fixedReport.Repairs[0].ObjectType);
+            Assert.Equal(1, fixedReport.FixedCount);
+            Assert.Equal(1, fixedReport.ErasedCount);
             Assert.Equal(lines - 1, Model(open).OfType<DxfLine>().Count(l => !l.IsErased));
+            Assert.Empty(open.Audit(false).Repairs);
         }
 
         [Fact]
@@ -722,6 +736,336 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.DoesNotContain("ACAD_GROUP", db.ToText());
             Intact(db);
             Rereads(db);
+        }
+
+        private static void SetHandseed(List<string> records, string seed)
+        {
+            int header = Nth(records, "SECTION", 0);
+            string current = ValueOf(
+                records[header].Substring(records[header].IndexOf("$HANDSEED", StringComparison.Ordinal) - 1),
+                5
+            );
+            records[header] = records[header].Replace("$HANDSEED\n  5\n" + current, "$HANDSEED\n  5\n" + seed);
+        }
+
+        [Fact]
+        public void DictionaryEntriesPointingAtMissingHandles_AreFoundAndRemovedByAudit()
+        {
+            string xrecHandle = "EEE1";
+            string text = Damaged(r =>
+            {
+                SetHandseed(r, "FFFF");
+
+                int root = Nth(r, "DICTIONARY", 0);
+                r[root] = r[root] + "  3\nBAD_ROOT\n350\nFAB1\n";
+
+                int groupDict = Nth(r, "DICTIONARY", 1);
+                string groupDictHandle = ValueOf(r[groupDict], 5);
+                r[groupDict] =
+                    r[groupDict]
+                    + "  3\nGOOD_ENTRY\n350\n"
+                    + xrecHandle
+                    + "\n  3\nBAD_GRP\n350\nFACE\n  3\nBAD_HARD\n360\nFAB2\n  3\nZERO_GRP\n350\n0\n";
+
+                int plotDict = Nth(r, "ACDBDICTIONARYWDFLT", 0);
+                int marker = r[plotDict].IndexOf("100\nAcDbDictionaryWithDefault\n", StringComparison.Ordinal);
+                r[plotDict] =
+                    r[plotDict].Substring(0, marker) + "  3\nBAD_WDF\n350\nFAB0\n" + r[plotDict].Substring(marker);
+
+                int objectsEnd = r.Count - 2;
+                r.Insert(
+                    objectsEnd,
+                    "  0\nXRECORD\n  5\n"
+                        + xrecHandle
+                        + "\n330\n"
+                        + groupDictHandle
+                        + "\n100\nAcDbXrecord\n280\n1\n  1\nkeep\n"
+                );
+                return r;
+            });
+
+            DxfDatabase open = Opened(Encoding.UTF8.GetBytes(text));
+            string before = open.ToText();
+
+            DxfRepairReport found = open.Audit(false);
+
+            Assert.Equal(5, found.Count);
+            Assert.Equal(0, found.FixedCount);
+            Assert.Equal(0, found.ErasedCount);
+            Assert.All(found.Repairs, r => Assert.Equal(DxfRepairKind.BrokenDictionaryEntry, r.Kind));
+            Assert.All(found.Repairs, r => Assert.Equal(DxfRepairAction.Reported, r.Action));
+            Assert.All(found.Repairs, r => Assert.True(r.IsFixable));
+            Assert.All(found.Repairs, r => Assert.False(r.IsFixed));
+            Assert.Contains(found.Repairs, r =>
+                r.ObjectType == "DICTIONARY" && r.EntryName == "BAD_GRP" && r.TargetHandle == "FACE"
+            );
+            Assert.Contains(found.Repairs, r =>
+                r.ObjectType == "DICTIONARY" && r.EntryName == "ZERO_GRP" && r.TargetHandle == "0"
+            );
+            Assert.Contains(found.Repairs, r =>
+                r.ObjectType == "ACDBDICTIONARYWDFLT" && r.EntryName == "BAD_WDF" && r.TargetHandle == "FAB0"
+            );
+            Assert.Equal(before, open.ToText());
+
+            DxfRepairReport fixedReport = open.Audit(true);
+
+            Assert.Equal(5, fixedReport.Count);
+            Assert.Equal(5, fixedReport.FixedCount);
+            Assert.Equal(0, fixedReport.ErasedCount);
+            Assert.All(fixedReport.Repairs, r => Assert.Equal(DxfRepairKind.BrokenDictionaryEntry, r.Kind));
+            Assert.All(fixedReport.Repairs, r => Assert.Equal(DxfRepairAction.EntryRemoved, r.Action));
+            Assert.All(fixedReport.Repairs, r => Assert.True(r.IsFixed));
+
+            string after = open.ToText();
+            Assert.DoesNotContain("BAD_ROOT", after);
+            Assert.DoesNotContain("BAD_GRP", after);
+            Assert.DoesNotContain("BAD_HARD", after);
+            Assert.DoesNotContain("ZERO_GRP", after);
+            Assert.DoesNotContain("BAD_WDF", after);
+            Assert.Contains("GOOD_ENTRY", after);
+
+            Assert.Empty(open.Audit(false).Repairs);
+            Intact(open);
+            Rereads(open);
+        }
+
+        [Fact]
+        public void AnAuditThatFixes_RepairsDuplicateHandlesAndOwnedFollowersInPlace()
+        {
+            string lwpolyline = null;
+            string text = Damaged(r =>
+            {
+                lwpolyline = ValueOf(r[Nth(r, "LWPOLYLINE")], 5);
+                int polyline = Nth(r, "POLYLINE");
+                string old = ValueOf(r[polyline], 5);
+
+                for (int i = polyline; i < polyline + 5; i++)
+                {
+                    r[i] = r[i]
+                        .Replace("\n  5\n" + old + "\n", "\n  5\n" + lwpolyline + "\n")
+                        .Replace("\n330\n" + old + "\n", "\n330\n" + lwpolyline + "\n");
+                }
+
+                return r;
+            });
+
+            DxfDatabase open = Opened(Encoding.UTF8.GetBytes(text));
+            DxfPolyline2d poly = Assert.Single(Model(open).OfType<DxfPolyline2d>());
+            Assert.Equal(lwpolyline, poly.Handle);
+            string before = open.ToText();
+
+            DxfRepairReport found = open.Audit(false);
+
+            Assert.Equal(
+                new[]
+                {
+                    DxfRepairKind.DuplicateHandle,
+                    DxfRepairKind.BadOwner,
+                    DxfRepairKind.BadOwner,
+                    DxfRepairKind.BadOwner,
+                    DxfRepairKind.BadOwner,
+                },
+                found.Repairs.Select(r => r.Kind).ToArray()
+            );
+            Assert.Equal(0, found.FixedCount);
+            Assert.Equal(0, found.ErasedCount);
+            Assert.All(found.Repairs, r => Assert.True(r.IsFixable));
+            Assert.All(found.Repairs, r => Assert.Equal(DxfRepairAction.Reported, r.Action));
+            Assert.Equal("POLYLINE", found.Repairs[0].ObjectType);
+            Assert.Equal(lwpolyline, found.Repairs[0].Handle);
+            Assert.Equal(before, open.ToText());
+
+            DxfRepairReport fixedReport = open.Audit(true);
+
+            Assert.Equal(5, fixedReport.Count);
+            Assert.Equal(5, fixedReport.FixedCount);
+            Assert.Equal(0, fixedReport.ErasedCount);
+            Assert.All(fixedReport.Repairs, r => Assert.Equal(DxfRepairAction.Fixed, r.Action));
+            Assert.Equal(lwpolyline, Assert.Single(Model(open).OfType<DxfPolyline>()).Handle);
+            Assert.NotEqual(lwpolyline, poly.Handle);
+            Assert.Equal(poly.Handle, fixedReport.Repairs[0].TargetHandle);
+            Assert.Empty(open.Audit(false).Repairs);
+            Intact(open);
+            Rereads(open);
+        }
+
+        [Fact]
+        public void AnAuditThatFixes_RepairsMissingHandleAndLowHandseedInPlace()
+        {
+            string text = Damaged(r =>
+            {
+                int line = Nth(r, "LINE", 4);
+                r[line] = Group(r[line], 5, null);
+                SetHandseed(r, "1");
+                return r;
+            });
+
+            DxfDatabase open = Opened(Encoding.UTF8.GetBytes(text));
+            string before = open.ToText();
+
+            DxfRepairReport found = open.Audit(false);
+
+            Assert.Equal(
+                new[] { DxfRepairKind.MissingHandle, DxfRepairKind.HandseedTooLow },
+                found.Repairs.Select(r => r.Kind).ToArray()
+            );
+            Assert.Equal(0, found.FixedCount);
+            Assert.Equal(0, found.ErasedCount);
+            Assert.All(found.Repairs, r => Assert.True(r.IsFixable));
+            Assert.Equal("LINE", found.Repairs[0].ObjectType);
+            Assert.Equal("1", found.Repairs[1].TargetHandle);
+            Assert.Equal(before, open.ToText());
+
+            DxfRepairReport fixedReport = open.Audit(true);
+
+            Assert.Equal(2, fixedReport.Count);
+            Assert.Equal(2, fixedReport.FixedCount);
+            Assert.Equal(0, fixedReport.ErasedCount);
+            Assert.All(fixedReport.Repairs, r => Assert.Equal(DxfRepairAction.Fixed, r.Action));
+            Assert.NotNull(fixedReport.Repairs[0].TargetHandle);
+            Assert.Equal(
+                3,
+                Model(open).OfType<DxfLine>().Select(l => l.Handle).Where(h => h != null).Distinct().Count()
+            );
+            Assert.NotEqual("1", open.Handseed);
+            Assert.Empty(open.Audit(false).Repairs);
+            Intact(open);
+            Rereads(open);
+        }
+
+        [Fact]
+        public void AnAuditThatFixes_RepairsBadOwnerInPlace_AndLeavesOrphanObjectUnfixed()
+        {
+            string text = Damaged(r =>
+            {
+                SetHandseed(r, "FFFF");
+                int line = Nth(r, "LINE", 3);
+                r[line] = Group(r[line], 330, "FFFFF");
+                int objectsEnd = r.Count - 2;
+                r.Insert(objectsEnd, "  0\nDICTIONARY\n  5\nEEE2\n330\nDEAD\n100\nAcDbDictionary\n281\n1\n");
+                return r;
+            });
+
+            DxfDatabase open = Opened(Encoding.UTF8.GetBytes(text));
+            string before = open.ToText();
+
+            DxfRepairReport found = open.Audit(false);
+
+            Assert.Equal(
+                new[] { DxfRepairKind.BadOwner, DxfRepairKind.BadOwner },
+                found.Repairs.Select(r => r.Kind).ToArray()
+            );
+            Assert.Equal(0, found.FixedCount);
+            Assert.True(found.Repairs[0].IsFixable);
+            Assert.False(found.Repairs[1].IsFixable);
+            Assert.Equal("FFFFF", found.Repairs[0].TargetHandle);
+            Assert.Equal("DEAD", found.Repairs[1].TargetHandle);
+            Assert.Equal(before, open.ToText());
+
+            DxfRepairReport fixedReport = open.Audit(true);
+
+            Assert.Equal(2, fixedReport.Count);
+            Assert.Equal(1, fixedReport.FixedCount);
+            Assert.Equal(0, fixedReport.ErasedCount);
+            Assert.True(fixedReport.Repairs[0].IsFixed);
+            Assert.Equal(DxfRepairAction.Fixed, fixedReport.Repairs[0].Action);
+            Assert.False(fixedReport.Repairs[1].IsFixed);
+            Assert.Equal(DxfRepairAction.Reported, fixedReport.Repairs[1].Action);
+
+            DxfRepairReport after = open.Audit(false);
+            DxfRepair remaining = Assert.Single(after.Repairs);
+            Assert.Equal(DxfRepairKind.BadOwner, remaining.Kind);
+            Assert.Equal("EEE2", remaining.Handle);
+            Assert.False(remaining.IsFixable);
+            Intact(open);
+        }
+
+        [Fact]
+        public void AnAuditThatFixes_ReportsErasedCount_AndFixesStructuralAndDictionaryFaultsTogether()
+        {
+            string text = Damaged(r =>
+            {
+                SetHandseed(r, "1");
+                r[Nth(r, "LINE", 2)] = Group(r[Nth(r, "LINE", 2)], 5, null);
+                r[Nth(r, "LINE", 3)] = Group(r[Nth(r, "LINE", 3)], 330, "FFFFF");
+                r[Nth(r, "LINE", 4)] = Group(r[Nth(r, "LINE", 4)], 10, "NaN");
+                int groupDict = Nth(r, "DICTIONARY", 1);
+                r[groupDict] = r[groupDict] + "  3\nBAD_GRP\n350\nFACE\n";
+                return r;
+            });
+
+            DxfDatabase open = Opened(Encoding.UTF8.GetBytes(text));
+
+            DxfRepairReport found = open.Audit(false);
+            Assert.Equal(5, found.Count);
+            Assert.Equal(0, found.FixedCount);
+            Assert.Equal(0, found.ErasedCount);
+            Assert.All(found.Repairs, r => Assert.True(r.IsFixable));
+
+            DxfRepairReport fixedReport = open.Audit(true);
+            Assert.Equal(5, fixedReport.Count);
+            Assert.Equal(5, fixedReport.FixedCount);
+            Assert.Equal(1, fixedReport.ErasedCount);
+            Assert.Single(fixedReport.Repairs, r => r.Action == DxfRepairAction.Erased);
+            Assert.Single(fixedReport.Repairs, r => r.Action == DxfRepairAction.EntryRemoved);
+            Assert.Equal(3, fixedReport.Repairs.Count(r => r.Action == DxfRepairAction.Fixed));
+
+            Assert.Empty(open.Audit(false).Repairs);
+            Intact(open, lines: 2);
+            Rereads(open);
+        }
+
+        [Fact]
+        public void AnAuditThatFixes_RepairsDictionaryWithMissingHandle_DimstyleMissingHandle_LayerBadOwner_AndPreEditedEntity()
+        {
+            string text = Damaged(r =>
+            {
+                int dimstyle = Nth(r, "DIMSTYLE", 0);
+                r[dimstyle] = Group(r[dimstyle], 105, null);
+
+                int layer = Nth(r, "LAYER", 0);
+                r[layer] = Group(r[layer], 330, "FFFFF");
+
+                int line = Nth(r, "LINE", 3);
+                r[line] = Group(r[line], 330, "FFFFE");
+
+                int groupDict = Nth(r, "DICTIONARY", 1);
+                r[groupDict] = Group(r[groupDict], 5, null) + "  3\nBAD_GRP\n350\nFACE\n";
+                return r;
+            });
+
+            DxfDatabase open = Opened(Encoding.UTF8.GetBytes(text));
+
+            // Pre-edit the bad-owner LINE so its DxfItem holds a live Piece before Audit(true) runs.
+            DxfLine editedLine = Model(open).OfType<DxfLine>().ElementAt(1);
+            editedLine.ColorIndex = 1;
+
+            DxfRepairReport fixedReport = open.Audit(true);
+
+            Assert.Contains(fixedReport.Repairs, r =>
+                r.Kind == DxfRepairKind.MissingHandle && r.ObjectType == "DIMSTYLE" && r.IsFixed
+            );
+            Assert.Contains(fixedReport.Repairs, r =>
+                r.Kind == DxfRepairKind.BadOwner && r.ObjectType == "LAYER" && r.IsFixed
+            );
+            Assert.Contains(fixedReport.Repairs, r =>
+                r.Kind == DxfRepairKind.BadOwner && r.ObjectType == "LINE" && r.IsFixed
+            );
+            Assert.Contains(fixedReport.Repairs, r =>
+                r.Kind == DxfRepairKind.MissingHandle && r.ObjectType == "DICTIONARY" && r.IsFixed
+            );
+            Assert.Contains(fixedReport.Repairs, r =>
+                r.Kind == DxfRepairKind.BrokenDictionaryEntry
+                && r.EntryName == "BAD_GRP"
+                && r.TargetHandle == "FACE"
+                && r.Action == DxfRepairAction.EntryRemoved
+            );
+            Assert.Equal(1, editedLine.ColorIndex);
+            Assert.DoesNotContain("BAD_GRP", open.ToText());
+
+            Assert.Empty(open.Audit(false).Repairs);
+            Intact(open);
+            Rereads(open);
         }
 
         [Fact]

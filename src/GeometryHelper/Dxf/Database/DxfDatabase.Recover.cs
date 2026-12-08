@@ -86,35 +86,65 @@ namespace GeometryHelper.Dxf
         /// <returns>What was found, each fixed or not.</returns>
         /// <remarks>
         /// <para>
-        /// Fixed where asked: a layer, linetype, text style or dimension style an entity names that its table lacks is added
+        /// Fixed where asked: a handle two records have or one missing is given a new one, an owner that names nothing is
+        /// pointed at the block, table or polyline the record stands in, and a <c>$HANDSEED</c> too low or missing is raised
+        /// above every handle; a layer, linetype, text style or dimension style an entity names that its table lacks is added
         /// with the defaults (a linetype drawn solid); a number of an entity's own record that is no number is given the number
         /// it begins with, or nought, and the count of a LWPOLYLINE's vertices or a HATCH's boundary paths set to their number;
-        /// an entity with a number that is not finite is erased; a broken entry of a dictionary (a name with no pointer, a
-        /// pointer with no name or one that is not a handle) is taken out. A drawing whose line 0 to 100 stands on the layer
-        /// WALLS, which its layer table does not list, gives one error, and fixed, the layer WALLS of colour 7 and the linetype
-        /// Continuous.
+        /// an entity with a number that is not finite is erased (counted in <see cref="DxfRepairReport.ErasedCount"/>); a broken
+        /// or dangling entry of a dictionary (a name with no pointer, a pointer with no name, one that is not a handle, or one
+        /// pointing at a handle no record holds) is taken out. A drawing whose line 0 to 100 stands on the layer WALLS, which
+        /// its layer table does not list, gives one error, and fixed, the layer WALLS of colour 7 and the linetype Continuous.
         /// </para>
         /// <para>
-        /// Found and not fixed here: an INSERT of a block not defined and an entity of a type neither AutoCAD's own nor named in
-        /// the CLASSES section, both kept; and what the file itself would need written again, a handle two records have, an
-        /// owner that names nothing, a <c>$HANDSEED</c> too low, a number of a vertex or an attribute that is no number, which
-        /// <see cref="Recover(string, out DxfRepairReport)"/> fixes as it reads the saved drawing again.
+        /// Found and not fixed here: an INSERT of a block not defined, an entity of a type neither AutoCAD's own nor named in
+        /// the CLASSES section, and an orphan object whose owner names nothing with no container to point it at, all kept; and
+        /// what the file itself would need written again, such as sections out of order, missing ENDBLK/SEQEND records, or a
+        /// number of a vertex or an attribute that is no number, which <see cref="Recover(string, out DxfRepairReport)"/> fixes
+        /// as it reads the saved drawing again.
         /// </para>
         /// </remarks>
         public DxfRepairReport Audit(bool fix)
         {
             var repairs = new List<DxfRepair>();
+            DxfRecovery recovery;
 
             using (var saved = new MemoryStream())
             {
-                Save(saved);
-                DxfRecovery.Run(saved.GetBuffer(), (int)saved.Length, false, false, repairs);
+                File.Save(saved);
+                recovery = DxfRecovery.RunAudit(saved.GetBuffer(), (int)saved.Length, fix, repairs);
+            }
+
+            if (fix && (recovery.RecordEdits.Count > 0 || recovery.NewHandseed != 0))
+            {
+                File.ApplyAuditRepairs(recovery.RecordEdits, recovery.NewHandseed, recovery.MaxHandle);
+                RefreshTableHeaders();
             }
 
             AuditObjects(fix, repairs);
             var report = new DxfRepairReport(repairs);
             Said("audited" + (fix ? " and fixed" : string.Empty), report);
             return report;
+        }
+
+        private void RefreshTableHeaders()
+        {
+            DxfSymbolTable[] symbolTables =
+            {
+                _blockTable,
+                _layerTable,
+                _linetypeTable,
+                _textStyleTable,
+                _dimStyleTable,
+                _ucsTable,
+                _viewTable,
+                _viewportTable,
+            };
+
+            foreach (DxfSymbolTable table in symbolTables)
+            {
+                table?.Item?.Changed(table.Item.Type);
+            }
         }
 
         private static DxfDatabase Recover(byte[] bytes, int length, string source, out DxfRepairReport report)
@@ -276,7 +306,10 @@ namespace GeometryHelper.Dxf
                                         + (fix ? "; it was erased." : "."),
                                     0,
                                     item.Handle,
-                                    fix
+                                    fix,
+                                    fix ? DxfRepairAction.Erased : DxfRepairAction.Reported,
+                                    true,
+                                    item.Type
                                 )
                             );
                             if (fix)
@@ -286,7 +319,8 @@ namespace GeometryHelper.Dxf
                             break;
                         }
 
-                        bool own = wrong.Item1 == 0 && fix;
+                        bool fixable = wrong.Item1 == 0;
+                        bool own = fixable && fix;
                         string said =
                             wrong.Item5 == DxfRepairKind.BadNumber
                                 ? " no number, '" + wrong.Item4.Trim() + "'"
@@ -301,7 +335,10 @@ namespace GeometryHelper.Dxf
                                 name + where + said + (own ? "; it was set to " + wrong.Item6 + "." : "."),
                                 0,
                                 item.Handle,
-                                own
+                                own,
+                                own ? DxfRepairAction.Fixed : DxfRepairAction.Reported,
+                                fixable,
+                                item.Type
                             )
                         );
 
@@ -329,7 +366,10 @@ namespace GeometryHelper.Dxf
                                     + ", which the drawing does not define; it was kept, drawing nothing.",
                                 0,
                                 item.Handle,
-                                false
+                                false,
+                                DxfRepairAction.Reported,
+                                false,
+                                item.Type
                             )
                         );
                     }
@@ -343,7 +383,10 @@ namespace GeometryHelper.Dxf
                                     + " is of a type neither AutoCAD's own nor named in the CLASSES section; it was kept as it is.",
                                 0,
                                 item.Handle,
-                                false
+                                false,
+                                DxfRepairAction.Reported,
+                                false,
+                                item.Type
                             )
                         );
                     }
@@ -353,6 +396,7 @@ namespace GeometryHelper.Dxf
             foreach (MissingName need in missing)
             {
                 string fixedBy = fix ? Add(need) : null;
+                bool added = fixedBy == string.Empty;
                 repairs.Add(
                     new DxfRepair(
                         need.Kind,
@@ -367,13 +411,15 @@ namespace GeometryHelper.Dxf
                             + need.First
                             + "), is not in its table"
                             + (
-                                fixedBy == string.Empty ? "; it was added."
+                                added ? "; it was added."
                                 : fixedBy != null ? "; it could not be added: " + fixedBy
                                 : "."
                             ),
                         0,
                         null,
-                        fixedBy == string.Empty
+                        added,
+                        added ? DxfRepairAction.Fixed : DxfRepairAction.Reported,
+                        !fix || added
                     )
                 );
             }
@@ -382,9 +428,17 @@ namespace GeometryHelper.Dxf
 
             foreach (Tuple<DxfItem, int, int, string, string> entry in File.BrokenEntries())
             {
+                bool missingTarget =
+                    entry.Item5 != null && DxfRecovery.TryHex(entry.Item5, out ulong pointed) && pointed != 0;
                 string said =
                     entry.Item4 == null ? "A pointer " + entry.Item5 + " with no name before it"
                     : entry.Item5 == null ? "The entry " + entry.Item4 + " with no pointer after it"
+                    : missingTarget
+                        ? "The entry "
+                            + entry.Item4
+                            + " that points at the handle "
+                            + entry.Item5
+                            + ", which no record has,"
                     : "The entry " + entry.Item4 + " that points at '" + entry.Item5 + "', which is not a handle,";
                 repairs.Add(
                     new DxfRepair(
@@ -392,7 +446,12 @@ namespace GeometryHelper.Dxf
                         said + " stands in the dictionary " + entry.Item1.Handle + (fix ? "; it was taken out." : "."),
                         0,
                         entry.Item1.Handle,
-                        fix
+                        fix,
+                        fix ? DxfRepairAction.EntryRemoved : DxfRepairAction.Reported,
+                        true,
+                        entry.Item1.Type,
+                        entry.Item4,
+                        entry.Item5
                     )
                 );
 
