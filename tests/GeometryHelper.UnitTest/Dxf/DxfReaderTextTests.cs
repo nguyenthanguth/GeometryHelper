@@ -192,7 +192,8 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("50%%%d", "50%d")]
         [InlineData("%%065%%066%%067", "ABC")]
         [InlineData("%%u under %%o over", "%%u under %%o over")]
-        [InlineData("%%12 two digits", "%%12 two digits")]
+        // AutoCAD 2021 textbox h=10: "%%12 two" equals chr(12)+" two" (romans w=40.952381, arial w=35.579809).
+        [InlineData("%%12 two digits", "\u000C two digits")]
         [InlineData("ends %%", "ends %%")]
         public void APerCentSignAndACharacterByItsCode_AreReadAsAutoCadReadsThem(string written, string expected)
         {

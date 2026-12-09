@@ -220,10 +220,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A text with its special characters read as AutoCAD reads them, from the left: %%c, %%d and %%p, of either case, the
-        /// diameter sign U+2205, the degree and the plus-minus signs; in a TEXT, %%% a per cent sign and %%nnn, three digits,
-        /// the character of that code, where an MTEXT keeps both as written, as AutoCAD 2021 reads and draws them; any other
-        /// %% is kept as written, with the letter after it.
+        /// A text with its special characters read as AutoCAD reads them, from the left: %%c, %%d and %%p, of either
+        /// case, the diameter sign U+2205, the degree and the plus-minus signs; in a TEXT, %%% a per cent sign and
+        /// %%nnn, one to three digits, the character of that code (any further digits kept after it), where an MTEXT
+        /// keeps both as written, as AutoCAD 2021 reads and draws them; any other %% is kept as written, with the
+        /// letter after it.
         /// </summary>
         private static string Signs(string text, bool multiline)
         {
@@ -266,16 +267,19 @@ namespace GeometryHelper.Dxf
                         continue;
                 }
 
-                if (!multiline && i + 4 < text.Length && IsDigit(code) && IsDigit(text[i + 3]) && IsDigit(text[i + 4]))
+                if (!multiline && TryReadControlCodeNumber(text, i, out int number, out int consumed))
                 {
-                    int number = ((code - '0') * 100) + ((text[i + 3] - '0') * 10) + (text[i + 4] - '0');
-
                     if (number > 0)
                     {
                         read.Append((char)number);
-                        i += 5;
-                        continue;
                     }
+                    else
+                    {
+                        read.Append(text, i, consumed);
+                    }
+
+                    i += consumed;
+                    continue;
                 }
 
                 read.Append(text, i, 3);
@@ -283,6 +287,50 @@ namespace GeometryHelper.Dxf
             }
 
             return read.ToString();
+        }
+
+        /// <summary>
+        /// Reads a decimal character code of one to three ASCII digits after <c>%%</c> starting at
+        /// <paramref name="index"/>, as AutoCAD 2021 reads a TEXT control code: <c>%%6</c> is 6, <c>%%65</c> is 65
+        /// (<c>A</c>), <c>%%065A</c> is 65 followed by <c>A</c>, and <c>%%1234</c> takes the first three digits
+        /// (123, <c>{</c>) leaving <c>4</c>.
+        /// </summary>
+        internal static bool TryReadControlCodeNumber(string text, int index, out int number, out int consumed)
+        {
+            number = 0;
+            consumed = 0;
+
+            if (index + 2 >= text.Length || text[index] != '%' || text[index + 1] != '%')
+            {
+                return false;
+            }
+
+            int start = index + 2;
+            int limit = Math.Min(start + 3, text.Length);
+            int value = 0;
+            int digits = 0;
+
+            while (start + digits < limit)
+            {
+                char c = text[start + digits];
+
+                if (!IsDigit(c))
+                {
+                    break;
+                }
+
+                value = (value * 10) + (c - '0');
+                digits++;
+            }
+
+            if (digits == 0)
+            {
+                return false;
+            }
+
+            number = value;
+            consumed = 2 + digits;
+            return true;
         }
 
         private static bool IsDigit(char c) => c >= '0' && c <= '9';
