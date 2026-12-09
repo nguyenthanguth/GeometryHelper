@@ -80,11 +80,11 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The font of a style, and the big font beside it, null where the style names none or its font is a TrueType font,
         /// whose big font AutoCAD 2021 does not draw (check F3); null where it is not measured: a font of shapes, one written
-        /// down the page unless <paramref name="allowVertical"/> is true and the font is SHX (AutoCAD refuses vertical for
-        /// TrueType), one not found or not read, a big font, and a TrueType font that is not the face AutoCAD 2021 draws
-        /// the style in (check F2): one of another typeface, bold or italic than the style's <see cref="DxfFontDescriptor"/>
-        /// (arial.ttf for Arial bold, which AutoCAD draws in arialbd.ttf), or a collection of a style of no typeface, which
-        /// AutoCAD does not load.
+        /// down the page unless <paramref name="allowVertical"/> is true and the font is SHX (a TrueType style forced vertical
+        /// is left unmeasured; AutoCAD draws its letters horizontally and justifies by the vertical rule), one not found or not
+        /// read, a big font, and a TrueType font that is not the face AutoCAD 2021 draws the style in (check F2): one of
+        /// another typeface, bold or italic than the style's <see cref="DxfFontDescriptor"/> (arial.ttf for Arial bold, which
+        /// AutoCAD draws in arialbd.ttf), or a collection of a style of no typeface, which AutoCAD does not load.
         /// </summary>
         internal DxfFont FontOf(DxfTextStyleTableRecord style, out Big big, bool allowVertical = false)
         {
@@ -458,10 +458,11 @@ namespace GeometryHelper.Dxf
             string words,
             double height,
             double widthFactor,
-            bool vertical = false
+            bool vertical = false,
+            double slant = 0.0
         )
         {
-            var line = new DxfTextLine(font, vertical);
+            var line = new DxfTextLine(font, vertical, slant);
             bool drawn = big?.Font != null;
             List<int> numbers = drawn ? new List<int>() : null;
             int i = 0;

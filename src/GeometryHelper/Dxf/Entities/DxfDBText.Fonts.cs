@@ -26,23 +26,24 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                DxfTextLine line = Words(Height, WidthFactor, out _, out _, out _);
-                return line == null ? base.GeometricExtents : ExtentsOf(line);
+                DxfTextLine line = Words(Height, WidthFactor, out _, out _, out bool verticalStyle);
+                return line == null ? base.GeometricExtents : ExtentsOf(line, verticalStyle);
             }
         }
 
         /// <summary>
         /// The box the words <paramref name="line"/> holds fill as the text stands, as <see cref="GeometricExtents"/> gives it:
-        /// the box of their ink upright, its four corners slanted by <see cref="Oblique"/>, turned and placed at its
+        /// for horizontal text, the box of their ink upright with its four corners slanted by <see cref="Oblique"/>; for vertical
+        /// text, the box of their ink points already slanted by <see cref="Oblique"/>; turned and placed at its
         /// <see cref="Position"/>.
         /// </summary>
-        private GeoAabb3 ExtentsOf(DxfTextLine line)
+        private GeoAabb3 ExtentsOf(DxfTextLine line, bool verticalStyle = false)
         {
             GeoVector3 normal = Normal;
             GeoPoint3 position = Position;
             GeoPoint3 at = WorldToOcs(normal, position);
             double turn = Rotation;
-            double slant = Math.Tan(Oblique);
+            double slant = verticalStyle ? 0.0 : Math.Tan(Oblique);
             double cos = Math.Cos(turn);
             double sin = Math.Sin(turn);
             double minX = position.X,
@@ -147,7 +148,10 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            return font == null ? null : DxfFonts.Text(font, big, TextString, height, widthFactor, verticalStyle);
+            double slant = verticalStyle ? Math.Tan(Oblique) : 0.0;
+            return font == null
+                ? null
+                : DxfFonts.Text(font, big, TextString, height, widthFactor, verticalStyle, slant);
         }
 
         /// <summary>
@@ -501,7 +505,13 @@ namespace GeometryHelper.Dxf
             along = along.Divide(along.Length);
             up = up.Divide(up.Length);
             bool upright = DxfOcsTransform.AcrossUpright(along, normal, mirror);
-            bool verticalStyle = TextStyle != null && TextStyle.IsVertical;
+            DxfTextLine words = Words(
+                height,
+                WidthFactor,
+                out DxfFont font,
+                out DxfFonts.Big big,
+                out bool verticalStyle
+            );
 
             if (!verticalStyle && upright && middle)
             {
@@ -518,8 +528,6 @@ namespace GeometryHelper.Dxf
                     )
                 );
             }
-
-            DxfTextLine words = Words(height, WidthFactor, out DxfFont font, out DxfFonts.Big big, out _);
 
             if (words != null && font is DxfTrueTypeFont)
             {
@@ -637,8 +645,9 @@ namespace GeometryHelper.Dxf
         /// The height of an aligned text, or the width factor of a fitted one, its two points apart over the right of the box of
         /// its words (or over the downward reach <c>-bottom</c> for a vertical aligned text) gives the one it has, as AutoCAD 2021
         /// gives them (check F1a): "ABC" of txt.shx 4 high aligned on two points 30 apart is 11.25 high. Left as it is where its
-        /// words have no box, or reach no way along its axis, or its points are one, or a vertical text is fitted (which AutoCAD
-        /// does not support).
+        /// words have no box, or reach no way along its axis, or its points are one, or a vertical text is fitted (left as given;
+        /// AutoCAD 2021 multiplies group 41 by <c>(apart / -bottom)^2</c> on each fit: 2.25, 0.5625 and 9 for txt.shx "AB1" at
+        /// 60, 30 and 120 apart).
         /// </summary>
         private void Fit(
             DxfFont font,

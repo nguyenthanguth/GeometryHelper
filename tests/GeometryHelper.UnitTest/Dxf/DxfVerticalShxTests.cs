@@ -23,18 +23,117 @@ namespace GeometryHelper.UnitTest.Dxf
         private static readonly Tolerance Close = new Tolerance(1E-6, 1E-6);
 
         // Synthetic txt.shx-equivalent glyphs (above=6, below=2, modes=2):
-        // Horizontal: 'A'/'B' ink [0..4] x [0..6] advance (6,0); '1' ink [0..2] x [0..6] advance (4,0);
+        // Horizontal: 'A'/'B'/'H' ink [0..4] x [0..6] advance (6,0); '1' ink [0..2] x [0..6] advance (4,0);
         // 'g' ink [0..4] x [-2..4] advance (6,0); ' ' advance (6,0).
-        // Vertical (opcode 14 applied): 'A'/'B' ink [-2..2] x [-6..0] advance (0,-9); '1' ink [-1..1] x [-6..0] advance (0,-9);
+        // Vertical (opcode 14 applied): 'A' pointed apex (0,0) and shoulders (+-2,-4) ink [-2..2] x [-6..0] advance (0,-9);
+        // 'B' and 'H' ink [-2..2] x [-6..0] advance (0,-9); '1' apex (0,0) and base [-1..1] at y=-6 advance (0,-9);
         // 'g' ink [-2..2] x [-6..0] advance (0,-9); ' ' advance (0,-8).
         private static Dictionary<int, byte[]> TxtDualLetters() =>
             new Dictionary<int, byte[]>
             {
                 { ' ', new byte[] { 2, 0x60, 14, 8, 0xFA, 0xF8, 0 } },
                 { '?', new byte[] { 2, 14, 8, 0xFE, 0xFA, 1, 0x64, 0x30, 2, 0x6C, 0x20, 14, 8, 0xFD, 0xFD, 0 } },
-                { '1', new byte[] { 2, 14, 8, 0xFF, 0xFA, 1, 0x64, 0x20, 2, 0x6C, 0x20, 14, 8, 0xFD, 0xFD, 0 } },
-                { 'A', new byte[] { 2, 14, 8, 0xFE, 0xFA, 1, 0x64, 0x40, 2, 0x6C, 0x20, 14, 8, 0xFC, 0xFD, 0 } },
+                {
+                    '1',
+                    new byte[]
+                    {
+                        2,
+                        14,
+                        8,
+                        0xFF,
+                        0xFA,
+                        8,
+                        1,
+                        0,
+                        1,
+                        8,
+                        0,
+                        6,
+                        2,
+                        8,
+                        0xFF,
+                        0xFA,
+                        1,
+                        8,
+                        2,
+                        0,
+                        2,
+                        8,
+                        2,
+                        0,
+                        14,
+                        8,
+                        0xFD,
+                        0xFD,
+                        0,
+                    }
+                },
+                {
+                    'A',
+                    new byte[]
+                    {
+                        2,
+                        14,
+                        8,
+                        0xFE,
+                        0xFA,
+                        1,
+                        8,
+                        0,
+                        2,
+                        8,
+                        2,
+                        4,
+                        8,
+                        2,
+                        0xFC,
+                        8,
+                        0,
+                        0xFE,
+                        2,
+                        8,
+                        2,
+                        0,
+                        14,
+                        8,
+                        0xFC,
+                        0xFD,
+                        0,
+                    }
+                },
                 { 'B', new byte[] { 2, 14, 8, 0xFE, 0xFA, 1, 0x64, 0x40, 2, 0x6C, 0x20, 14, 8, 0xFC, 0xFD, 0 } },
+                {
+                    'H',
+                    new byte[]
+                    {
+                        2,
+                        14,
+                        8,
+                        0xFE,
+                        0xFA,
+                        1,
+                        8,
+                        0,
+                        6,
+                        2,
+                        8,
+                        4,
+                        0,
+                        1,
+                        8,
+                        0,
+                        0xFA,
+                        2,
+                        8,
+                        2,
+                        0,
+                        14,
+                        8,
+                        0xFC,
+                        0xFD,
+                        0,
+                    }
+                },
                 { 'g', new byte[] { 2, 14, 8, 0xFE, 0xFC, 1, 0x2C, 0x40, 0x64, 2, 0x4C, 0x20, 14, 8, 0xFC, 0xFB, 0 } },
             };
 
@@ -44,9 +143,10 @@ namespace GeometryHelper.UnitTest.Dxf
             {
                 { ' ', new byte[] { 2, 0x60, 0 } },
                 { '?', new byte[] { 2, 1, 0x64, 0x30, 2, 0x6C, 0x20, 0 } },
-                { '1', new byte[] { 2, 1, 0x64, 0x20, 2, 0x6C, 0x20, 0 } },
-                { 'A', new byte[] { 2, 1, 0x64, 0x40, 2, 0x6C, 0x20, 0 } },
+                { '1', new byte[] { 2, 8, 1, 0, 1, 8, 0, 6, 2, 8, 0xFF, 0xFA, 1, 8, 2, 0, 2, 8, 2, 0, 0 } },
+                { 'A', new byte[] { 2, 1, 8, 0, 2, 8, 2, 4, 8, 2, 0xFC, 8, 0, 0xFE, 2, 8, 2, 0, 0 } },
                 { 'B', new byte[] { 2, 1, 0x64, 0x40, 2, 0x6C, 0x20, 0 } },
+                { 'H', new byte[] { 2, 1, 8, 0, 6, 2, 8, 4, 0, 1, 8, 0, 0xFA, 2, 8, 2, 0, 0 } },
                 { 'g', new byte[] { 2, 1, 0x2C, 0x40, 0x64, 2, 0x4C, 0x20, 0 } },
             };
 
@@ -54,7 +154,9 @@ namespace GeometryHelper.UnitTest.Dxf
         // Vertical (opcode 14 applied, including push 5 / pop 6 / scale 3,4):
         // 'A': ink [-8..8] x [-21..0], advance (0,-30);
         // 'B': ink [-6.5..7.5] x [-21..0], advance (0,-30);
+        // 'W': top-right (10,0), ink [-10..10] x [-21..0], advance (0,-30);
         // '1': asymmetric ink [-4..1] x [-21..0], advance (0,-30);
+        // 'j': descender bottom-left (-4,-28), ink [-4..2] x [-28..0], advance (0,-36);
         // ' ': advance (0,-30).
         private static Dictionary<int, byte[]> RomansDualLetters() =>
             new Dictionary<int, byte[]>
@@ -135,6 +237,46 @@ namespace GeometryHelper.UnitTest.Dxf
                     }
                 },
                 {
+                    'W',
+                    new byte[]
+                    {
+                        2,
+                        14,
+                        8,
+                        0xF4,
+                        0xEB,
+                        14,
+                        5,
+                        8,
+                        2,
+                        21,
+                        1,
+                        8,
+                        5,
+                        0xEB,
+                        8,
+                        5,
+                        21,
+                        8,
+                        5,
+                        0xEB,
+                        8,
+                        5,
+                        21,
+                        2,
+                        8,
+                        2,
+                        0xEB,
+                        14,
+                        6,
+                        14,
+                        8,
+                        12,
+                        0xF7,
+                        0,
+                    }
+                },
+                {
                     '1',
                     new byte[]
                     {
@@ -162,6 +304,40 @@ namespace GeometryHelper.UnitTest.Dxf
                         8,
                         10,
                         0xF7,
+                        0,
+                    }
+                },
+                {
+                    'j',
+                    new byte[]
+                    {
+                        2,
+                        14,
+                        8,
+                        0xFB,
+                        0xEB,
+                        14,
+                        5,
+                        8,
+                        7,
+                        21,
+                        1,
+                        8,
+                        0,
+                        0xE4,
+                        8,
+                        0xFA,
+                        0,
+                        2,
+                        8,
+                        8,
+                        7,
+                        14,
+                        6,
+                        14,
+                        8,
+                        5,
+                        0xF1,
                         0,
                     }
                 },
@@ -430,6 +606,47 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void VerticalObliqueText_SlantsInkPointsItself_AsAutoCadDoes()
+        {
+            InFolder(folder =>
+            {
+                DxfDatabase db = DrawingWithVerticalStyles(folder);
+                double obl15 = Math.PI / 12.0;
+
+                // AutoCAD 2021 rv20 p4/p5: vertical text slants each ink point by y * tan(oblique) about the insertion point,
+                // rather than slanting the four corners of the upright box (horizontal text keeps box-corner slanting).
+                // txt.shx "AB1" height 10, oblique 15 deg, Left at (0,0): (-12.384634, -40) .. (1.547005, 0).
+                GeoAabb3 ab1 = AddText(db, "SV_TXT", "AB1", oblique: obl15).GeometricExtents;
+                Is(P(-12.384634363911576, -40.0), ab1.Min);
+                Is(P(1.5470053837925157, 0.0), ab1.Max);
+
+                // txt.shx "AB1" height 10, oblique 15 deg, Center at (100,50): 10 = (100, 70), EXT = (87.615366, 30) .. (101.547005, 70).
+                DxfDBText ab1Center = AddText(db, "SV_TXT", "AB1", 10.0, 1, 0, P(100, 50), oblique: obl15);
+                Is(P(100.0, 70.0), ab1Center.Position);
+                Is(P(87.615365636088424, 30.0), ab1Center.GeometricExtents.Min);
+                Is(P(101.54700538379252, 70.0), ab1Center.GeometricExtents.Max);
+
+                // txt.shx "A" height 10, oblique 15 deg: (-6.012825, -10) .. (1.547005, 0).
+                GeoAabb3 a = AddText(db, "SV_TXT", "A", oblique: obl15).GeometricExtents;
+                Is(P(-6.012825257244909, -10.0), a.Min);
+                Is(P(1.5470053837925157, 0.0), a.Max);
+
+                // txt.shx "H" height 10, oblique 15 deg: (-6.012825, -10) .. (3.333333, 0).
+                GeoAabb3 h = AddText(db, "SV_TXT", "H", oblique: obl15).GeometricExtents;
+                Is(P(-6.012825257244909, -10.0), h.Min);
+                Is(P(10.0 / 3.0, 0.0), h.Max);
+
+                // romans.shx "W1j" height 10, Right at (100, 50), width factor 1.5, oblique 15 deg (rv20 p4 OBL15WF15_ROM_R):
+                // 10 = (100, 91.904762), local TB = (-14.085490, -41.904762) .. (7.142857, 0),
+                // world EXT = (85.914510, 50) .. (107.142857, 91.904762).
+                DxfDBText w1j = AddText(db, "SV_ROM", "W1j", 10.0, 2, 0, P(100, 50), widthFactor: 1.5, oblique: obl15);
+                Is(P(100.0, 50.0 + (880.0 / 21.0)), w1j.Position);
+                Is(P(100.0 - 14.08548996844348, 50.0), w1j.GeometricExtents.Min);
+                Is(P(100.0 + (150.0 / 21.0), 50.0 + (880.0 / 21.0)), w1j.GeometricExtents.Max);
+            });
+        }
+
+        [Fact]
         public void VerticalRomansShxText_StacksDownwards_AndAlignsAsymmetricGlyphsAsAutoCad()
         {
             InFolder(folder =>
@@ -550,7 +767,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 Is(360.0 / 17.0, Aligned("A ", P(10, 50), P(10, -10)).Height);
                 Is(360.0 / 14.0, Aligned(" A", P(10, 50), P(10, -10)).Height);
 
-                // Fit (72 = 5) is not valid for vertical text; WidthFactor stays unchanged rather than diverging.
+                // Left as given; AutoCAD 2021 multiplies group 41 by (apart / -bottom)^2 on each fit
+                // ("AB1": 2.25, 0.5625 and 9 at 60, 30 and 120 apart; "A" at 60: 36; "AB" at 60: 5.76).
                 var fit = new DxfDBText
                 {
                     TextStyleName = "SV_TXT",
@@ -696,40 +914,54 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void VerticalTrueTypeStyle_IsNotMeasuredVertically()
+        public void VerticalTrueTypeStyle_IsLeftUnmeasuredAsKnownGap()
         {
-            // AutoCAD 2021 refuses vertical for TrueType styles (-STYLE never asks Vertical? for Arial).
-            // A TrueType style forced to IsVertical = true is not measured by DxfFonts.
-            string windowsFonts = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Fonts");
-
-            if (!File.Exists(Path.Combine(windowsFonts, "arial.ttf")))
-            {
-                return;
-            }
-
-            var db = new DxfDatabase("AC1032") { FontSearchPath = windowsFonts };
-            db.TextStyleTable.Add(
-                new DxfTextStyleTableRecord
+            // Known gap: AutoCAD 2021's -STYLE does not offer Vertical for TrueType, and when forced to 70 = 4 AutoCAD draws
+            // the letters horizontally and justifies by the vertical rule (Arial "AB1" centred on (100, 50) gives 10 = (100,
+            // 44.979536)). The library leaves forced-vertical TrueType text unmeasured, as before; using the in-code TrueType
+            // helper so the test runs deterministically without depending on system fonts.
+            InFolder(
+                folder =>
                 {
-                    Name = "SV_TTF",
-                    FileName = "arial.ttf",
-                    IsVertical = true,
-                }
+                    var db = new DxfDatabase("AC1032") { FontSearchPath = folder };
+                    db.TextStyleTable.Add(
+                        new DxfTextStyleTableRecord
+                        {
+                            Name = "SH_TTF",
+                            FileName = "gh.ttf",
+                            IsVertical = false,
+                        }
+                    );
+                    db.TextStyleTable.Add(
+                        new DxfTextStyleTableRecord
+                        {
+                            Name = "SV_TTF",
+                            FileName = "gh.ttf",
+                            IsVertical = true,
+                        }
+                    );
+                    var noFonts = new DxfDatabase("AC1032");
+                    noFonts.TextStyleTable.Add(
+                        new DxfTextStyleTableRecord
+                        {
+                            Name = "SV_TTF",
+                            FileName = "gh.ttf",
+                            IsVertical = true,
+                        }
+                    );
+
+                    // Confirm the same TrueType font IS measured horizontally, while forced-vertical stays unmeasured.
+                    DxfDBText horizontal = AddText(db, "SH_TTF", "AVH", 10.0, 1, 0, P(100, 50));
+                    Assert.NotEqual(0.0, horizontal.Position.X);
+
+                    DxfDBText vertical = AddText(db, "SV_TTF", "AVH", 10.0, 1, 0, P(100, 50));
+                    DxfDBText unmeasured = AddText(noFonts, "SV_TTF", "AVH", 10.0, 1, 0, P(100, 50));
+                    Is(unmeasured.Position, vertical.Position);
+                    Is(unmeasured.GeometricExtents.Min, vertical.GeometricExtents.Min);
+                    Is(unmeasured.GeometricExtents.Max, vertical.GeometricExtents.Max);
+                },
+                F("gh.ttf", TrueTypeFile.Font(TrueTypeFile.Letters()))
             );
-            var noFonts = new DxfDatabase("AC1032");
-            noFonts.TextStyleTable.Add(
-                new DxfTextStyleTableRecord
-                {
-                    Name = "SV_TTF",
-                    FileName = "arial.ttf",
-                    IsVertical = true,
-                }
-            );
-            DxfDBText text = AddText(db, "SV_TTF", "AB1", 10.0, 1, 0, P(100, 50));
-            DxfDBText unmeasured = AddText(noFonts, "SV_TTF", "AB1", 10.0, 1, 0, P(100, 50));
-            Is(unmeasured.Position, text.Position);
-            Is(unmeasured.GeometricExtents.Min, text.GeometricExtents.Min);
-            Is(unmeasured.GeometricExtents.Max, text.GeometricExtents.Max);
         }
 
         [Fact]
@@ -744,7 +976,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 Is(empty.Position, empty.GeometricExtents.Min);
                 Is(empty.Position, empty.GeometricExtents.Max);
 
-                // MTEXT on a vertical style stays unmeasured by horizontal DxfMTextLayout (ActualWidth remains 0).
+                // Known gap: MTEXT with drawing direction 5 ("ByStyle") on a vertical style is laid out vertically by AutoCAD
+                // (txt.shx "AB1" height 10 gives 42 = 6.666667 and 43 = 40; romans.shx gives 43 = 38.571429). The library leaves
+                // vertical MTEXT unmeasured by DxfMTextLayout, as before.
                 var mtext = new DxfMText
                 {
                     TextStyleName = "SV_TXT",

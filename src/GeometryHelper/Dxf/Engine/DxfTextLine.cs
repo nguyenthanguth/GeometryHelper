@@ -13,6 +13,7 @@ namespace GeometryHelper.Dxf
     {
         private readonly DxfFont _font;
         private readonly bool _vertical;
+        private readonly double _slant;
 
         // The ink up to the last letter that is no space, for the width of an MTEXT, which leaves the spaces after it out.
         private bool _wordsInked;
@@ -48,10 +49,11 @@ namespace GeometryHelper.Dxf
         private double _penLow;
         private double _penHigh;
 
-        internal DxfTextLine(DxfFont font, bool vertical = false)
+        internal DxfTextLine(DxfFont font, bool vertical = false, double slant = 0.0)
         {
             _font = font;
             _vertical = vertical;
+            _slant = vertical ? slant : 0.0;
         }
 
         /// <summary>The pen's place along x after the last letter.</summary>
@@ -257,9 +259,14 @@ namespace GeometryHelper.Dxf
         /// <summary>Marks the line drawn beside a big font, which <see cref="AlignmentBox"/> boxes as AutoCAD 2021 boxes one (check F3).</summary>
         internal void BesideBig() => _besideBig = true;
 
-        /// <summary>Takes a point, in the drawing's units along the line, into the box of the ink.</summary>
+        /// <summary>Takes a point, in the drawing's units along the line, into the box of the ink (slanting by <see cref="_slant"/> for vertical text).</summary>
         internal void Dot(double x, double y)
         {
+            if (_vertical && _slant != 0.0)
+            {
+                x += y * _slant;
+            }
+
             if (!HasInk)
             {
                 InkLeft = InkRight = x;
