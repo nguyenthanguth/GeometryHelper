@@ -352,6 +352,41 @@ namespace GeometryHelper.Dwg
 
             flags |= _data.Bit() ? 1 : 0;
             bool hasUcs = _data.Bit();
+            double[] ucsOrigin = null;
+            double[] ucsXAxis = null;
+            double[] ucsYAxis = null;
+            double elevation = 0.0;
+            int ortho = 0;
+
+            if (hasUcs)
+            {
+                ucsOrigin = _data.Point3();
+                ucsXAxis = _data.Point3();
+                ucsYAxis = _data.Point3();
+                elevation = _data.BitDouble();
+                ortho = _data.BitShort();
+            }
+
+            H();
+            int cameraPlottable = 0;
+
+            if (R2007Plus)
+            {
+                cameraPlottable = _data.Bit() ? 1 : 0;
+                H();
+                H();
+                H();
+            }
+
+            ulong namedUcs = 0;
+            ulong baseUcs = 0;
+
+            if (hasUcs)
+            {
+                namedUcs = H();
+                baseUcs = H();
+            }
+
             _object.Add(70, flags);
             _object.Add(40, height);
             _object.AddPoint(10, centre);
@@ -368,33 +403,27 @@ namespace GeometryHelper.Dwg
 
             if (hasUcs)
             {
-                _object.AddPoint(110, _data.Point3());
-                _object.AddPoint(111, _data.Point3());
-                _object.AddPoint(112, _data.Point3());
-                double elevation = _data.BitDouble();
-                _object.Add(79, _data.BitShort());
+                _object.AddPoint(110, ucsOrigin);
+                _object.AddPoint(111, ucsXAxis);
+                _object.AddPoint(112, ucsYAxis);
+
+                if (namedUcs != 0)
+                {
+                    _object.Add(345, namedUcs);
+                }
+
+                if (baseUcs != 0)
+                {
+                    _object.Add(346, baseUcs);
+                }
+
+                _object.Add(79, ortho);
                 _object.Add(146, elevation);
             }
 
-            H();
-
             if (R2007Plus)
             {
-                _object.Add(73, _data.Bit() ? 1 : 0);
-                H();
-                H();
-                H();
-            }
-
-            if (hasUcs)
-            {
-                H();
-                ulong named = H();
-
-                if (named != 0)
-                {
-                    _object.Add(345, named);
-                }
+                _object.Add(73, cameraPlottable);
             }
         }
 

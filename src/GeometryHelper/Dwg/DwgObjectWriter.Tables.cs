@@ -473,8 +473,8 @@ namespace GeometryHelper.Dwg
 
             if (hasUcs)
             {
-                H(5, 0);
                 H(5, view.Handle(345));
+                H(5, view.Handle(346));
             }
 
             if (R2007Plus)

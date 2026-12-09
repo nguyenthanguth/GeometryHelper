@@ -22,22 +22,60 @@ namespace GeometryHelper.Dxf
     /// still shows its corner 20 by 20 in from its lower left, in whatever place it is moved to.
     /// </para>
     /// <para>
-    /// A clip turned inside out (XCLIP Invert) is kept as AutoCAD keeps it: a polygon that goes round the outside of the block
-    /// and in along a slit to the boundary and round that, so that what the polygon holds is the part cut away.
+    /// A clip turned inside out (<see cref="IsInverted"/>, XCLIP Invert) is persisted as AutoCAD 2021 persists it across every
+    /// DXF and DWG version from R2000 to R2018: groups 10 and 20 store the slit (keyhole) polygon wrapping the block's extents
+    /// (5% margin, slit width 4E-5) so readers without round-trip support still clip the outside, while the filter's extension
+    /// dictionary entry <c>ACAD_XREC_ROUNDTRIP</c> stores <c>102 = ACAD_INVERTEDCLIP_ROUNDTRIP</c> (the plain boundary exposed
+    /// by <see cref="InvertedBoundary"/>) and <c>102 = ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE</c> (matching the stored groups 10
+    /// and 20 within AutoCAD's 1E-10 point tolerance). Group 290 is never written to DXF or DWG files because AutoCAD 2021
+    /// discards DXF files containing 290 inside SPATIAL_FILTER (ErrorStatus=53), though a foreign 290 is read defensively.
     /// </para>
     /// </remarks>
     public sealed class DxfSpatialFilter : DxfDBObject
     {
         private const string Marker = "AcDbSpatialFilter";
+        private const string RoundtripEntry = "ACAD_XREC_ROUNDTRIP";
+        private const string InvertedRoundtripMarker = "ACAD_INVERTEDCLIP_ROUNDTRIP";
+        private const string InvertedCompareMarker = "ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE";
+
+        // AutoCAD 2021's ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE match threshold, measured in accoreconsole:
+        // perturbing a coordinate by 1E-9 yields (290 . 0), while 1E-10 yields (290 . 1) (AcGeContext::gTol.equalPoint).
+        private static readonly Tolerance CompareTolerance = new Tolerance(1E-10, 1E-10);
+
+        // Slit width, outer box margin and fallback room matching AutoCAD 2021's saved inverted SPATIAL_FILTER
+        // (verified against DXF 2000/2007/2018 on axis-aligned and rotated/scaled blocks).
+        private const double SlitWidth = 4E-5;
+        private const double OuterMargin = 0.05;
+        private const double OuterRoom = 0.04;
 
         internal DxfSpatialFilter(DxfItem item)
             : base(item) { }
 
         /// <summary>
-        /// Gets the points of the boundary in the clip coordinate system (groups 10 and 20 of 70 of them): two for a rectangle,
-        /// its opposite corners, three or more for a polygon.
+        /// Gets the points of the boundary stored in the record (groups 10 and 20 of 70 of them) in the clip coordinate system:
+        /// two for a rectangle, its opposite corners, three or more for a polygon, or the slit (keyhole) polygon wrapping the
+        /// block's extents for an inverted clip. For the un-inverted plain boundary of an inverted clip, see
+        /// <see cref="InvertedBoundary"/>.
         /// </summary>
         public IReadOnlyList<GeoPoint2> Points => Read().Points.AsReadOnly();
+
+        /// <summary>
+        /// Gets the un-inverted (plain) boundary points in the clip coordinate system when <see cref="IsInverted"/> is true:
+        /// read from <c>ACAD_INVERTEDCLIP_ROUNDTRIP</c> in the filter's extension dictionary entry <c>ACAD_XREC_ROUNDTRIP</c>
+        /// when <c>ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE</c> matches <see cref="Points"/> within AutoCAD 2021's 1E-10 tolerance
+        /// (or <see cref="Points"/> itself for a foreign record carrying group 290 without a round-trip entry). Empty when
+        /// <see cref="IsInverted"/> is false.
+        /// </summary>
+        public IReadOnlyList<GeoPoint2> InvertedBoundary
+        {
+            get
+            {
+                State state = Read();
+                return state.Inverted && state.InvertedBoundary != null
+                    ? state.InvertedBoundary.AsReadOnly()
+                    : Array.AsReadOnly(Array.Empty<GeoPoint2>());
+            }
+        }
 
         /// <summary>Gets the direction the clip coordinate system looks along (group 210): its Z axis in the world.</summary>
         public GeoVector3 Normal => Read().Normal;
@@ -61,6 +99,59 @@ namespace GeometryHelper.Dxf
                 if (state.Enabled != value)
                 {
                     state.Enabled = value;
+                    Write(state);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets whether the clip boundary hides the inside and shows the outside, as AutoCAD's XCLIP Invert sets it
+        /// (reported as group 290 by AutoLISP <c>entget</c> and persisted in DXF and DWG files via the slit polygon in groups
+        /// 10 and 20 together with the extension dictionary entry <c>ACAD_XREC_ROUNDTRIP</c> holding
+        /// <c>ACAD_INVERTEDCLIP_ROUNDTRIP</c> and <c>ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE</c>). A slit-only polygon written
+        /// without <c>ACAD_XREC_ROUNDTRIP</c> (such as by an older writer) reads as false.
+        /// </summary>
+        /// <value>
+        /// Set true, writes the AutoCAD-compatible slit polygon (5% margin around the block's extents in clip coordinates, slit
+        /// width 4E-5) into groups 10 and 20 and writes <c>ACAD_XREC_ROUNDTRIP</c> in the filter's extension dictionary across
+        /// all R2000+ DXF and DWG versions without emitting group 290 into the record; set false, removes
+        /// <c>ACAD_XREC_ROUNDTRIP</c> (releasing the extension dictionary when empty) and restores the plain boundary points
+        /// from <see cref="InvertedBoundary"/> in groups 10 and 20. Setting the value the filter already has changes nothing.
+        /// </value>
+        /// <exception cref="InvalidOperationException">Thrown when the filter is in no file or is erased.</exception>
+        public bool IsInverted
+        {
+            get => Read().Inverted;
+            set
+            {
+                InFile("be changed");
+                State state = Read();
+
+                if (value)
+                {
+                    if (state.Inverted && state.HasRoundtrip && !state.HasGroup290)
+                    {
+                        return;
+                    }
+
+                    List<GeoPoint2> plain = state.InvertedBoundary ?? state.Points;
+                    state.InvertedBoundary = plain;
+                    state.Points = plain.Count >= 2 ? BuildSlitPolygon(plain, state) : plain;
+                    state.Inverted = true;
+                    Write(state);
+                }
+                else
+                {
+                    if (!state.Inverted && !state.HasGroup290)
+                    {
+                        return;
+                    }
+
+                    List<GeoPoint2> plain = state.InvertedBoundary ?? state.Points;
+                    state.Points = plain;
+                    state.Inverted = false;
+                    state.InvertedBoundary = null;
+                    RemoveRoundtrip();
                     Write(state);
                 }
             }
@@ -355,11 +446,47 @@ namespace GeometryHelper.Dxf
             return new Slab(x, y, z, offset, state.Front, state.Back);
         }
 
-        /// <summary>Writes the points of the boundary, the rest of the filter as it is: how a vertex of the boundary is dragged.</summary>
+        /// <summary>
+        /// Writes the points of the boundary verbatim into groups 10 and 20, the rest of the filter as it is: how a vertex of
+        /// the boundary is dragged or flipped by a grip. On an inverted filter, a slit (keyhole) polygon keeps
+        /// <see cref="IsInverted"/> true and updates <c>ACAD_XREC_ROUNDTRIP</c> with its inner boundary and new compare points;
+        /// a non-slit polygon (such as flipping back to a plain 2-point rectangle) removes <c>ACAD_XREC_ROUNDTRIP</c> so the
+        /// filter becomes non-inverted.
+        /// </summary>
         internal void SetPoints(IReadOnlyList<GeoPoint2> points)
         {
             State state = Read();
-            state.Points = new List<GeoPoint2>(points);
+            var next = new List<GeoPoint2>(points);
+            state.Points = next;
+
+            if (state.Inverted)
+            {
+                if (TryExtractSlitInner(next, out List<GeoPoint2> inner))
+                {
+                    state.InvertedBoundary = inner;
+                }
+                else
+                {
+                    state.Inverted = false;
+                    state.InvertedBoundary = null;
+                    RemoveRoundtrip();
+                }
+            }
+
+            Write(state);
+        }
+
+        /// <summary>
+        /// Replaces the plain boundary of an inverted clip, wrapping it in AutoCAD's slit (keyhole) polygon in groups 10 and
+        /// 20 and updating <c>ACAD_XREC_ROUNDTRIP</c>.
+        /// </summary>
+        internal void SetInvertedBoundary(IReadOnlyList<GeoPoint2> boundary)
+        {
+            State state = Read();
+            var plain = new List<GeoPoint2>(boundary);
+            state.InvertedBoundary = plain;
+            state.Points = plain.Count >= 2 ? BuildSlitPolygon(plain, state) : plain;
+            state.Inverted = true;
             Write(state);
         }
 
@@ -383,9 +510,13 @@ namespace GeometryHelper.Dxf
         internal sealed class State
         {
             public List<GeoPoint2> Points = new List<GeoPoint2>();
+            public List<GeoPoint2> InvertedBoundary;
             public GeoVector3 Normal = new GeoVector3(0.0, 0.0, 1.0);
             public GeoPoint3 Origin = new GeoPoint3(0.0, 0.0, 0.0);
             public bool Enabled = true;
+            public bool Inverted;
+            public bool HasRoundtrip;
+            public bool HasGroup290;
             public double? Front;
             public double? Back;
             public double[] Inverse = Identity();
@@ -641,6 +772,10 @@ namespace GeometryHelper.Dxf
                         }
 
                         break;
+                    case 290:
+                        state.HasGroup290 = true;
+                        state.Inverted = v != 0.0;
+                        break;
                 }
             }
 
@@ -654,7 +789,501 @@ namespace GeometryHelper.Dxf
                 state.Clip = matrices.GetRange(12, 12).ToArray();
             }
 
+            if (TryReadRoundtrip(points, out List<GeoPoint2> clean))
+            {
+                state.InvertedBoundary = clean;
+                state.Inverted = true;
+                state.HasRoundtrip = true;
+            }
+            else if (state.HasGroup290 && state.Inverted)
+            {
+                state.InvertedBoundary = points;
+            }
+
             return state;
+        }
+
+        /// <summary>
+        /// Reads AutoCAD's <c>ACAD_XREC_ROUNDTRIP</c> extension dictionary entry: true when <c>ACAD_INVERTEDCLIP_ROUNDTRIP</c>
+        /// holds at least two points and <c>ACAD_INVERTEDCLIP_ROUNDTRIP_COMPARE</c> matches the record's stored boundary points.
+        /// </summary>
+        private bool TryReadRoundtrip(List<GeoPoint2> storedPoints, out List<GeoPoint2> clean)
+        {
+            clean = null;
+            DxfDBDictionary extension = ExtensionDictionary;
+
+            if (extension == null || !extension.Contains(RoundtripEntry))
+            {
+                return false;
+            }
+
+            if (!(extension.GetAt(RoundtripEntry) is DxfXrecord xrecord))
+            {
+                return false;
+            }
+
+            var roundtrip = new List<GeoPoint2>();
+            var compare = new List<GeoPoint2>();
+            List<GeoPoint2> target = null;
+            double x = 0.0;
+            bool hasX = false;
+
+            foreach (DxfTypedValue group in xrecord.Data)
+            {
+                if (group.TypeCode == 102)
+                {
+                    string marker = (group.Value ?? string.Empty).Trim();
+
+                    if (string.Equals(marker, InvertedRoundtripMarker, StringComparison.Ordinal))
+                    {
+                        target = roundtrip;
+                    }
+                    else if (string.Equals(marker, InvertedCompareMarker, StringComparison.Ordinal))
+                    {
+                        target = compare;
+                    }
+                    else
+                    {
+                        target = null;
+                    }
+
+                    hasX = false;
+                }
+                else if (target != null && group.TypeCode == 10)
+                {
+                    x = Number(group.Value);
+                    hasX = true;
+                }
+                else if (target != null && group.TypeCode == 20 && hasX)
+                {
+                    target.Add(new GeoPoint2(x, Number(group.Value)));
+                    hasX = false;
+                }
+            }
+
+            if (roundtrip.Count < 2 || !SamePoints(compare, storedPoints))
+            {
+                return false;
+            }
+
+            clean = roundtrip;
+            return true;
+        }
+
+        private static bool SamePoints(List<GeoPoint2> a, List<GeoPoint2> b)
+        {
+            if (a.Count != b.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (!a[i].IsEqualTo(b[i], CompareTolerance))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Builds AutoCAD 2021's slit (keyhole) polygon around the owning block's extents in clip coordinates (5% margin,
+        /// slit width 4E-5, expanding a 2-point rectangle to its 4 corners), falling back to the boundary's own extents
+        /// when the owning block has no measurable geometry.
+        /// </summary>
+        private List<GeoPoint2> BuildSlitPolygon(List<GeoPoint2> boundary, State state)
+        {
+            List<GeoPoint2> polygon;
+
+            if (boundary.Count == 2)
+            {
+                GeoPoint2 a = boundary[0];
+                GeoPoint2 b = boundary[1];
+                polygon = new List<GeoPoint2>
+                {
+                    new GeoPoint2(a.X, a.Y),
+                    new GeoPoint2(b.X, a.Y),
+                    new GeoPoint2(b.X, b.Y),
+                    new GeoPoint2(a.X, b.Y),
+                };
+            }
+            else
+            {
+                polygon = new List<GeoPoint2>(boundary);
+            }
+
+            double minX;
+            double maxX;
+            double minY;
+            double maxY;
+
+            if (TryBlockClipExtents(state, out GeoPoint2 extMin, out GeoPoint2 extMax))
+            {
+                minX = Math.Min(extMin.X, extMax.X);
+                maxX = Math.Max(extMin.X, extMax.X);
+                minY = Math.Min(extMin.Y, extMax.Y);
+                maxY = Math.Max(extMin.Y, extMax.Y);
+            }
+            else
+            {
+                minX = polygon[0].X;
+                maxX = polygon[0].X;
+                minY = polygon[0].Y;
+                maxY = polygon[0].Y;
+
+                for (int i = 1; i < polygon.Count; i++)
+                {
+                    minX = Math.Min(minX, polygon[i].X);
+                    maxX = Math.Max(maxX, polygon[i].X);
+                    minY = Math.Min(minY, polygon[i].Y);
+                    maxY = Math.Max(maxY, polygon[i].Y);
+                }
+            }
+
+            double marginX = (maxX - minX) * OuterMargin;
+            double marginY = (maxY - minY) * OuterMargin;
+            minX -= marginX;
+            maxX += marginX;
+            minY -= marginY;
+            maxY += marginY;
+
+            double area = 0.0;
+
+            for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+            {
+                area += polygon[j].X * polygon[i].Y - polygon[i].X * polygon[j].Y;
+                minX = Math.Min(minX, polygon[i].X - OuterRoom);
+                maxX = Math.Max(maxX, polygon[i].X + OuterRoom);
+                minY = Math.Min(minY, polygon[i].Y - OuterRoom);
+                maxY = Math.Max(maxY, polygon[i].Y + OuterRoom);
+            }
+
+            // Vertex nearest an edge of the outer box, the last of those as near; edge: 0 south, 1 east, 2 north, 3 west.
+            int vertex = 0;
+            int edge = 0;
+            double nearest = double.MaxValue;
+
+            for (int i = 0; i < polygon.Count; i++)
+            {
+                double[] away = { polygon[i].Y - minY, maxX - polygon[i].X, maxY - polygon[i].Y, polygon[i].X - minX };
+
+                for (int e = 0; e < 4; e++)
+                {
+                    if (away[e] <= nearest)
+                    {
+                        nearest = away[e];
+                        vertex = i;
+                        edge = e;
+                    }
+                }
+            }
+
+            GeoPoint2 v = polygon[vertex];
+            GeoPoint2 target =
+                edge == 0 ? new GeoPoint2(v.X, minY)
+                : edge == 1 ? new GeoPoint2(maxX, v.Y)
+                : edge == 2 ? new GeoPoint2(v.X, maxY)
+                : new GeoPoint2(minX, v.Y);
+
+            bool outsideClockwise = area > 0.0;
+            double dx =
+                edge == 1 ? 1.0
+                : edge == 3 ? -1.0
+                : 0.0;
+            double dy =
+                edge == 2 ? 1.0
+                : edge == 0 ? -1.0
+                : 0.0;
+            double side = outsideClockwise ? SlitWidth : -SlitWidth;
+            double ox = dy * side;
+            double oy = -dx * side;
+
+            GeoPoint2[] corners =
+            {
+                new GeoPoint2(minX, minY),
+                new GeoPoint2(maxX, minY),
+                new GeoPoint2(maxX, maxY),
+                new GeoPoint2(minX, maxY),
+            };
+            var ring = new List<GeoPoint2>(polygon.Count + 7);
+
+            for (int i = 0; i < vertex; i++)
+            {
+                ring.Add(polygon[i]);
+            }
+
+            ring.Add(new GeoPoint2(v.X + ox, v.Y + oy));
+            ring.Add(new GeoPoint2(target.X + ox, target.Y + oy));
+
+            for (int k = 0; k < 4; k++)
+            {
+                int at = outsideClockwise ? (edge - k + 4) % 4 : (edge + 1 + k) % 4;
+                ring.Add(corners[at]);
+            }
+
+            ring.Add(target);
+
+            for (int i = vertex; i < polygon.Count; i++)
+            {
+                ring.Add(polygon[i]);
+            }
+
+            return ring;
+        }
+
+        /// <summary>
+        /// Detects AutoCAD's 7-vertex slit + axis-aligned outer box inside a keyhole polygon and extracts the inner boundary
+        /// polygon; false when the ring is not a keyhole polygon (such as a plain 2-point rectangle or un-inverted polygon).
+        /// </summary>
+        private static bool TryExtractSlitInner(IReadOnlyList<GeoPoint2> ring, out List<GeoPoint2> inner)
+        {
+            inner = null;
+            int n = ring.Count;
+
+            if (n < 10)
+            {
+                return false;
+            }
+
+            for (int k = 0; k < n; k++)
+            {
+                if (!IsSlitAt(ring, k))
+                {
+                    continue;
+                }
+
+                var kept = new List<GeoPoint2>(n - 7);
+
+                if (k + 7 <= n)
+                {
+                    for (int i = 0; i < k; i++)
+                    {
+                        kept.Add(ring[i]);
+                    }
+
+                    for (int i = k + 7; i < n; i++)
+                    {
+                        kept.Add(ring[i]);
+                    }
+                }
+                else
+                {
+                    for (int i = 7; i < n; i++)
+                    {
+                        kept.Add(ring[(k + i) % n]);
+                    }
+                }
+
+                inner = kept;
+                return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsSlitAt(IReadOnlyList<GeoPoint2> ring, int k)
+        {
+            const double Eps = 1E-6;
+            int n = ring.Count;
+            GeoPoint2 a = ring[k];
+            GeoPoint2 b = ring[(k + 1) % n];
+            GeoPoint2 t = ring[(k + 6) % n];
+            GeoPoint2 v = ring[(k + 7) % n];
+
+            // Four corners of an axis-aligned outer box with non-zero width and height.
+            var corners = new GeoPoint2[4];
+            double minX = double.MaxValue;
+            double minY = double.MaxValue;
+            double maxX = double.MinValue;
+            double maxY = double.MinValue;
+
+            for (int i = 0; i < 4; i++)
+            {
+                corners[i] = ring[(k + 2 + i) % n];
+                minX = Math.Min(minX, corners[i].X);
+                maxX = Math.Max(maxX, corners[i].X);
+                minY = Math.Min(minY, corners[i].Y);
+                maxY = Math.Max(maxY, corners[i].Y);
+            }
+
+            if (maxX - minX <= Eps || maxY - minY <= Eps)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                GeoPoint2 from = corners[i];
+                GeoPoint2 to = corners[(i + 1) % 4];
+                bool atX = Math.Abs(from.X - minX) <= Eps || Math.Abs(from.X - maxX) <= Eps;
+                bool atY = Math.Abs(from.Y - minY) <= Eps || Math.Abs(from.Y - maxY) <= Eps;
+                bool alongX = Math.Abs(from.Y - to.Y) <= Eps && Math.Abs(from.X - to.X) > Eps;
+                bool alongY = Math.Abs(from.X - to.X) <= Eps && Math.Abs(from.Y - to.Y) > Eps;
+
+                if (!atX || !atY || alongX == alongY)
+                {
+                    return false;
+                }
+            }
+
+            bool onVertical = Math.Abs(t.X - minX) <= Eps || Math.Abs(t.X - maxX) <= Eps;
+            bool onHorizontal = Math.Abs(t.Y - minY) <= Eps || Math.Abs(t.Y - maxY) <= Eps;
+            bool insideX = t.X >= minX - Eps && t.X <= maxX + Eps;
+            bool insideY = t.Y >= minY - Eps && t.Y <= maxY + Eps;
+
+            if (!insideX || !insideY || (!onVertical && !onHorizontal))
+            {
+                return false;
+            }
+
+            // Two parallel slit passes separated by SlitWidth (4E-5) perpendicular to the box edge.
+            if (
+                onHorizontal
+                && Math.Abs(b.Y - t.Y) <= Eps
+                && Math.Abs(Math.Abs(b.X - t.X) - SlitWidth) <= Eps
+                && Math.Abs(t.X - v.X) <= Eps
+                && Math.Abs(a.X - b.X) <= Eps
+            )
+            {
+                return true;
+            }
+
+            if (
+                onVertical
+                && Math.Abs(b.X - t.X) <= Eps
+                && Math.Abs(Math.Abs(b.Y - t.Y) - SlitWidth) <= Eps
+                && Math.Abs(t.Y - v.Y) <= Eps
+                && Math.Abs(a.Y - b.Y) <= Eps
+            )
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Walks the owner chain SPATIAL_FILTER -> ACAD_FILTER -> extension dictionary -> INSERT to measure the block's
+        /// extents in the filter's clip coordinate system.
+        /// </summary>
+        private bool TryBlockClipExtents(State state, out GeoPoint2 min, out GeoPoint2 max)
+        {
+            min = default;
+            max = default;
+            DxfDatabase database = Item?.File?.Database;
+
+            if (database == null)
+            {
+                return false;
+            }
+
+            string owner = OwnerHandle;
+
+            if (
+                string.IsNullOrEmpty(owner)
+                || !database.TryGetObject(owner, out DxfDBObject filters)
+                || string.IsNullOrEmpty(filters.OwnerHandle)
+                || !database.TryGetObject(filters.OwnerHandle, out DxfDBObject extension)
+                || string.IsNullOrEmpty(extension.OwnerHandle)
+                || !database.TryGetObject(extension.OwnerHandle, out DxfDBObject entity)
+                || !(entity is DxfBlockReference insert)
+            )
+            {
+                return false;
+            }
+
+            if (!TryInvert(state.Inverse, out double[] clipTimeToWorld))
+            {
+                return false;
+            }
+
+            double[] placedNow = Rows(insert.BlockTransform);
+
+            if (!TryInvert(placedNow, out double[] worldToBlockNow))
+            {
+                return false;
+            }
+
+            GeoTransform3 transform =
+                MatrixTransform(state.Clip) * MatrixTransform(clipTimeToWorld) * MatrixTransform(worldToBlockNow);
+            return insert.TryClipBounds(transform, out min, out max);
+        }
+
+        private static GeoTransform3 MatrixTransform(double[] m) =>
+            new GeoTransform3(
+                new[,]
+                {
+                    { m[0], m[1], m[2], m[3] },
+                    { m[4], m[5], m[6], m[7] },
+                    { m[8], m[9], m[10], m[11] },
+                    { 0.0, 0.0, 0.0, 1.0 },
+                }
+            );
+
+        private void WriteRoundtrip(List<GeoPoint2> boundary, List<GeoPoint2> compared)
+        {
+            CreateExtensionDictionary();
+            var data = new List<DxfTypedValue>(2 + (boundary.Count + compared.Count) * 3)
+            {
+                new DxfTypedValue(102, InvertedRoundtripMarker),
+            };
+
+            foreach (GeoPoint2 point in boundary)
+            {
+                data.Add(new DxfTypedValue(10, Real(point.X)));
+                data.Add(new DxfTypedValue(20, Real(point.Y)));
+                data.Add(new DxfTypedValue(30, "0.0"));
+            }
+
+            data.Add(new DxfTypedValue(102, InvertedCompareMarker));
+
+            foreach (GeoPoint2 point in compared)
+            {
+                data.Add(new DxfTypedValue(10, Real(point.X)));
+                data.Add(new DxfTypedValue(20, Real(point.Y)));
+                data.Add(new DxfTypedValue(30, "0.0"));
+            }
+
+            DxfDBDictionary extension = ExtensionDictionary;
+
+            if (extension.Contains(RoundtripEntry) && extension.GetAt(RoundtripEntry) is DxfXrecord existing)
+            {
+                existing.SetKept(data);
+                return;
+            }
+
+            extension.Add(RoundtripEntry, "XRECORD", b =>
+            {
+                b.Group(100, "AcDbXrecord");
+                b.Group(280, "1");
+
+                foreach (DxfTypedValue group in data)
+                {
+                    b.Group(group.TypeCode, group.Value);
+                }
+            });
+        }
+
+        private void RemoveRoundtrip()
+        {
+            DxfDBDictionary extension = ExtensionDictionary;
+
+            if (extension == null)
+            {
+                return;
+            }
+
+            if (extension.Contains(RoundtripEntry))
+            {
+                extension.Remove(RoundtripEntry);
+            }
+
+            if (extension.Count == 0)
+            {
+                ReleaseExtensionDictionary();
+            }
         }
 
         private static double Number(string text) =>
@@ -664,7 +1293,26 @@ namespace GeometryHelper.Dxf
         private void Write(State state)
         {
             DxfFile file = InFile("be changed");
+
+            if (state.Inverted && !state.HasRoundtrip && state.HasGroup290)
+            {
+                // Foreign DXF carrying 290=1 without ACAD_XREC_ROUNDTRIP: migrate to AutoCAD's slit + round-trip form.
+                List<GeoPoint2> plain = state.InvertedBoundary ?? state.Points;
+                state.InvertedBoundary = plain;
+                state.Points = plain.Count >= 2 ? BuildSlitPolygon(plain, state) : plain;
+            }
+
             file.ReplaceTail(Item, Start(), state.Groups());
+
+            if (state.Inverted)
+            {
+                List<GeoPoint2> plain = state.InvertedBoundary ?? state.Points;
+
+                if (!TryReadRoundtrip(state.Points, out List<GeoPoint2> current) || !SamePoints(current, plain))
+                {
+                    WriteRoundtrip(plain, state.Points);
+                }
+            }
         }
     }
 }

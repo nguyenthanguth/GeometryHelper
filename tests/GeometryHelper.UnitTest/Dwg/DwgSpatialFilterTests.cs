@@ -10,8 +10,8 @@ namespace GeometryHelper.UnitTest.Dwg
     /// The SPATIAL_FILTER of a clipped block reference (XCLIP) in a DWG: read from AutoCAD 2021's own DWG of R2004 to R2018 to the
     /// DXF AutoCAD wrote of it, and written by the DWG writer so that the reader reads it back to the same records. The drawing
     /// (made by a probe in accoreconsole, three references of one block: a rectangle clip under a turned UCS, a triangle with a
-    /// front and a back plane switched off, and a clip turned inside out, which AutoCAD keeps as a polygon of eleven points with a slit) holds
-    /// three filters.
+    /// front and a back plane switched off, and a clip turned inside out, which AutoCAD keeps as a polygon of eleven points with a
+    /// slit in groups 10/20 and its four-point plain boundary in ACAD_XREC_ROUNDTRIP) holds three filters.
     /// </summary>
     public class DwgSpatialFilterTests
     {
@@ -57,17 +57,22 @@ namespace GeometryHelper.UnitTest.Dwg
             DxfSpatialFilter rectangle = inserts[0].SpatialFilter;
             Assert.Equal(2, rectangle.Points.Count);
             Assert.True(rectangle.IsEnabled);
+            Assert.False(rectangle.IsInverted);
             Assert.Equal(0.433013, rectangle.InverseBlockTransform[0], 5);
             Assert.Equal(26.4634, rectangle.Origin.X, 3);
 
             DxfSpatialFilter triangle = inserts[1].SpatialFilter;
             Assert.Equal(3, triangle.Points.Count);
             Assert.False(triangle.IsEnabled);
+            Assert.False(triangle.IsInverted);
             Assert.Equal(5.0, triangle.FrontClip);
             Assert.Equal(-5.0, triangle.BackClip);
 
-            Assert.Equal(11, inserts[2].SpatialFilter.Points.Count);
-            Assert.Equal(11, inserts[2].SpatialFilter.GetRing().Count);
+            DxfSpatialFilter inverted = inserts[2].SpatialFilter;
+            Assert.True(inverted.IsInverted);
+            Assert.Equal(11, inverted.Points.Count);
+            Assert.Equal(11, inverted.GetRing().Count);
+            Assert.Equal(4, inverted.InvertedBoundary.Count);
         }
 
         [Fact]
@@ -98,6 +103,7 @@ namespace GeometryHelper.UnitTest.Dwg
                     Assert.NotNull(b);
                     Assert.Equal(a.Points.Count, b.Points.Count);
                     Assert.Equal(a.IsEnabled, b.IsEnabled);
+                    Assert.Equal(a.IsInverted, b.IsInverted);
                     Assert.Equal(a.FrontClip, b.FrontClip);
                     Assert.Equal(a.BackClip, b.BackClip);
 
