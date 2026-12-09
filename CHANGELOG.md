@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Reading and writing DWG files (R2000–R2018) now preserves entity plot style flags (`ByLayer`, `ByBlock`, `ByDictionaryDefault`, `ByObjectId`) and named plot style handles (`380`/`390`) using AutoCAD 2021's DWG bit encoding (`1` for `ByDictionaryDefault`, `2` for `ByBlock`, `3` with handle for `ByObjectId`), and keeps groups `380`/`390` when converting down to R2000 and R2004.
+
 **FIXED.** Saving a drawing opened from a DWG with unread object types to DXF (`DxfDatabase.Save`) now omits dictionary entries pointing at skipped handles without changing the open drawing (for example removing 27 dangling entries on AutoCAD 2021's `Annotation - Metric.dwg`, so the saved DXF audits with 0 new errors).
 
 **FIXED.** That DXF save also leaves out reactors (`330` in `{ACAD_REACTORS`) pointing at skipped handles, and writes the file without copying it: an edited save of AutoCAD 2021's `Floor Plan Sample.dwg` takes 0.97 ms instead of 5.47 ms on .NET 8.

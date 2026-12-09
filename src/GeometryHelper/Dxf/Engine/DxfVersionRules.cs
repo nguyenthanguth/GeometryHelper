@@ -41,7 +41,7 @@ namespace GeometryHelper.Dxf
 
         // The groups a version brought, by subclass marker and then group.
         private static readonly Dictionary<string, Dictionary<int, int>> GroupSince = BuildGroups(
-            "AcDbEntity 420 430 440:1018 284 347 348 380 390:1021",
+            "AcDbEntity 420 430 440:1018 284 347 348:1021",
             "AcDbLayerTableRecord 420 430 440:1018 347:1021 348:1027",
             "AcDbViewTableRecord 73 332 334 348:1021 361:1024",
             "AcDbViewportTableRecord 1 60 61 63 141 142 170 282 292 332 333 348 361 421:1021",

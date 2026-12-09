@@ -1162,12 +1162,20 @@ namespace GeometryHelper.Dwg
                 _data.RawChar(all.Int(284, 0));
             }
 
+            int plotStyleType = all.Int(380, -1);
             ulong plotStyle = all.Handle(390);
-            bool hasPlotStyle = plotStyle != 0 && _written.Contains(plotStyle);
+            bool hasPlotStyle =
+                (plotStyleType < 0 || plotStyleType == 3) && plotStyle != 0 && _written.Contains(plotStyle);
 
             // AutoCAD gives a SEQEND a plot style of its own, a null handle.
+            // In DWG's 2-bit plot style flags, 1 is ByDictionaryDefault (DXF 380 = 2) and 2 is ByBlock (DXF 380 = 1).
             bool nullPlotStyle = _record.Type == "SEQEND";
-            _data.Bits2(hasPlotStyle || nullPlotStyle ? 3 : 0);
+            int plotStyleFlags =
+                hasPlotStyle || nullPlotStyle ? 3
+                : plotStyleType == 1 ? 2
+                : plotStyleType == 2 ? 1
+                : 0;
+            _data.Bits2(plotStyleFlags);
 
             if (R2010Plus)
             {
@@ -1190,7 +1198,7 @@ namespace GeometryHelper.Dwg
                 H(5, material);
             }
 
-            if (hasPlotStyle || nullPlotStyle)
+            if (plotStyleFlags == 3)
             {
                 H(5, hasPlotStyle ? plotStyle : 0);
             }

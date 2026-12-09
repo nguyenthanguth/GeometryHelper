@@ -550,10 +550,7 @@ namespace GeometryHelper.Dwg
 
             ulong materialHandle = material == 3 ? H() : 0;
 
-            if (plotStyle == 3)
-            {
-                H();
-            }
+            ulong plotStyleHandle = plotStyle == 3 ? H() : 0;
 
             for (int i = 0; i < visualStyles; i++)
             {
@@ -593,6 +590,20 @@ namespace GeometryHelper.Dwg
             if (lineWeight != -1)
             {
                 _object.Common.Add(DwgGroup.Whole(370, lineWeight));
+            }
+
+            // In DWG's 2-bit plot style flags, 1 is ByDictionaryDefault (DXF 380 = 2) and 2 is ByBlock (DXF 380 = 1).
+            if (plotStyle == 1)
+            {
+                _object.Common.Add(DwgGroup.Whole(380, 2));
+            }
+            else if (plotStyle == 2)
+            {
+                _object.Common.Add(DwgGroup.Whole(380, 1));
+            }
+            else if (plotStyle == 3 && plotStyleHandle != 0)
+            {
+                _object.Common.Add(new DwgGroup(390, plotStyleHandle));
             }
         }
 
