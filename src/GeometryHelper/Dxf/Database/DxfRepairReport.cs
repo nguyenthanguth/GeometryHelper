@@ -22,6 +22,7 @@ namespace GeometryHelper.Dxf
             {
                 _byKind[(int)repair.Kind]++;
                 FixedCount += repair.IsFixed ? 1 : 0;
+                ErasedCount += repair.Action == DxfRepairAction.Erased ? 1 : 0;
             }
         }
 
@@ -33,6 +34,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets how many of them were fixed.</summary>
         public int FixedCount { get; }
+
+        /// <summary>Gets how many entities or objects were erased or left out, matching the count in AutoCAD's <c>Erased N objects</c> audit line.</summary>
+        public int ErasedCount { get; }
 
         /// <summary>
         /// Gets the report in one sentence, as AutoCAD ends its audit: "No errors found." for a sound file, else how many were

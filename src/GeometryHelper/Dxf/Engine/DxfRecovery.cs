@@ -88,11 +88,13 @@ namespace GeometryHelper.Dxf
         private readonly int _start;
         private readonly bool _fix;
         private readonly bool _values;
+        private readonly bool _inPlace;
         private readonly List<DxfRepair> _repairs;
         private readonly List<Tag> _tags = new List<Tag>();
         private readonly Dictionary<int, byte[]> _own = new Dictionary<int, byte[]>();
         private readonly List<Section> _sections = new List<Section>();
         private readonly Dictionary<Record, ulong> _renamed = new Dictionary<Record, ulong>();
+        private readonly Dictionary<Record, RecordEdit> _editsByRecord = new Dictionary<Record, RecordEdit>();
         private bool _changed;
         private bool _crlf;
         private bool _padded;
@@ -103,18 +105,48 @@ namespace GeometryHelper.Dxf
         private readonly HashSet<ulong> _usedHandles = new HashSet<ulong>();
         private ulong _fallbackHandle = 1;
 
-        private DxfRecovery(byte[] bytes, int length, bool fix, bool values, List<DxfRepair> repairs)
+        private DxfRecovery(byte[] bytes, int length, bool fix, bool values, bool inPlace, List<DxfRepair> repairs)
         {
             _bytes = bytes;
             _length = length;
             _start = length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
             _fix = fix;
             _values = values;
+            _inPlace = inPlace;
             _repairs = repairs;
+        }
+
+        /// <summary>An in-place handle and/or owner edit computed for one record of a section during <see cref="RunAudit"/>.</summary>
+        internal sealed class RecordEdit
+        {
+            internal RecordEdit(int sectionIndex, int recordIndex)
+            {
+                SectionIndex = sectionIndex;
+                RecordIndex = recordIndex;
+            }
+
+            internal int SectionIndex { get; }
+
+            internal int RecordIndex { get; }
+
+            internal int HandleCode { get; set; }
+
+            internal string NewHandle { get; set; }
+
+            internal string NewOwner { get; set; }
         }
 
         /// <summary>The handles of the records as the file stands after the repairs, to tell whether a pointer names a record.</summary>
         internal HashSet<ulong> Handles { get; } = new HashSet<ulong>();
+
+        /// <summary>The in-place record handle/owner edits collected by <see cref="RunAudit"/> when <c>fix</c> is true.</summary>
+        internal List<RecordEdit> RecordEdits { get; } = new List<RecordEdit>();
+
+        /// <summary>The <c>$HANDSEED</c> target computed by <see cref="RunAudit"/> when <c>fix</c> is true; 0 where unchanged.</summary>
+        internal ulong NewHandseed { get; private set; }
+
+        /// <summary>The greatest handle in the file after repairs.</summary>
+        internal ulong MaxHandle { get; private set; }
 
         /// <summary>The bytes to be read: the file's own where nothing was repaired.</summary>
         internal byte[] Bytes { get; private set; }
@@ -127,9 +159,27 @@ namespace GeometryHelper.Dxf
         /// anything was fixed. The numbers are looked at only where asked, as <see cref="DxfDatabase.Audit"/> looks at those of
         /// the entities itself.
         /// </summary>
-        internal static DxfRecovery Run(byte[] bytes, int length, bool fix, bool values, List<DxfRepair> repairs)
+        internal static DxfRecovery Run(byte[] bytes, int length, bool fix, bool values, List<DxfRepair> repairs) =>
+            RunCore(bytes, length, fix, values, false, repairs);
+
+        /// <summary>
+        /// Checks an already-open drawing's handles, owners and <c>$HANDSEED</c> for <see cref="DxfDatabase.Audit"/>; when
+        /// <paramref name="fix"/> is true, records the in-place edits (<see cref="RecordEdits"/> and <see cref="NewHandseed"/>)
+        /// for <see cref="DxfFile.ApplyAuditRepairs"/> to apply directly to the open file.
+        /// </summary>
+        internal static DxfRecovery RunAudit(byte[] bytes, int length, bool fix, List<DxfRepair> repairs) =>
+            RunCore(bytes, length, fix, false, true, repairs);
+
+        private static DxfRecovery RunCore(
+            byte[] bytes,
+            int length,
+            bool fix,
+            bool values,
+            bool inPlace,
+            List<DxfRepair> repairs
+        )
         {
-            var recovery = new DxfRecovery(bytes, length, fix, values, repairs);
+            var recovery = new DxfRecovery(bytes, length, fix, values, inPlace, repairs);
             recovery.ReadPairs();
             recovery.ReadEncoding();
             recovery.ReadSections();
@@ -139,12 +189,13 @@ namespace GeometryHelper.Dxf
                 recovery.CheckValues();
             }
 
+            recovery.IndexSectionRecords();
             recovery.CheckHandles();
             recovery.CloseBlocks();
             recovery.CheckOwners();
             recovery.CheckSeed();
 
-            if (fix && recovery._changed)
+            if (fix && !inPlace && recovery._changed)
             {
                 recovery.Write();
             }
@@ -155,6 +206,32 @@ namespace GeometryHelper.Dxf
             }
 
             return recovery;
+        }
+
+        private void IndexSectionRecords()
+        {
+            for (int s = 0; s < _sections.Count; s++)
+            {
+                List<Record> list = _sections[s].Records;
+
+                for (int r = 0; r < list.Count; r++)
+                {
+                    list[r].SectionIndex = s;
+                    list[r].RecordIndex = r;
+                }
+            }
+        }
+
+        private RecordEdit EditFor(Record record)
+        {
+            if (!_editsByRecord.TryGetValue(record, out RecordEdit edit))
+            {
+                edit = new RecordEdit(record.SectionIndex, record.RecordIndex);
+                _editsByRecord.Add(record, edit);
+                RecordEdits.Add(edit);
+            }
+
+            return edit;
         }
 
         #region What a record is made of
@@ -195,6 +272,10 @@ namespace GeometryHelper.Dxf
             internal ulong Handle { get; set; }
 
             internal bool Made { get; set; }
+
+            internal int SectionIndex { get; set; } = -1;
+
+            internal int RecordIndex { get; set; } = -1;
         }
 
         private sealed class Section
@@ -282,17 +363,26 @@ namespace GeometryHelper.Dxf
             string fix,
             int line,
             string handle = null,
-            bool fixable = true
+            bool fixable = true,
+            DxfRepairAction actionWhenFixed = DxfRepairAction.Fixed,
+            string objectType = null,
+            string targetHandle = null
         )
         {
             bool done = _fix && fixable;
+            DxfRepairAction action = done ? actionWhenFixed : DxfRepairAction.Reported;
             _repairs.Add(
                 new DxfRepair(
                     kind,
                     problem + (done && fix != null ? "; " + fix : string.Empty) + ".",
                     line,
                     handle,
-                    done
+                    done,
+                    action,
+                    fixable,
+                    objectType,
+                    null,
+                    targetHandle
                 )
             );
         }
@@ -767,12 +857,23 @@ namespace GeometryHelper.Dxf
 
             if (entities == null)
             {
-                Report(DxfRepairKind.MissingSection, "The file has no ENTITIES section", "an empty one was added", 0);
-                entities = MadeSection("ENTITIES");
-                _changed = true;
+                Report(
+                    DxfRepairKind.MissingSection,
+                    "The file has no ENTITIES section",
+                    "an empty one was added",
+                    0,
+                    null,
+                    !_inPlace
+                );
+
+                if (!_inPlace)
+                {
+                    entities = MadeSection("ENTITIES");
+                    _changed = true;
+                }
             }
 
-            entities.Records.AddRange(orphans);
+            entities?.Records.AddRange(orphans);
 
             if (_markers && !_sections.Exists(s => s.Name == "HEADER"))
             {
@@ -780,12 +881,18 @@ namespace GeometryHelper.Dxf
                     DxfRepairKind.MissingSection,
                     "The file has no HEADER, though its records are of R13 or later",
                     "one naming R2000 (AC1015) was added",
-                    0
+                    0,
+                    null,
+                    !_inPlace
                 );
-                Section header = MadeSection("HEADER");
-                header.Head.Tags.Add(NewTag(9, "$ACADVER", 0));
-                header.Head.Tags.Add(NewTag(1, "AC1015", 0));
-                _changed = true;
+
+                if (!_inPlace)
+                {
+                    Section header = MadeSection("HEADER");
+                    header.Head.Tags.Add(NewTag(9, "$ACADVER", 0));
+                    header.Head.Tags.Add(NewTag(1, "AC1015", 0));
+                    _changed = true;
+                }
             }
 
             if (_markers)
@@ -825,26 +932,34 @@ namespace GeometryHelper.Dxf
 
             if (!ordered)
             {
-                var sorted = new List<KeyValuePair<int, Section>>();
-
-                for (int i = 0; i < _sections.Count; i++)
-                {
-                    sorted.Add(new KeyValuePair<int, Section>(i, _sections[i]));
-                }
-
-                sorted.Sort(
-                    (a, b) =>
-                        Rank(a.Value) != Rank(b.Value) ? Rank(a.Value).CompareTo(Rank(b.Value)) : a.Key.CompareTo(b.Key)
-                );
-                _sections.Clear();
-                sorted.ForEach(p => _sections.Add(p.Value));
                 Report(
                     DxfRepairKind.SectionOrder,
                     "The sections are not in AutoCAD's order",
                     "they were put as HEADER, CLASSES, TABLES, BLOCKS, ENTITIES, OBJECTS",
-                    0
+                    0,
+                    null,
+                    !_inPlace
                 );
-                _changed = true;
+
+                if (!_inPlace)
+                {
+                    var sorted = new List<KeyValuePair<int, Section>>();
+
+                    for (int i = 0; i < _sections.Count; i++)
+                    {
+                        sorted.Add(new KeyValuePair<int, Section>(i, _sections[i]));
+                    }
+
+                    sorted.Sort(
+                        (a, b) =>
+                            Rank(a.Value) != Rank(b.Value)
+                                ? Rank(a.Value).CompareTo(Rank(b.Value))
+                                : a.Key.CompareTo(b.Key)
+                    );
+                    _sections.Clear();
+                    sorted.ForEach(p => _sections.Add(p.Value));
+                    _changed = true;
+                }
             }
         }
 
@@ -1219,7 +1334,10 @@ namespace GeometryHelper.Dxf
                                 : string.Empty
                             ),
                         t.Line,
-                        handle
+                        handle,
+                        true,
+                        DxfRepairAction.Erased,
+                        record.Type
                     );
                     _changed = true;
                     return true;
@@ -1240,7 +1358,10 @@ namespace GeometryHelper.Dxf
                             + Said(text),
                         "it was read as " + value,
                         t.Line,
-                        handle
+                        handle,
+                        true,
+                        DxfRepairAction.Fixed,
+                        record.Type == "SECTION" ? null : record.Type
                     );
                     SetValue(tag, value);
                 }
@@ -1278,7 +1399,10 @@ namespace GeometryHelper.Dxf
                             + Number(should),
                         "the count was set to " + Number(should),
                         _tags[tag].Line,
-                        handle
+                        handle,
+                        true,
+                        DxfRepairAction.Fixed,
+                        record.Type
                     );
                     SetValue(tag, Number(should));
                 }
@@ -1349,20 +1473,32 @@ namespace GeometryHelper.Dxf
                     ulong old = record.Handle;
                     record.Handle = NextHandle();
                     _renamed[record] = old;
+                    string assigned = Hex(record.Handle);
 
                     if (_fix)
                     {
                         Handles.Add(record.Handle);
+
+                        if (_inPlace && record.SectionIndex >= 0)
+                        {
+                            RecordEdit edit = EditFor(record);
+                            edit.HandleCode = record.Type == "DIMSTYLE" ? 105 : 5;
+                            edit.NewHandle = assigned;
+                        }
                     }
 
                     Report(
                         DxfRepairKind.DuplicateHandle,
                         "The handle " + Hex(old) + " of the " + name + " is that of a record before it",
-                        "it was given the handle " + Hex(record.Handle),
+                        "it was given the handle " + assigned,
                         record.Line,
-                        Hex(old)
+                        Hex(old),
+                        true,
+                        DxfRepairAction.Fixed,
+                        record.Type,
+                        _fix ? assigned : null
                     );
-                    SetValue(tags[i], Hex(record.Handle));
+                    SetValue(tags[i], assigned);
                     continue;
                 }
 
@@ -1372,10 +1508,18 @@ namespace GeometryHelper.Dxf
                 }
 
                 record.Handle = NextHandle();
+                string givenHandle = Hex(record.Handle);
 
                 if (_fix)
                 {
                     Handles.Add(record.Handle);
+
+                    if (_inPlace && record.SectionIndex >= 0)
+                    {
+                        RecordEdit edit = EditFor(record);
+                        edit.HandleCode = record.Type == "DIMSTYLE" ? 105 : 5;
+                        edit.NewHandle = givenHandle;
+                    }
                 }
                 Report(
                     DxfRepairKind.MissingHandle,
@@ -1386,17 +1530,22 @@ namespace GeometryHelper.Dxf
                                 ? " has a handle that is not hexadecimal, " + Said(Text(tags[i]))
                                 : " has no handle"
                         ),
-                    "it was given the handle " + Hex(record.Handle),
-                    record.Line
+                    "it was given the handle " + givenHandle,
+                    record.Line,
+                    null,
+                    true,
+                    DxfRepairAction.Fixed,
+                    record.Type,
+                    _fix ? givenHandle : null
                 );
 
                 if (tags[i] >= 0)
                 {
-                    SetValue(tags[i], Hex(record.Handle));
+                    SetValue(tags[i], givenHandle);
                 }
                 else
                 {
-                    record.Tags.Insert(1, NewTag(record.Type == "DIMSTYLE" ? 105 : 5, Hex(record.Handle), record.Line));
+                    record.Tags.Insert(1, NewTag(record.Type == "DIMSTYLE" ? 105 : 5, givenHandle, record.Line));
                     _changed = true;
                 }
             }
@@ -1434,14 +1583,21 @@ namespace GeometryHelper.Dxf
                                 + " has no ENDBLK",
                             "one was written",
                             block.Line,
-                            block.Handle != 0 ? Hex(block.Handle) : null
+                            block.Handle != 0 ? Hex(block.Handle) : null,
+                            !_inPlace,
+                            DxfRepairAction.Fixed,
+                            block.Type
                         );
-                        int ownerTag = OwnerTag(block);
-                        records.Insert(
-                            r++,
-                            Made("ENDBLK", block, ownerTag >= 0 ? Text(ownerTag).Trim() : null, "AcDbBlockEnd")
-                        );
-                        _changed = true;
+
+                        if (!_inPlace)
+                        {
+                            int ownerTag = OwnerTag(block);
+                            records.Insert(
+                                r++,
+                                Made("ENDBLK", block, ownerTag >= 0 ? Text(ownerTag).Trim() : null, "AcDbBlockEnd")
+                            );
+                            _changed = true;
+                        }
                     }
 
                     if (record == null)
@@ -1482,13 +1638,20 @@ namespace GeometryHelper.Dxf
                                 + (part == "VERTEX" ? "vertices" : "attributes"),
                             "one was written",
                             record.Line,
-                            record.Handle != 0 ? Hex(record.Handle) : null
+                            record.Handle != 0 ? Hex(record.Handle) : null,
+                            !_inPlace,
+                            DxfRepairAction.Fixed,
+                            record.Type
                         );
-                        records.Insert(
-                            next,
-                            Made("SEQEND", record, record.Handle != 0 ? Hex(record.Handle) : null, null)
-                        );
-                        _changed = true;
+
+                        if (!_inPlace)
+                        {
+                            records.Insert(
+                                next,
+                                Made("SEQEND", record, record.Handle != 0 ? Hex(record.Handle) : null, null)
+                            );
+                            _changed = true;
+                        }
                     }
 
                     // On to the SEQEND, read next as a record of no parts.
@@ -1693,27 +1856,45 @@ namespace GeometryHelper.Dxf
                             + " shared with a record before it",
                         "it now names " + Hex(place.Handle) + ", the " + place.Type + "'s new handle",
                         record.Line,
-                        record.Handle != 0 ? Hex(record.Handle) : null
+                        record.Handle != 0 ? Hex(record.Handle) : null,
+                        true,
+                        DxfRepairAction.Fixed,
+                        record.Type,
+                        Hex(old)
                     );
                     SetValue(tag, Hex(place.Handle));
+
+                    if (_fix && _inPlace && record.SectionIndex >= 0)
+                    {
+                        EditFor(record).NewOwner = Hex(place.Handle);
+                    }
                 }
 
                 return;
             }
 
             bool known = place != null && place.Handle != 0;
+            string badOwner = Text(tag).Trim();
             Report(
                 DxfRepairKind.BadOwner,
-                "The " + name + " names as its owner the handle " + Text(tag).Trim() + ", which no record has",
+                "The " + name + " names as its owner the handle " + badOwner + ", which no record has",
                 known ? "it now names " + Hex(place.Handle) + ", its " + place.Type : null,
                 record.Line,
                 record.Handle != 0 ? Hex(record.Handle) : null,
-                known
+                known,
+                DxfRepairAction.Fixed,
+                record.Type,
+                badOwner
             );
 
             if (known)
             {
                 SetValue(tag, Hex(place.Handle));
+
+                if (_fix && _inPlace && record.SectionIndex >= 0)
+                {
+                    EditFor(record).NewOwner = Hex(place.Handle);
+                }
             }
         }
 
@@ -1739,6 +1920,7 @@ namespace GeometryHelper.Dxf
             bool read = given != null && TryHex(given, out seed);
 
             ulong target = most < ulong.MaxValue ? most + 1 : ulong.MaxValue;
+            MaxHandle = most;
 
             if (read && (seed > most || (most == ulong.MaxValue && seed == ulong.MaxValue)))
             {
@@ -1757,8 +1939,18 @@ namespace GeometryHelper.Dxf
                             + " of the header is not above every handle of the file, the greatest "
                             + Hex(_most),
                     "it was set to " + Hex(target),
-                    0
+                    0,
+                    null,
+                    true,
+                    DxfRepairAction.Fixed,
+                    null,
+                    given
                 );
+            }
+
+            if (_fix && _inPlace)
+            {
+                NewHandseed = target;
             }
 
             if (tag >= 0)

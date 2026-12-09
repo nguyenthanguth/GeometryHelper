@@ -68,7 +68,25 @@ namespace GeometryHelper.Dxf
             {
                 for (int i = section.First + 1; section.Name == "OBJECTS" && i < section.Last; i++)
                 {
-                    if (HandleOf(Original(i), out ulong handle) && handle != 0 && !items.ContainsKey(handle))
+                    Rec record;
+
+                    if (_slots?[i] == null)
+                    {
+                        record = Original(i);
+                    }
+                    else
+                    {
+                        List<Rec> current = Current(i, i + 1);
+
+                        if (current.Count == 0)
+                        {
+                            continue;
+                        }
+
+                        record = current[0];
+                    }
+
+                    if (HandleOf(record, out ulong handle) && handle != 0 && !items.ContainsKey(handle))
                     {
                         items.Add(handle, new DxfItem(this, i, 1, _types[i], null));
                     }
@@ -76,6 +94,79 @@ namespace GeometryHelper.Dxf
             }
 
             return Interlocked.CompareExchange(ref _objectItems, items, null) ?? items;
+        }
+
+        /// <summary>Rebuilds <see cref="_objectItems"/> after an in-place audit changes object handles, keeping existing items and wrappers.</summary>
+        private void RefreshObjectIndex()
+        {
+            Dictionary<ulong, DxfItem> previous = Volatile.Read(ref _objectItems);
+
+            if (previous == null)
+            {
+                return;
+            }
+
+            var bySlot = new Dictionary<int, DxfItem>();
+            var added = new List<DxfItem>();
+
+            foreach (DxfItem item in previous.Values)
+            {
+                if (item.IsRemoved)
+                {
+                    continue;
+                }
+
+                item.Changed(item.Type);
+
+                if (item.First >= 0)
+                {
+                    bySlot[item.First] = item;
+                }
+                else
+                {
+                    added.Add(item);
+                }
+            }
+
+            var rebuilt = new Dictionary<ulong, DxfItem>();
+
+            foreach (Section section in _sections)
+            {
+                for (int i = section.First + 1; section.Name == "OBJECTS" && i < section.Last; i++)
+                {
+                    List<Rec> current = _slots?[i] == null ? null : Current(i, i + 1);
+
+                    if (current != null && current.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    Rec record = current != null ? current[0] : Original(i);
+
+                    if (HandleOf(record, out ulong handle) && handle != 0 && !rebuilt.ContainsKey(handle))
+                    {
+                        rebuilt.Add(
+                            handle,
+                            bySlot.TryGetValue(i, out DxfItem kept) ? kept : new DxfItem(this, i, 1, _types[i], null)
+                        );
+                    }
+                }
+            }
+
+            foreach (DxfItem item in added)
+            {
+                if (
+                    RecordsOf(item).Count > 0
+                    && HandleOf(HeadOf(item), out ulong handle)
+                    && handle != 0
+                    && !rebuilt.ContainsKey(handle)
+                )
+                {
+                    rebuilt.Add(handle, item);
+                }
+            }
+
+            Volatile.Write(ref _objectItems, rebuilt);
         }
 
         /// <summary>

@@ -89,9 +89,10 @@ namespace GeometryHelper.Dxf
         UnknownEntity,
 
         /// <summary>
-        /// An entry of a DICTIONARY that is broken, a name with no pointer after it, a pointer with no name before it, or a
-        /// pointer that is not a handle: left out. A pointer to an object the file does not hold is not broken: AutoCAD writes
-        /// those of objects it leaves out of a DXF.
+        /// An entry of a DICTIONARY (or ACDBDICTIONARYWDFLT) that is broken: a name with no pointer after it, a pointer with no
+        /// name before it, a pointer that is not a handle (not hexadecimal, or nought), or a pointer to a handle that no live
+        /// record holds (<c>ePermanentlyErased</c> in AutoCAD): left out. Handles of unread object types left out when opening a
+        /// DWG via <see cref="Dwg.DwgReader"/> are treated as live so their dictionary entries are kept.
         /// </summary>
         BrokenDictionaryEntry,
 

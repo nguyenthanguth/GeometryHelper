@@ -5,6 +5,21 @@ namespace GeometryHelper.Dxf
 {
     internal sealed partial class DxfFile
     {
+        // Handles of objects present in a source DWG whose types DwgReader does not decode yet; treated as live by audit.
+        private HashSet<ulong> _skippedHandles;
+
+        /// <summary>Records handles of unread object types left out when transcoding a DWG so audit treats pointers to them as live.</summary>
+        internal void SetSkippedHandles(HashSet<ulong> handles)
+        {
+            if (handles != null && handles.Count > 0)
+            {
+                _skippedHandles = handles;
+            }
+        }
+
+        /// <summary>Whether the file has a TABLES section in which table records can be added.</summary>
+        internal bool HasTables => Array.Exists(_sections, s => s.Name == "TABLES");
+
         /// <summary>A file read from bytes <see cref="DxfRecovery"/> has repaired, said in the log as from where they came.</summary>
         internal static DxfFile Recovered(byte[] bytes, int length, string source) =>
             new DxfFile(bytes, length, source);
@@ -182,15 +197,17 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The entries of the dictionaries of the OBJECTS section that are broken: a name (3) with no pointer (350 or 360) after
-        /// it, a pointer with no name before it, or a pointer that is not a handle (not hexadecimal, or nought). For each, the
-        /// dictionary's item, the index of its first group and how many groups it is, as <see cref="RemoveGroupAt"/> counts them,
-        /// the name and the pointer (either null where there is none). In the order of the file, and in each dictionary from its
-        /// last entry back, so that they are taken out in that order. A pointer to an object the file does not hold is not
-        /// broken: AutoCAD writes those of objects it leaves out of a DXF, as those of AutoCAD Architecture.
+        /// it, a pointer with no name before it, a pointer that is not a handle (not hexadecimal, or nought), or a pointer to a
+        /// handle that no live record of the file holds (excluding handles of unread DWG object types recorded by
+        /// <see cref="SetSkippedHandles"/>, which exist in the source DWG). For each, the dictionary's item, the index of its
+        /// first group and how many groups it is, as <see cref="RemoveGroupAt"/> counts them, the name and the pointer (either
+        /// null where there is none). In the order of the file, and in each dictionary from its last entry back, so that they
+        /// are taken out in that order.
         /// </summary>
         internal List<Tuple<DxfItem, int, int, string, string>> BrokenEntries()
         {
             var broken = new List<Tuple<DxfItem, int, int, string, string>>();
+            HashSet<ulong> handles = null;
 
             foreach (Section section in _sections)
             {
@@ -201,9 +218,15 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
+                    if (handles == null)
+                    {
+                        handles = LiveHandles();
+                    }
+
                     var walk = new GroupWalk(record);
                     var found = new List<Tuple<DxfItem, int, int, string, string>>();
                     bool own = false;
+                    bool braced = false;
                     int index = 0;
                     int name = -1;
                     string named = null;
@@ -215,10 +238,24 @@ namespace GeometryHelper.Dxf
                             code == 5 || code == 100 || code == 3 || code == 350 || code == 360
                                 ? Text(record, start, end)
                                 : null;
-                        handle = code == 5 && handle == null ? text.Trim() : handle;
-                        own |= code == 100 && text.Trim() == "AcDbDictionary";
 
-                        if (own && (code == 3 || code == 350 || code == 360))
+                        if (code == 5 && handle == null && !own)
+                        {
+                            handle = text.Trim();
+                        }
+                        else if (code == 1001)
+                        {
+                            own = false;
+                        }
+                        else if (code == 100)
+                        {
+                            own = text.Trim() == "AcDbDictionary";
+                        }
+                        else if (code == 102)
+                        {
+                            braced = StartsWithBrace(record, start, end);
+                        }
+                        else if (own && !braced && (code == 3 || code == 350 || code == 360))
                         {
                             bool pointer = code != 3;
 
@@ -227,7 +264,13 @@ namespace GeometryHelper.Dxf
                                 found.Add(Tuple.Create<DxfItem, int, int, string, string>(null, name, 1, named, null));
                             }
                             else if (
-                                pointer && (name < 0 || !DxfRecovery.TryHex(text, out ulong pointed) || pointed == 0)
+                                pointer
+                                && (
+                                    name < 0
+                                    || !DxfRecovery.TryHex(text, out ulong pointed)
+                                    || pointed == 0
+                                    || !handles.Contains(pointed)
+                                )
                             )
                             {
                                 if (name < 0)
@@ -293,6 +336,239 @@ namespace GeometryHelper.Dxf
             }
 
             return broken;
+        }
+
+        /// <summary>The non-zero handles of every live record across TABLES, BLOCKS, ENTITIES and OBJECTS, plus handles of unread DWG object types left out by <see cref="Dwg.DwgReader"/>.</summary>
+        private HashSet<ulong> LiveHandles()
+        {
+            var handles = _skippedHandles != null ? new HashSet<ulong>(_skippedHandles) : new HashSet<ulong>();
+
+            foreach (Section section in _sections)
+            {
+                if (
+                    section.Name != "TABLES"
+                    && section.Name != "BLOCKS"
+                    && section.Name != "ENTITIES"
+                    && section.Name != "OBJECTS"
+                )
+                {
+                    continue;
+                }
+
+                foreach (Rec record in Inside(section))
+                {
+                    if (record.Type != "ENDTAB" && HandleOf(record, out ulong handle) && handle != 0)
+                    {
+                        handles.Add(handle);
+                    }
+                }
+            }
+
+            return handles;
+        }
+
+        /// <summary>
+        /// Applies the handle, owner and <c>$HANDSEED</c> repairs computed by <see cref="DxfRecovery.RunAudit"/> directly to
+        /// this open file in place, updating cached items and handle indexes.
+        /// </summary>
+        internal void ApplyAuditRepairs(List<DxfRecovery.RecordEdit> edits, ulong newHandseed, ulong maxHandle)
+        {
+            bool touchedObjects = false;
+            bool touchedTables = false;
+            bool touchedEntities = false;
+            bool touchedBlocks = false;
+
+            if (edits.Count > 0)
+            {
+                var bySection = new Dictionary<int, Dictionary<int, DxfRecovery.RecordEdit>>();
+
+                foreach (DxfRecovery.RecordEdit edit in edits)
+                {
+                    if (edit.SectionIndex < 0 || edit.SectionIndex >= _sections.Length)
+                    {
+                        continue;
+                    }
+
+                    if (!bySection.TryGetValue(edit.SectionIndex, out Dictionary<int, DxfRecovery.RecordEdit> map))
+                    {
+                        map = new Dictionary<int, DxfRecovery.RecordEdit>();
+                        bySection.Add(edit.SectionIndex, map);
+                    }
+
+                    map[edit.RecordIndex] = edit;
+                }
+
+                foreach (KeyValuePair<int, Dictionary<int, DxfRecovery.RecordEdit>> pair in bySection)
+                {
+                    Section section = _sections[pair.Key];
+                    Dictionary<int, DxfRecovery.RecordEdit> map = pair.Value;
+                    int recIndex = 0;
+
+                    VisitInside(section, (Rec record, out Rec? now) =>
+                    {
+                        int current = recIndex++;
+
+                        if (map.TryGetValue(current, out DxfRecovery.RecordEdit edit))
+                        {
+                            now = RewriteAuditRecord(record, edit);
+                            return true;
+                        }
+
+                        now = null;
+                        return false;
+                    });
+
+                    touchedObjects |= section.Name == "OBJECTS";
+                    touchedTables |= section.Name == "TABLES";
+                    touchedEntities |= section.Name == "ENTITIES";
+                    touchedBlocks |= section.Name == "BLOCKS";
+                }
+            }
+
+            if (newHandseed != 0)
+            {
+                KnowHandles();
+                SetHeader(
+                    "$HANDSEED",
+                    new[]
+                    {
+                        new DxfTypedValue(
+                            5,
+                            newHandseed.ToString("X", System.Globalization.CultureInfo.InvariantCulture)
+                        ),
+                    }
+                );
+                _mostHandle = Math.Max(_mostHandle, maxHandle);
+                _seed = Math.Max(_seed, newHandseed);
+                _nextHandle = Math.Max(_nextHandle, newHandseed);
+            }
+
+            if (touchedEntities && _drawing.IsValueCreated)
+            {
+                Drawing drawing = _drawing.Value;
+                RefreshAuditItems(drawing.Model);
+                RefreshAuditItems(drawing.Paper);
+            }
+
+            if (touchedBlocks && _blocks.IsValueCreated)
+            {
+                foreach (DxfFileBlock block in _blocks.Value.Values)
+                {
+                    block.Head?.Changed(block.Head.Type);
+                    block.Tail?.Changed(block.Tail.Type);
+                    RefreshAuditItems(block.Items);
+                }
+            }
+
+            if (touchedTables)
+            {
+                _ownerKnown = false;
+
+                if (_tableItems != null)
+                {
+                    lock (_tableItemsMade)
+                    {
+                        foreach (List<DxfItem> list in _tableItems.Values)
+                        {
+                            foreach (DxfItem item in list)
+                            {
+                                item.Changed(item.Type);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (touchedObjects && _objectItems != null)
+            {
+                RefreshObjectIndex();
+            }
+
+            if (edits.Count > 0 || newHandseed != 0)
+            {
+                Edited();
+            }
+        }
+
+        private static void RefreshAuditItems(DxfSpace space)
+        {
+            if (space == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < space.Count; i++)
+            {
+                DxfItem item = space[i];
+                item.Changed(item.Type);
+            }
+        }
+
+        private Rec RewriteAuditRecord(Rec record, DxfRecovery.RecordEdit edit)
+        {
+            List<Pair> pairs = PairsOf(record);
+            int handleAt = -1;
+            int ownerAt = -1;
+            int depth = 0;
+
+            for (int i = 1; i < pairs.Count; i++)
+            {
+                int code = pairs[i].Code;
+
+                if (code == 100)
+                {
+                    break;
+                }
+
+                if (code == 102)
+                {
+                    if (Text(record, pairs[i]).Trim().StartsWith("{", StringComparison.Ordinal))
+                    {
+                        depth++;
+                    }
+                    else if (depth > 0)
+                    {
+                        depth--;
+                    }
+                }
+                else if (edit.NewHandle != null && handleAt < 0 && code == edit.HandleCode)
+                {
+                    handleAt = i;
+                }
+                else if (edit.NewOwner != null && ownerAt < 0 && code == 330 && depth == 0)
+                {
+                    ownerAt = i;
+                }
+            }
+
+            var b = new Builder(this);
+
+            for (int i = 0; i < pairs.Count; i++)
+            {
+                if (i == handleAt)
+                {
+                    b.Raw(record, pairs[i].Start, pairs[i].ValueStart);
+                    b.Value(edit.NewHandle);
+                    b.Raw(record, pairs[i].ValueEnd, pairs[i].End);
+                }
+                else if (i == ownerAt)
+                {
+                    b.Raw(record, pairs[i].Start, pairs[i].ValueStart);
+                    b.Value(edit.NewOwner);
+                    b.Raw(record, pairs[i].ValueEnd, pairs[i].End);
+                }
+                else
+                {
+                    b.Raw(record, pairs[i]);
+                }
+
+                if (i == 0 && edit.NewHandle != null && handleAt < 0)
+                {
+                    b.Group(edit.HandleCode, edit.NewHandle);
+                }
+            }
+
+            return b.Done(record.Type);
         }
     }
 }

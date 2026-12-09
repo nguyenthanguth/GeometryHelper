@@ -168,6 +168,7 @@ namespace GeometryHelper.Dwg
                 File.ReadAllBytes(path),
                 out int length,
                 out DxfColor currentColor,
+                out HashSet<ulong> skippedHandles,
                 options?.SupportFolders,
                 steps,
                 stop
@@ -178,6 +179,7 @@ namespace GeometryHelper.Dwg
             // The bytes are the DXF's own from here, made for it alone: no copy of them is made to read them.
             DxfDatabase database = DxfDatabase.Open(dxf, length, stop);
             database.File.CurrentTrueColor = currentColor;
+            database.File.SetSkippedHandles(skippedHandles);
             steps?.Done();
             return database;
         }
@@ -193,12 +195,13 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, supportFolders, progress, stop);
 
         private static byte[] ToDxfBuffer(
             byte[] file,
             out int length,
             out DxfColor currentColor,
+            out HashSet<ulong> skippedHandles,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
@@ -206,7 +209,15 @@ namespace GeometryHelper.Dwg
         {
             try
             {
-                return DwgTranscoder.ToDxfBuffer(file, out length, out currentColor, supportFolders, progress, stop);
+                return DwgTranscoder.ToDxfBuffer(
+                    file,
+                    out length,
+                    out currentColor,
+                    out skippedHandles,
+                    supportFolders,
+                    progress,
+                    stop
+                );
             }
             catch (Exception fault)
                 when (!(fault is FormatException)
@@ -265,17 +276,17 @@ namespace GeometryHelper.Dwg
 
         private static DxfDatabase Open(byte[] file, DxfReadOptions options)
         {
-            using (
-                var dxf = new MemoryStream(
-                    ToDxfWithColor(file, out DxfColor currentColor, options?.SupportFolders),
-                    false
-                )
-            )
-            {
-                DxfDatabase database = DxfDatabase.Open(dxf);
-                database.File.CurrentTrueColor = currentColor;
-                return database;
-            }
+            byte[] dxf = ToDxfBuffer(
+                file,
+                out int length,
+                out DxfColor currentColor,
+                out HashSet<ulong> skippedHandles,
+                options?.SupportFolders
+            );
+            DxfDatabase database = DxfDatabase.Open(dxf, length);
+            database.File.CurrentTrueColor = currentColor;
+            database.File.SetSkippedHandles(skippedHandles);
+            return database;
         }
 
         private static byte[] BytesOf(Stream stream)

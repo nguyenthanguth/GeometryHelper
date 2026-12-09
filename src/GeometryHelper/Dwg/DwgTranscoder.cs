@@ -433,7 +433,8 @@ namespace GeometryHelper.Dwg
         )
         {
             progress?.Stage(0.0, 0.05);
-            return Transcode(DwgContainer.Read(file, stop), supportFolders, progress, stop, out currentColor).ToArray();
+            return Transcode(DwgContainer.Read(file, stop), supportFolders, progress, stop, out currentColor, out _)
+                .ToArray();
         }
 
         /// <summary>
@@ -448,21 +449,44 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, supportFolders, progress, stop);
 
+        /// <summary>
+        /// The DXF of the DWG in <paramref name="file"/> as <see cref="ToDxfBuffer(byte[], out int, IList{string}, ProgressSteps, CancellationToken)"/>
+        /// makes it, also returning the true-colour <c>CECOLOR</c> and the handles of objects the file held whose types are not
+        /// decoded yet so that <see cref="Dxf.DxfDatabase.Audit"/> treats dictionary pointers to them as live.
+        /// </summary>
         internal static byte[] ToDxfBuffer(
             byte[] file,
             out int length,
             out Dxf.DxfColor currentColor,
+            out HashSet<ulong> skippedHandles,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
         )
         {
             progress?.Stage(0.0, 0.05);
-            return Transcode(DwgContainer.Read(file, stop), supportFolders, progress, stop, out currentColor)
+            return Transcode(
+                    DwgContainer.Read(file, stop),
+                    supportFolders,
+                    progress,
+                    stop,
+                    out currentColor,
+                    out skippedHandles
+                )
                 .Take(out length);
         }
+
+        /// <summary>The DXF buffer and skipped-handle set for an already-read <see cref="DwgContainer"/>.</summary>
+        internal static byte[] ToDxfBuffer(
+            DwgContainer container,
+            out int length,
+            out HashSet<ulong> skippedHandles,
+            IList<string> supportFolders = null,
+            ProgressSteps progress = null,
+            CancellationToken stop = default
+        ) => Transcode(container, supportFolders, progress, stop, out _, out skippedHandles).Take(out length);
 
         /// <summary>
         /// The DXF of the DWG whose parts <paramref name="container"/> holds, as
@@ -473,14 +497,15 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => Transcode(container, supportFolders, progress, stop, out _).ToArray();
+        ) => Transcode(container, supportFolders, progress, stop, out _, out _).ToArray();
 
         private static DwgDxfWriter Transcode(
             DwgContainer container,
             IList<string> supportFolders,
             ProgressSteps progress,
             CancellationToken stop,
-            out Dxf.DxfColor currentColor
+            out Dxf.DxfColor currentColor,
+            out HashSet<ulong> skippedHandles
         )
         {
             var transcoder = new DwgTranscoder(container, progress, stop) { _supportFolders = supportFolders };
@@ -494,6 +519,7 @@ namespace GeometryHelper.Dwg
             transcoder.WriteThumbnail();
             transcoder._dxf.Write(0, "EOF");
             transcoder.LogSummary();
+            skippedHandles = transcoder.SkippedHandles();
             progress?.Report(1.0);
             currentColor = transcoder.CurrentTrueColor();
             return transcoder._dxf;
@@ -522,6 +548,25 @@ namespace GeometryHelper.Dwg
             }
 
             return Dxf.DxfColor.OfRgb(colour.Rgb, name);
+        }
+
+        /// <summary>
+        /// The handles of objects present in the DWG whose types are not decoded yet (left out of the transcoded DXF);
+        /// null when every decoded object was written.
+        /// </summary>
+        private HashSet<ulong> SkippedHandles()
+        {
+            HashSet<ulong> handles = null;
+
+            foreach (DwgObject one in _objects)
+            {
+                if (one.Handle != 0 && !one.Decoded)
+                {
+                    (handles ?? (handles = new HashSet<ulong>())).Add(one.Handle);
+                }
+            }
+
+            return handles;
         }
 
         /// <summary>
