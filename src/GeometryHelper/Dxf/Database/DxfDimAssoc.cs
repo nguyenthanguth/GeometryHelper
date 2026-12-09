@@ -242,7 +242,7 @@ namespace GeometryHelper.Dxf
                 lastPoint.IntersectionSubentType,
                 lastPoint.IntersectionGsMarker,
                 null,
-                lastPoint.ViewportHandle,
+                null,
                 lastPoint.XrefHandles,
                 lastPoint.IntersectionXrefHandles
             );
