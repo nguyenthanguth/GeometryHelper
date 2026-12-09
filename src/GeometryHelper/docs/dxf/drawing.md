@@ -126,11 +126,14 @@ ever: `$EXTMIN` (0, 0, 0) and `$EXTMAX` (100, -50, 0) with a circle of radius 5 
 
 `db.UpdateExt(true)` works the extents out anew, as AutoCAD's `UpdateExt` does: `$EXTMIN` and `$EXTMAX` the box of the
 `GeometricExtents` of what model space holds, `$PEXTMIN` and `$PEXTMAX` that of paper space, so that they shrink as well as
-grow. An entity with no extents is passed over, a text counts as the point it stands at, and a space with nothing of extents
-in it is given AutoCAD's empty extents, 1E+20 for the least corner and -1E+20 for the most; a value the header has already,
-to the bit, is not written. A header that still reaches (5110, 300, 0) for a line drawn and erased since, with a circle of
-radius 5 about (100, 50) left in model space, is given (95, 45, 0) to (105, 55, 0). The library takes an INSERT's placed
-shapes either way, so `doBestFit` changes nothing.
+grow. An entity with no extents (a POINT with `$PDMODE` of 1 outside layer Defpoints among them) is passed over, a POINT with
+positive `$PDSIZE` is boxed by its rotated symbol (scaled with any INSERT that places it; layer Defpoints points stay at
+their position), a text counts as the point it stands at, and a space with nothing of extents in it is given AutoCAD's empty
+extents, 1E+20 for the least corner and -1E+20 for the most; a value the header has already, to the bit, is not written. For
+view-dependent `$PDSIZE <= 0`, AutoCAD sizes visible points from the active viewport's `VIEWSIZE`; the library has no viewport
+and deliberately keeps their extents at their position. A header that still reaches (5110, 300, 0) for a line drawn and erased
+since, with a circle of radius 5 about (100, 50) left in model space, is given (95, 45, 0) to (105, 55, 0). The library takes
+an INSERT's placed shapes either way, so `doBestFit` changes nothing.
 
 ### Variables kept out of the header, and the drawing's properties
 

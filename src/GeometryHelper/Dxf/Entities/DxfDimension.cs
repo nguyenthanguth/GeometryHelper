@@ -2251,10 +2251,23 @@ namespace GeometryHelper.Dxf
                     ?? throw new InvalidOperationException(
                         "The drawing has no block " + PictureName + " the dimension is drawn with: it has no extents."
                     );
+                DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
+                int pdmode = database?.Pdmode ?? 0;
+                double pdsize = database?.Pdsize ?? 0.0;
                 GeoAabb3 box = GeoAabb3.Empty;
 
                 foreach (DxfEntity part in PlacedCopies(block, PicturePlacing(block)))
                 {
+                    if (part is DxfDBPoint point)
+                    {
+                        if (point.TryExtents(pdmode, pdsize, null, out GeoAabb3 one))
+                        {
+                            box = box.IsEmpty ? one : box.Union(one);
+                        }
+
+                        continue;
+                    }
+
                     try
                     {
                         GeoAabb3 one = part.GeometricExtents;

@@ -100,6 +100,294 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Gets the box the point's symbol fills, as AutoCAD 2021's <c>GeometricExtents</c> and
+        /// <see cref="DxfDatabase.UpdateExt"/> box a POINT for its drawing's <see cref="DxfDatabase.Pdmode"/> and
+        /// <see cref="DxfDatabase.Pdsize"/>: empty (thrown) when <c>$PDMODE</c> is 1 (invisible, even with thickness), except on
+        /// layer Defpoints where AutoCAD always keeps a point at its position; the symbol in the point's OCS plane turned
+        /// clockwise by <see cref="EcsRotation"/> when <c>$PDSIZE</c> is above nought (arms of <c>$PDSIZE</c> for 2 and 3, a
+        /// tick of half <c>$PDSIZE</c> for 4, a circle of radius half <c>$PDSIZE</c> for bit 32, and a square of half-side half
+        /// <c>$PDSIZE</c> for bit 64); and <see cref="Position"/> itself when <c>$PDMODE</c> is 0, when the point is in no
+        /// drawing, or when <c>$PDSIZE</c> is nought or negative. For <c>$PDSIZE &lt;= 0</c>, AutoCAD sizes points from the
+        /// active viewport's <c>VIEWSIZE</c>; the library has no viewport and deliberately keeps their extents at
+        /// <see cref="Position"/>. A non-zero <see cref="Thickness"/> extrudes the box along <see cref="Normal"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the point is erased, has non-finite coordinates, or has no
+        /// extents because its drawing's <c>$PDMODE</c> is 1.</exception>
+        public override GeoAabb3 GeometricExtents
+        {
+            get
+            {
+                DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
+                int pdmode = database?.Pdmode ?? 0;
+                double pdsize = database?.Pdsize ?? 0.0;
+
+                if (!TryExtents(pdmode, pdsize, null, out GeoAabb3 extents))
+                {
+                    throw new InvalidOperationException(
+                        "The POINT has no extents when PDMODE is 1 or its coordinates are not finite."
+                    );
+                }
+
+                return extents;
+            }
+        }
+
+        /// <summary>
+        /// Immutable pre-read fields of a <see cref="DxfDBPoint"/> cached per block definition so repeated INSERTs do not
+        /// re-parse the block's DXF groups.
+        /// </summary>
+        internal readonly struct PointSnapshot
+        {
+            internal readonly GeoPoint3 Position;
+            internal readonly GeoVector3 Normal;
+            internal readonly double Thickness;
+            internal readonly double EcsRotation;
+            internal readonly bool IsDefpoints;
+
+            internal PointSnapshot(
+                GeoPoint3 position,
+                GeoVector3 normal,
+                double thickness,
+                double ecsRotation,
+                bool isDefpoints
+            )
+            {
+                Position = position;
+                Normal = normal;
+                Thickness = thickness;
+                EcsRotation = ecsRotation;
+                IsDefpoints = isDefpoints;
+            }
+        }
+
+        /// <summary>Whether <paramref name="pdmode"/> is the invisible mode 1 (shape 1 with neither circle nor square).</summary>
+        internal static bool IsModeOneInvisible(int pdmode) =>
+            (pdmode & 31) == 1 && (pdmode & 32) == 0 && (pdmode & 64) == 0;
+
+        /// <summary>
+        /// Whether a drawing's <paramref name="pdmode"/> and <paramref name="pdsize"/> can give a POINT extents different from
+        /// its raw position (invisible mode 1, or a visible symbol with a positive drawing-unit size).
+        /// </summary>
+        internal static bool NeedsSymbolExtents(int pdmode, double pdsize)
+        {
+            int shape = pdmode & 31;
+            bool circle = (pdmode & 32) != 0;
+            bool square = (pdmode & 64) != 0;
+            return (shape == 1 && !circle && !square)
+                || (pdsize > 0.0 && Guard.IsFinite(pdsize) && (shape != 0 || circle || square));
+        }
+
+        /// <summary>Reads the point's geometry and Defpoints flag once; false when its coordinates are not finite.</summary>
+        internal bool TrySnapshot(out PointSnapshot snapshot)
+        {
+            GeoPoint3 position = Position;
+
+            if (!position.IsValid)
+            {
+                snapshot = default;
+                return false;
+            }
+
+            snapshot = new PointSnapshot(position, Normal, Thickness, EcsRotation, IsDefpoints());
+            return true;
+        }
+
+        /// <summary>
+        /// Computes the box of a cached <paramref name="point"/> for the drawing's <paramref name="pdmode"/> and
+        /// <paramref name="pdsize"/> under <paramref name="transform"/> without throwing when the point has no extents.
+        /// </summary>
+        internal static bool TryExtents(
+            in PointSnapshot point,
+            int pdmode,
+            double pdsize,
+            GeoTransform3 transform,
+            out GeoAabb3 extents
+        )
+        {
+            if (point.IsDefpoints)
+            {
+                pdmode = 0;
+            }
+            else if (IsModeOneInvisible(pdmode))
+            {
+                extents = default;
+                return false;
+            }
+
+            extents = ComputeBox(
+                point.Position,
+                point.Normal,
+                point.Thickness,
+                point.EcsRotation,
+                pdmode,
+                pdsize,
+                transform
+            );
+            return true;
+        }
+
+        /// <summary>
+        /// Computes the box of the point for the drawing's <paramref name="pdmode"/> and <paramref name="pdsize"/>, optionally
+        /// transformed by <paramref name="transform"/> (for a point placed inside an INSERT), without throwing when the point
+        /// has no extents (<c>$PDMODE</c> of 1 outside layer Defpoints, or non-finite coordinates).
+        /// </summary>
+        internal bool TryExtents(int pdmode, double pdsize, GeoTransform3 transform, out GeoAabb3 extents)
+        {
+            // AutoCAD always treats POINTs on layer Defpoints (model space, blocks and dimension *D blocks) as mode 0.
+            if (IsDefpoints())
+            {
+                pdmode = 0;
+            }
+            else if (IsModeOneInvisible(pdmode))
+            {
+                extents = default;
+                return false;
+            }
+
+            GeoPoint3 position = Position;
+
+            if (!position.IsValid)
+            {
+                extents = default;
+                return false;
+            }
+
+            int shape = pdmode & 31;
+            bool circle = (pdmode & 32) != 0;
+            bool square = (pdmode & 64) != 0;
+            bool hasSymbol = pdsize > 0.0 && Guard.IsFinite(pdsize) && (shape != 0 || circle || square);
+            double thickness = Thickness;
+            bool hasThickness = thickness != 0.0 && Guard.IsFinite(thickness);
+
+            if (!hasSymbol && !hasThickness)
+            {
+                GeoPoint3 mapped = transform == null ? position : transform.Transform(position);
+                extents = new GeoAabb3(mapped, mapped);
+                return true;
+            }
+
+            extents = ComputeBox(
+                position,
+                Normal,
+                hasThickness ? thickness : 0.0,
+                hasSymbol ? EcsRotation : 0.0,
+                pdmode,
+                pdsize,
+                transform
+            );
+            return true;
+        }
+
+        private static GeoAabb3 ComputeBox(
+            GeoPoint3 position,
+            GeoVector3 normal,
+            double thickness,
+            double ecsRotation,
+            int pdmode,
+            double pdsize,
+            GeoTransform3 transform
+        )
+        {
+            GeoPoint3 Map(GeoPoint3 point) => transform == null ? point : transform.Transform(point);
+
+            int shape = pdmode & 31;
+            bool circle = (pdmode & 32) != 0;
+            bool square = (pdmode & 64) != 0;
+            GeoAabb3 box = GeoAabb3.Empty;
+
+            if (pdsize > 0.0 && Guard.IsFinite(pdsize) && (shape != 0 || circle || square))
+            {
+                double half = 0.5 * pdsize;
+                OcsAxes(normal, out GeoVector3 u, out GeoVector3 v);
+                double cos = Math.Cos(ecsRotation);
+                double sin = Math.Sin(ecsRotation);
+                GeoVector3 rx = u.Multiply(cos).Subtract(v.Multiply(sin));
+                GeoVector3 ry = u.Multiply(sin).Add(v.Multiply(cos));
+
+                switch (shape)
+                {
+                    case 0:
+                        box = box.Union(Map(position));
+                        break;
+                    case 1:
+                        break;
+                    case 2:
+                        box = box.Union(Map(position.Add(rx.Multiply(pdsize))))
+                            .Union(Map(position.Subtract(rx.Multiply(pdsize))))
+                            .Union(Map(position.Add(ry.Multiply(pdsize))))
+                            .Union(Map(position.Subtract(ry.Multiply(pdsize))));
+                        break;
+                    case 3:
+                    {
+                        double diag = pdsize * Math.Sqrt(0.5);
+                        GeoVector3 d1 = rx.Add(ry).Multiply(diag);
+                        GeoVector3 d2 = rx.Subtract(ry).Multiply(diag);
+                        box = box.Union(Map(position.Add(d1)))
+                            .Union(Map(position.Subtract(d1)))
+                            .Union(Map(position.Add(d2)))
+                            .Union(Map(position.Subtract(d2)));
+                        break;
+                    }
+                    case 4:
+                        box = box.Union(Map(position)).Union(Map(position.Add(ry.Multiply(half))));
+                        break;
+                    default:
+                        box = box.Union(Map(position));
+                        break;
+                }
+
+                if (circle)
+                {
+                    if (transform == null)
+                    {
+                        box = box.Union(new GeoCircle3(position, normal, half).GetAabb());
+                    }
+                    else
+                    {
+                        GeoPoint3 center = transform.Transform(position);
+                        GeoVector3 a = transform.Transform(u.Multiply(half));
+                        GeoVector3 b = transform.Transform(v.Multiply(half));
+                        var reach = new GeoVector3(
+                            Math.Sqrt(a.X * a.X + b.X * b.X),
+                            Math.Sqrt(a.Y * a.Y + b.Y * b.Y),
+                            Math.Sqrt(a.Z * a.Z + b.Z * b.Z)
+                        );
+                        box = box.Union(center.Subtract(reach)).Union(center.Add(reach));
+                    }
+                }
+
+                if (square)
+                {
+                    GeoVector3 sx = rx.Multiply(half);
+                    GeoVector3 sy = ry.Multiply(half);
+                    box = box.Union(Map(position.Add(sx).Add(sy)))
+                        .Union(Map(position.Add(sx).Subtract(sy)))
+                        .Union(Map(position.Subtract(sx).Add(sy)))
+                        .Union(Map(position.Subtract(sx).Subtract(sy)));
+                }
+            }
+            else
+            {
+                box = box.Union(Map(position));
+            }
+
+            if (thickness != 0.0 && Guard.IsFinite(thickness))
+            {
+                GeoVector3 extrude = normal.Multiply(thickness);
+                box = box.Union(box.Translate(transform == null ? extrude : transform.Transform(extrude)));
+            }
+
+            return box;
+        }
+
+        private bool IsDefpoints()
+        {
+            string layer = Item.Layer;
+            return layer != null
+                && string.Equals(DxfReader.NameOf(layer), "Defpoints", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// Gets the point as the library's, as the AutoCAD bridge's <c>ToGeoPoint3</c> gives a <c>Point3d</c>: the shape
         /// <see cref="DxfEntity.GetGeometry"/> gives, to the bit. The point at (3, 4, 5) is the <see cref="GeoPoint3"/>
         /// (3, 4, 5).

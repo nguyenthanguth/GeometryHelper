@@ -749,6 +749,224 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
+        [Fact]
+        public void ACap4MlineAtNegativeScale_ExplodesEveryRoundCapAndInnerArcOutward_WithAutoCADsColours()
+        {
+            // AutoCAD 2021 (accoreconsole, CAP4 70=1632: offsets 1.0/0.5/-0.5/-1.0 with colours 1/2/3/4, Zero, Scale=-10,
+            // from (0,100) to (100,100)): all 8 cap arcs bulge outward (start toward -X: pi/2..pi col=4, pi..3*pi/2 col=1,
+            // inner pi/2..pi col=3, pi..3*pi/2 col=2; end toward +X: 3*pi/2..0 col=1, 0..pi/2 col=4, inner 3*pi/2..0 col=2,
+            // 0..pi/2 col=3).
+            DxfDatabase db = Blank();
+            DxfMlineStyleSettings settings = Settings(
+                new DxfMlineStyleElement(1.0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 1), "BYLAYER"),
+                new DxfMlineStyleElement(0.5, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2), "BYLAYER"),
+                new DxfMlineStyleElement(-0.5, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3), "BYLAYER"),
+                new DxfMlineStyleElement(-1.0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 4), "BYLAYER")
+            );
+            settings.StartRoundCap = true;
+            settings.EndRoundCap = true;
+            settings.StartInnerArcs = true;
+            settings.EndInnerArcs = true;
+            DxfMlineStyle style = db.AddMlineStyle("CAP4", settings);
+
+            var builder = new DxfMlineBuilder(style) { Scale = -10.0, Justification = DxfMlineJustification.Zero };
+            builder.Points.Add(P(0, 100));
+            builder.Points.Add(P(100, 100));
+            DxfUnknownEntity mline = builder.Build();
+            db.ModelSpace.AppendEntity(mline);
+
+            DxfEntity[] parts = mline.Explode().ToArray();
+            DxfArc[] arcs = parts.OfType<DxfArc>().ToArray();
+            DxfLine[] lines = parts.OfType<DxfLine>().ToArray();
+
+            Assert.Equal(12, parts.Length);
+            Assert.Equal(4, lines.Length);
+            Assert.Equal(8, arcs.Length);
+
+            var expected = new (GeoPoint3 Center, double Radius, double StartAngle, double EndAngle, int Color)[]
+            {
+                (P(0, 100), 10.0, Math.PI / 2.0, Math.PI, 4),
+                (P(0, 100), 10.0, Math.PI, 1.5 * Math.PI, 1),
+                (P(0, 100), 5.0, Math.PI / 2.0, Math.PI, 3),
+                (P(0, 100), 5.0, Math.PI, 1.5 * Math.PI, 2),
+                (P(100, 100), 10.0, 1.5 * Math.PI, 0.0, 1),
+                (P(100, 100), 10.0, 0.0, Math.PI / 2.0, 4),
+                (P(100, 100), 5.0, 1.5 * Math.PI, 0.0, 2),
+                (P(100, 100), 5.0, 0.0, Math.PI / 2.0, 3),
+            };
+
+            Tolerance tol = Tolerance.Default;
+
+            for (int i = 0; i < expected.Length; i++)
+            {
+                DxfArc arc = arcs[i];
+                Assert.True(arc.Center.IsEqualTo(expected[i].Center, tol), "arc " + i + " center was " + arc.Center);
+                Assert.True(
+                    Math.Abs(arc.Radius - expected[i].Radius) <= tol.EqualPoint,
+                    "arc " + i + " radius was " + arc.Radius
+                );
+                Assert.True(
+                    Math.Abs(arc.StartAngle - expected[i].StartAngle) <= tol.EqualVector,
+                    "arc " + i + " start angle was " + arc.StartAngle + ", expected " + expected[i].StartAngle
+                );
+                Assert.True(
+                    Math.Abs(arc.EndAngle - expected[i].EndAngle) <= tol.EqualVector,
+                    "arc " + i + " end angle was " + arc.EndAngle + ", expected " + expected[i].EndAngle
+                );
+                Assert.Equal(expected[i].Color, arc.ColorIndex);
+            }
+
+            // Start caps must all lie at X < 0 (bulging outward to -X) and end caps at X > 100 (bulging outward to +X).
+            Assert.All(arcs.Take(4), a =>
+                Assert.True(a.GetPointAtParameter((a.StartAngle + a.EndAngle) * 0.5).X < 0.0)
+            );
+            Assert.All(arcs.Skip(4), a =>
+            {
+                double mid =
+                    a.StartAngle < a.EndAngle
+                        ? (a.StartAngle + a.EndAngle) * 0.5
+                        : (a.StartAngle + a.EndAngle + 2.0 * Math.PI) * 0.5;
+                Assert.True(a.GetPointAtParameter(mid).X > 100.0);
+            });
+        }
+
+        [Fact]
+        public void AnAngledCap4MlineAtNegativeScale_SplitsItsOutwardRoundCapsAlongTheSegmentDirection()
+        {
+            // AutoCAD 2021 (accoreconsole, CAP4B: StartAngle=60 deg, EndAngle=120 deg, Scale=-10, (0,600)-(100,600)-(100,700)):
+            // Start outer arcs: 60..180 deg col=4, 180..240 deg col=1; End outer arcs: 30..90 deg col=1, 90..210 deg col=4.
+            DxfDatabase db = Blank();
+            DxfMlineStyleSettings settings = Settings(
+                new DxfMlineStyleElement(1.0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 1), "BYLAYER"),
+                new DxfMlineStyleElement(0.5, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2), "BYLAYER"),
+                new DxfMlineStyleElement(-0.5, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3), "BYLAYER"),
+                new DxfMlineStyleElement(-1.0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 4), "BYLAYER")
+            );
+            settings.StartAngle = Math.PI / 3.0;
+            settings.EndAngle = 2.0 * Math.PI / 3.0;
+            settings.StartRoundCap = true;
+            settings.EndRoundCap = true;
+            settings.StartInnerArcs = true;
+            settings.EndInnerArcs = true;
+            DxfMlineStyle style = db.AddMlineStyle("CAP4B", settings);
+
+            var builder = new DxfMlineBuilder(style) { Scale = -10.0, Justification = DxfMlineJustification.Zero };
+            builder.Points.Add(P(0, 600));
+            builder.Points.Add(P(100, 600));
+            builder.Points.Add(P(100, 700));
+            DxfUnknownEntity mline = builder.Build();
+            db.ModelSpace.AppendEntity(mline);
+
+            DxfArc[] arcs = mline.Explode().OfType<DxfArc>().ToArray();
+            Tolerance tol = Tolerance.Default;
+
+            Assert.Equal(8, arcs.Length);
+            Assert.True(Math.Abs(arcs[0].StartAngle - Math.PI / 3.0) <= tol.EqualVector);
+            Assert.True(Math.Abs(arcs[0].EndAngle - Math.PI) <= tol.EqualVector);
+            Assert.Equal(4, arcs[0].ColorIndex);
+            Assert.True(Math.Abs(arcs[1].StartAngle - Math.PI) <= tol.EqualVector);
+            Assert.True(Math.Abs(arcs[1].EndAngle - 4.0 * Math.PI / 3.0) <= tol.EqualVector);
+            Assert.Equal(1, arcs[1].ColorIndex);
+
+            Assert.True(Math.Abs(arcs[4].StartAngle - Math.PI / 6.0) <= tol.EqualVector);
+            Assert.True(Math.Abs(arcs[4].EndAngle - Math.PI / 2.0) <= tol.EqualVector);
+            Assert.Equal(1, arcs[4].ColorIndex);
+            Assert.True(Math.Abs(arcs[5].StartAngle - Math.PI / 2.0) <= tol.EqualVector);
+            Assert.True(Math.Abs(arcs[5].EndAngle - 7.0 * Math.PI / 6.0) <= tol.EqualVector);
+            Assert.Equal(4, arcs[5].ColorIndex);
+        }
+
+        [Fact]
+        public void AnAngledCap4MlineAtPositiveScale_SplitsItsOutwardRoundCapsAlongTheSegmentDirection()
+        {
+            // AutoCAD 2021 (accoreconsole, CAP4B: StartAngle=60 deg, EndAngle=120 deg, Scale=+10, (0,400)-(100,400)-(100,500)):
+            // Start outer arcs split at 180 deg (pi): 60..180 deg col=1, 180..240 deg col=4;
+            // End outer arcs split at 90 deg (pi/2): 30..90 deg, 90..210 deg.
+            DxfDatabase db = Blank();
+            DxfMlineStyleSettings settings = Settings(
+                new DxfMlineStyleElement(1.0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 1), "BYLAYER"),
+                new DxfMlineStyleElement(0.5, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2), "BYLAYER"),
+                new DxfMlineStyleElement(-0.5, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3), "BYLAYER"),
+                new DxfMlineStyleElement(-1.0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 4), "BYLAYER")
+            );
+            settings.StartAngle = Math.PI / 3.0;
+            settings.EndAngle = 2.0 * Math.PI / 3.0;
+            settings.StartRoundCap = true;
+            settings.EndRoundCap = true;
+            settings.StartInnerArcs = true;
+            settings.EndInnerArcs = true;
+            DxfMlineStyle style = db.AddMlineStyle("CAP4B_POS", settings);
+
+            var builder = new DxfMlineBuilder(style) { Scale = 10.0, Justification = DxfMlineJustification.Zero };
+            builder.Points.Add(P(0, 400));
+            builder.Points.Add(P(100, 400));
+            builder.Points.Add(P(100, 500));
+            DxfUnknownEntity mline = builder.Build();
+            db.ModelSpace.AppendEntity(mline);
+
+            DxfArc[] arcs = mline.Explode().OfType<DxfArc>().ToArray();
+            Tolerance tol = Tolerance.Default;
+
+            Assert.Equal(8, arcs.Length);
+            Assert.True(Math.Abs(arcs[0].StartAngle - Math.PI / 3.0) <= tol.EqualVector);
+            Assert.True(Math.Abs(arcs[0].EndAngle - Math.PI) <= tol.EqualVector);
+            Assert.Equal(1, arcs[0].ColorIndex);
+            Assert.True(Math.Abs(arcs[1].StartAngle - Math.PI) <= tol.EqualVector);
+            Assert.True(Math.Abs(arcs[1].EndAngle - 4.0 * Math.PI / 3.0) <= tol.EqualVector);
+            Assert.Equal(4, arcs[1].ColorIndex);
+
+            Assert.True(Math.Abs(arcs[4].StartAngle - Math.PI / 6.0) <= tol.EqualVector);
+            Assert.True(Math.Abs(arcs[4].EndAngle - Math.PI / 2.0) <= tol.EqualVector);
+            Assert.True(Math.Abs(arcs[5].StartAngle - Math.PI / 2.0) <= tol.EqualVector);
+            Assert.True(Math.Abs(arcs[5].EndAngle - 7.0 * Math.PI / 6.0) <= tol.EqualVector);
+        }
+
+        [Fact]
+        public void AnObliqueSquareCap4MlineAtPositiveScale_KeepsExactHalfPiSplit_BitForBit()
+        {
+            // Regression guard (review item 3): square (90 deg) caps on an oblique positive-scale MLINE must keep the
+            // exact angle + pi/2 split without ulp drift from Atan2 round-trips.
+            DxfDatabase db = Blank();
+            DxfMlineStyleSettings settings = Settings(
+                new DxfMlineStyleElement(1.0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 1), "BYLAYER"),
+                new DxfMlineStyleElement(0.5, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2), "BYLAYER"),
+                new DxfMlineStyleElement(-0.5, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3), "BYLAYER"),
+                new DxfMlineStyleElement(-1.0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 4), "BYLAYER")
+            );
+            settings.StartRoundCap = true;
+            settings.EndRoundCap = true;
+            settings.StartInnerArcs = true;
+            settings.EndInnerArcs = true;
+            DxfMlineStyle style = db.AddMlineStyle("CAP4_OBL", settings);
+
+            var builder = new DxfMlineBuilder(style) { Scale = 7.0, Justification = DxfMlineJustification.Top };
+            builder.Points.Add(P(0.3, 0.7));
+            builder.Points.Add(P(30.1, 40.9));
+            builder.Points.Add(P(70.2, 10.3));
+            DxfUnknownEntity mline = builder.Build();
+            db.ModelSpace.AppendEntity(mline);
+
+            DxfArc[] arcs = mline.Explode().OfType<DxfArc>().ToArray();
+
+            Assert.Equal(8, arcs.Length);
+            Assert.Equal(
+                BitConverter.DoubleToInt64Bits(5.631357665999401),
+                BitConverter.DoubleToInt64Bits(arcs[4].EndAngle)
+            );
+            Assert.Equal(
+                BitConverter.DoubleToInt64Bits(5.631357665999401),
+                BitConverter.DoubleToInt64Bits(arcs[5].StartAngle)
+            );
+            Assert.Equal(
+                BitConverter.DoubleToInt64Bits(5.631357665999401),
+                BitConverter.DoubleToInt64Bits(arcs[6].EndAngle)
+            );
+            Assert.Equal(
+                BitConverter.DoubleToInt64Bits(5.631357665999401),
+                BitConverter.DoubleToInt64Bits(arcs[7].StartAngle)
+            );
+        }
+
         private static DxfDatabase Blank() => DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
 
         private static GeoPoint3 P(double x, double y, double z = 0.0) => new GeoPoint3(x, y, z);

@@ -407,6 +407,8 @@ namespace GeometryHelper.Dxf
         private DxfSpaceKind _kind = DxfSpaceKind.Block;
         private GeoPoint3 _origin;
         private OriginRead _originRead;
+        private DirectPointsRead _directPointsRead;
+        private PointSetRead _pointSetRead;
         private string _comments = string.Empty;
         private DxfUnits _units;
         private bool _explodable = true;
@@ -424,6 +426,71 @@ namespace GeometryHelper.Dxf
                 Head = head;
                 Edits = edits;
                 Point = point;
+            }
+        }
+
+        /// <summary>A cached POINT inside a block (or nested block, with its composite transform into this block).</summary>
+        internal readonly struct BlockPoint
+        {
+            internal readonly DxfDBPoint.PointSnapshot Point;
+            internal readonly GeoTransform3 LocalTransform;
+
+            internal BlockPoint(DxfDBPoint.PointSnapshot point, GeoTransform3 localTransform)
+            {
+                Point = point;
+                LocalTransform = localTransform;
+            }
+        }
+
+        /// <summary>Flattened POINT entries cached for a block definition at one file edit count.</summary>
+        internal sealed class BlockPointSet
+        {
+            internal static readonly BlockPointSet Empty = new BlockPointSet(Array.Empty<BlockPoint>(), false);
+
+            internal readonly BlockPoint[] Items;
+            internal readonly bool HasDefpoints;
+
+            internal BlockPointSet(BlockPoint[] items, bool hasDefpoints)
+            {
+                Items = items;
+                HasDefpoints = hasDefpoints;
+            }
+        }
+
+        /// <summary>Direct POINTs and nested INSERTs of one block, cached per file edit count.</summary>
+        private sealed class DirectPointsRead
+        {
+            internal readonly DxfSpace Space;
+            internal readonly int Edits;
+            internal readonly DxfDBPoint.PointSnapshot[] Points;
+            internal readonly DxfBlockReference[] Inserts;
+
+            internal DirectPointsRead(
+                DxfSpace space,
+                int edits,
+                DxfDBPoint.PointSnapshot[] points,
+                DxfBlockReference[] inserts
+            )
+            {
+                Space = space;
+                Edits = edits;
+                Points = points;
+                Inserts = inserts;
+            }
+        }
+
+        /// <summary>Flattened <see cref="BlockPointSet"/> cached on a block definition at one file edit count.</summary>
+        private sealed class PointSetRead
+        {
+            internal readonly DxfSpace Space;
+            internal readonly int Edits;
+            internal readonly BlockPointSet Set;
+
+            internal PointSetRead(DxfSpace space, int edits, BlockPointSet set)
+            {
+                Space = space;
+                Edits = edits;
+                Set = set;
             }
         }
 
@@ -4848,6 +4915,239 @@ namespace GeometryHelper.Dxf
         /// file. Its <see cref="DxfSpace.Version"/> says whether entities were added or removed since.
         /// </summary>
         internal DxfSpace EntitySpace => Space;
+
+        /// <summary>
+        /// Gets the cached list of every <see cref="DxfDBPoint"/> inside this block (and any nested INSERTs, each carrying its
+        /// composite transform into this block's coordinates), rebuilt only when the file's edit count advances.
+        /// </summary>
+        internal BlockPointSet GetPointSet(DxfFile file)
+        {
+            DxfSpace space = Space;
+
+            if (_file == null || space == null)
+            {
+                return BlockPointSet.Empty;
+            }
+
+            int edits = _file.EditCount;
+            PointSetRead kept = Volatile.Read(ref _pointSetRead);
+
+            if (kept != null && kept.Edits == edits && ReferenceEquals(kept.Space, space))
+            {
+                return kept.Set;
+            }
+
+            DirectPointsRead direct = GetDirectPoints(space, edits);
+            BlockPointSet set;
+
+            if (direct.Inserts.Length == 0)
+            {
+                if (direct.Points.Length == 0)
+                {
+                    set = BlockPointSet.Empty;
+                }
+                else
+                {
+                    var items = new BlockPoint[direct.Points.Length];
+                    bool hasDefpoints = false;
+
+                    for (int i = 0; i < direct.Points.Length; i++)
+                    {
+                        items[i] = new BlockPoint(direct.Points[i], null);
+                        hasDefpoints |= direct.Points[i].IsDefpoints;
+                    }
+
+                    set = new BlockPointSet(items, hasDefpoints);
+                }
+            }
+            else
+            {
+                set = CollectFlattenedPoints(direct, file, edits);
+            }
+
+            Volatile.Write(ref _pointSetRead, new PointSetRead(space, edits, set));
+            return set;
+        }
+
+        private DirectPointsRead GetDirectPoints(DxfSpace space, int edits)
+        {
+            DirectPointsRead kept = Volatile.Read(ref _directPointsRead);
+
+            if (kept != null && kept.Edits == edits && ReferenceEquals(kept.Space, space))
+            {
+                return kept;
+            }
+
+            List<DxfDBPoint.PointSnapshot> points = null;
+            List<DxfBlockReference> inserts = null;
+
+            for (int i = 0; i < space.Count; i++)
+            {
+                DxfItem item = space[i];
+
+                if (item.IsRemoved)
+                {
+                    continue;
+                }
+
+                if (string.Equals(item.Type, "POINT", StringComparison.Ordinal))
+                {
+                    if (DxfEntity.Of(item) is DxfDBPoint point && point.TrySnapshot(out DxfDBPoint.PointSnapshot snap))
+                    {
+                        if (points == null)
+                        {
+                            points = new List<DxfDBPoint.PointSnapshot>();
+                        }
+
+                        points.Add(snap);
+                    }
+                }
+                else if (string.Equals(item.Type, "INSERT", StringComparison.Ordinal))
+                {
+                    if (DxfEntity.Of(item) is DxfBlockReference nested)
+                    {
+                        if (inserts == null)
+                        {
+                            inserts = new List<DxfBlockReference>();
+                        }
+
+                        inserts.Add(nested);
+                    }
+                }
+            }
+
+            var read = new DirectPointsRead(
+                space,
+                edits,
+                points == null ? Array.Empty<DxfDBPoint.PointSnapshot>() : points.ToArray(),
+                inserts == null ? Array.Empty<DxfBlockReference>() : inserts.ToArray()
+            );
+            Volatile.Write(ref _directPointsRead, read);
+            return read;
+        }
+
+        private BlockPointSet CollectFlattenedPoints(DirectPointsRead rootDirect, DxfFile file, int edits)
+        {
+            const int MaxNestingDepth = 64;
+            const long MaxCells = 1048576L;
+            const int MaxPoints = 2000000;
+
+            var collected = new List<BlockPoint>(rootDirect.Points.Length);
+            bool hasDefpoints = false;
+
+            for (int i = 0; i < rootDirect.Points.Length; i++)
+            {
+                collected.Add(new BlockPoint(rootDirect.Points[i], null));
+                hasDefpoints |= rootDirect.Points[i].IsDefpoints;
+            }
+
+            var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Name };
+            var stack = new Stack<(DxfBlockReference[] Inserts, int Index, GeoTransform3 Outer, string Leaving)>();
+            stack.Push((rootDirect.Inserts, 0, null, null));
+
+            while (stack.Count > 0 && collected.Count < MaxPoints)
+            {
+                var frame = stack.Pop();
+
+                if (frame.Index >= frame.Inserts.Length)
+                {
+                    if (frame.Leaving != null)
+                    {
+                        active.Remove(frame.Leaving);
+                    }
+
+                    continue;
+                }
+
+                DxfBlockReference nested = frame.Inserts[frame.Index];
+                stack.Push((frame.Inserts, frame.Index + 1, frame.Outer, frame.Leaving));
+
+                if (active.Count >= MaxNestingDepth)
+                {
+                    continue;
+                }
+
+                DxfBlockTableRecord child = nested.TryBlockToExplode(file);
+
+                if (child == null || child.IsLayout || child.IsFromExternalReference)
+                {
+                    continue;
+                }
+
+                DxfSpace childSpace = child.Space;
+
+                if (childSpace == null || child._file != _file)
+                {
+                    continue;
+                }
+
+                DirectPointsRead childDirect = child.GetDirectPoints(childSpace, edits);
+
+                if (childDirect.Points.Length == 0 && childDirect.Inserts.Length == 0)
+                {
+                    continue;
+                }
+
+                if (nested.SafeCellCount > MaxCells || !active.Add(child.Name))
+                {
+                    continue;
+                }
+
+                GeoTransform3 placing;
+
+                try
+                {
+                    placing = nested.PlacedFrom(child.Origin);
+                }
+                catch (Exception e) when (e is ArgumentException || e is InvalidOperationException)
+                {
+                    active.Remove(child.Name);
+                    continue;
+                }
+
+                // Collect each cell of the nested INSERT/MINSERT; remove child from active once all its cells finish.
+                bool pushedChildren = false;
+
+                try
+                {
+                    foreach (GeoVector3 shift in nested.InternalCellShifts(false))
+                    {
+                        GeoTransform3 cell =
+                            shift.X == 0.0 && shift.Y == 0.0 && shift.Z == 0.0
+                                ? (frame.Outer == null ? placing : frame.Outer * placing)
+                                : (
+                                    frame.Outer == null
+                                        ? GeoTransform3.Translation(shift) * placing
+                                        : frame.Outer * GeoTransform3.Translation(shift) * placing
+                                );
+
+                        for (int p = 0; p < childDirect.Points.Length && collected.Count < MaxPoints; p++)
+                        {
+                            collected.Add(new BlockPoint(childDirect.Points[p], cell));
+                            hasDefpoints |= childDirect.Points[p].IsDefpoints;
+                        }
+
+                        if (childDirect.Inserts.Length > 0 && collected.Count < MaxPoints)
+                        {
+                            string leaving = pushedChildren ? null : child.Name;
+                            stack.Push((childDirect.Inserts, 0, cell, leaving));
+                            pushedChildren = true;
+                        }
+                    }
+                }
+                catch (Exception e) when (e is ArgumentException || e is InvalidOperationException)
+                {
+                    // Malformed nested MINSERT spacing/axes; skip remaining cells.
+                }
+
+                if (!pushedChildren)
+                {
+                    active.Remove(child.Name);
+                }
+            }
+
+            return collected.Count == 0 ? BlockPointSet.Empty : new BlockPointSet(collected.ToArray(), hasDefpoints);
+        }
 
         /// <summary>
         /// The record of every entity <see cref="GetEnumerator"/> walks, in the order it walks them, no entity made of them:

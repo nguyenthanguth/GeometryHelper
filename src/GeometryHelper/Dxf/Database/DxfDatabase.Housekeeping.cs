@@ -185,10 +185,14 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Works the extents of model space and paper space out anew, as AutoCAD's <c>UpdateExt</c>: <c>$EXTMIN</c> and
         /// <c>$EXTMAX</c> the box of the <see cref="DxfEntity.GeometricExtents"/> of every entity of model space, <c>$PEXTMIN</c>
-        /// and <c>$PEXTMAX</c> that of paper space, so that they shrink as well as grow; an entity with no extents, a REGION or
-        /// a LINE of no length, passed over, and a text counted as the point it stands at, there being no fonts here. A space
-        /// with nothing of extents in it is given AutoCAD's empty extents, 1E+20 for the least corner and -1E+20 for the most.
-        /// A value the header has already, to the bit, is not written.
+        /// and <c>$PEXTMAX</c> that of paper space, so that they shrink as well as grow; an entity with no extents, a REGION,
+        /// a LINE of no length or a POINT when <c>$PDMODE</c> is 1 (outside layer Defpoints), passed over, a POINT with a
+        /// positive <c>$PDSIZE</c> (including inside an INSERT or dimension block) boxed by its symbol
+        /// (<see cref="DxfDBPoint.GeometricExtents"/>), and a text counted as the point it stands at, there being no fonts here.
+        /// For view-dependent <c>$PDSIZE &lt;= 0</c>, AutoCAD sizes visible points from the active viewport's <c>VIEWSIZE</c>;
+        /// the library has no viewport and deliberately keeps those points at their position. A space with nothing of extents in
+        /// it is given AutoCAD's empty extents, 1E+20 for the least corner and -1E+20 for the most. A value the header has
+        /// already, to the bit, is not written.
         /// </summary>
         /// <remarks>
         /// A drawing whose header says (0, 0, 0) to (5110, 300, 0), from a line drawn and erased since, with a circle of radius 5
@@ -487,24 +491,45 @@ namespace GeometryHelper.Dxf
             Array.Exists(names, n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>The box of the extents of the entities of a space, least x, y, z then most; null where none has extents.</summary>
-        private static double[] BoxOf(DxfBlockTableRecord space, out int skipped)
+        private double[] BoxOf(DxfBlockTableRecord space, out int skipped)
         {
             double[] box = null;
             skipped = 0;
+            int pdmode = Pdmode;
+            double pdsize = Pdsize;
 
             foreach (DxfEntity entity in space)
             {
                 GeoAabb3 extents;
 
-                try
+                if (entity is DxfDBPoint point)
                 {
-                    extents = entity is DxfMInsertBlock array ? array.EveryCellExtents : entity.GeometricExtents;
+                    if (!point.TryExtents(pdmode, pdsize, null, out extents))
+                    {
+                        skipped++;
+                        continue;
+                    }
                 }
-                catch (InvalidOperationException)
+                else if (entity is DxfBlockReference insert)
                 {
-                    // An entity with no shape the library reads has no extents to count, as AutoCAD passes over one.
-                    skipped++;
-                    continue;
+                    if (!insert.TryExtents(pdmode, pdsize, out extents))
+                    {
+                        skipped++;
+                        continue;
+                    }
+                }
+                else
+                {
+                    try
+                    {
+                        extents = entity.GeometricExtents;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // An entity with no shape the library reads has no extents to count, as AutoCAD passes over one.
+                        skipped++;
+                        continue;
+                    }
                 }
 
                 double[] own =

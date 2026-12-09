@@ -861,7 +861,22 @@ namespace GeometryHelper.Dxf
                 Line(lower, half, bottom);
             }
 
-            void Round(GeoPoint3[] at, int from, int to)
+            GeoVector3 Outward(int index, bool start)
+            {
+                DxfMline.Vertex vertex = mline.Vertices[index];
+                var along = new GeoVector3(vertex.Along[0], vertex.Along[1], vertex.Along[2]);
+
+                if (along.Length <= Tolerance.Default.EqualVector)
+                {
+                    DxfMline.Vertex a = start ? mline.Vertices[0] : mline.Vertices[index - 1];
+                    DxfMline.Vertex b = start ? mline.Vertices[1] : mline.Vertices[index];
+                    along = new GeoVector3(b.At[0] - a.At[0], b.At[1] - a.At[1], b.At[2] - a.At[2]);
+                }
+
+                return start ? along.Multiply(-1.0) : along;
+            }
+
+            void Round(GeoPoint3[] at, int from, int to, GeoVector3 outward)
             {
                 GeoPoint3 start = at[from];
                 GeoPoint3 end = at[to];
@@ -877,16 +892,55 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
+                // A negative scale or a mirrored MLINE reverses the elements across the miter, so swap when the CCW
+                // semicircle would bulge inward rather than along the outward end direction.
+                if (normal.CrossProduct(end.GetVectorTo(start)).DotProduct(outward) < 0.0)
+                {
+                    int swap = from;
+                    from = to;
+                    to = swap;
+                    GeoPoint3 temp = start;
+                    start = end;
+                    end = temp;
+                }
+
                 GeoPoint3 middle = WorldToOcs(normal, center);
                 GeoPoint3 first = WorldToOcs(normal, start);
                 double angle = Math.Atan2(first.Y - middle.Y, first.X - middle.X);
+                double mid = Math.PI / 2.0;
+
+                if (outward.Length > Tolerance.Default.EqualVector)
+                {
+                    GeoPoint3 tip = WorldToOcs(normal, center.Add(outward));
+                    double delta = Math.Atan2(tip.Y - middle.Y, tip.X - middle.X) - angle;
+
+                    while (delta < 0.0)
+                    {
+                        delta += 2.0 * Math.PI;
+                    }
+
+                    while (delta >= 2.0 * Math.PI)
+                    {
+                        delta -= 2.0 * Math.PI;
+                    }
+
+                    if (
+                        Math.Abs(delta - Math.PI / 2.0) > Tolerance.Default.EqualVector
+                        && delta > Tolerance.Default.EqualVector
+                        && delta < Math.PI - Tolerance.Default.EqualVector
+                    )
+                    {
+                        mid = delta;
+                    }
+                }
+
                 int one = style.Elements[from].Colour;
                 int two = style.Elements[to].Colour;
 
                 foreach (
                     double[] span in one == two
                         ? new[] { new[] { 0.0, Math.PI } }
-                        : new[] { new[] { 0.0, Math.PI / 2.0 }, new[] { Math.PI / 2.0, Math.PI } }
+                        : new[] { new[] { 0.0, mid }, new[] { mid, Math.PI } }
                 )
                 {
                     var arc = new DxfArc(center, normal, radius, angle + span[0], angle + span[1]);
@@ -896,16 +950,18 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            void Inner(GeoPoint3[] at, bool start)
+            void Inner(GeoPoint3[] at, bool start, GeoVector3 outward)
             {
                 for (int i = 1, j = ordered.Count - 2; i < j; i++, j--)
                 {
-                    Round(at, start ? ordered[j] : ordered[i], start ? ordered[i] : ordered[j]);
+                    Round(at, start ? ordered[j] : ordered[i], start ? ordered[i] : ordered[j], outward);
                 }
             }
 
             if (!closed && (mline.Flags & 4) == 0)
             {
+                GeoVector3 startOutward = Outward(0, true);
+
                 if ((style.Flags & 16) != 0)
                 {
                     Across(miters[0]);
@@ -913,12 +969,12 @@ namespace GeometryHelper.Dxf
 
                 if ((style.Flags & 64) != 0)
                 {
-                    Round(miters[0], top, bottom);
+                    Round(miters[0], top, bottom, startOutward);
                 }
 
                 if ((style.Flags & 32) != 0)
                 {
-                    Inner(miters[0], true);
+                    Inner(miters[0], true, startOutward);
                 }
             }
 
@@ -988,6 +1044,7 @@ namespace GeometryHelper.Dxf
             if (!closed && (mline.Flags & 8) == 0)
             {
                 GeoPoint3[] last = miters[miters.Count - 1];
+                GeoVector3 endOutward = Outward(mline.Vertices.Count - 1, false);
 
                 if ((style.Flags & 256) != 0)
                 {
@@ -996,12 +1053,12 @@ namespace GeometryHelper.Dxf
 
                 if ((style.Flags & 1024) != 0)
                 {
-                    Round(last, bottom, top);
+                    Round(last, bottom, top, endOutward);
                 }
 
                 if ((style.Flags & 512) != 0)
                 {
-                    Inner(last, false);
+                    Inner(last, false, endOutward);
                 }
             }
 
