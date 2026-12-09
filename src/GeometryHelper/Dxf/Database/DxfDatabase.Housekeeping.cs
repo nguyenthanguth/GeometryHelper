@@ -185,10 +185,11 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Works the extents of model space and paper space out anew, as AutoCAD's <c>UpdateExt</c>: <c>$EXTMIN</c> and
         /// <c>$EXTMAX</c> the box of the <see cref="DxfEntity.GeometricExtents"/> of every entity of model space, <c>$PEXTMIN</c>
-        /// and <c>$PEXTMAX</c> that of paper space, so that they shrink as well as grow; an entity with no extents, a REGION or
-        /// a LINE of no length, passed over, and a text counted as the point it stands at, there being no fonts here. A space
-        /// with nothing of extents in it is given AutoCAD's empty extents, 1E+20 for the least corner and -1E+20 for the most.
-        /// A value the header has already, to the bit, is not written.
+        /// and <c>$PEXTMAX</c> that of paper space, so that they shrink as well as grow; an entity with no extents, a REGION,
+        /// a LINE of no length or a POINT when <c>$PDMODE</c> is 1, passed over, a POINT with a positive <c>$PDSIZE</c> boxed by
+        /// its symbol (<see cref="DxfDBPoint.GeometricExtents"/>), and a text counted as the point it stands at, there being no
+        /// fonts here. A space with nothing of extents in it is given AutoCAD's empty extents, 1E+20 for the least corner and
+        /// -1E+20 for the most. A value the header has already, to the bit, is not written.
         /// </summary>
         /// <remarks>
         /// A drawing whose header says (0, 0, 0) to (5110, 300, 0), from a line drawn and erased since, with a circle of radius 5

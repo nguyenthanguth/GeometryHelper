@@ -100,6 +100,118 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Gets the box the point's symbol fills, as AutoCAD 2021's <c>GeometricExtents</c> and
+        /// <see cref="DxfDatabase.UpdateExt"/> box a POINT for its drawing's <see cref="DxfDatabase.Pdmode"/> and
+        /// <see cref="DxfDatabase.Pdsize"/>: empty (thrown) when <c>$PDMODE</c> is 1 (invisible, even with thickness);
+        /// the symbol in the point's OCS plane turned clockwise by <see cref="EcsRotation"/> when <c>$PDSIZE</c> is above
+        /// nought (arms of <c>$PDSIZE</c> for 2 and 3, a tick of half <c>$PDSIZE</c> for 4, a circle of radius half
+        /// <c>$PDSIZE</c> for bit 32, and a square of half-side half <c>$PDSIZE</c> for bit 64); and <see cref="Position"/>
+        /// itself when <c>$PDMODE</c> is 0, when the point is in no drawing, or when <c>$PDSIZE</c> is nought or negative
+        /// (screen-percentage sizes that depend on a viewport). A non-zero <see cref="Thickness"/> extrudes the box along
+        /// <see cref="Normal"/>.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the point is erased, has non-finite coordinates, or has no
+        /// extents because its drawing's <c>$PDMODE</c> is 1.</exception>
+        public override GeoAabb3 GeometricExtents
+        {
+            get
+            {
+                GeoPoint3 position = Position;
+
+                if (!position.IsValid)
+                {
+                    throw new InvalidOperationException("The POINT has no finite coordinates to give it extents.");
+                }
+
+                GeoVector3 normal = Normal;
+                double thickness = Thickness;
+                DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
+                int pdmode = database?.Pdmode ?? 0;
+                double pdsize = database?.Pdsize ?? 0.0;
+
+                int shape = pdmode & 31;
+                bool circle = (pdmode & 32) != 0;
+                bool square = (pdmode & 64) != 0;
+
+                if (shape == 1 && !circle && !square)
+                {
+                    throw new InvalidOperationException("The POINT has no extents when PDMODE is 1.");
+                }
+
+                GeoAabb3 box = GeoAabb3.Empty;
+
+                if (pdsize > 0.0 && Guard.IsFinite(pdsize) && (shape != 0 || circle || square))
+                {
+                    double half = 0.5 * pdsize;
+                    OcsAxes(normal, out GeoVector3 u, out GeoVector3 v);
+                    double turn = EcsRotation;
+                    double cos = Math.Cos(turn);
+                    double sin = Math.Sin(turn);
+                    GeoVector3 rx = u.Multiply(cos).Subtract(v.Multiply(sin));
+                    GeoVector3 ry = u.Multiply(sin).Add(v.Multiply(cos));
+
+                    switch (shape)
+                    {
+                        case 0:
+                            box = box.Union(position);
+                            break;
+                        case 1:
+                            break;
+                        case 2:
+                            box = box.Union(position.Add(rx.Multiply(pdsize)))
+                                .Union(position.Subtract(rx.Multiply(pdsize)))
+                                .Union(position.Add(ry.Multiply(pdsize)))
+                                .Union(position.Subtract(ry.Multiply(pdsize)));
+                            break;
+                        case 3:
+                        {
+                            double diag = pdsize * Math.Sqrt(0.5);
+                            GeoVector3 d1 = rx.Add(ry).Multiply(diag);
+                            GeoVector3 d2 = rx.Subtract(ry).Multiply(diag);
+                            box = box.Union(position.Add(d1))
+                                .Union(position.Subtract(d1))
+                                .Union(position.Add(d2))
+                                .Union(position.Subtract(d2));
+                            break;
+                        }
+                        case 4:
+                            box = box.Union(position).Union(position.Add(ry.Multiply(half)));
+                            break;
+                        default:
+                            box = box.Union(position);
+                            break;
+                    }
+
+                    if (circle)
+                    {
+                        box = box.Union(new GeoCircle3(position, normal, half).GetAabb());
+                    }
+
+                    if (square)
+                    {
+                        GeoVector3 sx = rx.Multiply(half);
+                        GeoVector3 sy = ry.Multiply(half);
+                        box = box.Union(position.Add(sx).Add(sy))
+                            .Union(position.Add(sx).Subtract(sy))
+                            .Union(position.Subtract(sx).Add(sy))
+                            .Union(position.Subtract(sx).Subtract(sy));
+                    }
+                }
+                else
+                {
+                    box = box.Union(position);
+                }
+
+                if (thickness != 0.0 && Guard.IsFinite(thickness))
+                {
+                    box = box.Union(box.Translate(normal.Multiply(thickness)));
+                }
+
+                return box;
+            }
+        }
+
+        /// <summary>
         /// Gets the point as the library's, as the AutoCAD bridge's <c>ToGeoPoint3</c> gives a <c>Point3d</c>: the shape
         /// <see cref="DxfEntity.GetGeometry"/> gives, to the bit. The point at (3, 4, 5) is the <see cref="GeoPoint3"/>
         /// (3, 4, 5).

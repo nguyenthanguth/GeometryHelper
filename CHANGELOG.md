@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfDBPoint.GeometricExtents` and `DxfDatabase.UpdateExt` now match AutoCAD 2021 for `$PDMODE` and `$PDSIZE`: `PDMODE = 1` has empty extents (even with thickness), positive `$PDSIZE` boxes the rotated OCS symbol (`+` and `×` arms of `$PDSIZE`, tick `4` of half `$PDSIZE`, circle bit `32` and square bit `64` of half `$PDSIZE`, extruded by `Thickness`), and view-dependent `$PDSIZE <= 0` keeps visible points at `Position`.
+
+**FIXED.** `DxfUnknownEntity.Explode` (and `MlineParts` for drawing and R12 save) now orients `MLINE` start/end round caps and inner arcs (`StartRoundCap`, `EndRoundCap`, `StartInnerArcs`, `EndInnerArcs`) outward with matching element colours when `Scale` is negative (or mirrored), and splits two-colour angled caps along the segment direction as AutoCAD 2021 does.
+
 **FIXED.** Saving a drawing opened from a DWG with unread object types to DXF (`DxfDatabase.Save`) now omits dictionary entries pointing at skipped handles without changing the open drawing (for example removing 27 dangling entries on AutoCAD 2021's `Annotation - Metric.dwg`, so the saved DXF audits with 0 new errors).
 
 **FIXED.** That DXF save also leaves out reactors (`330` in `{ACAD_REACTORS`) pointing at skipped handles, and writes the file without copying it: an edited save of AutoCAD 2021's `Floor Plan Sample.dwg` takes 0.97 ms instead of 5.47 ms on .NET 8.

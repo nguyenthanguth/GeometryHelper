@@ -162,5 +162,185 @@ namespace GeometryHelper.UnitTest.Dxf
                     .Length <= 1E-12
             );
         }
+
+        [Fact]
+        public void APointsExtents_FollowPdmodeAndPositivePdsize_AcrossAllTwentyValidModes()
+        {
+            // AutoCAD 2021 (accoreconsole, PDSIZE=10, POINT at (100, 200, 50), EcsRotation=0):
+            // 0 = point itself; 1 = empty extents (1E+20..-1E+20); 2/34/66/98 = +/-10; 3/35/67/99 = +/-10/sqrt(2);
+            // 4 = y in [200, 205]; 32/33/36/64/65/68/96/97/100 = +/-5.
+            double diag = 10.0 * Math.Sqrt(0.5);
+            var expected = new (int Mode, GeoPoint3? Min, GeoPoint3? Max)[]
+            {
+                (0, new GeoPoint3(100, 200, 50), new GeoPoint3(100, 200, 50)),
+                (1, null, null),
+                (2, new GeoPoint3(90, 190, 50), new GeoPoint3(110, 210, 50)),
+                (3, new GeoPoint3(100 - diag, 200 - diag, 50), new GeoPoint3(100 + diag, 200 + diag, 50)),
+                (4, new GeoPoint3(100, 200, 50), new GeoPoint3(100, 205, 50)),
+                (32, new GeoPoint3(95, 195, 50), new GeoPoint3(105, 205, 50)),
+                (33, new GeoPoint3(95, 195, 50), new GeoPoint3(105, 205, 50)),
+                (34, new GeoPoint3(90, 190, 50), new GeoPoint3(110, 210, 50)),
+                (35, new GeoPoint3(100 - diag, 200 - diag, 50), new GeoPoint3(100 + diag, 200 + diag, 50)),
+                (36, new GeoPoint3(95, 195, 50), new GeoPoint3(105, 205, 50)),
+                (64, new GeoPoint3(95, 195, 50), new GeoPoint3(105, 205, 50)),
+                (65, new GeoPoint3(95, 195, 50), new GeoPoint3(105, 205, 50)),
+                (66, new GeoPoint3(90, 190, 50), new GeoPoint3(110, 210, 50)),
+                (67, new GeoPoint3(100 - diag, 200 - diag, 50), new GeoPoint3(100 + diag, 200 + diag, 50)),
+                (68, new GeoPoint3(95, 195, 50), new GeoPoint3(105, 205, 50)),
+                (96, new GeoPoint3(95, 195, 50), new GeoPoint3(105, 205, 50)),
+                (97, new GeoPoint3(95, 195, 50), new GeoPoint3(105, 205, 50)),
+                (98, new GeoPoint3(90, 190, 50), new GeoPoint3(110, 210, 50)),
+                (99, new GeoPoint3(100 - diag, 200 - diag, 50), new GeoPoint3(100 + diag, 200 + diag, 50)),
+                (100, new GeoPoint3(95, 195, 50), new GeoPoint3(105, 205, 50)),
+            };
+
+            DxfDatabase db = DxfDatabase.Parse(new DxfWriter().ToString());
+            db.Pdsize = 10.0;
+            var point = new DxfDBPoint(new GeoPoint3(100, 200, 50));
+            db.ModelSpace.AppendEntity(point);
+
+            foreach (var (mode, min, max) in expected)
+            {
+                db.Pdmode = mode;
+                db.UpdateExt(true);
+
+                if (min == null)
+                {
+                    Assert.Throws<InvalidOperationException>(() => point.GeometricExtents);
+                    Assert.Equal(new GeoPoint3(1E+20, 1E+20, 1E+20), db.Extmin);
+                    Assert.Equal(new GeoPoint3(-1E+20, -1E+20, -1E+20), db.Extmax);
+                }
+                else
+                {
+                    GeoAabb3 box = point.GeometricExtents;
+                    Assert.True(
+                        box.Min.IsEqualTo(min.Value, Tol),
+                        "PDMODE=" + mode + " Min was " + box.Min + ", expected " + min.Value
+                    );
+                    Assert.True(
+                        box.Max.IsEqualTo(max.Value, Tol),
+                        "PDMODE=" + mode + " Max was " + box.Max + ", expected " + max.Value
+                    );
+                    Assert.True(db.Extmin.IsEqualTo(min.Value, Tol), "PDMODE=" + mode + " Extmin was " + db.Extmin);
+                    Assert.True(db.Extmax.IsEqualTo(max.Value, Tol), "PDMODE=" + mode + " Extmax was " + db.Extmax);
+                }
+            }
+
+            // PDMODE=1 contributes nothing when paired with another entity (AutoCAD: LINE (0,0)-(10,0) keeps (0,0)-(10,0)).
+            db.Pdmode = 1;
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0)));
+            db.UpdateExt(true);
+            Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(0, 0, 0), Tol));
+            Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(10, 0, 0), Tol));
+        }
+
+        [Fact]
+        public void APointsExtents_TurnClockwiseByEcsRotation_LieInItsOcsPlane_AndIncludeThickness()
+        {
+            // AutoCAD 2021 (accoreconsole, PDSIZE=10, POINT at (100, 200, 50)):
+            // ROT=30 deg: PDM=2 -> +/-8.660254; PDM=3/99 -> +/-9.659258; PDM=4 -> (100,200)-(102.5,204.330127);
+            // PDM=64 -> +/-6.830127; ROT=90 deg PDM=4 -> (100,200)-(105,200).
+            DxfDatabase db = DxfDatabase.Parse(new DxfWriter().ToString());
+            db.Pdsize = 10.0;
+            var point = new DxfDBPoint(new GeoPoint3(100, 200, 50)) { EcsRotation = Math.PI / 6.0 };
+            db.ModelSpace.AppendEntity(point);
+
+            db.Pdmode = 2;
+            Assert.True(
+                point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(91.339745962156, 191.339745962156, 50), Tol)
+            );
+            Assert.True(
+                point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(108.660254037844, 208.660254037844, 50), Tol)
+            );
+
+            db.Pdmode = 99;
+            Assert.True(
+                point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(90.340741737109, 190.340741737109, 50), Tol)
+            );
+            Assert.True(
+                point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(109.659258262891, 209.659258262891, 50), Tol)
+            );
+
+            db.Pdmode = 4;
+            Assert.True(point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(100, 200, 50), Tol));
+            Assert.True(point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(102.5, 204.330127018922, 50), Tol));
+
+            db.Pdmode = 64;
+            Assert.True(
+                point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(93.169872981078, 193.169872981078, 50), Tol)
+            );
+            Assert.True(
+                point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(106.830127018922, 206.830127018922, 50), Tol)
+            );
+
+            point.EcsRotation = Math.PI / 2.0;
+            db.Pdmode = 4;
+            Assert.True(point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(100, 200, 50), Tol));
+            Assert.True(point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(105, 200, 50), Tol));
+
+            // Non-Z normal (0, 1, 0): OCS u=(-1, 0, 0), v=(0, 0, 1). ROT=30 deg PDM=4 -> (97.5, 200, 50)..(100, 200, 54.330127).
+            point.Normal = new GeoVector3(0, 1, 0);
+            point.EcsRotation = Math.PI / 6.0;
+            db.Pdmode = 4;
+            Assert.True(point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(97.5, 200, 50), Tol));
+            Assert.True(point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(100, 200, 54.330127018922), Tol));
+
+            // Tilted normal (1, 1, 1)/sqrt(3) with circle PDM=32: reach = 5 * sqrt(2/3) = 4.082482904639 on each axis.
+            point.Normal = new GeoVector3(1, 1, 1);
+            point.EcsRotation = 0.0;
+            db.Pdmode = 32;
+            double tilted = 5.0 * Math.Sqrt(2.0 / 3.0);
+            Assert.True(
+                point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(100 - tilted, 200 - tilted, 50 - tilted), Tol)
+            );
+            Assert.True(
+                point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(100 + tilted, 200 + tilted, 50 + tilted), Tol)
+            );
+
+            // Thickness 20 along (0, 0, 1): extrudes visible modes by +20 in Z; PDMODE=1 remains empty.
+            point.Normal = new GeoVector3(0, 0, 1);
+            point.Thickness = 20.0;
+            db.Pdmode = 0;
+            Assert.True(point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(100, 200, 50), Tol));
+            Assert.True(point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(100, 200, 70), Tol));
+
+            db.Pdmode = 2;
+            Assert.True(point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(90, 190, 50), Tol));
+            Assert.True(point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(110, 210, 70), Tol));
+
+            db.Pdmode = 1;
+            Assert.Throws<InvalidOperationException>(() => point.GeometricExtents);
+        }
+
+        [Fact]
+        public void APointsExtents_ForViewDependentPdsize_StayAtThePoint_AndStayEmptyForModeOne()
+        {
+            // View-dependent PDSIZE (0 = 5% of screen height, negative = % of screen height): a standalone database has no
+            // screen viewport, so visible modes stay at Position while PDMODE=1 stays empty.
+            DxfDatabase db = DxfDatabase.Parse(new DxfWriter().ToString());
+            var point = new DxfDBPoint(new GeoPoint3(100, 200, 0));
+            db.ModelSpace.AppendEntity(point);
+
+            foreach (double pdsize in new[] { 0.0, -10.0 })
+            {
+                db.Pdsize = pdsize;
+
+                db.Pdmode = 1;
+                db.UpdateExt(true);
+                Assert.Throws<InvalidOperationException>(() => point.GeometricExtents);
+                Assert.Equal(new GeoPoint3(1E+20, 1E+20, 1E+20), db.Extmin);
+                Assert.Equal(new GeoPoint3(-1E+20, -1E+20, -1E+20), db.Extmax);
+
+                foreach (int mode in new[] { 0, 2, 32, 34, 64, 99 })
+                {
+                    db.Pdmode = mode;
+                    db.UpdateExt(true);
+                    Assert.True(point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(100, 200, 0), Tol));
+                    Assert.True(point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(100, 200, 0), Tol));
+                    Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(100, 200, 0), Tol));
+                    Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(100, 200, 0), Tol));
+                }
+            }
+        }
     }
 }
