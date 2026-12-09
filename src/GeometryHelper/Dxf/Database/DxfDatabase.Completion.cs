@@ -8,11 +8,11 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The drawing's file as it is saved when it holds tables or table styles written in this session that AutoCAD
         /// 2021 would have to build the round trip of when it reads the file, embedded multiline attributes downgraded
-        /// for pre-R2018 (<c>AC1015</c>–<c>AC1027</c>) DXF, or dictionary entries pointing at unread DWG object handles
-        /// left out by <see cref="Dwg.DwgReader"/> (omitted from the saved DXF so the saved file holds no dangling
-        /// entries): a copy of the file with those adjustments applied. The drawing itself is not changed. Returns null
-        /// (cached per <c>EditCount</c> and target version) when nothing needs to be adjusted, keeping untouched saves
-        /// byte-identical without scanning again.
+        /// for pre-R2018 (<c>AC1015</c> to <c>AC1027</c>) DXF, or dictionary entries pointing at unread DWG object
+        /// handles left out by <see cref="Dwg.DwgReader"/> (omitted from the saved DXF so the saved file holds no
+        /// dangling entries): a copy of the file with those adjustments applied. The drawing itself is not changed.
+        /// Returns null (cached per <c>EditCount</c> and target version) when nothing needs to be adjusted, keeping
+        /// untouched saves byte-identical without scanning again.
         /// </summary>
         private DxfFile Completed(int target = 0)
         {

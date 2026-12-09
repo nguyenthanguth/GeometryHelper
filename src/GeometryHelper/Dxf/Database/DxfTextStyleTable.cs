@@ -236,7 +236,9 @@ namespace GeometryHelper.Dxf
         /// (bringing an out-of-step pair into step), matching AutoCAD 2021.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
+        /// <exception cref="InvalidOperationException">
+        /// Thrown when the style is erased and the height set differs from its current value.
+        /// </exception>
         public double PriorSize
         {
             get => Item == null ? (_priorSize ?? (_textSize > 0.0 ? _textSize : 2.5)) : Real(42, 0.0);

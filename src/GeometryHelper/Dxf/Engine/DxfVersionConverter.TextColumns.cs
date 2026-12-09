@@ -1252,12 +1252,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives an MTEXT of the extended data of R2013 and before its columns as the embedded object of R2018 (group 101 on, after
-        /// its text): the attachment (70), direction (10) and location (11) of the MTEXT, the width of all the columns (40 and 42,
-        /// which the MTEXT's own 41 is given too), the height it was defined at (41), an estimated actual height (43, counting
-        /// paragraphs when no existing 43 is present; AutoCAD recomputes on open), the type (71), count (72), width (44), gutter
-        /// (45), whether the height is automatic (73) and the flow reversed (74), and a height (46) for each column the extended
-        /// data gives one. The extended data of the columns go. An MTEXT with none is as it is.
+        /// Gives an MTEXT of the extended data of R2013 and before its columns as the embedded object of R2018 (group
+        /// 101 on, after its text): the attachment (70), direction (10) and location (11) of the MTEXT, the width of
+        /// all the columns (40 and 42, which the MTEXT's own 41 is given too), the height it was defined at (41), an
+        /// estimated actual height (43, counting paragraphs when no existing 43 is present; AutoCAD recomputes on
+        /// open), the type (71), count (72), width (44), gutter (45), whether the height is automatic (73) and the flow
+        /// reversed (74), and a height (46) for each column the extended data gives one. The extended data of the
+        /// columns go. An MTEXT with none is as it is.
         /// </summary>
         private void ColumnsUp(Record record)
         {
@@ -1388,7 +1389,8 @@ namespace GeometryHelper.Dxf
                 new Group(40, totalText),
                 new Group(41, defined),
                 new Group(42, totalText),
-                // Estimated actual height (counts paragraphs when no existing 43 is present; AutoCAD recomputes on open).
+                // Estimated actual height (counts paragraphs when no existing 43 is present;
+                // AutoCAD recomputes on open).
                 new Group(43, FormatReal(actualHeight)),
                 Whole(71, Whole(type, 1)),
                 Whole(72, columns),

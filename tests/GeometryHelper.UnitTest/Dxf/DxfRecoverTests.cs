@@ -1080,8 +1080,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 out string groupHandle
             );
 
-            // 1. Only the skipped-class entry: DwgReader leaves UNREADX out, and Audit finds 0 errors and keeps the entry
-            //    through both the stream and path overloads of DwgReader.Open.
+            // 1. Only the skipped-class entry: DwgReader leaves UNREADX out, and Audit finds 0 errors and keeps the
+            //    entry through both the stream and path overloads of DwgReader.Open.
             DxfDatabase opened = DwgReader.Open(new MemoryStream(dwg, false));
             Assert.DoesNotContain("\nUNREADX\n", opened.ToText());
             Assert.Contains("SKIPPED_OBJ", opened.ToText());
@@ -1160,8 +1160,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains("SKIPPED_OBJ", inMemoryBefore);
             Assert.Empty(opened.Audit(false).Repairs);
 
-            // Save as DXF (default stream twice, explicit same-version, cross-version AC1032): every reopened DXF audits 0
-            // and repeated saves produce identical bytes.
+            // Save as DXF (default stream twice, explicit same-version, cross-version AC1032): every reopened DXF
+            // audits 0 and repeated saves produce identical bytes.
             byte[] firstSave;
             using (var saved = new MemoryStream())
             {

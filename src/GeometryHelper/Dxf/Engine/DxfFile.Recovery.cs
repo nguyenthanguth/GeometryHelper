@@ -420,7 +420,9 @@ namespace GeometryHelper.Dxf
         private static bool IsDictionaryRecord(Rec record) =>
             record.Type == "DICTIONARY" || record.Type == "ACDBDICTIONARYWDFLT";
 
-        /// <summary>Whether a paired dictionary entry points at a non-zero handle in <paramref name="skipped"/>.</summary>
+        /// <summary>
+        /// Whether a paired dictionary entry points at a non-zero handle in <paramref name="skipped"/>.
+        /// </summary>
         private static bool IsSkippedHandleTarget(
             int nameIndex,
             int pointerIndex,

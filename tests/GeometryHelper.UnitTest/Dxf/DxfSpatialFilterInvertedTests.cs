@@ -274,7 +274,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 SamePoint(new GeoPoint2(1680.0, 570.0), reloaded.InvertedBoundary[2], AutoCadTol);
             }
 
-            // 1b) SetPoints with the stored 11 points moved by (-5, -5): keeps 11 points verbatim (no double-slit) and IsInverted == true.
+            // 1b) SetPoints with the stored 11 points moved by (-5, -5): keeps 11 points verbatim (no double-slit)
+            //     and IsInverted == true.
             GeoPoint2[] moved11 = original11.Select(p => new GeoPoint2(p.X - 5.0, p.Y - 5.0)).ToArray();
             filter.SetPoints(moved11);
             Assert.True(filter.IsInverted);

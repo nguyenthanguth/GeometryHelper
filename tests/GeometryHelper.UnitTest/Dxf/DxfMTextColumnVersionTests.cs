@@ -890,7 +890,8 @@ namespace GeometryHelper.UnitTest.Dxf
             string saved = SaveAs(db, targetVersion);
             List<string> handles = RecomposeHandles(saved);
 
-            // Both primary column MTEXTs (unsplit static and split dynamic) are listed in handle order, never plain or siblings.
+            // Both primary column MTEXTs (unsplit static and split dynamic) are listed in handle order,
+            // never plain or siblings.
             var expected = new List<string> { statUnsplit.Handle, dynSplit.Handle };
             expected.Sort(DxfTable.CompareHandles);
             Assert.Equal(expected, handles);

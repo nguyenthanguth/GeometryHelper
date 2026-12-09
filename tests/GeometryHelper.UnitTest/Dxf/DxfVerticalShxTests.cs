@@ -990,5 +990,44 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Equal(0.0, mtext.ActualWidth);
             });
         }
+
+        [Theory]
+        [InlineData(DxfTextHorizontalMode.TextFit, 50.0, 60.0)]
+        [InlineData(DxfTextHorizontalMode.TextAlign, 50.0, 60.0)]
+        [InlineData(DxfTextHorizontalMode.TextMid, 60.0, 50.0)]
+        public void VerticalStyleWithoutFonts_MirrorAlignFitAndMiddle_UsesHorizontalShortcutAsBefore(
+            DxfTextHorizontalMode mode,
+            double expectedPosX,
+            double expectedAlignX
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+            db.TextStyleTable.Add(
+                new DxfTextStyleTableRecord
+                {
+                    Name = "SV",
+                    FileName = "txt.shx",
+                    IsVertical = true,
+                }
+            );
+
+            var text = new DxfDBText
+            {
+                TextStyleName = "SV",
+                TextString = "AB",
+                Height = 3.0,
+                Position = P(20.0, 40.0),
+                HorizontalMode = mode,
+                AlignmentPoint = P(30.0, 40.0),
+            };
+            db.ModelSpace.AppendEntity(text);
+
+            GeoTransform3 mirrorX40 = GeoTransform3.Mirror(new GeoPlane3(P(40.0, 0.0), new GeoVector3(1.0, 0.0, 0.0)));
+            text.TransformBy(mirrorX40);
+
+            Is(P(expectedPosX, 40.0), text.Position);
+            Is(P(expectedAlignX, 40.0), text.AlignmentPoint);
+            Assert.True(new GeoVector3(0.0, 0.0, 1.0).IsEqualTo(text.Normal, Close));
+        }
     }
 }

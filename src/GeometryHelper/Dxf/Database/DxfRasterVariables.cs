@@ -146,10 +146,10 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The number RASTERVARIABLES gives a unit of the drawing (<c>$INSUNITS</c>) in its 72, as AutoCAD 2021 writes it:
-        /// 1 for millimetres, 2 centimetres, 3 metres, 4 kilometres, 5 inches, 6 feet, 7 yards, 8 miles, 9 microinches, 10
-        /// mils, 11 to 20 angstroms to parsecs, 0 for undefined or US survey feet (21), and 0 also for US survey inches,
-        /// yards and miles (22 to 24, where AutoCAD 2021 writes out-of-range numbers 68, 110 and 109).
+        /// The number RASTERVARIABLES gives a unit of the drawing (<c>$INSUNITS</c>) in its 72, as AutoCAD 2021 writes
+        /// it: 1 for millimetres, 2 centimetres, 3 metres, 4 kilometres, 5 inches, 6 feet, 7 yards, 8 miles, 9
+        /// microinches, 10 mils, 11 to 20 angstroms to parsecs, 0 for undefined or US survey feet (21), and 0 also for
+        /// US survey inches, yards and miles (22 to 24, where AutoCAD 2021 writes out-of-range 68, 110 and 109).
         /// </summary>
         internal static int UnitNumber(DxfUnits units)
         {
