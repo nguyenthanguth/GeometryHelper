@@ -1080,13 +1080,35 @@ namespace GeometryHelper.UnitTest.Dxf
                 out string groupHandle
             );
 
-            // 1. Only the skipped-class entry: DwgReader leaves UNREADX out, and Audit finds 0 errors and keeps the entry.
+            // 1. Only the skipped-class entry: DwgReader leaves UNREADX out, and Audit finds 0 errors and keeps the entry
+            //    through both the stream and path overloads of DwgReader.Open.
             DxfDatabase opened = DwgReader.Open(new MemoryStream(dwg, false));
             Assert.DoesNotContain("\nUNREADX\n", opened.ToText());
             Assert.Contains("SKIPPED_OBJ", opened.ToText());
             Assert.Empty(opened.Audit(false).Repairs);
             Assert.Empty(opened.Audit(true).Repairs);
             Assert.Contains("SKIPPED_OBJ", opened.ToText());
+
+            string pathDir = Path.Combine(Path.GetTempPath(), "ghfu14-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(pathDir);
+            try
+            {
+                string dwgPath = Path.Combine(pathDir, "unread.dwg");
+                File.WriteAllBytes(dwgPath, dwg);
+                DxfDatabase openedByPath = DwgReader.Open(dwgPath);
+                Assert.DoesNotContain("\nUNREADX\n", openedByPath.ToText());
+                Assert.Contains("SKIPPED_OBJ", openedByPath.ToText());
+                Assert.Empty(openedByPath.Audit(false).Repairs);
+                Assert.Empty(openedByPath.Audit(true).Repairs);
+                Assert.Contains("SKIPPED_OBJ", openedByPath.ToText());
+            }
+            finally
+            {
+                if (Directory.Exists(pathDir))
+                {
+                    Directory.Delete(pathDir, true);
+                }
+            }
 
             // 2. Same DWG with a second entry ("MISSING_OBJ" -> EEE2) whose object is absent from the DWG's object map:
             //    Audit flags and removes only MISSING_OBJ while keeping SKIPPED_OBJ.
