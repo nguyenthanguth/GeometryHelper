@@ -94,7 +94,9 @@ namespace GeometryHelper.Dxf
                 string inner = field.Substring(2, field.Length - 4);
                 int end = 1;
 
-                while (end < inner.Length && (char.IsLetterOrDigit(inner[end]) || inner[end] == '_'))
+                while (
+                    end < inner.Length && (char.IsLetterOrDigit(inner[end]) || inner[end] == '_' || inner[end] == '.')
+                )
                 {
                     end++;
                 }
@@ -163,7 +165,7 @@ namespace GeometryHelper.Dxf
         public bool IsTextField => string.Equals(EvaluatorId, TextEvaluator, StringComparison.Ordinal);
 
         /// <summary>
-        /// Gets the code of the field (group 2, and the groups 3 that carry it on past 250 characters), as AutoCAD's
+        /// Gets the code of the field (pieces of 250 characters in group 3, and the rest in group 2), as AutoCAD's
         /// <c>GetFieldCode()</c>: as the file holds it, a child standing as <c>%&lt;\_FldIdx 0&gt;%</c>, the object of a property
         /// as <c>%&lt;\_ObjIdx 0&gt;%</c>; <c>\AcVar Date \f "dd/MM/yyyy"</c> for a date, <c>Drawn %&lt;\_FldIdx 0&gt;%</c> for a
         /// text with it in it. Empty where the record gives none.
@@ -782,7 +784,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The groups of a field made in code, after its marker, in the order the DXF reference gives them, unchecked in AutoCAD
         /// as <see cref="DxfField"/> says: its evaluator
-        /// (1), its code (2, then pieces of 250 characters in 3), its children (90, a 360 for each), no objects (97), evaluated
+        /// (1), its code (pieces of 250 characters in 3, then the rest in 2), its children (90, a 360 for each), no objects (97), evaluated
         /// automatically (91 of 63), filed in full (92), in no state yet (94), not evaluated (95 of 1, 96 of 0, 300 of nothing),
         /// no data (93), and its cache ACFD_FIELD_VALUE empty: from R2007 on a value of no type flagged empty, closed by
         /// ACVALUE_END, before it a type unknown (90 of 0); then the text it was shown as, none (301, 98).
@@ -970,7 +972,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The groups of a draft's own FIELD record after the marker <c>AcDbField</c>, in the layout of AutoCAD 2021 for the
-        /// file version: the evaluator (1), the code (2, with pieces of 250 in 3), the children (90, a 360 each), the objects
+        /// file version: the evaluator (1), the code (pieces of 250 in 3, then the rest in 2), the children (90, a 360 each), the objects
         /// read (97, a 331 each), before R2007 the format (4), when it is evaluated (91), how it is filed (92), its state (94),
         /// its status (95), the error and its message (96, 300), the values kept by name (93, a 6 and a value each, in the order
         /// of their names), <c>ACFD_FIELD_VALUE</c> and its own value, the words it shows (301) and their length (98). A value
@@ -1384,19 +1386,20 @@ namespace GeometryHelper.Dxf
             return text.ToString();
         }
 
-        /// <summary>The groups a code is written in: its first 250 characters in a 2, the rest in pieces of 250 in 3s.</summary>
+        /// <summary>The groups a code is written in: pieces of 250 characters in 3s, the rest in a 2, as AutoCAD writes a FIELD.</summary>
         private static List<KeyValuePair<int, string>> CodeGroups(string code)
         {
-            var groups = new List<KeyValuePair<int, string>>
-            {
-                G(2, code.Length > 250 ? code.Substring(0, 250) : code),
-            };
+            var groups = new List<KeyValuePair<int, string>>();
+            int from = 0;
 
-            for (int from = 250; from < code.Length; from += 250)
+            while (code.Length - from > 250)
             {
-                groups.Add(G(3, code.Substring(from, Math.Min(250, code.Length - from))));
+                int take = char.IsHighSurrogate(code[from + 249]) ? 249 : 250;
+                groups.Add(G(3, code.Substring(from, take)));
+                from += take;
             }
 
+            groups.Add(G(2, code.Substring(from)));
             return groups;
         }
 

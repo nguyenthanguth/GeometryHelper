@@ -156,19 +156,19 @@ namespace GeometryHelper.Dxf
 
             private Term Product()
             {
-                Term value = Signed();
+                Term value = Power();
 
                 while (true)
                 {
                     if (Take('*'))
                     {
-                        Term next = Signed();
+                        Term next = Power();
                         value = new Term(value.Value * next.Value, value.Whole && next.Whole);
                     }
                     else if (Take('/'))
                     {
                         // A division by nought is refused where it is made, as AutoCAD 2021 refused 1/0 (plugin D34).
-                        Term by = Signed();
+                        Term by = Power();
 
                         if (by.Value == 0.0)
                         {
@@ -179,7 +179,7 @@ namespace GeometryHelper.Dxf
                     }
                     else if (Take('%'))
                     {
-                        value = Remainder(value, Signed());
+                        value = Remainder(value, Power());
                     }
                     else
                     {
@@ -188,44 +188,36 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            // A sign binds looser than a power: -2^2 is -4.
-            private Term Signed()
-            {
-                Enter();
-
-                try
-                {
-                    if (Take('-'))
-                    {
-                        Term term = Signed();
-                        return new Term(-term.Value, term.Whole);
-                    }
-
-                    return Take('+') ? Signed() : Power();
-                }
-                finally
-                {
-                    _depth--;
-                }
-            }
-
+            // A power is left-associative and binds looser than a leading sign, as AutoCAD 2021 gave 2^3^2 64, -2^2 4 and 0-2^2 -4.
             private Term Power()
             {
-                Term value = Primary();
+                Term value = Signed();
 
-                if (!Take('^'))
+                while (Take('^'))
                 {
-                    return value;
+                    double raised = Math.Pow(value.Value, Signed().Value);
+
+                    if (double.IsNaN(raised) || double.IsInfinity(raised))
+                    {
+                        throw Refused(Text);
+                    }
+
+                    value = new Term(raised, false);
                 }
 
-                double raised = Math.Pow(value.Value, Signed().Value);
+                return value;
+            }
 
-                if (double.IsNaN(raised) || double.IsInfinity(raised))
+            // A sign binds tighter than a power, as AutoCAD 2021 gave -2^2 4, -(2)^2 4 and 2^-3 0.125; two signs in a row are refused.
+            private Term Signed()
+            {
+                if (Take('-'))
                 {
-                    throw Refused(Text);
+                    Term term = Primary();
+                    return new Term(-term.Value, term.Whole);
                 }
 
-                return new Term(raised, false);
+                return Take('+') ? Primary() : Primary();
             }
 
             private Term Primary()

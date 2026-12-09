@@ -796,7 +796,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Equal(950.0, DxfConstraintExpression.Evaluate("width-W3*2", read), Close);
             Assert.Equal(4.9, DxfConstraintExpression.Evaluate("HdCr/4", read), Close);
-            Assert.Equal(-4.0, DxfConstraintExpression.Evaluate("-2^2", read), Close);
+            Assert.Equal(4.0, DxfConstraintExpression.Evaluate("-2^2", read), Close);
+            Assert.Equal(-4.0, DxfConstraintExpression.Evaluate("0-2^2", read), Close);
+            Assert.Equal(64.0, DxfConstraintExpression.Evaluate("2^3^2", read), Close);
             Assert.Equal(20.0, DxfConstraintExpression.Evaluate("(W3 - 5) * 1E0", read), Close);
             Assert.Throws<NotSupportedException>(() => DxfConstraintExpression.Evaluate("log10(1)", read));
             Assert.Throws<NotSupportedException>(() => DxfConstraintExpression.Evaluate("Width +", read));

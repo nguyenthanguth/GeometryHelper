@@ -2319,40 +2319,23 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            string evaluator = null;
-            var code = new System.Text.StringBuilder();
-            var children = new List<string>();
-            bool inCode = false;
-
-            foreach (DxfTypedValue group in file.ObjectGroupsOf(field))
-            {
-                int key = group.TypeCode;
-                evaluator = key == 1 && evaluator == null ? group.Value.Trim() : evaluator;
-                bool first = key == 2 && code.Length == 0 && !inCode;
-                inCode = first || (inCode && key == 3);
-
-                if (inCode)
-                {
-                    code.Append(group.Value);
-                }
-
-                if (key == 360)
-                {
-                    children.Add(group.Value.Trim());
-                }
-            }
+            var parsed = new DxfField(field);
+            string evaluator = parsed.EvaluatorId.Trim();
+            string code = parsed.GetFieldCode();
 
             if (string.Equals(evaluator, "AcExpr", StringComparison.Ordinal))
             {
-                return Expression(code.ToString());
+                return Expression(code);
             }
 
+            DxfField[] children = parsed.GetChildren();
             return
                 outer
                 && string.Equals(evaluator, "_text", StringComparison.Ordinal)
-                && children.Count == 1
-                && code.ToString().Trim() == "%<\\_FldIdx 0>%"
-                ? FormulaOf(file, children[0], false)
+                && children.Length == 1
+                && children[0] != null
+                && code.Trim() == "%<\\_FldIdx 0>%"
+                ? FormulaOf(file, children[0].Handle, false)
                 : null;
         }
 

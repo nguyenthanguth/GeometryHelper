@@ -358,6 +358,64 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
+        public void ALongFieldWrittenWith2Before3_OrWithCaretEscapesInGroup3_RoundTripsThroughDwgWithItsChildren()
+        {
+            string head = new string('a', 250);
+            string mid = new string('b', 248) + "^ ";
+            string tail = "%<\\_FldIdx 0>%";
+            string text = Drawing(
+                (model, line, circle) =>
+                    Header("FIELD", "F001", "C")
+                    + G(100, "AcDbField")
+                    + G(1, "_text")
+                    + G(2, head)
+                    + G(3, mid)
+                    + G(3, tail)
+                    + G(90, 1)
+                    + G(360, "F002")
+                    + G(97, 0)
+                    + G(91, 63)
+                    + G(92, 0)
+                    + G(94, 13)
+                    + G(95, 2)
+                    + G(96, 0)
+                    + G(300, "")
+                    + G(93, 0)
+                    + G(7, "ACFD_FIELD_VALUE")
+                    + Value(3, 0, "0")
+                    + G(301, "")
+                    + G(98, 0)
+                    + Header("FIELD", "F002", "F001")
+                    + G(100, "AcDbField")
+                    + G(1, "AcVar")
+                    + G(2, "\\AcVar Login")
+                    + G(90, 0)
+                    + G(97, 0)
+                    + G(91, 63)
+                    + G(92, 0)
+                    + G(94, 59)
+                    + G(95, 2)
+                    + G(96, 0)
+                    + G(300, "")
+                    + G(93, 0)
+                    + G(7, "ACFD_FIELD_VALUE")
+                    + Value(3, 0, "0")
+                    + G(301, "")
+                    + G(98, 0),
+                out _,
+                out _
+            );
+
+            byte[] dwg = DwgWriter.ToDwg(text, "AC1032", out _);
+            DxfDatabase back = DwgReader.Open(new MemoryStream(dwg, false));
+            DxfField root = (DxfField)DxfDBObject.OfObject(back.File.ObjectItem("F001"));
+            // Group 3 caret escape "^ " is decoded on DWG write and re-escaped once as "^ " on DWG read (never "^  ").
+            Assert.Equal(head + mid + tail, root.GetFieldCode());
+            DxfField child = Assert.Single(root.GetChildren());
+            Assert.Equal("F002", child.Handle);
+        }
+
+        [Fact]
         public void AFieldOfAnOlderDxf_WithItsFormatApart_IsWrittenAsR2007KeepsIt()
         {
             // The DXF of AutoCAD 2004 gives the format (4) before the options, and the values with no flags, unit or text.

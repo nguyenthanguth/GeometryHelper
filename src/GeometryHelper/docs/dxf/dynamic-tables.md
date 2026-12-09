@@ -63,7 +63,7 @@ and e, and the functions of AutoCAD's help but random: sin, cos, tan, asin, acos
 `width*cos(60)` as half the width; sinh, cosh, tanh, asinh, acosh, atanh, sqrt, exp, exp10, ln, log, d2r, r2d, abs, sign,
 round, trunc, floor and ceil; and min, max and pow of two values apart by a semicolon or a comma, as AutoCAD 2021 worked
 them out through its own variables, check D34: round takes a half up, round(-2.5) to -2 and round(2.5) to 3; a remainder
-`7%3` is of whole values only, 1, and of the sign of the first, `-7%3` -1; max(2.5;3) is the whole 3 and max(2.0;2) the
+`7%3` is of whole values only, 1, and of the sign of the first, `-7%3` -1; `^` is left-associative (`2^3^2` is 64) and binds looser than a leading sign (`-2^2` is 4, `0-2^2` is -4, `2^-3` is 0.125, and consecutive signs such as `--2` are refused); max(2.5;3) is the whole 3 and max(2.0;2) the
 real 2; a variable named pi reads as pi; and what AutoCAD would not work out, as ln(-1), 1/0, 7.5%2, round(3000000000.5)
 or random, which it draws anew each time, is refused), and
 the lines, arcs, circles, polyline edges and construction lines the constraints hold moved from the block's own by Newton's

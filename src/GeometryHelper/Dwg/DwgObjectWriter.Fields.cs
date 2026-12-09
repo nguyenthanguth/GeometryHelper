@@ -85,12 +85,10 @@ namespace GeometryHelper.Dwg
             string evaluator = Take(groups, ref at, 1);
             var code = new StringBuilder();
 
-            while (at < groups.Count && groups[at].Key == 3)
+            while (at < groups.Count && (groups[at].Key == 3 || groups[at].Key == 2))
             {
-                code.Append(groups[at++].Value);
+                code.Append(Take(groups, ref at, groups[at].Key));
             }
-
-            code.Append(Take(groups, ref at, 2));
             var children = new List<ulong>();
             var objects = new List<ulong>();
             int count = DwgRecord.Int(Take(groups, ref at, 90, "0"));

@@ -49,6 +49,54 @@ namespace GeometryHelper.UnitTest.Dxf
         // ---- 1. expressions -------------------------------------------------------------------------------------------------
 
         [Fact]
+        public void PowerIsLeftAssociative_AndBindsLooserThanALeadingSign_AsAutoCad2021EvaluatedThem()
+        {
+            // Measured in AutoCAD 2021 -PARAMETERS: 2^3^2 = 64, 2^3^2^2 = 4096, -2^2 = 4, -(2)^2 = 4, -(2^2) = -4,
+            // 0-2^2 = -4, 2^-3 = 0.125, 2^-3^2 = 0.015625, 2^3^-1 = 0.125, -sin(30)^2 = 0.25, 0-sin(30)^2 = -0.25.
+            Same("2^3^2", 64, false);
+            Same("2^3^2^2", 4096, false);
+            Same("-2^2", 4, false);
+            Same("-2^3", -8, false);
+            Same("+2^2", 4, false);
+            Same("0-2^2", -4, false);
+            Same("10-2^2", 6, false);
+            Same("2^-3", 0.125, false);
+            Same("2^+3", 8, false);
+            Same("-2^-2", 0.25, false);
+            Same("(-2)^2", 4, false);
+            Same("-(2)^2", 4, false);
+            Same("-(2^2)", -4, false);
+            Same("2*3^2", 18, false);
+            Same("2^-3^2", 0.015625, false);
+            Same("2^3^-1", 0.125, false);
+            Same("-2^2^3", 64, false);
+            Same("-2^3^2", 64, false);
+            Same("(-2^2)", 4, false);
+            Same("0-2^3^2", -64, false);
+            Same("-sin(30)^2", 0.25, false);
+            Same("0-sin(30)^2", -0.25, false);
+            Same("-Width^2", 100, false);
+            Same("0-Width^2", -100, false);
+            Same("2^3", 8, false);
+            Same("2^0", 1, false);
+            Same("0^0", 1, false);
+            Same("2 - -3", 5, true);
+            Same("2--3", 5, true);
+            Same("2 + -3", -1, true);
+            Same("2+-3", -1, true);
+            Same("-(-2)", 2, true);
+            Same("-(+2)", -2, true);
+            Same("2*-3", -6, true);
+            Same("6/-3", -2, false);
+
+            // Two signs in a row (--2, +-2, -+2, ++2, --2^2) and negative base to fractional power are refused.
+            foreach (string bad in new[] { "--2", "+-2", "-+2", "++2", "--2^2", "(-2)^0.5" })
+            {
+                Assert.Throws<NotSupportedException>(() => Evaluate(bad, out _));
+            }
+        }
+
+        [Fact]
         public void RoundOfAHalf_GoesUp_AsAutoCadGaveRoundOfMinusTwoAndAHalfMinusTwo()
         {
             // AutoCAD 2021 worked round out as the whole number at or below the value and a half (plugin D34 r1).

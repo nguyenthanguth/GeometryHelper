@@ -316,7 +316,7 @@ evaluated, and the class FIELD listed. The layout is the one AutoCAD 2021 writes
 group (checked by AutoCAD 2021 reading and saving the fields the presenter wrote in a DXF and a DWG of R2004, R2007 and R2018):
 the text field in the state 5 with the checksum of the words the text has (`ACFD_FIELDTEXT_CHECKSUM`, each letter's code times
 its place from one: 7540 for "Drawn 17/11/2026"), each field in the state 37 shown as `####`, the date to be evaluated on demand
-only (91 of 32) and every other field in every context (91 of 63); the fields written are listed in the drawing's list of fields
+only (91 of 32) and every other field in every context (91 of 63); codes longer than 250 characters are split into 250-character group `3` chunks before the final group `2` chunk, dotted evaluator names such as `AcObjProp.16.2` are kept whole, and the fields written are listed in the drawing's list of fields
 (ACAD_FIELDLIST of the root dictionary), made where the drawing has none. `GetStringValue()` reads the value AutoCAD kept
 (302, else 1) and the words a field shows are its 301. A field made of an object's property, `%<\AcObjProp Object(%<\_ObjId 2130>%).Area>%`, names no
 object here and cannot be evaluated. A field or one it holds already given to an object is refused. The words of the text are not changed; the library does not evaluate a field, and AutoCAD writes its value into

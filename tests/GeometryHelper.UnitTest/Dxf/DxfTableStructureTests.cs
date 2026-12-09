@@ -338,6 +338,11 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfDimensionDrawings.R2018, db.ToText());
             table.SetFormula(2, 0, 0, "=Sum(A2:B2)*(1+2)");
             Assert.Equal("=Sum(A2:B2)*(1+2)", Reread(db).GetFormula(2, 0, 0));
+
+            // A formula longer than 250 characters is written in group 3 chunks then group 2 and read back whole.
+            string longFormula = "=" + string.Join("+", Enumerable.Repeat("A2", 100));
+            table.SetFormula(2, 0, 0, longFormula);
+            Assert.Equal(longFormula, Reread(db).GetFormula(2, 0, 0));
         }
 
         [Fact]
