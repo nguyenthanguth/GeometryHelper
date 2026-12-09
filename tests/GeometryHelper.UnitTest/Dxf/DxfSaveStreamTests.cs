@@ -163,11 +163,19 @@ namespace GeometryHelper.UnitTest.Dxf
             {
                 IsMTextAttributeDefinition = true,
             };
-            attdef.MTextAttributeDefinition.Contents = "Line 1\\PLine 2";
             db.ModelSpace.AppendEntity(attdef);
 
             byte[] withMlatt = DxfSpeed12Scenarios.Saved(db);
             Assert.Contains("ACAD_MLATT", Encoding.ASCII.GetString(withMlatt), StringComparison.Ordinal);
+
+            // Toggling IsMTextAttributeDefinition off and back on an existing ATTDEF also updates ACAD_MLATT on save.
+            attdef.IsMTextAttributeDefinition = false;
+            byte[] afterToggleOff = DxfSpeed12Scenarios.Saved(db);
+            Assert.DoesNotContain("ACAD_MLATT", Encoding.ASCII.GetString(afterToggleOff), StringComparison.Ordinal);
+
+            attdef.IsMTextAttributeDefinition = true;
+            byte[] afterToggleOn = DxfSpeed12Scenarios.Saved(db);
+            Assert.Contains("ACAD_MLATT", Encoding.ASCII.GetString(afterToggleOn), StringComparison.Ordinal);
 
             // Erasing it again returns to a direct save with no ACAD_MLATT.
             attdef.Erase();

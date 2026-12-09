@@ -34,7 +34,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** An `IMAGEDEF` made in code (`DxfDBDictionary.SetAt`) or brought by a copy (`AppendEntity`, `WblockCloneObjects`, `Insert`) now creates `ACAD_IMAGE_VARS` with group `72` from the target's `$INSUNITS` (for example `1` for millimetres, `5` for inches, `14` for decimetres), matching AutoCAD 2021 while leaving existing variables untouched.
 
-**FIXED.** `DxfDatabase.Save` no longer allocates a full-section `List<Rec>` on every save of a pre-R2018 (`AC1015`–`AC1027`) drawing when checking for inline multiline attributes: `DxfFile.HasEmbeddedMTextAttribute` now scans `_types`, `_slots` and `GroupWalk` directly without copying records into a list, and `DxfDatabase.Completed` checks its `EditCount` cache before scanning, bringing streaming save allocation on an 80 000-entity (`5.9 MB`) `AC1015` drawing back from `1 928 992 B` unedited / `5 773 688 B` edited to `8 000 B` unedited / `12 480 B` edited with byte-for-byte identical output.
+**FIXED.** `DxfDatabase.Save` of an R2000–R2013 drawing no longer copies the `BLOCKS` and `ENTITIES` records to look for multiline attributes, bringing streaming save allocation on an 80 000-entity (`5.9 MB`) `AC1015` drawing back to about 8 KB unedited and about 12 KB edited with identical bytes.
 
 **FIXED.** Single-line `TEXT` control codes `%%nnn` read 1–3 digits (for example `%%65` as `A`); font layout also skips SHX zero codes (`%%0`), trailing `%%` and unknown `%%x` prefixes (dropping the letter after `%%` beside a big font, so `%%x` has width `0`, as AutoCAD 2021 does).
 
