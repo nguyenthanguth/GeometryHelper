@@ -88,11 +88,11 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             Assert.Throws<ArgumentOutOfRangeException>(() => definition.ResolutionUnits = DxfUnit.Millimeter);
 
-            // The variables of images, as AutoCAD 2021 gives a drawing it opens with images, and the classes counted.
+            // The variables of images, as AutoCAD 2021 gives a new metric (INSUNITS 4) drawing with images: 72 of 1 (Millimeter).
             var variables = Assert.IsType<DxfRasterVariables>(db.NamedObjectsDictionary.GetAt("ACAD_IMAGE_VARS"));
             Assert.Equal(DxfFrameSetting.ImageFrameAbove, variables.ImageFrame);
             Assert.Equal(DxfImageQuality.High, variables.ImageQuality);
-            Assert.Equal(DxfUnit.None, variables.UserScale);
+            Assert.Equal(DxfUnit.Millimeter, variables.UserScale);
             Assert.Contains("\n 91\n1\n", ClassRecord(text, "IMAGEDEF"));
             Assert.Contains("\n 91\n1\n", ClassRecord(text, "RASTERVARIABLES"));
 

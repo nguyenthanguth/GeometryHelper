@@ -10,8 +10,9 @@ namespace GeometryHelper.Dxf
     /// IMAGEFRAME is first changed (<see cref="GetRasterVariables"/>): <c>db.NamedObjectsDictionary.GetAt("ACAD_IMAGE_VARS")</c>.
     /// </summary>
     /// <remarks>
-    /// AutoCAD 2021 gives a drawing it opens with images frames shown (70 of 1), pictures shown finely (71 of 1) and no unit
-    /// (72 of 0). Each value is written as its number.
+    /// AutoCAD 2021 gives a drawing whose variables of images are first made frames shown (70 of 1), pictures shown finely
+    /// (71 of 1) and the unit of the drawing from <c>$INSUNITS</c> (72: 1 for millimetres, 5 for inches, 0 for undefined).
+    /// Each value is written as its number.
     /// </remarks>
     public sealed class DxfRasterVariables : DxfDBObject
     {
@@ -110,10 +111,11 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets the variables of images of a drawing, as AutoCAD's <c>RasterVariables.GetRasterVariables</c>: its entry
-        /// ACAD_IMAGE_VARS, made where it has none, as AutoCAD 2021 makes it when IMAGEFRAME is first changed in a drawing with
-        /// no image yet: frames shown (70 of 1), pictures shown finely (71 of 1), and the unit images are inserted in
-        /// (72) that of the drawing (<c>$INSUNITS</c>), as AutoCAD numbers it there: 1 for millimetres, 2 centimetres,
-        /// 3 metres, 4 kilometres, 5 inches, 6 feet, 7 yards, 8 miles, 0 for none or another unit; the class
+        /// ACAD_IMAGE_VARS, made where it has none, as AutoCAD 2021 makes it when IMAGEFRAME is first changed or an image is
+        /// first attached or brought into a drawing with no variables yet: frames shown (70 of 1), pictures shown finely (71
+        /// of 1), and the unit images are inserted in (72) that of the drawing (<c>$INSUNITS</c>), as AutoCAD numbers it
+        /// there: 1 for millimetres, 2 centimetres, 3 metres, 4 kilometres, 5 inches, 6 feet, 7 yards, 8 miles, 9
+        /// microinches, 10 mils, 11 to 20 angstroms to parsecs, and 0 for none or US survey units; the class
         /// RASTERVARIABLES listed. A metric drawing of millimetres is given <c>70 1, 71 1, 72 1</c>.
         /// </summary>
         /// <param name="database">The drawing.</param>
@@ -134,7 +136,7 @@ namespace GeometryHelper.Dxf
 
             if (!root.Contains("ACAD_IMAGE_VARS"))
             {
-                database.File.ImageVariables(UnitNumber(database.Insunits));
+                database.File.ImageVariables();
             }
 
             return root.GetAt("ACAD_IMAGE_VARS") as DxfRasterVariables
@@ -143,8 +145,13 @@ namespace GeometryHelper.Dxf
                 );
         }
 
-        /// <summary>The number RASTERVARIABLES gives a unit of the drawing in its 72, as AutoCAD 2021 writes it (1 for millimetres, 5 for inches).</summary>
-        private static int UnitNumber(DxfUnits units)
+        /// <summary>
+        /// The number RASTERVARIABLES gives a unit of the drawing (<c>$INSUNITS</c>) in its 72, as AutoCAD 2021 writes it:
+        /// 1 for millimetres, 2 centimetres, 3 metres, 4 kilometres, 5 inches, 6 feet, 7 yards, 8 miles, 9 microinches, 10
+        /// mils, 11 to 20 angstroms to parsecs, and 0 for undefined or US survey units (21 to 24, which have no
+        /// <see cref="DxfUnit"/> value).
+        /// </summary>
+        internal static int UnitNumber(DxfUnits units)
         {
             switch (units)
             {
@@ -164,6 +171,30 @@ namespace GeometryHelper.Dxf
                     return 7;
                 case DxfUnits.Miles:
                     return 8;
+                case DxfUnits.MicroInches:
+                    return 9;
+                case DxfUnits.Mils:
+                    return 10;
+                case DxfUnits.Angstroms:
+                    return 11;
+                case DxfUnits.Nanometers:
+                    return 12;
+                case DxfUnits.Microns:
+                    return 13;
+                case DxfUnits.Decimeters:
+                    return 14;
+                case DxfUnits.Dekameters:
+                    return 15;
+                case DxfUnits.Hectometers:
+                    return 16;
+                case DxfUnits.Gigameters:
+                    return 17;
+                case DxfUnits.Astronomical:
+                    return 18;
+                case DxfUnits.LightYears:
+                    return 19;
+                case DxfUnits.Parsecs:
+                    return 20;
                 default:
                     return 0;
             }
