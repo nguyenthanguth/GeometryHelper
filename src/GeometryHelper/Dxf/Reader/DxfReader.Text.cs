@@ -220,10 +220,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A text with its special characters read as AutoCAD reads them, from the left: %%c, %%d and %%p, of either case, the
-        /// diameter sign U+2205, the degree and the plus-minus signs; in a TEXT, %%% a per cent sign and %%nnn, one to three
-        /// digits, the character of that code (any further digits kept after it), where an MTEXT keeps both as written, as
-        /// AutoCAD 2021 reads and draws them; any other %% is kept as written, with the letter after it.
+        /// A text with its special characters read as AutoCAD reads them, from the left: %%c, %%d and %%p, of either
+        /// case, the diameter sign U+2205, the degree and the plus-minus signs; in a TEXT, %%% a per cent sign and
+        /// %%nnn, one to three digits, the character of that code (any further digits kept after it), where an MTEXT
+        /// keeps both as written, as AutoCAD 2021 reads and draws them; any other %% is kept as written, with the
+        /// letter after it.
         /// </summary>
         private static string Signs(string text, bool multiline)
         {
@@ -289,9 +290,10 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Reads a decimal character code of one to three ASCII digits after <c>%%</c> starting at <paramref name="index"/>,
-        /// as AutoCAD 2021 reads a TEXT control code: <c>%%6</c> is 6, <c>%%65</c> is 65 (<c>A</c>), <c>%%065A</c> is 65
-        /// followed by <c>A</c>, and <c>%%1234</c> takes the first three digits (123, <c>{</c>) leaving <c>4</c>.
+        /// Reads a decimal character code of one to three ASCII digits after <c>%%</c> starting at
+        /// <paramref name="index"/>, as AutoCAD 2021 reads a TEXT control code: <c>%%6</c> is 6, <c>%%65</c> is 65
+        /// (<c>A</c>), <c>%%065A</c> is 65 followed by <c>A</c>, and <c>%%1234</c> takes the first three digits
+        /// (123, <c>{</c>) leaving <c>4</c>.
         /// </summary>
         internal static bool TryReadControlCodeNumber(string text, int index, out int number, out int consumed)
         {

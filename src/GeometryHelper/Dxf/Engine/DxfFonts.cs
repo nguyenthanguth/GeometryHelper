@@ -438,16 +438,16 @@ namespace GeometryHelper.Dxf
         /// %%c, %%d and %%p the diameter, degree and plus-minus signs (U+2205, U+00B0 and U+00B1 of a unifont, 129,
         /// 127 and 128 of a font of shapes, and of a TrueType font U+00B0, U+00B1 and its U+2205, else its U+00D8),
         /// %%% a per cent sign, %%nnn (one to three digits) the letter of that number (code 0 skipped in an SHX font,
-        /// kept for TrueType), a trailing %% or an unknown %% prefix stripped, and a letter the font has not drawn as
-        /// its question mark. Beside a big font that is read, each letter from the font or the big font as
-        /// <see cref="Pick"/> says, a letter neither has drawn as the big font's question mark where it has one and
-        /// else the font's, and the first letter of the font after letters of the big font that puts its pen down
-        /// where it starts inked too where they began, as AutoCAD 2021 boxes it (check F3): txt and gbcbig "中A" 4
-        /// high from 0, not from 中's ink at 0.529, and " 中A" from 4. Null where a big font beside it that is not read
-        /// would draw a letter, a TrueType font has not one, and for words of %%u, %%o or %%k, whose lines AutoCAD
-        /// 2021 boxes them by (txt "%%u%%oA" 4 high centred on -1.4, not on the -1.333 of its letter), which are not
-        /// measured; but those of %%u and %%o of a TrueType font, which AutoCAD does not box them by (check F1a, Arial
-        /// "%%u%%oA" centred as "A").
+        /// kept for TrueType), a trailing %% or an unknown %% prefix stripped (and the letter after it too beside a
+        /// big font), and a letter the font has not drawn as its question mark. Beside a big font that is read, each
+        /// letter from the font or the big font as <see cref="Pick"/> says, a letter neither has drawn as the big
+        /// font's question mark where it has one and else the font's, and the first letter of the font after letters
+        /// of the big font that puts its pen down where it starts inked too where they began, as AutoCAD 2021 boxes
+        /// it (check F3): txt and gbcbig "中A" 4 high from 0, not from 中's ink at 0.529, and " 中A" from 4. Null where
+        /// a big font beside it that is not read would draw a letter, a TrueType font has not one, and for words of
+        /// %%u, %%o or %%k, whose lines AutoCAD 2021 boxes them by (txt "%%u%%oA" 4 high centred on -1.4, not on the
+        /// -1.333 of its letter), which are not measured; but those of %%u and %%o of a TrueType font, which AutoCAD
+        /// does not box them by (check F1a, Arial "%%u%%oA" centred as "A").
         /// </summary>
         internal static DxfTextLine Text(DxfFont font, Big big, string words, double height, double widthFactor)
         {
@@ -498,6 +498,12 @@ namespace GeometryHelper.Dxf
                     else
                     {
                         i += 2;
+
+                        if (drawn && i < words.Length)
+                        {
+                            CodePoint(words, ref i);
+                        }
+
                         continue;
                     }
                 }

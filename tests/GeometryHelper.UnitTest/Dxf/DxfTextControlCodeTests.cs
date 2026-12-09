@@ -101,6 +101,50 @@ namespace GeometryHelper.UnitTest.Dxf
             };
         }
 
+        private static byte[] ChineseBigFont()
+        {
+            // Synthetic gbcbig.shx: height above 0 (read as 8), below 4, ranges A1..FE, 中 (GBK 0xD6D0) inked 1..7 of 8.
+            byte[] cell = { 2, 8, 1, 0, 1, 8, 6, 8, 2, 8, 1, 0xF8, 0 };
+            var records = new List<KeyValuePair<int, byte[]>>
+            {
+                new KeyValuePair<int, byte[]>(
+                    0,
+                    Encoding.ASCII.GetBytes("GH BIG").Concat(new byte[] { 0, 0, 4, 2, 0 }).ToArray()
+                ),
+                new KeyValuePair<int, byte[]>(
+                    0xD6D0,
+                    new byte[] { 0 }
+                        .Concat(cell)
+                        .ToArray()
+                ),
+            };
+            var bytes = new List<byte>(Encoding.ASCII.GetBytes("AutoCAD-86 bigfont 1.0\r\n\u001A"));
+            int count = records.Count + 1;
+            bytes.AddRange(BitConverter.GetBytes((ushort)8));
+            bytes.AddRange(BitConverter.GetBytes((ushort)count));
+            bytes.AddRange(BitConverter.GetBytes((ushort)1));
+            bytes.AddRange(BitConverter.GetBytes((ushort)0xA1));
+            bytes.AddRange(BitConverter.GetBytes((ushort)0xFE));
+
+            int place = bytes.Count + (count * 8);
+            bytes.AddRange(new byte[8]);
+
+            foreach (KeyValuePair<int, byte[]> record in records)
+            {
+                bytes.AddRange(BitConverter.GetBytes((ushort)record.Key));
+                bytes.AddRange(BitConverter.GetBytes((ushort)record.Value.Length));
+                bytes.AddRange(BitConverter.GetBytes((uint)place));
+                place += record.Value.Length;
+            }
+
+            foreach (KeyValuePair<int, byte[]> record in records)
+            {
+                bytes.AddRange(record.Value);
+            }
+
+            return bytes.ToArray();
+        }
+
         private static void WithFontFolder(Action<string> test, bool includeCode6 = false)
         {
             string folder = Path.Combine(Path.GetTempPath(), "gh-ctrl-" + Guid.NewGuid().ToString("N"));
@@ -108,15 +152,15 @@ namespace GeometryHelper.UnitTest.Dxf
 
             try
             {
+                List<TrueTypeFile.Letter> ttfLetters = TrueTypeFile.Letters();
+                ttfLetters.Add(new TrueTypeFile.Letter('%', 800, 50, 0, 750, 700));
                 System.IO.File.WriteAllBytes(
                     Path.Combine(folder, "txt.shx"),
                     Unifont(6, 2, TxtLikeLetters(includeCode6))
                 );
                 System.IO.File.WriteAllBytes(Path.Combine(folder, "romans.shx"), Unifont(21, 7, RomansLikeLetters()));
-                System.IO.File.WriteAllBytes(
-                    Path.Combine(folder, "arial.ttf"),
-                    TrueTypeFile.Font(TrueTypeFile.Letters(), "Arial")
-                );
+                System.IO.File.WriteAllBytes(Path.Combine(folder, "gbcbig.shx"), ChineseBigFont());
+                System.IO.File.WriteAllBytes(Path.Combine(folder, "arial.ttf"), TrueTypeFile.Font(ttfLetters, "Arial"));
                 test(folder);
             }
             finally
@@ -125,15 +169,27 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
-        private static double MeasureWidth(string folder, string words, string fontFile = null)
+        private static double MeasureWidth(
+            string folder,
+            string words,
+            string fontFile = null,
+            string bigFontFile = null
+        )
         {
             var db = new DxfDatabase("AC1032") { FontSearchPath = folder };
             string style = "Standard";
 
-            if (fontFile != null)
+            if (fontFile != null || bigFontFile != null)
             {
                 style = "TEST_STYLE";
-                db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = style, FileName = fontFile });
+                db.TextStyleTable.Add(
+                    new DxfTextStyleTableRecord
+                    {
+                        Name = style,
+                        FileName = fontFile ?? "txt.shx",
+                        BigFontFileName = bigFontFile ?? string.Empty,
+                    }
+                );
             }
 
             var text = new DxfDBText
@@ -289,9 +345,10 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Theory]
-        // Three-digit codes and no-digit %% sequences lay out as AutoCAD 2021 measures (txt.shx h=10):
-        // %%065=6.666667, %%065A=16.666667, %%123=3.333333, AB=16.666667, %%%=6.666667, %%=0, A%%=6.666667,
-        // %%x=6.666667, %%%%=16.666667, %%%%%=6.666667, %%%%%%=16.666667, %%%%%65=16.666667, A%=16.666667.
+        // Three-digit codes and no-digit %% sequences in txt.shx h=10:
+        // AutoCAD 2021 measured (ghfu18/probe2.out, rv2-ghfu18/acad/probe.out): %%065=6.666667, %%065A=16.666667,
+        // %%123=3.333333, AB=16.666667, %%%=6.666667, %%=0, A%%=6.666667, %%x=6.666667, %%%%=16.666667,
+        // %%%%%=6.666667, %%%%%65=16.666667; derived from txt.shx A/% (matching romans/arial probe3.out): %%%%%%=16.666667, A%=16.666667.
         [InlineData("%%065", 6.666666666666667)]
         [InlineData("%%065A", 16.666666666666668)]
         [InlineData("%%123", 3.3333333333333335)]
@@ -330,7 +387,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("txt.shx", "A%%00A", 50.0 / 3.0)]
         [InlineData("txt.shx", "A%%000A", 50.0 / 3.0)]
         // AutoCAD 2021 romans.shx h=10 (rv-ghfu18-acad/probe.out): %%0=0, %%0A=7.619048, A%%0A=A%%00A=A%%000A=16.190476,
-        // %%x=5.238095, A%%=7.619048, %%=0, %%%%%=8.571429, %%%%%%=20.000000.
+        // %%x=5.238095, A%%=7.619048, %%=0; (ghfu18/probe3.out): %%%%%=8.571429, %%%%%%=20.000000.
         [InlineData("romans.shx", "%%0", 0.0)]
         [InlineData("romans.shx", "%%0A", 160.0 / 21.0)]
         [InlineData("romans.shx", "A%%0A", 340.0 / 21.0)]
@@ -353,6 +410,35 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.True(
                     Math.Abs(expectedWidth - actual) <= Near,
                     $"{fontFile} '{written}': expected {expectedWidth:R}, got {actual:R}"
+                );
+            });
+        }
+
+        [Theory]
+        // AutoCAD 2021 txt.shx + gbcbig.shx h=10 (rv2-ghfu18/acad/probe.out): unknown %%x drops %% AND the following
+        // letter: %%x=0, A%% B=16.666667 (as "AB"), ?%%A=5.0 (as "?"), 中%%A equals 中 alone; guards: %%=0, A%%=6.666667,
+        // %%%%%=6.666667, %%%%%65=16.666667, %%0A=6.666667, A%%0A=16.666667.
+        [InlineData("%%x", 0.0)]
+        [InlineData("A%% B", 50.0 / 3.0)]
+        [InlineData("?%%A", 5.0)]
+        [InlineData("\u4E2D%%A", 7.5)]
+        [InlineData("%%", 0.0)]
+        [InlineData("A%%", 20.0 / 3.0)]
+        [InlineData("%%%%%", 20.0 / 3.0)]
+        [InlineData("%%%%%65", 50.0 / 3.0)]
+        [InlineData("%%0A", 20.0 / 3.0)]
+        [InlineData("A%%0A", 50.0 / 3.0)]
+        public void BigFontUnknownPercentPercent_DropsPrefixAndFollowingLetter_AsAutoCad(
+            string written,
+            double expectedWidth
+        )
+        {
+            WithFontFolder(folder =>
+            {
+                double actual = MeasureWidth(folder, written, "txt.shx", "gbcbig.shx");
+                Assert.True(
+                    Math.Abs(expectedWidth - actual) <= Near,
+                    $"txt+gbcbig '{written}': expected {expectedWidth:R}, got {actual:R}"
                 );
             });
         }
