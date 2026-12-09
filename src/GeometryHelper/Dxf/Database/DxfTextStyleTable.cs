@@ -228,8 +228,12 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets or sets the height last used with the style (group 42), as AutoCAD's <c>PriorSize</c>: on a style not yet in a
-        /// table, the value set, else <see cref="TextSize"/> when above nought, else 2.5.
+        /// Gets or sets the height last used with the style (group 42), as AutoCAD's <c>PriorSize</c>. On a style not yet in a
+        /// table it reads the value set, else <see cref="TextSize"/> when above nought, else 2.5 on a variable-height style; once
+        /// added to a table, an explicit value set before adding is kept, else a fixed-height style starts from
+        /// <see cref="TextSize"/> and a variable-height style starts from <c>$TEXTSIZE</c>. A record read from a file with no
+        /// group 42 reads 0. Setting it on the drawing's current text style (<c>$TEXTSTYLE</c>) also updates <c>$TEXTSIZE</c>
+        /// (bringing an out-of-step pair into step), matching AutoCAD 2021.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the height set is not a finite number above nought.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased.</exception>
@@ -248,10 +252,32 @@ namespace GeometryHelper.Dxf
                 {
                     _priorSize = value;
                 }
-                else if (!Same(value, PriorSize))
+                else
                 {
-                    Set(42, Numbers.Exact(value + 0.0));
+                    if (IsErased)
+                    {
+                        throw new InvalidOperationException(
+                            "The text style " + Name + " is erased, and is not changed."
+                        );
+                    }
+
+                    SetPriorSizeDirect(value);
+                    DxfDatabase database = Item.File.Database;
+
+                    if (database != null && string.Equals(database.Textstyle, Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        database.SetTextsizeDirect(value);
+                    }
                 }
+            }
+        }
+
+        /// <summary>Sets group 42 without touching <c>$TEXTSIZE</c>, used when <see cref="DxfDatabase.Textsize"/> syncs the current style.</summary>
+        internal void SetPriorSizeDirect(double value)
+        {
+            if (!Same(value, PriorSize))
+            {
+                Set(42, Numbers.Exact(value + 0.0));
             }
         }
 

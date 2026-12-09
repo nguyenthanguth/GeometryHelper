@@ -16,6 +16,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** Reading and writing `VIEW` table records in DWG (`DwgObjectReader.ReadView` and `DwgObjectWriter.WriteView`) no longer swap the named UCS handle (`345`) and base UCS handle (`346`), so named UCS references on views round-trip cleanly with AutoCAD 2021 R2000–R2018 DWG files (for example `V_NAMED` referencing UCS `U1` handle `169`) instead of losing group `345`.
 
+**CHANGED.** Setting `DxfDatabase.Textsize` sets the current style's `PriorSize` (group 42); setting `Textstyle` stores the table's spelling and sets `Textsize` from `PriorSize`; setting the current style's `PriorSize` sets `Textsize`.
+
 **NEW.** `DxfTextStyleTableRecord.PriorSize` (DXF group `42`, DWG `lastHeight`) now has a public setter (accepting finite positive values and throwing `ArgumentOutOfRangeException` otherwise, leaving untouched files byte-identical), and adding a text style now initializes group `42` from its explicit `PriorSize`, else its fixed `TextSize` when positive (for example `5.0` for a style of fixed height `5.0`), else `$TEXTSIZE` (falling back to `2.5`), matching AutoCAD 2021 across DXF (`AC1009`–`AC1032`) and DWG (`AC1015`–`AC1032`).
 
 **FIXED.** `DxfDimension.FormatMeasurement` (and `DxfDimFormat`) now keeps the decimal places when formatting a zero value with leading-only zero suppression (`DIMZIN = 4`, `DIMALTZ = 4`, `DIMTZIN = 4`, `DIMALTTZ = 4`, `DIMAZIN = 1`), writing `.0000` (or `,0000` with comma separator, `.0000°`/`g`/`r` for angles, `.00"` and `1'-.00"` for engineering) instead of `0`, while trailing suppression (`8`/`12`, `DIMAZIN = 2`/`3`) and zero decimal places still write `0`, matching AutoCAD 2021.
