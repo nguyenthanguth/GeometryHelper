@@ -314,7 +314,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 dim.Dimtzin = 4;
                 Assert.Equal("\\S.000^.000;", dim.FormatMeasurement(0.0, string.Empty));
 
-                // Comma decimal culture (de-DE) uses the thread culture's separator and group symbol.
+                // Library behaviour under a comma decimal culture (de-DE); AutoCAD 2021 was measured only under en-US above.
                 dim.Dimlim = false;
                 dim.Dimdec = 4;
                 dim.Dimzin = 4;

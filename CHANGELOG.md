@@ -6,7 +6,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**FIXED.** `DxfDatabase.Textsize`, `DxfDatabase.Textstyle` and `DxfTextStyleTableRecord.PriorSize` now keep `$TEXTSIZE` and the current text style's group `42` (`PriorSize`) in step as AutoCAD 2021 does: setting `db.Textsize` updates the current style's `PriorSize` (leaving other styles and any fixed group `40` `TextSize` untouched), switching `db.Textstyle` updates `$TEXTSIZE` from the selected style's positive `PriorSize`, and setting `PriorSize` on the current style updates `$TEXTSIZE` (while setting `PriorSize` on a non-current style or setting `TextSize` group `40` leaves `$TEXTSIZE` unchanged); Desktop units (`DIMLUNIT = 6`) with `DIMZIN = 4` on zero are also pinned against AutoCAD 2021 (`.0000` / `,0000`, `0` with trailing suppression or `DIMDEC = 0`).
+**CHANGED.** Setting `DxfDatabase.Textsize` sets the current style's `PriorSize` (group 42); setting `Textstyle` stores the table's spelling and sets `Textsize` from `PriorSize`; setting the current style's `PriorSize` sets `Textsize`.
 
 **NEW.** `DxfTextStyleTableRecord.PriorSize` (DXF group `42`, DWG `lastHeight`) now has a public setter (accepting finite positive values and throwing `ArgumentOutOfRangeException` otherwise, leaving untouched files byte-identical), and adding a text style now initializes group `42` from its explicit `PriorSize`, else its fixed `TextSize` when positive (for example `5.0` for a style of fixed height `5.0`), else `$TEXTSIZE` (falling back to `2.5`), matching AutoCAD 2021 across DXF (`AC1009`–`AC1032`) and DWG (`AC1015`–`AC1032`).
 

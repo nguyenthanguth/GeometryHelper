@@ -273,12 +273,13 @@ namespace GeometryHelper.UnitTest.Dxf
             db.Textstyle = "Standard";
             Assert.Equal(7.5, db.Textsize, 12);
 
-            // Case-insensitive lookup still syncs $TEXTSIZE.
+            // Case-insensitive lookup stores the table's canonical spelling (AutoCAD 2021: (setvar "TEXTSTYLE" "standard") -> "Standard") and syncs $TEXTSIZE.
             db.Textstyle = "s_var1";
+            Assert.Equal("S_VAR1", db.Textstyle);
             Assert.Equal(15.5, db.Textsize, 12);
 
             DxfDatabase reread = DxfDatabase.Parse(db.ToText());
-            Assert.Equal("s_var1", reread.Textstyle);
+            Assert.Equal("S_VAR1", reread.Textstyle);
             Assert.Equal(15.5, reread.Textsize, 12);
         }
 
@@ -402,6 +403,67 @@ namespace GeometryHelper.UnitTest.Dxf
                     Assert.Equal(original, output.ToArray());
                 }
             }
+        }
+
+        private static string OutOfStepR2018() =>
+            DxfFileEzdxfDrawings
+                .R2018.Replace("$TEXTSIZE\n 40\n2.5\n", "$TEXTSIZE\n 40\n10.0\n")
+                .Replace(" 42\n2.5\n", " 42\n7.5\n");
+
+        [Fact]
+        public void OutOfStepFile_SettingSameTextsize_BringsCurrentStylePriorSizeIntoStep()
+        {
+            // Measured in AutoCAD 2021 (accoreconsole, probe-style3):
+            // Input DXF with $TEXTSIZE=10.0 and Standard 40=0 42=7.5 opens in AutoCAD as TEXTSIZE=7.500000 STD_42=7.500000
+            // because AutoCAD derives TEXTSIZE from the current style's group 42; GeometryHelper leaves an opened file
+            // untouched on read (10.0 / 7.5), and setting Textsize=10.0 brings Standard group 42 to 10.0.
+            string outOfStep = OutOfStepR2018();
+            DxfDatabase db = DxfDatabase.Parse(outOfStep);
+            Assert.Equal(10.0, db.Textsize, 12);
+            Assert.Equal(7.5, db.TextStyleTable["Standard"].PriorSize, 12);
+            Assert.Equal(outOfStep, db.ToText());
+
+            db.Textsize = 10.0;
+            Assert.Equal(10.0, db.Textsize, 12);
+            Assert.Equal(10.0, db.TextStyleTable["Standard"].PriorSize, 12);
+
+            DxfDatabase reread = DxfDatabase.Parse(db.ToText());
+            Assert.Equal(10.0, reread.Textsize, 12);
+            Assert.Equal(10.0, reread.TextStyleTable["Standard"].PriorSize, 12);
+        }
+
+        [Fact]
+        public void OutOfStepFile_SettingSamePriorSizeOnCurrentStyle_BringsTextsizeIntoStep()
+        {
+            DxfDatabase db = DxfDatabase.Parse(OutOfStepR2018());
+            Assert.Equal(10.0, db.Textsize, 12);
+            Assert.Equal(7.5, db.TextStyleTable["Standard"].PriorSize, 12);
+
+            db.TextStyleTable["Standard"].PriorSize = 7.5;
+            Assert.Equal(7.5, db.Textsize, 12);
+            Assert.Equal(7.5, db.TextStyleTable["Standard"].PriorSize, 12);
+
+            DxfDatabase reread = DxfDatabase.Parse(db.ToText());
+            Assert.Equal(7.5, reread.Textsize, 12);
+            Assert.Equal(7.5, reread.TextStyleTable["Standard"].PriorSize, 12);
+        }
+
+        [Fact]
+        public void OutOfStepFile_SettingSameTextstyle_BringsTextsizeIntoStepAndCanonicalizesCase()
+        {
+            DxfDatabase dbExact = DxfDatabase.Parse(OutOfStepR2018());
+            dbExact.Textstyle = "Standard";
+            Assert.Equal("Standard", dbExact.Textstyle);
+            Assert.Equal(7.5, dbExact.Textsize, 12);
+
+            DxfDatabase dbLower = DxfDatabase.Parse(OutOfStepR2018());
+            dbLower.Textstyle = "standard";
+            Assert.Equal("Standard", dbLower.Textstyle);
+            Assert.Equal(7.5, dbLower.Textsize, 12);
+
+            DxfDatabase reread = DxfDatabase.Parse(dbLower.ToText());
+            Assert.Equal("Standard", reread.Textstyle);
+            Assert.Equal(7.5, reread.Textsize, 12);
         }
     }
 }
