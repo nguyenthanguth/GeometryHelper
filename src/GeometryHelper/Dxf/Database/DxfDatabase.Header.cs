@@ -411,8 +411,12 @@ namespace GeometryHelper.Dxf
 
                 DxfTextStyleTableRecord style = TextStyleTable[value];
                 string canonical = style.Name;
+                string stored = Textstyle;
 
-                if (!string.Equals(canonical, Textstyle, StringComparison.Ordinal))
+                if (
+                    !string.Equals(canonical, stored, StringComparison.Ordinal)
+                    && (File.HasHeader || !string.Equals(canonical, stored, StringComparison.OrdinalIgnoreCase))
+                )
                 {
                     Set("$TEXTSTYLE", 7, canonical);
                 }

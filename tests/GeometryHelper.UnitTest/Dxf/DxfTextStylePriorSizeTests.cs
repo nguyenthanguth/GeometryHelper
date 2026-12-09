@@ -465,5 +465,103 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("Standard", reread.Textstyle);
             Assert.Equal(7.5, reread.Textsize, 12);
         }
+
+        [Fact]
+        public void HeaderlessFile_WithUppercaseStandard_SettingSameTextstyle_DoesNotThrowAndChangesNothing()
+        {
+            string headerless = string.Join(
+                "\n",
+                "0",
+                "SECTION",
+                "2",
+                "TABLES",
+                "0",
+                "TABLE",
+                "2",
+                "STYLE",
+                "70",
+                "2",
+                "0",
+                "STYLE",
+                "2",
+                "STANDARD",
+                "70",
+                "0",
+                "40",
+                "0.0",
+                "41",
+                "1.0",
+                "50",
+                "0.0",
+                "71",
+                "0",
+                "42",
+                "2.5",
+                "3",
+                "txt",
+                "4",
+                "",
+                "0",
+                "STYLE",
+                "2",
+                "OTHER",
+                "70",
+                "0",
+                "40",
+                "0.0",
+                "41",
+                "1.0",
+                "50",
+                "0.0",
+                "71",
+                "0",
+                "42",
+                "4.0",
+                "3",
+                "txt",
+                "4",
+                "",
+                "0",
+                "ENDTAB",
+                "0",
+                "ENDSEC",
+                "0",
+                "SECTION",
+                "2",
+                "ENTITIES",
+                "0",
+                "ENDSEC",
+                "0",
+                "EOF",
+                ""
+            );
+
+            DxfDatabase db = DxfDatabase.Parse(headerless);
+            db.Textstyle = db.Textstyle;
+            Assert.Equal(headerless, db.ToText());
+
+            db.Textstyle = "STANDARD";
+            Assert.Equal(headerless, db.ToText());
+
+            // Switching to a different style on a headerless file still throws because no HEADER holds $TEXTSTYLE.
+            Assert.Throws<InvalidOperationException>(() => db.Textstyle = "OTHER");
+        }
+
+        [Fact]
+        public void ErasedStyle_SettingSamePriorSize_ReturnsEarlyWithoutThrowingOrChangingFile()
+        {
+            DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
+            var erased = new DxfTextStyleTableRecord { Name = "ERASED_SAME", PriorSize = 3.0 };
+            db.TextStyleTable.Add(erased);
+            erased.Erase();
+            string before = db.ToText();
+
+            erased.PriorSize = 3.0;
+            Assert.Equal(3.0, erased.PriorSize, 12);
+            Assert.Equal(before, db.ToText());
+
+            // Changing to a different value on an erased style still throws.
+            Assert.Throws<InvalidOperationException>(() => erased.PriorSize = 6.0);
+        }
     }
 }

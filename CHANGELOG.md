@@ -18,7 +18,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** Reading and writing `VIEW` table records in R2000–R2018 DWG no longer swaps the named UCS (`345`) and base UCS (`346`) handles, so named UCS references (such as `V_NAMED` referencing UCS `U1`, handle `169`) round-trip with AutoCAD 2021.
 
-**CHANGED.** Setting `DxfDatabase.Textsize` sets the current style's `PriorSize` (group 42); setting `Textstyle` stores the table's spelling and sets `Textsize` from `PriorSize`; setting the current style's `PriorSize` sets `Textsize`.
+**CHANGED.** Setting `DxfDatabase.Textsize` sets the current style's `PriorSize` (group 42), setting `Textstyle` stores the table's spelling and sets `Textsize` from `PriorSize` (for example switching to a style with `PriorSize = 7.5` sets `Textsize` to `7.5`), and setting the current style's `PriorSize` sets `Textsize`.
 
 **NEW.** `DxfTextStyleTableRecord.PriorSize` (group `42`) now has a public setter for finite positive heights, and adding a style initializes group `42` from its explicit `PriorSize`, else its fixed `TextSize` (for example `5.0`), else `$TEXTSIZE` (default `2.5`), matching AutoCAD 2021 across DXF and DWG.
 

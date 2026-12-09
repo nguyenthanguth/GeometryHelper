@@ -256,6 +256,11 @@ namespace GeometryHelper.Dxf
                 {
                     if (IsErased)
                     {
+                        if (Same(value, PriorSize))
+                        {
+                            return;
+                        }
+
                         throw new InvalidOperationException(
                             "The text style " + Name + " is erased, and is not changed."
                         );
