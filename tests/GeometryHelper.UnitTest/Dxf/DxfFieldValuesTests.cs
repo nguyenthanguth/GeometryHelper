@@ -508,7 +508,13 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains(" 90\n8\n 92\n", before, StringComparison.Ordinal);
             Assert.Contains("301\n####\n 98\n4\n", before, StringComparison.Ordinal);
             Assert.Contains(
-                "  3\n" + new string('a', 250) + "\n  3\n" + new string('a', 30) + "\n",
+                "  3\n\\AcDiesel "
+                    + new string('a', 240)
+                    + "\n  3\n"
+                    + new string('a', 250)
+                    + "\n  2\n"
+                    + new string('a', 30)
+                    + "\n",
                 before,
                 StringComparison.Ordinal
             );

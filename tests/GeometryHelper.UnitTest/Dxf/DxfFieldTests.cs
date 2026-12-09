@@ -144,7 +144,7 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             Assert.Equal("_text", text.EvaluatorId);
             Assert.Equal("Made %<\\_FldIdx 0>% by %<\\_FldIdx 1>%!", text.GetFieldCode());
-            Assert.Equal(new[] { "AcVar", "AcObjProp" }, text.GetChildren().Select(c => c.EvaluatorId));
+            Assert.Equal(new[] { "AcVar", "AcObjProp.16.2" }, text.GetChildren().Select(c => c.EvaluatorId));
             Assert.Equal(
                 "\\AcObjProp.16.2 Object(%<\\_ObjId 2130>%).Length \\f \"%lu2\"",
                 text.GetChildren()[1].GetFieldCode()
@@ -159,6 +159,10 @@ namespace GeometryHelper.UnitTest.Dxf
             var one = new DxfField(" %<\\AcVar Filename \\f \"%fn2\">% ");
             Assert.Equal("AcVar", one.EvaluatorId);
             Assert.Equal("\\AcVar Filename \\f \"%fn2\"", one.GetFieldCode());
+
+            var dotted = new DxfField("%<\\AcObjProp.16.2 Object(%<\\_ObjId 123>%).Length>%");
+            Assert.Equal("AcObjProp.16.2", dotted.EvaluatorId);
+            Assert.Equal("\\AcObjProp.16.2 Object(%<\\_ObjId 123>%).Length", dotted.GetFieldCode());
 
             Assert.Throws<ArgumentNullException>(() => new DxfField((string)null));
             Assert.Throws<ArgumentException>(() => new DxfField("\\AcVar Date"));
@@ -395,8 +399,9 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ACodeOfMoreThan250Characters_IsWrittenIn2Then3s_AndReadBackWhole()
+        public void ACodeOfMoreThan250Characters_IsWrittenIn3sThen2_AndRoundTripsThroughDxfAndDwg()
         {
+            // AutoCAD 2021 writes chunks of 250 characters in group 3 and the tail (up to 250) in group 2, in R2004 and R2018.
             DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
             string words = string.Concat(Enumerable.Repeat("0123456789", 60)) + " %<\\AcVar Login>%";
             DxfField field = ByHandle<DxfMText>(db, "73").SetField(new DxfField(words, true));
@@ -405,19 +410,94 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Equal(615, code.Length);
             Assert.Contains(
-                "  2\n"
+                "  3\n"
                     + code.Substring(0, 250)
                     + "\n  3\n"
                     + code.Substring(250, 250)
-                    + "\n  3\n"
+                    + "\n  2\n"
                     + code.Substring(500)
                     + "\n 90\n1\n",
                 record,
                 StringComparison.Ordinal
             );
+
+            // Boundary lengths measured in AutoCAD 2021: 250 stays in a single 2; 251 splits into 3(250) + 2(1); 500 splits into 3(250) + 2(250).
+            DxfDBText text = ByHandle<DxfDBText>(db, "64");
+            DxfField exact250 = text.SetField(new DxfField(new string('A', 236) + "%<\\AcVar Login>%", true));
+            string rec250 = Records(db.ToText()).Single(r => HandleOf(r) == exact250.Handle);
+            Assert.Equal(250, exact250.GetFieldCode().Length);
+            Assert.Contains(
+                "  1\n_text\n  2\n" + exact250.GetFieldCode() + "\n 90\n1\n",
+                rec250,
+                StringComparison.Ordinal
+            );
+
+            DxfField exact251 = text.SetField(new DxfField(new string('B', 237) + "%<\\AcVar Login>%", true));
+            string rec251 = Records(db.ToText()).Single(r => HandleOf(r) == exact251.Handle);
+            Assert.Equal(251, exact251.GetFieldCode().Length);
+            Assert.Contains(
+                "  1\n_text\n  3\n"
+                    + exact251.GetFieldCode().Substring(0, 250)
+                    + "\n  2\n"
+                    + exact251.GetFieldCode().Substring(250)
+                    + "\n 90\n1\n",
+                rec251,
+                StringComparison.Ordinal
+            );
+
+            DxfField exact500 = text.SetField(new DxfField(new string('C', 486) + "%<\\AcVar Login>%", true));
+            string rec500 = Records(db.ToText()).Single(r => HandleOf(r) == exact500.Handle);
+            Assert.Equal(500, exact500.GetFieldCode().Length);
+            Assert.Contains(
+                "  1\n_text\n  3\n"
+                    + exact500.GetFieldCode().Substring(0, 250)
+                    + "\n  2\n"
+                    + exact500.GetFieldCode().Substring(250)
+                    + "\n 90\n1\n",
+                rec500,
+                StringComparison.Ordinal
+            );
+
             DxfMText read = ByHandle<DxfMText>(DxfDatabase.Parse(db.ToText()), "73");
             Assert.Equal(code, read.GetField().GetFieldCode());
             Assert.Equal(words, read.GetMTextWithFieldCodes());
+
+            // Round-trip through R2018 DWG: child count (90), child handle (360) and full code must survive intact.
+            using (var stream = new System.IO.MemoryStream())
+            {
+                GeometryHelper.Dwg.DwgWriter.Write(db, stream, "AC1032");
+                stream.Position = 0;
+                DxfDatabase fromDwg = GeometryHelper.Dwg.DwgReader.Open(stream);
+                DxfMText dwgMText = ByHandle<DxfMText>(fromDwg, "73");
+                DxfField dwgField = dwgMText.GetField();
+                Assert.NotNull(dwgField);
+                Assert.Equal(code, dwgField.GetFieldCode());
+                Assert.Single(dwgField.GetChildren());
+                Assert.Equal(words, dwgMText.GetMTextWithFieldCodes());
+            }
+        }
+
+        [Fact]
+        public void ADottedEvaluatorName_RoundTripsThroughDxfAndDwg()
+        {
+            DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
+            const string fieldCode = "%<\\AcObjProp.16.2 Object(%<\\_ObjId 2130>%).Length \\f \"%lu2\">%";
+            DxfField field = ByHandle<DxfMText>(db, "73").SetField(new DxfField(fieldCode));
+
+            Assert.Equal("AcObjProp.16.2", field.EvaluatorId);
+
+            DxfField fromDxf = ByHandle<DxfMText>(DxfDatabase.Parse(db.ToText()), "73").GetField();
+            Assert.Equal("AcObjProp.16.2", fromDxf.EvaluatorId);
+            Assert.Equal("\\AcObjProp.16.2 Object(%<\\_ObjId 2130>%).Length \\f \"%lu2\"", fromDxf.GetFieldCode());
+
+            using (var stream = new System.IO.MemoryStream())
+            {
+                GeometryHelper.Dwg.DwgWriter.Write(db, stream, "AC1032");
+                stream.Position = 0;
+                DxfField fromDwg = ByHandle<DxfMText>(GeometryHelper.Dwg.DwgReader.Open(stream), "73").GetField();
+                Assert.Equal("AcObjProp.16.2", fromDwg.EvaluatorId);
+                Assert.Equal("\\AcObjProp.16.2 Object(%<\\_ObjId 2130>%).Length \\f \"%lu2\"", fromDwg.GetFieldCode());
+            }
         }
 
         [Fact]
