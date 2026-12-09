@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Reading and writing `DIMASSOC` (`AcDbDimAssoc`) in R2004–R2018 DWG files now writes and reads the second intersection object block (`332`/`74`/`92`/`302`) for `ApparentIntersection` (`72 = 11`) instead of `Insertion` (`72 = 7`), and stores Xref handles (`301`/`302`) as text strings rather than internal drawing handles, so apparent-intersection, insertion, and Xref associative dimensions round-trip cleanly with AutoCAD 2021.
+
+**FIXED.** `DxfDimAssoc` and `DxfOsnapPointRef` now preserve Xref handle groups `301` and `302` when reading a DXF `DIMASSOC`, copying point references (`WithLastPoint`, `WithViewport`), and writing them back through `DxfDimension.SetDimAssoc`.
+
+**FIXED.** `DxfDimension.SetDimAssoc` and `DxfDimension.ReleaseDimAssoc` now validate, attach, and remove `DIMASSOC` persistent reactors (`330`) on objects referenced through `DxfOsnapPointRef.LastPointReference` (including `ObjectHandle`, `IntersectionObjectHandle`, and `ViewportHandle`), keeping perpendicular and tangent last-point targets tracked when another point of the dimension is retied, matching AutoCAD 2021.
+
 **FIXED.** `DxfDBPoint.GeometricExtents` and `DxfDatabase.UpdateExt` now follow `$PDMODE` and `$PDSIZE` (including inside `INSERT` and dimension blocks): `PDMODE = 1` is empty, positive `$PDSIZE` boxes the rotated OCS symbol with `Thickness`, and `Defpoints` points stay at `Position`; `$PDSIZE <= 0` stays at `Position` (unlike AutoCAD's `VIEWSIZE`).
 
 **FIXED.** `DxfUnknownEntity.Explode` (and `MLINE` display and R12 save) now orients round caps and inner arcs outward with matching element colours when `Scale` is negative or mirrored, and splits two-colour angled caps along the segment direction at any scale (keeping oblique square caps bit-identical).

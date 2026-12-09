@@ -131,7 +131,9 @@ namespace GeometryHelper.Dxf
             int intersectionSubentType,
             int intersectionGsMarker,
             DxfOsnapPointRef lastPointReference,
-            string viewportHandle
+            string viewportHandle,
+            IReadOnlyList<string> xrefHandles = null,
+            IReadOnlyList<string> intersectionXrefHandles = null
         )
         {
             if (pointIndex < 0 || pointIndex > 3)
@@ -155,6 +157,8 @@ namespace GeometryHelper.Dxf
             IntersectionGsMarker = intersectionGsMarker;
             LastPointReference = lastPointReference;
             ViewportHandle = viewportHandle;
+            XrefHandles = xrefHandles ?? Array.Empty<string>();
+            IntersectionXrefHandles = intersectionXrefHandles ?? Array.Empty<string>();
         }
 
         /// <summary>Gets which point of the dimension the reference ties, 0 to 3.</summary>
@@ -190,6 +194,10 @@ namespace GeometryHelper.Dxf
         internal int IntersectionSubentType { get; }
 
         internal int IntersectionGsMarker { get; }
+
+        internal IReadOnlyList<string> XrefHandles { get; }
+
+        internal IReadOnlyList<string> IntersectionXrefHandles { get; }
 
         /// <summary>
         /// Gets the handle of the viewport the point was snapped through, for a dimension on a layout tied to objects of model
@@ -234,7 +242,9 @@ namespace GeometryHelper.Dxf
                 lastPoint.IntersectionSubentType,
                 lastPoint.IntersectionGsMarker,
                 null,
-                null
+                lastPoint.ViewportHandle,
+                lastPoint.XrefHandles,
+                lastPoint.IntersectionXrefHandles
             );
             return new DxfOsnapPointRef(
                 PointIndex,
@@ -248,7 +258,9 @@ namespace GeometryHelper.Dxf
                 IntersectionSubentType,
                 IntersectionGsMarker,
                 last,
-                ViewportHandle
+                ViewportHandle,
+                XrefHandles,
+                IntersectionXrefHandles
             );
         }
 
@@ -274,7 +286,9 @@ namespace GeometryHelper.Dxf
                 IntersectionSubentType,
                 IntersectionGsMarker,
                 new DxfOsnapPointRef(PointIndex, DxfOsnapType.None, null, 0, 0, 0.0, point, null, 0, 0, null, null),
-                ViewportHandle
+                ViewportHandle,
+                XrefHandles,
+                IntersectionXrefHandles
             );
         }
 
@@ -300,7 +314,9 @@ namespace GeometryHelper.Dxf
                 IntersectionSubentType,
                 IntersectionGsMarker,
                 LastPointReference,
-                viewportHandle
+                viewportHandle,
+                XrefHandles,
+                IntersectionXrefHandles
             );
 
         /// <inheritdoc/>
@@ -357,7 +373,9 @@ namespace GeometryHelper.Dxf
         {
             int type = 0;
             var handles = new List<string>();
+            var xrefs = new List<string>();
             var others = new List<string>();
+            var otherXrefs = new List<string>();
             int subent = 0;
             int marker = 0;
             double parameter = 0.0;
@@ -387,6 +405,9 @@ namespace GeometryHelper.Dxf
                     case 91:
                         marker = Whole(value);
                         break;
+                    case 301:
+                        xrefs.Add(value);
+                        break;
                     case 40:
                         parameter = Real(value);
                         break;
@@ -407,6 +428,9 @@ namespace GeometryHelper.Dxf
                         break;
                     case 92:
                         otherMarker = Whole(value);
+                        break;
+                    case 302:
+                        otherXrefs.Add(value);
                         break;
                     case 75:
                         hasLast = Whole(value) == 1;
@@ -439,7 +463,9 @@ namespace GeometryHelper.Dxf
                 otherSubent,
                 otherMarker,
                 last,
-                viewport
+                viewport,
+                xrefs.Count == 0 ? null : xrefs.AsReadOnly(),
+                otherXrefs.Count == 0 ? null : otherXrefs.AsReadOnly()
             );
         }
 
@@ -462,6 +488,11 @@ namespace GeometryHelper.Dxf
                 groups.Add(Pair(331, ObjectHandle));
                 groups.Add(Pair(73, SubentType.ToString(CultureInfo.InvariantCulture)));
                 groups.Add(Pair(91, GsMarker.ToString(CultureInfo.InvariantCulture)));
+
+                foreach (string xref in XrefHandles)
+                {
+                    groups.Add(Pair(301, xref));
+                }
             }
 
             groups.Add(Pair(40, Numbers.Exact(NearParameter)));
@@ -483,6 +514,11 @@ namespace GeometryHelper.Dxf
                 groups.Add(Pair(332, IntersectionObjectHandle));
                 groups.Add(Pair(74, IntersectionSubentType.ToString(CultureInfo.InvariantCulture)));
                 groups.Add(Pair(92, IntersectionGsMarker.ToString(CultureInfo.InvariantCulture)));
+
+                foreach (string xref in IntersectionXrefHandles)
+                {
+                    groups.Add(Pair(302, xref));
+                }
             }
 
             groups.Add(Pair(75, LastPointReference == null ? "0" : "1"));
