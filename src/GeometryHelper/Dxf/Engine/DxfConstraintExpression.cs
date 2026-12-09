@@ -217,7 +217,8 @@ namespace GeometryHelper.Dxf
                     return new Term(-term.Value, term.Whole);
                 }
 
-                return Take('+') ? Primary() : Primary();
+                _ = Take('+'); // a leading plus changes nothing
+                return Primary();
             }
 
             private Term Primary()
