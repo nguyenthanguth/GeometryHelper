@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfDatabase.BindXref` in Insert mode (`insertBind: true`) no longer throws when the referenced drawing defines an inner block with the same name as the xref: unused or unreachable inner blocks are ignored as duplicates of the bound block, while inner blocks reachable from the xref's model space are renamed `<own>$0$` (raising the counter past collisions) to prevent self-reference, matching AutoCAD 2021.
+
 **FIXED.** Saving a drawing opened from a DWG with unread object types to DXF (`DxfDatabase.Save`) now omits dictionary entries pointing at skipped handles without changing the open drawing (for example removing 27 dangling entries on AutoCAD 2021's `Annotation - Metric.dwg`, so the saved DXF audits with 0 new errors).
 
 **FIXED.** That DXF save also leaves out reactors (`330` in `{ACAD_REACTORS`) pointing at skipped handles, and writes the file without copying it: an edited save of AutoCAD 2021's `Floor Plan Sample.dwg` takes 0.97 ms instead of 5.47 ms on .NET 8.
