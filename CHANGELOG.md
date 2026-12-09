@@ -6,9 +6,9 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**FIXED.** `DxfDBPoint.GeometricExtents` and `DxfDatabase.UpdateExt` now follow `$PDMODE` and `$PDSIZE` (including inside `INSERT` and dimension blocks): `PDMODE = 1` has empty extents, positive `$PDSIZE` boxes the rotated OCS symbol extruded by `Thickness`, and layer `Defpoints` points always stay at `Position`; for view-dependent `$PDSIZE <= 0`, the library deliberately keeps visible points at `Position` rather than sizing from AutoCAD's `VIEWSIZE`.
+**FIXED.** `DxfDBPoint.GeometricExtents` and `DxfDatabase.UpdateExt` now follow `$PDMODE` and `$PDSIZE` (including inside `INSERT` and dimension blocks): `PDMODE = 1` is empty, positive `$PDSIZE` boxes the rotated OCS symbol with `Thickness`, and `Defpoints` points stay at `Position`; `$PDSIZE <= 0` stays at `Position` (unlike AutoCAD's `VIEWSIZE`).
 
-**FIXED.** `DxfUnknownEntity.Explode` (and `MLINE` display and R12 save) now orients round caps and inner arcs outward with matching element colours when `Scale` is negative or mirrored, keeps oblique square caps bit-identical at positive scale, and splits two-colour angled caps along the segment direction for any scale.
+**FIXED.** `DxfUnknownEntity.Explode` (and `MLINE` display and R12 save) now orients round caps and inner arcs outward with matching element colours when `Scale` is negative or mirrored, and splits two-colour angled caps along the segment direction at any scale (keeping oblique square caps bit-identical).
 
 **FIXED.** Saving a drawing opened from a DWG with unread object types to DXF (`DxfDatabase.Save`) now omits dictionary entries pointing at skipped handles without changing the open drawing (for example removing 27 dangling entries on AutoCAD 2021's `Annotation - Metric.dwg`, so the saved DXF audits with 0 new errors).
 

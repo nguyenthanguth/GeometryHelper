@@ -133,6 +133,38 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Immutable pre-read fields of a <see cref="DxfDBPoint"/> cached per block definition so repeated INSERTs do not
+        /// re-parse the block's DXF groups.
+        /// </summary>
+        internal readonly struct PointSnapshot
+        {
+            internal readonly GeoPoint3 Position;
+            internal readonly GeoVector3 Normal;
+            internal readonly double Thickness;
+            internal readonly double EcsRotation;
+            internal readonly bool IsDefpoints;
+
+            internal PointSnapshot(
+                GeoPoint3 position,
+                GeoVector3 normal,
+                double thickness,
+                double ecsRotation,
+                bool isDefpoints
+            )
+            {
+                Position = position;
+                Normal = normal;
+                Thickness = thickness;
+                EcsRotation = ecsRotation;
+                IsDefpoints = isDefpoints;
+            }
+        }
+
+        /// <summary>Whether <paramref name="pdmode"/> is the invisible mode 1 (shape 1 with neither circle nor square).</summary>
+        internal static bool IsModeOneInvisible(int pdmode) =>
+            (pdmode & 31) == 1 && (pdmode & 32) == 0 && (pdmode & 64) == 0;
+
+        /// <summary>
         /// Whether a drawing's <paramref name="pdmode"/> and <paramref name="pdsize"/> can give a POINT extents different from
         /// its raw position (invisible mode 1, or a visible symbol with a positive drawing-unit size).
         /// </summary>
@@ -143,6 +175,55 @@ namespace GeometryHelper.Dxf
             bool square = (pdmode & 64) != 0;
             return (shape == 1 && !circle && !square)
                 || (pdsize > 0.0 && Guard.IsFinite(pdsize) && (shape != 0 || circle || square));
+        }
+
+        /// <summary>Reads the point's geometry and Defpoints flag once; false when its coordinates are not finite.</summary>
+        internal bool TrySnapshot(out PointSnapshot snapshot)
+        {
+            GeoPoint3 position = Position;
+
+            if (!position.IsValid)
+            {
+                snapshot = default;
+                return false;
+            }
+
+            snapshot = new PointSnapshot(position, Normal, Thickness, EcsRotation, IsDefpoints());
+            return true;
+        }
+
+        /// <summary>
+        /// Computes the box of a cached <paramref name="point"/> for the drawing's <paramref name="pdmode"/> and
+        /// <paramref name="pdsize"/> under <paramref name="transform"/> without throwing when the point has no extents.
+        /// </summary>
+        internal static bool TryExtents(
+            in PointSnapshot point,
+            int pdmode,
+            double pdsize,
+            GeoTransform3 transform,
+            out GeoAabb3 extents
+        )
+        {
+            if (point.IsDefpoints)
+            {
+                pdmode = 0;
+            }
+            else if (IsModeOneInvisible(pdmode))
+            {
+                extents = default;
+                return false;
+            }
+
+            extents = ComputeBox(
+                point.Position,
+                point.Normal,
+                point.Thickness,
+                point.EcsRotation,
+                pdmode,
+                pdsize,
+                transform
+            );
+            return true;
         }
 
         /// <summary>
@@ -157,12 +238,7 @@ namespace GeometryHelper.Dxf
             {
                 pdmode = 0;
             }
-
-            int shape = pdmode & 31;
-            bool circle = (pdmode & 32) != 0;
-            bool square = (pdmode & 64) != 0;
-
-            if (shape == 1 && !circle && !square)
+            else if (IsModeOneInvisible(pdmode))
             {
                 extents = default;
                 return false;
@@ -176,21 +252,55 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            int shape = pdmode & 31;
+            bool circle = (pdmode & 32) != 0;
+            bool square = (pdmode & 64) != 0;
+            bool hasSymbol = pdsize > 0.0 && Guard.IsFinite(pdsize) && (shape != 0 || circle || square);
+            double thickness = Thickness;
+            bool hasThickness = thickness != 0.0 && Guard.IsFinite(thickness);
+
+            if (!hasSymbol && !hasThickness)
+            {
+                GeoPoint3 mapped = transform == null ? position : transform.Transform(position);
+                extents = new GeoAabb3(mapped, mapped);
+                return true;
+            }
+
+            extents = ComputeBox(
+                position,
+                Normal,
+                hasThickness ? thickness : 0.0,
+                hasSymbol ? EcsRotation : 0.0,
+                pdmode,
+                pdsize,
+                transform
+            );
+            return true;
+        }
+
+        private static GeoAabb3 ComputeBox(
+            GeoPoint3 position,
+            GeoVector3 normal,
+            double thickness,
+            double ecsRotation,
+            int pdmode,
+            double pdsize,
+            GeoTransform3 transform
+        )
+        {
             GeoPoint3 Map(GeoPoint3 point) => transform == null ? point : transform.Transform(point);
 
+            int shape = pdmode & 31;
+            bool circle = (pdmode & 32) != 0;
+            bool square = (pdmode & 64) != 0;
             GeoAabb3 box = GeoAabb3.Empty;
-            GeoVector3 normal = default;
-            bool hasNormal = false;
 
             if (pdsize > 0.0 && Guard.IsFinite(pdsize) && (shape != 0 || circle || square))
             {
-                normal = Normal;
-                hasNormal = true;
                 double half = 0.5 * pdsize;
                 OcsAxes(normal, out GeoVector3 u, out GeoVector3 v);
-                double turn = EcsRotation;
-                double cos = Math.Cos(turn);
-                double sin = Math.Sin(turn);
+                double cos = Math.Cos(ecsRotation);
+                double sin = Math.Sin(ecsRotation);
                 GeoVector3 rx = u.Multiply(cos).Subtract(v.Multiply(sin));
                 GeoVector3 ry = u.Multiply(sin).Add(v.Multiply(cos));
 
@@ -261,21 +371,13 @@ namespace GeometryHelper.Dxf
                 box = box.Union(Map(position));
             }
 
-            double thickness = Thickness;
-
             if (thickness != 0.0 && Guard.IsFinite(thickness))
             {
-                if (!hasNormal)
-                {
-                    normal = Normal;
-                }
-
                 GeoVector3 extrude = normal.Multiply(thickness);
                 box = box.Union(box.Translate(transform == null ? extrude : transform.Transform(extrude)));
             }
 
-            extents = box;
-            return true;
+            return box;
         }
 
         private bool IsDefpoints()

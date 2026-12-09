@@ -512,7 +512,7 @@ namespace GeometryHelper.Dxf
                 }
                 else if (entity is DxfBlockReference insert)
                 {
-                    if (!insert.TryExtents(pdmode, pdsize, false, out extents))
+                    if (!insert.TryExtents(pdmode, pdsize, out extents))
                     {
                         skipped++;
                         continue;

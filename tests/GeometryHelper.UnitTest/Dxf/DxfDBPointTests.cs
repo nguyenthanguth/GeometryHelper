@@ -524,5 +524,99 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(0, 0, 0), Tol));
             Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(10, 0, 0), Tol));
         }
+
+        [Fact]
+        public void AnInsertWithAMissingNestedBlock_DoesNotThrowInUpdateExtOrGeometricExtents_AcrossPdmodes()
+        {
+            // Reviewer probe 1: block ABLK holds POINT (10,20), LINE (0,0)-(5,0) and an INSERT of a missing block NOPE;
+            // inserted at origin beside model LINE (-50,-50)-(-40,-40). Must never throw under PDMODE 0, 34 or 1.
+            DxfDatabase db = DxfDatabase.Parse(new DxfWriter().ToString());
+            var temp = new DxfBlockTableRecord { Name = "TEMP_MISSING" };
+            db.BlockTable.Add(temp);
+            var ablk = new DxfBlockTableRecord { Name = "ABLK" };
+            db.BlockTable.Add(ablk);
+            ablk.AppendEntity(new DxfDBPoint(new GeoPoint3(10, 20, 0)));
+            ablk.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(5, 0, 0)));
+            ablk.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), temp));
+
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), ablk));
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(-50, -50, 0), new GeoPoint3(-40, -40, 0)));
+
+            // Rewrite only the nested INSERT's block name to a missing block NOPE, then reopen.
+            string text = db.ToText();
+            int ablkBlock = text.IndexOf(
+                "\nABLK\n",
+                text.IndexOf("BLOCKS\n", StringComparison.Ordinal),
+                StringComparison.Ordinal
+            );
+            int refAt = text.IndexOf("\nTEMP_MISSING\n", ablkBlock, StringComparison.Ordinal);
+            Assert.True(refAt > 0);
+            text = text.Substring(0, refAt) + "\nNOPE\n" + text.Substring(refAt + "\nTEMP_MISSING\n".Length);
+
+            db = DxfDatabase.Parse(text);
+            DxfBlockReference ins = db.ModelSpace.OfType<DxfBlockReference>().Single();
+
+            db.Pdsize = 10.0;
+
+            db.Pdmode = 0;
+            db.UpdateExt(true);
+            Assert.True(ins.GeometricExtents.Min.IsEqualTo(new GeoPoint3(0, 0, 0), Tol));
+            Assert.True(ins.GeometricExtents.Max.IsEqualTo(new GeoPoint3(10, 20, 0), Tol));
+            Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(-50, -50, 0), Tol));
+            Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(10, 20, 0), Tol));
+
+            db.Pdmode = 34;
+            db.UpdateExt(true);
+            Assert.True(ins.GeometricExtents.Min.IsEqualTo(new GeoPoint3(0, 0, 0), Tol));
+            Assert.True(ins.GeometricExtents.Max.IsEqualTo(new GeoPoint3(20, 30, 0), Tol));
+            Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(-50, -50, 0), Tol));
+            Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(20, 30, 0), Tol));
+
+            db.Pdmode = 1;
+            db.UpdateExt(true);
+            Assert.True(ins.GeometricExtents.Min.IsEqualTo(new GeoPoint3(0, 0, 0), Tol));
+            Assert.True(ins.GeometricExtents.Max.IsEqualTo(new GeoPoint3(5, 0, 0), Tol));
+            Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(-50, -50, 0), Tol));
+            Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(5, 0, 0), Tol));
+        }
+
+        [Fact]
+        public void AnInsertExceedingMaxPlacedEntities_DoesNotThrowInUpdateExt_AcrossPdmodes()
+        {
+            // Reviewer probe 2: block A holds a POINT and 1100 INSERTs of a 2000-LINE block (> 2 000 000 entities),
+            // beside LINE (-5,-5)-(-4,-4). UpdateExt skips the oversized INSERT without throwing at PDMODE 0, 34 and 1.
+            DxfDatabase db = DxfDatabase.Parse(new DxfWriter().ToString());
+            var inner = new DxfBlockTableRecord { Name = "L2000" };
+            db.BlockTable.Add(inner);
+
+            for (int i = 0; i < 2000; i++)
+            {
+                inner.AppendEntity(new DxfLine(new GeoPoint3(0, i, 0), new GeoPoint3(1, i, 0)));
+            }
+
+            var outer = new DxfBlockTableRecord { Name = "OVERSIZED" };
+            db.BlockTable.Add(outer);
+            outer.AppendEntity(new DxfDBPoint(new GeoPoint3(10, 20, 0)));
+
+            for (int i = 0; i < 1100; i++)
+            {
+                outer.AppendEntity(new DxfBlockReference(new GeoPoint3(i, 0, 0), inner));
+            }
+
+            var ins = new DxfBlockReference(new GeoPoint3(0, 0, 0), outer);
+            db.ModelSpace.AppendEntity(ins);
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(-5, -5, 0), new GeoPoint3(-4, -4, 0)));
+
+            db.Pdsize = 10.0;
+
+            foreach (int mode in new[] { 0, 34, 1 })
+            {
+                db.Pdmode = mode;
+                db.UpdateExt(true);
+                Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(-5, -5, 0), Tol));
+                Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(-4, -4, 0), Tol));
+                Assert.Throws<InvalidOperationException>(() => ins.GeometricExtents);
+            }
+        }
     }
 }
