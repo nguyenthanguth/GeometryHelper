@@ -157,7 +157,12 @@ namespace GeometryHelper.Dxf
         /// </para>
         /// <para>
         /// A drawing of a line on WALL, its base point (100, 50, 0), bound as GRID gives the block GRID drawn about (100, 50, 0)
-        /// with the line on <c>GRID$0$WALL</c>. An external reference of the drawing an INSERT of its model space places comes
+        /// with the line on <c>GRID$0$WALL</c>. Inserted (<paramref name="insertBind"/> true), if the drawing referenced holds a
+        /// named block of the reference's own name (letters of either case the same), that inner block is ignored as a duplicate
+        /// of the bound block unless the reference's model space reaches it through the merged block graph; where it would cause
+        /// a self-reference, the inner block is renamed to <c>&lt;own&gt;$0$</c> (raising the number past any block of the
+        /// referenced drawing or any block of this drawing that reaches the reference), matching AutoCAD 2021's
+        /// <c>-XREF Bind</c> (<c>BINDTYPE = 1</c>). An external reference of the drawing an INSERT of its model space places comes
         /// with the INSERT, an external reference still, as <see cref="Insert(string, DxfDatabase, bool)"/> brings one, to be
         /// bound in its turn; one overlaid is left out, as a drawing that references this one does not see it. The drawing
         /// given is left as it is: it is copied, and the copy renamed. Every entity is checked before anything is written, as
@@ -170,8 +175,8 @@ namespace GeometryHelper.Dxf
         /// (Bind).</param>
         /// <exception cref="ArgumentNullException">Thrown when the block or the drawing is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the block is of another drawing or is no external reference; when the
-        /// drawing is this one, or, inserted, has a block of the reference's name; or when this drawing cannot hold an entity of
-        /// it, or a block of it inserts itself, as <c>Insert</c> refuses them. Nothing is written then.</exception>
+        /// drawing is this one; or when this drawing cannot hold an entity of it, or a block of it inserts itself, as
+        /// <c>Insert</c> refuses them. Nothing is written then.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the block is erased.</exception>
         public void BindXref(DxfBlockTableRecord xrefBlock, DxfDatabase xrefDatabase, bool insertBind)
         {
@@ -205,16 +210,6 @@ namespace GeometryHelper.Dxf
             string name = xrefBlock.Name;
             DxfDatabase source = Parse(xrefDatabase.ToText());
 
-            if (insertBind && source.BlockTable.Has(name))
-            {
-                throw new ArgumentException(
-                    "The drawing referenced has a block named "
-                        + name
-                        + " of its own, which would come under the name of the block bound.",
-                    nameof(xrefDatabase)
-                );
-            }
-
             // The new names of the records of each table, by their own: the reference's name, $0$ and their own, the number
             // raised past the names this drawing and the copy have; their own where inserted.
             var renamed = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
@@ -246,6 +241,11 @@ namespace GeometryHelper.Dxf
                 entities.Add(entity);
             }
 
+            if (insertBind)
+            {
+                RenameSelfNamedBlock(source, entities, name);
+            }
+
             CopyIntoBlock(
                 source,
                 entities,
@@ -267,6 +267,154 @@ namespace GeometryHelper.Dxf
                     + entities.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     + " entities."
             );
+        }
+
+        /// <summary>
+        /// In Insert bind mode, resolves a named block of <paramref name="source"/> sharing the reference's
+        /// <paramref name="name"/>: if <paramref name="entities"/> reaches it through the merged block graph, renames it in
+        /// <paramref name="source"/> to <c>&lt;own&gt;$0$</c> (raising the counter past any block of <paramref name="source"/>
+        /// or any block of this drawing that reaches <paramref name="name"/>) to prevent a self-reference; otherwise leaves it
+        /// to be ignored as a duplicate of the bound block, matching AutoCAD 2021.
+        /// </summary>
+        private void RenameSelfNamedBlock(DxfDatabase source, List<DxfEntity> entities, string name)
+        {
+            if (!source.BlockTable.Has(name))
+            {
+                return;
+            }
+
+            DxfBlockTableRecord inner = source.BlockTable[name];
+
+            if (
+                inner.IsLayout
+                || inner.IsAnonymous
+                || inner.Name.StartsWith("*", StringComparison.Ordinal)
+                || inner.IsFromExternalReference
+                || inner.IsDependent
+            )
+            {
+                return;
+            }
+
+            // If a block of the source already inserts itself, let CheckCopies refuse it under its original name.
+            if (SelfInserted(source) != null)
+            {
+                return;
+            }
+
+            if (!ReachesBlock(source, entities, true, name, true))
+            {
+                return;
+            }
+
+            string own = inner.Name;
+
+            for (int i = 0; ; i++)
+            {
+                string candidate = own + "$" + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + "$";
+
+                if (source.BlockTable.Has(candidate))
+                {
+                    continue;
+                }
+
+                if (BlockTable.Has(candidate) && ReachesBlock(source, BlockTable[candidate], false, name, false))
+                {
+                    continue;
+                }
+
+                inner.Name = candidate;
+                return;
+            }
+        }
+
+        /// <summary>
+        /// Walks INSERTs in the merged block graph (this drawing's block where a named block exists here, else
+        /// <paramref name="source"/>'s; anonymous blocks of <paramref name="source"/> always from <paramref name="source"/>)
+        /// starting from <paramref name="startEntities"/>, and reports whether <paramref name="targetName"/> is reached. When
+        /// <paramref name="sourceOnlyHit"/> is true, only an INSERT inside <paramref name="source"/> counts as hitting
+        /// <paramref name="targetName"/>.
+        /// </summary>
+        private bool ReachesBlock(
+            DxfDatabase source,
+            IEnumerable<DxfEntity> startEntities,
+            bool startFromSource,
+            string targetName,
+            bool sourceOnlyHit
+        )
+        {
+            var seenHost = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seenSource = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var queue = new Queue<KeyValuePair<bool, IEnumerable<DxfEntity>>>();
+            queue.Enqueue(new KeyValuePair<bool, IEnumerable<DxfEntity>>(startFromSource, startEntities));
+
+            while (queue.Count > 0)
+            {
+                KeyValuePair<bool, IEnumerable<DxfEntity>> current = queue.Dequeue();
+                bool fromSource = current.Key;
+
+                foreach (DxfEntity entity in current.Value)
+                {
+                    if (!(entity is DxfBlockReference reference))
+                    {
+                        continue;
+                    }
+
+                    string child = reference.Name;
+
+                    if (child.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(child, targetName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (fromSource || !sourceOnlyHit)
+                        {
+                            return true;
+                        }
+
+                        continue;
+                    }
+
+                    bool sourceAnonymous =
+                        fromSource
+                        && child.StartsWith("*", StringComparison.Ordinal)
+                        && source.BlockTable.Has(child)
+                        && !source.BlockTable[child].IsLayout;
+
+                    if (sourceAnonymous)
+                    {
+                        if (seenSource.Add(child))
+                        {
+                            queue.Enqueue(
+                                new KeyValuePair<bool, IEnumerable<DxfEntity>>(true, source.BlockTable[child])
+                            );
+                        }
+
+                        continue;
+                    }
+
+                    if (BlockTable.Has(child))
+                    {
+                        if (seenHost.Add(child))
+                        {
+                            queue.Enqueue(new KeyValuePair<bool, IEnumerable<DxfEntity>>(false, BlockTable[child]));
+                        }
+                    }
+                    else if (source.BlockTable.Has(child) && !source.BlockTable[child].IsFromOverlayReference)
+                    {
+                        if (seenSource.Add(child))
+                        {
+                            queue.Enqueue(
+                                new KeyValuePair<bool, IEnumerable<DxfEntity>>(true, source.BlockTable[child])
+                            );
+                        }
+                    }
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
