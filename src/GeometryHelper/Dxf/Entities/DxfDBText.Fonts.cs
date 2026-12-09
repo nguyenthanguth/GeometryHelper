@@ -505,22 +505,15 @@ namespace GeometryHelper.Dxf
             along = along.Divide(along.Length);
             up = up.Divide(up.Length);
             bool upright = DxfOcsTransform.AcrossUpright(along, normal, mirror);
-            DxfTextLine words = Words(
-                height,
-                WidthFactor,
-                out DxfFont font,
-                out DxfFonts.Big big,
-                out bool verticalStyle
-            );
 
-            if (!verticalStyle && upright && middle)
+            if (upright && (middle || ends) && TextStyle?.IsVertical != true)
             {
-                first = mirror.Transform(position);
-                return GeoTransform3.Mirror(new GeoPlane3(second, along));
-            }
+                if (middle)
+                {
+                    first = mirror.Transform(position);
+                    return GeoTransform3.Mirror(new GeoPlane3(second, along));
+                }
 
-            if (!verticalStyle && upright && ends)
-            {
                 return GeoTransform3.Mirror(
                     new GeoPlane3(
                         position.Add(along.Multiply(position.GetVectorTo(second).DotProduct(along) / 2.0)),
@@ -528,6 +521,14 @@ namespace GeometryHelper.Dxf
                     )
                 );
             }
+
+            DxfTextLine words = Words(
+                height,
+                WidthFactor,
+                out DxfFont font,
+                out DxfFonts.Big big,
+                out bool verticalStyle
+            );
 
             if (words != null && font is DxfTrueTypeFont)
             {
