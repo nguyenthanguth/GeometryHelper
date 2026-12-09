@@ -8,6 +8,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** Saving a drawing opened from a DWG with unread object types to DXF (`DxfDatabase.Save`) now omits dictionary entries pointing at skipped handles without changing the open drawing (for example removing 27 dangling entries on AutoCAD 2021's `Annotation - Metric.dwg`, so the saved DXF audits with 0 new errors).
 
+**FIXED.** That DXF save also leaves out reactors (`330` in `{ACAD_REACTORS`) pointing at skipped handles, and writes the file without copying it: an edited save of AutoCAD 2021's `Floor Plan Sample.dwg` takes 0.97 ms instead of 5.47 ms on .NET 8.
+
+**FIXED.** `DxfDatabase.Audit` treats skipped DWG handles as live owners (`330`), so an object owned by one no longer reports `BadOwner`.
+
 **FIXED.** `DxfDatabase.Audit` finds, and `Audit(true)` and `Recover` remove, dictionary entries pointing at handles no live record holds (keeping handles skipped by `DwgReader` for unread DWG classes, as on AutoCAD 2021's `Annotation - Metric.dwg` with 27 skipped objects); `DxfRepairReport.ErasedCount` and `DxfRepair` (`Action`, `IsFixable`, `ObjectType`, `EntryName`, `TargetHandle`) report each finding.
 
 **FIXED.** `DxfDatabase.Audit(true)` fixes missing handles, duplicate handles, resolvable bad owners (`330`) and low or missing `$HANDSEED` in place on an open drawing (for example raising `$HANDSEED` past the highest handle).

@@ -182,5 +182,61 @@ namespace GeometryHelper.UnitTest.Dxf
             byte[] afterErase = DxfSpeed12Scenarios.Saved(db);
             Assert.DoesNotContain("ACAD_MLATT", Encoding.ASCII.GetString(afterErase), StringComparison.Ordinal);
         }
+
+        [Fact]
+        public void SavingALargeDrawingWithSkippedHandlesToAStream_AllocatesConstantMemory_UneditedAndEdited()
+        {
+            string BuildLargeWithSkipped(int count)
+            {
+                string baseText = LargeDrawingText("AC1021", count);
+                string objects =
+                    "0\nSECTION\n2\nOBJECTS\n"
+                    + "0\nDICTIONARY\n5\nC\n330\n0\n100\nAcDbDictionary\n281\n1\n3\nSKIPPED_ONE\n350\nE0001\n"
+                    + "0\nENDSEC\n";
+                return baseText.Replace("0\nEOF\n", objects + "0\nEOF\n");
+            }
+
+            var skipped = new System.Collections.Generic.HashSet<ulong> { 0xE0001UL };
+
+            // Warm up JIT on a small drawing with skipped handles.
+            DxfDatabase small = DxfDatabase.Parse(BuildLargeWithSkipped(10));
+            small.File.SetSkippedHandles(skipped);
+            small.Save(Stream.Null);
+            small.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0)));
+            small.Save(Stream.Null);
+
+            DxfDatabase db = DxfDatabase.Parse(BuildLargeWithSkipped(EntityCount));
+            db.File.SetSkippedHandles(skipped);
+
+            var sink = new CountingSinkStream();
+            GC.Collect();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            db.Save(sink);
+            long allocatedUnedited = GC.GetAllocatedBytesForCurrentThread() - before;
+            long writtenUnedited = sink.BytesWritten;
+
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, -10, 0), new GeoPoint3(50, -10, 0)));
+
+            sink = new CountingSinkStream();
+            GC.Collect();
+            before = GC.GetAllocatedBytesForCurrentThread();
+            db.Save(sink);
+            long allocatedEdited = GC.GetAllocatedBytesForCurrentThread() - before;
+            long writtenEdited = sink.BytesWritten;
+
+            Assert.True(writtenUnedited > 2_000_000L, "expected a multi-megabyte drawing, got " + writtenUnedited);
+            Assert.True(writtenEdited > writtenUnedited, "expected edited drawing to be larger");
+
+            // Streaming omits skipped entries while writing instead of copying and reparsing the whole file.
+            const long limit = 65_536L;
+            Assert.True(
+                allocatedUnedited < limit,
+                "unedited Save with skipped handles allocated " + allocatedUnedited + " B for " + writtenUnedited + " B"
+            );
+            Assert.True(
+                allocatedEdited < limit,
+                "edited Save with skipped handles allocated " + allocatedEdited + " B for " + writtenEdited + " B"
+            );
+        }
     }
 }

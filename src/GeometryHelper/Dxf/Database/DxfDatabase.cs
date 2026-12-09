@@ -222,7 +222,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(path));
             }
 
-            (Completed() ?? File).Save(path);
+            SaveFile(Completed() ?? File, path, File.HasSkippedHandles);
             _filename = Path.GetFullPath(path);
         }
 
@@ -238,7 +238,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(stream));
             }
 
-            (Completed() ?? File).Save(stream);
+            SaveFile(Completed() ?? File, stream, File.HasSkippedHandles);
         }
 
         /// <summary>
@@ -301,7 +301,13 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(path));
             }
 
-            DxfFile converted = Converted(version, out IReadOnlyList<string> said, out byte[] raw, out int length);
+            DxfFile converted = Converted(
+                version,
+                out IReadOnlyList<string> said,
+                out byte[] raw,
+                out int length,
+                out bool filterSkipped
+            );
 
             if (raw != null)
             {
@@ -312,14 +318,9 @@ namespace GeometryHelper.Dxf
 
                 _filename = Path.GetFullPath(path);
             }
-            else if (converted == null)
-            {
-                File.Save(path);
-                _filename = Path.GetFullPath(path);
-            }
             else
             {
-                converted.Save(path);
+                SaveFile(converted ?? File, path, filterSkipped);
                 _filename = Path.GetFullPath(path);
             }
 
@@ -342,7 +343,13 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(stream));
             }
 
-            DxfFile converted = Converted(version, out IReadOnlyList<string> said, out byte[] raw, out int length);
+            DxfFile converted = Converted(
+                version,
+                out IReadOnlyList<string> said,
+                out byte[] raw,
+                out int length,
+                out bool filterSkipped
+            );
 
             if (raw != null)
             {
@@ -350,10 +357,34 @@ namespace GeometryHelper.Dxf
             }
             else
             {
-                (converted ?? File).Save(stream);
+                SaveFile(converted ?? File, stream, filterSkipped);
             }
 
             return said;
+        }
+
+        private void SaveFile(DxfFile file, string path, bool filterSkipped)
+        {
+            if (filterSkipped)
+            {
+                file.SaveWithoutSkipped(path, File.SkippedHandles);
+            }
+            else
+            {
+                file.Save(path);
+            }
+        }
+
+        private void SaveFile(DxfFile file, Stream stream, bool filterSkipped)
+        {
+            if (filterSkipped)
+            {
+                file.SaveWithoutSkipped(stream, File.SkippedHandles);
+            }
+            else
+            {
+                file.Save(stream);
+            }
         }
 
         /// <summary>
@@ -363,10 +394,17 @@ namespace GeometryHelper.Dxf
         /// whose bytes are not those of its text) they are given as <paramref name="raw"/>
         /// and no file is made of them.
         /// </summary>
-        private DxfFile Converted(string version, out IReadOnlyList<string> said, out byte[] raw, out int length)
+        private DxfFile Converted(
+            string version,
+            out IReadOnlyList<string> said,
+            out byte[] raw,
+            out int length,
+            out bool filterSkipped
+        )
         {
             raw = null;
             length = 0;
+            filterSkipped = false;
 
             if (version == null)
             {
@@ -390,16 +428,22 @@ namespace GeometryHelper.Dxf
 
             if (source == target)
             {
+                filterSkipped = target != DxfVersions.R12 && File.HasSkippedHandles;
                 return target == DxfVersions.R12 ? null : Completed(target);
             }
 
             DxfFile completed = target == DxfVersions.R12 ? null : Completed(1032);
+            DxfFile input = completed ?? File;
+            string inputText =
+                target != DxfVersions.R12 && File.HasSkippedHandles
+                    ? input.ToTextWithoutSkipped(File.SkippedHandles)
+                    : input.ToText();
 
             var told = new List<string>();
 
             // The converter writes the bytes the file keeps of its text where it can, not a text that is encoded again.
             byte[] bytes = DxfVersionConverter.ConvertToBytes(
-                (completed ?? File).ToText(),
+                inputText,
                 target,
                 told,
                 FontSearchPath,

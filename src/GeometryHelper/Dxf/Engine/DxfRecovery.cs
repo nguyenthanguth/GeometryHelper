@@ -90,6 +90,7 @@ namespace GeometryHelper.Dxf
         private readonly bool _values;
         private readonly bool _inPlace;
         private readonly List<DxfRepair> _repairs;
+        private readonly HashSet<ulong> _skippedHandles;
         private readonly List<Tag> _tags = new List<Tag>();
         private readonly Dictionary<int, byte[]> _own = new Dictionary<int, byte[]>();
         private readonly List<Section> _sections = new List<Section>();
@@ -105,7 +106,15 @@ namespace GeometryHelper.Dxf
         private readonly HashSet<ulong> _usedHandles = new HashSet<ulong>();
         private ulong _fallbackHandle = 1;
 
-        private DxfRecovery(byte[] bytes, int length, bool fix, bool values, bool inPlace, List<DxfRepair> repairs)
+        private DxfRecovery(
+            byte[] bytes,
+            int length,
+            bool fix,
+            bool values,
+            bool inPlace,
+            List<DxfRepair> repairs,
+            HashSet<ulong> skippedHandles
+        )
         {
             _bytes = bytes;
             _length = length;
@@ -114,6 +123,7 @@ namespace GeometryHelper.Dxf
             _values = values;
             _inPlace = inPlace;
             _repairs = repairs;
+            _skippedHandles = skippedHandles;
         }
 
         /// <summary>An in-place handle and/or owner edit computed for one record of a section during <see cref="RunAudit"/>.</summary>
@@ -160,15 +170,22 @@ namespace GeometryHelper.Dxf
         /// the entities itself.
         /// </summary>
         internal static DxfRecovery Run(byte[] bytes, int length, bool fix, bool values, List<DxfRepair> repairs) =>
-            RunCore(bytes, length, fix, values, false, repairs);
+            RunCore(bytes, length, fix, values, false, repairs, null);
 
         /// <summary>
         /// Checks an already-open drawing's handles, owners and <c>$HANDSEED</c> for <see cref="DxfDatabase.Audit"/>; when
         /// <paramref name="fix"/> is true, records the in-place edits (<see cref="RecordEdits"/> and <see cref="NewHandseed"/>)
-        /// for <see cref="DxfFile.ApplyAuditRepairs"/> to apply directly to the open file.
+        /// for <see cref="DxfFile.ApplyAuditRepairs"/> to apply directly to the open file. Handles in
+        /// <paramref name="skippedHandles"/> (unread DWG object types left out by <see cref="Dwg.DwgReader"/>) are treated as
+        /// live when checking record owners.
         /// </summary>
-        internal static DxfRecovery RunAudit(byte[] bytes, int length, bool fix, List<DxfRepair> repairs) =>
-            RunCore(bytes, length, fix, false, true, repairs);
+        internal static DxfRecovery RunAudit(
+            byte[] bytes,
+            int length,
+            bool fix,
+            List<DxfRepair> repairs,
+            HashSet<ulong> skippedHandles = null
+        ) => RunCore(bytes, length, fix, false, true, repairs, skippedHandles);
 
         private static DxfRecovery RunCore(
             byte[] bytes,
@@ -176,10 +193,11 @@ namespace GeometryHelper.Dxf
             bool fix,
             bool values,
             bool inPlace,
-            List<DxfRepair> repairs
+            List<DxfRepair> repairs,
+            HashSet<ulong> skippedHandles
         )
         {
-            var recovery = new DxfRecovery(bytes, length, fix, values, inPlace, repairs);
+            var recovery = new DxfRecovery(bytes, length, fix, values, inPlace, repairs, skippedHandles);
             recovery.ReadPairs();
             recovery.ReadEncoding();
             recovery.ReadSections();
@@ -1836,7 +1854,7 @@ namespace GeometryHelper.Dxf
                 + " on line "
                 + Number(record.Line);
 
-            if (Handles.Contains(owner))
+            if (Handles.Contains(owner) || (_skippedHandles != null && _skippedHandles.Contains(owner)))
             {
                 if (
                     place != null

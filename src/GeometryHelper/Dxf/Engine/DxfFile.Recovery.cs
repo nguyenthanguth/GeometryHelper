@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 
 namespace GeometryHelper.Dxf
 {
@@ -298,153 +300,515 @@ namespace GeometryHelper.Dxf
             return broken;
         }
 
-        /// <summary>Whether any dictionary in OBJECTS has an entry pointing at a handle in <paramref name="skipped"/> that no live record holds.</summary>
-        internal bool HasSkippedDictionaryEntries(HashSet<ulong> skipped)
+        private static readonly byte[] AcadReactorsBytes = Encoding.ASCII.GetBytes("{ACAD_REACTORS");
+
+        private readonly struct ByteRange
+        {
+            internal ByteRange(int start, int end)
+            {
+                Start = start;
+                End = end;
+            }
+
+            internal int Start { get; }
+
+            internal int End { get; }
+        }
+
+        /// <summary>
+        /// Saves the file to <paramref name="path"/> while streaming out paired dictionary entries (name 3 + pointer
+        /// 350/360 in OBJECTS) and persistent reactor entries (330 in <c>{ACAD_REACTORS</c>, dropping the brace group when
+        /// emptied) that point at handles in <paramref name="skipped"/> held by no live record, without copying or
+        /// modifying the in-memory file. XData (including 1005 handles) is left verbatim.
+        /// </summary>
+        internal void SaveWithoutSkipped(string path, HashSet<ulong> skipped)
+        {
+            if (path == null)
+            {
+                throw new ArgumentNullException(nameof(path));
+            }
+
+            using (var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                SaveWithoutSkipped(file, skipped);
+            }
+        }
+
+        /// <summary>
+        /// Saves the file to <paramref name="stream"/> while omitting dictionary entries and persistent reactors pointing
+        /// at handles in <paramref name="skipped"/> held by no live record, as <see cref="SaveWithoutSkipped(string, HashSet{ulong})"/>
+        /// describes it.
+        /// </summary>
+        internal void SaveWithoutSkipped(Stream stream, HashSet<ulong> skipped)
+        {
+            if (stream == null)
+            {
+                throw new ArgumentNullException(nameof(stream));
+            }
+
+            Flush();
+            HashSet<ulong> absent = AbsentSkippedHandles(skipped);
+
+            if (absent == null)
+            {
+                if (_slots == null)
+                {
+                    stream.Write(_bytes, 0, _length);
+                }
+                else
+                {
+                    WriteEdited(stream);
+                }
+
+                return;
+            }
+
+            EachSliceWithoutSkipped(0, absent, stream.Write);
+        }
+
+        /// <summary>
+        /// Gets the decoded text of the file as <see cref="SaveWithoutSkipped(Stream, HashSet{ulong})"/> writes it,
+        /// without modifying the in-memory file.
+        /// </summary>
+        internal string ToTextWithoutSkipped(HashSet<ulong> skipped)
+        {
+            Flush();
+            HashSet<ulong> absent = AbsentSkippedHandles(skipped);
+
+            if (absent == null)
+            {
+                return ToText();
+            }
+
+            using (var saved = new MemoryStream(_length))
+            {
+                EachSliceWithoutSkipped(_decoding.Start, absent, saved.Write);
+                return _decoding.GetString(saved.GetBuffer(), 0, (int)saved.Length);
+            }
+        }
+
+        /// <summary>
+        /// The non-zero handles in <paramref name="skipped"/> that no live record across TABLES, BLOCKS, ENTITIES or
+        /// OBJECTS holds; null when none remain. Walks records in place without materialising section lists.
+        /// </summary>
+        private HashSet<ulong> AbsentSkippedHandles(HashSet<ulong> skipped)
         {
             if (skipped == null || skipped.Count == 0)
             {
-                return false;
+                return null;
             }
 
-            HashSet<ulong> live = null;
+            HashSet<ulong> absent = null;
+
+            foreach (ulong h in skipped)
+            {
+                if (h != 0)
+                {
+                    (absent ?? (absent = new HashSet<ulong>())).Add(h);
+                }
+            }
+
+            if (absent == null)
+            {
+                return null;
+            }
 
             foreach (Section section in _sections)
             {
-                if (section.Name != "OBJECTS")
+                if (
+                    section.Name != "TABLES"
+                    && section.Name != "BLOCKS"
+                    && section.Name != "ENTITIES"
+                    && section.Name != "OBJECTS"
+                )
                 {
                     continue;
                 }
 
-                foreach (Rec record in Inside(section))
+                for (int i = section.First + 1; i < section.Last; i++)
                 {
-                    if (!IsDictionaryRecord(record))
+                    List<Piece> slot = _slots?[i];
+
+                    if (slot == null)
                     {
+                        if (
+                            _types[i] != "ENDTAB"
+                            && HandleOf(Original(i), out ulong handle)
+                            && absent.Remove(handle)
+                            && absent.Count == 0
+                        )
+                        {
+                            return null;
+                        }
+
                         continue;
                     }
 
-                    bool hit = false;
-                    WalkDictionaryEntries(record, out _, (nameIndex, pointerIndex, _, pointerText) =>
+                    foreach (Piece piece in slot)
                     {
-                        if (
-                            !hit
-                            && IsSkippedHandleTarget(nameIndex, pointerIndex, pointerText, skipped, out ulong pointed)
-                        )
+                        foreach (Rec record in piece.Records)
                         {
-                            if (live == null)
+                            if (
+                                record.Type != "ENDTAB"
+                                && HandleOf(record, out ulong handle)
+                                && absent.Remove(handle)
+                                && absent.Count == 0
+                            )
                             {
-                                live = LiveHandles(false);
-                            }
-
-                            if (!live.Contains(pointed))
-                            {
-                                hit = true;
+                                return null;
                             }
                         }
-                    });
-
-                    if (hit)
-                    {
-                        return true;
                     }
                 }
+
+                List<Piece> last = _slots?[section.Last];
+
+                for (int p = 0; last != null && p < last.Count - 1; p++)
+                {
+                    foreach (Rec record in last[p].Records)
+                    {
+                        if (
+                            record.Type != "ENDTAB"
+                            && HandleOf(record, out ulong handle)
+                            && absent.Remove(handle)
+                            && absent.Count == 0
+                        )
+                        {
+                            return null;
+                        }
+                    }
+                }
+            }
+
+            return absent;
+        }
+
+        /// <summary>
+        /// Walks the byte slices of the file from <paramref name="from"/> as <see cref="EachSlice"/> does, omitting
+        /// skipped dictionary entries (in OBJECTS) and skipped persistent reactors (<c>{ACAD_REACTORS</c>) as each
+        /// record is streamed, so untouched runs are emitted verbatim without copying the file.
+        /// </summary>
+        private void EachSliceWithoutSkipped(int from, HashSet<ulong> absent, Action<byte[], int, int> take)
+        {
+            int run = from;
+            int sec = 0;
+            List<ByteRange> drops = null;
+
+            for (int i = 0; i < _starts.Length; i++)
+            {
+                while (sec < _sections.Length && i > _sections[sec].Last)
+                {
+                    sec++;
+                }
+
+                int sectionKind = 0;
+                bool atSectionLast = false;
+
+                if (sec < _sections.Length && i > _sections[sec].First && i <= _sections[sec].Last)
+                {
+                    string name = _sections[sec].Name;
+
+                    if (name == "OBJECTS")
+                    {
+                        sectionKind = 2;
+                    }
+                    else if (name == "TABLES" || name == "BLOCKS" || name == "ENTITIES")
+                    {
+                        sectionKind = 1;
+                    }
+
+                    atSectionLast = i == _sections[sec].Last;
+                }
+
+                List<Piece> slot = _slots?[i];
+
+                if (slot == null)
+                {
+                    if (sectionKind != 0 && !atSectionLast)
+                    {
+                        Rec record = Original(i);
+
+                        if (CollectSkippedDrops(record, sectionKind == 2, absent, ref drops))
+                        {
+                            if (_starts[i] > run)
+                            {
+                                take(_bytes, run, _starts[i] - run);
+                            }
+
+                            EmitWithoutDrops(record, drops, take);
+                            run = End(i);
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (_starts[i] > run)
+                {
+                    take(_bytes, run, _starts[i] - run);
+                }
+
+                for (int p = 0; p < slot.Count; p++)
+                {
+                    bool filterPiece = sectionKind != 0 && (!atSectionLast || p < slot.Count - 1);
+
+                    foreach (Rec record in slot[p].Records)
+                    {
+                        int count = record.End - record.Start;
+
+                        if (count <= 0)
+                        {
+                            continue;
+                        }
+
+                        if (filterPiece && CollectSkippedDrops(record, sectionKind == 2, absent, ref drops))
+                        {
+                            EmitWithoutDrops(record, drops, take);
+                        }
+                        else
+                        {
+                            take(record.Bytes, record.Start, count);
+                        }
+                    }
+                }
+
+                run = End(i);
+            }
+
+            if (_length > run)
+            {
+                take(_bytes, run, _length - run);
+            }
+        }
+
+        private static bool ContainsAcadReactors(byte[] bytes, int start, int end)
+        {
+            int len = AcadReactorsBytes.Length;
+            int limit = end - len;
+
+            while (start <= limit)
+            {
+                int hit = Array.IndexOf(bytes, (byte)'{', start, limit - start + 1);
+
+                if (hit < 0)
+                {
+                    return false;
+                }
+
+                bool match = true;
+
+                for (int j = 1; j < len; j++)
+                {
+                    if (bytes[hit + j] != AcadReactorsBytes[j])
+                    {
+                        match = false;
+                        break;
+                    }
+                }
+
+                if (match)
+                {
+                    return true;
+                }
+
+                start = hit + 1;
             }
 
             return false;
         }
 
         /// <summary>
-        /// Removes every paired dictionary entry (name 3 + pointer 350/360) in OBJECTS whose target handle is in
-        /// <paramref name="skipped"/> and not held by any live record, keeping every other byte of the file verbatim.
+        /// Finds the exact byte ranges of pairs to omit from <paramref name="record"/>: paired dictionary entries
+        /// (name 3 + pointer 350/360) in OBJECTS and <c>330</c> reactor entries inside <c>{ACAD_REACTORS</c> (plus the
+        /// opening and closing 102 lines when emptied) pointing at handles in <paramref name="absent"/>. Stops at group
+        /// 1001 so extended data (including 1005 handles) is never altered.
         /// </summary>
-        internal void RemoveSkippedDictionaryEntries(HashSet<ulong> skipped)
+        private bool CollectSkippedDrops(Rec record, bool inObjects, HashSet<ulong> absent, ref List<ByteRange> drops)
         {
-            if (skipped == null || skipped.Count == 0)
+            bool isDict = inObjects && IsDictionaryRecord(record);
+            bool hasReactors = ContainsAcadReactors(record.Bytes, record.Start, record.End);
+
+            if (!isDict && !hasReactors)
             {
-                return;
+                return false;
             }
 
-            HashSet<ulong> live = LiveHandles(false);
+            drops?.Clear();
+            byte[] bytes = record.Bytes;
+            int end = record.End;
+            int at = record.Start;
+            bool opened = false;
+            bool own = false;
+            bool braced = false;
+            bool reactors = false;
+            int openStart = -1;
+            int openEnd = -1;
+            int reactorDropAt = 0;
+            int kept = 0;
+            int taken = 0;
+            int nameStart = -1;
+            int nameEnd = -1;
 
-            foreach (Section section in _sections)
+            while (at < end)
             {
-                if (section.Name != "OBJECTS")
+                int pairStart = at;
+                int codeEnd = LineEnd(bytes, at, end, out int valueStart);
+                TryCode(bytes, at, codeEnd, out int code);
+                int valueEnd = LineEnd(bytes, valueStart, end, out at);
+                int pairEnd = at;
+
+                if (!opened)
+                {
+                    opened = true;
+                    continue;
+                }
+
+                if (code == 999)
                 {
                     continue;
                 }
 
-                VisitInside(section, (Rec record, out Rec? now) =>
+                if (code == 1001)
                 {
-                    if (!IsDictionaryRecord(record))
+                    break;
+                }
+
+                if (code == 102)
+                {
+                    if (StartsWithBrace(record, valueStart, valueEnd))
                     {
-                        now = null;
-                        return false;
+                        braced = true;
+                        reactors =
+                            hasReactors
+                            && ValueIs(
+                                record,
+                                new Pair(code, pairStart, valueStart, valueEnd, pairEnd),
+                                "{ACAD_REACTORS"
+                            );
+                        openStart = pairStart;
+                        openEnd = pairEnd;
+                        reactorDropAt = drops?.Count ?? 0;
+                        kept = 0;
+                        taken = 0;
+                    }
+                    else
+                    {
+                        if (reactors && kept == 0 && taken > 0)
+                        {
+                            drops.Insert(reactorDropAt, new ByteRange(openStart, openEnd));
+                            drops.Add(new ByteRange(pairStart, pairEnd));
+                        }
+
+                        braced = false;
+                        reactors = false;
                     }
 
-                    HashSet<int> drop = null;
-                    WalkDictionaryEntries(record, out _, (nameIndex, pointerIndex, _, pointerText) =>
+                    continue;
+                }
+
+                if (braced)
+                {
+                    if (reactors)
                     {
                         if (
-                            IsSkippedHandleTarget(nameIndex, pointerIndex, pointerText, skipped, out ulong pointed)
-                            && !live.Contains(pointed)
+                            code == 330
+                            && TryHex(bytes, valueStart, valueEnd, out ulong reactorHandle)
+                            && reactorHandle != 0
+                            && absent.Contains(reactorHandle)
                         )
                         {
-                            (drop ?? (drop = new HashSet<int>())).Add(nameIndex);
-                            drop.Add(pointerIndex);
+                            (drops ?? (drops = new List<ByteRange>())).Add(new ByteRange(pairStart, pairEnd));
+                            taken++;
                         }
-                    });
-
-                    if (drop == null)
-                    {
-                        now = null;
-                        return false;
-                    }
-
-                    List<Pair> pairs = PairsOf(record);
-                    var b = new Builder(this);
-                    int counted = 0;
-
-                    for (int i = 0; i < pairs.Count; i++)
-                    {
-                        if (i == 0 || pairs[i].Code == 999 || !drop.Contains(counted++))
+                        else
                         {
-                            b.Raw(record, pairs[i]);
+                            kept++;
                         }
                     }
 
-                    now = b.Done(record.Type);
-                    return true;
-                });
+                    continue;
+                }
+
+                if (isDict)
+                {
+                    if (code == 100)
+                    {
+                        own = ValueIs(
+                            record,
+                            new Pair(code, pairStart, valueStart, valueEnd, pairEnd),
+                            "AcDbDictionary"
+                        );
+                    }
+                    else if (own)
+                    {
+                        if (code == 3)
+                        {
+                            nameStart = pairStart;
+                            nameEnd = pairEnd;
+                        }
+                        else if (code == 350 || code == 360)
+                        {
+                            if (
+                                nameStart >= 0
+                                && TryHex(bytes, valueStart, valueEnd, out ulong pointed)
+                                && pointed != 0
+                                && absent.Contains(pointed)
+                            )
+                            {
+                                (drops ?? (drops = new List<ByteRange>())).Add(new ByteRange(nameStart, nameEnd));
+                                drops.Add(new ByteRange(pairStart, pairEnd));
+                            }
+
+                            nameStart = -1;
+                        }
+                    }
+                }
+            }
+
+            if (drops == null || drops.Count == 0)
+            {
+                return false;
+            }
+
+            for (int d = 1; d < drops.Count; d++)
+            {
+                if (drops[d].Start < drops[d - 1].End)
+                {
+                    drops.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : a.End.CompareTo(b.End));
+                    break;
+                }
+            }
+
+            return true;
+        }
+
+        private static void EmitWithoutDrops(Rec record, List<ByteRange> drops, Action<byte[], int, int> take)
+        {
+            int pos = record.Start;
+
+            for (int d = 0; d < drops.Count; d++)
+            {
+                ByteRange drop = drops[d];
+
+                if (drop.Start > pos)
+                {
+                    take(record.Bytes, pos, drop.Start - pos);
+                }
+
+                if (drop.End > pos)
+                {
+                    pos = drop.End;
+                }
+            }
+
+            if (record.End > pos)
+            {
+                take(record.Bytes, pos, record.End - pos);
             }
         }
 
         private static bool IsDictionaryRecord(Rec record) =>
             record.Type == "DICTIONARY" || record.Type == "ACDBDICTIONARYWDFLT";
-
-        /// <summary>
-        /// Whether a paired dictionary entry points at a non-zero handle in <paramref name="skipped"/>.
-        /// </summary>
-        private static bool IsSkippedHandleTarget(
-            int nameIndex,
-            int pointerIndex,
-            string pointerText,
-            HashSet<ulong> skipped,
-            out ulong pointed
-        )
-        {
-            if (
-                nameIndex >= 0
-                && pointerIndex >= 0
-                && DxfRecovery.TryHex(pointerText, out pointed)
-                && pointed != 0
-                && skipped.Contains(pointed)
-            )
-            {
-                return true;
-            }
-
-            pointed = 0;
-            return false;
-        }
 
         /// <summary>
         /// Walks the <c>AcDbDictionary</c> name (3) and pointer (350/360) entries of one dictionary record, giving each
