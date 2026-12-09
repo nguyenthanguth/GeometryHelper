@@ -169,7 +169,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void InvertedState_IsKeptThroughIsEnabledFrontClipBackClipAndSetInvertedBoundary()
+        public void InvertedState_IsKeptThroughIsEnabledFrontClipBackClipAndReInverting()
         {
             DxfBlockReference insert = Inserted(out DxfDatabase db);
             insert.ClipTo(
@@ -200,9 +200,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Null(filter.FrontClip);
             Assert.Null(filter.BackClip);
 
-            filter.SetInvertedBoundary(
-                new[] { new GeoPoint2(225, 25), new GeoPoint2(275, 25), new GeoPoint2(250, 55) }
-            );
+            filter.IsInverted = false;
+            filter.SetPoints(new[] { new GeoPoint2(225, 25), new GeoPoint2(275, 25), new GeoPoint2(250, 55) });
+            filter.IsInverted = true;
             Assert.True(filter.IsInverted);
             Assert.Equal(10, filter.Points.Count);
             Assert.Equal(3, filter.InvertedBoundary.Count);
@@ -233,9 +233,49 @@ namespace GeometryHelper.UnitTest.Dxf
                 .SpatialFilter;
             Assert.True(filter.IsInverted);
             Assert.Equal(11, filter.Points.Count);
+            GeoPoint2[] original11 = filter.Points.ToArray();
 
-            // 1) SetPoints with the stored 11 points moved by (-5, -5): keeps 11 points verbatim (no double-slit) and IsInverted == true.
-            GeoPoint2[] moved11 = filter.Points.Select(p => new GeoPoint2(p.X - 5.0, p.Y - 5.0)).ToArray();
+            // 1a) Move only one inner corner (1630, 520) -> (1625, 515) on the keyhole (as OpenCAD2D's corner clip grip
+            //     does, reshaping the inner rectangle to (1625, 515)-(1680, 570) with the slit at x = 1625 while
+            //     leaving the outer box (1585, 475)-(1695, 585) and opposite corner (1680, 570) fixed).
+            GeoPoint2[] oneCornerDragged = (GeoPoint2[])original11.Clone();
+            oneCornerDragged[0] = new GeoPoint2(1625.0, 515.0);
+            oneCornerDragged[1] = new GeoPoint2(1680.0, 515.0);
+            oneCornerDragged[3] = new GeoPoint2(1625.00004, 570.0);
+            oneCornerDragged[4] = new GeoPoint2(1625.00004, 585.0);
+            oneCornerDragged[9] = new GeoPoint2(1625.0, 585.0);
+            oneCornerDragged[10] = new GeoPoint2(1625.0, 570.0);
+            filter.SetPoints(oneCornerDragged);
+            Assert.True(filter.IsInverted);
+            Assert.Equal(11, filter.Points.Count);
+            Assert.Equal(4, filter.InvertedBoundary.Count);
+
+            for (int i = 0; i < oneCornerDragged.Length; i++)
+            {
+                SamePoint(oneCornerDragged[i], filter.Points[i], ExactTol);
+            }
+
+            SamePoint(new GeoPoint2(1625.0, 515.0), filter.InvertedBoundary[0], AutoCadTol);
+            SamePoint(new GeoPoint2(1680.0, 515.0), filter.InvertedBoundary[1], AutoCadTol);
+            SamePoint(new GeoPoint2(1680.0, 570.0), filter.InvertedBoundary[2], AutoCadTol);
+            SamePoint(new GeoPoint2(1625.0, 570.0), filter.InvertedBoundary[3], AutoCadTol);
+
+            foreach (DxfDatabase back in new[] { RoundTripDxf(fromDwg, "AC1032"), RoundTripDwg(fromDwg, "AC1032") })
+            {
+                DxfSpatialFilter reloaded = back
+                    .ModelSpace.OfType<DxfBlockReference>()
+                    .OrderBy(b => b.Position.X)
+                    .ElementAt(2)
+                    .SpatialFilter;
+                Assert.True(reloaded.IsInverted);
+                Assert.Equal(11, reloaded.Points.Count);
+                Assert.Equal(4, reloaded.InvertedBoundary.Count);
+                SamePoint(new GeoPoint2(1625.0, 515.0), reloaded.InvertedBoundary[0], AutoCadTol);
+                SamePoint(new GeoPoint2(1680.0, 570.0), reloaded.InvertedBoundary[2], AutoCadTol);
+            }
+
+            // 1b) SetPoints with the stored 11 points moved by (-5, -5): keeps 11 points verbatim (no double-slit) and IsInverted == true.
+            GeoPoint2[] moved11 = original11.Select(p => new GeoPoint2(p.X - 5.0, p.Y - 5.0)).ToArray();
             filter.SetPoints(moved11);
             Assert.True(filter.IsInverted);
             Assert.Equal(11, filter.Points.Count);

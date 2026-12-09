@@ -477,20 +477,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Replaces the plain boundary of an inverted clip, wrapping it in AutoCAD's slit (keyhole) polygon in groups 10 and
-        /// 20 and updating <c>ACAD_XREC_ROUNDTRIP</c>.
-        /// </summary>
-        internal void SetInvertedBoundary(IReadOnlyList<GeoPoint2> boundary)
-        {
-            State state = Read();
-            var plain = new List<GeoPoint2>(boundary);
-            state.InvertedBoundary = plain;
-            state.Points = plain.Count >= 2 ? BuildSlitPolygon(plain, state) : plain;
-            state.Inverted = true;
-            Write(state);
-        }
-
-        /// <summary>
         /// Erases the filter, as AutoCAD's <c>Erase</c>: it is taken out of the file, with the entry of the dictionary that names
         /// it.
         /// </summary>
