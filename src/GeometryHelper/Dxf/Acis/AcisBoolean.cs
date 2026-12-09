@@ -566,7 +566,7 @@ namespace GeometryHelper.Dxf
                     .ThenByDescending(h => h.Key.Y)
                     .Select(h => h.Value)
                     .ToList();
-                AcisBody one = AcisBody.Create(outer, ordered, tolerance.EqualPoint);
+                AcisBody one = AcisBody.Create(outer, ordered, tolerance.EqualPoint, checkSimple: false);
                 built.Add(new KeyValuePair<GeoPoint2, AcisFace>(Corner(face.Boundary.Vertices), one.Faces[0]));
             }
 

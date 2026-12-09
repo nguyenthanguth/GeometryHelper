@@ -66,7 +66,15 @@ namespace GeometryHelper.Dxf
                     break;
                 case DxfPolyline2d old:
                     var converted = new DxfPolyline();
-                    converted.ConvertFrom(old, false);
+                    converted.Take(
+                        old.Model(out _),
+                        old.Closed,
+                        old.Normal,
+                        old.Elevation,
+                        old.Thickness,
+                        old.LinetypeGenerationOn,
+                        old.ConstantWidth
+                    );
                     Segments(converted, edges);
                     break;
                 default:

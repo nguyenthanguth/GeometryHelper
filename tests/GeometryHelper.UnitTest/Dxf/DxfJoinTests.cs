@@ -358,6 +358,105 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void CoEllipticArcsClosingAFullTurn_JoinIntoAWholeEllipse_AsAutoCad2021()
+        {
+            // AutoCAD 2021 JOIN on two co-elliptic arcs 0..pi and pi..2*pi (10x5) prints
+            // "2 elliptical arcs joined into 1 arc" and produces a full ELLIPSE (41=0, 42=6.283185307179586).
+            var first = new DxfEllipse(new GeoPoint3(40, 90, 0), Up, new GeoVector3(10, 0, 0), 0.5, 0.0, Math.PI);
+            var second = new DxfEllipse(
+                new GeoPoint3(40, 90, 0),
+                Up,
+                new GeoVector3(10, 0, 0),
+                0.5,
+                Math.PI,
+                2.0 * Math.PI
+            );
+
+            first.JoinEntity(second);
+
+            Assert.True(first.Closed);
+            Assert.Equal(0.0, first.StartParam, 12);
+            Assert.Equal(2.0 * Math.PI, first.EndParam, 12);
+            Assert.Equal(50.0 * Math.PI, first.Area, 9);
+
+            // AutoCAD 2021 JOIN on 45..225 deg and 225..405 deg (both multi-select and single-source)
+            // keeps 41=0.785398163397448 (pi/4) and writes 42=7.068583470577035 (9*pi/4).
+            var shiftedA = new DxfEllipse(new GeoPoint3(40, 0, 0), Up, new GeoVector3(10, 0, 0), 0.5, 0.0, 1.0);
+            shiftedA.StartParam = 0.25 * Math.PI;
+            shiftedA.EndParam = 1.25 * Math.PI;
+            var shiftedB = new DxfEllipse(new GeoPoint3(40, 0, 0), Up, new GeoVector3(10, 0, 0), 0.5, 0.0, 1.0);
+            shiftedB.StartParam = 1.25 * Math.PI;
+            shiftedB.EndParam = 2.25 * Math.PI;
+
+            shiftedA.JoinEntity(shiftedB);
+
+            Assert.True(shiftedA.Closed);
+            Assert.Equal(0.25 * Math.PI, shiftedA.StartParam, 12);
+            Assert.Equal(2.25 * Math.PI, shiftedA.EndParam, 12);
+
+            // Overlapping arcs covering 360 deg (0..1.1*pi and 0.9*pi..2*pi) also close into a full ELLIPSE.
+            var overlapA = new DxfEllipse(
+                new GeoPoint3(80, 0, 0),
+                Up,
+                new GeoVector3(10, 0, 0),
+                0.5,
+                0.0,
+                1.1 * Math.PI
+            );
+            var overlapB = new DxfEllipse(
+                new GeoPoint3(80, 0, 0),
+                Up,
+                new GeoVector3(10, 0, 0),
+                0.5,
+                0.9 * Math.PI,
+                2.0 * Math.PI
+            );
+            Assert.Equal(new[] { 0 }, overlapA.JoinEntities(new DxfEntity[] { overlapB }));
+            Assert.True(overlapA.Closed);
+            Assert.Equal(0.0, overlapA.StartParam, 12);
+            Assert.Equal(2.0 * Math.PI, overlapA.EndParam, 12);
+
+            // AutoCAD 2021 JOIN on 3 co-elliptic arcs (0..pi, pi..2*pi, 0.25*pi..0.75*pi) joins all 3
+            // ("3 elliptical arcs joined into 1 arc") into one full ELLIPSE.
+            var three = new DxfEllipse(new GeoPoint3(180, 0, 0), Up, new GeoVector3(10, 0, 0), 0.5, 0.0, Math.PI);
+            IReadOnlyList<int> joinedThree = three.JoinEntities(
+                new DxfEntity[]
+                {
+                    new DxfEllipse(new GeoPoint3(180, 0, 0), Up, new GeoVector3(10, 0, 0), 0.5, Math.PI, 2.0 * Math.PI),
+                    new DxfEllipse(
+                        new GeoPoint3(180, 0, 0),
+                        Up,
+                        new GeoVector3(10, 0, 0),
+                        0.5,
+                        0.25 * Math.PI,
+                        0.75 * Math.PI
+                    ),
+                }
+            );
+            Assert.Equal(new[] { 0, 1 }, joinedThree);
+            Assert.True(three.Closed);
+            Assert.Equal(0.0, three.StartParam, 12);
+            Assert.Equal(2.0 * Math.PI, three.EndParam, 12);
+
+            // AutoCAD 2021 JOIN on 3 arcs with a gap closing 360 deg (0..0.5*pi, 1.5*pi..1.75*pi, 1.75*pi..2.125*pi)
+            // joins all 3 into one full ELLIPSE (41=0, 42=6.283185307179586).
+            var gapped = new DxfEllipse(new GeoPoint3(120, 0, 0), Up, new GeoVector3(20, 0, 0), 0.5, 0.0, 1.0);
+            gapped.StartParam = 0.0;
+            gapped.EndParam = 0.5 * Math.PI;
+            var gappedB = new DxfEllipse(new GeoPoint3(120, 0, 0), Up, new GeoVector3(20, 0, 0), 0.5, 0.0, 1.0);
+            gappedB.StartParam = 1.5 * Math.PI;
+            gappedB.EndParam = 1.75 * Math.PI;
+            var gappedC = new DxfEllipse(new GeoPoint3(120, 0, 0), Up, new GeoVector3(20, 0, 0), 0.5, 0.0, 1.0);
+            gappedC.StartParam = 1.75 * Math.PI;
+            gappedC.EndParam = 2.125 * Math.PI;
+            IReadOnlyList<int> joinedGap = gapped.JoinEntities(new DxfEntity[] { gappedB, gappedC });
+            Assert.Equal(new[] { 0, 1 }, joinedGap);
+            Assert.True(gapped.Closed);
+            Assert.Equal(0.0, gapped.StartParam, 12);
+            Assert.Equal(2.0 * Math.PI, gapped.EndParam, 12);
+        }
+
+        [Fact]
         public void APolyline_TakesLinesArcsAndPolylinesEndToEnd_AtEitherEnd_EachTurnedToRunOnAlongIt()
         {
             DxfPolyline polyline = Light(0, 0, 10, 0);

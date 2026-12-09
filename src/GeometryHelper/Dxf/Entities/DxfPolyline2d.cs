@@ -503,9 +503,11 @@ namespace GeometryHelper.Dxf
         /// (flag 16 of their group 70, each keeping its handle), clamped to the first and last vertex of an open polyline and
         /// running round a closed one, and the vertices of the curve added after the first of them (flag 8), where AutoCAD
         /// keeps them, a number of segments to each
-        /// span of the spline; flag 4 of the polyline's group 70 and group 75, 5 or 6. A negative number of segments gives as many,
-        /// each the arc through its ends and the spline's point between them, as AutoCAD's SPLINESEGS below nought fits arcs to
-        /// them. The widths run evenly from the first vertex's start width to the last's end width. A cubic on the frame (0, 0),
+        /// span of the spline; flag 4 of the polyline's group 70 and group 75, 5 or 6. A negative number of segments evaluates the
+        /// same spline vertices (flag 8) and curve-fits biarc pairs across them with <see cref="DxfPolylineFit.Biarc"/>, inserting
+        /// curve-fit joint vertices (flag 1) wherever a segment bends, as AutoCAD's SPLINESEGS below nought fits arcs to them. The
+        /// widths run along the curve by cumulative chord length from the first vertex's start width to the last's end width, split
+        /// across each biarc joint by arc length. A cubic on the frame (0, 0),
         /// (10, 10), (20, 0) is of degree 2 on its three points, one span drawn through (0, 0) and (20, 0) with (10, 5) at its
         /// middle, in 8 segments where SPLINESEGS is 8; on the frame (0, 0), (10, 10), (20, 0), (30, 10) it is a cubic of one
         /// span too. A fitted polyline is straightened first.
@@ -564,28 +566,84 @@ namespace GeometryHelper.Dxf
             List<double> steps = DxfPolylineFit.Steps(start, end, Math.Abs(segments), closed);
             double startWidth = DxfFollowers.Number(vertices[0].Value, 40, DefaultStartWidth);
             double endWidth = DxfFollowers.Number(vertices[vertices.Count - 1].Value, 41, DefaultEndWidth);
-            var made = new List<DxfVertex2d>(steps.Count);
             int count = steps.Count;
+            var points = new List<GeoPoint2>(count);
 
             for (int k = 0; k < count; k++)
             {
                 GeoPoint3 at = spline.PointAt(steps[k]);
-                double bulge = 0.0;
+                points.Add(new GeoPoint2(at.X, at.Y));
+            }
 
-                if (segments < 0 && (closed || k + 1 < count))
+            int segCount = closed ? count : Math.Max(0, count - 1);
+            var cumLen = new double[segCount + 1];
+
+            for (int k = 0; k < segCount; k++)
+            {
+                cumLen[k + 1] = cumLen[k] + (points[(k + 1) % count] - points[k]).Length;
+            }
+
+            double totalLen = cumLen[segCount];
+
+            double WidthAt(int index)
+            {
+                if (segCount == 0)
                 {
-                    double next = k + 1 < count ? steps[k + 1] : end;
-                    GeoPoint3 middle = spline.PointAt(0.5 * (steps[k] + next));
-                    GeoPoint3 to = spline.PointAt(next);
-                    bulge = DxfCurveTools.Bulge(at.X, at.Y, middle.X, middle.Y, to.X, to.Y);
+                    return startWidth;
                 }
 
-                int spans = closed ? count : Math.Max(1, count - 1);
-                double w0 = startWidth + (endWidth - startWidth) * k / spans;
-                double w1 = closed || k + 1 < count ? startWidth + (endWidth - startWidth) * (k + 1) / spans : endWidth;
-                var vertex = new DxfVertex2d(new GeoPoint3(at.X, at.Y, elevation), bulge, w0, w1, 0.0);
-                vertex.SetFlags(8);
-                made.Add(vertex);
+                double ratio = totalLen > 0.0 ? cumLen[index] / totalLen : (double)index / segCount;
+                return startWidth + (endWidth - startWidth) * ratio;
+            }
+
+            List<GeoVector2> tangents =
+                segments < 0 ? DxfPolylineFit.Tangents(points, new double?[count], closed) : null;
+            var made = new List<DxfVertex2d>(segments < 0 ? count * 2 : count);
+
+            for (int k = 0; k < count; k++)
+            {
+                bool hasNext = closed || k + 1 < count;
+                double w0 = WidthAt(k);
+                double w1 = hasNext ? WidthAt(k + 1) : endWidth;
+
+                if (
+                    segments < 0
+                    && hasNext
+                    && DxfPolylineFit.Biarc(
+                        points[k],
+                        tangents[k],
+                        points[(k + 1) % count],
+                        tangents[(k + 1) % count],
+                        out GeoPoint2 joint,
+                        out double first,
+                        out double second
+                    )
+                )
+                {
+                    double reach = ArcLength(points[k], joint, first);
+                    double whole = reach + ArcLength(joint, points[(k + 1) % count], second);
+                    double middle = whole > 0.0 ? w0 + (w1 - w0) * (reach / whole) : 0.5 * (w0 + w1);
+
+                    var vertex = new DxfVertex2d(
+                        new GeoPoint3(points[k].X, points[k].Y, elevation),
+                        first,
+                        w0,
+                        middle,
+                        0.0
+                    );
+                    vertex.SetFlags(8);
+                    made.Add(vertex);
+
+                    var extra = new DxfVertex2d(new GeoPoint3(joint.X, joint.Y, elevation), second, middle, w1, 0.0);
+                    extra.SetFlags(1);
+                    made.Add(extra);
+                }
+                else
+                {
+                    var vertex = new DxfVertex2d(new GeoPoint3(points[k].X, points[k].Y, elevation), 0.0, w0, w1, 0.0);
+                    vertex.SetFlags(8);
+                    made.Add(vertex);
+                }
             }
 
             SetGroupsAtMany(changes, VertexOrder);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using GeometryHelper.Core;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -138,11 +139,13 @@ namespace GeometryHelper.Dxf
         /// <param name="outer">The edges of the outer loop.</param>
         /// <param name="holes">The edges of each hole.</param>
         /// <param name="tolerance">The distance within which two ends meet and a point lies in the plane.</param>
-        /// <exception cref="ArgumentException">Thrown when a loop does not close, has no area, or does not lie in one plane.</exception>
+        /// <param name="checkSimple">Whether to reject self-intersecting loops; false only for faces already validated by <see cref="AcisBoolean"/>.</param>
+        /// <exception cref="ArgumentException">Thrown when a loop does not close, has no area, intersects itself, or does not lie in one plane.</exception>
         internal static AcisBody Create(
             IReadOnlyList<AcisCurve> outer,
             IReadOnlyList<IReadOnlyList<AcisCurve>> holes,
-            double tolerance
+            double tolerance,
+            bool checkSimple = true
         )
         {
             List<AcisCurve> outerChain = Chain(outer, tolerance, "The outer loop");
@@ -150,6 +153,16 @@ namespace GeometryHelper.Dxf
 
             if (turn.Length < tolerance * tolerance)
             {
+                if (checkSimple && TryPlaneNormal(outerChain, tolerance, out AcisVec zeroNormal))
+                {
+                    foreach (AcisCurve curve in outerChain)
+                    {
+                        InPlane(curve, outerChain[0].Start, zeroNormal, tolerance);
+                    }
+
+                    CheckSimple(outerChain, zeroNormal, tolerance, "The outer loop", nameof(outer));
+                }
+
                 throw new ArgumentException("The outer loop encloses no area.", nameof(outer));
             }
 
@@ -176,6 +189,16 @@ namespace GeometryHelper.Dxf
 
                 if (holeTurn.Length < tolerance * tolerance)
                 {
+                    if (checkSimple)
+                    {
+                        foreach (AcisCurve curve in chain)
+                        {
+                            InPlane(curve, outerChain[0].Start, normal, tolerance);
+                        }
+
+                        CheckSimple(chain, normal, tolerance, name, nameof(holes));
+                    }
+
                     throw new ArgumentException(name + " encloses no area.", nameof(holes));
                 }
 
@@ -197,7 +220,416 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            if (checkSimple)
+            {
+                CheckSimple(outerChain, normal, tolerance, "The outer loop", nameof(outer));
+
+                for (int i = 0; i < holes.Count; i++)
+                {
+                    CheckSimple(
+                        loops[i].Curves,
+                        normal,
+                        tolerance,
+                        "Hole " + (i + 1).ToString(CultureInfo.InvariantCulture),
+                        nameof(holes)
+                    );
+                }
+            }
+
             return new AcisBody(new[] { new AcisFace(Centre(outerChain, normal), normal, loops) });
+        }
+
+        /// <summary>
+        /// Finds the unit normal of a closed loop whose signed area vector vanished (such as a symmetric bowtie), so
+        /// coplanarity and self-intersection can still be distinguished from a collinear collapsed loop.
+        /// </summary>
+        private static bool TryPlaneNormal(IReadOnlyList<AcisCurve> chain, double tolerance, out AcisVec normal)
+        {
+            foreach (AcisCurve curve in chain)
+            {
+                if (!curve.IsLine)
+                {
+                    normal = curve.Normal.Unit;
+                    return true;
+                }
+            }
+
+            AcisVec origin = chain[0].Start;
+            AcisVec along = default(AcisVec);
+            double alongLen = 0.0;
+
+            foreach (AcisCurve curve in chain)
+            {
+                AcisVec span = curve.End - curve.Start;
+                double len = span.Length;
+
+                if (len > alongLen)
+                {
+                    alongLen = len;
+                    along = span;
+                    origin = curve.Start;
+                }
+            }
+
+            if (!(alongLen > tolerance))
+            {
+                normal = default(AcisVec);
+                return false;
+            }
+
+            AcisVec best = default(AcisVec);
+            double bestLen = tolerance * alongLen;
+
+            foreach (AcisCurve curve in chain)
+            {
+                AcisVec cross = along.Cross(curve.Start - origin);
+                double len = cross.Length;
+
+                if (len > bestLen)
+                {
+                    bestLen = len;
+                    best = cross;
+                }
+            }
+
+            if (!(bestLen > tolerance * alongLen))
+            {
+                normal = default(AcisVec);
+                return false;
+            }
+
+            normal = best.Unit;
+            return true;
+        }
+
+        /// <summary>
+        /// Refuses a planar closed loop whose edges cross, touch at a non-shared point, pinch at a non-adjacent vertex, or
+        /// overlap, reusing <see cref="Intersection2.IsSimple(GeoPolygon2, Tolerance)"/>,
+        /// <see cref="GeoPolygonArc2.IsSimple(Tolerance)"/>, <see cref="ArcChain2"/> and <see cref="Ellipse2"/>.
+        /// </summary>
+        private static void CheckSimple(
+            IReadOnlyList<AcisCurve> chain,
+            AcisVec normal,
+            double tolerance,
+            string what,
+            string paramName
+        )
+        {
+            int count = chain.Count;
+
+            if (count <= 1)
+            {
+                return;
+            }
+
+            double minLength = double.PositiveInfinity;
+            bool allLines = true;
+            bool hasEllipse = false;
+
+            for (int i = 0; i < count; i++)
+            {
+                AcisCurve c = chain[i];
+                double len = c.Length;
+
+                if (len < minLength)
+                {
+                    minLength = len;
+                }
+
+                if (!c.IsLine)
+                {
+                    allLines = false;
+
+                    if (Math.Abs(c.Ratio - 1.0) >= 1E-12 || c.T1 - c.T0 >= 2.0 * Math.PI - 1E-4)
+                    {
+                        hasEllipse = true;
+                    }
+                }
+            }
+
+            double slack = Math.Max(1E-12, Math.Min(tolerance, minLength * 0.25));
+            var checkTol = new Tolerance(slack, Tolerance.Default.EqualVector);
+            AcisVec origin = chain[0].Start;
+            AcisVec xAxis = ArbitraryX(normal);
+            AcisVec yAxis = normal.Cross(xAxis);
+
+            GeoPoint2 To2(AcisVec p)
+            {
+                AcisVec d = p - origin;
+                return new GeoPoint2(d.Dot(xAxis), d.Dot(yAxis));
+            }
+
+            AcisVec To3(GeoPoint2 p) => origin + xAxis * p.X + yAxis * p.Y;
+
+            if (allLines)
+            {
+                if (count == 2)
+                {
+                    throw new ArgumentException(what + " intersects itself.", paramName);
+                }
+
+                var vertices = new GeoPoint2[count];
+
+                for (int i = 0; i < count; i++)
+                {
+                    vertices[i] = To2(chain[i].Start);
+                }
+
+                var polygon = new GeoPolygon2(vertices, default(Tolerance));
+
+                if (!Intersection2.IsSimple(polygon, checkTol))
+                {
+                    throw new ArgumentException(what + " intersects itself.", paramName);
+                }
+
+                return;
+            }
+
+            if (!hasEllipse)
+            {
+                var starts = new GeoPoint2[count];
+                var bulges = new double[count];
+
+                for (int i = 0; i < count; i++)
+                {
+                    AcisCurve c = chain[i];
+                    starts[i] = To2(c.Start);
+                    bulges[i] = c.IsLine
+                        ? 0.0
+                        : (c.Normal.Dot(normal) >= 0.0 ? 1.0 : -1.0) * Math.Tan(0.25 * (c.T1 - c.T0));
+                }
+
+                if (count == 2)
+                {
+                    var e0 = new GeoEdge2(starts[0], starts[1], bulges[0]);
+                    var e1 = new GeoEdge2(starts[1], starts[0], bulges[1]);
+
+                    if (
+                        e0.DistanceTo(e1.GetPointAtParameter(0.5), default(Tolerance)) <= slack
+                        || e1.DistanceTo(e0.GetPointAtParameter(0.5), default(Tolerance)) <= slack
+                    )
+                    {
+                        throw new ArgumentException(what + " intersects itself.", paramName);
+                    }
+
+                    foreach (GeoPoint2 hit in ArcChain2.Meetings(e0, e1, checkTol))
+                    {
+                        if (!hit.IsEqualTo(starts[0], checkTol) && !hit.IsEqualTo(starts[1], checkTol))
+                        {
+                            throw new ArgumentException(what + " intersects itself.", paramName);
+                        }
+                    }
+
+                    return;
+                }
+
+                GeoPolygonArc2 polyArc = GeoPolygonArc2.FromEdges(starts, bulges, default(Tolerance));
+
+                if (!polyArc.IsSimple(checkTol))
+                {
+                    throw new ArgumentException(what + " intersects itself.", paramName);
+                }
+
+                return;
+            }
+
+            var edgeStarts = new GeoPoint2[count];
+            var edgeEnds = new GeoPoint2[count];
+            var edges = new GeoEdge2?[count];
+            var ellipses = new GeoEllipse2?[count];
+
+            for (int i = 0; i < count; i++)
+            {
+                AcisCurve c = chain[i];
+                edgeStarts[i] = To2(c.Start);
+                edgeEnds[i] = To2(c.End);
+
+                if (c.IsLine)
+                {
+                    edges[i] = new GeoEdge2(edgeStarts[i], edgeEnds[i], 0.0);
+                }
+                else if (Math.Abs(c.Ratio - 1.0) < 1E-12 && c.T1 - c.T0 < 2.0 * Math.PI - 1E-4)
+                {
+                    double bulge = (c.Normal.Dot(normal) >= 0.0 ? 1.0 : -1.0) * Math.Tan(0.25 * (c.T1 - c.T0));
+                    edges[i] = new GeoEdge2(edgeStarts[i], edgeEnds[i], bulge);
+                }
+                else
+                {
+                    AcisVec major3 = c.Major;
+                    double majorR = major3.Length;
+                    double minorR = majorR * c.Ratio;
+
+                    if (c.Ratio > 1.0)
+                    {
+                        major3 = c.Minor;
+                        double swap = majorR;
+                        majorR = minorR;
+                        minorR = swap;
+                    }
+
+                    var major2 = new GeoVector2(major3.Dot(xAxis), major3.Dot(yAxis));
+                    ellipses[i] = new GeoEllipse2(To2(c.Center), major2, majorR, minorR);
+                }
+            }
+
+            bool OnCurve(int idx, GeoPoint2 p2)
+            {
+                if (edges[idx].HasValue)
+                {
+                    return edges[idx].Value.DistanceTo(p2, default(Tolerance)) <= slack;
+                }
+
+                AcisCurve c = chain[idx];
+                AcisVec p3 = To3(p2);
+                double twoPi = 2.0 * Math.PI;
+                double t = c.ParameterOf(p3);
+                t += Math.Floor((c.T0 - t) / twoPi) * twoPi;
+                double maxR = Math.Max(c.Major.Length, c.Major.Length * c.Ratio);
+                double angTol = maxR > 0.0 ? slack / maxR : 1E-9;
+
+                if (t < c.T0 - angTol)
+                {
+                    t += twoPi;
+                }
+
+                if (t < c.T0 - angTol || t > c.T1 + angTol)
+                {
+                    return false;
+                }
+
+                double clamped = Math.Max(c.T0, Math.Min(c.T1, t));
+                return c.PointAt(clamped).DistanceTo(p3) <= slack;
+            }
+
+            GeoPoint2 Midpoint(int idx) =>
+                edges[idx].HasValue
+                    ? edges[idx].Value.GetPointAtParameter(0.5)
+                    : To2(chain[idx].PointAt(0.5 * (chain[idx].T0 + chain[idx].T1)));
+
+            for (int i = 0; i < count; i++)
+            {
+                for (int j = i + 1; j < count; j++)
+                {
+                    bool iThenJ = j == i + 1;
+                    bool jThenI = i == 0 && j == count - 1;
+                    bool adjacent = iThenJ || jThenI;
+
+                    if (edges[i].HasValue && edges[j].HasValue)
+                    {
+                        if (adjacent)
+                        {
+                            if (count == 2)
+                            {
+                                if (OnCurve(i, Midpoint(j)) || OnCurve(j, Midpoint(i)))
+                                {
+                                    throw new ArgumentException(what + " intersects itself.", paramName);
+                                }
+
+                                foreach (GeoPoint2 hit in ArcChain2.Meetings(edges[i].Value, edges[j].Value, checkTol))
+                                {
+                                    if (
+                                        !hit.IsEqualTo(edgeStarts[0], checkTol)
+                                        && !hit.IsEqualTo(edgeStarts[1], checkTol)
+                                    )
+                                    {
+                                        throw new ArgumentException(what + " intersects itself.", paramName);
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                int inc = iThenJ ? i : j;
+                                int outg = iThenJ ? j : i;
+                                GeoPoint2 shared = edgeEnds[inc];
+
+                                if (OnCurve(inc, edgeEnds[outg]) || OnCurve(outg, edgeStarts[inc]))
+                                {
+                                    throw new ArgumentException(what + " intersects itself.", paramName);
+                                }
+
+                                foreach (
+                                    GeoPoint2 hit in ArcChain2.Meetings(edges[inc].Value, edges[outg].Value, checkTol)
+                                )
+                                {
+                                    if (!hit.IsEqualTo(shared, checkTol))
+                                    {
+                                        throw new ArgumentException(what + " intersects itself.", paramName);
+                                    }
+                                }
+                            }
+                        }
+                        else if (ArcChain2.Gap(edges[i].Value, edges[j].Value, default(Tolerance)) <= slack)
+                        {
+                            throw new ArgumentException(what + " intersects itself.", paramName);
+                        }
+
+                        continue;
+                    }
+
+                    if (
+                        ellipses[i].HasValue
+                        && ellipses[j].HasValue
+                        && (OnCurve(j, Midpoint(i)) || OnCurve(i, Midpoint(j)))
+                    )
+                    {
+                        throw new ArgumentException(what + " intersects itself.", paramName);
+                    }
+
+                    GeoPoint2[] hits =
+                        ellipses[i].HasValue && ellipses[j].HasValue
+                            ? Ellipse2.GetIntersections(ellipses[i].Value, ellipses[j].Value, checkTol)
+                        : ellipses[i].HasValue ? Ellipse2.GetIntersections(ellipses[i].Value, edges[j].Value, checkTol)
+                        : Ellipse2.GetIntersections(ellipses[j].Value, edges[i].Value, checkTol);
+
+                    if (adjacent)
+                    {
+                        if (count == 2)
+                        {
+                            foreach (GeoPoint2 hit in hits)
+                            {
+                                if (
+                                    OnCurve(i, hit)
+                                    && OnCurve(j, hit)
+                                    && !hit.IsEqualTo(edgeStarts[0], checkTol)
+                                    && !hit.IsEqualTo(edgeStarts[1], checkTol)
+                                )
+                                {
+                                    throw new ArgumentException(what + " intersects itself.", paramName);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            int inc = iThenJ ? i : j;
+                            int outg = iThenJ ? j : i;
+                            GeoPoint2 shared = edgeEnds[inc];
+
+                            if (OnCurve(inc, edgeEnds[outg]) || OnCurve(outg, edgeStarts[inc]))
+                            {
+                                throw new ArgumentException(what + " intersects itself.", paramName);
+                            }
+
+                            foreach (GeoPoint2 hit in hits)
+                            {
+                                if (OnCurve(i, hit) && OnCurve(j, hit) && !hit.IsEqualTo(shared, checkTol))
+                                {
+                                    throw new ArgumentException(what + " intersects itself.", paramName);
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        foreach (GeoPoint2 hit in hits)
+                        {
+                            if (OnCurve(i, hit) && OnCurve(j, hit))
+                            {
+                                throw new ArgumentException(what + " intersects itself.", paramName);
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         private static void InPlane(AcisCurve curve, AcisVec origin, AcisVec normal, double tolerance)

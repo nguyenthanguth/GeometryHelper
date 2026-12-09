@@ -205,7 +205,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Arcs of the circle of an ARC, or elliptical arcs of the ellipse of an ELLIPSE, overlapping or with gaps between them,
         /// joined counter-clockwise from the source's start as AutoCAD's JOIN joins them: the source run on to the far end of
-        /// each, or back to its start where it reaches over the source's start; refused where they would make the whole curve.
+        /// each, or back to its start where it reaches over the source's start; an ARC is refused where they would make the whole
+        /// circle (which AutoCAD turns into a CIRCLE), while an ELLIPSE closes into a whole ELLIPSE keeping its start parameter.
         /// Several are taken in the order of their starts counter-clockwise from the source's end, the lower index first where
         /// two start at one angle, so that the result does not hang on the order they are given in.
         /// </summary>
@@ -292,10 +293,17 @@ namespace GeometryHelper.Dxf
             double start = source.Start;
             double end = source.Start + source.Sweep;
             bool moved = false;
+            bool full = false;
             var joined = new List<int>();
 
             foreach (KeyValuePair<int, double[]> one in others)
             {
+                if (full)
+                {
+                    joined.Add(one.Key);
+                    continue;
+                }
+
                 DxfEntity entity = work.Others[one.Key];
                 double sweep = end - start;
                 double at = Wrap(one.Value[0] - start);
@@ -323,13 +331,19 @@ namespace GeometryHelper.Dxf
 
                 if (reach - back >= Turn - angular)
                 {
-                    work.Refuse(
-                        "The "
-                            + entity.GetType().Name
-                            + " would make the source the whole curve, which it is not: AutoCAD's JOIN makes that a "
-                            + (entity is DxfArc ? "CIRCLE" : "whole ELLIPSE")
-                            + "."
-                    );
+                    if (source.Entity is DxfArc)
+                    {
+                        work.Refuse(
+                            "The "
+                                + entity.GetType().Name
+                                + " would make the source the whole curve, which it is not: AutoCAD's JOIN makes that a CIRCLE."
+                        );
+                        continue;
+                    }
+
+                    full = true;
+                    moved = true;
+                    joined.Add(one.Key);
                     continue;
                 }
 
@@ -346,11 +360,12 @@ namespace GeometryHelper.Dxf
             joined.Sort();
 
             // Where either end moves both are written, the start within a turn and the end that start and the sweep on, so
-            // that parameters the file holds outside a turn come out as one span.
+            // that parameters the file holds outside a turn come out as one span. A closed ellipse keeps its start parameter
+            // and ends one full turn past it, matching AutoCAD 2021 (41 = start, 42 = start + 2*pi).
             if (moved)
             {
-                double first = Wrap(start);
-                double last = first + (end - start);
+                double first = Wrap(full ? source.Start : start);
+                double last = full ? first + Turn : first + (end - start);
 
                 if (source.Entity is DxfArc written)
                 {
@@ -361,7 +376,7 @@ namespace GeometryHelper.Dxf
                 {
                     var ellipse = (DxfEllipse)source.Entity;
                     ellipse.StartParam = first;
-                    ellipse.EndParam = last > Turn ? last - Turn : last;
+                    ellipse.EndParam = !full && last > Turn ? last - Turn : last;
                 }
             }
 

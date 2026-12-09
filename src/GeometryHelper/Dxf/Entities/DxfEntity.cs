@@ -1055,8 +1055,9 @@ namespace GeometryHelper.Dxf
         /// them; 10 000 lines in any order are chained in time along their count. Lines join whatever their order. Arcs and
         /// elliptical arcs are taken in the order of their starts counter-clockwise from the entity's end, the lower index first
         /// at one angle, each run on from the entity as it stands then, so that their order does not change what they make: the
-        /// quarter from 0 to pi / 2 given the arcs from 3 pi / 2 to 7 pi / 4 and from 7 pi / 4 round to pi / 8, in either order,
-        /// runs to 7 pi / 4 and leaves out the second, which would make it whole.
+        /// circular quarter from 0 to pi / 2 given the arcs from 3 pi / 2 to 7 pi / 4 and from 7 pi / 4 round to pi / 8, in either
+        /// order, runs to 7 pi / 4 and leaves out the second, which would make it a whole circle, while co-elliptic arcs covering
+        /// a full turn close the ellipse into a whole ELLIPSE.
         /// </summary>
         /// <param name="otherEntities">The curves to join; one given twice is joined once.</param>
         /// <returns>The indices of the curves joined, in increasing order; none where none joins, and nothing is written then.</returns>
