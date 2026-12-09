@@ -1080,13 +1080,35 @@ namespace GeometryHelper.UnitTest.Dxf
                 out string groupHandle
             );
 
-            // 1. Only the skipped-class entry: DwgReader leaves UNREADX out, and Audit finds 0 errors and keeps the entry.
+            // 1. Only the skipped-class entry: DwgReader leaves UNREADX out, and Audit finds 0 errors and keeps the
+            //    entry through both the stream and path overloads of DwgReader.Open.
             DxfDatabase opened = DwgReader.Open(new MemoryStream(dwg, false));
             Assert.DoesNotContain("\nUNREADX\n", opened.ToText());
             Assert.Contains("SKIPPED_OBJ", opened.ToText());
             Assert.Empty(opened.Audit(false).Repairs);
             Assert.Empty(opened.Audit(true).Repairs);
             Assert.Contains("SKIPPED_OBJ", opened.ToText());
+
+            string pathDir = Path.Combine(Path.GetTempPath(), "ghfu14-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(pathDir);
+            try
+            {
+                string dwgPath = Path.Combine(pathDir, "unread.dwg");
+                File.WriteAllBytes(dwgPath, dwg);
+                DxfDatabase openedByPath = DwgReader.Open(dwgPath);
+                Assert.DoesNotContain("\nUNREADX\n", openedByPath.ToText());
+                Assert.Contains("SKIPPED_OBJ", openedByPath.ToText());
+                Assert.Empty(openedByPath.Audit(false).Repairs);
+                Assert.Empty(openedByPath.Audit(true).Repairs);
+                Assert.Contains("SKIPPED_OBJ", openedByPath.ToText());
+            }
+            finally
+            {
+                if (Directory.Exists(pathDir))
+                {
+                    Directory.Delete(pathDir, true);
+                }
+            }
 
             // 2. Same DWG with a second entry ("MISSING_OBJ" -> EEE2) whose object is absent from the DWG's object map:
             //    Audit flags and removes only MISSING_OBJ while keeping SKIPPED_OBJ.
@@ -1138,14 +1160,23 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains("SKIPPED_OBJ", inMemoryBefore);
             Assert.Empty(opened.Audit(false).Repairs);
 
-            // Save as DXF (default stream, explicit same-version, cross-version AC1032): every reopened DXF audits 0.
+            // Save as DXF (default stream twice, explicit same-version, cross-version AC1032): every reopened DXF
+            // audits 0 and repeated saves produce identical bytes.
+            byte[] firstSave;
             using (var saved = new MemoryStream())
             {
                 opened.Save(saved);
+                firstSave = saved.ToArray();
                 saved.Position = 0;
                 DxfDatabase reopened = DxfDatabase.Open(saved);
                 Assert.Empty(reopened.Audit(false).Repairs);
                 Assert.DoesNotContain("SKIPPED_OBJ", reopened.ToText());
+            }
+
+            using (var savedAgain = new MemoryStream())
+            {
+                opened.Save(savedAgain);
+                Assert.Equal(firstSave, savedAgain.ToArray());
             }
 
             using (var savedSame = new MemoryStream())

@@ -327,11 +327,7 @@ namespace GeometryHelper.Dxf
                     {
                         if (
                             !hit
-                            && nameIndex >= 0
-                            && pointerIndex >= 0
-                            && DxfRecovery.TryHex(pointerText, out ulong pointed)
-                            && pointed != 0
-                            && skipped.Contains(pointed)
+                            && IsSkippedHandleTarget(nameIndex, pointerIndex, pointerText, skipped, out ulong pointed)
                         )
                         {
                             if (live == null)
@@ -388,11 +384,7 @@ namespace GeometryHelper.Dxf
                     WalkDictionaryEntries(record, out _, (nameIndex, pointerIndex, _, pointerText) =>
                     {
                         if (
-                            nameIndex >= 0
-                            && pointerIndex >= 0
-                            && DxfRecovery.TryHex(pointerText, out ulong pointed)
-                            && pointed != 0
-                            && skipped.Contains(pointed)
+                            IsSkippedHandleTarget(nameIndex, pointerIndex, pointerText, skipped, out ulong pointed)
                             && !live.Contains(pointed)
                         )
                         {
@@ -427,6 +419,32 @@ namespace GeometryHelper.Dxf
 
         private static bool IsDictionaryRecord(Rec record) =>
             record.Type == "DICTIONARY" || record.Type == "ACDBDICTIONARYWDFLT";
+
+        /// <summary>
+        /// Whether a paired dictionary entry points at a non-zero handle in <paramref name="skipped"/>.
+        /// </summary>
+        private static bool IsSkippedHandleTarget(
+            int nameIndex,
+            int pointerIndex,
+            string pointerText,
+            HashSet<ulong> skipped,
+            out ulong pointed
+        )
+        {
+            if (
+                nameIndex >= 0
+                && pointerIndex >= 0
+                && DxfRecovery.TryHex(pointerText, out pointed)
+                && pointed != 0
+                && skipped.Contains(pointed)
+            )
+            {
+                return true;
+            }
+
+            pointed = 0;
+            return false;
+        }
 
         /// <summary>
         /// Walks the <c>AcDbDictionary</c> name (3) and pointer (350/360) entries of one dictionary record, giving each

@@ -86,6 +86,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [Theory]
         // Measured in AutoCAD 2021 headless accoreconsole (fresh-drawing -IMAGE Attach + full INSUNITS 0..24 sweep):
         // 0->0, 1->5, 2->6, 3->8, 4->1, 5->2, 6->3, 7->4, 8->9, 9->10, 10->7, 11..20->11..20, 21->0.
+        // GeometryHelper also writes 0 for 22..24 (where AutoCAD 2021 writes out-of-range 68, 110, 109).
         [InlineData(DxfUnits.Undefined, DxfUnit.None, 0)]
         [InlineData(DxfUnits.Inches, DxfUnit.Inch, 5)]
         [InlineData(DxfUnits.Feet, DxfUnit.Foot, 6)]
@@ -198,12 +199,22 @@ namespace GeometryHelper.UnitTest.Dxf
                 ((DxfRasterVariables)insertTarget.NamedObjectsDictionary.GetAt("ACAD_IMAGE_VARS")).UserScale
             );
 
-            // 4. WBLOCK export to a fresh drawing keeping source units (AutoCAD WBLOCK from INSUNITS 4 -> 72 = 1; from 1 -> 72 = 5).
+            // 4. WBLOCK export to a fresh drawing keeping source units
+            //    (AutoCAD WBLOCK from INSUNITS 4 -> 72 = 1; from 1 -> 72 = 5).
             var wblockSame = new DxfDatabase("AC1032") { Insunits = source.Insunits };
             source.WblockCloneObjects(new DxfEntity[] { sourceImage }, wblockSame.ModelSpace);
             Assert.Equal(
                 DxfUnit.Millimeter,
                 ((DxfRasterVariables)wblockSame.NamedObjectsDictionary.GetAt("ACAD_IMAGE_VARS")).UserScale
+            );
+
+            DxfDatabase inchSource = DrawingWithImage(DxfUnits.Inches);
+            DxfRasterImage inchImage = inchSource.ModelSpace.OfType<DxfRasterImage>().Single();
+            var wblockInch = new DxfDatabase("AC1032") { Insunits = inchSource.Insunits };
+            inchSource.WblockCloneObjects(new DxfEntity[] { inchImage }, wblockInch.ModelSpace);
+            Assert.Equal(
+                DxfUnit.Inch,
+                ((DxfRasterVariables)wblockInch.NamedObjectsDictionary.GetAt("ACAD_IMAGE_VARS")).UserScale
             );
         }
 

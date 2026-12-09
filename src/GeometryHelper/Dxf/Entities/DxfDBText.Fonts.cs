@@ -80,6 +80,9 @@ namespace GeometryHelper.Dxf
             return new GeoAabb3(new GeoPoint3(minX, minY, minZ), new GeoPoint3(maxX, maxY, maxZ));
         }
 
+        /// <summary>The font resolver of the drawing holding this text (or the drawing it was copied from).</summary>
+        private DxfFonts DrawingFonts => (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
+
         /// <summary>
         /// The box the text's words fill as <see cref="GeometryHelper.Dxf.DxfDBText.GeometricExtents"/> gives it, measured in the
         /// TrueType font arial.ttf where the drawing's <see cref="DxfDatabase.FontSearchPath"/> finds it, whatever the font of
@@ -90,7 +93,7 @@ namespace GeometryHelper.Dxf
         internal bool TryArialExtents(out GeoAabb3 extents)
         {
             extents = default(GeoAabb3);
-            DxfFonts fonts = (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
+            DxfFonts fonts = DrawingFonts;
 
             if (fonts == null || IsMirroredInX || IsMirroredInY || (IsAttribute && Embedded))
             {
@@ -128,7 +131,7 @@ namespace GeometryHelper.Dxf
             font = null;
             big = null;
             verticalStyle = false;
-            DxfFonts fonts = (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
+            DxfFonts fonts = DrawingFonts;
 
             if (fonts == null || IsMirroredInX || IsMirroredInY || (IsAttribute && Embedded))
             {
@@ -505,22 +508,16 @@ namespace GeometryHelper.Dxf
             along = along.Divide(along.Length);
             up = up.Divide(up.Length);
             bool upright = DxfOcsTransform.AcrossUpright(along, normal, mirror);
-            DxfTextLine words = Words(
-                height,
-                WidthFactor,
-                out DxfFont font,
-                out DxfFonts.Big big,
-                out bool verticalStyle
-            );
+            bool verticalWithFonts = DrawingFonts != null && TextStyle?.IsVertical == true;
 
-            if (!verticalStyle && upright && middle)
+            if (upright && (middle || ends) && !verticalWithFonts)
             {
-                first = mirror.Transform(position);
-                return GeoTransform3.Mirror(new GeoPlane3(second, along));
-            }
+                if (middle)
+                {
+                    first = mirror.Transform(position);
+                    return GeoTransform3.Mirror(new GeoPlane3(second, along));
+                }
 
-            if (!verticalStyle && upright && ends)
-            {
                 return GeoTransform3.Mirror(
                     new GeoPlane3(
                         position.Add(along.Multiply(position.GetVectorTo(second).DotProduct(along) / 2.0)),
@@ -528,6 +525,14 @@ namespace GeometryHelper.Dxf
                     )
                 );
             }
+
+            DxfTextLine words = Words(
+                height,
+                WidthFactor,
+                out DxfFont font,
+                out DxfFonts.Big big,
+                out bool verticalStyle
+            );
 
             if (words != null && font is DxfTrueTypeFont)
             {

@@ -890,11 +890,64 @@ namespace GeometryHelper.UnitTest.Dxf
             string saved = SaveAs(db, targetVersion);
             List<string> handles = RecomposeHandles(saved);
 
-            // Both primary column MTEXTs (unsplit static and split dynamic) are listed, never plain or siblings.
-            Assert.Contains(statUnsplit.Handle, handles);
-            Assert.Contains(dynSplit.Handle, handles);
+            // Both primary column MTEXTs (unsplit static and split dynamic) are listed in handle order,
+            // never plain or siblings.
+            var expected = new List<string> { statUnsplit.Handle, dynSplit.Handle };
+            expected.Sort(DxfTable.CompareHandles);
+            Assert.Equal(expected, handles);
             Assert.DoesNotContain(plain.Handle, handles);
-            Assert.Equal(2, handles.Count);
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void Round2_M1_DownSavingBelowR2007_MergesPrimaryColumnMTextsIntoExistingAcdbRecomposeDataInHandleOrder(
+            string targetVersion
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+            var plain = new DxfMText
+            {
+                Location = new GeoPoint3(0.0, 100.0, 0.0),
+                TextHeight = 10.0,
+                Width = 80.0,
+                Contents = "PlainOnly",
+            };
+            db.ModelSpace.AppendEntity(plain);
+
+            var statUnsplit = new DxfMText
+            {
+                Location = new GeoPoint3(0.0, 200.0, 0.0),
+                TextHeight = 10.0,
+                Contents = "StatA\\PStatB",
+            };
+            db.ModelSpace.AppendEntity(statUnsplit);
+            statUnsplit.SetStaticColumns(45.0, 10.0, 2);
+            statUnsplit.Height = 40.0;
+
+            var dynSplit = new DxfMText
+            {
+                Location = new GeoPoint3(0.0, 300.0, 0.0),
+                TextHeight = 10.0,
+                Contents = "DynA\\PDynB\\PDynC",
+            };
+            db.ModelSpace.AppendEntity(dynSplit);
+            dynSplit.SetDynamicColumns(30.0, 5.0, true);
+            dynSplit.Height = 20.0;
+            dynSplit.Width = 100.0;
+
+            // Pre-seed ACDB_RECOMPOSE_DATA with an earlier handle, a later handle, and one already-listed primary
+            // so MergeRecomposeHandles merges without duplicates and keeps AutoCAD's ascending handle order.
+            DxfTable.ListForRecompose(db.File, "50", "FFF0");
+            DxfTable.ListForRecompose(db.File, statUnsplit.Handle, null);
+
+            string saved = SaveAs(db, targetVersion);
+            List<string> handles = RecomposeHandles(saved);
+
+            var expected = new List<string> { "50", statUnsplit.Handle, dynSplit.Handle, "FFF0" };
+            expected.Sort(DxfTable.CompareHandles);
+            Assert.Equal(expected, handles);
+            Assert.DoesNotContain(plain.Handle, handles);
         }
 
         [Theory]
