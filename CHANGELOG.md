@@ -36,7 +36,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** `DxfDatabase.Save` no longer allocates a full-section `List<Rec>` on every save of a pre-R2018 (`AC1015`–`AC1027`) drawing when checking for inline multiline attributes: `DxfFile.HasEmbeddedMTextAttribute` now scans `_types`, `_slots` and `GroupWalk` directly without copying records into a list, and `DxfDatabase.Completed` checks its `EditCount` cache before scanning, bringing streaming save allocation on an 80 000-entity (`5.9 MB`) `AC1015` drawing back from `1 928 992 B` unedited / `5 773 688 B` edited to `8 000 B` unedited / `12 480 B` edited with byte-for-byte identical output.
 
-**FIXED.** Single-line `TEXT` control codes `%%nnn` now read 1–3 digits via `DxfReader.TryReadControlCodeNumber`; layout also skips SHX zero codes (`%%0`), trailing `%%`, and unknown `%%x` prefixes as AutoCAD 2021 does.
+**FIXED.** Single-line `TEXT` control codes `%%nnn` read 1–3 digits (for example `%%65` as `A`); font layout also skips SHX zero codes (`%%0`), trailing `%%` and unknown `%%x` prefixes (dropping the letter after `%%` beside a big font, so `%%x` has width `0`, as AutoCAD 2021 does).
 
 **FIXED.** Vertical SHX styles (`IsVertical`) now apply opcode 14 and stack downwards for extents, `Realign`, `Align` and mirroring (txt.shx "AB1" h=10: (-3.333,-40)..(3.333,0)); vertical TrueType and MTEXT stay unmeasured.
 

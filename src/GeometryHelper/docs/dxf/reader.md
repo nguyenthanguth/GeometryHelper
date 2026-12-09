@@ -250,7 +250,9 @@ characters are read from the left as AutoCAD reads them: %%c, %%d and %%p, in ei
 degree and plus-minus signs, so `%%c20 at 45%%d` is `∅20 at 45°`; in a TEXT %%% is a per cent sign, so `50%%%d` is `50%d`,
 and %%nnn, one to three digits, the character of that code, `%%65` and `%%065` an A and `%%1234` a `{` followed by `4` (with zero codes such as `%%000` kept as written), where an MTEXT keeps both as written, as AutoCAD 2021's
 `Text` gives them and draws them (an MTEXT `x%%%y` 10 high is 46.7 wide, a TEXT of it 26.7, as wide as `x%y`); %%u, %%o,
-an unknown `%%x` and a trailing `%%` are kept as written in `DxfText.Value`, while font layout (`DxfDBText.GeometricExtents`) drops the trailing `%%` and unknown `%%` prefix (and the letter after it beside a big font). A letter written as an
+an unknown `%%x` and a trailing `%%` are kept as written in `DxfText.Value`, while font layout
+(`DxfDBText.GeometricExtents`) drops the trailing `%%` and unknown `%%` prefix (and the letter after it beside a big
+font). A letter written as an
 escape, `\U+00E9`, is the letter, as in a name, and so is the text `\U+0041` written in the words, which reads as an A: the
 file cannot tell the two apart. An MTEXT's escapes are read before its formatting, as AutoCAD 2021 reads them: `\\U+0110`
 is a backslash and Đ, and `\U+005CP` a new line. A control character in AutoCAD's caret form is the character, `^J` a line feed, `^M` a

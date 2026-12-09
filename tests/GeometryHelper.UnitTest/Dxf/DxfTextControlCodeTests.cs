@@ -348,7 +348,8 @@ namespace GeometryHelper.UnitTest.Dxf
         // Three-digit codes and no-digit %% sequences in txt.shx h=10:
         // AutoCAD 2021 measured (ghfu18/probe2.out, rv2-ghfu18/acad/probe.out): %%065=6.666667, %%065A=16.666667,
         // %%123=3.333333, AB=16.666667, %%%=6.666667, %%=0, A%%=6.666667, %%x=6.666667, %%%%=16.666667,
-        // %%%%%=6.666667, %%%%%65=16.666667; derived from txt.shx A/% (matching romans/arial probe3.out): %%%%%%=16.666667, A%=16.666667.
+        // %%%%%=6.666667, %%%%%65=16.666667; derived from txt.shx A/% (matching romans/arial probe3.out):
+        // %%%%%%=16.666667, A%=16.666667.
         [InlineData("%%065", 6.666666666666667)]
         [InlineData("%%065A", 16.666666666666668)]
         [InlineData("%%123", 3.3333333333333335)]
@@ -386,8 +387,9 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("txt.shx", "A%%0A", 50.0 / 3.0)]
         [InlineData("txt.shx", "A%%00A", 50.0 / 3.0)]
         [InlineData("txt.shx", "A%%000A", 50.0 / 3.0)]
-        // AutoCAD 2021 romans.shx h=10 (rv-ghfu18-acad/probe.out): %%0=0, %%0A=7.619048, A%%0A=A%%00A=A%%000A=16.190476,
-        // %%x=5.238095, A%%=7.619048, %%=0; (ghfu18/probe3.out): %%%%%=8.571429, %%%%%%=20.000000.
+        // AutoCAD 2021 romans.shx h=10 (rv-ghfu18-acad/probe.out): %%0=0, %%0A=7.619048,
+        // A%%0A=A%%00A=A%%000A=16.190476, %%x=5.238095, A%%=7.619048, %%=0;
+        // (ghfu18/probe3.out): %%%%%=8.571429, %%%%%%=20.000000.
         [InlineData("romans.shx", "%%0", 0.0)]
         [InlineData("romans.shx", "%%0A", 160.0 / 21.0)]
         [InlineData("romans.shx", "A%%0A", 340.0 / 21.0)]
