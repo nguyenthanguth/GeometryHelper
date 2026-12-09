@@ -299,7 +299,9 @@ group `41` to a single column width, splits overflowing columns into linked sibl
 keeping an `ACAD_MTEXT_COLUMNS` marker on unsplit static sets below R2007 so GeometryHelper reads them back as static
 columns), and below R2007 preserves positive height in `ACAD_MTEXT_DEFINED_HEIGHT` and lists primary column MTEXTs in
 `ACDB_RECOMPOSE_DATA` so AutoCAD 2021 recomposes them on open. The down-save content split counts paragraphs (`\P`/`^J`
-and explicit `\N`), not wrapped lines, so it is approximate; AutoCAD reflows the text on open. On an R2018 MTEXT in
+and explicit `\N`), not wrapped lines, so it is approximate; AutoCAD reflows the text on open. Upgrading back to R2018
+rejoins the siblings and writes embedded group `42` (total width) and an estimated group `43` (actual height, counting
+paragraphs when no existing `43` is present; AutoCAD recomputes `43` on open). On an R2018 MTEXT in
 dynamic columns of auto height, setting `Width` writes group `41` and recounts `ColumnCount`, keeping the embedded
 object's `40`, `42` and `72` in step.
 
