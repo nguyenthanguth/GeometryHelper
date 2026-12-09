@@ -160,34 +160,52 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            var parts = new List<DxfEntity>(first.Count * columns * rows);
+
+            foreach (GeoVector3 shift in CellShifts(false))
+            {
+                if (shift.X == 0.0 && shift.Y == 0.0 && shift.Z == 0.0)
+                {
+                    parts.AddRange(first);
+                    continue;
+                }
+
+                GeoTransform3 move = GeoTransform3.Translation(shift);
+
+                foreach (DxfEntity part in first)
+                {
+                    parts.Add(part.TransformedCopy(move, false));
+                }
+            }
+
+            return parts.AsReadOnly();
+        }
+
+        /// <inheritdoc/>
+        private protected override IEnumerable<GeoVector3> CellShifts(bool firstCell)
+        {
+            if (firstCell)
+            {
+                yield return GeoVector3.Zero;
+                yield break;
+            }
+
+            int columns = Math.Max(1, (int)Columns);
+            int rows = Math.Max(1, (int)Rows);
             OcsAxes(Normal, out GeoVector3 u, out GeoVector3 v);
             double angle = Rotation;
             GeoVector3 along = u.Multiply(Math.Cos(angle)).Add(v.Multiply(Math.Sin(angle)));
             GeoVector3 across = v.Multiply(Math.Cos(angle)).Subtract(u.Multiply(Math.Sin(angle)));
-            var parts = new List<DxfEntity>(first.Count * columns * rows);
 
             for (int row = 0; row < rows; row++)
             {
                 for (int column = 0; column < columns; column++)
                 {
-                    if (row == 0 && column == 0)
-                    {
-                        parts.AddRange(first);
-                        continue;
-                    }
-
-                    GeoTransform3 move = GeoTransform3.Translation(
-                        along.Multiply(column * ColumnSpacing).Add(across.Multiply(row * RowSpacing))
-                    );
-
-                    foreach (DxfEntity part in first)
-                    {
-                        parts.Add(part.TransformedCopy(move, false));
-                    }
+                    yield return row == 0 && column == 0
+                        ? GeoVector3.Zero
+                        : along.Multiply(column * ColumnSpacing).Add(across.Multiply(row * RowSpacing));
                 }
             }
-
-            return parts.AsReadOnly();
         }
 
         [DxfType("INSERT")]

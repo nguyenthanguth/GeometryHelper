@@ -102,13 +102,14 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the box the point's symbol fills, as AutoCAD 2021's <c>GeometricExtents</c> and
         /// <see cref="DxfDatabase.UpdateExt"/> box a POINT for its drawing's <see cref="DxfDatabase.Pdmode"/> and
-        /// <see cref="DxfDatabase.Pdsize"/>: empty (thrown) when <c>$PDMODE</c> is 1 (invisible, even with thickness);
-        /// the symbol in the point's OCS plane turned clockwise by <see cref="EcsRotation"/> when <c>$PDSIZE</c> is above
-        /// nought (arms of <c>$PDSIZE</c> for 2 and 3, a tick of half <c>$PDSIZE</c> for 4, a circle of radius half
-        /// <c>$PDSIZE</c> for bit 32, and a square of half-side half <c>$PDSIZE</c> for bit 64); and <see cref="Position"/>
-        /// itself when <c>$PDMODE</c> is 0, when the point is in no drawing, or when <c>$PDSIZE</c> is nought or negative
-        /// (screen-percentage sizes that depend on a viewport). A non-zero <see cref="Thickness"/> extrudes the box along
-        /// <see cref="Normal"/>.
+        /// <see cref="DxfDatabase.Pdsize"/>: empty (thrown) when <c>$PDMODE</c> is 1 (invisible, even with thickness), except on
+        /// layer Defpoints where AutoCAD always keeps a point at its position; the symbol in the point's OCS plane turned
+        /// clockwise by <see cref="EcsRotation"/> when <c>$PDSIZE</c> is above nought (arms of <c>$PDSIZE</c> for 2 and 3, a
+        /// tick of half <c>$PDSIZE</c> for 4, a circle of radius half <c>$PDSIZE</c> for bit 32, and a square of half-side half
+        /// <c>$PDSIZE</c> for bit 64); and <see cref="Position"/> itself when <c>$PDMODE</c> is 0, when the point is in no
+        /// drawing, or when <c>$PDSIZE</c> is nought or negative. For <c>$PDSIZE &lt;= 0</c>, AutoCAD sizes points from the
+        /// active viewport's <c>VIEWSIZE</c>; the library has no viewport and deliberately keeps their extents at
+        /// <see cref="Position"/>. A non-zero <see cref="Thickness"/> extrudes the box along <see cref="Normal"/>.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the point is erased, has non-finite coordinates, or has no
         /// extents because its drawing's <c>$PDMODE</c> is 1.</exception>
@@ -116,99 +117,172 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                GeoPoint3 position = Position;
-
-                if (!position.IsValid)
-                {
-                    throw new InvalidOperationException("The POINT has no finite coordinates to give it extents.");
-                }
-
-                GeoVector3 normal = Normal;
-                double thickness = Thickness;
                 DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
                 int pdmode = database?.Pdmode ?? 0;
                 double pdsize = database?.Pdsize ?? 0.0;
 
-                int shape = pdmode & 31;
-                bool circle = (pdmode & 32) != 0;
-                bool square = (pdmode & 64) != 0;
-
-                if (shape == 1 && !circle && !square)
+                if (!TryExtents(pdmode, pdsize, null, out GeoAabb3 extents))
                 {
-                    throw new InvalidOperationException("The POINT has no extents when PDMODE is 1.");
+                    throw new InvalidOperationException(
+                        "The POINT has no extents when PDMODE is 1 or its coordinates are not finite."
+                    );
                 }
 
-                GeoAabb3 box = GeoAabb3.Empty;
+                return extents;
+            }
+        }
 
-                if (pdsize > 0.0 && Guard.IsFinite(pdsize) && (shape != 0 || circle || square))
+        /// <summary>
+        /// Whether a drawing's <paramref name="pdmode"/> and <paramref name="pdsize"/> can give a POINT extents different from
+        /// its raw position (invisible mode 1, or a visible symbol with a positive drawing-unit size).
+        /// </summary>
+        internal static bool NeedsSymbolExtents(int pdmode, double pdsize)
+        {
+            int shape = pdmode & 31;
+            bool circle = (pdmode & 32) != 0;
+            bool square = (pdmode & 64) != 0;
+            return (shape == 1 && !circle && !square)
+                || (pdsize > 0.0 && Guard.IsFinite(pdsize) && (shape != 0 || circle || square));
+        }
+
+        /// <summary>
+        /// Computes the box of the point for the drawing's <paramref name="pdmode"/> and <paramref name="pdsize"/>, optionally
+        /// transformed by <paramref name="transform"/> (for a point placed inside an INSERT), without throwing when the point
+        /// has no extents (<c>$PDMODE</c> of 1 outside layer Defpoints, or non-finite coordinates).
+        /// </summary>
+        internal bool TryExtents(int pdmode, double pdsize, GeoTransform3 transform, out GeoAabb3 extents)
+        {
+            // AutoCAD always treats POINTs on layer Defpoints (model space, blocks and dimension *D blocks) as mode 0.
+            if (IsDefpoints())
+            {
+                pdmode = 0;
+            }
+
+            int shape = pdmode & 31;
+            bool circle = (pdmode & 32) != 0;
+            bool square = (pdmode & 64) != 0;
+
+            if (shape == 1 && !circle && !square)
+            {
+                extents = default;
+                return false;
+            }
+
+            GeoPoint3 position = Position;
+
+            if (!position.IsValid)
+            {
+                extents = default;
+                return false;
+            }
+
+            GeoPoint3 Map(GeoPoint3 point) => transform == null ? point : transform.Transform(point);
+
+            GeoAabb3 box = GeoAabb3.Empty;
+            GeoVector3 normal = default;
+            bool hasNormal = false;
+
+            if (pdsize > 0.0 && Guard.IsFinite(pdsize) && (shape != 0 || circle || square))
+            {
+                normal = Normal;
+                hasNormal = true;
+                double half = 0.5 * pdsize;
+                OcsAxes(normal, out GeoVector3 u, out GeoVector3 v);
+                double turn = EcsRotation;
+                double cos = Math.Cos(turn);
+                double sin = Math.Sin(turn);
+                GeoVector3 rx = u.Multiply(cos).Subtract(v.Multiply(sin));
+                GeoVector3 ry = u.Multiply(sin).Add(v.Multiply(cos));
+
+                switch (shape)
                 {
-                    double half = 0.5 * pdsize;
-                    OcsAxes(normal, out GeoVector3 u, out GeoVector3 v);
-                    double turn = EcsRotation;
-                    double cos = Math.Cos(turn);
-                    double sin = Math.Sin(turn);
-                    GeoVector3 rx = u.Multiply(cos).Subtract(v.Multiply(sin));
-                    GeoVector3 ry = u.Multiply(sin).Add(v.Multiply(cos));
-
-                    switch (shape)
+                    case 0:
+                        box = box.Union(Map(position));
+                        break;
+                    case 1:
+                        break;
+                    case 2:
+                        box = box.Union(Map(position.Add(rx.Multiply(pdsize))))
+                            .Union(Map(position.Subtract(rx.Multiply(pdsize))))
+                            .Union(Map(position.Add(ry.Multiply(pdsize))))
+                            .Union(Map(position.Subtract(ry.Multiply(pdsize))));
+                        break;
+                    case 3:
                     {
-                        case 0:
-                            box = box.Union(position);
-                            break;
-                        case 1:
-                            break;
-                        case 2:
-                            box = box.Union(position.Add(rx.Multiply(pdsize)))
-                                .Union(position.Subtract(rx.Multiply(pdsize)))
-                                .Union(position.Add(ry.Multiply(pdsize)))
-                                .Union(position.Subtract(ry.Multiply(pdsize)));
-                            break;
-                        case 3:
-                        {
-                            double diag = pdsize * Math.Sqrt(0.5);
-                            GeoVector3 d1 = rx.Add(ry).Multiply(diag);
-                            GeoVector3 d2 = rx.Subtract(ry).Multiply(diag);
-                            box = box.Union(position.Add(d1))
-                                .Union(position.Subtract(d1))
-                                .Union(position.Add(d2))
-                                .Union(position.Subtract(d2));
-                            break;
-                        }
-                        case 4:
-                            box = box.Union(position).Union(position.Add(ry.Multiply(half)));
-                            break;
-                        default:
-                            box = box.Union(position);
-                            break;
+                        double diag = pdsize * Math.Sqrt(0.5);
+                        GeoVector3 d1 = rx.Add(ry).Multiply(diag);
+                        GeoVector3 d2 = rx.Subtract(ry).Multiply(diag);
+                        box = box.Union(Map(position.Add(d1)))
+                            .Union(Map(position.Subtract(d1)))
+                            .Union(Map(position.Add(d2)))
+                            .Union(Map(position.Subtract(d2)));
+                        break;
                     }
+                    case 4:
+                        box = box.Union(Map(position)).Union(Map(position.Add(ry.Multiply(half))));
+                        break;
+                    default:
+                        box = box.Union(Map(position));
+                        break;
+                }
 
-                    if (circle)
+                if (circle)
+                {
+                    if (transform == null)
                     {
                         box = box.Union(new GeoCircle3(position, normal, half).GetAabb());
                     }
-
-                    if (square)
+                    else
                     {
-                        GeoVector3 sx = rx.Multiply(half);
-                        GeoVector3 sy = ry.Multiply(half);
-                        box = box.Union(position.Add(sx).Add(sy))
-                            .Union(position.Add(sx).Subtract(sy))
-                            .Union(position.Subtract(sx).Add(sy))
-                            .Union(position.Subtract(sx).Subtract(sy));
+                        GeoPoint3 center = transform.Transform(position);
+                        GeoVector3 a = transform.Transform(u.Multiply(half));
+                        GeoVector3 b = transform.Transform(v.Multiply(half));
+                        var reach = new GeoVector3(
+                            Math.Sqrt(a.X * a.X + b.X * b.X),
+                            Math.Sqrt(a.Y * a.Y + b.Y * b.Y),
+                            Math.Sqrt(a.Z * a.Z + b.Z * b.Z)
+                        );
+                        box = box.Union(center.Subtract(reach)).Union(center.Add(reach));
                     }
                 }
-                else
-                {
-                    box = box.Union(position);
-                }
 
-                if (thickness != 0.0 && Guard.IsFinite(thickness))
+                if (square)
                 {
-                    box = box.Union(box.Translate(normal.Multiply(thickness)));
+                    GeoVector3 sx = rx.Multiply(half);
+                    GeoVector3 sy = ry.Multiply(half);
+                    box = box.Union(Map(position.Add(sx).Add(sy)))
+                        .Union(Map(position.Add(sx).Subtract(sy)))
+                        .Union(Map(position.Subtract(sx).Add(sy)))
+                        .Union(Map(position.Subtract(sx).Subtract(sy)));
                 }
-
-                return box;
             }
+            else
+            {
+                box = box.Union(Map(position));
+            }
+
+            double thickness = Thickness;
+
+            if (thickness != 0.0 && Guard.IsFinite(thickness))
+            {
+                if (!hasNormal)
+                {
+                    normal = Normal;
+                }
+
+                GeoVector3 extrude = normal.Multiply(thickness);
+                box = box.Union(box.Translate(transform == null ? extrude : transform.Transform(extrude)));
+            }
+
+            extents = box;
+            return true;
+        }
+
+        private bool IsDefpoints()
+        {
+            string layer = Item.Layer;
+            return layer != null
+                && string.Equals(DxfReader.NameOf(layer), "Defpoints", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

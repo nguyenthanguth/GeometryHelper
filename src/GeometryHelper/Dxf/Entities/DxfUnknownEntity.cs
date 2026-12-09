@@ -924,7 +924,11 @@ namespace GeometryHelper.Dxf
                         delta -= 2.0 * Math.PI;
                     }
 
-                    if (delta > Tolerance.Default.EqualVector && delta < Math.PI - Tolerance.Default.EqualVector)
+                    if (
+                        Math.Abs(delta - Math.PI / 2.0) > Tolerance.Default.EqualVector
+                        && delta > Tolerance.Default.EqualVector
+                        && delta < Math.PI - Tolerance.Default.EqualVector
+                    )
                     {
                         mid = delta;
                     }

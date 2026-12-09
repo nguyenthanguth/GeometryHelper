@@ -285,7 +285,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(point.GeometricExtents.Min.IsEqualTo(new GeoPoint3(97.5, 200, 50), Tol));
             Assert.True(point.GeometricExtents.Max.IsEqualTo(new GeoPoint3(100, 200, 54.330127018922), Tol));
 
-            // Tilted normal (1, 1, 1)/sqrt(3) with circle PDM=32: reach = 5 * sqrt(2/3) = 4.082482904639 on each axis.
+            // Tilted normal (1, 1, 1)/sqrt(3) with circle PDM=32: exact circle reach = 5 * sqrt(2/3) = 4.082482904639
+            // on each axis (AutoCAD's display tessellates the circle as a polygon, within tolerance of exact).
             point.Normal = new GeoVector3(1, 1, 1);
             point.EcsRotation = 0.0;
             db.Pdmode = 32;
@@ -341,6 +342,187 @@ namespace GeometryHelper.UnitTest.Dxf
                     Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(100, 200, 0), Tol));
                 }
             }
+        }
+
+        [Fact]
+        public void APointInsideAnInsertOrNestedInsert_ScalesItsExtentsWithTheInsert_AndModeOneHasNoExtents()
+        {
+            // AutoCAD 2021 (accoreconsole, measure.utf8.txt & measure-r2.utf8.txt):
+            // PTB has POINT (10,20,0).
+            // - INSERT at (50,50) scale (2,2,2), PDMODE=34 PDSIZE=10 -> (50,70)-(90,110); PDMODE=1 -> empty extents.
+            // - INSERT at (50,50) scale (2,3,1), PDMODE=34 PDSIZE=10 -> (50,80)-(90,140); PDMODE=32 -> (60,95)-(80,125).
+            // - Nested OUTER (scale 3 at (100,0)) -> PTB (scale 2 at (5,0)), PDMODE=34 -> (115,60)-(235,180); PDMODE=1 -> empty.
+            DxfDatabase db = DxfDatabase.Parse(new DxfWriter().ToString());
+            var ptb = new DxfBlockTableRecord { Name = "PTB" };
+            db.BlockTable.Add(ptb);
+            ptb.AppendEntity(new DxfDBPoint(new GeoPoint3(10, 20, 0)));
+
+            var insert = new DxfBlockReference(new GeoPoint3(50, 50, 0), ptb)
+            {
+                ScaleFactors = new GeoVector3(2, 2, 2),
+            };
+            db.ModelSpace.AppendEntity(insert);
+
+            db.Pdmode = 34;
+            db.Pdsize = 10.0;
+            db.UpdateExt(true);
+            Assert.True(
+                insert.GeometricExtents.Min.IsEqualTo(new GeoPoint3(50, 70, 0), Tol),
+                "Scale (2,2,2) Min was " + insert.GeometricExtents.Min
+            );
+            Assert.True(
+                insert.GeometricExtents.Max.IsEqualTo(new GeoPoint3(90, 110, 0), Tol),
+                "Scale (2,2,2) Max was " + insert.GeometricExtents.Max
+            );
+            Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(50, 70, 0), Tol));
+            Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(90, 110, 0), Tol));
+
+            // Non-uniform scale (2, 3, 1) with PDMODE 34 and PDMODE 32 (circle scaled into ellipse).
+            insert.ScaleFactors = new GeoVector3(2, 3, 1);
+            Assert.True(insert.GeometricExtents.Min.IsEqualTo(new GeoPoint3(50, 80, 0), Tol));
+            Assert.True(insert.GeometricExtents.Max.IsEqualTo(new GeoPoint3(90, 140, 0), Tol));
+
+            db.Pdmode = 32;
+            Assert.True(insert.GeometricExtents.Min.IsEqualTo(new GeoPoint3(60, 95, 0), Tol));
+            Assert.True(insert.GeometricExtents.Max.IsEqualTo(new GeoPoint3(80, 125, 0), Tol));
+
+            // PDMODE=1 inside an INSERT has empty extents.
+            db.Pdmode = 1;
+            Assert.Throws<InvalidOperationException>(() => insert.GeometricExtents);
+            db.UpdateExt(true);
+            Assert.Equal(new GeoPoint3(1E+20, 1E+20, 1E+20), db.Extmin);
+            Assert.Equal(new GeoPoint3(-1E+20, -1E+20, -1E+20), db.Extmax);
+
+            // Nested INSERT: OUTER (scale 3 at (100,0)) -> PTB (scale 2 at (5,0)).
+            insert.Erase();
+            var outer = new DxfBlockTableRecord { Name = "OUTER" };
+            db.BlockTable.Add(outer);
+            outer.AppendEntity(
+                new DxfBlockReference(new GeoPoint3(5, 0, 0), ptb) { ScaleFactors = new GeoVector3(2, 2, 2) }
+            );
+            var nestedInsert = new DxfBlockReference(new GeoPoint3(100, 0, 0), outer)
+            {
+                ScaleFactors = new GeoVector3(3, 3, 3),
+            };
+            db.ModelSpace.AppendEntity(nestedInsert);
+
+            db.Pdmode = 34;
+            db.UpdateExt(true);
+            Assert.True(nestedInsert.GeometricExtents.Min.IsEqualTo(new GeoPoint3(115, 60, 0), Tol));
+            Assert.True(nestedInsert.GeometricExtents.Max.IsEqualTo(new GeoPoint3(235, 180, 0), Tol));
+            Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(115, 60, 0), Tol));
+            Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(235, 180, 0), Tol));
+
+            db.Pdmode = 1;
+            Assert.Throws<InvalidOperationException>(() => nestedInsert.GeometricExtents);
+            db.UpdateExt(true);
+            Assert.Equal(new GeoPoint3(1E+20, 1E+20, 1E+20), db.Extmin);
+            Assert.Equal(new GeoPoint3(-1E+20, -1E+20, -1E+20), db.Extmax);
+        }
+
+        [Fact]
+        public void APointOnDefpointsOrInADimensionBlock_IgnoresPdmodeAndPdsize_WhileNormalPointInDimBlockUsesThem()
+        {
+            // AutoCAD 2021 (accoreconsole, measure-r2c.utf8.txt):
+            // Any POINT on layer Defpoints (model space, normal block, or *D dimension block) always stays at Position
+            // regardless of PDMODE=34/PDSIZE=50 or PDMODE=1.
+            DxfDatabase db = DxfDatabase.Parse(new DxfWriter().ToString());
+            db.LayerTable.Add(new DxfLayerTableRecord { Name = "Defpoints" });
+            var defPt = new DxfDBPoint(new GeoPoint3(100, 200, 0)) { Layer = "Defpoints" };
+            db.ModelSpace.AppendEntity(defPt);
+
+            db.Pdsize = 50.0;
+            foreach (int mode in new[] { 34, 1 })
+            {
+                db.Pdmode = mode;
+                db.UpdateExt(true);
+                Assert.True(
+                    defPt.GeometricExtents.Min.IsEqualTo(new GeoPoint3(100, 200, 0), Tol),
+                    "Defpoints model POINT PDM=" + mode + " Min was " + defPt.GeometricExtents.Min
+                );
+                Assert.True(defPt.GeometricExtents.Max.IsEqualTo(new GeoPoint3(100, 200, 0), Tol));
+                Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(100, 200, 0), Tol));
+                Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(100, 200, 0), Tol));
+            }
+
+            // Defpoints POINT inside a normal BLOCK/INSERT also stays at Position.
+            defPt.Erase();
+            var defBlk = new DxfBlockTableRecord { Name = "DEFBLK" };
+            db.BlockTable.Add(defBlk);
+            defBlk.AppendEntity(new DxfDBPoint(new GeoPoint3(10, 20, 0)) { Layer = "Defpoints" });
+            var defIns = new DxfBlockReference(new GeoPoint3(0, 0, 0), defBlk);
+            db.ModelSpace.AppendEntity(defIns);
+
+            foreach (int mode in new[] { 34, 1 })
+            {
+                db.Pdmode = mode;
+                Assert.True(defIns.GeometricExtents.Min.IsEqualTo(new GeoPoint3(10, 20, 0), Tol));
+                Assert.True(defIns.GeometricExtents.Max.IsEqualTo(new GeoPoint3(10, 20, 0), Tol));
+            }
+
+            // Dimension block *D: Defpoints points stay at (0,0)-(100,0) under PDMODE 34 and 1; a non-Defpoints point
+            // inside the block still follows PDMODE/PDSIZE.
+            DxfDatabase dimDb = DxfDatabase.Parse(DxfDimensionDrawings.R2018);
+            DxfDimension dim = dimDb.ModelSpace.OfType<DxfDimension>().First();
+            GeoAabb3 baseline = dim.GeometricExtents;
+
+            dimDb.Pdsize = 50.0;
+            dimDb.Pdmode = 34;
+            Assert.True(dim.GeometricExtents.Min.IsEqualTo(baseline.Min, Tol));
+            Assert.True(dim.GeometricExtents.Max.IsEqualTo(baseline.Max, Tol));
+
+            dimDb.Pdmode = 1;
+            Assert.True(dim.GeometricExtents.Min.IsEqualTo(baseline.Min, Tol));
+            Assert.True(dim.GeometricExtents.Max.IsEqualTo(baseline.Max, Tol));
+
+            // Add a normal layer-0 POINT inside the dimension's block: PDMODE=34 expands it, PDMODE=1 skips it.
+            DxfBlockTableRecord dimBlock = dim.DimBlock;
+            dimBlock.AppendEntity(new DxfDBPoint(new GeoPoint3(0, 0, 0)) { Layer = "0" });
+            dimDb.Pdmode = 34;
+            Assert.True(dim.GeometricExtents.Min.X <= -49.0);
+            dimDb.Pdmode = 1;
+            Assert.True(dim.GeometricExtents.Min.IsEqualTo(baseline.Min, Tol));
+            Assert.True(dim.GeometricExtents.Max.IsEqualTo(baseline.Max, Tol));
+        }
+
+        [Fact]
+        public void UpdateExt_OnModeOnePoints_SkipsWithoutThrowingPerPoint()
+        {
+            DxfDatabase db = DxfDatabase.Parse(new DxfWriter().ToString());
+            db.Pdmode = 1;
+            db.Pdsize = 10.0;
+
+            for (int i = 0; i < 500; i++)
+            {
+                db.ModelSpace.AppendEntity(new DxfDBPoint(new GeoPoint3(i, i * 2, 0)));
+            }
+
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0)));
+
+            int thrown = 0;
+
+            void Count(object sender, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
+            {
+                if (e.Exception is InvalidOperationException)
+                {
+                    System.Threading.Interlocked.Increment(ref thrown);
+                }
+            }
+
+            AppDomain.CurrentDomain.FirstChanceException += Count;
+
+            try
+            {
+                db.UpdateExt(true);
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.FirstChanceException -= Count;
+            }
+
+            Assert.Equal(0, thrown);
+            Assert.True(db.Extmin.IsEqualTo(new GeoPoint3(0, 0, 0), Tol));
+            Assert.True(db.Extmax.IsEqualTo(new GeoPoint3(10, 0, 0), Tol));
         }
     }
 }

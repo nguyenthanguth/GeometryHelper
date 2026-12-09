@@ -1068,14 +1068,87 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Gets the box the block's placed shapes fill, as <see cref="DxfEntity.GeometricExtents"/> gives it, with any
+        /// <see cref="DxfDBPoint"/> inside the block (or a nested block) boxed by the drawing's <see cref="DxfDatabase.Pdmode"/>
+        /// and <see cref="DxfDatabase.Pdsize"/> transformed by the INSERT (as AutoCAD 2021 boxes one: scaled by the INSERT when
+        /// <c>$PDSIZE &gt; 0</c>, empty when <c>$PDMODE</c> is 1 outside layer Defpoints).
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the INSERT places no shape with extents, its drawing has no
+        /// block of its name, or it would place more than <see cref="DxfReadOptions.MaxPlacedEntities"/>.</exception>
+        public override GeoAabb3 GeometricExtents
+        {
+            get
+            {
+                DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
+
+                if (
+                    database != null
+                    && DxfDBPoint.NeedsSymbolExtents(database.Pdmode, database.Pdsize)
+                    && HasPoint(TryBlockToExplode(Item.File), Item.File)
+                )
+                {
+                    return Box(GeoTransform3.Identity, false);
+                }
+
+                return base.GeometricExtents;
+            }
+        }
+
+        /// <summary>
+        /// Computes the box of the INSERT without throwing when a block containing only <c>$PDMODE = 1</c> points has no
+        /// extents, for <see cref="DxfDatabase.UpdateExt"/>.
+        /// </summary>
+        internal bool TryExtents(int pdmode, double pdsize, bool firstCell, out GeoAabb3 extents)
+        {
+            if (DxfDBPoint.NeedsSymbolExtents(pdmode, pdsize))
+            {
+                DxfBlockTableRecord block = TryBlockToExplode(Item.File);
+
+                if (block != null && HasPoint(block, Item.File))
+                {
+                    double[] box = null;
+                    var walk = new Walk(Name, block.Name);
+                    Measure(this, GeoTransform3.Identity, walk, firstCell, pdmode, pdsize, ref box);
+
+                    if (box == null)
+                    {
+                        extents = default;
+                        return false;
+                    }
+
+                    extents = new GeoAabb3(
+                        new GeoPoint3(box[0], box[1], box[2]),
+                        new GeoPoint3(box[3], box[4], box[5])
+                    );
+                    return true;
+                }
+            }
+
+            try
+            {
+                extents =
+                    firstCell && this is DxfMInsertBlock ? Box(GeoTransform3.Identity, true) : base.GeometricExtents;
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                extents = default;
+                return false;
+            }
+        }
+
+        /// <summary>
         /// The box of what the INSERT explodes into, each entity moved by a transformation, an INSERT among them measured in its
         /// turn: of its first cell alone, or of every cell of a MINSERT.
         /// </summary>
         private protected GeoAabb3 Box(GeoTransform3 transform, bool firstCell)
         {
+            DxfDatabase database = (IsResident ? Item.File : Item.File.Origin)?.Database;
+            int pdmode = database?.Pdmode ?? 0;
+            double pdsize = database?.Pdsize ?? 0.0;
             double[] box = null;
             var walk = new Walk(Name, BlockToExplode(Item.File).Name);
-            Measure(this, transform, walk, firstCell, ref box);
+            Measure(this, transform, walk, firstCell, pdmode, pdsize, ref box);
 
             if (box == null)
             {
@@ -2093,6 +2166,12 @@ namespace GeometryHelper.Dxf
         /// <summary>The entities of the block placed in every cell the INSERT has, as a box is measured round them: those of its one cell, a MINSERT's of each.</summary>
         private protected virtual IReadOnlyList<DxfEntity> EveryCell() => FirstCell();
 
+        /// <summary>The translation of each cell the INSERT places its block in: zero for an INSERT, each row and column for a MINSERT.</summary>
+        private protected virtual IEnumerable<GeoVector3> CellShifts(bool firstCell)
+        {
+            yield return GeoVector3.Zero;
+        }
+
         /// <summary>The millimetres in a unit of <c>$INSUNITS</c>, as the reader takes them; nought for none, or a number the DXF reference does not list.</summary>
         private static double Millimetres(int units)
         {
@@ -2164,9 +2243,12 @@ namespace GeometryHelper.Dxf
             GeoTransform3 transform,
             Walk walk,
             bool firstCell,
+            int pdmode,
+            double pdsize,
             ref double[] box
         )
         {
+            bool symbolPoints = DxfDBPoint.NeedsSymbolExtents(pdmode, pdsize);
             IReadOnlyList<DxfEntity> first = firstCell ? insert.FirstCell() : insert.EveryCell();
             walk.Spend(first.Count);
             var nesting = new Stack<KeyValuePair<IEnumerator<DxfEntity>, string>>();
@@ -2207,6 +2289,12 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                if (symbolPoints && part is DxfDBPoint)
+                {
+                    // Measured below from the raw block POINTs with the full composite insert transform so scale is preserved.
+                    continue;
+                }
+
                 if (!DxfOcsTransform.IsIdentity(transform))
                 {
                     part.TransformBy(transform);
@@ -2224,27 +2312,136 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                if (box == null)
+                GrowBox(ref box, extents);
+            }
+
+            if (symbolPoints)
+            {
+                MeasurePoints(insert, transform, firstCell, pdmode, pdsize, ref box);
+            }
+        }
+
+        private static void GrowBox(ref double[] box, GeoAabb3 extents)
+        {
+            if (box == null)
+            {
+                box = new[]
                 {
-                    box = new[]
-                    {
-                        extents.Min.X,
-                        extents.Min.Y,
-                        extents.Min.Z,
-                        extents.Max.X,
-                        extents.Max.Y,
-                        extents.Max.Z,
-                    };
+                    extents.Min.X,
+                    extents.Min.Y,
+                    extents.Min.Z,
+                    extents.Max.X,
+                    extents.Max.Y,
+                    extents.Max.Z,
+                };
+                return;
+            }
+
+            box[0] = Math.Min(box[0], extents.Min.X);
+            box[1] = Math.Min(box[1], extents.Min.Y);
+            box[2] = Math.Min(box[2], extents.Min.Z);
+            box[3] = Math.Max(box[3], extents.Max.X);
+            box[4] = Math.Max(box[4], extents.Max.Y);
+            box[5] = Math.Max(box[5], extents.Max.Z);
+        }
+
+        /// <summary>
+        /// Walks the raw <see cref="DxfDBPoint"/> entities inside an INSERT (and nested INSERTs / MINSERT cells) carrying the
+        /// full composite placement transform so <c>$PDSIZE</c> symbols scale with the INSERT and <c>$PDMODE = 1</c> skips
+        /// without throwing.
+        /// </summary>
+        private static void MeasurePoints(
+            DxfBlockReference root,
+            GeoTransform3 outerTransform,
+            bool firstCell,
+            int pdmode,
+            double pdsize,
+            ref double[] box
+        )
+        {
+            DxfFile file = root.Item.File;
+            var stack = new Stack<(DxfBlockReference Insert, GeoTransform3 Outer, bool FirstCell, string Leaving)>();
+            var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            stack.Push((root, outerTransform, firstCell, null));
+
+            while (stack.Count > 0)
+            {
+                var current = stack.Pop();
+
+                if (current.Insert == null)
+                {
+                    active.Remove(current.Leaving);
                     continue;
                 }
 
-                box[0] = Math.Min(box[0], extents.Min.X);
-                box[1] = Math.Min(box[1], extents.Min.Y);
-                box[2] = Math.Min(box[2], extents.Min.Z);
-                box[3] = Math.Max(box[3], extents.Max.X);
-                box[4] = Math.Max(box[4], extents.Max.Y);
-                box[5] = Math.Max(box[5], extents.Max.Z);
+                DxfBlockTableRecord block = current.Insert.TryBlockToExplode(file);
+
+                if (block == null || !active.Add(block.Name))
+                {
+                    continue;
+                }
+
+                stack.Push((null, null, false, block.Name));
+                GeoTransform3 placing = current.Insert.PlacedFrom(block.Origin);
+
+                foreach (GeoVector3 shift in current.Insert.CellShifts(current.FirstCell))
+                {
+                    GeoTransform3 cell =
+                        shift.X == 0.0 && shift.Y == 0.0 && shift.Z == 0.0
+                            ? current.Outer * placing
+                            : current.Outer * GeoTransform3.Translation(shift) * placing;
+
+                    foreach (DxfEntity entity in block)
+                    {
+                        if (entity is DxfDBPoint point)
+                        {
+                            if (point.TryExtents(pdmode, pdsize, cell, out GeoAabb3 extents))
+                            {
+                                GrowBox(ref box, extents);
+                            }
+                        }
+                        else if (entity is DxfBlockReference nested)
+                        {
+                            stack.Push((nested, cell, false, null));
+                        }
+                    }
+                }
             }
+        }
+
+        private static bool HasPoint(DxfBlockTableRecord root, DxfFile file)
+        {
+            if (root == null)
+            {
+                return false;
+            }
+
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { root.Name };
+            var pending = new Stack<DxfBlockTableRecord>();
+            pending.Push(root);
+
+            while (pending.Count > 0)
+            {
+                foreach (DxfEntity entity in pending.Pop())
+                {
+                    if (entity is DxfDBPoint)
+                    {
+                        return true;
+                    }
+
+                    if (entity is DxfBlockReference nested)
+                    {
+                        DxfBlockTableRecord child = nested.TryBlockToExplode(file);
+
+                        if (child != null && seen.Add(child.Name))
+                        {
+                            pending.Push(child);
+                        }
+                    }
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -2941,12 +3138,17 @@ namespace GeometryHelper.Dxf
             FlushOthers();
         }
 
+        /// <summary>The block the INSERT explodes: its block found in a file where the INSERT is a copy in none; null where none exists.</summary>
+        private DxfBlockTableRecord TryBlockToExplode(DxfFile file)
+        {
+            DxfFile drawing = file != null && file.IsDetached ? file.Origin : file;
+            return BlockTableRecord ?? (drawing == null || drawing.IsDetached ? null : Resolve(drawing, Name));
+        }
+
         /// <summary>The block the INSERT explodes: its block found in a file where the INSERT is a copy in none.</summary>
         private DxfBlockTableRecord BlockToExplode(DxfFile file)
         {
-            DxfFile drawing = file != null && file.IsDetached ? file.Origin : file;
-            DxfBlockTableRecord block = BlockTableRecord
-                ?? (drawing == null || drawing.IsDetached ? null : Resolve(drawing, Name));
+            DxfBlockTableRecord block = TryBlockToExplode(file);
 
             if (block == null)
             {
