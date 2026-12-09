@@ -294,5 +294,171 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.All(db.ModelSpace.OfType<DxfUnknownEntity>(), e => Assert.Null(e.GetRegionShape()));
         }
+
+        [Fact]
+        public void SelfIntersectingLoops_AreRefused_AsAutoCad2021()
+        {
+            // Asymmetric bowtie (0,60)-(10,70)-(0,70)-(20,60)-C: non-zero signed area, AutoCAD 2021 rejects
+            // with "Self intersections : 1 loop. / 0 Regions created."
+            var asymmetricBowtie = new DxfPolyline();
+            asymmetricBowtie.AddVertexAt(0, new GeoPoint2(0, 60), 0.0, 0.0, 0.0);
+            asymmetricBowtie.AddVertexAt(1, new GeoPoint2(10, 70), 0.0, 0.0, 0.0);
+            asymmetricBowtie.AddVertexAt(2, new GeoPoint2(0, 70), 0.0, 0.0, 0.0);
+            asymmetricBowtie.AddVertexAt(3, new GeoPoint2(20, 60), 0.0, 0.0, 0.0);
+            asymmetricBowtie.Closed = true;
+            ArgumentException asymEx = Assert.Throws<ArgumentException>(() =>
+                DxfRegionShape.Create(new DxfCurve[] { asymmetricBowtie }, null, Tolerance.Default)
+            );
+            Assert.Contains("intersects itself", asymEx.Message);
+
+            // Symmetric bowtie (40,20)-(50,30)-(40,30)-(50,20)-C: zero signed area, AutoCAD 2021 rejects
+            // with "Self intersections : 1 loop. / 0 Regions created."
+            var symmetricBowtie = new DxfPolyline();
+            symmetricBowtie.AddVertexAt(0, new GeoPoint2(40, 20), 0.0, 0.0, 0.0);
+            symmetricBowtie.AddVertexAt(1, new GeoPoint2(50, 30), 0.0, 0.0, 0.0);
+            symmetricBowtie.AddVertexAt(2, new GeoPoint2(40, 30), 0.0, 0.0, 0.0);
+            symmetricBowtie.AddVertexAt(3, new GeoPoint2(50, 20), 0.0, 0.0, 0.0);
+            symmetricBowtie.Closed = true;
+            ArgumentException symEx = Assert.Throws<ArgumentException>(() =>
+                DxfRegionShape.Create(new DxfCurve[] { symmetricBowtie }, null, Tolerance.Default)
+            );
+            Assert.Contains("intersects itself", symEx.Message);
+
+            // Figure-8 sharing a single pinch vertex (5,105): AutoCAD 2021 rejects ("Vertex with degree greater than two").
+            var figureEight = new DxfPolyline();
+            figureEight.AddVertexAt(0, new GeoPoint2(0, 100), 0.0, 0.0, 0.0);
+            figureEight.AddVertexAt(1, new GeoPoint2(10, 100), 0.0, 0.0, 0.0);
+            figureEight.AddVertexAt(2, new GeoPoint2(5, 105), 0.0, 0.0, 0.0);
+            figureEight.AddVertexAt(3, new GeoPoint2(10, 110), 0.0, 0.0, 0.0);
+            figureEight.AddVertexAt(4, new GeoPoint2(0, 110), 0.0, 0.0, 0.0);
+            figureEight.AddVertexAt(5, new GeoPoint2(5, 105), 0.0, 0.0, 0.0);
+            figureEight.Closed = true;
+            ArgumentException pinchEx = Assert.Throws<ArgumentException>(() =>
+                DxfRegionShape.Create(new DxfCurve[] { figureEight }, null, Tolerance.Default)
+            );
+            Assert.Contains("intersects itself", pinchEx.Message);
+
+            // Backtracking overlapping edge (70,100)-(70,110)-(70,100): AutoCAD 2021 rejects.
+            var backtrack = new DxfPolyline();
+            backtrack.AddVertexAt(0, new GeoPoint2(60, 100), 0.0, 0.0, 0.0);
+            backtrack.AddVertexAt(1, new GeoPoint2(70, 100), 0.0, 0.0, 0.0);
+            backtrack.AddVertexAt(2, new GeoPoint2(70, 110), 0.0, 0.0, 0.0);
+            backtrack.AddVertexAt(3, new GeoPoint2(70, 100), 0.0, 0.0, 0.0);
+            backtrack.AddVertexAt(4, new GeoPoint2(60, 110), 0.0, 0.0, 0.0);
+            backtrack.Closed = true;
+            ArgumentException backEx = Assert.Throws<ArgumentException>(() =>
+                DxfRegionShape.Create(new DxfCurve[] { backtrack }, null, Tolerance.Default)
+            );
+            Assert.Contains("intersects itself", backEx.Message);
+
+            // Square with top arc (bulge = -2.0) tangent-touching bottom edge at (45,100): AutoCAD 2021 rejects
+            // with "Self intersections : 1 loop."
+            var tangentArc = new DxfPolyline();
+            tangentArc.AddVertexAt(0, new GeoPoint2(40, 100), 0.0, 0.0, 0.0);
+            tangentArc.AddVertexAt(1, new GeoPoint2(50, 100), 0.0, 0.0, 0.0);
+            tangentArc.AddVertexAt(2, new GeoPoint2(50, 110), -2.0, 0.0, 0.0);
+            tangentArc.AddVertexAt(3, new GeoPoint2(40, 110), 0.0, 0.0, 0.0);
+            tangentArc.Closed = true;
+            ArgumentException arcEx = Assert.Throws<ArgumentException>(() =>
+                DxfRegionShape.Create(new DxfCurve[] { tangentArc }, null, Tolerance.Default)
+            );
+            Assert.Contains("intersects itself", arcEx.Message);
+
+            // Loop with elliptical arc: valid non-crossing loop (-10,0)->(0,-5)->(10,0) succeeds,
+            // while a loop whose line crosses the elliptical arc at (-6,4) is rejected.
+            var validEllipse = new DxfCurve[]
+            {
+                new DxfEllipse(
+                    new GeoPoint3(0, 0, 0),
+                    new GeoVector3(0, 0, 1),
+                    new GeoVector3(10, 0, 0),
+                    0.5,
+                    0.0,
+                    Math.PI
+                ),
+                new DxfLine(new GeoPoint3(-10, 0, 0), new GeoPoint3(0, -5, 0)),
+                new DxfLine(new GeoPoint3(0, -5, 0), new GeoPoint3(10, 0, 0)),
+            };
+            var crossEllipse = new DxfCurve[]
+            {
+                new DxfEllipse(
+                    new GeoPoint3(0, 0, 0),
+                    new GeoVector3(0, 0, 1),
+                    new GeoVector3(10, 0, 0),
+                    0.5,
+                    0.0,
+                    Math.PI
+                ),
+                new DxfLine(new GeoPoint3(-10, 0, 0), new GeoPoint3(0, 10, 0)),
+                new DxfLine(new GeoPoint3(0, 10, 0), new GeoPoint3(10, 0, 0)),
+            };
+            ArgumentException ellEx = Assert.Throws<ArgumentException>(() =>
+                DxfRegionShape.Create(crossEllipse, null, Tolerance.Default)
+            );
+            Assert.Contains("intersects itself", ellEx.Message);
+            Assert.Equal(25.0 * Math.PI + 50.0, DxfRegionShape.Create(validEllipse, null, Tolerance.Default).Area, 9);
+
+            // Self-intersecting hole inside a valid outer box is also rejected.
+            ArgumentException holeEx = Assert.Throws<ArgumentException>(() =>
+                DxfRegionShape.Create(
+                    new DxfCurve[] { Rectangle(-50, 0, 100, 100) },
+                    new[] { new DxfCurve[] { asymmetricBowtie } },
+                    Tolerance.Default
+                )
+            );
+            Assert.Contains("intersects itself", holeEx.Message);
+
+            // Valid rectangle with duplicate consecutive vertex: AutoCAD 2021 accepts (Area=100, Perimeter=40).
+            var dupVertex = new DxfPolyline();
+            dupVertex.AddVertexAt(0, new GeoPoint2(80, 100), 0.0, 0.0, 0.0);
+            dupVertex.AddVertexAt(1, new GeoPoint2(90, 100), 0.0, 0.0, 0.0);
+            dupVertex.AddVertexAt(2, new GeoPoint2(90, 100), 0.0, 0.0, 0.0);
+            dupVertex.AddVertexAt(3, new GeoPoint2(90, 110), 0.0, 0.0, 0.0);
+            dupVertex.AddVertexAt(4, new GeoPoint2(80, 110), 0.0, 0.0, 0.0);
+            dupVertex.Closed = true;
+            DxfRegionShape validDup = DxfRegionShape.Create(new DxfCurve[] { dupVertex }, null, Tolerance.Default);
+            Assert.Equal(100.0, validDup.Area, 9);
+            Assert.Equal(40.0, validDup.Perimeter, 9);
+        }
+
+        [Fact]
+        public void FittedAndSplineFittedHeavyPolylines_MakeRegions_FromTheirDrawnLoops()
+        {
+            GeoPoint3[] square =
+            {
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(10, 0, 0),
+                new GeoPoint3(10, 10, 0),
+                new GeoPoint3(0, 10, 0),
+            };
+
+            // Fit heavy 2D POLYLINE: AutoCAD 2021 REGION gives Area=157.0796326794896 (50*pi), Perimeter=44.42882938158366.
+            var fitted = new DxfPolyline2d(DxfPoly2dType.SimplePoly, square, 0.0, true, 0.0, 0.0, null);
+            fitted.CurveFit();
+            DxfRegionShape fitShape = DxfRegionShape.Create(new DxfCurve[] { fitted }, null, Tolerance.Default);
+            Assert.Equal(50.0 * Math.PI, fitShape.Area, 9);
+            Assert.Equal(10.0 * Math.Sqrt(2.0) * Math.PI, fitShape.Perimeter, 9);
+
+            // Cubic spline heavy 2D POLYLINE (SPLINESEGS=4) makes a region from its drawn spline-fit vertices.
+            var cubicPos = new DxfPolyline2d(DxfPoly2dType.SimplePoly, square, 0.0, true, 0.0, 0.0, null);
+            cubicPos.SplineFit(DxfPoly2dType.CubicSplinePoly, 4);
+            DxfRegionShape cubicPosShape = DxfRegionShape.Create(new DxfCurve[] { cubicPos }, null, Tolerance.Default);
+            Assert.Equal(cubicPos.Area, cubicPosShape.Area, 9);
+            Assert.Equal(cubicPos.Length, cubicPosShape.Perimeter, 9);
+
+            // Quadratic spline heavy 2D POLYLINE (SPLINESEGS=4) makes a region from its drawn spline-fit vertices.
+            var quadPos = new DxfPolyline2d(DxfPoly2dType.SimplePoly, square, 0.0, true, 0.0, 0.0, null);
+            quadPos.SplineFit(DxfPoly2dType.QuadSplinePoly, 4);
+            DxfRegionShape quadPosShape = DxfRegionShape.Create(new DxfCurve[] { quadPos }, null, Tolerance.Default);
+            Assert.Equal(quadPos.Area, quadPosShape.Area, 9);
+            Assert.Equal(quadPos.Length, quadPosShape.Perimeter, 9);
+
+            // Cubic spline heavy 2D POLYLINE with biarc curve-fit (SPLINESEGS=-4) makes a region with exact biarc area.
+            var cubicNeg = new DxfPolyline2d(DxfPoly2dType.SimplePoly, square, 0.0, true, 0.0, 0.0, null);
+            cubicNeg.SplineFit(DxfPoly2dType.CubicSplinePoly, -4);
+            DxfRegionShape cubicNegShape = DxfRegionShape.Create(new DxfCurve[] { cubicNeg }, null, Tolerance.Default);
+            Assert.Equal(67.78098042697130, cubicNegShape.Area, 9);
+            Assert.Equal(29.20757742564676, cubicNegShape.Perimeter, 9);
+        }
     }
 }

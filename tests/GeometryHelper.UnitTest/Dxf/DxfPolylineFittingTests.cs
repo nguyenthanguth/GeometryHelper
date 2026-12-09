@@ -119,9 +119,12 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfPoly2dType.CubicSplinePoly, polyline.PolyType);
             Assert.Equal(4.0, polyline.EndParam);
 
+            // Negative SPLINESEGS fits biarcs with inserted CurveFitVertex (flag 1) joints on each curved span
+            // (the two collinear middle spans stay straight, leaving 6 + 4 = 10 segments), as AutoCAD 2021 does.
             polyline.SplineFit(DxfPoly2dType.CubicSplinePoly, -6);
-            Assert.Equal(6.0, polyline.EndParam);
+            Assert.Equal(10.0, polyline.EndParam);
             Assert.Contains(polyline.Where(v => v.VertexType == DxfVertex2dType.SplineFitVertex), v => v.Bulge != 0.0);
+            Assert.Contains(polyline, v => v.VertexType == DxfVertex2dType.CurveFitVertex);
             Assert.Throws<ArgumentOutOfRangeException>(() => polyline.SplineFit(DxfPoly2dType.FitCurvePoly, 4));
             Assert.Throws<ArgumentOutOfRangeException>(() => polyline.SplineFit(DxfPoly2dType.CubicSplinePoly, 0));
         }
@@ -555,6 +558,172 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfPolyline2d again = ByHandle<DxfPolyline2d>(DxfDatabase.Parse(db.ToText()), polyline.Handle);
             Assert.True(again.EndPoint.IsEqualTo(new GeoPoint3(0, 80, 0), Tight));
             Assert.True(again.GetPointAtParameter(4).IsEqualTo(new GeoPoint3(75, 28.75, 0), Tight));
+        }
+
+        [Fact]
+        public void ASplineFitWithNegativeSegments_FitsBiarcsWithCurveFitVertices_AsAutoCad2021()
+        {
+            // AutoCAD 2021 PEDIT Spline with SPLINETYPE=6, SPLINESEGS=-4 on open (0,200)-(10,200)-(10,210)-(20,210):
+            // 7 curve vertices (f70=8 and inserted biarc joints f70=1); the collinear middle segments stay straight.
+            DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2000);
+            DxfPolyline2d openS = Plane(
+                db,
+                false,
+                new GeoPoint3(0, 200, 0),
+                new GeoPoint3(10, 200, 0),
+                new GeoPoint3(10, 210, 0),
+                new GeoPoint3(20, 210, 0)
+            );
+            string[] frameHandles = openS.Select(v => v.Handle).ToArray();
+
+            openS.SplineFit(DxfPoly2dType.CubicSplinePoly, -4);
+
+            Assert.Equal(DxfPoly2dType.CubicSplinePoly, openS.PolyType);
+            double[][] expectedOpenS =
+            {
+                new[] { 0.0, 200.0, 0.059723187111755, 8 },
+                new[] { 4.003344914827608, 200.5560732972246, 0.111694343603797, 1 },
+                new[] { 5.9375, 201.5625, 0.0, 8 },
+                new[] { 10.0, 205.0, 0.0, 8 },
+                new[] { 14.0625, 208.4375, -0.111694343603785, 8 },
+                new[] { 15.99665508517239, 209.4439267027755, -0.059723187111749, 1 },
+                new[] { 20.0, 210.0, 0.0, 8 },
+            };
+            List<DxfVertex2d> openSVerts = openS.ToList();
+            Assert.Equal(4 + expectedOpenS.Length, openSVerts.Count);
+            Assert.Equal(DxfVertex2dType.SplineControlVertex, openSVerts[0].VertexType);
+            Assert.All(openSVerts.Skip(1 + expectedOpenS.Length), v =>
+                Assert.Equal(DxfVertex2dType.SplineControlVertex, v.VertexType)
+            );
+            for (int i = 0; i < expectedOpenS.Length; i++)
+            {
+                DxfVertex2d v = openSVerts[i + 1];
+                Assert.Equal(
+                    expectedOpenS[i][3] == 1 ? DxfVertex2dType.CurveFitVertex : DxfVertex2dType.SplineFitVertex,
+                    v.VertexType
+                );
+                Assert.Equal(expectedOpenS[i][0], v.Position.X, 1E-9);
+                Assert.Equal(expectedOpenS[i][1], v.Position.Y, 1E-9);
+                Assert.Equal(expectedOpenS[i][2], v.Bulge, 1E-9);
+            }
+
+            // Straighten removes both f70=8 and f70=1 vertices and restores the frame with original handles.
+            openS.Straighten();
+            Assert.Equal(DxfPoly2dType.SimplePoly, openS.PolyType);
+            Assert.Equal(frameHandles, openS.Select(v => v.Handle).ToArray());
+            Assert.All(openS, v => Assert.Equal(DxfVertex2dType.SimpleVertex, v.VertexType));
+
+            // AutoCAD 2021 PEDIT Spline with SPLINETYPE=6, SPLINESEGS=-4 on tapered (0,500)-(100,500)-(100,550)-(0,580)
+            // with widths 1..2, 2..4, 4..6, 6..6: every vertex position, bulge, start width and end width matches to 1E-9.
+            DxfPolyline2d tapered = Plane(
+                db,
+                false,
+                new GeoPoint3(0, 500, 0),
+                new GeoPoint3(100, 500, 0),
+                new GeoPoint3(100, 550, 0),
+                new GeoPoint3(0, 580, 0)
+            );
+            Widths(tapered, 1, 2, 2, 4, 4, 6, 6, 6);
+
+            tapered.SplineFit(DxfPoly2dType.CubicSplinePoly, -4);
+
+            double[][] expectedTapered =
+            {
+                new[] { 0.0, 500.0, 0.116304776154642, 8, 1.0, 1.799625945871632 },
+                new[]
+                {
+                    29.20814723610659,
+                    497.4996317174784,
+                    0.117138399377851,
+                    1,
+                    1.799625945871632,
+                    2.593815292822571,
+                },
+                new[] { 56.25, 508.28125, 0.054201646758375, 8, 2.593815292822571, 3.185578894997679 },
+                new[]
+                {
+                    72.49671832353420,
+                    522.5565440891598,
+                    0.180676046935256,
+                    1,
+                    3.185578894997679,
+                    3.371949691481737,
+                },
+                new[] { 75.0, 528.75, 0.163865168982505, 8, 3.371949691481737, 3.569227394189686 },
+                new[]
+                {
+                    72.92871909587387,
+                    535.4880467318555,
+                    0.044112984629339,
+                    1,
+                    3.569227394189686,
+                    4.272676200632978,
+                },
+                new[] { 56.25, 554.84375, 0.087935928778374, 8, 4.272676200632978, 5.133223926867194 },
+                new[] { 30.45166548904012, 572.3408349353352, 0.087287654483652, 1, 5.133223926867194, 6.0 },
+                new[] { 0.0, 580.0, 0.0, 8, 6.0, 6.0 },
+            };
+            List<DxfVertex2d> taperedVerts = tapered.ToList();
+            Assert.Equal(4 + expectedTapered.Length, taperedVerts.Count);
+            for (int i = 0; i < expectedTapered.Length; i++)
+            {
+                DxfVertex2d v = taperedVerts[i + 1];
+                Assert.Equal(
+                    expectedTapered[i][3] == 1 ? DxfVertex2dType.CurveFitVertex : DxfVertex2dType.SplineFitVertex,
+                    v.VertexType
+                );
+                Assert.Equal(expectedTapered[i][0], v.Position.X, 1E-9);
+                Assert.Equal(expectedTapered[i][1], v.Position.Y, 1E-9);
+                Assert.Equal(expectedTapered[i][2], v.Bulge, 1E-9);
+                Assert.Equal(expectedTapered[i][4], v.StartWidth, 1E-9);
+                Assert.Equal(expectedTapered[i][5], v.EndWidth, 1E-9);
+            }
+
+            // AutoCAD 2021 PEDIT Spline with SPLINETYPE=6, SPLINESEGS=-4 on closed square (0,600)-(10,600)-(10,610)-(0,610):
+            // 32 curve vertices alternating f70=8 and f70=1, Area=67.78098042697130, Perimeter=29.20757742564676.
+            DxfPolyline2d closedCubic = Plane(
+                db,
+                true,
+                new GeoPoint3(0, 600, 0),
+                new GeoPoint3(10, 600, 0),
+                new GeoPoint3(10, 610, 0),
+                new GeoPoint3(0, 610, 0)
+            );
+            closedCubic.SplineFit(DxfPoly2dType.CubicSplinePoly, -4);
+            List<DxfVertex2d> closedCubicCurve = closedCubic.Skip(1).Take(32).ToList();
+            Assert.Equal(36, closedCubic.Count());
+            Assert.Equal(67.78098042697130, closedCubic.Area, 9);
+            Assert.Equal(29.20757742564676, closedCubic.Length, 9);
+            Assert.Equal(DxfVertex2dType.SplineFitVertex, closedCubicCurve[0].VertexType);
+            Assert.Equal(8.333333333333333, closedCubicCurve[0].Position.X, 1E-9);
+            Assert.Equal(601.6666666666666, closedCubicCurve[0].Position.Y, 1E-9);
+            Assert.Equal(0.057539481605911, closedCubicCurve[0].Bulge, 1E-9);
+            Assert.Equal(DxfVertex2dType.CurveFitVertex, closedCubicCurve[1].VertexType);
+            Assert.Equal(8.872945527551678, closedCubicCurve[1].Position.X, 1E-9);
+            Assert.Equal(602.3471529312811, closedCubicCurve[1].Position.Y, 1E-9);
+            Assert.Equal(0.054274567663476, closedCubicCurve[1].Bulge, 1E-9);
+
+            // AutoCAD 2021 PEDIT Spline with SPLINETYPE=5, SPLINESEGS=-3 on closed square (0,700)-(10,700)-(10,710)-(0,710):
+            // 24 curve vertices alternating f70=8 and f70=1.
+            DxfPolyline2d closedQuad = Plane(
+                db,
+                true,
+                new GeoPoint3(0, 700, 0),
+                new GeoPoint3(10, 700, 0),
+                new GeoPoint3(10, 710, 0),
+                new GeoPoint3(0, 710, 0)
+            );
+            closedQuad.SplineFit(DxfPoly2dType.QuadSplinePoly, -3);
+            List<DxfVertex2d> closedQuadCurve = closedQuad.Skip(1).Take(24).ToList();
+            Assert.Equal(28, closedQuad.Count());
+            Assert.Equal(DxfVertex2dType.SplineFitVertex, closedQuadCurve[0].VertexType);
+            Assert.Equal(5.0, closedQuadCurve[0].Position.X, 1E-9);
+            Assert.Equal(700.0, closedQuadCurve[0].Position.Y, 1E-9);
+            Assert.Equal(0.049388989021266, closedQuadCurve[0].Bulge, 1E-9);
+            Assert.Equal(DxfVertex2dType.CurveFitVertex, closedQuadCurve[1].VertexType);
+            Assert.Equal(6.629205522304347, closedQuadCurve[1].Position.X, 1E-9);
+            Assert.Equal(700.1613231383615, closedQuadCurve[1].Position.Y, 1E-9);
+            Assert.Equal(0.066719534980962, closedQuadCurve[1].Bulge, 1E-9);
         }
 
         [Fact]

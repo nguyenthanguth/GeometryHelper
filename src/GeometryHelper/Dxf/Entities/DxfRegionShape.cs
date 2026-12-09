@@ -121,7 +121,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The shape.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the outer curves or a curve is null.</exception>
         /// <exception cref="ArgumentException">Thrown when a curve is of a type that cannot bound a region (a spline, a ray, a
-        /// polyline of one vertex), a loop does not close, or the loops do not lie in one plane.</exception>
+        /// polyline of one vertex), a loop does not close, a loop intersects itself, or the loops do not lie in one plane.</exception>
         /// <example>
         /// A box 40 by 30 with a hole of radius 5: <c>DxfRegionShape.Create(new[] { box }, new[] { new[] { circle } },
         /// Tolerance.Default)</c> has area 1 121.46.
