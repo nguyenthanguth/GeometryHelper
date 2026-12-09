@@ -623,7 +623,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("60.0", groups.First(g => g.Key == 41).Value);
             Assert.True(at > 0);
             Assert.Equal(
-                "101=Embedded Object 70=1 10=1.0 20=0.0 30=0.0 11=10.0 21=100.0 31=0.0 40=60.0 41=0.0 42=0.0 43=0.0 71=1 72=2 44=28.0 45=4.0 73=0 74=0",
+                "101=Embedded Object 70=1 10=1.0 20=0.0 30=0.0 11=10.0 21=100.0 31=0.0 40=60.0 41=0.0 42=60.0 43=2.5 71=1 72=2 44=28.0 45=4.0 73=0 74=0",
                 Show(groups.Skip(at).ToList())
             );
             Assert.DoesNotContain(groups, g => g.Key == 1001 || g.Key == 1000);

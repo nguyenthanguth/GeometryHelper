@@ -876,7 +876,7 @@ namespace GeometryHelper.UnitTest.Dxf
                         "1040=9",
                         "1000=ACAD_MTEXT_COLUMN_INFO_END",
                     }.Concat(
-                        // R2000 writes the data of every MTEXT after it (AutoCAD 2021's R2000 file of a box of two columns).
+                        // R2000 writes the data of every MTEXT after it, followed by ACAD_MTEXT_DEFINED_HEIGHT for positive column height (AutoCAD 2021).
                         version != "AC1015"
                             ? new string[0]
                             : new[]
@@ -889,6 +889,10 @@ namespace GeometryHelper.UnitTest.Dxf
                                 "1070=74",
                                 "1070=0",
                                 "1000=MTEXTEND",
+                                "1000=ACAD_MTEXT_DEFINED_HEIGHT_BEGIN",
+                                "1070=46",
+                                "1040=7",
+                                "1000=ACAD_MTEXT_DEFINED_HEIGHT_END",
                             }
                     ),
                     data

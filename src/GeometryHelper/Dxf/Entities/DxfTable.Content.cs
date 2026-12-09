@@ -995,7 +995,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Orders handles by their numbers, then as written.</summary>
-        private static int CompareHandles(string a, string b)
+        internal static int CompareHandles(string a, string b)
         {
             bool aRead = ulong.TryParse(a, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong x);
             bool bRead = ulong.TryParse(b, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong y);
