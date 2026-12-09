@@ -274,7 +274,9 @@ namespace GeometryHelper.Dxf
         /// <paramref name="name"/>: if <paramref name="entities"/> reaches it through the merged block graph, renames it in
         /// <paramref name="source"/> to <c>&lt;own&gt;$0$</c> (raising the counter past any block of <paramref name="source"/>
         /// or any block of this drawing that reaches <paramref name="name"/>) to prevent a self-reference; otherwise leaves it
-        /// to be ignored as a duplicate of the bound block, matching AutoCAD 2021.
+        /// to be ignored as a duplicate of the bound block, matching AutoCAD 2021. One case departs on purpose: when
+        /// <c>&lt;own&gt;$0$</c> is already a block of <paramref name="source"/>, AutoCAD 2021 reuses that name and drops
+        /// the drawing's own block as a duplicate; here the counter moves on and both blocks are kept.
         /// </summary>
         private void RenameSelfNamedBlock(DxfDatabase source, List<DxfEntity> entities, string name)
         {
