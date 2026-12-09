@@ -3084,20 +3084,8 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfOsnapPointRef reference in list)
             {
-                foreach (
-                    string handle in new[]
-                    {
-                        reference.ViewportHandle,
-                        reference.ObjectHandle,
-                        reference.IntersectionObjectHandle,
-                    }
-                )
+                foreach (string handle in ReferencedHandles(reference))
                 {
-                    if (handle == null)
-                    {
-                        continue;
-                    }
-
                     if (!file.Database.TryGetObject(handle, out DxfDBObject tied) || tied.Item == null)
                     {
                         throw new ArgumentException(
@@ -3200,19 +3188,9 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfOsnapPointRef reference in assoc.PointReferences)
             {
-                foreach (
-                    string handle in new[]
-                    {
-                        reference.ViewportHandle,
-                        reference.ObjectHandle,
-                        reference.IntersectionObjectHandle,
-                    }
-                )
+                foreach (string handle in ReferencedHandles(reference))
                 {
-                    if (
-                        handle != null
-                        && !handles.Exists(h => string.Equals(h, handle, StringComparison.OrdinalIgnoreCase))
-                    )
+                    if (!handles.Exists(h => string.Equals(h, handle, StringComparison.OrdinalIgnoreCase)))
                     {
                         handles.Add(handle);
                     }
@@ -3220,6 +3198,28 @@ namespace GeometryHelper.Dxf
             }
 
             return handles;
+        }
+
+        /// <summary>The non-null handles named by a point reference and any chained last-point reference.</summary>
+        private static IEnumerable<string> ReferencedHandles(DxfOsnapPointRef reference)
+        {
+            for (DxfOsnapPointRef current = reference; current != null; current = current.LastPointReference)
+            {
+                if (current.ViewportHandle != null)
+                {
+                    yield return current.ViewportHandle;
+                }
+
+                if (current.ObjectHandle != null)
+                {
+                    yield return current.ObjectHandle;
+                }
+
+                if (current.IntersectionObjectHandle != null)
+                {
+                    yield return current.IntersectionObjectHandle;
+                }
+            }
         }
 
         /// <summary>Puts a DIMASSOC among the reactors of an object of the drawing, or takes it out; nothing for an object the drawing has not, or has erased.</summary>

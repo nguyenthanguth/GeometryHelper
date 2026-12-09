@@ -280,5 +280,131 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             Assert.Null(dimension.DimAssoc);
         }
+
+        [Fact]
+        public void AnXrefDimAssocWithGroups301And302_KeepsItsXrefHandlesWhenReadAndWrittenAnew()
+        {
+            DxfDatabase db = Drawing(out DxfLine line, out DxfRotatedDimension dimension);
+            dimension.SetDimAssoc(BothEnds(line));
+
+            // Replace the DIMASSOC body with AutoCAD 2021's exact Xref layout: group 301 after 91, group 302 after 92.
+            string dxf = db.ToText().Replace("\r\n", "\n");
+            string dimHandle = dimension.Handle;
+            string lineHandle = line.Handle;
+            int bodyAt = dxf.IndexOf("100\nAcDbDimAssoc\n", StringComparison.Ordinal);
+            Assert.True(bodyAt >= 0);
+            int bodyEnd = dxf.IndexOf("\n  0\n", bodyAt, StringComparison.Ordinal);
+            Assert.True(bodyEnd > bodyAt);
+
+            string xrefBody =
+                "100\nAcDbDimAssoc\n330\n"
+                + dimHandle
+                + "\n 90\n3\n 70\n0\n 71\n0\n"
+                + "  1\nAcDbOsnapPointRef\n 72\n6\n331\n"
+                + lineHandle
+                + "\n 73\n2\n 91\n0\n301\n155\n 40\n0.5\n 10\n0.0\n 20\n0.0\n 30\n0.0\n332\n"
+                + lineHandle
+                + "\n 74\n2\n 92\n0\n302\n156\n 75\n0\n"
+                + "  1\nAcDbOsnapPointRef\n 72\n1\n331\n"
+                + lineHandle
+                + "\n 73\n2\n 91\n0\n301\n155\n 40\n1.0\n 10\n0.0\n 20\n0.0\n 30\n2E+50\n 75\n0";
+            string withXref = dxf.Substring(0, bodyAt) + xrefBody + dxf.Substring(bodyEnd);
+
+            DxfDatabase parsed = DxfDatabase.Parse(withXref);
+            var read = (DxfRotatedDimension)parsed.GetObject(dimHandle);
+            DxfOsnapPointRef[] refs = read.DimAssoc.PointReferences.ToArray();
+            Assert.Equal(2, refs.Length);
+
+            // Re-writing through SetDimAssoc (and copying via WithViewport/WithLastPoint) must keep 301 and 302.
+            read.SetDimAssoc(refs);
+            string rewritten = parsed.ToText().Replace("\r\n", "\n");
+            Assert.Contains("331\n" + lineHandle + "\n 73\n2\n 91\n0\n301\n155\n 40\n0.5\n", rewritten);
+            Assert.Contains("332\n" + lineHandle + "\n 74\n2\n 92\n0\n302\n156\n 75\n0\n", rewritten);
+            Assert.Contains("331\n" + lineHandle + "\n 73\n2\n 91\n0\n301\n155\n 40\n1\n", rewritten);
+
+            var viewport = new DxfViewport();
+            parsed.PaperSpace.AppendEntity(viewport);
+            read.SetDimAssoc(new[] { refs[0].WithViewport(viewport.Handle), refs[1].WithLastPoint(refs[0]) });
+            string copied = parsed.ToText().Replace("\r\n", "\n");
+            Assert.Contains(
+                "331\n" + viewport.Handle + "\n331\n" + lineHandle + "\n 73\n2\n 91\n0\n301\n155\n",
+                copied
+            );
+            Assert.Contains(
+                "332\n" + viewport.Handle + "\n332\n" + lineHandle + "\n 74\n2\n 92\n0\n302\n156\n",
+                copied
+            );
+            Assert.Contains(
+                " 75\n1\n  1\nAcDbOsnapPointRef\n 72\n6\n331\n" + lineHandle + "\n 73\n2\n 91\n0\n301\n155\n",
+                copied
+            );
+        }
+
+        [Fact]
+        public void ALastPointReferenceObjectAndIntersection_ReceiveAndReleaseDimAssocReactors()
+        {
+            DxfDatabase db = Drawing(out DxfLine lineA, out DxfRotatedDimension dimension);
+            var lineB = new DxfLine(new GeoPoint3(50, -20, 0), new GeoPoint3(50, 20, 0));
+            var lineC = new DxfLine(new GeoPoint3(0, 40, 0), new GeoPoint3(50, 40, 0));
+            var upright = new DxfLine(new GeoPoint3(100, -20, 0), new GeoPoint3(100, 60, 0));
+            db.ModelSpace.AppendEntity(lineB);
+            db.ModelSpace.AppendEntity(lineC);
+            db.ModelSpace.AppendEntity(upright);
+
+            var crossing = new DxfOsnapPointRef(
+                0,
+                DxfOsnapType.Intersection,
+                lineA.Handle,
+                0,
+                0.5,
+                new GeoPoint3(50, 0, 0),
+                lineB.Handle
+            );
+            DxfOsnapPointRef foot = new DxfOsnapPointRef(
+                1,
+                DxfOsnapType.Perpendicular,
+                upright.Handle,
+                0,
+                0.25,
+                new GeoPoint3(100, 0, 0),
+                null
+            ).WithLastPoint(crossing);
+
+            DxfDimAssoc assoc = dimension.SetDimAssoc(new[] { crossing, foot });
+            Assert.Equal(new[] { assoc.Handle }, lineA.GetPersistentReactorIds());
+            Assert.Equal(new[] { assoc.Handle }, lineB.GetPersistentReactorIds());
+            Assert.Equal(new[] { assoc.Handle }, upright.GetPersistentReactorIds());
+
+            // Retie point 0 to lineC while point 1 keeps its LastPointReference to lineA and lineB:
+            // AutoCAD 2021 keeps the DIMASSOC reactor on lineA and lineB.
+            var startC = new DxfOsnapPointRef(0, DxfOsnapType.StartPoint, lineC.Handle, 0, 0.0, lineC.StartPoint, null);
+            dimension.SetDimAssoc(new[] { startC, foot });
+            Assert.Equal(new[] { assoc.Handle }, lineA.GetPersistentReactorIds());
+            Assert.Equal(new[] { assoc.Handle }, lineB.GetPersistentReactorIds());
+            Assert.Equal(new[] { assoc.Handle }, lineC.GetPersistentReactorIds());
+            Assert.Equal(new[] { assoc.Handle }, upright.GetPersistentReactorIds());
+
+            // Releasing the DIMASSOC removes its reactor from LastPointReference objects too.
+            dimension.ReleaseDimAssoc();
+            Assert.Empty(lineA.GetPersistentReactorIds());
+            Assert.Empty(lineB.GetPersistentReactorIds());
+            Assert.Empty(lineC.GetPersistentReactorIds());
+            Assert.Empty(upright.GetPersistentReactorIds());
+
+            // A LastPointReference naming a missing object is refused, leaving no DIMASSOC.
+            DxfOsnapPointRef badFoot = new DxfOsnapPointRef(
+                1,
+                DxfOsnapType.Perpendicular,
+                upright.Handle,
+                0,
+                0.25,
+                new GeoPoint3(100, 0, 0),
+                null
+            ).WithLastPoint(
+                new DxfOsnapPointRef(0, DxfOsnapType.StartPoint, "FFFF", 0, 0.0, new GeoPoint3(0, 0, 0), null)
+            );
+            Assert.Throws<ArgumentException>(() => dimension.SetDimAssoc(new[] { startC, badFoot }));
+            Assert.Null(dimension.DimAssoc);
+        }
     }
 }

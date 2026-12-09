@@ -1009,12 +1009,12 @@ namespace GeometryHelper.Dwg
 
             int mainSubentType = _data.BitLong();
             int mainGsMarker = _data.BitLong();
-            int xrefCount = Count(_data.BitLong(), 1);
-            var xrefIds = new List<ulong>(InitialCapacity(xrefCount));
+            int xrefCount = TextCount(_data.BitLong());
+            var xrefIds = new List<byte[]>(InitialCapacity(xrefCount));
 
             for (int i = 0; i < xrefCount; i++)
             {
-                xrefIds.Add(H());
+                xrefIds.Add(T());
             }
 
             double nearParam = _data.BitDouble();
@@ -1022,9 +1022,10 @@ namespace GeometryHelper.Dwg
             List<ulong> intIds = null;
             int intSubentType = 0;
             int intGsMarker = 0;
-            List<ulong> intXrefIds = null;
+            List<byte[]> intXrefIds = null;
 
-            if (osnapType == 6 || osnapType == 7)
+            // Intersection (6) and ApparentIntersection (11) carry a second intersection object; Insertion (7) does not.
+            if (osnapType == 6 || osnapType == 11)
             {
                 int intCount = Count(_data.BitLong(), 1);
                 intIds = new List<ulong>(InitialCapacity(intCount));
@@ -1036,12 +1037,12 @@ namespace GeometryHelper.Dwg
 
                 intSubentType = _data.BitLong();
                 intGsMarker = _data.BitLong();
-                int intXrefCount = Count(_data.BitLong(), 1);
-                intXrefIds = new List<ulong>(InitialCapacity(intXrefCount));
+                int intXrefCount = TextCount(_data.BitLong());
+                intXrefIds = new List<byte[]>(InitialCapacity(intXrefCount));
 
                 for (int i = 0; i < intXrefCount; i++)
                 {
-                    intXrefIds.Add(H());
+                    intXrefIds.Add(T());
                 }
             }
 
@@ -1066,9 +1067,9 @@ namespace GeometryHelper.Dwg
             _object.Add(73, mainSubentType);
             _object.Add(91, mainGsMarker);
 
-            foreach (ulong id in xrefIds)
+            foreach (byte[] id in xrefIds)
             {
-                _object.Add(301, id.ToString("X", CultureInfo.InvariantCulture));
+                _object.Add(301, id);
             }
 
             _object.Add(40, nearParam);
@@ -1084,9 +1085,9 @@ namespace GeometryHelper.Dwg
                 _object.Add(74, intSubentType);
                 _object.Add(92, intGsMarker);
 
-                foreach (ulong id in intXrefIds)
+                foreach (byte[] id in intXrefIds)
                 {
-                    _object.Add(302, id.ToString("X", CultureInfo.InvariantCulture));
+                    _object.Add(302, id);
                 }
             }
 
@@ -1096,6 +1097,18 @@ namespace GeometryHelper.Dwg
             {
                 ReadOsnapPointRef(depth + 1);
             }
+        }
+
+        private int TextCount(long count)
+        {
+            long available = R2007Plus ? (_strings == null ? 0 : _strings.Remaining) : _data.Remaining;
+
+            if (count < 0 || count > available)
+            {
+                throw new FormatException("The object names more values than it has room for.");
+            }
+
+            return (int)count;
         }
     }
 }

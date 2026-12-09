@@ -1066,18 +1066,19 @@ namespace GeometryHelper.Dwg
 
             _data.BitLong(r.Int(73));
             _data.BitLong(r.Int(91));
-            List<ulong> xrefIds = WrittenHandles(r, 301);
+            List<string> xrefIds = r.Each(301);
             _data.BitLong(xrefIds.Count);
 
-            foreach (ulong id in xrefIds)
+            foreach (string id in xrefIds)
             {
-                H(4, id);
+                T(id.Trim());
             }
 
             _data.BitDouble(r.Double(40));
             _data.Point3(r.Point(10));
 
-            if (osnapType == 6 || osnapType == 7)
+            // Intersection (6) and ApparentIntersection (11) carry a second intersection object; Insertion (7) does not.
+            if (osnapType == 6 || osnapType == 11)
             {
                 List<ulong> intIds = WrittenHandles(r, 332);
                 _data.BitLong(intIds.Count);
@@ -1089,12 +1090,12 @@ namespace GeometryHelper.Dwg
 
                 _data.BitLong(r.Int(74));
                 _data.BitLong(r.Int(92));
-                List<ulong> intXrefIds = WrittenHandles(r, 302);
+                List<string> intXrefIds = r.Each(302);
                 _data.BitLong(intXrefIds.Count);
 
-                foreach (ulong id in intXrefIds)
+                foreach (string id in intXrefIds)
                 {
-                    H(4, id);
+                    T(id.Trim());
                 }
             }
 
