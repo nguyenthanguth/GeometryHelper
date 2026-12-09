@@ -1844,6 +1844,8 @@ namespace GeometryHelper.Dxf
                                 ? value
                                 : fallback;
 
+                        double prior = Real(42, 0.0);
+
                         if (
                             AddTextStyle(
                                 name,
@@ -1852,7 +1854,8 @@ namespace GeometryHelper.Dxf
                                 Real(41, 1.0),
                                 Real(50, 0.0),
                                 read.Text(3) ?? string.Empty,
-                                read.Text(4) ?? string.Empty
+                                read.Text(4) ?? string.Empty,
+                                prior > 0.0 ? prior : (double?)null
                             ) != null
                         )
                         {
@@ -8133,8 +8136,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Adds a STYLE record of a text style made in code, as AutoCAD writes one: its name, flags, fixed height, width, slant
-        /// in degrees, generation flags 0, the last height 2.5, its font's file and its big font's; null where the file has no
-        /// text style table.
+        /// in degrees, generation flags 0, the last height (group 42: <paramref name="priorSize"/> when positive, else
+        /// <paramref name="height"/> when positive, else <c>$TEXTSIZE</c> when positive, else 2.5), its font's file and its big
+        /// font's; null where the file has no text style table.
         /// </summary>
         internal DxfItem AddTextStyle(
             string name,
@@ -8143,9 +8147,14 @@ namespace GeometryHelper.Dxf
             double width,
             double obliqueDegrees,
             string font,
-            string bigFont
+            string bigFont,
+            double? priorSize = null
         )
         {
+            double lastHeight =
+                priorSize.HasValue && priorSize.Value > 0.0 && Guard.IsFinite(priorSize.Value) ? priorSize.Value
+                : height > 0.0 && Guard.IsFinite(height) ? height
+                : DefaultPriorSize();
             return AddTableRecord("STYLE", "AcDbTextStyleTableRecord", b =>
             {
                 b.Group(2, name);
@@ -8154,10 +8163,34 @@ namespace GeometryHelper.Dxf
                 b.Group(41, Numbers.Exact(width + 0.0));
                 b.Group(50, Numbers.Exact(obliqueDegrees + 0.0));
                 b.Group(71, "0");
-                b.Group(42, "2.5");
+                b.Group(42, Numbers.Exact(lastHeight + 0.0));
                 b.Group(3, font);
                 b.Group(4, bigFont);
             });
+        }
+
+        /// <summary>The default last height (group 42) of a variable-height STYLE: positive <c>$TEXTSIZE</c>, else 2.5.</summary>
+        private double DefaultPriorSize()
+        {
+            IReadOnlyList<DxfTypedValue> groups = HeaderOf("$TEXTSIZE");
+
+            if (groups != null)
+            {
+                foreach (DxfTypedValue group in groups)
+                {
+                    if (
+                        group.TypeCode == 40
+                        && Numbers.TryRead(group.Value, out double size)
+                        && Guard.IsFinite(size)
+                        && size > 0.0
+                    )
+                    {
+                        return size;
+                    }
+                }
+            }
+
+            return 2.5;
         }
 
         /// <summary>

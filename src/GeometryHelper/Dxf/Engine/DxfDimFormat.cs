@@ -720,8 +720,10 @@ namespace GeometryHelper.Dxf
         private static decimal Exact(double value) => (decimal)value;
 
         /// <summary>
-        /// The noughts left out of a decimal written with a point, as ezdxf leaves them out: nought itself as 0 where either is
-        /// left out; the leading noughts, so that 0.50 is .50; the trailing ones and the point after them, so that 12.50 is 12.5.
+        /// The noughts left out of a decimal written with a point, as AutoCAD 2021 leaves them out: leading suppression alone on
+        /// a zero value with decimals leaves the decimal part (<c>0.0000</c> is <c>.0000</c>), while trailing suppression or no
+        /// decimal point leaves <c>0</c>; non-zero leading zeros are dropped (<c>0.50</c> is <c>.50</c>) and trailing zeros with
+        /// their point are dropped (<c>12.50</c> is <c>12.5</c>).
         /// </summary>
         private static string Zeros(string text, bool leading, bool trailing)
         {
@@ -732,7 +734,7 @@ namespace GeometryHelper.Dxf
 
             if (!HasValue(text))
             {
-                return "0";
+                return !trailing && text.IndexOf('.') >= 0 ? text.TrimStart('0') : "0";
             }
 
             if (leading)
