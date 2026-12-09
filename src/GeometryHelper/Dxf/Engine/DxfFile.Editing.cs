@@ -2713,7 +2713,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// A copy of this file opened from its raw saved bytes, keeping its code page, mark and line endings verbatim
-        /// so save-time adjustments never change the in-memory drawing.
+        /// so save-time adjustments never change the in-memory drawing. Unlike <see cref="CopyFromBytes"/> (which
+        /// returns null for non-UTF-8 code pages, BOMs or decode warnings), this works for every opened file.
         /// </summary>
         internal DxfFile CopyRaw()
         {

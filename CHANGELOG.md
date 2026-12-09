@@ -6,7 +6,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**FIXED.** Saving a drawing opened from a DWG whose unread object types were skipped by `DwgReader` as DXF (`DxfDatabase.Save`, in the drawing's own version or converted to another) now omits dictionary entries (`DICTIONARY` and `ACDBDICTIONARYWDFLT`) that point at those skipped handles without changing the in-memory drawing, so the saved DXF reopens with `Audit(false)` finding no dangling entries (all 13 affected AutoCAD 2021 sample DWGs — 178 entries in all, including 27 in `Annotation - Metric.dwg`, 6 in `Floor Plan Sample.dwg` and 1 in `Tower.dwg` — now round-trip to DXF with 0 new audit findings, matching `DwgWriter` and AutoCAD 2021 `AUDIT`), while drawings without skipped objects keep identical bytes.
+**FIXED.** Saving a drawing opened from a DWG with unread object types to DXF (`DxfDatabase.Save`) now omits dictionary entries pointing at skipped handles without changing the open drawing (for example removing 27 dangling entries on AutoCAD 2021's `Annotation - Metric.dwg`, so the saved DXF audits with 0 new errors).
 
 **FIXED.** `DxfDatabase.Audit` finds, and `Audit(true)` and `Recover` remove, dictionary entries pointing at handles no live record holds (keeping handles skipped by `DwgReader` for unread DWG classes, as on AutoCAD 2021's `Annotation - Metric.dwg` with 27 skipped objects); `DxfRepairReport.ErasedCount` and `DxfRepair` (`Action`, `IsFixable`, `ObjectType`, `EntryName`, `TargetHandle`) report each finding.
 

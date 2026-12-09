@@ -1160,14 +1160,23 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains("SKIPPED_OBJ", inMemoryBefore);
             Assert.Empty(opened.Audit(false).Repairs);
 
-            // Save as DXF (default stream, explicit same-version, cross-version AC1032): every reopened DXF audits 0.
+            // Save as DXF (default stream twice, explicit same-version, cross-version AC1032): every reopened DXF audits 0
+            // and repeated saves produce identical bytes.
+            byte[] firstSave;
             using (var saved = new MemoryStream())
             {
                 opened.Save(saved);
+                firstSave = saved.ToArray();
                 saved.Position = 0;
                 DxfDatabase reopened = DxfDatabase.Open(saved);
                 Assert.Empty(reopened.Audit(false).Repairs);
                 Assert.DoesNotContain("SKIPPED_OBJ", reopened.ToText());
+            }
+
+            using (var savedAgain = new MemoryStream())
+            {
+                opened.Save(savedAgain);
+                Assert.Equal(firstSave, savedAgain.ToArray());
             }
 
             using (var savedSame = new MemoryStream())
