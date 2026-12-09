@@ -21,7 +21,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Whether any record in <paramref name="records"/> is an <c>ATTDEF</c> or <c>ATTRIB</c> carrying an inline
-        /// embedded MTEXT (group code 101). Shared by <see cref="DxfFile"/> and <see cref="Dwg.DwgWriter"/>.
+        /// embedded MTEXT (group code 101). Used by <see cref="Dwg.DwgWriter"/>; <see cref="DxfFile"/> scans its section
+        /// slots directly using <see cref="IsMTextAttributeEntity"/> and <see cref="EmbeddedMTextGroupCode"/> to avoid
+        /// allocating a record list on save.
         /// </summary>
         internal static bool HasEmbeddedMTextAttribute<TRecord>(
             IEnumerable<TRecord> records,
