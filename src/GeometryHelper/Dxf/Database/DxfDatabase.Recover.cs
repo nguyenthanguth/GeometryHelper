@@ -113,7 +113,13 @@ namespace GeometryHelper.Dxf
             using (var saved = new MemoryStream())
             {
                 File.Save(saved);
-                recovery = DxfRecovery.RunAudit(saved.GetBuffer(), (int)saved.Length, fix, repairs);
+                recovery = DxfRecovery.RunAudit(
+                    saved.GetBuffer(),
+                    (int)saved.Length,
+                    fix,
+                    repairs,
+                    File.SkippedHandles
+                );
             }
 
             if (fix && (recovery.RecordEdits.Count > 0 || recovery.NewHandseed != 0))

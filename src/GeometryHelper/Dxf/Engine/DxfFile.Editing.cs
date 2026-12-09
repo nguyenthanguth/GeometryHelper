@@ -2712,19 +2712,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A copy of this file opened from its raw saved bytes, keeping its code page, mark and line endings verbatim
-        /// so save-time adjustments never change the in-memory drawing.
-        /// </summary>
-        internal DxfFile CopyRaw()
-        {
-            using (var saved = new MemoryStream(_length))
-            {
-                Save(saved);
-                return Open(saved.GetBuffer(), (int)saved.Length);
-            }
-        }
-
-        /// <summary>
         /// The ACAD_TABLEs of the handles given among the entities of the ENTITIES section of a file as it was read, found in
         /// its records alone, in one pass: the drawing's entities are not made and no other entity's handle read, which for a
         /// drawing of 100 000 entities is the most of what finding one table by its handle costs. Each is given a space of its

@@ -1282,6 +1282,172 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        [Fact]
+        public void ObjectOwnedBySkippedDwgHandle_GivesNoBadOwnerInAudit_WhileTrulyMissingOwnerStillReportsBadOwner()
+        {
+            BuildR2000DwgWithUnreadClass("EEE1", "SKIPPED_OBJ", out List<string> recs, out _, out _);
+
+            // Add an extension DICTIONARY EEE3 whose owner (group 330) is the skipped object EEE1.
+            recs.Insert(recs.Count - 2, "  0\nDICTIONARY\n  5\nEEE3\n330\nEEE1\n100\nAcDbDictionary\n281\n1\n");
+            byte[] dwg = DwgWriter.ToDwg(string.Concat(recs), "AC1015");
+            RenameR2000DwgClass(dwg, "XRECORD", "UNREADX");
+
+            DxfDatabase opened = DwgReader.Open(new MemoryStream(dwg, false));
+            string openedLf = opened.ToText().Replace("\r\n", "\n");
+            Assert.DoesNotContain("0\nUNREADX\n", openedLf);
+            Assert.Contains("5\nEEE3\n330\nEEE1\n", openedLf);
+            Assert.Empty(opened.Audit(false).Repairs);
+            Assert.Empty(opened.Audit(true).Repairs);
+
+            // Negative control: a second DICTIONARY EEE4 owned by truly missing EEE2 (absent from the DWG object map)
+            // still reports BadOwner while EEE3 owned by skipped EEE1 is accepted as live.
+            recs.Insert(
+                recs.Count - 2,
+                "  0\nXRECORD\n  5\nEEE2\n330\n"
+                    + ValueOf(recs[Nth(recs, "DICTIONARY", 1)], 5)
+                    + "\n100\nAcDbXrecord\n280\n1\n  1\ngone\n"
+            );
+            recs.Insert(recs.Count - 2, "  0\nDICTIONARY\n  5\nEEE4\n330\nEEE2\n100\nAcDbDictionary\n281\n1\n");
+            byte[] dwgWithMissing = DwgWriter.ToDwg(string.Concat(recs), "AC1015");
+            RenameR2000DwgClass(dwgWithMissing, "XRECORD", "UNREADX");
+
+            DwgContainer container = DwgContainer.Read(dwgWithMissing);
+            Assert.Equal(1, container.ObjectMap.RemoveAll(pair => pair.Key == 0xEEE2UL));
+            byte[] dxfBytes = DwgTranscoder.ToDxfBuffer(container, out int dxfLen, out HashSet<ulong> skipped);
+            DxfDatabase openedWithMissing = DxfDatabase.Open(dxfBytes, dxfLen);
+            openedWithMissing.File.SetSkippedHandles(skipped);
+
+            DxfRepair finding = Assert.Single(openedWithMissing.Audit(false).Repairs);
+            Assert.Equal(DxfRepairKind.BadOwner, finding.Kind);
+            Assert.Equal("EEE4", finding.Handle);
+            Assert.Equal("EEE2", finding.TargetHandle);
+        }
+
+        [Fact]
+        public void DwgWithReactorAndXData1005ToSkippedHandle_SavedAsDxf_DropsReactorOnlyAndAuditsClean()
+        {
+            var made = new DxfDatabase("AC1015");
+            var lineSolo = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0));
+            var lineMixed = new DxfLine(new GeoPoint3(0, 5, 0), new GeoPoint3(10, 5, 0));
+            made.ModelSpace.AppendEntity(lineSolo);
+            made.ModelSpace.AppendEntity(lineMixed);
+            lineSolo.XData = new[] { new DxfTypedValue(1001, "TESTAPP"), new DxfTypedValue(1005, "EEE1") };
+            string soloHandle = lineSolo.Handle;
+            string mixedHandle = lineMixed.Handle;
+
+            string dxf = made.ToText();
+            if (!dxf.Contains("\nXRECORD\n"))
+            {
+                int classesEnd = dxf.IndexOf(
+                    "  0\nENDSEC\n",
+                    dxf.IndexOf("  2\nCLASSES\n", StringComparison.Ordinal),
+                    StringComparison.Ordinal
+                );
+                dxf = dxf.Insert(
+                    classesEnd,
+                    "  0\nCLASS\n  1\nXRECORD\n  2\nAcDbXrecord\n  3\nObjectDBX Classes\n 90\n0\n280\n0\n281\n0\n"
+                );
+            }
+
+            List<string> recs = Records(dxf);
+            int groupDict = Nth(recs, "DICTIONARY", 1);
+            string groupHandle = ValueOf(recs[groupDict], 5);
+            SetHandseed(recs, "FFFF");
+            recs[groupDict] = recs[groupDict] + "  3\nSKIPPED_OBJ\n350\nEEE1\n";
+            recs.Insert(
+                recs.Count - 2,
+                "  0\nXRECORD\n  5\nEEE1\n330\n" + groupHandle + "\n100\nAcDbXrecord\n280\n1\n  1\ndata\n"
+            );
+
+            // Inject {ACAD_REACTORS on lineSolo (only EEE1 -> whole brace group must be dropped) and on lineMixed
+            // (EEE1 + live groupHandle -> only 330 EEE1 dropped, brace group and live reactor kept).
+            int soloIdx = recs.FindIndex(r =>
+                r.StartsWith("  0\nLINE\n", StringComparison.Ordinal) && ValueOf(r, 5) == soloHandle
+            );
+            int mixedIdx = recs.FindIndex(r =>
+                r.StartsWith("  0\nLINE\n", StringComparison.Ordinal) && ValueOf(r, 5) == mixedHandle
+            );
+            Assert.True(soloIdx >= 0 && mixedIdx >= 0);
+            recs[soloIdx] = recs[soloIdx]
+                .Replace(
+                    "  5\n" + soloHandle + "\n",
+                    "  5\n" + soloHandle + "\n102\n{ACAD_REACTORS\n330\nEEE1\n102\n}\n"
+                );
+            recs[mixedIdx] = recs[mixedIdx]
+                .Replace(
+                    "  5\n" + mixedHandle + "\n",
+                    "  5\n" + mixedHandle + "\n102\n{ACAD_REACTORS\n330\nEEE1\n330\n" + groupHandle + "\n102\n}\n"
+                );
+
+            byte[] dwg = DwgWriter.ToDwg(string.Concat(recs), "AC1015");
+            RenameR2000DwgClass(dwg, "XRECORD", "UNREADX");
+
+            DxfDatabase opened = DwgReader.Open(new MemoryStream(dwg, false));
+            string inMemoryBefore = opened.ToText();
+            string inMemoryLf = inMemoryBefore.Replace("\r\n", "\n");
+            Assert.Contains("102\n{ACAD_REACTORS\n330\nEEE1\n", inMemoryLf);
+            Assert.Contains("1005\nEEE1\n", inMemoryLf);
+            Assert.Empty(opened.Audit(false).Repairs);
+
+            byte[] savedFirst;
+            using (var ms = new MemoryStream())
+            {
+                opened.Save(ms);
+                savedFirst = ms.ToArray();
+            }
+
+            // Saving a second time writes identical bytes.
+            using (var ms2 = new MemoryStream())
+            {
+                opened.Save(ms2);
+                Assert.Equal(savedFirst, ms2.ToArray());
+            }
+
+            foreach (string targetVersion in new[] { null, "AC1015", "AC1032" })
+            {
+                using (var ms = new MemoryStream())
+                {
+                    if (targetVersion == null)
+                    {
+                        opened.Save(ms);
+                    }
+                    else
+                    {
+                        opened.Save(ms, targetVersion);
+                    }
+
+                    ms.Position = 0;
+                    DxfDatabase reopened = DxfDatabase.Open(ms);
+                    Assert.Empty(reopened.Audit(false).Repairs);
+
+                    string savedLf = reopened.ToText().Replace("\r\n", "\n");
+                    Assert.DoesNotContain("SKIPPED_OBJ", savedLf);
+                    Assert.DoesNotContain("330\nEEE1\n", savedLf);
+                    Assert.Contains("1005\nEEE1\n", savedLf);
+
+                    List<DxfLine> lines = reopened.ModelSpace.OfType<DxfLine>().ToList();
+                    Assert.Equal(2, lines.Count);
+                    Assert.Empty(lines[0].GetPersistentReactorIds());
+                    Assert.Contains(lines[0].XData, tv => tv.TypeCode == 1005 && tv.Value == "EEE1");
+
+                    string keptReactor = Assert.Single(lines[1].GetPersistentReactorIds());
+                    Assert.Equal(groupHandle, keptReactor, ignoreCase: true);
+
+                    // The solo line's empty {ACAD_REACTORS} brace group was dropped completely; the mixed line keeps its brace group.
+                    Assert.DoesNotContain(reopened.File.GroupsOf(lines[0].Item), g =>
+                        g.TypeCode == 102 && g.Value == "{ACAD_REACTORS"
+                    );
+                    Assert.Contains(reopened.File.GroupsOf(lines[1].Item), g =>
+                        g.TypeCode == 102 && g.Value == "{ACAD_REACTORS"
+                    );
+                }
+            }
+
+            // In-memory drawing is never modified by saving.
+            Assert.Equal(inMemoryBefore, opened.ToText());
+            Assert.Empty(opened.Audit(false).Repairs);
+        }
+
         private static byte[] BuildR2000DwgWithUnreadClass(
             string xrecHandle,
             string entryName,

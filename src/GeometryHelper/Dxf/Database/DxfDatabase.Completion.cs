@@ -7,19 +7,18 @@ namespace GeometryHelper.Dxf
     {
         /// <summary>
         /// The drawing's file as it is saved when it holds tables or table styles written in this session that AutoCAD 2021 would
-        /// have to build the round trip of when it reads the file, embedded multiline attributes downgraded for pre-R2018 DXF, or
-        /// dictionary entries pointing at unread DWG object handles left out by <see cref="Dwg.DwgReader"/> (omitted from the
-        /// saved DXF so the saved file holds no dangling entries): a copy of the file with those adjustments applied. The drawing
-        /// itself is not changed. Null where nothing needs to be adjusted (so drawings without skipped objects keep identical bytes).
+        /// have to build the round trip of when it reads the file, or embedded multiline attributes downgraded for pre-R2018 DXF:
+        /// a copy of the file with those adjustments applied. The drawing itself is not changed. Null where nothing needs to be
+        /// adjusted; dictionary entries and persistent reactors pointing at unread DWG handles are filtered directly as the file
+        /// is streamed out.
         /// </summary>
         private DxfFile Completed(int target = 0)
         {
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
             bool needTables = File.Supports(1021);
-            bool needSkipped = File.HasSkippedHandles;
             bool mayNeedMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032;
 
-            if (!needTables && !needSkipped && !mayNeedMlatt)
+            if (!needTables && !mayNeedMlatt)
             {
                 return null;
             }
@@ -41,7 +40,7 @@ namespace GeometryHelper.Dxf
 
             bool needMlatt = mayNeedMlatt && File.HasEmbeddedMTextAttribute();
 
-            if (!needTables && !needSkipped && !needMlatt)
+            if (!needTables && !needMlatt)
             {
                 _completedAt = File.EditCount;
                 _completedTarget = effectiveTarget;
@@ -51,20 +50,14 @@ namespace GeometryHelper.Dxf
 
             DxfFile made = needTables ? Complete() : null;
 
-            if (needSkipped && (made ?? File).HasSkippedDictionaryEntries(File.SkippedHandles))
-            {
-                if (made == null)
-                {
-                    made = File.CopyRaw();
-                }
-
-                made.RemoveSkippedDictionaryEntries(File.SkippedHandles);
-            }
-
             if (needMlatt)
             {
+                DxfFile source = made ?? File;
+                string text = File.HasSkippedHandles
+                    ? source.ToTextWithoutSkipped(File.SkippedHandles)
+                    : source.ToText();
                 byte[] converted = DxfVersionConverter.ConvertToBytes(
-                    (made ?? File).ToText(),
+                    text,
                     effectiveTarget,
                     null,
                     FontSearchPath,
