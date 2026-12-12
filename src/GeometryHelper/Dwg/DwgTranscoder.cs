@@ -1421,6 +1421,7 @@ namespace GeometryHelper.Dwg
         {
             _dxf.Write(0, "SECTION");
             _dxf.Write(2, "HEADER");
+            DwgSummaryInfo.Fields summaryFields = DwgSummaryInfo.Read(_container.SummaryInfo, _version >= 1021);
 
             foreach (string entry in HeaderOrder.Split(';'))
             {
@@ -1474,6 +1475,19 @@ namespace GeometryHelper.Dwg
                         value = drag != 0 ? (object)drag : null;
                         break;
                     }
+                    case "HYPERLINKBASE":
+                    {
+                        object headerHyperlink = _header.Get(name);
+                        value =
+                            headerHyperlink is byte[] bytes && bytes.Length > 0
+                                ? headerHyperlink
+                                : (
+                                    summaryFields != null && summaryFields.Texts[7].Length > 0
+                                        ? summaryFields.Texts[7]
+                                        : headerHyperlink
+                                );
+                        break;
+                    }
                     default:
                         value = _header.Get(name);
                         break;
@@ -1507,7 +1521,7 @@ namespace GeometryHelper.Dwg
                 // The properties of a drawing of R2004 or later follow the code page, as AutoCAD writes them.
                 if (name == "DWGCODEPAGE")
                 {
-                    WriteSummaryInfo();
+                    WriteSummaryInfo(summaryFields);
                 }
             }
 
@@ -1518,12 +1532,11 @@ namespace GeometryHelper.Dwg
         /// The properties the section <c>AcDb:SummaryInfo</c> holds, as the variables of the header AutoCAD writes them in:
         /// <c>$TITLE</c>, <c>$SUBJECT</c>, <c>$AUTHOR</c>, <c>$KEYWORDS</c>, <c>$COMMENTS</c>, <c>$LASTSAVEDBY</c> and
         /// <c>$REVISIONNUMBER</c>, each where it is not empty, then a <c>$CUSTOMPROPERTYTAG</c> and a <c>$CUSTOMPROPERTY</c> for
-        /// each custom property. The base of the hyperlinks is the header's own <c>$HYPERLINKBASE</c>.
+        /// each custom property. The base of the hyperlinks (<c>fields.Texts[7]</c>) fills <c>$HYPERLINKBASE</c> when the header's
+        /// own value is empty.
         /// </summary>
-        private void WriteSummaryInfo()
+        private void WriteSummaryInfo(DwgSummaryInfo.Fields fields)
         {
-            DwgSummaryInfo.Fields fields = DwgSummaryInfo.Read(_container.SummaryInfo, _version >= 1021);
-
             if (fields == null)
             {
                 return;

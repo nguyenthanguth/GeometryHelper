@@ -16,6 +16,41 @@ namespace GeometryHelper.Dxf
 
         private static readonly int[] TextCodes = { 2, 3, 4, 6, 7, 8, 9 };
 
+        /// <summary>
+        /// The header variables AutoCAD writes the texts of the drawing's properties in from R2004 on, in the order of
+        /// <see cref="TextCodes"/>: title, subject, author, comments, keywords, who saved it last, revision.
+        /// </summary>
+        internal static readonly string[] HeaderTexts =
+        {
+            "$TITLE",
+            "$SUBJECT",
+            "$AUTHOR",
+            "$COMMENTS",
+            "$KEYWORDS",
+            "$LASTSAVEDBY",
+            "$REVISIONNUMBER",
+        };
+
+        /// <summary>
+        /// The indices into <see cref="HeaderTexts"/> in the order AutoCAD writes them after <c>$DWGCODEPAGE</c>:
+        /// title, subject, author, keywords, comments, who saved it last, revision.
+        /// </summary>
+        internal static readonly int[] HeaderTextOrder = { 0, 1, 2, 4, 3, 5, 6 };
+
+        /// <summary>The header variables that hold drawing and custom properties from R2004 on.</summary>
+        internal static readonly string[] SummaryVariables =
+        {
+            "$TITLE",
+            "$SUBJECT",
+            "$AUTHOR",
+            "$KEYWORDS",
+            "$COMMENTS",
+            "$LASTSAVEDBY",
+            "$REVISIONNUMBER",
+            "$CUSTOMPROPERTYTAG",
+            "$CUSTOMPROPERTY",
+        };
+
         internal static readonly DxfDatabaseSummaryInfo Empty = new DxfDatabaseSummaryInfo(
             new string[7],
             string.Empty,
@@ -178,23 +213,31 @@ namespace GeometryHelper.Dxf
 
                 if (at >= 0 && texts[at] == null)
                 {
-                    texts[at] = group.Value;
+                    texts[at] = DxfReader.Carets(group.Value);
                 }
                 else if (group.TypeCode == 1 && ++ones == 2)
                 {
-                    hyperlinkBase = group.Value;
+                    hyperlinkBase = DxfReader.Carets(group.Value);
                 }
                 else if (group.TypeCode >= 300 && group.TypeCode <= 309)
                 {
                     int equals = group.Value.IndexOf('=');
                     string name = equals < 0 ? group.Value : group.Value.Substring(0, equals);
-                    Add(custom, name, equals < 0 ? string.Empty : group.Value.Substring(equals + 1));
+                    Add(
+                        custom,
+                        DxfReader.Carets(name),
+                        equals < 0 ? string.Empty : DxfReader.Carets(group.Value.Substring(equals + 1))
+                    );
                 }
             }
 
             for (int k = 0; listAt >= 0 && k < count; k++)
             {
-                Add(custom, data[listAt + 1 + 2 * k].Value, data[listAt + 2 + 2 * k].Value);
+                Add(
+                    custom,
+                    DxfReader.Carets(data[listAt + 1 + 2 * k].Value),
+                    DxfReader.Carets(data[listAt + 2 + 2 * k].Value)
+                );
             }
 
             for (int i = listAt + 1 + 2 * count; listAt >= 0 && i < data.Count && data[i].TypeCode == 300; i++)
@@ -202,8 +245,8 @@ namespace GeometryHelper.Dxf
                 int equals = data[i].Value.IndexOf('=');
                 Add(
                     custom,
-                    equals < 0 ? data[i].Value : data[i].Value.Substring(0, equals),
-                    equals < 0 ? string.Empty : data[i].Value.Substring(equals + 1)
+                    DxfReader.Carets(equals < 0 ? data[i].Value : data[i].Value.Substring(0, equals)),
+                    equals < 0 ? string.Empty : DxfReader.Carets(data[i].Value.Substring(equals + 1))
                 );
             }
 
@@ -331,7 +374,7 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < 7; i++)
             {
-                data.Add(new DxfTypedValue(TextCodes[i], _texts[i]));
+                data.Add(new DxfTypedValue(TextCodes[i], DxfReader.InCaretForm(_texts[i])));
             }
 
             for (int i = 0; i < 10; i++)
@@ -339,7 +382,11 @@ namespace GeometryHelper.Dxf
                 data.Add(
                     new DxfTypedValue(
                         300 + i,
-                        i < CustomProperties.Count ? CustomProperties[i].Key + "=" + CustomProperties[i].Value : "="
+                        i < CustomProperties.Count
+                            ? DxfReader.InCaretForm(CustomProperties[i].Key)
+                                + "="
+                                + DxfReader.InCaretForm(CustomProperties[i].Value)
+                            : "="
                     )
                 );
             }
@@ -349,7 +396,7 @@ namespace GeometryHelper.Dxf
                 data.Add(new DxfTypedValue(40 + i, times[i]));
             }
 
-            data.Add(new DxfTypedValue(1, HyperlinkBase));
+            data.Add(new DxfTypedValue(1, DxfReader.InCaretForm(HyperlinkBase)));
             data.Add(
                 new DxfTypedValue(
                     90,
@@ -359,7 +406,14 @@ namespace GeometryHelper.Dxf
 
             for (int i = 10; i < CustomProperties.Count; i++)
             {
-                data.Add(new DxfTypedValue(300, CustomProperties[i].Key + "=" + CustomProperties[i].Value));
+                data.Add(
+                    new DxfTypedValue(
+                        300,
+                        DxfReader.InCaretForm(CustomProperties[i].Key)
+                            + "="
+                            + DxfReader.InCaretForm(CustomProperties[i].Value)
+                    )
+                );
             }
 
             data.AddRange(rest);

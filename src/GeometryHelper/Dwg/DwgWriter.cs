@@ -274,12 +274,21 @@ namespace GeometryHelper.Dwg
                 && r.Body.Exists(g => g.Key == 3 && g.Value.Trim() == DxfVersionConverter.MTextAttributeEntry)
             );
 
+        private static bool HasDwgProps(DwgDrawing drawing) =>
+            drawing.Objects.Exists(r =>
+                r.Type == "DICTIONARY"
+                && r.Body.Exists(g =>
+                    g.Key == 3 && string.Equals(g.Value.Trim(), "DWGPROPS", StringComparison.OrdinalIgnoreCase)
+                )
+            );
+
         private static bool NeedsPostParseConversion(DwgDrawing drawing, int source, int target) =>
             source >= DxfVersions.Number("AC1015")
             && (
                 (target < 1027 && HasListedVisualStyle(drawing))
                 || (target < 1032 && HasEmbeddedAttribute(drawing))
                 || (target >= 1032 && source < 1032 && HasAcadMlatt(drawing))
+                || (target >= 1018 && source < 1018 && HasDwgProps(drawing))
             );
 
         private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)

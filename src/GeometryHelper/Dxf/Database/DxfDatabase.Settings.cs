@@ -700,11 +700,11 @@ namespace GeometryHelper.Dxf
 
         private bool Bool(string name, int code, bool fallback) => Whole(name, code, fallback ? 1 : 0) != 0;
 
-        /// <summary>A text of the header as it is written, its spaces kept, as ezdxf reads it, and its escapes read as letters.</summary>
+        /// <summary>A text of the header as it is written, its spaces kept, as ezdxf reads it, and its caret and character escapes read as letters.</summary>
         private string TextOf(string name, int code, string fallback)
         {
             string written = First(name, code);
-            return written == null ? fallback : DxfReader.Decode(written);
+            return written == null ? fallback : DxfReader.Decode(DxfReader.Carets(written));
         }
 
         private void PutBool(string name, int code, bool value, bool now, int since)
@@ -784,7 +784,7 @@ namespace GeometryHelper.Dxf
             }
 
             Since(since, name);
-            Set(name, code, value);
+            Set(name, code, DxfReader.InCaretForm(value));
         }
 
         private void PutGuid(string name, string value, string now)

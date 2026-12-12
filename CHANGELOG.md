@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** `DxfDatabase.SummaryInfo` now reads and writes `$LASTSAVEDBY` on R2004–R2018 DXF and DWG drawings (between `$COMMENTS` and `$REVISIONNUMBER` after `$DWGCODEPAGE`), and `DxfDatabaseSummaryInfoBuilder.Comments` accepts multiline comments (for example `"Line1\r\nLine2"`, written as `Line1^M^JLine2` in DXF), matching AutoCAD 2021.
+
+**FIXED.** Converting drawings between R2000 and R2004–R2018 (DXF and DWG) now preserves all drawing and custom properties: downgrading to R2000 moves `$TITLE`–`$CUSTOMPROPERTY` from the header into a `DWGPROPS` `XRECORD` in `NAMEDOBJDICT`, and upgrading from R2000 moves `DWGPROPS` into the header (and `AcDb:SummaryInfo` in DWG) and removes `DWGPROPS`, matching AutoCAD 2021.
+
+**FIXED.** Reading and writing drawing properties, custom properties, `XRECORD` strings, header text variables, and extended data (`1000`) across DXF and DWG now encode and decode AutoCAD caret escapes (`^ `, `^I`, `^M^J`) consistently without doubling carets on round trips; `AcDb:SummaryInfo` preserves leading and trailing spaces instead of trimming them and falls back to its hyperlink base when the DWG header's `$HYPERLINKBASE` is empty.
+
 **FIXED.** Annotative multiline text (including static and dynamic columns), attributes (single-line and multiline), block references, hatches (scale and view contexts), multileaders, leaders, and all six dimension kinds (aligned/linear, radial, diametric, angular/arc-length, ordinate, and jogged radial) now keep their annotation scales and per-scale positions when reading or writing R2010–R2018 DWG files, as AutoCAD 2021 does, with two exceptions measured in AutoCAD 2021: a multiline attribute written to R2018 comes back 2.45 higher at one scale (699.95 against 697.5), and a leader with a hook line loses its hook when written, so AutoCAD rebuilds its default scale position from the leader; writing R2007 DWG continues to omit annotation scale contexts (same policy as single-line text).
 
 **FIXED.** Reading and writing `DIMASSOC` (`AcDbDimAssoc`) in R2004–R2018 DWG files now writes and reads the second intersection object block (`332`/`74`/`92`/`302`) for `ApparentIntersection` (`72 = 11`) instead of `Insertion` (`72 = 7`), and stores Xref handles (`301`/`302`) as text strings rather than internal drawing handles, so apparent-intersection, insertion, and Xref associative dimensions round-trip cleanly with AutoCAD 2021.

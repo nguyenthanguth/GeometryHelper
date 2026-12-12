@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using GeometryHelper.Dxf;
 using GeometryHelper.Export;
 
 namespace GeometryHelper.Dwg
@@ -102,7 +103,7 @@ namespace GeometryHelper.Dwg
 
             foreach (string variable in TextVariables)
             {
-                Text(section, drawing, drawing.HeaderText(variable, string.Empty).Trim(), unicode);
+                Text(section, drawing, DxfReader.Carets(drawing.HeaderText(variable, string.Empty)), unicode);
             }
 
             DwgFileWriter.Julian(drawing.HeaderText("TDINDWG", "0"), out int days, out int milliseconds);
@@ -114,8 +115,8 @@ namespace GeometryHelper.Dwg
 
             for (int i = 0; i < drawing.CustomProperties.Count && i < ushort.MaxValue; i++)
             {
-                Text(section, drawing, drawing.CustomProperties[i].Key, unicode);
-                Text(section, drawing, drawing.CustomProperties[i].Value, unicode);
+                Text(section, drawing, DxfReader.Carets(drawing.CustomProperties[i].Key), unicode);
+                Text(section, drawing, DxfReader.Carets(drawing.CustomProperties[i].Value), unicode);
             }
 
             Whole32(section, 0);

@@ -145,11 +145,11 @@ namespace GeometryHelper.UnitTest.Dwg
             database.SetHeader("$TDUCREATE", new DxfTypedValue(40, "2451546.25"));
             database.SetHeader("$TDUUPDATE", new DxfTypedValue(40, Julian(2461361, 76999000)));
             database.SetHeader("$TDINDWG", new DxfTypedValue(40, "0.0625"));
-            database.SetHeader("$LASTSAVEDBY", new DxfTypedValue(1, "A. Smith"));
             database.SummaryInfo = new DxfDatabaseSummaryInfoBuilder
             {
                 Title = "T",
                 Author = "Au",
+                LastSavedBy = "A. Smith",
                 RevisionNumber = "9",
                 HyperlinkBase = "HTTP://X",
             }.ToDatabaseSummaryInfo();

@@ -2347,7 +2347,9 @@ namespace GeometryHelper.Dwg
                         Text(
                             data,
                             strings,
-                            Unnamed.TryGetValue(name, out object text) ? (string)text : Value(name, string.Empty)
+                            Unnamed.TryGetValue(name, out object text)
+                                ? (string)text
+                                : DxfReader.Carets(Value(name, string.Empty))
                         );
                         break;
                     case "H":

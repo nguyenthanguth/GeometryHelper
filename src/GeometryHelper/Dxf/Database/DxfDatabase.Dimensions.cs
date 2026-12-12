@@ -1036,7 +1036,7 @@ namespace GeometryHelper.Dxf
                         );
                     }
 
-                    text = (string)value;
+                    text = DxfReader.InCaretForm((string)value);
                     break;
                 case DxfDimKind.Block:
                 case DxfDimKind.Linetype:
