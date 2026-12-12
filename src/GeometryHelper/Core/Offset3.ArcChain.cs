@@ -5,9 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Offsetting a curved chain in space within its own plane.
-    /// </summary>
+    // Offsetting a curved chain in space within its own plane.
     /// <remarks>
     /// <para>
     /// A <see cref="GeoPolyline3"/> could be offset within a plane and a <see cref="GeoPolylineArc3"/> could not,

@@ -6,9 +6,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a polyline touches another shape.
-    /// </summary>
+    // Whether a polyline touches another shape.
     public sealed partial class GeoPolyline3
     {
         /// <summary>

@@ -5,10 +5,8 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// What the Table Cell tab of AutoCAD 2021 sets of a single cell beyond its text and look: its state (Cell Locking), a block
-    /// put into it (Insert Block) and a field or formula it shows (Insert Field, Insert Formula).
-    /// </summary>
+    // What the Table Cell tab of AutoCAD 2021 sets of a single cell beyond its text and look: its state (Cell Locking), a block
+    // put into it (Insert Block) and a field or formula it shows (Insert Field, Insert Formula).
     public sealed partial class DxfTable
     {
         #region The state of a cell

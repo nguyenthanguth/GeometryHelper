@@ -6,9 +6,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a segment touches another shape.
-    /// </summary>
+    // Whether a segment touches another shape.
     public readonly partial struct GeoLine2
     {
         /// <summary>

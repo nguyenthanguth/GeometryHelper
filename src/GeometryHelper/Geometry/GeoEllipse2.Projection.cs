@@ -2,10 +2,8 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of the rim of an ellipse nearest a point, the shortest segment joining its rim to another shape, and which
-    /// edge of a shape lies nearest it.
-    /// </summary>
+    // The point of the rim of an ellipse nearest a point, the shortest segment joining its rim to another shape, and which
+    // edge of a shape lies nearest it.
     public readonly partial struct GeoEllipse2
     {
         /// <summary>

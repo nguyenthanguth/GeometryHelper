@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Cutting a chain or a loop that may curve, along the arcs rather than across them.
-    /// </summary>
+    // Cutting a chain or a loop that may curve, along the arcs rather than across them.
     public static partial class Splition2
     {
         #region Chains that may curve

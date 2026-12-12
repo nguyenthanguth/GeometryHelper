@@ -4,9 +4,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether an arc touches another shape.
-    /// </summary>
+    // Whether an arc touches another shape.
     public readonly partial struct GeoArc2
     {
         /// <summary>

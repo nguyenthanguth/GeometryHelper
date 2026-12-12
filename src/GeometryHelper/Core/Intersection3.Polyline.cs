@@ -4,21 +4,15 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where a straight chain in space crosses another shape.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A <see cref="GeoPolyline3"/> could say how far off nine kinds of shape were and whether it touched
-    /// three. Everything the distance needed was there; what was missing was the shorter question. A chain is
-    /// a run of segments, so every answer here is the union of what its segments answer, and a
-    /// <see cref="GeoLine3"/> already answers all of it — nothing new is worked out.
-    /// </para>
-    /// <para>
-    /// Two segments share a vertex, so a crossing at a vertex is found twice and named once. This is the walk
-    /// <see cref="ArcChain3"/> keeps for a chain that curves; the two differ only in what a piece is.
-    /// </para>
-    /// </remarks>
+    // Where a straight chain in space crosses another shape.
+    //
+    // A GeoPolyline3 could say how far off nine kinds of shape were and whether it touched
+    // three. Everything the distance needed was there; what was missing was the shorter question. A chain is
+    // a run of segments, so every answer here is the union of what its segments answer, and a
+    // GeoLine3 already answers all of it — nothing new is worked out.
+    //
+    // Two segments share a vertex, so a crossing at a vertex is found twice and named once. This is the walk
+    // ArcChain3 keeps for a chain that curves; the two differ only in what a piece is.
     public static partial class Intersection3
     {
         /// <summary>

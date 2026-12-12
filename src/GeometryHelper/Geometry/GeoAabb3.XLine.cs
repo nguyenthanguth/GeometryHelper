@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// An axis-aligned box asked whether it touches an infinite line, how far apart they are and where they cross.
-    /// </summary>
+    // An axis-aligned box asked whether it touches an infinite line, how far apart they are and where they cross.
     public readonly partial struct GeoAabb3
     {
         #region XLines

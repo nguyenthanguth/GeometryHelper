@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A polygon asked about a ball: how far apart they are, whether they touch, where they cross, and where the shortest segment between them runs.
-    /// </summary>
+    // A polygon asked about a ball: how far apart they are, whether they touch, where they cross, and where the shortest segment between them runs.
     public sealed partial class GeoPolygon3
     {
         #region Spheres

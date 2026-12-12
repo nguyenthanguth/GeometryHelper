@@ -5,10 +5,8 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Booleans of solids worked out with <see cref="SolidBooleanOptions"/>: the second body's faces lying against the
-    /// first's put onto them, and a result that is not valid worked out again within the fallback tolerance.
-    /// </summary>
+    // Booleans of solids worked out with SolidBooleanOptions: the second body's faces lying against the
+    // first's put onto them, and a result that is not valid worked out again within the fallback tolerance.
     public static partial class Boolean3
     {
         #region Options

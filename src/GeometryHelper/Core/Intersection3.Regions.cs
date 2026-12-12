@@ -4,35 +4,28 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where two flat regions in space cross, where a plane crosses one, and where a ray crosses a ray, a plane or a
-    /// region, read as a list.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <b>Two regions in planes that are not one.</b> A triangle, a polygon and a face are read filled, a face by its
-    /// material. Two of them can only share points on the line their planes share, and each stretch of that line they
-    /// share ends on the boundary of one of them, so the ends are where an edge of either crosses the other region.
-    /// That is the segment against a region the library already answers, asked once for each edge, the first
-    /// region's edges first, ring by ring for a face, and a point found twice is named once. A square 100 by 100 lying
-    /// in the floor with a corner at the origin, and one standing upright across it along y = 50 from z = -50 to 50,
-    /// cross at (100, 50, 0) and (0, 50, 0). An edge the segment test refuses, as it refuses one climbing no more than
-    /// the planar tolerance, is read by the signs of its ends' heights instead, so a square tilted a tenth of a degree
-    /// with each side cut into 80 pieces crosses where the uncut square does.
-    /// </para>
-    /// <para>
-    /// <b>Two regions in one plane.</b> Where the normals are parallel within the angle tolerance and either region
-    /// lies wholly in the plane of the other within the planar tolerance, every edge runs in the other's plane and no
-    /// segment crosses anything. The two are then laid out in that plane with <see cref="PlanarMap"/>, in the frame of
-    /// the first unless only the first lies in the second's plane, and the plane half answers: the crossings of the
-    /// outlines, lifted back in its order. Two squares 100 by 100 in the floor, the second moved 50 along X and 50
-    /// along Y, cross at (100, 50, 0) and (50, 100, 0).
-    /// </para>
-    /// <para>
-    /// A triangle with no area, by <see cref="GeoTriangle3.IsDegenerate(Tolerance)"/>, has no plane to lay a pair out in: it
-    /// is the segment it has collapsed to, and is crossed where its sides are, as the segment against a triangle reads it.
-    /// </para>
-    /// </remarks>
+    // Where two flat regions in space cross, where a plane crosses one, and where a ray crosses a ray, a plane or a
+    // region, read as a list.
+    //
+    // Two regions in planes that are not one. A triangle, a polygon and a face are read filled, a face by its
+    // material. Two of them can only share points on the line their planes share, and each stretch of that line they
+    // share ends on the boundary of one of them, so the ends are where an edge of either crosses the other region.
+    // That is the segment against a region the library already answers, asked once for each edge, the first
+    // region's edges first, ring by ring for a face, and a point found twice is named once. A square 100 by 100 lying
+    // in the floor with a corner at the origin, and one standing upright across it along y = 50 from z = -50 to 50,
+    // cross at (100, 50, 0) and (0, 50, 0). An edge the segment test refuses, as it refuses one climbing no more than
+    // the planar tolerance, is read by the signs of its ends' heights instead, so a square tilted a tenth of a degree
+    // with each side cut into 80 pieces crosses where the uncut square does.
+    //
+    // Two regions in one plane. Where the normals are parallel within the angle tolerance and either region
+    // lies wholly in the plane of the other within the planar tolerance, every edge runs in the other's plane and no
+    // segment crosses anything. The two are then laid out in that plane with PlanarMap, in the frame of
+    // the first unless only the first lies in the second's plane, and the plane half answers: the crossings of the
+    // outlines, lifted back in its order. Two squares 100 by 100 in the floor, the second moved 50 along X and 50
+    // along Y, cross at (100, 50, 0) and (50, 100, 0).
+    //
+    // A triangle with no area, by GeoTriangle3.IsDegenerate(Tolerance), has no plane to lay a pair out in: it
+    // is the segment it has collapsed to, and is crossed where its sides are, as the segment against a triangle reads it.
     public static partial class Intersection3
     {
         #region Two flat regions

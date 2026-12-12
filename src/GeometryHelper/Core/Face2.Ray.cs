@@ -3,16 +3,13 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// What a face meets of a ray in the plane, and how far off it is.
-    /// </summary>
-    /// <remarks>
-    /// A ray runs on for ever in one direction, so against a face it is cut: into the segment from its origin out past
-    /// the farthest a corner of the outline reaches along it, by a margin of a millimetre or a hundred point tolerances,
-    /// whichever is more. Every point of the face lies behind that end, so the segment meets the face where the ray does
-    /// and is asked as any segment is. Against the square 100 by 100 with a corner at the origin and a hole 40 by 40 in
-    /// its middle, the ray from (-50, 50) along X is asked as the segment from there to (101, 50).
-    /// </remarks>
+    // What a face meets of a ray in the plane, and how far off it is.
+    //
+    // A ray runs on for ever in one direction, so against a face it is cut: into the segment from its origin out past
+    // the farthest a corner of the outline reaches along it, by a margin of a millimetre or a hundred point tolerances,
+    // whichever is more. Every point of the face lies behind that end, so the segment meets the face where the ray does
+    // and is asked as any segment is. Against the square 100 by 100 with a corner at the origin and a hole 40 by 40 in
+    // its middle, the ray from (-50, 50) along X is asked as the segment from there to (101, 50).
     public static partial class Face2
     {
         /// <summary>

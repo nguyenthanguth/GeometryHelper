@@ -5,9 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Extending and trimming the curved shapes in space: an arc, and a chain whose end leg may be one.
-    /// </summary>
+    // Extending and trimming the curved shapes in space: an arc, and a chain whose end leg may be one.
     /// <remarks>
     /// <para>
     /// Only a segment could be extended or trimmed, which left the one case a reinforcing schedule asks about

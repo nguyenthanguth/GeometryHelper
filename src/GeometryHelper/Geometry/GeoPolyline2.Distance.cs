@@ -7,9 +7,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far a polyline is from another shape, and how deep inside one it sits.
-    /// </summary>
+    // How far a polyline is from another shape, and how deep inside one it sits.
     public sealed partial class GeoPolyline2
     {
         /// <summary>

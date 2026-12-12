@@ -5,15 +5,13 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The settings of drafting AutoCAD's <c>Database</c> has as properties, each a variable of the HEADER section read and set
-    /// as <see cref="Ltscale"/> is: chamfers and fillets, elevation and thickness, multilines, the limits and extents of paper
-    /// space, the user's own variables, the modes of the drawing and what it says of itself. Where the header gives none, the
-    /// value a new drawing of ezdxf 1.4.5 is given, but for the extents of paper space, the origin as for model space, the
-    /// maintenance release, nought, and the multiline style, null where the drawing has none of the name. A variable R2000
-    /// (AC1015) or R2004 (AC1018) brought is refused in a file of an older version, as AutoCAD writes none there; it reads as
-    /// where the header gives none. A text is read as the header writes it, its spaces kept.
-    /// </summary>
+    // The settings of drafting AutoCAD's Database has as properties, each a variable of the HEADER section read and set
+    // as Ltscale is: chamfers and fillets, elevation and thickness, multilines, the limits and extents of paper
+    // space, the user's own variables, the modes of the drawing and what it says of itself. Where the header gives none, the
+    // value a new drawing of ezdxf 1.4.5 is given, but for the extents of paper space, the origin as for model space, the
+    // maintenance release, nought, and the multiline style, null where the drawing has none of the name. A variable R2000
+    // (AC1015) or R2004 (AC1018) brought is refused in a file of an older version, as AutoCAD writes none there; it reads as
+    // where the header gives none. A text is read as the header writes it, its spaces kept.
     public sealed partial class DxfDatabase
     {
         private string _filename;

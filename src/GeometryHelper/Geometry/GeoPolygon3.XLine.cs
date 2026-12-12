@@ -4,10 +4,8 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A polygon asked about an infinite line: whether they touch, how far apart they are, where they cross and where the
-    /// shortest segment between them runs.
-    /// </summary>
+    // A polygon asked about an infinite line: whether they touch, how far apart they are, where they cross and where the
+    // shortest segment between them runs.
     public sealed partial class GeoPolygon3
     {
         #region XLines

@@ -4,44 +4,35 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining two flat regions in space, a region or a ray to a plane, a segment, a chain or a ray
-    /// to a face, a ray to a polygon, a ray or a chain, and a body to a face.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// These are the pairs neither side could measure. Each is the least of the joining lines already here: every edge of
-    /// the first shape against the second, then every edge of the second against the first, a ray standing in for an
-    /// edge. Two flat regions that do not meet always have their nearest pair on an edge of one of them, so nothing else
-    /// need be weighed. The segment leaves the shape named first and lands on the other, and both ends lie on their
-    /// shapes.
-    /// </para>
-    /// <para>
-    /// <b>A face is its material</b>, the outline less its holes. A segment crossing the material meets it in a segment
-    /// of no length; one passing through a hole is joined to the nearest rim, or straight down from an end that stands
-    /// over the material.
-    /// </para>
-    /// <para>
-    /// <b>Where the two meet</b>, the segment has no length and sits at the first point of contact walking the edges in
-    /// that order: for two regions in planes that are not one, the first of the crossings
-    /// <see cref="Intersection3.GetIntersections(GeoPolygon3, GeoPolygon3, Tolerance)"/> names. As for the segment and
-    /// the chain against a polygon, an edge coming at a region end-on and stopping within the point tolerance of it is
-    /// read as crossing it, so the segment of no length sits at that end, though the distance there is the true gap; a
-    /// region lying level within the tolerance is joined by its true gap, which is its distance too. The segment from (5, 5, 0.0004)
-    /// to (5, 5, 9) over the square 100 by 100 in the floor is joined by a segment of no length at (5, 5, 0.0004), and is 0.0004
-    /// from it by its distance.
-    /// </para>
-    /// <para>
-    /// <b>A plane</b> is read by the heights of the corners, as a chain is: a shape that crosses or touches it is joined
-    /// by a segment of no length at the first point of contact walking its edges in order, and a shape clear of it from
-    /// its nearest corner, the first of those equally near. No tolerance widens the plane here, so a shape a hair off it
-    /// is joined by a segment that short.
-    /// </para>
-    /// <para>
-    /// Where two candidates are equally short, the one met first stands. A length that is not a number is kept, so a
-    /// shape with a corner that is not a number is not a number away.
-    /// </para>
-    /// </remarks>
+    // The shortest segment joining two flat regions in space, a region or a ray to a plane, a segment, a chain or a ray
+    // to a face, a ray to a polygon, a ray or a chain, and a body to a face.
+    //
+    // These are the pairs neither side could measure. Each is the least of the joining lines already here: every edge of
+    // the first shape against the second, then every edge of the second against the first, a ray standing in for an
+    // edge. Two flat regions that do not meet always have their nearest pair on an edge of one of them, so nothing else
+    // need be weighed. The segment leaves the shape named first and lands on the other, and both ends lie on their
+    // shapes.
+    //
+    // A face is its material, the outline less its holes. A segment crossing the material meets it in a segment
+    // of no length; one passing through a hole is joined to the nearest rim, or straight down from an end that stands
+    // over the material.
+    //
+    // Where the two meet, the segment has no length and sits at the first point of contact walking the edges in
+    // that order: for two regions in planes that are not one, the first of the crossings
+    // Intersection3.GetIntersections(GeoPolygon3, GeoPolygon3, Tolerance) names. As for the segment and
+    // the chain against a polygon, an edge coming at a region end-on and stopping within the point tolerance of it is
+    // read as crossing it, so the segment of no length sits at that end, though the distance there is the true gap; a
+    // region lying level within the tolerance is joined by its true gap, which is its distance too. The segment from (5, 5, 0.0004)
+    // to (5, 5, 9) over the square 100 by 100 in the floor is joined by a segment of no length at (5, 5, 0.0004), and is 0.0004
+    // from it by its distance.
+    //
+    // A plane is read by the heights of the corners, as a chain is: a shape that crosses or touches it is joined
+    // by a segment of no length at the first point of contact walking its edges in order, and a shape clear of it from
+    // its nearest corner, the first of those equally near. No tolerance widens the plane here, so a shape a hair off it
+    // is joined by a segment that short.
+    //
+    // Where two candidates are equally short, the one met first stands. A length that is not a number is kept, so a
+    // shape with a corner that is not a number is not a number away.
     public static partial class Projection3
     {
         #region A segment, a chain and a ray against a face

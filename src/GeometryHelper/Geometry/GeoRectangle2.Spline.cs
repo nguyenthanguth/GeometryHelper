@@ -2,9 +2,7 @@ using GeometryHelper;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A rectangle asked how far it is from a spline, whether they touch, where they cross and where the shortest segment between them runs.
-    /// </summary>
+    // A rectangle asked how far it is from a spline, whether they touch, where they cross and where the shortest segment between them runs.
     public readonly partial struct GeoRectangle2
     {
         #region Splines

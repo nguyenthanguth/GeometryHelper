@@ -4,14 +4,11 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far a ray is from another shape.
-    /// </summary>
-    /// <remarks>
-    /// A closed shape is read as filled, as <see cref="GeometryHelper.Core.Distance2"/> reads it: a ray starting inside a
-    /// polygon is nought from it. The ray from (-50, 150) along X passes 50 above the square 100 by 100 with a corner at
-    /// the origin; turned round to run along -X from (150, 150), it is 50 from it too.
-    /// </remarks>
+    // How far a ray is from another shape.
+    //
+    // A closed shape is read as filled, as GeometryHelper.Core.Distance2 reads it: a ray starting inside a
+    // polygon is nought from it. The ray from (-50, 150) along X passes 50 above the square 100 by 100 with a corner at
+    // the origin; turned round to run along -X from (150, 150), it is 50 from it too.
     public readonly partial struct GeoRay2
     {
         /// <summary>

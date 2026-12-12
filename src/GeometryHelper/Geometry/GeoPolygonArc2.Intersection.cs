@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where a curved loop crosses another shape.
-    /// </summary>
+    // Where a curved loop crosses another shape.
     public sealed partial class GeoPolygonArc2
     {
         /// <summary>

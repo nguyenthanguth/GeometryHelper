@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where a ray runs into a body.
-    /// </summary>
+    // Where a ray runs into a body.
     public static partial class Intersection3
     {
         /// <summary>

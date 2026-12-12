@@ -5,7 +5,7 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>Multiline styles made in code, as AutoCAD's <c>MlineStyle</c> is added to the dictionary of multiline styles.</summary>
+    // Multiline styles made in code, as AutoCAD's MlineStyle is added to the dictionary of multiline styles.
     public sealed partial class DxfDatabase
     {
         /// <summary>

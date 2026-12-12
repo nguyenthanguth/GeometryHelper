@@ -7,20 +7,17 @@ using GeometryHelper.Meshing;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Booleans of bodies standing far out from the origin, worked out near it.
-    /// </summary>
-    /// <remarks>
-    /// A boolean reads a corner as on a plane within the tolerance and what rounding adds to it, a trillionth of the size of
-    /// the coordinates (see <see cref="Splition3.Rounding"/>). A thousand million out that is a thousandth itself, and walls
-    /// of a body and its openings standing a fraction of the tolerance apart could no longer be told apart: an L 100 by 80
-    /// by 50 a hundred million out, with two blind openings whose walls stood 0.0009 apart, less a box across both walls,
-    /// held 130 189.39 within a thousandth, where it holds 130 189.32, and the box less the L 28 457.23, where it holds
-    /// 28 457.68. So such bodies are moved near the origin first, by whole coordinates, the boolean worked out there as it
-    /// is worked out near the origin, and what it gives moved back out. The cut of a body's openings, its material as its
-    /// volume, area, centroid and mass read it, a section of it and its cells are worked out so too, and so is where a point,
-    /// a ray, a segment or a line stands against it (see <see cref="FarBody"/>).
-    /// </remarks>
+    // Booleans of bodies standing far out from the origin, worked out near it.
+    //
+    // A boolean reads a corner as on a plane within the tolerance and what rounding adds to it, a trillionth of the size of
+    // the coordinates (see Splition3.Rounding). A thousand million out that is a thousandth itself, and walls
+    // of a body and its openings standing a fraction of the tolerance apart could no longer be told apart: an L 100 by 80
+    // by 50 a hundred million out, with two blind openings whose walls stood 0.0009 apart, less a box across both walls,
+    // held 130 189.39 within a thousandth, where it holds 130 189.32, and the box less the L 28 457.23, where it holds
+    // 28 457.68. So such bodies are moved near the origin first, by whole coordinates, the boolean worked out there as it
+    // is worked out near the origin, and what it gives moved back out. The cut of a body's openings, its material as its
+    // volume, area, centroid and mass read it, a section of it and its cells are worked out so too, and so is where a point,
+    // a ray, a segment or a line stands against it (see FarBody).
     public static partial class Boolean3
     {
         #region Far out

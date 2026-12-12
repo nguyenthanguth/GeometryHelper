@@ -4,16 +4,13 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining the rim of an ellipse to another shape, and which edge of a shape lies nearest it.
-    /// </summary>
-    /// <remarks>
-    /// The segment runs from boundary to boundary, as a circle's does: it starts on the rim and ends on the other shape's
-    /// edge or curve, so a shape lying wholly inside the ellipse still gets the gap out to the rim, where
-    /// <see cref="DistanceTo(GeoEllipse2, GeoLine2)"/> reads the region and answers nought. Where the two cross, the segment
-    /// has no length and sits at the first crossing, in the order the circle's would come: along a segment, edge by edge
-    /// round a polygon, by the eccentric angle round a circle, an arc or another ellipse.
-    /// </remarks>
+    // The shortest segment joining the rim of an ellipse to another shape, and which edge of a shape lies nearest it.
+    //
+    // The segment runs from boundary to boundary, as a circle's does: it starts on the rim and ends on the other shape's
+    // edge or curve, so a shape lying wholly inside the ellipse still gets the gap out to the rim, where
+    // DistanceTo(GeoEllipse2, GeoLine2) reads the region and answers nought. Where the two cross, the segment
+    // has no length and sits at the first crossing, in the order the circle's would come: along a segment, edge by edge
+    // round a polygon, by the eccentric angle round a circle, an arc or another ellipse.
     public static partial class Ellipse2
     {
         #region Points

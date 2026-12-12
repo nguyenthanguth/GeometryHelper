@@ -5,27 +5,21 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// How far an ellipse is from another shape.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// The ellipse is a filled region here, as a circle is: a shape that reaches into it, crosses its rim or lies inside it
-    /// is nought away. A polygon, a rectangle, a triangle, a circle, another ellipse and a curved loop are regions too, so
-    /// one holding the ellipse is nought away as well; a segment, a polyline, an arc and a curved chain are curves.
-    /// </para>
-    /// <para>
-    /// Whether the two reach each other is decided exactly, in the ellipse's own frame, with no slack: a distance is nought
-    /// only where they truly meet, a point of one lying inside the other or on its rim, or the rims crossing, and otherwise
-    /// the gap, measured exactly. A polyline, a chain or a polygon 0.0005 outside the ellipse 300 by 100 is 0.0005 from it
-    /// whatever the tolerance, and so is the material of a face. Two ellipses, or a thin ellipse and an arc of radius 0.5
-    /// to 2.5, placed less than about 1E-6 from touching can be misread, as the guide says. The distance between two that
-    /// do not meet is worked out to rounding: from a segment, where its ends or the rim point whose tangent runs along it are
-    /// nearest; from a circle or an arc, along the normals of the rim through its centre; from another ellipse, by Brent's
-    /// method on the distance from the rim of the one to the other, started from 36 points round it: 32 spread evenly half
-    /// a step off the axes and the four ends of the axes.
-    /// </para>
-    /// </remarks>
+    // How far an ellipse is from another shape.
+    //
+    // The ellipse is a filled region here, as a circle is: a shape that reaches into it, crosses its rim or lies inside it
+    // is nought away. A polygon, a rectangle, a triangle, a circle, another ellipse and a curved loop are regions too, so
+    // one holding the ellipse is nought away as well; a segment, a polyline, an arc and a curved chain are curves.
+    //
+    // Whether the two reach each other is decided exactly, in the ellipse's own frame, with no slack: a distance is nought
+    // only where they truly meet, a point of one lying inside the other or on its rim, or the rims crossing, and otherwise
+    // the gap, measured exactly. A polyline, a chain or a polygon 0.0005 outside the ellipse 300 by 100 is 0.0005 from it
+    // whatever the tolerance, and so is the material of a face. Two ellipses, or a thin ellipse and an arc of radius 0.5
+    // to 2.5, placed less than about 1E-6 from touching can be misread, as the guide says. The distance between two that
+    // do not meet is worked out to rounding: from a segment, where its ends or the rim point whose tangent runs along it are
+    // nearest; from a circle or an arc, along the normals of the rim through its centre; from another ellipse, by Brent's
+    // method on the distance from the rim of the one to the other, started from 36 points round it: 32 spread evenly half
+    // a step off the axes and the four ends of the axes.
     public static partial class Ellipse2
     {
         #region Points

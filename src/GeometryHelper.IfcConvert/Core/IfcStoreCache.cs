@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using GeometryHelper.Geometry;
 using GeometryHelper.IfcConvert.Converters.Internal;
 using GeometryHelper.IfcConvert.Core.Internal;
@@ -101,6 +102,13 @@ namespace GeometryHelper.IfcConvert.Core
         /// <param name="filePath">Path to the IFC file.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="filePath"/> is null or whitespace.</exception>
         public IfcStoreCache(string filePath)
+            : this(filePath, null, CancellationToken.None) { }
+
+        private IfcStoreCache(
+            string filePath,
+            IProgress<IfcConvertProgress> progress,
+            CancellationToken cancellationToken
+        )
         {
             if (string.IsNullOrWhiteSpace(filePath))
             {
@@ -108,7 +116,7 @@ namespace GeometryHelper.IfcConvert.Core
             }
 
             FilePath = filePath;
-            _session = CreateSession(filePath);
+            _session = CreateSession(filePath, progress, cancellationToken);
         }
 
         /// <summary>
@@ -128,9 +136,13 @@ namespace GeometryHelper.IfcConvert.Core
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static IIfcSession CreateSession(string filePath)
+        private static IIfcSession CreateSession(
+            string filePath,
+            IProgress<IfcConvertProgress> progress,
+            CancellationToken cancellationToken
+        )
         {
-            return new XbimIfcSession(filePath);
+            return new XbimIfcSession(filePath, progress, cancellationToken);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -152,6 +164,51 @@ namespace GeometryHelper.IfcConvert.Core
         /// <exception cref="ArgumentException">Thrown when <paramref name="filePath"/> is not a full path.</exception>
         public static IfcStoreCache GetOrCreate(string filePath)
         {
+            return GetOrCreate(filePath, null, CancellationToken.None);
+        }
+
+        /// <summary>
+        /// Gets an existing cached store for the given file path, or creates and caches a new one, reporting how far
+        /// the reading of the file has got and giving up when asked to.
+        /// </summary>
+        /// <param name="filePath">
+        /// The full path to the IFC file, as for <see cref="GetOrCreate(string)"/>.
+        /// </param>
+        /// <param name="progress">
+        /// Receives an <see cref="IfcConvertProgress"/> in the <see cref="IfcConvertPhase.Opening"/> phase for each new
+        /// whole percent of the file read, and one with 100 when it is. Null for none. Nothing is reported for a file
+        /// that is cached already, which is returned at once.
+        /// </param>
+        /// <param name="cancellationToken">
+        /// Cancels the read. xBIM reads a large file in steps, and the token is looked at at each of them: the 114 MB
+        /// B5F_steel_BF.ifc, which takes 6 to 9 s to read, was given up 32 to 68 ms after a cancel 2 s into it, not at its end.
+        /// </param>
+        /// <returns>A cached <see cref="IfcStoreCache"/> instance.</returns>
+        /// <exception cref="OperationCanceledException">
+        /// Thrown when <paramref name="cancellationToken"/> is cancelled, before the file is opened, while it is read,
+        /// while the product index is built, or while another file is being read ahead of this one. The cache is left as
+        /// it was: no half-read file is kept in it or left open, and asking again reads the file afresh.
+        /// </exception>
+        /// <remarks>
+        /// A file too large to read in memory (the 114 MB B5F_steel_BF.ifc, for one) is read into a database of temporary
+        /// files in the temp folder, <c>tmpXXXX.tmp</c> and <c>tmpXXXX.jfm</c>, that xBIM deletes when the store is
+        /// disposed. A read given up half way leaves the pair behind, since xBIM does not hand the store back to be
+        /// disposed: 38 MB after 2 s and 78 MB after 4 s of the 114 MB file, two files each time. The database engine
+        /// holds them for as long as the process lives, and deleting them from inside it, after a garbage collection and
+        /// with retries over ten seconds, worked in 13 of 22 tries, so nothing here tries. A file read in memory (the 29 MB
+        /// steel_BF.ifc, for one) leaves nothing, and neither does a cancel while the products are converted. A store that
+        /// is read whole and never disposed leaves them too (137 MB for the 114 MB file): <see cref="ClearGlobalCache()"/>
+        /// before the process ends removes them. A host that cancels the reading of large files can delete the
+        /// <c>tmp*.tmp</c> and <c>tmp*.jfm</c> pairs of its temp folder once its process has ended.
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="filePath"/> is null or whitespace.</exception>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="filePath"/> is not a full path.</exception>
+        public static IfcStoreCache GetOrCreate(
+            string filePath,
+            IProgress<IfcConvertProgress> progress,
+            CancellationToken cancellationToken
+        )
+        {
             if (string.IsNullOrWhiteSpace(filePath))
             {
                 throw new ArgumentNullException(nameof(filePath));
@@ -159,16 +216,26 @@ namespace GeometryHelper.IfcConvert.Core
 
             string key = ToCacheKey(filePath);
 
-            lock (CacheLock)
+            // One file is read at a time, so a call behind another read waits for it; it is still cancellable meanwhile.
+            while (!Monitor.TryEnter(CacheLock, 100))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
+            try
             {
                 if (GlobalStores.TryGetValue(key, out var cachedStore))
                 {
                     return cachedStore;
                 }
 
-                var newStore = new IfcStoreCache(key) { IsGlobalCached = true };
+                var newStore = new IfcStoreCache(key, progress, cancellationToken) { IsGlobalCached = true };
                 GlobalStores[key] = newStore;
                 return newStore;
+            }
+            finally
+            {
+                Monitor.Exit(CacheLock);
             }
         }
 
@@ -337,7 +404,7 @@ namespace GeometryHelper.IfcConvert.Core
         /// <summary>
         /// Converts and returns all <see cref="GeoSolid3"/> bodies present in the entire IFC model, product by product in
         /// the order <see cref="EnumerateSolids"/> gives them, and on every core at once as
-        /// <see cref="GetAllGeometries"/> converts them.
+        /// <see cref="GetAllGeometries(IfcConvertOptions)"/> converts them.
         /// </summary>
         /// <param name="options">Optional conversion options.</param>
         /// <returns>A list of all converted solids in the model.</returns>
@@ -361,7 +428,36 @@ namespace GeometryHelper.IfcConvert.Core
         /// </remarks>
         public IReadOnlyList<IfcProductGeometry> GetAllGeometries(IfcConvertOptions options = null)
         {
-            return _session?.GetAllGeometries(ResolveOptions(options)) ?? Array.Empty<IfcProductGeometry>();
+            return GetAllGeometries(options, null, CancellationToken.None);
+        }
+
+        /// <summary>
+        /// Converts every product across the model and returns them all at once, as <see cref="GetAllGeometries(IfcConvertOptions)"/>
+        /// does, reporting how many are done and giving up when asked to.
+        /// </summary>
+        /// <param name="options">Optional conversion options.</param>
+        /// <param name="progress">
+        /// Receives an <see cref="IfcConvertProgress"/> in the <see cref="IfcConvertPhase.Converting"/> phase each time
+        /// another hundredth of the products is done (the 21,754 products of steel_BF.ifc report every 217), and the last with
+        /// <see cref="IfcConvertProgress.Completed"/> equal to <see cref="IfcConvertProgress.Total"/>. Null for none.
+        /// </param>
+        /// <param name="cancellationToken">
+        /// Cancels the conversion. It is looked at between products: one in the geometry engine at the moment finishes,
+        /// and no other starts.
+        /// </param>
+        /// <returns>The product geometries, in the order <see cref="EnumerateGeometries"/> gives them.</returns>
+        /// <exception cref="OperationCanceledException">
+        /// Thrown when <paramref name="cancellationToken"/> is cancelled. What was converted before stays cached, each
+        /// product whole, so a second call picks up where this one stopped.
+        /// </exception>
+        public IReadOnlyList<IfcProductGeometry> GetAllGeometries(
+            IfcConvertOptions options,
+            IProgress<IfcConvertProgress> progress,
+            CancellationToken cancellationToken
+        )
+        {
+            return _session?.GetAllGeometries(ResolveOptions(options), progress, cancellationToken)
+                ?? Array.Empty<IfcProductGeometry>();
         }
 
         /// <summary>
@@ -392,6 +488,39 @@ namespace GeometryHelper.IfcConvert.Core
         public IReadOnlyList<IfcProductMetadata> GetProductCatalog()
         {
             return _session?.GetProductCatalog() ?? Array.Empty<IfcProductMetadata>();
+        }
+
+        /// <summary>
+        /// Retrieves the metadata (GUID, Name, Type, Tag) of the products with the given GlobalIds, without converting 3D
+        /// geometry and without listing the whole model: each id is one lookup in the index the cache keeps by GlobalId.
+        /// </summary>
+        /// <param name="globalIds">The GlobalIds (GUIDs) of the products. Null gives an empty list.</param>
+        /// <returns>
+        /// One <see cref="IfcProductMetadata"/> for each distinct id the file holds, in the order the ids were given.
+        /// An id the file does not hold, a blank one, and an id given again are left out.
+        /// </returns>
+        /// <remarks>
+        /// The records are those <see cref="GetProductCatalog"/> gives: 30 products out of a model of 21 000 are
+        /// answered with 30 lookups, where the catalog builds 21 000 records to find them in.
+        /// </remarks>
+        public IReadOnlyList<IfcProductMetadata> GetProductMetadata(IEnumerable<string> globalIds)
+        {
+            if (globalIds == null)
+            {
+                return Array.Empty<IfcProductMetadata>();
+            }
+
+            return _session?.GetProductMetadata(globalIds) ?? Array.Empty<IfcProductMetadata>();
+        }
+
+        /// <summary>
+        /// Retrieves the metadata of one product by its GlobalId, without converting 3D geometry.
+        /// </summary>
+        /// <param name="globalId">The GlobalId (GUID) of the product.</param>
+        /// <returns>The <see cref="IfcProductMetadata"/>, or null if the file holds no product with that id.</returns>
+        public IfcProductMetadata GetProductMetadata(string globalId)
+        {
+            return GetProductMetadata(new[] { globalId }).FirstOrDefault();
         }
 
         #endregion
@@ -427,6 +556,30 @@ namespace GeometryHelper.IfcConvert.Core
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Retrieves the materials a product is associated with (<c>IfcRelAssociatesMaterial</c>): a plain
+        /// <c>IfcMaterial</c>, an <c>IfcMaterialList</c>, an <c>IfcMaterialLayerSet</c> or an
+        /// <c>IfcMaterialLayerSetUsage</c>, an <c>IfcMaterialProfileSet</c> or an <c>IfcMaterialProfileSetUsage</c>, or an
+        /// <c>IfcMaterialConstituentSet</c>. Returns an empty list if the product is not found or has no material.
+        /// </summary>
+        /// <param name="globalId">The GlobalId (GUID) of the product.</param>
+        /// <returns>
+        /// One <see cref="IfcProductMaterial"/> for each material, in the order the file lists them: a layer set gives
+        /// one for each layer that has a material (an air gap with none is left out), a profile set one for each profile,
+        /// with the name of the profile in <see cref="IfcProductMaterial.ProfileName"/>.
+        /// </returns>
+        /// <remarks>
+        /// As for <see cref="GetProperties"/> the product's type counts, but a material of the product itself wins: the
+        /// material of its type (<c>IfcRelDefinesByType</c>) is given only when the product has none of its own. A beam
+        /// whose type has the profile set 'HEA200' of 'S355' and whose own material association is missing gives
+        /// <c>Name</c> 'S355', <c>SetName</c> 'HEA200'. The thickness of a layer and the fraction of a constituent are
+        /// not read.
+        /// </remarks>
+        public IReadOnlyList<IfcProductMaterial> GetMaterials(string globalId)
+        {
+            return _session?.GetMaterials(globalId) ?? Array.Empty<IfcProductMaterial>();
         }
 
         private static readonly IReadOnlyDictionary<string, IfcPropertySet> EmptyPropertySets = new Dictionary<
@@ -479,7 +632,7 @@ namespace GeometryHelper.IfcConvert.Core
         /// <summary>
         /// Clears and disposes a specific file from the global cache.
         /// </summary>
-        /// <param name="filePath">The full path of the file to remove from cache, in any spelling accepted by <see cref="GetOrCreate"/>.</param>
+        /// <param name="filePath">The full path of the file to remove from cache, in any spelling accepted by <see cref="GetOrCreate(string)"/>.</param>
         /// <exception cref="ArgumentException">Thrown when <paramref name="filePath"/> is not a full path.</exception>
         public static void ClearGlobalCache(string filePath)
         {

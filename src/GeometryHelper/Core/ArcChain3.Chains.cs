@@ -4,27 +4,20 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where one chain in space crosses another, and whether two chains touch.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// This was the one reading held back on purpose. Every other question a chain answers walks its edges once;
-    /// this one walks every pair of edges, so it grows with the two edge counts multiplied and not added — two
-    /// forty-edge bars are sixteen hundred edge pairs, each of them an arc against an arc.
-    /// </para>
-    /// <para>
-    /// What makes it worth offering is that the work per pair is decided before any arithmetic is done: each edge
-    /// carries a box round itself, and a pair whose boxes do not overlap is dropped without being solved. Bars in
-    /// a model are mostly far apart, so the pairs that survive are the few that could possibly meet. The boxes of
-    /// the second chain are worked out once and kept, rather than once per edge of the first.
-    /// </para>
-    /// <para>
-    /// The answer itself is the union of what the edge pairs answer, with each place named once, which is the
-    /// same reading every other chain question takes. Two edges lying along each other meet along a length and
-    /// name no place, so <c>CollidesWith</c> is what says they touch — the reading two arcs of one circle get.
-    /// </para>
-    /// </remarks>
+    // Where one chain in space crosses another, and whether two chains touch.
+    //
+    // This was the one reading held back on purpose. Every other question a chain answers walks its edges once;
+    // this one walks every pair of edges, so it grows with the two edge counts multiplied and not added — two
+    // forty-edge bars are sixteen hundred edge pairs, each of them an arc against an arc.
+    //
+    // What makes it worth offering is that the work per pair is decided before any arithmetic is done: each edge
+    // carries a box round itself, and a pair whose boxes do not overlap is dropped without being solved. Bars in
+    // a model are mostly far apart, so the pairs that survive are the few that could possibly meet. The boxes of
+    // the second chain are worked out once and kept, rather than once per edge of the first.
+    //
+    // The answer itself is the union of what the edge pairs answer, with each place named once, which is the
+    // same reading every other chain question takes. Two edges lying along each other meet along a length and
+    // name no place, so CollidesWith is what says they touch — the reading two arcs of one circle get.
     internal static partial class ArcChain3
     {
         #region The walk over edge pairs

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using GeometryHelper;
 using GeometryHelper.Geometry;
@@ -38,14 +39,18 @@ namespace GeometryHelper.TeklaConvert
         private static readonly string[] IfcExtensions = { ".ifc", ".ifczip", ".ifcxml" };
 
         /// <summary>
-        /// Gets the full path of the IFC file a reference model currently shows, that is its active revision.
+        /// Gets the full path of the IFC file Tekla keeps for a reference model: its active revision, the copy under the
+        /// model folder that Tekla reads, not the file the user added.
         /// </summary>
         /// <param name="referenceModel">The reference model.</param>
         /// <returns>The full path, or null when the reference model shows no IFC file or its path cannot be resolved.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModel"/> is null.</exception>
         /// <remarks>
         /// Tekla gives the path relative to the model folder, while the global cache of GeometryHelper.IfcConvert
-        /// (<see cref="IfcStoreCache.GetOrCreate(string)"/>) takes full paths only.
+        /// (<see cref="IfcStoreCache.GetOrCreate(string)"/>) takes full paths only. The file is the revision Tekla stored,
+        /// <c>datastorage\ref\489d6a4c530fad8adc0c7f03f45475a87336c007.ifczip</c> under the model folder for the reference
+        /// model the user sees as <c>B5F_steel_BF.ifc</c>: a hash for a name, and no hint of the user's file. Show
+        /// <see cref="GetDisplayFileName"/> to the user, and use this path to read the geometry.
         /// </remarks>
         public static string GetIfcFilePath(this ReferenceModel referenceModel)
         {
@@ -55,6 +60,39 @@ namespace GeometryHelper.TeklaConvert
             }
 
             return ResolveIfcFilePath(ConnectedModel().GetInfo().ModelPath, referenceModel.ActiveFilePath);
+        }
+
+        /// <summary>
+        /// Gets the name of the file the user sees for a reference model: the file name of the IFC file that was added,
+        /// where <see cref="GetIfcFilePath"/> gives Tekla's own stored copy, named by a hash.
+        /// </summary>
+        /// <param name="referenceModel">The reference model.</param>
+        /// <returns>
+        /// The file name with its extension, from <c>ReferenceModel.Filename</c>: <c>B5F_steel_BF.ifc</c> for a
+        /// <c>Filename</c> of <c>.\IFC\B5F_steel_BF.ifc</c>. Null when the reference model has no file name.
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModel"/> is null.</exception>
+        /// <remarks>
+        /// Only the name is given, as the user's folder may be gone or on another machine, and the folder says nothing
+        /// of what is read: that is <see cref="GetIfcFilePath"/>.
+        /// </remarks>
+        public static string GetDisplayFileName(this ReferenceModel referenceModel)
+        {
+            if (referenceModel == null)
+            {
+                throw new ArgumentNullException(nameof(referenceModel));
+            }
+
+            return ToDisplayFileName(referenceModel.Filename);
+        }
+
+        /// <summary>
+        /// The file name of the path <c>ReferenceModel.Filename</c> holds; null when there is none.
+        /// </summary>
+        internal static string ToDisplayFileName(string filename)
+        {
+            string name = string.IsNullOrWhiteSpace(filename) ? null : Path.GetFileName(filename.Trim());
+            return string.IsNullOrEmpty(name) ? null : name;
         }
 
         /// <summary>
@@ -107,10 +145,13 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceModel">The reference model whose scale is used.</param>
         /// <param name="options">
-        /// The settings to start from, which are copied and left unchanged. Null returns the parts of an assembly
-        /// (<see cref="IfcConvertOptions.IncludeAggregatedParts"/>), as Tekla selects them, and leaves openings uncut
-        /// (<see cref="IfcConvertOptions.ApplyVoids"/>) for speed; pass options with <c>ApplyVoids = true</c> for bolt
-        /// holes and other openings cut as Tekla shows them.
+        /// The settings to start from, which are copied and left unchanged. Null means
+        /// <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not <c>new IfcConvertOptions()</c>: it returns the
+        /// parts of an assembly (<see cref="IfcConvertOptions.IncludeAggregatedParts"/> true), as Tekla selects them,
+        /// where the new instance returns an assembly empty, and it leaves openings uncut
+        /// (<see cref="IfcConvertOptions.ApplyVoids"/> false) for speed, as the new instance does. Pass options with
+        /// <c>ApplyVoids = true</c> for bolt holes and other openings cut as Tekla shows them, and start them from
+        /// <see cref="IfcConvertOptions.CreateTeklaDefault"/> to keep the parts.
         /// </param>
         /// <returns>New options for this reference model.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModel"/> is null.</exception>
@@ -131,7 +172,10 @@ namespace GeometryHelper.TeklaConvert
         /// Converts every physical product of the IFC file of a reference model, in the current work plane.
         /// </summary>
         /// <param name="referenceModel">The reference model.</param>
-        /// <param name="options">The conversion settings; see <see cref="CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>The bodies that could be read; empty when the file cannot be read or is not IFC.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModel"/> is null.</exception>
         public static GeoSolid3[] ToGeoSolids(this ReferenceModel referenceModel, IfcConvertOptions options = null)
@@ -148,7 +192,10 @@ namespace GeometryHelper.TeklaConvert
         /// Converts every physical product of the IFC files of several reference models, in the current work plane.
         /// </summary>
         /// <param name="referenceModels">The reference models. Null entries and repeats are skipped.</param>
-        /// <param name="options">The conversion settings; see <see cref="CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>
         /// The bodies that could be read, reference model by reference model. See
         /// <see cref="ToIfcGeometries(IEnumerable{ReferenceModel}, IfcConvertOptions)"/> to tell whose they are.
@@ -173,7 +220,10 @@ namespace GeometryHelper.TeklaConvert
         /// product.
         /// </summary>
         /// <param name="referenceModel">The reference model.</param>
-        /// <param name="options">The conversion settings; see <see cref="CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>One entry per physical product; empty when the file cannot be read or is not IFC.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModel"/> is null.</exception>
         public static IReadOnlyList<IfcProductGeometry> ToIfcGeometries(
@@ -190,12 +240,49 @@ namespace GeometryHelper.TeklaConvert
         }
 
         /// <summary>
+        /// Converts every physical product of the IFC file of a reference model into its whole geometry, as
+        /// <see cref="ToIfcGeometries(ReferenceModel, IfcConvertOptions)"/> does, reporting how far the reading has got
+        /// and giving up when asked to.
+        /// </summary>
+        /// <param name="referenceModel">The reference model.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>. See
+        /// <see cref="CreateIfcConvertOptions"/>.
+        /// </param>
+        /// <param name="progress">
+        /// Receives an <see cref="IfcConvertProgress"/>: <see cref="IfcConvertPhase.Opening"/> in percent while the file is
+        /// read the first time (6 to 9 s for the 114 MB B5F_steel_BF.ifc, during which nothing else moves), then
+        /// <see cref="IfcConvertPhase.Converting"/> in products. Null for none.
+        /// </param>
+        /// <param name="cancellationToken">Cancels the read; see <see cref="IfcStoreCache.GetOrCreate(string, IProgress{IfcConvertProgress}, CancellationToken)"/>.</param>
+        /// <returns>One entry per physical product; empty when the file cannot be read or is not IFC.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModel"/> is null.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when <paramref name="cancellationToken"/> is cancelled.</exception>
+        public static IReadOnlyList<IfcProductGeometry> ToIfcGeometries(
+            this ReferenceModel referenceModel,
+            IfcConvertOptions options,
+            IProgress<IfcConvertProgress> progress,
+            CancellationToken cancellationToken
+        )
+        {
+            if (referenceModel == null)
+            {
+                throw new ArgumentNullException(nameof(referenceModel));
+            }
+
+            return ToIfcGeometries(new[] { referenceModel }, options, progress, cancellationToken);
+        }
+
+        /// <summary>
         /// Converts every physical product of the IFC files of several reference models into its whole geometry, in
         /// the current work plane: bodies and open surfaces, with the GlobalId, name, type and conversion warnings of each
         /// product.
         /// </summary>
         /// <param name="referenceModels">The reference models. Null entries and repeats are skipped.</param>
-        /// <param name="options">The conversion settings; see <see cref="CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>
         /// One entry per physical product that could be read, reference model by reference model in the order given. A
         /// reference model that is not IFC, or whose file cannot be read or fails part-way, adds none.
@@ -210,6 +297,45 @@ namespace GeometryHelper.TeklaConvert
         public static IReadOnlyList<IfcProductGeometry> ToIfcGeometries(
             this IEnumerable<ReferenceModel> referenceModels,
             IfcConvertOptions options = null
+        )
+        {
+            return ToIfcGeometries(referenceModels, options, null, CancellationToken.None);
+        }
+
+        /// <summary>
+        /// Converts every physical product of the IFC files of several reference models into its whole geometry, as
+        /// <see cref="ToIfcGeometries(IEnumerable{ReferenceModel}, IfcConvertOptions)"/> does, reporting how far the
+        /// reading has got and giving up when asked to.
+        /// </summary>
+        /// <param name="referenceModels">The reference models. Null entries and repeats are skipped.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>. See
+        /// <see cref="CreateIfcConvertOptions"/>.
+        /// </param>
+        /// <param name="progress">
+        /// Receives an <see cref="IfcConvertProgress"/> for each file in turn, whose <see cref="IfcConvertProgress.FilePath"/>
+        /// says which: <see cref="IfcConvertPhase.Opening"/> in percent while a file is read for the first time, then
+        /// <see cref="IfcConvertPhase.Converting"/> in products. A file read already (this process keeps each one, see
+        /// <see cref="IfcStoreCache"/>) has no opening. Null for none.
+        /// </param>
+        /// <param name="cancellationToken">
+        /// Cancels the read: while a file is opened, between its products, and between files. The IFC files and the
+        /// products already read stay in <see cref="IfcStoreCache"/>, whole, so that asking again starts from them.
+        /// </param>
+        /// <returns>
+        /// One entry per physical product that could be read, as
+        /// <see cref="ToIfcGeometries(IEnumerable{ReferenceModel}, IfcConvertOptions)"/> gives them.
+        /// </returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModels"/> is null.</exception>
+        /// <exception cref="OperationCanceledException">
+        /// Thrown when <paramref name="cancellationToken"/> is cancelled. A file that cannot be read is still left out and
+        /// logged, not thrown on; only the cancellation ends the call.
+        /// </exception>
+        public static IReadOnlyList<IfcProductGeometry> ToIfcGeometries(
+            this IEnumerable<ReferenceModel> referenceModels,
+            IfcConvertOptions options,
+            IProgress<IfcConvertProgress> progress,
+            CancellationToken cancellationToken
         )
         {
             if (referenceModels == null)
@@ -228,14 +354,18 @@ namespace GeometryHelper.TeklaConvert
             int read = 0;
             foreach (ReferenceModel model in models)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 if (!frames.TryGetValue(model.Identifier.ID, out Frame frame))
                 {
                     continue;
                 }
 
-                IfcStoreCache cache = TryOpen(frame.IfcFilePath);
+                IfcStoreCache cache = TryOpen(frame.IfcFilePath, progress, cancellationToken);
                 List<IfcProductGeometry> geometries =
-                    cache == null ? null : ConvertWholeModel(cache, frame.Options, frame.IfcToWorkPlane);
+                    cache == null
+                        ? null
+                        : ConvertWholeModel(cache, frame.Options, frame.IfcToWorkPlane, progress, cancellationToken);
 
                 if (geometries != null)
                 {
@@ -392,15 +522,13 @@ namespace GeometryHelper.TeklaConvert
         }
 
         /// <summary>
-        /// Copies <paramref name="options"/> (or the defaults for Tekla) and sets what belongs to the reference model:
-        /// millimetres, its scale and global IFC coordinates. A whole-model read never adds aggregated parts.
+        /// Copies <paramref name="options"/> (null is <see cref="IfcConvertOptions.CreateTeklaDefault"/>) and sets what belongs
+        /// to the reference model: millimetres, its scale and global IFC coordinates. A whole-model read never adds
+        /// aggregated parts.
         /// </summary>
         internal static IfcConvertOptions CreateOptions(double scale, IfcConvertOptions options, bool wholeModel)
         {
-            IfcConvertOptions result =
-                options != null
-                    ? options.Clone()
-                    : new IfcConvertOptions { ApplyVoids = false, IncludeAggregatedParts = true };
+            IfcConvertOptions result = options != null ? options.Clone() : IfcConvertOptions.CreateTeklaDefault();
 
             result.TargetUnit = LengthUnit.Millimeters;
             result.ScaleFactor = scale > 0.0 && !double.IsInfinity(scale) ? scale : 1.0;
@@ -472,23 +600,29 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <remarks>
         /// The products of a file held in memory are converted on every core at once
-        /// (<see cref="IfcStoreCache.GetAllGeometries"/>), and every product is carried on every core at once, since
+        /// (<see cref="IfcStoreCache.GetAllGeometries(IfcConvertOptions)"/>), and every product is carried on every core at once, since
         /// carrying touches no file. Each is carried under the tolerance in force here, a scope the caller opened
         /// included, which the other threads would not see otherwise.
         /// </remarks>
         internal static List<IfcProductGeometry> ConvertWholeModel(
             IfcStoreCache cache,
             IfcConvertOptions options,
-            GeoTransform3 transform
+            GeoTransform3 transform,
+            IProgress<IfcConvertProgress> progress = null,
+            CancellationToken cancellationToken = default
         )
         {
             try
             {
-                IReadOnlyList<IfcProductGeometry> converted = cache.GetAllGeometries(options);
+                IReadOnlyList<IfcProductGeometry> converted = cache.GetAllGeometries(
+                    options,
+                    progress,
+                    cancellationToken
+                );
                 var moved = new IfcProductGeometry[converted.Count];
                 Tolerance tolerance = Tolerance.Global;
 
-                Parallel.For(0, converted.Count, i =>
+                Parallel.For(0, converted.Count, new ParallelOptions { CancellationToken = cancellationToken }, i =>
                 {
                     if (converted[i] != null)
                     {
@@ -500,6 +634,12 @@ namespace GeometryHelper.TeklaConvert
                 });
 
                 return moved.Where(geometry => geometry != null).ToList();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // A cancel is not a failure of the file: it ends the call. One that does not come from the token (a caller
+                // who gave none) is an error of the file like any other.
+                throw;
             }
             catch (Exception exception)
             {
@@ -514,11 +654,21 @@ namespace GeometryHelper.TeklaConvert
         /// <summary>
         /// Opens an IFC file through the global cache, or returns null when it cannot be read.
         /// </summary>
-        internal static IfcStoreCache TryOpen(string ifcFilePath)
+        internal static IfcStoreCache TryOpen(
+            string ifcFilePath,
+            IProgress<IfcConvertProgress> progress = null,
+            CancellationToken cancellationToken = default
+        )
         {
             try
             {
-                return IfcStoreCache.GetOrCreate(ifcFilePath);
+                return IfcStoreCache.GetOrCreate(ifcFilePath, progress, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // A cancel is not a failure of the file: it ends the call. One that does not come from the token (a caller
+                // who gave none) is an error of the file like any other.
+                throw;
             }
             catch (Exception exception)
             {

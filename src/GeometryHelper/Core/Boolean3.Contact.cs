@@ -4,29 +4,22 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where two bodies lie against each other, face to face.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Two bodies that only touch share no volume, so <see cref="TryIntersect(GeoSolid3, GeoSolid3, out GeoSolid3, Tolerance)"/>
-    /// says false and <see cref="Collision3.CollidesWith(GeoSolid3, GeoSolid3, Tolerance)"/> says true, and
-    /// neither says where. A column standing on a footing, a plate bolted to a flange: what bears on what is the
-    /// patch where the two surfaces lie against each other.
-    /// </para>
-    /// <para>
-    /// Two faces are in contact where they lie in one plane and face <b>opposite</b> ways — back to back, one
-    /// body on each side. Two faces flush and facing the same way are side by side, not in contact. The patch is
-    /// the area the two faces share, which the plane library works out exactly through the coplanar lift, and
-    /// the patches in one plane are joined, so a contact drawn across several faces comes back as the one
-    /// region it is.
-    /// </para>
-    /// <para>
-    /// Both bodies are read as their material first, so a column standing over a bolt hole in a base plate does
-    /// not report the hole as bearing. Only contact with area is a face: two bodies meeting along an edge or at
-    /// a point have no patch, and the return type says so rather than inventing a face of no area.
-    /// </para>
-    /// </remarks>
+    // Where two bodies lie against each other, face to face.
+    //
+    // Two bodies that only touch share no volume, so TryIntersect(GeoSolid3, GeoSolid3, out GeoSolid3, Tolerance)
+    // says false and Collision3.CollidesWith(GeoSolid3, GeoSolid3, Tolerance) says true, and
+    // neither says where. A column standing on a footing, a plate bolted to a flange: what bears on what is the
+    // patch where the two surfaces lie against each other.
+    //
+    // Two faces are in contact where they lie in one plane and face opposite ways — back to back, one
+    // body on each side. Two faces flush and facing the same way are side by side, not in contact. The patch is
+    // the area the two faces share, which the plane library works out exactly through the coplanar lift, and
+    // the patches in one plane are joined, so a contact drawn across several faces comes back as the one
+    // region it is.
+    //
+    // Both bodies are read as their material first, so a column standing over a bolt hole in a base plate does
+    // not report the hole as bearing. Only contact with area is a face: two bodies meeting along an edge or at
+    // a point have no patch, and the return type says so rather than inventing a face of no area.
     public static partial class Boolean3
     {
         #region Contact

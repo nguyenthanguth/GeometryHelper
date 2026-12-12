@@ -3,15 +3,12 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Measuring a straight shape against one that curves.
-    /// </summary>
-    /// <remarks>
-    /// The curved shapes could already be measured against the straight ones; these are the pairs that had
-    /// no mirror image to fall back on, so that a polygon can be asked about an arc, and a rectangle about
-    /// a chain, in the same breath as everything else. A rectangle is read as its own polygon, and an arc
-    /// is measured as an arc rather than cut into pieces first.
-    /// </remarks>
+    // Measuring a straight shape against one that curves.
+    //
+    // The curved shapes could already be measured against the straight ones; these are the pairs that had
+    // no mirror image to fall back on, so that a polygon can be asked about an arc, and a rectangle about
+    // a chain, in the same breath as everything else. A rectangle is read as its own polygon, and an arc
+    // is measured as an arc rather than cut into pieces first.
     public static partial class Distance2
     {
         /// <summary>

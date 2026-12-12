@@ -2,28 +2,22 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Whether an open shape reaches a flat one, whether a ray reaches a box, and whether an axis-aligned
-    /// box reaches a body.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A segment, a ray and a flat region have no thickness between them, so there is nothing for them to
-    /// overlap in: they touch where the gap between them is no longer than the point tolerance, as
-    /// <see cref="Distance3"/> measures it. The gap is exact, nothing widening either shape: a segment in the plane of
-    /// the square 100 by 100 starting 0.0005 off its side is 0.0005 from it, from either end, and touches it at a
-    /// tolerance of a thousandth; one starting 0.0012 off its corner, 0.00085 off in each direction, is 0.0012 from it
-    /// and touches nothing; one hovering 0.0003 over it is 0.0003 from it, and one 0.0009 up and 0.0009 out from its
-    /// side, 0.00127 away, touches nothing. A segment lying in the plane of a region and crossing it is nought from it
-    /// and touches it, and so does one lying wholly inside it.
-    /// </para>
-    /// <para>
-    /// A ray against a box is the one that needs a second question. A box is bounded, so a ray that starts
-    /// inside it always leaves and does cross the surface — but a ray starting on the inside is the case a
-    /// crossing count is least sure of, so where it starts is asked first, as it is for a ray against a
-    /// solid.
-    /// </para>
-    /// </remarks>
+    // Whether an open shape reaches a flat one, whether a ray reaches a box, and whether an axis-aligned
+    // box reaches a body.
+    //
+    // A segment, a ray and a flat region have no thickness between them, so there is nothing for them to
+    // overlap in: they touch where the gap between them is no longer than the point tolerance, as
+    // Distance3 measures it. The gap is exact, nothing widening either shape: a segment in the plane of
+    // the square 100 by 100 starting 0.0005 off its side is 0.0005 from it, from either end, and touches it at a
+    // tolerance of a thousandth; one starting 0.0012 off its corner, 0.00085 off in each direction, is 0.0012 from it
+    // and touches nothing; one hovering 0.0003 over it is 0.0003 from it, and one 0.0009 up and 0.0009 out from its
+    // side, 0.00127 away, touches nothing. A segment lying in the plane of a region and crossing it is nought from it
+    // and touches it, and so does one lying wholly inside it.
+    //
+    // A ray against a box is the one that needs a second question. A box is bounded, so a ray that starts
+    // inside it always leaves and does cross the surface — but a ray starting on the inside is the case a
+    // crossing count is least sure of, so where it starts is asked first, as it is for a ray against a
+    // solid.
     public static partial class Collision3
     {
         #region Segments against flat shapes

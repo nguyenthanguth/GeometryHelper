@@ -5,29 +5,23 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The TABLECONTENT AutoCAD keeps for a table, kept in step with the table's rows, columns and merged cells, and made for a
-    /// table of none when a cell of it is linked, as AutoCAD 2021 writes it.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// AutoCAD 2021 reads a table's text, values, formats, heights, widths and merged cells from the ACAD_TABLE, whatever its
-    /// TABLECONTENT holds: the text of a cell changed by the library, its checksum in the TABLECONTENT left as it was or made
-    /// to agree, a merge taken out of the ACAD_TABLE alone or out of the TABLECONTENT alone, it read as the ACAD_TABLE has them.
-    /// From the TABLECONTENT it reads the links, the style of each row (1 a title, 2 a header, 3 data) and what the ACAD_TABLE
-    /// cannot hold, such as the borders of a cell, cell by cell as the TABLECONTENT's rows and columns stand: a row put in
-    /// above a linked cell by a program that left the TABLECONTENT as it was took the link to the new row, and a row taken out
-    /// left the next row the style of the one taken out. AutoCAD's own <c>InsertRows</c>, <c>DeleteRows</c>,
-    /// <c>InsertColumns</c>, <c>DeleteColumns</c> and <c>SetSize</c> write the TABLECONTENT's rows and columns in step, each
-    /// cell with its link and its format, and so does the library.
-    /// </para>
-    /// <para>
-    /// AutoCAD reads the TABLECONTENT of a table only where the drawing's ACDB_RECOMPOSE_DATA lists the table: its own 73 with
-    /// that record taken out it read with no link. A table of no TABLECONTENT linked by the library is given one as AutoCAD
-    /// gave the ezdxf table of its 73 one, with ACDB_RECOMPOSE_DATA listing the table and its style; AutoCAD read the link of
-    /// its own 73 with the TABLEGEOMETRY and every cell's content taken out of it, so the library writes neither.
-    /// </para>
-    /// </remarks>
+    // The TABLECONTENT AutoCAD keeps for a table, kept in step with the table's rows, columns and merged cells, and made for a
+    // table of none when a cell of it is linked, as AutoCAD 2021 writes it.
+    //
+    // AutoCAD 2021 reads a table's text, values, formats, heights, widths and merged cells from the ACAD_TABLE, whatever its
+    // TABLECONTENT holds: the text of a cell changed by the library, its checksum in the TABLECONTENT left as it was or made
+    // to agree, a merge taken out of the ACAD_TABLE alone or out of the TABLECONTENT alone, it read as the ACAD_TABLE has them.
+    // From the TABLECONTENT it reads the links, the style of each row (1 a title, 2 a header, 3 data) and what the ACAD_TABLE
+    // cannot hold, such as the borders of a cell, cell by cell as the TABLECONTENT's rows and columns stand: a row put in
+    // above a linked cell by a program that left the TABLECONTENT as it was took the link to the new row, and a row taken out
+    // left the next row the style of the one taken out. AutoCAD's own InsertRows, DeleteRows,
+    // InsertColumns, DeleteColumns and SetSize write the TABLECONTENT's rows and columns in step, each
+    // cell with its link and its format, and so does the library.
+    //
+    // AutoCAD reads the TABLECONTENT of a table only where the drawing's ACDB_RECOMPOSE_DATA lists the table: its own 73 with
+    // that record taken out it read with no link. A table of no TABLECONTENT linked by the library is given one as AutoCAD
+    // gave the ezdxf table of its 73 one, with ACDB_RECOMPOSE_DATA listing the table and its style; AutoCAD read the link of
+    // its own 73 with the TABLEGEOMETRY and every cell's content taken out of it, so the library writes neither.
     public sealed partial class DxfTable
     {
         #region The rows and columns of the TABLECONTENT

@@ -3,9 +3,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether an edge touches another shape.
-    /// </summary>
+    // Whether an edge touches another shape.
     public readonly partial struct GeoEdge2
     {
         /// <summary>

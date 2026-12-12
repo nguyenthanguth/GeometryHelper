@@ -3,19 +3,16 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Measuring a ray in the plane against another shape.
-    /// </summary>
-    /// <remarks>
-    /// A ray runs on for ever in one direction, so against a shape with an end to it, it is cut: into the segment from
-    /// its origin out past the farthest the shape reaches along it, by a margin of a millimetre or a hundred point
-    /// tolerances, whichever is more. Every point of the shape lies behind that end, so nothing past it is nearer the
-    /// shape than the end itself, and the segment is measured as any segment is. Against the square 100 by 100 with a
-    /// corner at the origin, the ray from (-50, 150) along X is measured as the segment from there to (101, 150), 50
-    /// from the square. Against a point or another ray nothing is cut: every candidate is one the ray really holds, an
-    /// origin brought onto the other or the place where the two cross. Every answer against a cut is the cut segment's,
-    /// with the tolerance passed through.
-    /// </remarks>
+    // Measuring a ray in the plane against another shape.
+    //
+    // A ray runs on for ever in one direction, so against a shape with an end to it, it is cut: into the segment from
+    // its origin out past the farthest the shape reaches along it, by a margin of a millimetre or a hundred point
+    // tolerances, whichever is more. Every point of the shape lies behind that end, so nothing past it is nearer the
+    // shape than the end itself, and the segment is measured as any segment is. Against the square 100 by 100 with a
+    // corner at the origin, the ray from (-50, 150) along X is measured as the segment from there to (101, 150), 50
+    // from the square. Against a point or another ray nothing is cut: every candidate is one the ray really holds, an
+    // origin brought onto the other or the place where the two cross. Every answer against a cut is the cut segment's,
+    // with the tolerance passed through.
     public static partial class Distance2
     {
         /// <summary>

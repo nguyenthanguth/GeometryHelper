@@ -3,22 +3,16 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The separate pieces a body is made of, and one body per region two bodies share.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// <see cref="TryIntersect(GeoSolid3, GeoSolid3, out GeoSolid3, Tolerance)"/> hands back the whole shared
-    /// region as one body, which is right for its volume and wrong for a clash report: a beam passing through
-    /// two separate plates clashes twice, and one body with two shells does not say where either clash is.
-    /// </para>
-    /// <para>
-    /// A body is split where its material does not touch: two blocks that share only an edge or a corner share
-    /// no volume, so they are two pieces. A cavity stays with the piece around it, and each opening goes with
-    /// every piece it reaches. The work is <see cref="Shells3"/>, which the booleans already rely on to judge
-    /// one piece of material at a time.
-    /// </para>
-    /// </remarks>
+    // The separate pieces a body is made of, and one body per region two bodies share.
+    //
+    // TryIntersect(GeoSolid3, GeoSolid3, out GeoSolid3, Tolerance) hands back the whole shared
+    // region as one body, which is right for its volume and wrong for a clash report: a beam passing through
+    // two separate plates clashes twice, and one body with two shells does not say where either clash is.
+    //
+    // A body is split where its material does not touch: two blocks that share only an edge or a corner share
+    // no volume, so they are two pieces. A cavity stays with the piece around it, and each opening goes with
+    // every piece it reaches. The work is Shells3, which the booleans already rely on to judge
+    // one piece of material at a time.
     public static partial class Boolean3
     {
         #region Pieces

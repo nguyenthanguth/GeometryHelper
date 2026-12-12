@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a triangle touches another shape.
-    /// </summary>
+    // Whether a triangle touches another shape.
     public readonly partial struct GeoTriangle3
     {
         /// <summary>

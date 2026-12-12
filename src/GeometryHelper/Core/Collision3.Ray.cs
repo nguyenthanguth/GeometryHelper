@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Whether a ray reaches a body.
-    /// </summary>
+    // Whether a ray reaches a body.
     public static partial class Collision3
     {
         /// <summary>

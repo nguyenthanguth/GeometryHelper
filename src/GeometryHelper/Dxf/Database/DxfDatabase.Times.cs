@@ -4,11 +4,9 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The times the header keeps, as AutoCAD's <c>Database</c> gives them: when the drawing was made and last saved, how long
-    /// it has been edited, and the time zone of its place. A date is written as AutoCAD writes it, a Julian day and the part
-    /// of the day gone since midnight: <c>2451545.75</c> is 1 January 2000 at 18:00.
-    /// </summary>
+    // The times the header keeps, as AutoCAD's Database gives them: when the drawing was made and last saved, how long
+    // it has been edited, and the time zone of its place. A date is written as AutoCAD writes it, a Julian day and the part
+    // of the day gone since midnight: 2451545.75 is 1 January 2000 at 18:00.
     public sealed partial class DxfDatabase
     {
         // The Julian day of 1 January of the year 1, DateTime's first day.

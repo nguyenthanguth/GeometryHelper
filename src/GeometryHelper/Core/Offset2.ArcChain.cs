@@ -5,9 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Offsetting the chains and loops that may curve.
-    /// </summary>
+    // Offsetting the chains and loops that may curve.
     public static partial class Offset2
     {
         #region Chains that may curve

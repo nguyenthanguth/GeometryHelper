@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>The external references of the drawing, as AutoCAD's <c>Database</c> attaches, overlays and detaches them.</summary>
+    // The external references of the drawing, as AutoCAD's Database attaches, overlays and detaches them.
     public sealed partial class DxfDatabase
     {
         // The tables whose records an external reference brings, named after it with a | between.

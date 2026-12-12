@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// An oriented box asked about a ball: how far apart they are, whether they touch, and where the shortest segment between them runs.
-    /// </summary>
+    // An oriented box asked about a ball: how far apart they are, whether they touch, and where the shortest segment between them runs.
     public sealed partial class GeoObb3
     {
         #region Spheres

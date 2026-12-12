@@ -8,10 +8,8 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The cells of a table walked, their values with their kinds and formats, their look set, their overrides, and the cell a
-    /// point hits, as AutoCAD's <c>Table</c> has them.
-    /// </summary>
+    // The cells of a table walked, their values with their kinds and formats, their look set, their overrides, and the cell a
+    // point hits, as AutoCAD's Table has them.
     public sealed partial class DxfTable : IEnumerable<DxfCell>
     {
         // The flags of a cell's overrides (177, or 91 from R2007 on) of its look and its borders, the 18 the file has groups for.

@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of an ellipse in space nearest another shape.
-    /// </summary>
+    // The point of an ellipse in space nearest another shape.
     public readonly partial struct GeoEllipse3
     {
         /// <summary>

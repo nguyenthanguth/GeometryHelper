@@ -2,9 +2,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where the rim of an ellipse crosses another shape.
-    /// </summary>
+    // Where the rim of an ellipse crosses another shape.
     public readonly partial struct GeoEllipse2
     {
         /// <summary>

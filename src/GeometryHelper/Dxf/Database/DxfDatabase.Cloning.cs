@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>Copying entities of the drawing together, as AutoCAD's <c>Database.WblockCloneObjects</c> copies the objects of ids.</summary>
+    // Copying entities of the drawing together, as AutoCAD's Database.WblockCloneObjects copies the objects of ids.
     public sealed partial class DxfDatabase
     {
         /// <summary>

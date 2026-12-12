@@ -3,10 +3,8 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of an edge nearest another shape, the shortest segment joining the two, and which
-    /// edge of it faces one.
-    /// </summary>
+    // The point of an edge nearest another shape, the shortest segment joining the two, and which
+    // edge of it faces one.
     public readonly partial struct GeoEdge2
     {
         /// <summary>
