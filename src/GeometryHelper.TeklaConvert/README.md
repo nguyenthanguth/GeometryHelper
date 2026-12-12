@@ -177,8 +177,11 @@ new Model().CommitChanges();
 | `ToIfcGeometries()` on a sequence of `ReferenceModelObject` | One `IfcProductGeometry` per product, in the order given |
 | `ToGeoSolids()` on a `ReferenceModel` or a sequence of them | Every physical product of the IFC file |
 | `ToIfcGeometries()` on a `ReferenceModel` or a sequence of them | One `IfcProductGeometry` per physical product of the IFC file |
+| `ToIfcGeometries(options, progress, cancellationToken)` on a `ReferenceModel` or a sequence of them | The same, reporting how far the reading has got and giving up when asked to (see below) |
 | `ReferenceModelObject.GetIfcGuid()` | The IFC GlobalId (`EXTERNAL.GUID`), or null |
-| `ReferenceModel.GetIfcFilePath()` | The full path of the IFC file of the active revision, or null |
+| `GetIfcGuids()` on a sequence of `ReferenceModelObject` | The GlobalIds of all of them in one request to Tekla (2025 and 2026), in the order given |
+| `ReferenceModel.GetIfcFilePath()` | The full path of the IFC file Tekla keeps for the active revision (`datastorage\ref\<hash>.ifczip`), or null |
+| `ReferenceModel.GetDisplayFileName()` | The name of the file the user added, `B5F_steel_BF.ifc`, to show in a list |
 | `ReferenceModel.GetIfcToGlobal()`, `GetIfcToWorkPlane()` | The placement, for geometry you read yourself |
 | `ReferenceModel.CreateIfcConvertOptions(options)` | The options to read with: millimetres and the reference model's scale |
 
@@ -215,6 +218,14 @@ Worth knowing:
   Each object is converted under
   the tolerance in force where you call, a `Tolerance.Use` scope included, and a writer set on
   `GeometryHelperLog` is called from those threads, one message at a time.
+- **Progress and cancel.** Reading a large IFC file the first time takes seconds (7 to 9 s for 115 MB), and the
+  Tekla or AutoCAD that called waits. `ToIfcGeometries(options, progress, cancellationToken)` on a
+  `ReferenceModel` or a sequence of them reports an `IfcConvertProgress` to an `IProgress<IfcConvertProgress>`
+  (the percent of the file read, then the products converted out of the total, about a hundred reports of each)
+  and throws `OperationCanceledException` when the token is cancelled: within about 50 ms while the file is being
+  read, within a fraction of a second while it is converted, the IFC files and products read so far staying in
+  the cache. A file that cannot be read is still left out and logged; only a cancel ends the call. The overload
+  taking objects has no progress: read the file first with `IfcStoreCache.GetOrCreate(path, progress, token)`.
 - **Several reference models.** Objects are grouped by reference model, so each is placed with its own
   position, rotation and scale. The same IFC file inserted twice is parsed once and placed twice.
 - **Assemblies.** Selecting an assembly *and* its parts returns those parts twice.

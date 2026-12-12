@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using GeometryHelper.Geometry;
 using GeometryHelper.IfcConvert.Models;
 
@@ -32,11 +33,17 @@ namespace GeometryHelper.IfcConvert.Core.Internal
         IReadOnlyList<IfcProductGeometry> GetGeometriesByType(string ifcTypeName, IfcConvertOptions options);
 
         IReadOnlyList<GeoSolid3> GetAllSolids(IfcConvertOptions options);
-        IReadOnlyList<IfcProductGeometry> GetAllGeometries(IfcConvertOptions options);
+        IReadOnlyList<IfcProductGeometry> GetAllGeometries(
+            IfcConvertOptions options,
+            IProgress<IfcConvertProgress> progress,
+            CancellationToken cancellationToken
+        );
         IEnumerable<IfcProductGeometry> EnumerateGeometries(IfcConvertOptions options);
         IEnumerable<GeoSolid3> EnumerateSolids(IfcConvertOptions options);
 
         IReadOnlyList<IfcProductMetadata> GetProductCatalog();
+        IReadOnlyList<IfcProductMetadata> GetProductMetadata(IEnumerable<string> guids);
+        IReadOnlyList<IfcProductMaterial> GetMaterials(string guid);
 
         IReadOnlyDictionary<string, IfcPropertySet> GetProperties(string guid);
     }

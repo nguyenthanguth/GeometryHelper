@@ -318,6 +318,40 @@ Measured on a 115 MB Tekla IFC (25 000 products):
   of a file on disk one at a time.
 - `IfcStoreCache.GetGlobalCacheInfo()` lists the cached paths and their product counts.
 
+### Progress and cancelling
+
+The first read of a large file stops the caller for seconds (7 to 9 s for a 115 MB Tekla model).
+`IfcStoreCache.GetOrCreate(path, progress, cancellationToken)` reports the percent of the file read to an
+`IProgress<IfcConvertProgress>` (`Phase` `Opening`, `Completed` 0 to 100) and gives up with
+`OperationCanceledException` when the token is cancelled: a cancel 2 s into the 114 MB file threw 48 ms later and
+left nothing in the cache. `GetAllGeometries(options, progress, cancellationToken)` reports the products converted
+out of the total (`Phase` `Converting`, about every hundredth of them: the 21,754 products of a 29 MB file, 101 reports in 7.1 s) and checks
+the token between products, so a cancel threw 172 ms after it with every product converted so far kept, whole, in
+the cache. Both overloads without progress and token do what they always did, at the same speed.
+
+### Is the geometry engine there?
+
+The geometry engine is a native file, `Xbim.Geometry.Engine64.dll`, that has to be where xBIM looks for it. Where it
+is missing, nothing is thrown: the products come back without solids, each with a warning
+(`Conversion failed: FileLoadException: Failed to load Xbim.Geometry.Engine64.dll`), which looks like a model with no
+geometry. `IfcEngine.IsAvailable(out string reason)` asks first, and `reason` says what failed, which file the process
+needs and whether the application folder holds it. A host that loads this library from memory (Costura) or from a
+folder of its own, such as an AutoCAD plugin, calls `IfcEngineLoader.Register(folderOfTheEngineFiles)` once before the
+first file is opened: xBIM's request for `Xbim.Geometry.Engine` is then answered with `Xbim.Geometry.Engine64.dll` or
+`Xbim.Geometry.Engine32.dll` from that folder, by the bitness of the process. Registering a folder again does nothing.
+
+### Metadata and materials of products
+
+- `GetProductMetadata(globalIds)` (and `GetProductMetadata(globalId)`) gives the name, type and tag of the products
+  asked for, one lookup each, where `GetProductCatalog()` builds a record for every product of the file: 300 products of
+  a model of 21,757 took 0.1 ms, against 5 to 10 ms for the catalog and a dictionary of it.
+- `GetMaterials(globalId)` gives the materials of a product (`IfcRelAssociatesMaterial`): an `IfcMaterial`, a list, a
+  layer set or its usage, a profile set or its usage (with `ProfileName`, the name of the profile), or a constituent
+  set, each as an `IfcProductMaterial` with the name and category of the material and the set and part it comes from.
+  The material of the product's type is given only where the product has none of its own.
+- `IfcPropertyValue.TypeName` of a property with no value is the type the property's IFC4 template gives (`IfcLabel`)
+  or empty, where it was the class name `IfcPropertySingleValue`.
+
 ## Using with Tekla Structures
 
 `GeometryHelper.TeklaConvert` reads the objects of IFC reference models through this package: it finds the

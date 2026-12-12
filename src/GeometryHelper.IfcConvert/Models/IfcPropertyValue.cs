@@ -19,7 +19,15 @@ namespace GeometryHelper.IfcConvert.Models
         /// <summary>Gets the unit symbol if available (e.g. "m", "m2", "kg"). Empty if none.</summary>
         public string Unit { get; }
 
-        /// <summary>Gets the IFC type name (e.g. "IfcLengthMeasure", "IfcLabel", "IfcBoolean").</summary>
+        /// <summary>
+        /// Gets the IFC type name of the value (e.g. "IfcLengthMeasure", "IfcLabel", "IfcBoolean"). A property with no
+        /// value in the file (<see cref="Value"/> is null) has none to give, so it is the type of value the property
+        /// should have where the file says so, and empty where it does not: an <c>IfcPropertySingleValue</c> written
+        /// <c>IFCPROPERTYSINGLEVALUE('Span',$,$,$)</c> is empty, and is "IfcLabel" if its set is defined by an IFC4
+        /// <c>IfcPropertySetTemplate</c> whose <c>IfcSimplePropertyTemplate</c> 'Span' has the primary measure type
+        /// <c>IfcLabel</c>. It was the class name "IfcPropertySingleValue" for every such property. Nested properties
+        /// of a complex property are not looked up in a template.
+        /// </summary>
         public string TypeName { get; }
 
         /// <summary>
