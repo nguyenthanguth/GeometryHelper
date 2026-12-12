@@ -1122,42 +1122,22 @@ namespace GeometryHelper.Dwg
                 _record.Of("AcDbAnnotScaleObjectContextData")
             );
             var hatch = new Cursor(_record.Of("AcDbHatchObjectContextData"));
-            int lineCount = hatch.Count(78);
-            var lines = new List<object[]>(lineCount);
+            int lines = hatch.Count(78);
+            _data.BitLong(lines);
 
-            for (int i = 0; i < lineCount && hatch.At(53); i++)
+            for (int i = 0; i < lines; i++)
             {
-                double angle = Radians(hatch.Double(53));
-                double baseX = hatch.Double(43);
-                double baseY = hatch.Double(44);
-                double offsetX = hatch.Double(45);
-                double offsetY = hatch.Double(46);
-                int dashCount = hatch.Count(79);
-                var dashes = new List<double>(dashCount);
+                _data.BitDouble(Radians(hatch.Double(53)));
+                _data.BitDouble(hatch.Double(43));
+                _data.BitDouble(hatch.Double(44));
+                _data.BitDouble(hatch.Double(45));
+                _data.BitDouble(hatch.Double(46));
+                int dashes = hatch.Count(79);
+                _data.BitLong(dashes);
 
-                for (int j = 0; j < dashCount && hatch.At(49); j++)
+                for (int j = 0; j < dashes; j++)
                 {
-                    dashes.Add(hatch.Double(49));
-                }
-
-                lines.Add(new object[] { angle, baseX, baseY, offsetX, offsetY, dashes });
-            }
-
-            _data.BitLong(lines.Count);
-
-            foreach (object[] line in lines)
-            {
-                _data.BitDouble((double)line[0]);
-                _data.BitDouble((double)line[1]);
-                _data.BitDouble((double)line[2]);
-                _data.BitDouble((double)line[3]);
-                _data.BitDouble((double)line[4]);
-                var dashes = (List<double>)line[5];
-                _data.BitLong(dashes.Count);
-
-                foreach (double dash in dashes)
-                {
-                    _data.BitDouble(dash);
+                    _data.BitDouble(hatch.Double(49));
                 }
             }
 

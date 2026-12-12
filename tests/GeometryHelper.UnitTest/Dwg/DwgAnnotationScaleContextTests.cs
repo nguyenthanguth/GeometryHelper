@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
@@ -16,6 +17,149 @@ namespace GeometryHelper.UnitTest.Dwg
     public class DwgAnnotationScaleContextTests
     {
         private static readonly Tolerance Tol = Tolerance.Default;
+
+        private static bool IsDoubleGroup(int code) =>
+            (code >= 10 && code <= 59) || (code >= 110 && code <= 149) || (code >= 210 && code <= 239);
+
+        private static bool IsHandleGroup(int code) => (code >= 320 && code <= 369) || code == 5 || code == 105;
+
+        private static string RecordHandle(DwgAnswerKey.Record rec) =>
+            rec.Groups.FirstOrDefault(g => g.Key == 5).Value?.Trim() ?? string.Empty;
+
+        private static Dictionary<string, string> BlockHandleByName(List<DwgAnswerKey.Record> records)
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DwgAnswerKey.Record r in records)
+            {
+                if (r.Type != "BLOCK_RECORD")
+                {
+                    continue;
+                }
+
+                string name = SubclassValue(r, "AcDbBlockTableRecord", 2);
+                string handle = RecordHandle(r);
+
+                if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(handle))
+                {
+                    map[name] = handle;
+                }
+            }
+
+            return map;
+        }
+
+        private static List<KeyValuePair<int, string>> BodyGroups(DwgAnswerKey.Record rec)
+        {
+            int start = rec.Groups.FindIndex(g => g.Key == 100);
+            int end = rec.Groups.FindIndex(start < 0 ? 0 : start, g => g.Key == 1001);
+
+            if (start < 0)
+            {
+                return new List<KeyValuePair<int, string>>();
+            }
+
+            return rec.Groups.GetRange(start, (end < 0 ? rec.Groups.Count : end) - start);
+        }
+
+        /// <summary>
+        /// Compares every body group of every <c>ACDB_*CONTEXTDATA_CLASS</c> record before and after a DWG round trip:
+        /// identical handle set and record type, exact group codes/integers/strings/handles, resolved <c>*D</c> block
+        /// handles for dimension contexts, and floating-point values within <paramref name="tol"/>.
+        /// </summary>
+        private static void AssertAllContextRecordsMatch(string beforeDxf, byte[] afterDxfBytes, Tolerance tol)
+        {
+            List<DwgAnswerKey.Record> beforeRecords = DwgAnswerKey.Parse(Encoding.UTF8.GetBytes(beforeDxf));
+            List<DwgAnswerKey.Record> afterRecords = DwgAnswerKey.Parse(afterDxfBytes);
+            Dictionary<string, string> beforeBlocks = BlockHandleByName(beforeRecords);
+            Dictionary<string, string> afterBlocks = BlockHandleByName(afterRecords);
+
+            Dictionary<string, DwgAnswerKey.Record> beforeCtx = beforeRecords
+                .Where(r => r.Type.EndsWith("CONTEXTDATA_CLASS", StringComparison.Ordinal))
+                .ToDictionary(RecordHandle, r => r, StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, DwgAnswerKey.Record> afterCtx = afterRecords
+                .Where(r => r.Type.EndsWith("CONTEXTDATA_CLASS", StringComparison.Ordinal))
+                .ToDictionary(RecordHandle, r => r, StringComparer.OrdinalIgnoreCase);
+
+            Assert.Equal(
+                beforeCtx.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToArray(),
+                afterCtx.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToArray()
+            );
+
+            foreach (string handle in beforeCtx.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+            {
+                DwgAnswerKey.Record bRec = beforeCtx[handle];
+                DwgAnswerKey.Record aRec = afterCtx[handle];
+                Assert.Equal(bRec.Type, aRec.Type);
+
+                List<KeyValuePair<int, string>> bGroups = BodyGroups(bRec);
+                List<KeyValuePair<int, string>> aGroups = BodyGroups(aRec);
+                Assert.Equal(bGroups.Count, aGroups.Count);
+
+                string subclass = null;
+
+                for (int i = 0; i < bGroups.Count; i++)
+                {
+                    int code = bGroups[i].Key;
+                    Assert.Equal(code, aGroups[i].Key);
+                    string bVal = bGroups[i].Value.Trim();
+                    string aVal = aGroups[i].Value.Trim();
+
+                    if (code == 100)
+                    {
+                        subclass = bVal;
+                        Assert.Equal(bVal, aVal);
+                    }
+                    else if (code == 2 && subclass == "AcDbDimensionObjectContextData")
+                    {
+                        if (
+                            beforeBlocks.TryGetValue(bVal, out string bBlk)
+                            && afterBlocks.TryGetValue(aVal, out string aBlk)
+                        )
+                        {
+                            Assert.True(
+                                string.Equals(bBlk, aBlk, StringComparison.OrdinalIgnoreCase),
+                                $"Context {handle} block handle mismatch: {bVal}({bBlk}) vs {aVal}({aBlk})"
+                            );
+                        }
+                        else
+                        {
+                            Assert.Equal(bVal, aVal);
+                        }
+                    }
+                    else if (IsDoubleGroup(code))
+                    {
+                        double bd = double.Parse(bVal, CultureInfo.InvariantCulture);
+                        double ad = double.Parse(aVal, CultureInfo.InvariantCulture);
+                        Assert.True(
+                            Math.Abs(bd - ad) <= tol.EqualVector,
+                            $"Context {handle} ({bRec.Type}) group {code} at index {i}: expected {bd}, got {ad}"
+                        );
+                    }
+                    else if (IsHandleGroup(code))
+                    {
+                        Assert.True(
+                            string.Equals(bVal, aVal, StringComparison.OrdinalIgnoreCase),
+                            $"Context {handle} ({bRec.Type}) handle group {code} at index {i}: expected {bVal}, got {aVal}"
+                        );
+                    }
+                    else
+                    {
+                        Assert.Equal(bVal, aVal);
+                    }
+                }
+            }
+        }
+
+        private static DwgObject ReadRawDwgObject(byte[] dwg, string hexHandle)
+        {
+            DwgContainer container = DwgContainer.Read(dwg);
+            List<DwgClass> classes = DwgClass.ReadAll(container.Classes, container.Version);
+            var reader = new DwgObjectReader(container.Objects, classes, container.Version);
+            ulong h = Convert.ToUInt64(hexHandle, 16);
+            long offset = container.ObjectMap.Single(e => e.Key == h).Value;
+            return reader.Read(h, offset);
+        }
 
         private static DxfAnnotationScale ScaleOf(DxfDatabase db, string name) =>
             (DxfAnnotationScale)
@@ -570,6 +714,7 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Empty(leftOut);
 
             byte[] roundTrippedDxf = DwgReader.ToDxf(dwg);
+            AssertAllContextRecordsMatch(dxf, roundTrippedDxf, Tol);
             List<DwgAnswerKey.Record> records = DwgAnswerKey.Parse(roundTrippedDxf);
             DxfDatabase again = DxfDatabase.Open(roundTrippedDxf, roundTrippedDxf.Length);
 
@@ -702,7 +847,7 @@ namespace GeometryHelper.UnitTest.Dwg
                 SubclassPoint3(ldrCtxs[1], "AcDbAnnotScaleObjectContextData", 13).IsEqualTo(new GeoPoint3(7, 8, 0), Tol)
             );
 
-            // Assert all 6 DIMENSION context classes, block names, and per-scale text positions + subclass points.
+            // Assert all 6 DIMENSION context classes, block names, and per-scale text positions + exact subclass points.
             AssertDimensionContexts(
                 again,
                 records,
@@ -712,7 +857,7 @@ namespace GeometryHelper.UnitTest.Dwg
                 dAl1.Name,
                 dAl50.Name,
                 new GeoPoint2(55, 560),
-                1
+                new GeoPoint3(50, 530, 0)
             );
             AssertDimensionContexts(
                 again,
@@ -723,7 +868,7 @@ namespace GeometryHelper.UnitTest.Dwg
                 dRa1.Name,
                 dRa50.Name,
                 new GeoPoint2(270, 520),
-                1
+                new GeoPoint3(250, 500, 0)
             );
             AssertDimensionContexts(
                 again,
@@ -734,7 +879,8 @@ namespace GeometryHelper.UnitTest.Dwg
                 dDm1.Name,
                 dDm50.Name,
                 new GeoPoint2(465, 525),
-                2
+                new GeoPoint3(350, 500, 0),
+                new GeoPoint3(450, 500, 0)
             );
             AssertDimensionContexts(
                 again,
@@ -745,7 +891,7 @@ namespace GeometryHelper.UnitTest.Dwg
                 dAn1.Name,
                 dAn50.Name,
                 new GeoPoint2(580, 540),
-                1
+                new GeoPoint3(560, 525, 0)
             );
             AssertDimensionContexts(
                 again,
@@ -756,7 +902,8 @@ namespace GeometryHelper.UnitTest.Dwg
                 dOr1.Name,
                 dOr50.Name,
                 new GeoPoint2(705, 590),
-                2
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(700, 560, 0)
             );
 
             List<DwgAnswerKey.Record> lrgCtxs = ContextRecordsOf(again, records, lrDim.Handle);
@@ -790,7 +937,7 @@ namespace GeometryHelper.UnitTest.Dwg
             string block1,
             string block50,
             GeoPoint2 expectedPos50,
-            int pointCount
+            params GeoPoint3[] expectedPoints
         )
         {
             List<DwgAnswerKey.Record> ctxs = ContextRecordsOf(db, records, dimHandle);
@@ -802,10 +949,10 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(block50, SubclassValue(ctxs[1], "AcDbDimensionObjectContextData", 2));
             Assert.True(SubclassPoint2(ctxs[1], "AcDbDimensionObjectContextData", 10).IsEqualTo(expectedPos50, Tol));
 
-            for (int p = 0; p < pointCount; p++)
+            for (int p = 0; p < expectedPoints.Length; p++)
             {
-                Assert.NotNull(SubclassValue(ctxs[0], subclassMarker, 11 + p));
-                Assert.NotNull(SubclassValue(ctxs[1], subclassMarker, 11 + p));
+                Assert.True(SubclassPoint3(ctxs[0], subclassMarker, 11 + p).IsEqualTo(expectedPoints[p], Tol));
+                Assert.True(SubclassPoint3(ctxs[1], subclassMarker, 11 + p).IsEqualTo(expectedPoints[p], Tol));
             }
         }
 
@@ -845,6 +992,7 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Empty(leftOut);
 
             byte[] outDxf = DwgReader.ToDxf(dwg);
+            AssertAllContextRecordsMatch(dxf, outDxf, Tol);
             List<DwgAnswerKey.Record> records = DwgAnswerKey.Parse(outDxf);
             DxfDatabase again = DxfDatabase.Open(outDxf, outDxf.Length);
             List<DwgAnswerKey.Record> ctxs = ContextRecordsOf(again, records, mtext.Handle);
@@ -912,6 +1060,7 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Empty(leftOut);
 
             byte[] outDxf = DwgReader.ToDxf(dwg);
+            AssertAllContextRecordsMatch(dxf, outDxf, Tol);
             List<DwgAnswerKey.Record> records = DwgAnswerKey.Parse(outDxf);
             DwgAnswerKey.Record rec = Assert.Single(records, r =>
                 r.Type == "ACDB_MTEXTATTRIBUTEOBJECTCONTEXTDATA_CLASS"
@@ -971,6 +1120,7 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Empty(leftOut);
 
             byte[] outDxf = DwgReader.ToDxf(dwg);
+            AssertAllContextRecordsMatch(dxf, outDxf, Tol);
             List<DwgAnswerKey.Record> records = DwgAnswerKey.Parse(outDxf);
             DwgAnswerKey.Record rec = Assert.Single(records, r => r.Type == "ACDB_ALDIMOBJECTCONTEXTDATA_CLASS");
             Assert.Equal(1, SubclassInt(rec, "AcDbDimensionObjectContextData", 293));
@@ -1029,12 +1179,89 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Empty(leftOut);
 
             byte[] outDxf = DwgReader.ToDxf(dwg);
+            AssertAllContextRecordsMatch(dxf, outDxf, Tol);
             List<DwgAnswerKey.Record> records = DwgAnswerKey.Parse(outDxf);
             DwgAnswerKey.Record rec = Assert.Single(records, r => r.Type == "ACDB_LEADEROBJECTCONTEXTDATA_CLASS");
             Assert.Equal(260, SubclassInt(rec, "AcDbAnnotScaleObjectContextData", 70));
             Assert.True(
                 SubclassPoint3(rec, "AcDbAnnotScaleObjectContextData", 10, 259).IsEqualTo(new GeoPoint3(259, 5, 0), Tol)
             );
+        }
+
+        [Fact]
+        public void R2018AnnotativeMText_WritesNotAnnotativeBitFalseAndPlainMTextWritesTrue()
+        {
+            DxfDatabase db = NewDrawingWithScales(out _, out DxfAnnotationScale scale50);
+
+            var annoMText = new DxfMText
+            {
+                Location = new GeoPoint3(10, 20, 0),
+                TextHeight = 2.5,
+                Width = 40.0,
+                Contents = "ANNO",
+            };
+            db.ModelSpace.AppendEntity(annoMText);
+            annoMText.Annotative = DxfAnnotativeStates.True;
+            annoMText.AddContext(scale50);
+
+            var plainMText = new DxfMText
+            {
+                Location = new GeoPoint3(10, 60, 0),
+                TextHeight = 2.5,
+                Width = 40.0,
+                Contents = "PLAIN",
+            };
+            db.ModelSpace.AppendEntity(plainMText);
+
+            var turnedOffMText = new DxfMText
+            {
+                Location = new GeoPoint3(10, 100, 0),
+                TextHeight = 2.5,
+                Width = 40.0,
+                Contents = "OFF",
+            };
+            db.ModelSpace.AppendEntity(turnedOffMText);
+            turnedOffMText.Annotative = DxfAnnotativeStates.True;
+            turnedOffMText.Annotative = DxfAnnotativeStates.False;
+
+            byte[] dwg = DwgWriter.ToDwg(db.ToText(), "AC1032", out IDictionary<string, int> leftOut);
+            Assert.Empty(leftOut);
+
+            Assert.Equal(false, ReadRawDwgObject(dwg, annoMText.Handle).MTextNotAnnotative);
+            Assert.Equal(true, ReadRawDwgObject(dwg, plainMText.Handle).MTextNotAnnotative);
+            Assert.Equal(true, ReadRawDwgObject(dwg, turnedOffMText.Handle).MTextNotAnnotative);
+        }
+
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void LeaderWithoutHookLine_WritesHookOnXFalseSoContext290StaysZero(string version)
+        {
+            DxfDatabase db = NewDrawingWithScales(out _, out _);
+
+            var noAnnotationLeader = new DxfLeader();
+            noAnnotationLeader.AppendVertex(new GeoPoint3(400, 400, 0));
+            noAnnotationLeader.AppendVertex(new GeoPoint3(430, 420, 0));
+            db.ModelSpace.AppendEntity(noAnnotationLeader);
+
+            var horizontalWithMText = new DxfLeader();
+            horizontalWithMText.AppendVertex(new GeoPoint3(0, 3000, 0));
+            horizontalWithMText.AppendVertex(new GeoPoint3(259, 3000, 0));
+            db.ModelSpace.AppendEntity(horizontalWithMText);
+            var mtext = new DxfMText
+            {
+                Location = new GeoPoint3(265, 3000, 0),
+                TextHeight = 2.5,
+                Contents = "L",
+            };
+            db.ModelSpace.AppendEntity(mtext);
+            horizontalWithMText.Annotation = mtext;
+
+            byte[] dwg = DwgWriter.ToDwg(db.ToText(), version, out IDictionary<string, int> leftOut);
+            Assert.Empty(leftOut);
+
+            Assert.Equal(false, ReadRawDwgObject(dwg, noAnnotationLeader.Handle).LeaderHookOnX);
+            Assert.Equal(false, ReadRawDwgObject(dwg, horizontalWithMText.Handle).LeaderHookOnX);
         }
     }
 }

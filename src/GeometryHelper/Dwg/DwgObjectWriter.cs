@@ -1660,19 +1660,23 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
-            DwgRecord dictionary = _drawing.Find(owner.XDictionary);
+            DwgRecord found = FindDictionaryEntry(_drawing.Find(owner.XDictionary), entryName, out int count);
+            return found == null || (requireSoleEntry && count != 1) ? null : found;
+        }
+
+        private DwgRecord FindDictionaryEntry(DwgRecord dictionary, string entryName, out int count)
+        {
+            count = 0;
 
             if (dictionary == null || dictionary.Type != "DICTIONARY")
             {
                 return null;
             }
 
-            IEnumerable<KeyValuePair<int, string>> groups = dictionary.Of("AcDbDictionary").All;
             ulong found = 0;
-            int count = 0;
             string pending = null;
 
-            foreach (KeyValuePair<int, string> group in groups)
+            foreach (KeyValuePair<int, string> group in dictionary.Of("AcDbDictionary").All)
             {
                 if (group.Key == 3)
                 {
@@ -1691,12 +1695,7 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            if (found == 0 || (requireSoleEntry && count != 1))
-            {
-                return null;
-            }
-
-            return _drawing.Find(found);
+            return found == 0 ? null : _drawing.Find(found);
         }
 
         /// <summary>
