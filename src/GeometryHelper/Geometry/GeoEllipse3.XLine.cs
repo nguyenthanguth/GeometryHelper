@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// An ellipse asked whether its rim touches an infinite line and where they cross.
-    /// </summary>
+    // An ellipse asked whether its rim touches an infinite line and where they cross.
     public readonly partial struct GeoEllipse3
     {
         #region XLines

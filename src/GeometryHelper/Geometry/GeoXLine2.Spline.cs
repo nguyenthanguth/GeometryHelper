@@ -2,9 +2,7 @@ using GeometryHelper;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// An infinite line asked how far it is from a spline, whether they touch, where they cross and where the shortest segment between them runs.
-    /// </summary>
+    // An infinite line asked how far it is from a spline, whether they touch, where they cross and where the shortest segment between them runs.
     public readonly partial struct GeoXLine2
     {
         #region Splines

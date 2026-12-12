@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining the rim of an ellipse to another shape, and which edge of a shape lies nearest it.
-    /// </summary>
+    // The shortest segment joining the rim of an ellipse to another shape, and which edge of a shape lies nearest it.
     /// <remarks>
     /// The segment runs from boundary to boundary, as a circle's does: it starts on the rim and ends on the other shape's
     /// edge or curve, so a shape lying wholly inside the ellipse still gets the gap out to the rim, where

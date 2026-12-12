@@ -5,11 +5,9 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The variables of the header AutoCAD's <c>Database</c> has as properties, each read from its variable of the HEADER
-    /// section and set in it, every other byte of the header kept; where the header gives none, the value a new drawing of
-    /// ezdxf 1.4.5 is given. Set to the value it has, a variable changes nothing; one the header has not is added at its end.
-    /// </summary>
+    // The variables of the header AutoCAD's Database has as properties, each read from its variable of the HEADER
+    // section and set in it, every other byte of the header kept; where the header gives none, the value a new drawing of
+    // ezdxf 1.4.5 is given. Set to the value it has, a variable changes nothing; one the header has not is added at its end.
     public sealed partial class DxfDatabase
     {
         /// <summary>Gets or sets the linetype new entities are drawn with (<c>$CELTYPE</c>), by name: <c>ByLayer</c> where the header gives none.</summary>

@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a circle touches another shape.
-    /// </summary>
+    // Whether a circle touches another shape.
     public readonly partial struct GeoCircle3
     {
         /// <summary>

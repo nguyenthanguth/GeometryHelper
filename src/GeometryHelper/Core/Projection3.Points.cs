@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining a shape in space to a point.
-    /// </summary>
+    // The shortest segment joining a shape in space to a point.
     /// <remarks>
     /// <para>
     /// Each segment leaves the point of the shape that the matching <c>ProjectTo...</c> gives and ends on the point,

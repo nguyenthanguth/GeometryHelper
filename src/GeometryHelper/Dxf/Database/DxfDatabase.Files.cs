@@ -6,7 +6,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>Linetypes and multiline styles loaded from AutoCAD's files of them, as AutoCAD's <c>Database</c> loads them.</summary>
+    // Linetypes and multiline styles loaded from AutoCAD's files of them, as AutoCAD's Database loads them.
     public sealed partial class DxfDatabase
     {
         /// <summary>

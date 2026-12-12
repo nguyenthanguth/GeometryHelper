@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether an infinite line touches another shape.
-    /// </summary>
+    // Whether an infinite line touches another shape.
     /// <remarks>
     /// A closed shape is read as filled: a line reaching its material collides with it. The line through (50, 50) along
     /// X runs through the square 100 by 100 with a corner at the origin and collides with it; the line through

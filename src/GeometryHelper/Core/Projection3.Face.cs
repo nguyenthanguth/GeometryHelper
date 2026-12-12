@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The point of a face nearest another point.
-    /// </summary>
+    // The point of a face nearest another point.
     /// <remarks>
     /// A face is a flat region with holes in it, so the nearest point of one is not simply the foot of the
     /// perpendicular: a point over a hole is over nothing, and the nearest material is the rim of that hole.

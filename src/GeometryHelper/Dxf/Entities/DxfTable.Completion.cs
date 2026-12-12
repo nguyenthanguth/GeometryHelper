@@ -5,10 +5,8 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The TABLECONTENT, TABLEGEOMETRY and round trip AutoCAD 2021 makes of a table when it reads the file, made when the
-    /// drawing is saved (<see cref="DxfDatabase.Save(string)"/>), so that AutoCAD has nothing to build or mend.
-    /// </summary>
+    // The TABLECONTENT, TABLEGEOMETRY and round trip AutoCAD 2021 makes of a table when it reads the file, made when the
+    // drawing is saved (DxfDatabase.Save(string)), so that AutoCAD has nothing to build or mend.
     /// <remarks>
     /// AutoCAD gives every table of a file that holds none its extension dictionary, with <c>ACAD_XREC_ROUNDTRIP</c> and in it
     /// the XRECORD of <c>ACAD_ROUNDTRIP_2008_TABLE_ENTITY</c>: the TABLECONTENT of the table's columns and rows, each cell with

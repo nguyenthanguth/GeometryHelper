@@ -2,9 +2,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of a spline nearest a point, where on the spline it lies, and the shortest segment joining the two.
-    /// </summary>
+    // The point of a spline nearest a point, where on the spline it lies, and the shortest segment joining the two.
     public sealed partial class GeoSpline3
     {
         /// <summary>

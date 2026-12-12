@@ -6,9 +6,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where an axis-aligned box crosses another shape.
-    /// </summary>
+    // Where an axis-aligned box crosses another shape.
     public readonly partial struct GeoAabb3
     {
         /// <summary>

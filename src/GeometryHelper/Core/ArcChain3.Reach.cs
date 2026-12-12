@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where a curved chain in space crosses another shape, and whether it touches one.
-    /// </summary>
+    // Where a curved chain in space crosses another shape, and whether it touches one.
     /// <remarks>
     /// <para>
     /// A chain is a run of edges and an edge is a straight leg or a bend, so every answer here is the union of

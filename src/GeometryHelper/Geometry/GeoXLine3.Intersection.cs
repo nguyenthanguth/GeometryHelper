@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where an infinite line crosses another shape in space.
-    /// </summary>
+    // Where an infinite line crosses another shape in space.
     /// <remarks>
     /// The crossings are those of the surface or the boundary, in the order and with the repeats left out that a segment's
     /// are. The line through (-50, 50, 10) along X crosses the box 100 by 100 by 20 with a corner at the origin at

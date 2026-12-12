@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Combining two flat shapes that lie in one plane in space.
-    /// </summary>
+    // Combining two flat shapes that lie in one plane in space.
     /// <remarks>
     /// <para>
     /// <see cref="Boolean3"/> combined solids and nothing else, so a <see cref="GeoPolygon3"/> and a

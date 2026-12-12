@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>The fonts the drawing's words are measured in, as AutoCAD finds them on its support path.</summary>
+    // The fonts the drawing's words are measured in, as AutoCAD finds them on its support path.
     public sealed partial class DxfDatabase
     {
         private string _fontSearchPath = string.Empty;

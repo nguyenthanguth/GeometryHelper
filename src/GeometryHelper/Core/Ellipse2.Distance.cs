@@ -5,9 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// How far an ellipse is from another shape.
-    /// </summary>
+    // How far an ellipse is from another shape.
     /// <remarks>
     /// <para>
     /// The ellipse is a filled region here, as a circle is: a shape that reaches into it, crosses its rim or lies inside it

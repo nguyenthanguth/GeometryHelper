@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining a straight shape to one that curves.
-    /// </summary>
+    // The shortest segment joining a straight shape to one that curves.
     /// <remarks>
     /// The same segment as the one the curved shape would hand back, turned round so that it leaves the
     /// shape it was asked of. A rectangle is read as its own polygon; an arc is joined as an arc.

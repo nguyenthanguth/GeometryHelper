@@ -5,10 +5,8 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The structure of a table changed as AutoCAD's <c>Table</c> changes it: rows and columns put in and taken out, cells
-    /// merged and unmerged, cells copied from another table and filled in a series, and the table given back to its style.
-    /// </summary>
+    // The structure of a table changed as AutoCAD's Table changes it: rows and columns put in and taken out, cells
+    // merged and unmerged, cells copied from another table and filled in a series, and the table given back to its style.
     public sealed partial class DxfTable
     {
         #region Rows and columns

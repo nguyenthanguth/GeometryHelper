@@ -3,9 +3,7 @@ using GeometryHelper.Internal.Nurbs;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far a spline is from a point, and whether a point lies on it, and how far it is from every other shape in the plane.
-    /// </summary>
+    // How far a spline is from a point, and whether a point lies on it, and how far it is from every other shape in the plane.
     /// <remarks>
     /// <para>
     /// A shape is read as the other curves read it: a closed one, a polygon, a rectangle, a triangle, a face, a circle, an ellipse or a

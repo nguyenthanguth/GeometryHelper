@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where one chain in space crosses another, and whether two chains touch.
-    /// </summary>
+    // Where one chain in space crosses another, and whether two chains touch.
     /// <remarks>
     /// <para>
     /// This was the one reading held back on purpose. Every other question a chain answers walks its edges once;

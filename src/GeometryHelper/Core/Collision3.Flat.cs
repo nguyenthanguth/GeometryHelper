@@ -2,10 +2,8 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Whether an open shape reaches a flat one, whether a ray reaches a box, and whether an axis-aligned
-    /// box reaches a body.
-    /// </summary>
+    // Whether an open shape reaches a flat one, whether a ray reaches a box, and whether an axis-aligned
+    // box reaches a body.
     /// <remarks>
     /// <para>
     /// A segment, a ray and a flat region have no thickness between them, so there is nothing for them to

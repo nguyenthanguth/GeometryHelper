@@ -3,9 +3,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// What a polygon in space can answer by working in its own plane: combining it with another flat shape lying in that same plane.
-    /// </summary>
+    // What a polygon in space can answer by working in its own plane: combining it with another flat shape lying in that same plane.
     /// <remarks>
     /// A shape that does not lie in this one's plane is <b>refused</b> rather than projected in, because
     /// projecting would report two plates a metre apart as overlapping and say nothing about it.

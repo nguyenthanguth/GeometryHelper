@@ -4,10 +4,8 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where two flat regions in space cross, where a plane crosses one, and where a ray crosses a ray, a plane or a
-    /// region, read as a list.
-    /// </summary>
+    // Where two flat regions in space cross, where a plane crosses one, and where a ray crosses a ray, a plane or a
+    // region, read as a list.
     /// <remarks>
     /// <para>
     /// <b>Two regions in planes that are not one.</b> A triangle, a polygon and a face are read filled, a face by its

@@ -5,12 +5,10 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The system variables AutoCAD's <c>Database</c> has as properties and keeps out of the HEADER section: each a
-    /// DICTIONARYVAR of the dictionary <c>AcDbVariableDictionary</c> of the named object dictionary, its value the text of its
-    /// group 1, as AutoCAD writes it; or the header's variable of the same name, where a file keeps one there. Where the
-    /// drawing gives none, the value AutoCAD gives a new drawing.
-    /// </summary>
+    // The system variables AutoCAD's Database has as properties and keeps out of the HEADER section: each a
+    // DICTIONARYVAR of the dictionary AcDbVariableDictionary of the named object dictionary, its value the text of its
+    // group 1, as AutoCAD writes it; or the header's variable of the same name, where a file keeps one there. Where the
+    // drawing gives none, the value AutoCAD gives a new drawing.
     /// <remarks>
     /// Setting <c>db.Cannoscale = "1:50"</c> writes <c>1:50</c> into the DICTIONARYVAR CANNOSCALE, every other byte of the file
     /// kept; where the drawing has none, as a drawing of ezdxf, the DICTIONARYVAR is added, owned by the dictionary

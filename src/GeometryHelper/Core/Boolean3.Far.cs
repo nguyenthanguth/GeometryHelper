@@ -7,9 +7,7 @@ using GeometryHelper.Meshing;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Booleans of bodies standing far out from the origin, worked out near it.
-    /// </summary>
+    // Booleans of bodies standing far out from the origin, worked out near it.
     /// <remarks>
     /// A boolean reads a corner as on a plane within the tolerance and what rounding adds to it, a trillionth of the size of
     /// the coordinates (see <see cref="Splition3.Rounding"/>). A thousand million out that is a thousandth itself, and walls

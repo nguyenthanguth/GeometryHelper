@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of a ray nearest a point, and the shortest segment joining a ray to another shape.
-    /// </summary>
+    // The point of a ray nearest a point, and the shortest segment joining a ray to another shape.
     /// <remarks>
     /// Both ends of a shortest segment sit on a boundary, and it leaves this ray. A ray runs on for ever, so one starting
     /// inside a closed shape crosses its outline on the way out, and the segment is the point where it does: the ray

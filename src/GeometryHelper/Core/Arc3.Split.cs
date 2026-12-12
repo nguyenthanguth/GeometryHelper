@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Cutting an arc in space in two.
-    /// </summary>
+    // Cutting an arc in space in two.
     /// <remarks>
     /// An arc in the plane could be cut at a parameter or at a point and an arc in space could not, though a
     /// whole chain of them could be. Nothing new is worked out: the centre, the radius and the plane all stay,

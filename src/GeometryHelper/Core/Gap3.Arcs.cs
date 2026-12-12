@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The exact gap between an arc in space and a point, a segment, a flat region, the surface of a body or another arc.
-    /// </summary>
+    // The exact gap between an arc in space and a point, a segment, a flat region, the surface of a body or another arc.
     /// <remarks>
     /// <para>
     /// Nothing here is widened by a tolerance, and a crossing is not looked for by sampling. An arc is the circle it lies on

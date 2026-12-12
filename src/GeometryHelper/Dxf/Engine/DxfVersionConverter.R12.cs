@@ -7,12 +7,10 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The conversion to R12 (AC1009), as AutoCAD 2021 writes one drawing as R12: four sections only; the header variables R12
-    /// has; the tables of R12 in its order, with no handles and no block records, names in capitals; blocks without handles
-    /// but their end's, the spaces as <c>$MODEL_SPACE</c> and <c>$PAPER_SPACE</c>; the entities with the groups R12 has, no
-    /// subclass markers, owners or reactors; and what R12 lacks broken into what it holds (<see cref="DxfR12Explosion"/>).
-    /// </summary>
+    // The conversion to R12 (AC1009), as AutoCAD 2021 writes one drawing as R12: four sections only; the header variables R12
+    // has; the tables of R12 in its order, with no handles and no block records, names in capitals; blocks without handles
+    // but their end's, the spaces as $MODEL_SPACE and $PAPER_SPACE; the entities with the groups R12 has, no
+    // subclass markers, owners or reactors; and what R12 lacks broken into what it holds (DxfR12Explosion).
     internal sealed partial class DxfVersionConverter
     {
         private DxfR12Explosion.Plan _plan;

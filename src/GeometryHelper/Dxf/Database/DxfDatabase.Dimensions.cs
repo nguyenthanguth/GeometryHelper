@@ -5,19 +5,17 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The dimension variables AutoCAD's <c>Database</c> has as properties, those new dimensions take, each a variable of the
-    /// HEADER section read and set as <see cref="Ltscale"/> is: <see cref="Dimasz"/> is <c>$DIMASZ</c>, <see cref="Dimfxlen"/>
-    /// <c>$DIMFXL</c>. Where the header gives none, the value of AutoCAD's metric drawing (acadiso.dwt), which a new drawing of
-    /// ezdxf 1.4.5 is given too: arrowheads and texts 2.5, extension lines 1.25 past the dimension line and 0.625 off the points,
-    /// a gap of 0.625, two decimal places, a comma, trailing zeros left out, the text above the line. A variable R2000 (AC1015),
-    /// R2004 (AC1018), R2007 (AC1021) or R2010 (AC1024) brought is refused in a file of an older version, as AutoCAD writes
-    /// none there, and reads there as a dimension style of that file reads it, AutoCAD's own of acad.dwt (DIMDEC 4, DIMDSEP
-    /// '.' and no text style in a file of R12), so that the header's data and a style's agree. Values are as AutoCAD's .NET gives them, as <see cref="DxfDimStyleTableRecord"/>'s are: a colour as a
-    /// <see cref="DxfColor"/>, an arrowhead as the block it is drawn with (the header naming it), a linetype or the text style
-    /// as its record; <see cref="Dimjogang"/> in radians, as the header holds it. <see cref="GetDimstyleData"/> gives them as a
-    /// style in no table, and <see cref="SetDimstyleData"/> takes those of a style.
-    /// </summary>
+    // The dimension variables AutoCAD's Database has as properties, those new dimensions take, each a variable of the
+    // HEADER section read and set as Ltscale is: Dimasz is $DIMASZ, Dimfxlen
+    // $DIMFXL. Where the header gives none, the value of AutoCAD's metric drawing (acadiso.dwt), which a new drawing of
+    // ezdxf 1.4.5 is given too: arrowheads and texts 2.5, extension lines 1.25 past the dimension line and 0.625 off the points,
+    // a gap of 0.625, two decimal places, a comma, trailing zeros left out, the text above the line. A variable R2000 (AC1015),
+    // R2004 (AC1018), R2007 (AC1021) or R2010 (AC1024) brought is refused in a file of an older version, as AutoCAD writes
+    // none there, and reads there as a dimension style of that file reads it, AutoCAD's own of acad.dwt (DIMDEC 4, DIMDSEP
+    // '.' and no text style in a file of R12), so that the header's data and a style's agree. Values are as AutoCAD's .NET gives them, as DxfDimStyleTableRecord's are: a colour as a
+    // DxfColor, an arrowhead as the block it is drawn with (the header naming it), a linetype or the text style
+    // as its record; Dimjogang in radians, as the header holds it. GetDimstyleData gives them as a
+    // style in no table, and SetDimstyleData takes those of a style.
     public sealed partial class DxfDatabase
     {
         // The dimension variables of the header by AutoCAD's name: each its variable, group and version, what it holds, the

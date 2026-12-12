@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// What an ellipse asks of a ray in the plane.
-    /// </summary>
+    // What an ellipse asks of a ray in the plane.
     /// <remarks>
     /// A ray runs on for ever in one direction, so against an ellipse it is cut: into the segment from its origin out
     /// past the farthest the ellipse could reach along it, the centre brought onto the ray and the major radius added,

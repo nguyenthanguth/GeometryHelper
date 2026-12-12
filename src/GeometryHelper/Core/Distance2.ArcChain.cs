@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Measuring a straight shape against one that curves.
-    /// </summary>
+    // Measuring a straight shape against one that curves.
     /// <remarks>
     /// The curved shapes could already be measured against the straight ones; these are the pairs that had
     /// no mirror image to fall back on, so that a polygon can be asked about an arc, and a rectangle about

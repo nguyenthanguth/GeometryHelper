@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far an ellipse in space is from another shape.
-    /// </summary>
+    // How far an ellipse in space is from another shape.
     public readonly partial struct GeoEllipse3
     {
         /// <summary>

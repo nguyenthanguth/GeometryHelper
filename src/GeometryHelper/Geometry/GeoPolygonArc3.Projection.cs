@@ -5,10 +5,8 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of a curved loop nearest another shape, the shortest segment joining the two, and which
-    /// edge of it faces one.
-    /// </summary>
+    // The point of a curved loop nearest another shape, the shortest segment joining the two, and which
+    // edge of it faces one.
     /// <remarks>
     /// <para>
     /// Everything but the nearest point to a point is worked out in the loop's own plane: the probe is laid out

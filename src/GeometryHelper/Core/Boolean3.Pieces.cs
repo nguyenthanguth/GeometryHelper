@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The separate pieces a body is made of, and one body per region two bodies share.
-    /// </summary>
+    // The separate pieces a body is made of, and one body per region two bodies share.
     /// <remarks>
     /// <para>
     /// <see cref="TryIntersect(GeoSolid3, GeoSolid3, out GeoSolid3, Tolerance)"/> hands back the whole shared

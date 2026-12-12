@@ -4,10 +4,8 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Measuring two flat regions in space against each other, a region or a ray against a plane, a segment, a chain or a
-    /// ray against a face, a ray against a polygon, a ray or a chain, a body against a face, and a box against those.
-    /// </summary>
+    // Measuring two flat regions in space against each other, a region or a ray against a plane, a segment, a chain or a
+    // ray against a face, a ray against a polygon, a ray or a chain, a body against a face, and a box against those.
     /// <remarks>
     /// <para>
     /// Two shapes that truly meet are nought apart, a rim counting as meeting, and otherwise the distance is the gap,

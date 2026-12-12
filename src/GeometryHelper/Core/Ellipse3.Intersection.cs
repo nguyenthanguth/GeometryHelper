@@ -5,9 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where the rim of an ellipse in space crosses another shape.
-    /// </summary>
+    // Where the rim of an ellipse in space crosses another shape.
     /// <remarks>
     /// <para>
     /// These are the circle in space's questions, asked of the rim as <see cref="Arc3"/> asks them of a circle: the rim

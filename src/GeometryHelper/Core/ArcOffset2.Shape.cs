@@ -5,9 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// What the pruning of a curved offset reads off the shape it came from.
-    /// </summary>
+    // What the pruning of a curved offset reads off the shape it came from.
     internal static partial class ArcOffset2
     {
         /// <summary>

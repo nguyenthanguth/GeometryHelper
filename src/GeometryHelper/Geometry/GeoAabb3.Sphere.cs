@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// An axis-aligned box asked about a ball: how far apart they are, whether they touch, and where the shortest segment between them runs.
-    /// </summary>
+    // An axis-aligned box asked about a ball: how far apart they are, whether they touch, and where the shortest segment between them runs.
     public readonly partial struct GeoAabb3
     {
         #region Spheres

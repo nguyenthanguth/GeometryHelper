@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Measuring a chain in space against the shapes around it.
-    /// </summary>
+    // Measuring a chain in space against the shapes around it.
     /// <remarks>
     /// <para>
     /// A chain could be measured to a point and to nothing else, which left the way out of a curved chain

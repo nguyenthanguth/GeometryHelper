@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of an infinite line nearest a point, and the shortest segment joining a line to another shape.
-    /// </summary>
+    // The point of an infinite line nearest a point, and the shortest segment joining a line to another shape.
     /// <remarks>
     /// Both ends of a shortest segment sit on a boundary, and it leaves this line. A line runs on both ways for ever,
     /// so one through a closed shape crosses its outline, and the segment is the point where it does: the line through

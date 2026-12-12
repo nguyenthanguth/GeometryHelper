@@ -2,9 +2,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where a circle in space crosses a plane, a segment or a ray, and whether it touches one.
-    /// </summary>
+    // Where a circle in space crosses a plane, a segment or a ray, and whether it touches one.
     /// <remarks>
     /// A circle is an arc that sweeps a whole turn, which <see cref="GeoArc3"/> takes as equal start and end
     /// angles, so every pair here hands the work to the arc rather than working it out a second time. Nothing

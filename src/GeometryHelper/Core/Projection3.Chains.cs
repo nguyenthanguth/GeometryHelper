@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining a segment or a straight chain to a plane, a polygon, a triangle or another chain.
-    /// </summary>
+    // The shortest segment joining a segment or a straight chain to a plane, a polygon, a triangle or another chain.
     /// <remarks>
     /// <para>
     /// These are the pairs <see cref="Distance3"/> could measure and could not draw. Each is built from the joining

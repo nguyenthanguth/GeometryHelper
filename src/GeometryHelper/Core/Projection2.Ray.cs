@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining a ray in the plane to another shape.
-    /// </summary>
+    // The shortest segment joining a ray in the plane to another shape.
     /// <remarks>
     /// <para>
     /// A ray runs on for ever in one direction, so against a shape with an end to it, it is cut: into the segment from

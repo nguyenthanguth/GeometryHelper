@@ -5,9 +5,7 @@ using System.IO;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// Repairing a drawing, as AutoCAD's RECOVER opens a damaged file and its AUDIT checks an open drawing.
-    /// </summary>
+    // Repairing a drawing, as AutoCAD's RECOVER opens a damaged file and its AUDIT checks an open drawing.
     public sealed partial class DxfDatabase
     {
         /// <summary>

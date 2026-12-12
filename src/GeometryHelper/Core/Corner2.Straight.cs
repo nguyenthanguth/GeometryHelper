@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Rounding the corners of a chain of straight pieces in the plane.
-    /// </summary>
+    // Rounding the corners of a chain of straight pieces in the plane.
     /// <remarks>
     /// <para>
     /// Chamfering a <see cref="GeoPolyline2"/> or a <see cref="GeoPolygon2"/> was offered and rounding them was

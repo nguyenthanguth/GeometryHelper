@@ -4,12 +4,10 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The user coordinate systems of model space and paper space the header keeps, as AutoCAD's <c>Database</c> has them: the
-    /// current one's origin and axes (<c>$UCSORG</c>, <c>$UCSXDIR</c>, <c>$UCSYDIR</c>, and <c>$PUCS</c> of paper space), its
-    /// name, the UCS the orthographic ones are taken from, and the origins of those six. A UCS is given by the name of its
-    /// record of the UCS table, <see cref="UcsTable"/>.
-    /// </summary>
+    // The user coordinate systems of model space and paper space the header keeps, as AutoCAD's Database has them: the
+    // current one's origin and axes ($UCSORG, $UCSXDIR, $UCSYDIR, and $PUCS of paper space), its
+    // name, the UCS the orthographic ones are taken from, and the origins of those six. A UCS is given by the name of its
+    // record of the UCS table, UcsTable.
     public sealed partial class DxfDatabase
     {
         private DxfUcsTable _ucsTable;

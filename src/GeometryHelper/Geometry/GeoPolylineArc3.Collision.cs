@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a curved chain touches another shape.
-    /// </summary>
+    // Whether a curved chain touches another shape.
     public sealed partial class GeoPolylineArc3
     {
         /// <summary>

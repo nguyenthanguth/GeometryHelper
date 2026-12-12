@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where a curved chain or loop in space crosses a segment or a ray.
-    /// </summary>
+    // Where a curved chain or loop in space crosses a segment or a ray.
     /// <remarks>
     /// These two probes were missing from the set, not refused: a bar could be asked about a plane, an arc, a
     /// triangle, a polygon, a face, either box and a body, and not about a segment. The reason was one step back

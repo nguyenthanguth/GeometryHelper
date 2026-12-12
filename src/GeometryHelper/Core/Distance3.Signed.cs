@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// How far a point stands from a body, and whether it is inside it.
-    /// </summary>
+    // How far a point stands from a body, and whether it is inside it.
     /// <remarks>
     /// <para>
     /// The same idea as in the plane: <see cref="DistanceTo(GeoSolid3, GeoPoint3)"/> reads a body as solid

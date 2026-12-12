@@ -2,9 +2,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether an ellipse touches another shape.
-    /// </summary>
+    // Whether an ellipse touches another shape.
     public readonly partial struct GeoEllipse2
     {
         /// <summary>

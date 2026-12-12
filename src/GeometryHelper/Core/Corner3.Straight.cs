@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Cutting the corners of a chain in space, and rounding the corners of a loop.
-    /// </summary>
+    // Cutting the corners of a chain in space, and rounding the corners of a loop.
     /// <remarks>
     /// <para>
     /// Rounding was offered in space and cutting was not, the opposite way round from the plane. A chamfer needs

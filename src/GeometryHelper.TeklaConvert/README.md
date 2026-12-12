@@ -188,9 +188,12 @@ Worth knowing:
   read and an object that cannot be converted are left out; an empty result means nothing could be read. What
   was left out, and why, is written to `GeometryHelperLog` (GeometryHelper), along with one line per call
   saying how many products were converted.
-- **Options.** Without options, a selected assembly returns its parts (`IncludeAggregatedParts`), as Tekla
-  selects them, and openings are left uncut (`ApplyVoids`) for speed. Pass
-  `new IfcConvertOptions { ApplyVoids = true, IncludeAggregatedParts = true }` to cut bolt holes and other
+- **Options.** Without options (`null`), a selected assembly returns its parts (`IncludeAggregatedParts`), as
+  Tekla selects them, and openings are left uncut (`ApplyVoids`) for speed. That is
+  `IfcConvertOptions.TeklaDefault`, which is not `new IfcConvertOptions()`: the new instance has
+  `IncludeAggregatedParts` false and returns an assembly empty. Start from `TeklaDefault` when you change one
+  setting and want the rest as `null` has it, for example
+  `var options = IfcConvertOptions.TeklaDefault; options.ApplyVoids = true;` to cut bolt holes and other
   openings as Tekla shows them. That is much slower on steel (500 beams took 29 s instead of 1.5 s), and
   cut bodies can come back not closed. The unit, the scale and the coordinate space always follow the
   reference model. `ReferenceModel.ToGeoSolids()` never adds aggregated parts: it visits the parts

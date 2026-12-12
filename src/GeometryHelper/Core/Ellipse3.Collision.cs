@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Whether the rim of an ellipse in space touches another shape.
-    /// </summary>
+    // Whether the rim of an ellipse in space touches another shape.
     /// <remarks>
     /// <para>
     /// As the circle in space is asked: touching is crossing, read from the rim, except where the other shape holds the

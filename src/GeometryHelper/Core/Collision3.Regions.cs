@@ -4,10 +4,8 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Whether two flat regions in space touch, whether a plane touches a region, a ray or a body, whether two rays
-    /// touch, and whether a region touches a body or a box.
-    /// </summary>
+    // Whether two flat regions in space touch, whether a plane touches a region, a ray or a body, whether two rays
+    // touch, and whether a region touches a body or a box.
     /// <remarks>
     /// <para>
     /// <b>Two regions.</b> A triangle, a polygon and a face are read filled, a face by its material. Two of them touch

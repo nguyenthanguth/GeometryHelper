@@ -5,10 +5,8 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// What rows and columns put in change beyond their own cells, as AutoCAD 2021's <c>Table</c> changes it: the title merged
-    /// anew over columns put in at its edge, and the kinds of rows a row put in at the title or the header moves on.
-    /// </summary>
+    // What rows and columns put in change beyond their own cells, as AutoCAD 2021's Table changes it: the title merged
+    // anew over columns put in at its edge, and the kinds of rows a row put in at the title or the header moves on.
     public sealed partial class DxfTable
     {
         // The codes of a cell's looks of a kind of row, in the order AutoCAD 2021 writes them in a cell: its alignment, text

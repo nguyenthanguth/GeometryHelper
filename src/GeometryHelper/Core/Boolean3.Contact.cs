@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where two bodies lie against each other, face to face.
-    /// </summary>
+    // Where two bodies lie against each other, face to face.
     /// <remarks>
     /// <para>
     /// Two bodies that only touch share no volume, so <see cref="TryIntersect(GeoSolid3, GeoSolid3, out GeoSolid3, Tolerance)"/>

@@ -4,10 +4,8 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// What a curved loop in space can answer by working in its own plane: shaping it, cutting it, and
-    /// combining it with another shape lying in that same plane.
-    /// </summary>
+    // What a curved loop in space can answer by working in its own plane: shaping it, cutting it, and
+    // combining it with another shape lying in that same plane.
     /// <remarks>
     /// <para>
     /// A <see cref="GeoPolygonArc3"/> enforces coplanarity, which is what makes all of this exact rather than

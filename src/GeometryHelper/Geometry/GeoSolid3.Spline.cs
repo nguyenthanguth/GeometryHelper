@@ -2,9 +2,7 @@ using GeometryHelper;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A solid asked how far it is from a spline, whether they touch, where they cross and where the shortest segment between them runs.
-    /// </summary>
+    // A solid asked how far it is from a spline, whether they touch, where they cross and where the shortest segment between them runs.
     public sealed partial class GeoSolid3
     {
         #region Splines

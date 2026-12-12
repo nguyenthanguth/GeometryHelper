@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Whether an ellipse touches another shape, and whether it holds one whole.
-    /// </summary>
+    // Whether an ellipse touches another shape, and whether it holds one whole.
     /// <remarks>
     /// The rule is the circle's: two shapes collide when they come within the point tolerance of each other, the rims
     /// meeting or one lying inside the other. The ellipse and every closed shape are regions; a segment, a polyline, an arc

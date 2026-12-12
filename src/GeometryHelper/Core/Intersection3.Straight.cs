@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where two straight pieces in space cross, read as a list.
-    /// </summary>
+    // Where two straight pieces in space cross, read as a list.
     /// <remarks>
     /// <para>
     /// Two straight pieces meet at one point, so the answer was offered as one point:

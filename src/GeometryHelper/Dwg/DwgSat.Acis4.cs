@@ -4,17 +4,15 @@ using System.Globalization;
 
 namespace GeometryHelper.Dwg
 {
-    /// <summary>
-    /// The SAT of R2000, ACIS 4.00, turned into the ASM records of R2004 and back. Of the same body, AutoCAD 2021 writes
-    /// R2000's text with no <c>asmheader</c> (so every pointer stands one lower), with no history on a record (a whole
-    /// number of -1 and a pointer after the first value of the ASM record, the whole number alone on an attribute and on a
-    /// transform), with no parameters and no convexity on an edge, with a text as its length and the word (<c>13 text</c>,
-    /// not <c>@13 text</c>), with no fourth enum on the name attribute of a loft, and with no <c>full</c> before the spline
-    /// of an exact curve or surface; every other value is the same. Going up, the parameters of an edge are worked out from
-    /// its vertices and its curve (a line's from its root along its direction, an ellipse's as the angle of the vertex from
-    /// the major axis, a spline's from its first and last knot where its ends are the vertices), the way AutoCAD 2021 does
-    /// as it reads such a file; the convexity is <c>unknown</c>, the only word R2000 can give it.
-    /// </summary>
+    // The SAT of R2000, ACIS 4.00, turned into the ASM records of R2004 and back. Of the same body, AutoCAD 2021 writes
+    // R2000's text with no asmheader (so every pointer stands one lower), with no history on a record (a whole
+    // number of -1 and a pointer after the first value of the ASM record, the whole number alone on an attribute and on a
+    // transform), with no parameters and no convexity on an edge, with a text as its length and the word (13 text,
+    // not @13 text), with no fourth enum on the name attribute of a loft, and with no full before the spline
+    // of an exact curve or surface; every other value is the same. Going up, the parameters of an edge are worked out from
+    // its vertices and its curve (a line's from its root along its direction, an ellipse's as the angle of the vertex from
+    // the major axis, a spline's from its first and last knot where its ends are the vertices), the way AutoCAD 2021 does
+    // as it reads such a file; the convexity is unknown, the only word R2000 can give it.
     internal static partial class DwgSat
     {
         /// <summary>The version of the modeler an ACIS 4.00 SAT gives in its head.</summary>

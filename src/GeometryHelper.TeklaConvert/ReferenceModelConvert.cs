@@ -107,10 +107,13 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceModel">The reference model whose scale is used.</param>
         /// <param name="options">
-        /// The settings to start from, which are copied and left unchanged. Null returns the parts of an assembly
-        /// (<see cref="IfcConvertOptions.IncludeAggregatedParts"/>), as Tekla selects them, and leaves openings uncut
-        /// (<see cref="IfcConvertOptions.ApplyVoids"/>) for speed; pass options with <c>ApplyVoids = true</c> for bolt
-        /// holes and other openings cut as Tekla shows them.
+        /// The settings to start from, which are copied and left unchanged. Null means
+        /// <see cref="IfcConvertOptions.TeklaDefault"/>, which is not <c>new IfcConvertOptions()</c>: it returns the
+        /// parts of an assembly (<see cref="IfcConvertOptions.IncludeAggregatedParts"/> true), as Tekla selects them,
+        /// where the new instance returns an assembly empty, and it leaves openings uncut
+        /// (<see cref="IfcConvertOptions.ApplyVoids"/> false) for speed, as the new instance does. Pass options with
+        /// <c>ApplyVoids = true</c> for bolt holes and other openings cut as Tekla shows them, and start them from
+        /// <see cref="IfcConvertOptions.TeklaDefault"/> to keep the parts.
         /// </param>
         /// <returns>New options for this reference model.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModel"/> is null.</exception>
@@ -131,7 +134,10 @@ namespace GeometryHelper.TeklaConvert
         /// Converts every physical product of the IFC file of a reference model, in the current work plane.
         /// </summary>
         /// <param name="referenceModel">The reference model.</param>
-        /// <param name="options">The conversion settings; see <see cref="CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>The bodies that could be read; empty when the file cannot be read or is not IFC.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModel"/> is null.</exception>
         public static GeoSolid3[] ToGeoSolids(this ReferenceModel referenceModel, IfcConvertOptions options = null)
@@ -148,7 +154,10 @@ namespace GeometryHelper.TeklaConvert
         /// Converts every physical product of the IFC files of several reference models, in the current work plane.
         /// </summary>
         /// <param name="referenceModels">The reference models. Null entries and repeats are skipped.</param>
-        /// <param name="options">The conversion settings; see <see cref="CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>
         /// The bodies that could be read, reference model by reference model. See
         /// <see cref="ToIfcGeometries(IEnumerable{ReferenceModel}, IfcConvertOptions)"/> to tell whose they are.
@@ -173,7 +182,10 @@ namespace GeometryHelper.TeklaConvert
         /// product.
         /// </summary>
         /// <param name="referenceModel">The reference model.</param>
-        /// <param name="options">The conversion settings; see <see cref="CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>One entry per physical product; empty when the file cannot be read or is not IFC.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModel"/> is null.</exception>
         public static IReadOnlyList<IfcProductGeometry> ToIfcGeometries(
@@ -195,7 +207,10 @@ namespace GeometryHelper.TeklaConvert
         /// product.
         /// </summary>
         /// <param name="referenceModels">The reference models. Null entries and repeats are skipped.</param>
-        /// <param name="options">The conversion settings; see <see cref="CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>
         /// One entry per physical product that could be read, reference model by reference model in the order given. A
         /// reference model that is not IFC, or whose file cannot be read or fails part-way, adds none.
@@ -392,15 +407,13 @@ namespace GeometryHelper.TeklaConvert
         }
 
         /// <summary>
-        /// Copies <paramref name="options"/> (or the defaults for Tekla) and sets what belongs to the reference model:
-        /// millimetres, its scale and global IFC coordinates. A whole-model read never adds aggregated parts.
+        /// Copies <paramref name="options"/> (null is <see cref="IfcConvertOptions.TeklaDefault"/>) and sets what belongs
+        /// to the reference model: millimetres, its scale and global IFC coordinates. A whole-model read never adds
+        /// aggregated parts.
         /// </summary>
         internal static IfcConvertOptions CreateOptions(double scale, IfcConvertOptions options, bool wholeModel)
         {
-            IfcConvertOptions result =
-                options != null
-                    ? options.Clone()
-                    : new IfcConvertOptions { ApplyVoids = false, IncludeAggregatedParts = true };
+            IfcConvertOptions result = options != null ? options.Clone() : IfcConvertOptions.TeklaDefault;
 
             result.TargetUnit = LengthUnit.Millimeters;
             result.ScaleFactor = scale > 0.0 && !double.IsInfinity(scale) ? scale : 1.0;

@@ -34,6 +34,41 @@ namespace GeometryHelper.TeklaConvert.UnitTest
             Assert.True(options.IncludeAggregatedParts);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void CreateOptions_WithoutOptions_IsTheSameAsPassingTeklaDefault(bool wholeModel)
+        {
+            IfcConvertOptions fromNull = ReferenceModelConvert.CreateOptions(2.5, null, wholeModel);
+            IfcConvertOptions fromTeklaDefault = ReferenceModelConvert.CreateOptions(
+                2.5,
+                IfcConvertOptions.TeklaDefault,
+                wholeModel
+            );
+
+            Assert.Equal(fromNull.Tolerance, fromTeklaDefault.Tolerance);
+            Assert.Equal(fromNull.ScaleFactor, fromTeklaDefault.ScaleFactor);
+            Assert.Equal(fromNull.CoordinateSpace, fromTeklaDefault.CoordinateSpace);
+            Assert.Equal(fromNull.TargetUnit, fromTeklaDefault.TargetUnit);
+            Assert.Equal(fromNull.TessellateNonPlanarFaces, fromTeklaDefault.TessellateNonPlanarFaces);
+            Assert.Equal(fromNull.DeflectionTolerance, fromTeklaDefault.DeflectionTolerance);
+            Assert.Equal(fromNull.ApplyVoids, fromTeklaDefault.ApplyVoids);
+            Assert.Equal(fromNull.IncludeNonPhysicalProducts, fromTeklaDefault.IncludeNonPhysicalProducts);
+            Assert.Equal(fromNull.IncludeAggregatedParts, fromTeklaDefault.IncludeAggregatedParts);
+            Assert.Equal(fromNull.SkipNames, fromTeklaDefault.SkipNames);
+            Assert.Equal(fromNull.OnlyNames, fromTeklaDefault.OnlyNames);
+        }
+
+        [Fact]
+        public void CreateOptions_WithANewInstance_DoesNotKeepTheAggregatedPartsNullKeeps()
+        {
+            // The two are not the same, and the docs say so: null is TeklaDefault, not new IfcConvertOptions().
+            Assert.True(ReferenceModelConvert.CreateOptions(1.0, null, false).IncludeAggregatedParts);
+            Assert.False(
+                ReferenceModelConvert.CreateOptions(1.0, new IfcConvertOptions(), false).IncludeAggregatedParts
+            );
+        }
+
         [Fact]
         public void CreateOptions_KeepsTheCallersSettingsAndLeavesTheCallersObjectAlone()
         {

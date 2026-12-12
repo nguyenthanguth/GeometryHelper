@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where a flat region crosses the surface of a body or a box, and where a plane crosses a box.
-    /// </summary>
+    // Where a flat region crosses the surface of a body or a box, and where a plane crosses a box.
     /// <remarks>
     /// <para>
     /// A region and a body meet where an edge of the region crosses the surface, or where an edge of the body crosses

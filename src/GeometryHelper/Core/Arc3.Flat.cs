@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where an arc in space crosses a flat region, and whether it touches one.
-    /// </summary>
+    // Where an arc in space crosses a flat region, and whether it touches one.
     /// <remarks>
     /// <para>
     /// A flat region has a plane and a boundary, and which of the two the answer comes from depends on how the

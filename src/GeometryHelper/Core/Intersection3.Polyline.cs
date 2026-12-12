@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where a straight chain in space crosses another shape.
-    /// </summary>
+    // Where a straight chain in space crosses another shape.
     /// <remarks>
     /// <para>
     /// A <see cref="GeoPolyline3"/> could say how far off nine kinds of shape were and whether it touched

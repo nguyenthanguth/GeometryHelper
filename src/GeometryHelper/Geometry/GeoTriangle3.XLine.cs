@@ -4,10 +4,8 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A triangle asked about an infinite line: whether they touch, how far apart they are, where they cross and where the
-    /// shortest segment between them runs.
-    /// </summary>
+    // A triangle asked about an infinite line: whether they touch, how far apart they are, where they cross and where the
+    // shortest segment between them runs.
     public readonly partial struct GeoTriangle3
     {
         #region XLines

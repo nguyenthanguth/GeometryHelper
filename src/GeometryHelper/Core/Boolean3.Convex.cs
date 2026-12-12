@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The region two convex bodies share, found by clipping one by the faces of the other.
-    /// </summary>
+    // The region two convex bodies share, found by clipping one by the faces of the other.
     /// <remarks>
     /// Two convex bodies share at most one region, and it is convex: what is left of the first once everything
     /// in front of each face of the second is cut away. Clipping each face against a plane, and capping the cut,

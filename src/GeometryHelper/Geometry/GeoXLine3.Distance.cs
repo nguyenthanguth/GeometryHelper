@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far an infinite line is from another shape in space.
-    /// </summary>
+    // How far an infinite line is from another shape in space.
     /// <remarks>
     /// A closed shape is read as filled, as <see cref="GeometryHelper.Core.Distance3"/> reads it: a line through a solid is
     /// nought from it. The line through (-50, 150, 10) along X passes 50 beside the box 100 by 100 by 20 with a corner at the

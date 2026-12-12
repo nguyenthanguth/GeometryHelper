@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Whether a triangle touches a body, and whether a flat region or a plane touches a box.
-    /// </summary>
+    // Whether a triangle touches a body, and whether a flat region or a plane touches a box.
     /// <remarks>
     /// <para>
     /// A region reaches a body's material when an edge of the region crosses the surface, an edge of the body crosses

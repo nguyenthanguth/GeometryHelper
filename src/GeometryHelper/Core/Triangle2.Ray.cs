@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// What a triangle of the plane asks of a ray.
-    /// </summary>
+    // What a triangle of the plane asks of a ray.
     /// <remarks>
     /// A ray runs on for ever in one direction, so against a triangle it is cut: into the segment from its origin out
     /// past the farthest corner along it, by a margin of a millimetre or a hundred point tolerances, whichever is more.

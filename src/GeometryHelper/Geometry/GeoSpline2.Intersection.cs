@@ -3,9 +3,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where a spline crosses another shape in the plane.
-    /// </summary>
+    // Where a spline crosses another shape in the plane.
     /// <remarks>
     /// <para>
     /// The crossings are those of the boundary of a closed shape, in order along the spline from its start. A place is where the two

@@ -5,10 +5,8 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The TABLECONTENT AutoCAD keeps for a table, kept in step with the table's rows, columns and merged cells, and made for a
-    /// table of none when a cell of it is linked, as AutoCAD 2021 writes it.
-    /// </summary>
+    // The TABLECONTENT AutoCAD keeps for a table, kept in step with the table's rows, columns and merged cells, and made for a
+    // table of none when a cell of it is linked, as AutoCAD 2021 writes it.
     /// <remarks>
     /// <para>
     /// AutoCAD 2021 reads a table's text, values, formats, heights, widths and merged cells from the ACAD_TABLE, whatever its

@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Carries geometry that curves between the plane and space.
-    /// </summary>
+    // Carries geometry that curves between the plane and space.
     /// <remarks>
     /// <para>
     /// The rest of <see cref="PlanarMap"/> carries points, segments, polylines, polygons and faces. Arcs were

@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A curved loop asked whether it touches an infinite line and where they cross.
-    /// </summary>
+    // A curved loop asked whether it touches an infinite line and where they cross.
     public sealed partial class GeoPolygonArc3
     {
         #region XLines

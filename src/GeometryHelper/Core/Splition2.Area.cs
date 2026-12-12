@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Cutting an area in the plane into areas.
-    /// </summary>
+    // Cutting an area in the plane into areas.
     /// <remarks>
     /// <para>
     /// A <see cref="GeoPolygon3"/> and a <see cref="GeoFace3"/> could be cut in two and a

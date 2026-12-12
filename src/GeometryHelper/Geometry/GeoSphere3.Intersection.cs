@@ -5,9 +5,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where the surface of a ball is crossed by another shape.
-    /// </summary>
+    // Where the surface of a ball is crossed by another shape.
     /// <remarks>
     /// <para>
     /// It is the surface that is crossed, not the ball: a line, a ray or a segment crosses it in no point, one where it grazes it, or two, a curve in as many

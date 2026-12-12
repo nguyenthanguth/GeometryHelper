@@ -6,9 +6,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a face touches another shape.
-    /// </summary>
+    // Whether a face touches another shape.
     public sealed partial class GeoFace3
     {
         /// <summary>

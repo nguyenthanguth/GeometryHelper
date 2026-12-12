@@ -3,9 +3,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far a spline is from another spline, whether they touch, where they cross and the shortest segment between them.
-    /// </summary>
+    // How far a spline is from another spline, whether they touch, where they cross and the shortest segment between them.
     /// <remarks>
     /// <para>
     /// Two splines are asked about each other from either side with the same answer to the bit: the work is done from the one

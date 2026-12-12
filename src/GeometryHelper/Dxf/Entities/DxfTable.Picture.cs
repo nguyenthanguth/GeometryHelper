@@ -7,7 +7,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>A table made in code, and the anonymous block it is drawn with drawn anew from its cells.</summary>
+    // A table made in code, and the anonymous block it is drawn with drawn anew from its cells.
     public sealed partial class DxfTable
     {
         /// <summary>

@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where two curves in space cross each other, and whether they touch.
-    /// </summary>
+    // Where two curves in space cross each other, and whether they touch.
     /// <remarks>
     /// <para>
     /// Both cases come down to a line, which is why they share

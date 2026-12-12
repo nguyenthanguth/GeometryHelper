@@ -5,9 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where the rim of an ellipse crosses another shape.
-    /// </summary>
+    // Where the rim of an ellipse crosses another shape.
     /// <remarks>
     /// <para>
     /// A segment is read in the ellipse's own frame, scaled so that the ellipse is the unit circle: there the segment is

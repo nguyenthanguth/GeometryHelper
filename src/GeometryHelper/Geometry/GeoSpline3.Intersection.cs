@@ -3,9 +3,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where a spline crosses another shape in space.
-    /// </summary>
+    // Where a spline crosses another shape in space.
     /// <remarks>
     /// <para>
     /// The crossings are those of the surface or the outline of a shape, in order along the spline from its start: a flat shape is

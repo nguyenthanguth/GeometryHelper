@@ -5,12 +5,10 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The cell styles of a table style beyond the title, the header and the data: the ones a user makes with Create New Cell
-    /// Style, which AutoCAD 2021 keeps in the table style's CELLSTYLEMAP (under the entry
-    /// <c>ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP</c> of its extension dictionary), each with the table format it was made of,
-    /// its id (101 on) and its name; and the cell style a cell takes, the id in its TABLECONTENT.
-    /// </summary>
+    // The cell styles of a table style beyond the title, the header and the data: the ones a user makes with Create New Cell
+    // Style, which AutoCAD 2021 keeps in the table style's CELLSTYLEMAP (under the entry
+    // ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP of its extension dictionary), each with the table format it was made of,
+    // its id (101 on) and its name; and the cell style a cell takes, the id in its TABLECONTENT.
     public sealed partial class DxfTableStyle
     {
         private const int FirstUserCellStyle = 101;

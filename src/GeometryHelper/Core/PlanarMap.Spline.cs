@@ -4,9 +4,7 @@ using GeometryHelper.Internal.Nurbs;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Carries splines between the plane and space.
-    /// </summary>
+    // Carries splines between the plane and space.
     /// <remarks>
     /// A spline is carried by carrying its control points, which is exact: the laying of the plane into space and the
     /// projection of space onto the plane are both affine, and an affine map takes a NURBS to the NURBS of the carried

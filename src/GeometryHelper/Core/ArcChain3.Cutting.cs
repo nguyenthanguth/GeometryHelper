@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Cutting a curved chain in space, and keeping the bends.
-    /// </summary>
+    // Cutting a curved chain in space, and keeping the bends.
     /// <remarks>
     /// <para>
     /// This is the question a bar is asked most often and the one it could not answer: a bar stopped at a pour

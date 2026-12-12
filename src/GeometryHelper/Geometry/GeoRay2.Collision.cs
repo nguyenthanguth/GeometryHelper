@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a ray touches another shape.
-    /// </summary>
+    // Whether a ray touches another shape.
     /// <remarks>
     /// A closed shape is read as filled: a ray reaching its material collides with it, and so does one starting inside
     /// it. The ray from (50, 50) along X starts inside the square 100 by 100 with a corner at the origin and collides

@@ -52,7 +52,11 @@ namespace GeometryHelper.TeklaConvert
         /// Converts one reference object into bodies in the current work plane.
         /// </summary>
         /// <param name="referenceObject">The reference object.</param>
-        /// <param name="options">The conversion settings; see <see cref="ReferenceModelConvert.CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See
+        /// <see cref="ReferenceModelConvert.CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>The bodies of the object's IFC product; empty when it cannot be converted.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceObject"/> is null.</exception>
         public static GeoSolid3[] ToGeoSolids(
@@ -73,7 +77,11 @@ namespace GeometryHelper.TeklaConvert
         /// work plane.
         /// </summary>
         /// <param name="referenceObjects">The reference objects, for example those selected in the model.</param>
-        /// <param name="options">The conversion settings; see <see cref="ReferenceModelConvert.CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See
+        /// <see cref="ReferenceModelConvert.CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>The bodies that could be read. An IFC product can have several; see <see cref="ToIfcGeometries"/> to tell whose they are.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceObjects"/> is null.</exception>
         public static GeoSolid3[] ToGeoSolids(
@@ -89,7 +97,11 @@ namespace GeometryHelper.TeklaConvert
         /// bodies and open surfaces, with the GlobalId, name, type and conversion warnings of each product.
         /// </summary>
         /// <param name="referenceObjects">The reference objects, for example those selected in the model.</param>
-        /// <param name="options">The conversion settings; see <see cref="ReferenceModelConvert.CreateIfcConvertOptions"/>.</param>
+        /// <param name="options">
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See
+        /// <see cref="ReferenceModelConvert.CreateIfcConvertOptions"/>.
+        /// </param>
         /// <returns>
         /// One entry per product that could be read, in the order the objects were given; an object given twice comes
         /// back once. A product with no body of its own comes back empty (<see cref="IfcProductGeometry.IsEmpty"/>)

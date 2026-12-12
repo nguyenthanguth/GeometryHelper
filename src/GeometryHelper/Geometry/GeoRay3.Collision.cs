@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a ray touches another shape.
-    /// </summary>
+    // Whether a ray touches another shape.
     public readonly partial struct GeoRay3
     {
         /// <summary>

@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Whether a straight shape touches or overlaps one that curves.
-    /// </summary>
+    // Whether a straight shape touches or overlaps one that curves.
     /// <remarks>
     /// The rule is the one used everywhere else in this class: two shapes collide when their boundaries
     /// meet, or when one lies inside the other and the two never cross at all. A polygon, a rectangle and

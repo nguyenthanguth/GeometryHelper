@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a ball touches another shape.
-    /// </summary>
+    // Whether a ball touches another shape.
     /// <remarks>
     /// A ball touches a shape where the exact gap between them is no more than the point tolerance, so the answer is that of
     /// <c>DistanceTo</c> read against it: a shape inside the ball collides with it, a shape within the tolerance of its surface collides with it, and the ball

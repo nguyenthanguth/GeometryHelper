@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// How far a point stands from a closed shape, and on which side.
-    /// </summary>
+    // How far a point stands from a closed shape, and on which side.
     /// <remarks>
     /// <para>
     /// <see cref="DistanceTo(GeoPolygon2, GeoPoint2)"/> reads a closed shape as a filled region, so a point

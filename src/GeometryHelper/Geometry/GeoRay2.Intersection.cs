@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where a ray crosses another shape.
-    /// </summary>
+    // Where a ray crosses another shape.
     /// <remarks>
     /// The crossings are those of the boundary, in the order and with the repeats left out that a segment's are. The
     /// ray from (-50, 50) along X crosses the square 100 by 100 with a corner at the origin at (0, 50) and at (100, 50);

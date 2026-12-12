@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far an infinite line is from another shape.
-    /// </summary>
+    // How far an infinite line is from another shape.
     /// <remarks>
     /// A closed shape is read as filled, as <see cref="GeometryHelper.Core.Distance2"/> reads it: a line through a
     /// polygon is nought from it. The line through (-50, 150) along X passes 50 above the square 100 by 100 with a

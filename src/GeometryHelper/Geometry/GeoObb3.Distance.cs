@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far an oriented box is from another shape, and how deep inside one it sits.
-    /// </summary>
+    // How far an oriented box is from another shape, and how deep inside one it sits.
     public sealed partial class GeoObb3
     {
         /// <summary>

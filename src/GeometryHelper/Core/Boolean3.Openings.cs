@@ -5,9 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Cutting a body's openings into it, so that its faces are the surface of its material.
-    /// </summary>
+    // Cutting a body's openings into it, so that its faces are the surface of its material.
     /// <remarks>
     /// <para>
     /// A <see cref="GeoSolid3"/> keeps its openings as whole bodies subtracted from it, not as holes cut in

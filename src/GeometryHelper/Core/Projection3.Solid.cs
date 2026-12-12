@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining a solid, a triangle or a segment in space to another of them.
-    /// </summary>
+    // The shortest segment joining a solid, a triangle or a segment in space to another of them.
     /// <remarks>
     /// <para>
     /// The library could already say how far apart two of these stood; this says between which two points.

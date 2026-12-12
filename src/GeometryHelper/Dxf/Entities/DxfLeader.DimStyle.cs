@@ -3,10 +3,8 @@ using System.Collections.Generic;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The variables of the dimension style a LEADER is drawn with, read and given whole, as AutoCAD's
-    /// <c>GetDimstyleData</c> and <c>SetDimstyleData</c> of a <c>Leader</c> read and give them.
-    /// </summary>
+    // The variables of the dimension style a LEADER is drawn with, read and given whole, as AutoCAD's
+    // GetDimstyleData and SetDimstyleData of a Leader read and give them.
     public sealed partial class DxfLeader
     {
         /// <summary>

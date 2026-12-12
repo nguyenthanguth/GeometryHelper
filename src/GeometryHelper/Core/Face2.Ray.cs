@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// What a face meets of a ray in the plane, and how far off it is.
-    /// </summary>
+    // What a face meets of a ray in the plane, and how far off it is.
     /// <remarks>
     /// A ray runs on for ever in one direction, so against a face it is cut: into the segment from its origin out past
     /// the farthest a corner of the outline reaches along it, by a margin of a millimetre or a hundred point tolerances,

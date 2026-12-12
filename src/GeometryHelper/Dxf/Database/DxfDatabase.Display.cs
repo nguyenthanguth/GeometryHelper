@@ -4,14 +4,12 @@ using System.Globalization;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The settings of display and modelling in 3D AutoCAD's <c>Database</c> has as properties, each a variable of the HEADER
-    /// section read and set as <see cref="Ltscale"/> is: shading, hidden lines and their colours, the frames of underlays and
-    /// clipped references, cameras and walking, lofting, the place under the sun, shadows, materials and visual styles. Where
-    /// the header gives none, the value a new drawing of ezdxf 1.4.5 is given, but for the size of a polysolid, which is that
-    /// of AutoCAD's metric drawing, and the objects named, which are null. A variable R2004 (AC1018) or R2007 (AC1021) brought
-    /// is refused in a file of an older version, as AutoCAD writes none there.
-    /// </summary>
+    // The settings of display and modelling in 3D AutoCAD's Database has as properties, each a variable of the HEADER
+    // section read and set as Ltscale is: shading, hidden lines and their colours, the frames of underlays and
+    // clipped references, cameras and walking, lofting, the place under the sun, shadows, materials and visual styles. Where
+    // the header gives none, the value a new drawing of ezdxf 1.4.5 is given, but for the size of a polysolid, which is that
+    // of AutoCAD's metric drawing, and the objects named, which are null. A variable R2004 (AC1018) or R2007 (AC1021) brought
+    // is refused in a file of an older version, as AutoCAD writes none there.
     public sealed partial class DxfDatabase
     {
         /// <summary>Gets or sets how faces are shaded when the drawing is shaded the old way (<c>$SHADEDGE</c>), as AutoCAD's <c>Shadedge</c>: 0 faces lit, no edges; 1 faces lit, edges in the background colour; 2 faces in the background colour, edges in their own; 3 faces in their own colour, edges in the background colour; 3 where the header gives none.</summary>

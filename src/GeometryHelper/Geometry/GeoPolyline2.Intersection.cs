@@ -7,9 +7,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where a polyline crosses another shape.
-    /// </summary>
+    // Where a polyline crosses another shape.
     public sealed partial class GeoPolyline2
     {
         /// <summary>

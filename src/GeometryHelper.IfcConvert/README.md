@@ -143,7 +143,8 @@ the parts a product aggregates come too. Every call writes one Info line; the it
   order of where they lie, low corner first, and their warnings in the order of their text. The engine hands the
   shells back in an order that is not the same from one reading of a file to the next.
 - **Assemblies**: with `IncludeAggregatedParts`, a product also returns the parts it aggregates, for
-  example a Tekla `IfcElementAssembly`, which has no body of its own.
+  example a Tekla `IfcElementAssembly`, which has no body of its own. It is off in a new `IfcConvertOptions`;
+  `IfcConvertOptions.TeklaDefault` has it on, which is what `GeometryHelper.TeklaConvert` reads `null` options as.
 - **Units**: property and quantity units come from the value when present, otherwise from the project
   unit for that measure. Tekla, for example, exports lengths in mm but areas in m2 and volumes in m3.
   Properties attached to the product's type are included, and occurrence values override them.

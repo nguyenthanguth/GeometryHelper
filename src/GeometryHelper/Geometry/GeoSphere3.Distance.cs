@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far a ball is from another shape, and how deep inside it a point sits.
-    /// </summary>
+    // How far a ball is from another shape, and how deep inside it a point sits.
     /// <remarks>
     /// The gap is the distance from the centre of the ball to the shape less the radius, and nought where the shape reaches into the ball. A closed shape
     /// is read as filled and a curve as a curve, as the shape's own distance to a point reads it: a point inside the ball, a body that holds its centre and a

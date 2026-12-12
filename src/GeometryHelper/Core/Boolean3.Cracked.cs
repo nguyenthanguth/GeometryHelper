@@ -5,10 +5,8 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Booleans of bodies that close only within the tolerance, worked out again on the bodies welded where they are not
-    /// worked out as they came.
-    /// </summary>
+    // Booleans of bodies that close only within the tolerance, worked out again on the bodies welded where they are not
+    // worked out as they came.
     /// <remarks>
     /// A body whose faces meet on copies of an edge a hair apart, a crack, closes within the tolerance and no closer. Where
     /// a plane of the other body crosses such a crack within a few thousandths, the cut leaves a rim gap at the plane wider

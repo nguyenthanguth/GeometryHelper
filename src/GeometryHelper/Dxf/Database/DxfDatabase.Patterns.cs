@@ -2,7 +2,7 @@ using System;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>The hatch pattern files the drawing's hatches take their lines from, as AutoCAD finds them on its support path.</summary>
+    // The hatch pattern files the drawing's hatches take their lines from, as AutoCAD finds them on its support path.
     public sealed partial class DxfDatabase
     {
         private string _patternSearchPath = string.Empty;

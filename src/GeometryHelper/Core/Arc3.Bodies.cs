@@ -5,9 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where an arc in space crosses the surface of a box or a body, and whether it touches one.
-    /// </summary>
+    // Where an arc in space crosses the surface of a box or a body, and whether it touches one.
     /// <remarks>
     /// <para>
     /// The surface of a box or a body is flat faces, so this is the union of what the arc does against each of

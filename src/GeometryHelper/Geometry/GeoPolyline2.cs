@@ -147,6 +147,50 @@ namespace GeometryHelper.Geometry
             if (vertices == null)
                 throw new ArgumentNullException(nameof(vertices));
 
+            _vertices = DistinctVertices(vertices, tolerance);
+
+            if (_vertices.Length < 2)
+            {
+                throw new ArgumentException("A polyline must have at least 2 distinct vertices.");
+            }
+        }
+
+        /// <summary>
+        /// Makes a polyline from a collection of vertices, or says it cannot be made, where the constructors throw.
+        /// </summary>
+        /// <param name="vertices">The sequence of vertices, read once.</param>
+        /// <param name="polyline">The polyline the constructor would make; <see langword="null"/> when this answers false.</param>
+        /// <returns>
+        /// <see langword="false"/> when <paramref name="vertices"/> is <see langword="null"/>, empty, or has fewer than
+        /// two vertices once each one within the global point tolerance of the one kept before it is dropped;
+        /// otherwise <see langword="true"/>.
+        /// </returns>
+        /// <remarks>
+        /// The vertices are filtered exactly as the constructor filters them, so the polyline is the one
+        /// <c>new GeoPolyline2(vertices)</c> gives. For the three points (0, 0), (0.0005, 0) and (10, 0) at the default
+        /// point tolerance of 0.001, the second goes and the polyline has two vertices and a length of 10. Four
+        /// vertices all within 0.001 of (100, 200) leave one, so this answers false where the constructor throws an
+        /// <see cref="ArgumentException"/>.
+        /// </remarks>
+        public static bool TryCreate(IEnumerable<GeoPoint2> vertices, out GeoPolyline2 polyline)
+        {
+            polyline = null;
+            if (vertices == null)
+                return false;
+
+            GeoPoint2[] distinct = DistinctVertices(vertices, Tolerance.Global);
+            if (distinct.Length < 2)
+                return false;
+
+            polyline = new GeoPolyline2(distinct, distinct.Length);
+            return true;
+        }
+
+        /// <summary>
+        /// The vertices with each one that lands within the tolerance of the one kept before it left out.
+        /// </summary>
+        private static GeoPoint2[] DistinctVertices(IEnumerable<GeoPoint2> vertices, Tolerance tolerance)
+        {
             List<GeoPoint2> list = new List<GeoPoint2>();
             foreach (var pt in vertices)
             {
@@ -156,12 +200,7 @@ namespace GeometryHelper.Geometry
                 }
             }
 
-            if (list.Count < 2)
-            {
-                throw new ArgumentException("A polyline must have at least 2 distinct vertices.");
-            }
-
-            _vertices = list.ToArray();
+            return list.ToArray();
         }
 
         /// <summary>

@@ -4,10 +4,8 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining two flat regions in space, a region or a ray to a plane, a segment, a chain or a ray
-    /// to a face, a ray to a polygon, a ray or a chain, and a body to a face.
-    /// </summary>
+    // The shortest segment joining two flat regions in space, a region or a ray to a plane, a segment, a chain or a ray
+    // to a face, a ray to a polygon, a ray or a chain, and a body to a face.
     /// <remarks>
     /// <para>
     /// These are the pairs neither side could measure. Each is the least of the joining lines already here: every edge of

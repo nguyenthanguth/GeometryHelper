@@ -5,9 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Offsetting a loop that crosses itself, the way the straight offsets read one: even-odd.
-    /// </summary>
+    // Offsetting a loop that crosses itself, the way the straight offsets read one: even-odd.
     /// <remarks>
     /// <para>
     /// The offset of one loop is built piece by piece and joined at the loop's vertices, so it can tell nothing of

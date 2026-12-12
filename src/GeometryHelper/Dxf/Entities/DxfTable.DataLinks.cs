@@ -5,10 +5,8 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The links of a table's cells to data, as AutoCAD's <c>Table</c> keeps them: a range of cells filled from a
-    /// <see cref="DxfDataLink"/> of the drawing, the link named by the range's top left cell.
-    /// </summary>
+    // The links of a table's cells to data, as AutoCAD's Table keeps them: a range of cells filled from a
+    // DxfDataLink of the drawing, the link named by the range's top left cell.
     /// <remarks>
     /// <para>
     /// AutoCAD 2021 names a link in the TABLECONTENT it keeps for the table from R2007 on, which the table's extension

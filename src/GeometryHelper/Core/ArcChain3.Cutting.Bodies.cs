@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Cutting a curved chain or loop by a box, or by several cutters at once.
-    /// </summary>
+    // Cutting a curved chain or loop by a box, or by several cutters at once.
     /// <remarks>
     /// <para>
     /// A chain could be cut by one body and a <see cref="GeoPolyline3"/> could be cut by a box or by a whole

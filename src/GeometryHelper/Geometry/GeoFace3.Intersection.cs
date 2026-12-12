@@ -6,9 +6,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where a face crosses another shape.
-    /// </summary>
+    // Where a face crosses another shape.
     public sealed partial class GeoFace3
     {
         /// <summary>

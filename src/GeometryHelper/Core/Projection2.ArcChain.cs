@@ -4,9 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining a chain or loop that may curve to something else.
-    /// </summary>
+    // The shortest segment joining a chain or loop that may curve to something else.
     /// <remarks>
     /// <para>
     /// Both ends of the segment sit on a boundary, so a shape lying wholly inside a closed one still

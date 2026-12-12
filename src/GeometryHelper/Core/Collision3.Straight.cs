@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Whether two straight pieces in space touch.
-    /// </summary>
+    // Whether two straight pieces in space touch.
     /// <remarks>
     /// A collision between two open shapes is the crossing test with the place thrown away, except in the one
     /// case where there is no place to throw away: two pieces lying along each other touch along a length and
