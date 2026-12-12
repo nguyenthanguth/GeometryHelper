@@ -927,8 +927,10 @@ namespace GeometryHelper.Dxf
         /// object as it was. Here the setter throws an <see cref="ArgumentException"/> and leaves it as it was. The limit is on
         /// the call, not on what the object holds after it, as AutoCAD 2021 measured: an application of 32 strings of 250
         /// (16 099 units) is taken, and a second one of 2 strings of 250 set after it is taken too, leaving 17 108 units on the
-        /// object. An application given again with the data it has is not counted. Data a file already holds above the limit is
-        /// read and kept as it is, and the library's own copies and moves of it do not refuse it.
+        /// object. An application given twice in one call counts as its last copy. An application given again with the data
+        /// the object already has is not counted: that is this library's choice, not measured in AutoCAD 2021. Data a file
+        /// already holds above the limit is read and kept as it is, and the library's own copies and moves of it do not
+        /// refuse it.
         /// </para>
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the groups set are null.</exception>
@@ -982,7 +984,9 @@ namespace GeometryHelper.Dxf
                 validate ? nameof(value) : null,
                 false
             );
-            var set = new List<DxfTypedValue>();
+
+            // The data the call sets, each application once as its last copy in the call stands, for the size check.
+            var set = new List<KeyValuePair<string, List<DxfTypedValue>>>();
 
             foreach (KeyValuePair<string, List<DxfTypedValue>> application in given)
             {
@@ -1004,6 +1008,8 @@ namespace GeometryHelper.Dxf
                     {
                         merged.RemoveAt(at);
                     }
+
+                    set.RemoveAll(a => string.Equals(a.Key, application.Key, StringComparison.OrdinalIgnoreCase));
                 }
                 else
                 {
@@ -1016,7 +1022,8 @@ namespace GeometryHelper.Dxf
 
                     if (!unchanged)
                     {
-                        set.AddRange(application.Value);
+                        set.RemoveAll(a => string.Equals(a.Key, application.Key, StringComparison.OrdinalIgnoreCase));
+                        set.Add(application);
                     }
 
                     if (at >= 0)
@@ -1037,7 +1044,14 @@ namespace GeometryHelper.Dxf
                 groups.AddRange(application.Value);
             }
 
-            if (validate && XDataSize(set) > MaxXDataSize)
+            long setSize = 0;
+
+            foreach (KeyValuePair<string, List<DxfTypedValue>> application in set)
+            {
+                setSize += XDataSize(application.Value);
+            }
+
+            if (validate && setSize > MaxXDataSize)
             {
                 throw new ArgumentException(
                     "Extended data is limited to "

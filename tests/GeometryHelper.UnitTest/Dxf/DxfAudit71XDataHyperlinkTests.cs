@@ -308,6 +308,44 @@ namespace GeometryHelper.UnitTest.Dxf
             var both = StringsOf("XA", 32).Concat(StringsOf("XB", 2)).ToList();
             Assert.Throws<ArgumentException>(() => line.XData = both);
             Assert.Null(line.GetXDataForApplication("XA"));
+            Assert.Null(line.GetXDataForApplication("XB"));
+            Assert.Equal(33, line.GetXDataForApplication("XLIM").Count);
+            Assert.Equal(3, line.GetXDataForApplication("XLIM2").Count);
+        }
+
+        // An application twice in one call is one application of its last copy: XA of 32 strings then XA of 1 string, in one
+        // call, is the 506 units of the last, not 16 099 + 506.
+        [Fact]
+        public void AnApplicationGivenTwiceInOneCall_CountsAsItsLastCopyOnly()
+        {
+            var db = new DxfDatabase("AC1032");
+            var line = new DxfLine(GeoPoint3.Origin, new GeoPoint3(10, 0, 0));
+            db.ModelSpace.AppendEntity(line);
+
+            line.XData = StringsOf("XA", 32).Concat(StringsOf("XA", 1)).ToList();
+
+            Assert.Equal(2, line.GetXDataForApplication("XA").Count);
+        }
+
+        // The library's choice, not measured in AutoCAD 2021: an application given again with the data the object already has
+        // is not counted, so XLIM (32 strings) and XLIM2 (2 strings) as they are, with a small XC, are taken.
+        [Fact]
+        public void ApplicationsGivenAgainWithTheirData_AreNotCounted_BesideASmallNewOne()
+        {
+            var db = new DxfDatabase("AC1032");
+            var line = new DxfLine(GeoPoint3.Origin, new GeoPoint3(10, 0, 0));
+            db.ModelSpace.AppendEntity(line);
+
+            line.XData = StringsOf("XLIM", 32);
+            line.XData = StringsOf("XLIM2", 2);
+
+            line.XData = line
+                .XData.Concat(new[] { new DxfTypedValue(1001, "XC"), new DxfTypedValue(1000, "small") })
+                .ToList();
+
+            Assert.Equal(33, line.GetXDataForApplication("XLIM").Count);
+            Assert.Equal(3, line.GetXDataForApplication("XLIM2").Count);
+            Assert.Equal(2, line.GetXDataForApplication("XC").Count);
         }
 
         private static List<DxfTypedValue> StringsOf(string application, int count)

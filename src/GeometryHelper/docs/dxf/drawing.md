@@ -348,7 +348,9 @@ gives one application's. Setting `XData` checks that every group uses a valid DX
 application name is a valid symbol-table name with balanced `1002` `{`/`}` control strings, and that the extended data
 given in one setting stays within AutoCAD 2021's limit of 16 383 `xdsize` units, as one `entmod` does (above it the
 setter throws an `ArgumentException` and leaves the data as it was; the data the object already holds does not count, so
-a second application set after a first of 16 099 units is taken). A text of extended data is read with its escapes as
+a second application set after a first of 16 099 units is taken; an application given twice in one call counts as its last
+copy, and one given again with the data the object already has is not counted, which is this library's choice and not
+measured in AutoCAD 2021). A text of extended data is read with its escapes as
 letters, as a layer's name is, so that a letter
 the file's code page has not, written as `\U+0110`, comes back as the letter it was set as. `XDataTransformBy` moves the
 extended data as AutoCAD moves it: a position of the world (1011) moved, a displacement (1012) turned and scaled, a direction
