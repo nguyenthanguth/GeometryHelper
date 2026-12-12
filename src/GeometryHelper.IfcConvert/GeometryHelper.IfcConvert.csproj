@@ -18,6 +18,36 @@
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
         <PackageReleaseNotes>
+      NEW IN 13.18.0
+      - IfcConvertOptions.CreateTeklaDefault() makes options with the values GeometryHelper.TeklaConvert reads null
+        options as: IncludeAggregatedParts true and ApplyVoids false. new IfcConvertOptions() has both false, so null
+        and a new instance were not the same to TeklaConvert; the documentation now says so. No default changes.
+      - IfcEngine.IsAvailable(out string reason) says whether the xBIM geometry engine loads in this process, and why
+        not (the error, the file the process needs, and which folders hold it). Where the engine is missing nothing is
+        thrown, as before: the products come back without solids, each with a warning, which looks like a model with
+        no geometry.
+      - IfcEngineLoader.Register(directory) makes xBIM load Xbim.Geometry.Engine64.dll or Engine32.dll, by the bitness
+        of the process, from a folder you name, for a host that loads this library from memory (Costura) or from a
+        folder of its own, such as an AutoCAD plugin. Call it once before the first file is opened. On a model of 34
+        products, 31 bodies were read where 0 were read without it.
+      - IfcStoreCache.GetProductMetadata(globalIds) and GetProductMetadata(globalId) give the name, type and tag of the
+        products with the given GlobalIds: 300 products of a model of 21,757 took 0.1 ms against 5 to 10 ms for
+        GetProductCatalog() and a dictionary of it.
+      - IfcStoreCache.GetMaterials(globalId) reads the materials of a product into IfcProductMaterial (Name, Category,
+        SetName, PartName, ProfileName) from a material, a material list, a layer set, a profile set or a constituent
+        set, or their usages. The material of the product's type is given only where the product has none of its own.
+      - IfcStoreCache.GetOrCreate and GetAllGeometries have overloads with an IProgress of IfcConvertProgress (Phase
+        Opening or Converting) and a CancellationToken; a cancel throws OperationCanceledException. A cancel 2 s into
+        reading a 114 MB file threw 32 to 68 ms later and left nothing in the cache. The overloads without them run at
+        the same speed as before. A file xBIM keeps on disk leaves temporary files behind when a read is given up; see
+        the documentation.
+
+      CHANGED in 13.18.0
+      - IfcPropertyValue.TypeName of a property that has no value is no longer the class name IfcPropertySingleValue:
+        it is the value type the IFC4 IfcSimplePropertyTemplate gives (IfcLengthMeasure), and empty where the file has
+        no template or the template does not list the property. Code that tested for IfcPropertySingleValue to find
+        empty values should test Value == null.
+
       NEW IN 13.17.0
       - GeometryHelper.IfcConvert is released at 13.17.0 with GeometryHelper, whose DxfPlotSettings.ModelType can be set;
         nothing in IfcConvert changes.

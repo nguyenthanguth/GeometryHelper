@@ -28,6 +28,25 @@
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
         <PackageReleaseNotes>
+      NEW IN 13.18.0
+      - ReferenceModel.GetDisplayFileName() gives the file name the user sees for a reference model, B5F_steel_BF.ifc,
+        where GetIfcFilePath() gives Tekla's own stored copy (a datastorage\ref\...ifczip file).
+      - GetIfcGuids() on a sequence of ReferenceModelObject gives the IFC GlobalIds of all of them with one request to
+        Tekla in the 2025 and 2026 builds: 3,000 objects took 0.4 to 0.5 s against 0.8 to 1.0 s one by one on Tekla
+        2025. The 2020 Open API has no such call, so that build asks for each.
+      - ToIfcGeometries on a ReferenceModel or a sequence of them has overloads with an IProgress of IfcConvertProgress
+        and a CancellationToken; a cancel throws OperationCanceledException. The overloads without them run at the same
+        speed as before.
+      - The documentation of every method that takes IfcConvertOptions now says what null means: the options of
+        IfcConvertOptions.CreateTeklaDefault() (IncludeAggregatedParts true, ApplyVoids false), which return the parts of
+        a selected assembly, where new IfcConvertOptions() returns an empty assembly. No default changes.
+      - From GeometryHelper.IfcConvert 13.18.0: IfcEngine.IsAvailable, IfcEngineLoader.Register,
+        IfcStoreCache.GetProductMetadata and GetMaterials; see its notes.
+
+      CHANGED in 13.18.0
+      - IfcPropertyValue.TypeName of an empty property (IfcConvert) is the value type of the property's IFC4 template, or
+        empty, no longer IfcPropertySingleValue; test Value == null for an empty property.
+
       NEW IN 13.17.0
       - GeometryHelper.TeklaConvert is released at 13.17.0 with GeometryHelper, whose DxfPlotSettings.ModelType can be set;
         nothing in TeklaConvert changes.

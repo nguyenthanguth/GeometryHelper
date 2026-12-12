@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+## 13.18.0 (2026-12-12)
+
 **FIXED.** `DxfDatabase.SummaryInfo` now reads and writes `$LASTSAVEDBY` on R2004–R2018 DXF and DWG drawings (between `$COMMENTS` and `$REVISIONNUMBER` after `$DWGCODEPAGE`, keeping an existing `$LASTSAVEDBY` when the builder's `LastSavedBy` is empty), and `DxfDatabaseSummaryInfoBuilder.Comments` accepts multiline comments (for example `"Line1\r\nLine2"`, written as `Line1^M^JLine2` in DXF), matching AutoCAD 2021.
 
 **FIXED.** Converting drawings between R2000 and R2004–R2018 (DXF and DWG) now preserves drawing and custom properties (with R2000 keeping one custom property per name, ignoring case): downgrading to R2000 moves `$TITLE`–`$CUSTOMPROPERTY` from the header into a `DWGPROPS` `XRECORD` in `NAMEDOBJDICT`, and upgrading from R2000 moves `DWGPROPS` into the header (and `AcDb:SummaryInfo` in DWG) and removes `DWGPROPS`, matching AutoCAD 2021.
