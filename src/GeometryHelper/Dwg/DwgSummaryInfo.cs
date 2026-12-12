@@ -169,33 +169,8 @@ namespace GeometryHelper.Dwg
         /// </summary>
         internal static DxfDatabaseSummaryInfo ReadDwgProps(DwgDrawing drawing)
         {
-            DwgRecord root = drawing.Objects.Find(r => r.Type == "DICTIONARY" && r.Owner == 0);
-
-            if (root == null)
-            {
-                return null;
-            }
-
-            ulong handle = 0;
-            string key = null;
-
-            foreach (KeyValuePair<int, string> group in root.Body)
-            {
-                if (group.Key == 3)
-                {
-                    key = group.Value;
-                }
-                else if ((group.Key == 350 || group.Key == 360) && key != null)
-                {
-                    if (string.Equals(key.Trim(), "DWGPROPS", StringComparison.OrdinalIgnoreCase))
-                    {
-                        handle = DwgRecord.Hex(group.Value);
-                        break;
-                    }
-
-                    key = null;
-                }
-            }
+            DwgRecord root = DwgFileWriter.Root(drawing);
+            ulong handle = root == null ? 0 : DwgFileWriter.EntryOf(root, "DWGPROPS");
 
             DwgRecord xrecord = handle == 0 ? null : drawing.Find(handle);
 
@@ -229,7 +204,8 @@ namespace GeometryHelper.Dwg
             return DxfDatabaseSummaryInfo.Read(data);
         }
 
-        private static bool HasHeaderPropertyVariables(DwgDrawing drawing)
+        /// <summary>Whether the header of <paramref name="drawing"/> holds property variables, in which case DWGPROPS is not read.</summary>
+        internal static bool HasHeaderPropertyVariables(DwgDrawing drawing)
         {
             if (drawing.CustomProperties.Count > 0)
             {

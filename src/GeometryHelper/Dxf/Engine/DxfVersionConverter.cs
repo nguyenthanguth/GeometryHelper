@@ -947,7 +947,7 @@ namespace GeometryHelper.Dxf
                 hyperlinkBase,
                 DxfDatabaseSummaryInfo.PairCustomProperties(customPairs)
             );
-            int entry = FindDictionaryEntry(root.Groups, "DWGPROPS", true, StringComparison.OrdinalIgnoreCase);
+            int entry = FindDictionaryEntry(root.Groups, "DWGPROPS", true);
             Record existing = entry < 0 ? null : ObjectAt(root.Groups[entry + 1].Value);
 
             if (
@@ -1012,10 +1012,7 @@ namespace GeometryHelper.Dxf
         {
             Section objects = Find("OBJECTS");
             Record root = objects?.Records.Find(r => !r.Dropped && r.Type == "DICTIONARY" && OwnerOf(r) == "0");
-            int entry =
-                root == null
-                    ? -1
-                    : FindDictionaryEntry(root.Groups, "DWGPROPS", true, StringComparison.OrdinalIgnoreCase);
+            int entry = root == null ? -1 : FindDictionaryEntry(root.Groups, "DWGPROPS", true);
             Record xrecord = entry < 0 ? null : ObjectAt(root.Groups[entry + 1].Value);
 
             if (

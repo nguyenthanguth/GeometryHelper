@@ -261,6 +261,38 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
+        public void Round3_R2018WithHeaderTitleAndStaleDwgProps_DwgAndDxfOutputsAgree()
+        {
+            // Round 2 review item 1: a drawing of R2018 whose header holds $TITLE and an empty $HYPERLINKBASE while a
+            // stale DWGPROPS still sits in the named object dictionary. The DWG writer took the title from the header
+            // but the hyperlink base from DWGPROPS ("stale-hb"), where the DXF file has no hyperlink base. The header
+            // wins in both files, as AutoCAD 2021 reads a drawing of R2004 or later, and DWGPROPS is not looked at.
+            var r2000 = new DxfDatabase("AC1015");
+            r2000.SummaryInfo = new DxfDatabaseSummaryInfoBuilder
+            {
+                Title = "Stale",
+                HyperlinkBase = "stale-hb",
+            }.ToDatabaseSummaryInfo();
+            string text = r2000
+                .ToText()
+                .Replace("\r\n", "\n")
+                .Replace("$ACADVER\n  1\nAC1015\n", "$ACADVER\n  1\nAC1032\n")
+                .Replace("$HYPERLINKBASE\n  1\nstale-hb\n", "$HYPERLINKBASE\n  1\n\n");
+            DxfDatabase source = DxfDatabase.Parse(text);
+            source.SetHeader("$TITLE", new DxfTypedValue(1, "HeaderTitle"));
+            Assert.True(source.NamedObjectsDictionary.Contains("DWGPROPS"));
+
+            DxfDatabase fromDwg = DwgReader.Open(new MemoryStream(WrittenDwg(source, "AC1032"), false));
+            DxfDatabase fromDxf = DxfDatabase.Parse(SavedDxfText(source, "AC1032"));
+
+            Assert.Equal("HeaderTitle", fromDxf.GetHeader("$TITLE")[0].Value);
+            Assert.Equal("HeaderTitle", fromDwg.SummaryInfo.Title);
+            Assert.Equal(fromDxf.HyperlinkBase, fromDwg.HyperlinkBase);
+            Assert.Equal(string.Empty, fromDwg.HyperlinkBase);
+            Assert.Equal(string.Empty, fromDwg.SummaryInfo.HyperlinkBase);
+        }
+
+        [Fact]
         public void Round2_R2000WithMTextColumnXDataAndDwgProps_WrittenToAC1032Dwg_KeepsMTextDirectionAndSummaryInfo()
         {
             // Round 2 review item 1: R2000 drawing with an MTEXT carrying ACAD_MTEXT_COLUMN_INFO XDATA plus DWGPROPS

@@ -1056,20 +1056,17 @@ namespace GeometryHelper.Dxf
             );
         }
 
-        private static int FindDictionaryEntry(
-            List<Group> groups,
-            string name,
-            bool allowSoftOwner = false,
-            StringComparison comparison = StringComparison.Ordinal
-        )
+        private static int FindDictionaryEntry(List<Group> groups, string name, bool lenient = false)
         {
             for (int i = 0; i < groups.Count - 1; i++)
             {
-                if (
-                    groups[i].Code == 3
-                    && string.Equals(groups[i].Value.Trim(), name, comparison)
-                    && (groups[i + 1].Code == 360 || (allowSoftOwner && groups[i + 1].Code == 350))
-                )
+                // Exact for the MTEXT entries; lenient (trimmed, any case, a soft-owner 350 too) for DWGPROPS.
+                bool named = lenient
+                    ? groups[i].Code == 3
+                        && string.Equals(groups[i].Value.Trim(), name, StringComparison.OrdinalIgnoreCase)
+                    : groups[i].Code == 3 && groups[i].Value == name;
+
+                if (named && (groups[i + 1].Code == 360 || (lenient && groups[i + 1].Code == 350)))
                 {
                     return i;
                 }
