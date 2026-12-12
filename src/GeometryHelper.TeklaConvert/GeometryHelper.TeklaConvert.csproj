@@ -28,6 +28,9 @@
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
         <PackageReleaseNotes>
+      NEW IN 13.19.0
+      - No change in this package: it is released with GeometryHelper 13.19.0.
+
       NEW IN 13.18.0
       - ReferenceModel.GetDisplayFileName() gives the file name the user sees for a reference model, B5F_steel_BF.ifc,
         where GetIfcFilePath() gives Tekla's own stored copy (a datastorage\ref\...ifczip file).

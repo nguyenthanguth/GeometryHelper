@@ -18,6 +18,9 @@
         <PackageReadmeFile>README.md</PackageReadmeFile>
         <PackageIcon>icon.png</PackageIcon>
         <PackageReleaseNotes>
+      NEW IN 13.19.0
+      - No change in this package: it is released with GeometryHelper 13.19.0.
+
       NEW IN 13.18.0
       - IfcConvertOptions.CreateTeklaDefault() makes options with the values GeometryHelper.TeklaConvert reads null
         options as: IncludeAggregatedParts true and ApplyVoids false. new IfcConvertOptions() has both false, so null

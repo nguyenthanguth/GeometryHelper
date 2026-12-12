@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+## 13.19.0 (2026-12-12)
+
 **FIXED.** A dynamic block whose parameters and actions are all taken out (`DxfDynamicBlockWriter.Erase`) and others put in their place no longer gives the new parameters the numbers of the old ones. The graph made anew went on from 0, so the saved values of an INSERT of the block matched the new parameters by number: a door whose Width was set to 1 000, given a Height of 50 in its place and worked out again (`DxfDynamicBlockRepresentation.UpdateAnonymous`), showed a Height of 1 000 and its top edge at y = 1 000. A graph made anew for a block that has none now starts above the highest node that an INSERT of the block's anonymous blocks still saves a value of, which is kept in the drawing, so the same door shows its own Height of 50 and the top at y = 50 in the same session, after the drawing is written as text or saved and read again, and after an undo.
 
 **NEW.** `DxfOle2Frame.GetPresentationData` gives the picture an embedded or linked OLE object keeps beside it, the one AutoCAD 2021 shows of a sheet of Excel in a drawing: read from the stream `\2OlePres000` (and `OlePres001` and on where one holds no picture) and given as a placeable .wmf, an .emf or a .bmp by the data's own first bytes, whatever clipboard format the stream names. A sheet of Excel of 16 193 by 503 hundredths of a millimetre (a metafile of the standard form that the stream calls an enhanced metafile) gives a .wmf with that box and 2 540 units an inch; a side over 32 767 is divided to fit the header's 16 bits. `GetPictureData` is unchanged and still gives none for an object embedded or linked.

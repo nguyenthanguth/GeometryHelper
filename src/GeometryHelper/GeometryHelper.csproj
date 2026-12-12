@@ -13,79 +13,36 @@
         <PackageIcon>icon.png</PackageIcon>
         <PackageTags>geometry 2d 3d polygon polyline solid offset trim extend boolean clipper label-placement bin-packing sheet-layout cad autocad tekla bim drawing</PackageTags>
         <PackageReleaseNotes>
-      NEW IN 13.18.0
+      NEW IN 13.19.0
 
-      A minor release: public members added, none removed or renamed. Several behaviours change, marked CHANGED below.
-      GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert also change; their own notes say how.
+      A minor release: public members added, none removed or renamed. One behaviour changes, marked CHANGED below.
+      GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they are released with it.
 
-      NEW, geometry
-      - GeoPolyline2.TryCreate(vertices, out polyline) makes a polyline and answers false, with null, where the
-        constructors throw: for null, no vertices, or vertices that are one point within the global point tolerance.
+      NEW, OLE objects
+      - DxfOle2Frame.GetPresentationData gives the picture an embedded or linked OLE object keeps beside it (the one
+        AutoCAD 2021 shows of an Excel sheet in a drawing), from the stream \2OlePres000: a placeable .wmf, an .emf or a
+        .bmp, by the data's own kind. A damaged presentation gives none.
+      - DxfOle2Frame.GetEmbeddedDocument gives the document an embedded object carries as the bytes of a file and its
+        extension: the Package stream of Office 2007 or later (.xlsx, .xlsm, .xlsb, .docx, .docm, .pptx, .pptm) or the
+        compound file of older Office (.xls, .doc, .ppt).
 
-      NEW, DXF
-      - DxfSpatialFilter.IsInverted and InvertedBoundary read and write inverted XCLIP boundaries in R2000 to R2018, DXF
-        and DWG.
-      - DxfViewTableRecord has typed UCS properties (IsUcsAssociated, UcsOrigin, UcsXAxis, UcsYAxis,
-        UcsOrthographicType, Elevation, UcsHandle, UcsName).
-      - DxfTextStyleTableRecord.PriorSize (group 42) has a public setter for finite positive heights.
-      - DxfDatabase.CurrentColor reads and writes a true colour or colour-book value of $CECOLOR from R2004 on; Cecolor
-        stays index only.
-      - DxfRasterImageDef.IsLoaded can be set, and DxfPdfDefinition.IsLoaded reads and writes whether an underlay is
-        loaded, as AutoCAD 2021 does.
-      - DxfViewportTableRecord.IconEnabled and IconAtOrigin read and write the UCS icon bits of a VPORT.
+      CHANGED, extended data (read before you update)
+      - Setting DxfDBObject.XData is limited to 16 383 xdsize units in the applications one setting gives, as AutoCAD
+        2021 limits one entmod; 16 384 to 32 767 units in one setting now throw ArgumentException. Data a file already
+        holds above the limit is read and kept.
 
-      CHANGED, DXF (read before you update)
-      - DxfDatabase.ProjectName, HyperlinkBase, StyleSheet and Menu are plain text now: AutoCAD's caret escapes (^ and
-        a space, ^I) are decoded when read and encoded when written. Dimpost and Dimapost stay in file form.
-      - Setting DxfDatabase.Textsize sets the PriorSize of the current style, and setting Textstyle sets Textsize from
-        the PriorSize of the style (a style with PriorSize 7.5 makes Textsize 7.5).
-      - The dimension-variable setters of DxfDimension, DxfLeader and DxfDatabase refuse what AutoCAD 2021's .NET API
-        refuses: DxfDimension.Dimadec = -1 throws ArgumentOutOfRangeException (0 to 8 is accepted), and Dimdle, Dimdli,
-        Dimexe, Dimexo and Dimtsz refuse negative values. Each property's range is in its documentation.
-      - A new drawing's *Active viewport has circle zoom (group 72) 1000, as in AutoCAD 2021's acadiso.dwt, not 100.
-      - Spline length queries (GetDistanceAtParameter, GetParameterAtDistance, GetPointAtDist, GetDistAtPoint) give the
-        same results within 1E-11 and are much faster: 100 GetPointAtDist calls on a spline of 41 fit points took 6.86 s
-        and take 0.067 s.
-      - Saving a drawing as a DWG no longer builds the whole drawing as DXF text first. The bytes written are the same
-        for every version; a 200 MB drawing of 344 021 polylines saves in 4.38 s instead of 7.37 s (edited) and with
-        2.8 GB of peak managed heap instead of 4.5 GB, and a drawing too large for a .NET string now saves.
+      FIXED
+      - A mirror turns extended-data distances (1041) and scale factors (1042) negative, as AutoCAD's MIRROR does.
+      - Exploding a polyline gives each line and arc it breaks into the polyline's extended data and hyperlinks.
+      - DxfDatabase.Purge and CountHardReferences keep a layer that extended data names (a 1003 group).
+      - A hyperlink keeps the groups it holds beyond its description and sub-location when another is added or removed;
+        DxfHyperLink.DisplayString of a link to a view of the drawing itself is #PlanView, not empty.
+      - A dynamic block whose parameters and actions are all replaced numbers its new nodes above those its block
+        references still hold, so the references take the new parameters' own values (after save and reopen and undo
+        too), not the old parameters' values.
 
-      FIXED, DXF
-      - Drawing properties: $LASTSAVEDBY is read and written; converting between R2000 and later versions keeps the
-        drawing and custom properties; caret escapes in properties, XRECORD strings, header texts and extended data
-        round trip without doubled carets.
-      - DWG: annotation scales and per-scale positions of text, attributes, hatches, multileaders, leaders and
-        dimensions are kept; associative dimensions (DIMASSOC), multileader block attributes, tolerance frames,
-        associative arrays, dynamic blocks in R2000 and R2004, dimension breaks, plot styles, long table text and the
-        closed flags of fit-point splines are kept; the named UCS and base UCS of a VIEW are no longer swapped.
-      - Audit and Recover find and repair dangling dictionary entries, bad owners, duplicate handles and a low
-        $HANDSEED; saving a drawing opened from a DWG leaves out entries that point at objects the reader skipped.
-      - Saving to an older DXF or DWG version keeps dimension style overrides, block insert units, multi-column MTEXT and
-        MTEXT heights, and visual styles; saving to R12 keeps application names of up to 31 characters.
-      - Caret escapes in TEXT, ATTDEF, ATTRIB, MTEXT, dimension and leader text are decoded when a DWG is written.
-      - Multiline attributes, FIELD codes over 250 characters, IMAGEDEF units, MLEADER leaders, vertical SHX text, TEXT
-        control codes, ellipse joins, REGION loops that cross themselves, spline areas and extensions, the extents of points,
-        XREF binding and Purge are corrected to match AutoCAD 2021.
-      - DxfReader, DxfWriter, DxfDatabase.Recover and the readers of ACIS, OLE and PNG data cope with huge, tiny,
-        non-finite and malformed values and with hostile files without throwing or exhausting memory.
-
-      FIXED, geometry
-      - 2D shapes with a NaN or infinite bulge, a NaN vertex, a very large or very small scale, or edges shorter than the
-        tolerance give the same answer whichever way a call is made, or are refused up front; ordinary results are
-        unchanged bit for bit. Ellipse intersections, rectangle containment at a corner, the centroid and area of
-        shallow arc polygons, GeoArc2 and GeoEdge2 transforms and equality, GeoSpline2 intersections and
-        GeoCircle2.TriangulateSurface are corrected.
-      - ToString() of the 2D shapes uses the invariant culture. Tolerance with EqualAngleRad of pi/2 or more accepts
-        perpendicular directions.
-
-      FIXED, docs
-      - IntelliSense and the API reference show the right description for the 73 types written over several files (one
-        summary and, for 27 types, one remarks each, where each file used to add its own).
-
-      Details in CHANGELOG.md.
-
-      Earlier releases: https://github.com/nguyenthanguth/GeometryHelper/blob/main/CHANGELOG.md
-    </PackageReleaseNotes>
+      The full list is in CHANGELOG.md of the repository.
+        </PackageReleaseNotes>
 
         <!-- 3. Embed source code and Debug symbols into DLL to support F12 original code viewing -->
         <DebugType>embedded</DebugType>
