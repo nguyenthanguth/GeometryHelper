@@ -289,6 +289,69 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Null(line.GetXDataForApplication("GHAPP"));
         }
 
+        // Row 12, round 2. AutoCAD 2021 checks the size of the data one entmod gives, not of what the object holds after it:
+        // XLIM with 32 strings of 250 taken, then XLIM2 with 2 more in a second entmod also taken (17 108 units in the object).
+        [Fact]
+        public void ExtendedDataLimit_IsCheckedOnTheApplicationsOfOneSetting_NotOnTheDataTheObjectHoldsAfterIt()
+        {
+            var db = new DxfDatabase("AC1032");
+            var line = new DxfLine(GeoPoint3.Origin, new GeoPoint3(10, 0, 0));
+            db.ModelSpace.AppendEntity(line);
+
+            line.XData = StringsOf("XLIM", 32);
+            line.XData = StringsOf("XLIM2", 2);
+
+            Assert.Equal(33, line.GetXDataForApplication("XLIM").Count);
+            Assert.Equal(3, line.GetXDataForApplication("XLIM2").Count);
+
+            // Two applications in one call are one entmod: 3 + 32 * 503 and 3 + 2 * 503 together are over 16 383.
+            var both = StringsOf("XA", 32).Concat(StringsOf("XB", 2)).ToList();
+            Assert.Throws<ArgumentException>(() => line.XData = both);
+            Assert.Null(line.GetXDataForApplication("XA"));
+        }
+
+        private static List<DxfTypedValue> StringsOf(string application, int count)
+        {
+            var data = new List<DxfTypedValue> { new DxfTypedValue(1001, application) };
+
+            for (int i = 0; i < count; i++)
+            {
+                data.Add(new DxfTypedValue(1000, new string('A', 250)));
+            }
+
+            return data;
+        }
+
+        // Row 9, round 2. A hyperlink read with a "{" never closed keeps nothing after its address, and does not swallow the
+        // link added after it.
+        [Fact]
+        public void AHyperlinkWithAnUnclosedBrace_IsWrittenAfresh_AndALinkAddedAfterItIsItsOwn()
+        {
+            // An unclosed brace comes only from a file (the setter refuses it), so the closing one is taken out of the text.
+            var db = new DxfDatabase("AC1032");
+            var made = new DxfLine(GeoPoint3.Origin, new GeoPoint3(10, 0, 0));
+            db.ModelSpace.AppendEntity(made);
+            made.XData = new[]
+            {
+                new DxfTypedValue(1001, "PE_URL"),
+                new DxfTypedValue(1000, "https://example.com/a"),
+                new DxfTypedValue(1002, "{"),
+                new DxfTypedValue(1000, "DescA"),
+                new DxfTypedValue(1002, "}"),
+            };
+            string text = db.ToText().Replace("\r\n", "\n").Replace("\n1002\n}\n", "\n");
+            Assert.DoesNotContain("\n1002\n}\n", text, StringComparison.Ordinal);
+            DxfLine line = DxfDatabase.Parse(text).ModelSpace.OfType<DxfLine>().Single();
+
+            line.Hyperlinks.Add(new DxfHyperLink { Name = "https://example.com/b" });
+
+            Assert.Equal(2, line.Hyperlinks.Count);
+            Assert.Equal("https://example.com/a", line.Hyperlinks[0].Name);
+            Assert.Equal("DescA", line.Hyperlinks[0].Description);
+            Assert.Equal("https://example.com/b", line.Hyperlinks[1].Name);
+            Assert.Equal(string.Empty, line.Hyperlinks[1].Description);
+        }
+
         // Row 9, the part of the collection. A hyperlink read from a file with groups in its braces beyond its description and
         // sub-location keeps them when another hyperlink is added or taken out; one whose text was set is written afresh.
         [Fact]

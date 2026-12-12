@@ -48,7 +48,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets what AutoCAD shows for the hyperlink, as its <c>DisplayString</c>: the description, or the address where there is
         /// none; for a link to a named location of the drawing itself ("View of This Drawing"), which has neither, the location
-        /// with a # before it, such as <c>#PlanView</c>.
+        /// with a # before it, such as <c>#PlanView</c>. That last form is the library's choice: AutoCAD 2021's own text for such
+        /// a link was not measured.
         /// </summary>
         public string DisplayString =>
             _description.Length > 0 ? _description

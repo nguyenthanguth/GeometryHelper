@@ -175,10 +175,10 @@ namespace GeometryHelper.Dxf
 
             for (int i = 1; i <= data.Count; i++)
             {
-                // The groups after a hyperlink's address, up to the next address, are kept with it.
+                // The groups after a hyperlink's address, up to the next address, are kept with it when their braces close.
                 if (i == data.Count || (depth == 0 && data[i].TypeCode == 1000))
                 {
-                    if (last != null && i > after)
+                    if (last != null && i > after && depth == 0)
                     {
                         var rest = new List<DxfTypedValue>(i - after);
 

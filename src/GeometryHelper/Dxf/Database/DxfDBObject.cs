@@ -640,7 +640,8 @@ namespace GeometryHelper.Dxf
             }
 
             // A mirror turns a distance and a scale factor negative, as AutoCAD does: the stretch takes the sign of the
-            // determinant, read on the axes as unit lengths so that a very large or small stretch cannot lose it.
+            // determinant, read on the axes as unit lengths so that the sign holds down to a stretch of 1E-120, where the
+            // determinant itself underflows.
             if (ReversesHandedness(transform))
             {
                 scale = -scale;
@@ -920,16 +921,20 @@ namespace GeometryHelper.Dxf
         /// added to it, as AutoCAD registers one. Data the same as the object has changes nothing.
         /// </para>
         /// <para>
-        /// All the data of an object is limited to 16 383 <c>xdsize</c> units, as AutoCAD limits it (a string of 250 letters
-        /// costs 503, a 1001 3, a real 9): data of 16 383 units is set, and one of 16 384 is refused, where AutoCAD says "Too much
-        /// extended object data - ignored" and leaves the object as it was. Here the setter throws an
-        /// <see cref="ArgumentException"/> and leaves it as it was. Data a file already holds above the limit is read and kept as
-        /// it is, and the library's own copies and moves of it do not refuse it.
+        /// The data given in one setting is limited to 16 383 <c>xdsize</c> units, as AutoCAD limits what one <c>entmod</c>
+        /// gives (a string of 250 letters costs 503, a 1001 3, a real 9): the applications set in one call, together, of 16 383
+        /// units are taken, and of 16 384 refused, where AutoCAD says "Too much extended object data - ignored" and leaves the
+        /// object as it was. Here the setter throws an <see cref="ArgumentException"/> and leaves it as it was. The limit is on
+        /// the call, not on what the object holds after it, as AutoCAD 2021 measured: an application of 32 strings of 250
+        /// (16 099 units) is taken, and a second one of 2 strings of 250 set after it is taken too, leaving 17 108 units on the
+        /// object. An application given again with the data it has is not counted. Data a file already holds above the limit is
+        /// read and kept as it is, and the library's own copies and moves of it do not refuse it.
         /// </para>
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the groups set are null.</exception>
         /// <exception cref="ArgumentException">Thrown when the groups set do not begin with a 1001, have a code outside 1000 to
-        /// 1071, name an application with no name, or bring the object's data above 16 383 <c>xdsize</c> units.</exception>
+        /// 1071, name an application with no name, or give data of more than 16 383 <c>xdsize</c> units in one
+        /// setting.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the object is erased, or is model or paper space of a file
         /// that has no record of it, as one of R12 with no block of it.</exception>
         public IReadOnlyList<DxfTypedValue> XData
@@ -953,9 +958,10 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Writes extended data application by application, as <see cref="XData"/> does. When <paramref name="validate"/> is
         /// true (the public setter), checks DXF extended-data group codes, leading 1001, and for each application changed or
-        /// added by the caller checks its APPID name, balanced 1002 braces and the 16 383 xdsize-unit cap; when false (the
-        /// library's own rewrites and copies of file-read data), preserves pre-existing file data such as an unmatched 1002 '{'
-        /// that AutoCAD 2021 opens.
+        /// added by the caller checks its APPID name and balanced 1002 braces, and checks the 16 383 xdsize-unit cap on those
+        /// applications together, as one AutoCAD <c>entmod</c> does, not on the merged data; when false (the library's own
+        /// rewrites and copies of file-read data), preserves pre-existing file data such as an unmatched 1002 '{' that AutoCAD
+        /// 2021 opens.
         /// </summary>
         internal void WriteXData(IReadOnlyList<DxfTypedValue> value, bool validate)
         {
@@ -976,7 +982,7 @@ namespace GeometryHelper.Dxf
                 validate ? nameof(value) : null,
                 false
             );
-            bool adding = false;
+            var set = new List<DxfTypedValue>();
 
             foreach (KeyValuePair<string, List<DxfTypedValue>> application in given)
             {
@@ -1008,7 +1014,10 @@ namespace GeometryHelper.Dxf
                         CheckApplication(application.Key, application.Value, nameof(value));
                     }
 
-                    adding |= !unchanged;
+                    if (!unchanged)
+                    {
+                        set.AddRange(application.Value);
+                    }
 
                     if (at >= 0)
                     {
@@ -1028,12 +1037,12 @@ namespace GeometryHelper.Dxf
                 groups.AddRange(application.Value);
             }
 
-            if (validate && adding && XDataSize(groups) > MaxXDataSize)
+            if (validate && XDataSize(set) > MaxXDataSize)
             {
                 throw new ArgumentException(
                     "Extended data is limited to "
                         + MaxXDataSize.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                        + " xdsize units on one object, as AutoCAD 2021 limits it.",
+                        + " xdsize units in the data of one setting, as AutoCAD 2021 limits it.",
                     nameof(value)
                 );
             }
