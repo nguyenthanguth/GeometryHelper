@@ -1334,6 +1334,50 @@ namespace GeometryHelper.Dwg
                 case "ACDB_TEXTOBJECTCONTEXTDATA_CLASS":
                     ReadTextObjectContextData();
                     return true;
+                case "ACDB_MTEXTOBJECTCONTEXTDATA_CLASS":
+                    ReadMTextObjectContextData();
+                    return true;
+                case "ACDB_MTEXTATTRIBUTEOBJECTCONTEXTDATA_CLASS":
+                    ReadMTextAttributeObjectContextData();
+                    return true;
+                case "ACDB_BLKREFOBJECTCONTEXTDATA_CLASS":
+                    ReadBlockReferenceObjectContextData();
+                    return true;
+                case "ACDB_HATCHSCALECONTEXTDATA_CLASS":
+                    ReadHatchScaleObjectContextData();
+                    return true;
+                case "ACDB_HATCHVIEWCONTEXTDATA_CLASS":
+                    ReadHatchViewObjectContextData();
+                    return true;
+                case "ACDB_MLEADEROBJECTCONTEXTDATA_CLASS":
+                    ReadMLeaderObjectContextData();
+                    return true;
+                case "ACDB_LEADEROBJECTCONTEXTDATA_CLASS":
+                    ReadLeaderObjectContextData();
+                    return true;
+                case "ACDB_ALDIMOBJECTCONTEXTDATA_CLASS":
+                    ReadDimensionObjectContextData(null, 0, "AcDbAlignedDimensionObjectContextData", 1);
+                    return true;
+                case "ACDB_RADIMOBJECTCONTEXTDATA_CLASS":
+                    ReadDimensionObjectContextData(null, 0, "AcDbRadialDimensionObjectContextData", 1);
+                    return true;
+                case "ACDB_DMDIMOBJECTCONTEXTDATA_CLASS":
+                    ReadDimensionObjectContextData(null, 0, "AcDbDiametricDimensionObjectContextData", 2);
+                    return true;
+                case "ACDB_ANGDIMOBJECTCONTEXTDATA_CLASS":
+                    ReadDimensionObjectContextData(null, 0, "AcDbAngularDimensionObjectContextData", 1);
+                    return true;
+                case "ACDB_ORDDIMOBJECTCONTEXTDATA_CLASS":
+                    ReadDimensionObjectContextData(null, 0, "AcDbOrdinateDimensionObjectContextData", 2);
+                    return true;
+                case "ACDB_RADIMLRGOBJECTCONTEXTDATA_CLASS":
+                    ReadDimensionObjectContextData(
+                        "AcDbRadialDimensionObjectContextData",
+                        1,
+                        "AcDbRadialDimensionLargeObjectContextData",
+                        2
+                    );
+                    return true;
                 case "ARC_DIMENSION":
                     ReadDimension(-1);
                     return true;

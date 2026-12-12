@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Reading and writing R2010–R2018 DWG files now preserves all 14 annotation scale context data classes (`ACDB_TEXTOBJECTCONTEXTDATA_CLASS`, `ACDB_MTEXTOBJECTCONTEXTDATA_CLASS`, `ACDB_MTEXTATTRIBUTEOBJECTCONTEXTDATA_CLASS` including embedded multiline `MTEXT` contexts, `ACDB_BLKREFOBJECTCONTEXTDATA_CLASS`, `ACDB_HATCHSCALECONTEXTDATA_CLASS`, `ACDB_HATCHVIEWCONTEXTDATA_CLASS`, `ACDB_MLEADEROBJECTCONTEXTDATA_CLASS`, `ACDB_LEADEROBJECTCONTEXTDATA_CLASS`, and the six dimension context classes `ACDB_ALDIM/RADIM/DMDIM/ANGDIM/ORDDIM/RADIMLRGOBJECTCONTEXTDATA_CLASS`), so annotative `MTEXT`, `ATTDEF`/`ATTRIB`, `INSERT`, `HATCH`, `MULTILEADER`, `LEADER`, and `DIMENSION` entities keep their scales (`GetContexts()`) and per-scale representations across DWG round trips and AutoCAD 2021 files.
+
 **FIXED.** Reading and writing `DIMASSOC` (`AcDbDimAssoc`) in R2004–R2018 DWG files now writes and reads the second intersection object block (`332`/`74`/`92`/`302`) for `ApparentIntersection` (`72 = 11`) instead of `Insertion` (`72 = 7`), and stores Xref handles (`301`/`302`) as text strings rather than internal drawing handles, so apparent-intersection, insertion, and Xref associative dimensions round-trip cleanly with AutoCAD 2021.
 
 **FIXED.** `DxfDimAssoc` and `DxfOsnapPointRef` now preserve Xref handle groups `301` and `302` when reading a DXF `DIMASSOC`, copying point references (`WithLastPoint`, `WithViewport`), and writing them back through `DxfDimension.SetDimAssoc`.
