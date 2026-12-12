@@ -4,18 +4,14 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // The shortest segment joining a solid, a triangle or a segment in space to another of them.
-    /// <remarks>
-    /// <para>
-    /// The library could already say how far apart two of these stood; this says between which two points.
-    /// The segment is exactly as long as that distance, and each of its ends lies on the surface it came
-    /// from, so it can be drawn as it is.
-    /// </para>
-    /// <para>
-    /// Both ends sit on a surface. A body lying wholly inside another therefore reports the gap out to the
-    /// skin of the other, where <see cref="Distance3"/> reads a solid as a filled region and answers
-    /// nothing at all. The two disagree there on purpose, the same way they do in the plane.
-    /// </para>
-    /// </remarks>
+    //
+    // The library could already say how far apart two of these stood; this says between which two points.
+    // The segment is exactly as long as that distance, and each of its ends lies on the surface it came
+    // from, so it can be drawn as it is.
+    //
+    // Both ends sit on a surface. A body lying wholly inside another therefore reports the gap out to the
+    // skin of the other, where Distance3 reads a solid as a filled region and answers
+    // nothing at all. The two disagree there on purpose, the same way they do in the plane.
     public static partial class Projection3
     {
         #region Triangles

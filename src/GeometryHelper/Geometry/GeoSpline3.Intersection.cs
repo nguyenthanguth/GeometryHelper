@@ -4,46 +4,41 @@ using GeometryHelper.Core;
 namespace GeometryHelper.Geometry
 {
     // Where a spline crosses another shape in space.
-    /// <remarks>
-    /// <para>
-    /// The crossings are those of the surface or the outline of a shape, in order along the spline from its start: a flat shape is
-    /// pierced where the spline passes through it as well as crossed at its outline, a disc, a circle or an ellipse, is crossed only at
-    /// its rim, a body only at its skin, and a curved loop at its outline. In space two curves seldom meet, so a place is where the distance of
-    /// the spline from the shape is least within the point tolerance, as it is in the plane: a crossing is a place where that distance comes to
-    /// nought, and a spline that passes a ten-thousandth of a millimetre from a line is at a place as a spline that crosses it is. A touch
-    /// is told from a near miss by the tolerance alone: the line 0.0005 over the top of the ring of radius 50 touches it at (0, 50, 0) and
-    /// the line 0.002 over it touches nothing. A stationary point of the distance that is a greatest is not a place, nor is a point on a
-    /// slope, and one that is a least with no curvature, a spline over a line that is tangent to it and a thousandth above its plane, or
-    /// the cubic y = x³ / 100 under the line along x half a thousandth above its plane, is a place all the same (the distance has risen by
-    /// more than the digits can tell a thousandth, a hundredth or a tenth of the size of the spline away, inside the piece, and has fallen
-    /// nowhere on the way); a least that curves up is one only where the distance falls neither way. Places no further apart than the point
-    /// tolerance, one from the next, are one place, as are two near touches next to each other along the spline within ten times that with
-    /// no point between them farther from the shape than at either by more than four snaps (the snap is 1E-13 of the size of the numbers);
-    /// two crossings are one place only when they are within the tolerance of each other, and a least of the distance within the tolerance
-    /// of a crossing is left out, so that it does not join two.
-    /// </para>
-    /// <para>
-    /// A segment, a ray or a line without ends is measured by the two signed parts of the spline's offset square to it, and a piece of the
-    /// spline in a plane through the line by its signed offset in that plane, as a spline and a line of the plane are: a crossing at a
-    /// millionth of a radian is a crossing, nought from the line, and the cubic y = x³ / 100 crosses the line y = 0.0001 once, at x = 0.21544,
-    /// its inflection, where the offset stops and goes on, being no place. A plane is measured by the signed offset, so a dip of the spline a
-    /// few snaps below it between two crossings is a greatest of the distance and no place.
-    /// </para>
-    /// <para>
-    /// Where the spline lies along the shape for a length, to rounding, no place is given along the stretch: a spline in a plane crosses
-    /// the plane nowhere, and one on a ball crosses its surface nowhere. Against an arc, a circle, an ellipse or another spline, the same is
-    /// so where the two stay within the point tolerance of each other, level, for a quarter of the size of the smaller, unless the smaller
-    /// is no larger than the point tolerance, which lies along nothing; see <see cref="DistanceTo(GeoSpline3)"/>. A crossing inside such a stretch is still a place: two splines in one plane, to the snap, are
-    /// worked out in that plane, where the offset of the one from the other has a sign, and give the places the plane gives; an arc, a circle,
-    /// an ellipse, an edge, a chain of edges, a segment, a ray or a line without ends in the plane of the spline is laid flat with it the same
-    /// way, so a circle spline of radius 100 moved (0.0003, 0.0005) along its plane is one circle with its circle, as in the plane, and a segment
-    /// along the first side of a polyline spline, 1.15E-6 off it, is given the one place the plane gives. A closed spline, its first and last
-    /// control points the same to the bit, has no ends, as in the plane. Two curves that share no plane can still cross,
-    /// as a helix crosses a straight spline along its cylinder once a turn, and inside a stretch along each other a place is a least of the
-    /// distance where the two would cross if brought into one plane: a polyline spline and its copy moved 0.0005 along its plane cross at three
-    /// corners, and lifted 0.0002 off the plane as well they come nearest, 0.0002 apart, at the same three.
-    /// </para>
-    /// </remarks>
+    //
+    // The crossings are those of the surface or the outline of a shape, in order along the spline from its start: a flat shape is
+    // pierced where the spline passes through it as well as crossed at its outline, a disc, a circle or an ellipse, is crossed only at
+    // its rim, a body only at its skin, and a curved loop at its outline. In space two curves seldom meet, so a place is where the distance of
+    // the spline from the shape is least within the point tolerance, as it is in the plane: a crossing is a place where that distance comes to
+    // nought, and a spline that passes a ten-thousandth of a millimetre from a line is at a place as a spline that crosses it is. A touch
+    // is told from a near miss by the tolerance alone: the line 0.0005 over the top of the ring of radius 50 touches it at (0, 50, 0) and
+    // the line 0.002 over it touches nothing. A stationary point of the distance that is a greatest is not a place, nor is a point on a
+    // slope, and one that is a least with no curvature, a spline over a line that is tangent to it and a thousandth above its plane, or
+    // the cubic y = x³ / 100 under the line along x half a thousandth above its plane, is a place all the same (the distance has risen by
+    // more than the digits can tell a thousandth, a hundredth or a tenth of the size of the spline away, inside the piece, and has fallen
+    // nowhere on the way); a least that curves up is one only where the distance falls neither way. Places no further apart than the point
+    // tolerance, one from the next, are one place, as are two near touches next to each other along the spline within ten times that with
+    // no point between them farther from the shape than at either by more than four snaps (the snap is 1E-13 of the size of the numbers);
+    // two crossings are one place only when they are within the tolerance of each other, and a least of the distance within the tolerance
+    // of a crossing is left out, so that it does not join two.
+    //
+    // A segment, a ray or a line without ends is measured by the two signed parts of the spline's offset square to it, and a piece of the
+    // spline in a plane through the line by its signed offset in that plane, as a spline and a line of the plane are: a crossing at a
+    // millionth of a radian is a crossing, nought from the line, and the cubic y = x³ / 100 crosses the line y = 0.0001 once, at x = 0.21544,
+    // its inflection, where the offset stops and goes on, being no place. A plane is measured by the signed offset, so a dip of the spline a
+    // few snaps below it between two crossings is a greatest of the distance and no place.
+    //
+    // Where the spline lies along the shape for a length, to rounding, no place is given along the stretch: a spline in a plane crosses
+    // the plane nowhere, and one on a ball crosses its surface nowhere. Against an arc, a circle, an ellipse or another spline, the same is
+    // so where the two stay within the point tolerance of each other, level, for a quarter of the size of the smaller, unless the smaller
+    // is no larger than the point tolerance, which lies along nothing; see DistanceTo(GeoSpline3). A crossing inside such a stretch is still a place: two splines in one plane, to the snap, are
+    // worked out in that plane, where the offset of the one from the other has a sign, and give the places the plane gives; an arc, a circle,
+    // an ellipse, an edge, a chain of edges, a segment, a ray or a line without ends in the plane of the spline is laid flat with it the same
+    // way, so a circle spline of radius 100 moved (0.0003, 0.0005) along its plane is one circle with its circle, as in the plane, and a segment
+    // along the first side of a polyline spline, 1.15E-6 off it, is given the one place the plane gives. A closed spline, its first and last
+    // control points the same to the bit, has no ends, as in the plane. Two curves that share no plane can still cross,
+    // as a helix crosses a straight spline along its cylinder once a turn, and inside a stretch along each other a place is a least of the
+    // distance where the two would cross if brought into one plane: a polyline spline and its copy moved 0.0005 along its plane cross at three
+    // corners, and lifted 0.0002 off the plane as well they come nearest, 0.0002 apart, at the same three.
     public sealed partial class GeoSpline3
     {
         /// <summary>

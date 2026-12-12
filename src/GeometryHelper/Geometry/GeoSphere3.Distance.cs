@@ -5,11 +5,10 @@ using GeometryHelper.Core;
 namespace GeometryHelper.Geometry
 {
     // How far a ball is from another shape, and how deep inside it a point sits.
-    /// <remarks>
-    /// The gap is the distance from the centre of the ball to the shape less the radius, and nought where the shape reaches into the ball. A closed shape
-    /// is read as filled and a curve as a curve, as the shape's own distance to a point reads it: a point inside the ball, a body that holds its centre and a
-    /// plane through it are all nought from it. A curved loop is the exception among the closed shapes: it is read by its outline, as its own distance to a point is, so a ball in the middle of a large curved loop is apart from it. A ball of radius 50 about (0, 0, 100) is 50 from the floor and 150 from a ball of radius 10 about (0, 0, -110).
-    /// </remarks>
+    //
+    // The gap is the distance from the centre of the ball to the shape less the radius, and nought where the shape reaches into the ball. A closed shape
+    // is read as filled and a curve as a curve, as the shape's own distance to a point reads it: a point inside the ball, a body that holds its centre and a
+    // plane through it are all nought from it. A curved loop is the exception among the closed shapes: it is read by its outline, as its own distance to a point is, so a ball in the middle of a large curved loop is apart from it. A ball of radius 50 about (0, 0, 100) is 50 from the floor and 150 from a ball of radius 10 about (0, 0, -110).
     public readonly partial struct GeoSphere3
     {
         /// <summary>

@@ -4,20 +4,16 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Whether a triangle touches a body, and whether a flat region or a plane touches a box.
-    /// <remarks>
-    /// <para>
-    /// A region reaches a body's material when an edge of the region crosses the surface, an edge of the body crosses
-    /// the region, or the region lies inside, which one of its corners then says. The body is read by its material,
-    /// every opening cut in, so a triangle wholly inside an opening touches nothing.
-    /// </para>
-    /// <para>
-    /// A box is read through its body: each answer about a box is the answer about <see cref="GeoObb3.ToSolid"/>, or
-    /// about <c>ToObb().ToSolid()</c> for an axis-aligned one, as <see cref="CollidesWith(GeoPolygon3, GeoObb3, Tolerance)"/>
-    /// has always read it. A box flat on some axis, or no thicker than the point tolerance on two, has no body and is read
-    /// as the shape it has become: flat on one axis its rectangle, on two its segment, on all three its point. A box 100 by
-    /// 100 by 0 is the square it spans, missed by a triangle lying 20 over it and touched by one standing across it.
-    /// </para>
-    /// </remarks>
+    //
+    // A region reaches a body's material when an edge of the region crosses the surface, an edge of the body crosses
+    // the region, or the region lies inside, which one of its corners then says. The body is read by its material,
+    // every opening cut in, so a triangle wholly inside an opening touches nothing.
+    //
+    // A box is read through its body: each answer about a box is the answer about GeoObb3.ToSolid, or
+    // about ToObb().ToSolid() for an axis-aligned one, as CollidesWith(GeoPolygon3, GeoObb3, Tolerance)
+    // has always read it. A box flat on some axis, or no thicker than the point tolerance on two, has no body and is read
+    // as the shape it has become: flat on one axis its rectangle, on two its segment, on all three its point. A box 100 by
+    // 100 by 0 is the square it spans, missed by a triangle lying 20 over it and touched by one standing across it.
     public static partial class Collision3
     {
         #region A triangle against a body

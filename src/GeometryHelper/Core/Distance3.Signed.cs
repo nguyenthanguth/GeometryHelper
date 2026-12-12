@@ -5,28 +5,23 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // How far a point stands from a body, and whether it is inside it.
-    /// <remarks>
-    /// <para>
-    /// The same idea as in the plane: <see cref="DistanceTo(GeoSolid3, GeoPoint3)"/> reads a body as solid
-    /// through, so a point anywhere inside is nought away, and <c>SignedDistanceTo</c> keeps the depth
-    /// instead. The magnitude is the distance to the surface, whichever side of it the point is on, and the
-    /// sign says which side.
-    /// </para>
-    /// <para>
-    /// The rule is tied to <see cref="Containment3.Locate(GeoSolid3, GeoPoint3)"/>: <b>negative</b> where it
-    /// answers <see cref="PointLocation.Inside"/>, <b>nought</b> where it answers
-    /// <see cref="PointLocation.OnSide"/>, <b>positive</b> where it answers
-    /// <see cref="PointLocation.OutSide"/>.
-    /// </para>
-    /// <para>
-    /// Only the shapes that enclose a volume are offered. A <see cref="GeoTriangle3"/>, a
-    /// <see cref="GeoPolygon3"/> and a <see cref="GeoCircle3"/> are flat regions standing in space and
-    /// enclose nothing, so a point is inside one only when it is also on its plane: a sign for them would be
-    /// negative on a set of no thickness at all and would read as though it meant more.
-    /// <see cref="GeoPlane3.SignedDistanceTo(GeoPoint3)"/> already answers the question that does make sense
-    /// for something flat, which is which side of it a point is on.
-    /// </para>
-    /// </remarks>
+    //
+    // The same idea as in the plane: DistanceTo(GeoSolid3, GeoPoint3) reads a body as solid
+    // through, so a point anywhere inside is nought away, and SignedDistanceTo keeps the depth
+    // instead. The magnitude is the distance to the surface, whichever side of it the point is on, and the
+    // sign says which side.
+    //
+    // The rule is tied to Containment3.Locate(GeoSolid3, GeoPoint3): negative where it
+    // answers PointLocation.Inside, nought where it answers
+    // PointLocation.OnSide, positive where it answers
+    // PointLocation.OutSide.
+    //
+    // Only the shapes that enclose a volume are offered. A GeoTriangle3, a
+    // GeoPolygon3 and a GeoCircle3 are flat regions standing in space and
+    // enclose nothing, so a point is inside one only when it is also on its plane: a sign for them would be
+    // negative on a set of no thickness at all and would read as though it meant more.
+    // GeoPlane3.SignedDistanceTo(GeoPoint3) already answers the question that does make sense
+    // for something flat, which is which side of it a point is on.
     public static partial class Distance3
     {
         /// <summary>

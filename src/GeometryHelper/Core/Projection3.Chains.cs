@@ -5,37 +5,31 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // The shortest segment joining a segment or a straight chain to a plane, a polygon, a triangle or another chain.
-    /// <remarks>
-    /// <para>
-    /// These are the pairs <see cref="Distance3"/> could measure and could not draw. Each is built from the joining
-    /// lines already here: segment to segment, segment to triangle, and point to shape. The segment leaves the shape
-    /// named first and lands on the other, both ends lie on their shapes, and it is as long as the distance. A segment
-    /// to a polygon and the chain to a segment or to another chain are where those distances are now read from.
-    /// </para>
-    /// <para>
-    /// A polygon is read as a filled surface, as its distance reads it, so a chain passing through one meets it in a
-    /// segment of no length at the crossing, and a chain ending above it is joined straight down. A chain that comes at
-    /// a polygon or a triangle end-on and stops within the point tolerance of it is read as crossing it, as the segment
-    /// to a triangle always has: the segment of no length then sits at that end, up to the tolerance off the surface, while
-    /// <see cref="Distance3"/> reads the gap, which is exact: the segment from (5, 5, 0.0004) to (5, 5, 9) over the square 100 by
-    /// 100 in the floor is joined by a segment of no length at (5, 5, 0.0004), and is 0.0004 from it by its distance. One lying
-    /// level within the tolerance is joined by its true gap, which is its distance too.
-    /// </para>
-    /// <para>
-    /// <b>A plane</b> is endless, so a shape that crosses or touches it is joined by a segment of no length at the
-    /// first point of contact in the shape's own order: along a segment from its start, and edge by edge along a chain.
-    /// A shape clear of the plane is joined from its nearest point, which is a vertex, and where several are equally
-    /// near as the arithmetic reads them, from the first of them. A shape lying parallel to a plane that is not level
-    /// has heights that differ in their last digits, so it may be joined from any of its nearest vertices; the length is
-    /// the same. The segment is never snapped: a
-    /// chain standing 0.0004 above the plane is joined by a segment 0.0004 long, though its distance, read within the
-    /// point tolerance, is nought.
-    /// </para>
-    /// <para>
-    /// Where two candidates are equally short, the one met first stands: the edges of a chain in order, and for two
-    /// chains, each edge of the first against every edge of the second in turn.
-    /// </para>
-    /// </remarks>
+    //
+    // These are the pairs Distance3 could measure and could not draw. Each is built from the joining
+    // lines already here: segment to segment, segment to triangle, and point to shape. The segment leaves the shape
+    // named first and lands on the other, both ends lie on their shapes, and it is as long as the distance. A segment
+    // to a polygon and the chain to a segment or to another chain are where those distances are now read from.
+    //
+    // A polygon is read as a filled surface, as its distance reads it, so a chain passing through one meets it in a
+    // segment of no length at the crossing, and a chain ending above it is joined straight down. A chain that comes at
+    // a polygon or a triangle end-on and stops within the point tolerance of it is read as crossing it, as the segment
+    // to a triangle always has: the segment of no length then sits at that end, up to the tolerance off the surface, while
+    // Distance3 reads the gap, which is exact: the segment from (5, 5, 0.0004) to (5, 5, 9) over the square 100 by
+    // 100 in the floor is joined by a segment of no length at (5, 5, 0.0004), and is 0.0004 from it by its distance. One lying
+    // level within the tolerance is joined by its true gap, which is its distance too.
+    //
+    // A plane is endless, so a shape that crosses or touches it is joined by a segment of no length at the
+    // first point of contact in the shape's own order: along a segment from its start, and edge by edge along a chain.
+    // A shape clear of the plane is joined from its nearest point, which is a vertex, and where several are equally
+    // near as the arithmetic reads them, from the first of them. A shape lying parallel to a plane that is not level
+    // has heights that differ in their last digits, so it may be joined from any of its nearest vertices; the length is
+    // the same. The segment is never snapped: a
+    // chain standing 0.0004 above the plane is joined by a segment 0.0004 long, though its distance, read within the
+    // point tolerance, is nought.
+    //
+    // Where two candidates are equally short, the one met first stands: the edges of a chain in order, and for two
+    // chains, each edge of the first against every edge of the second in turn.
     public static partial class Projection3
     {
         #region Segments

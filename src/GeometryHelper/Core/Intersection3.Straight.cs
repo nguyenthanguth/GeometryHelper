@@ -4,21 +4,17 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Where two straight pieces in space cross, read as a list.
-    /// <remarks>
-    /// <para>
-    /// Two straight pieces meet at one point, so the answer was offered as one point:
-    /// <see cref="GetIntersection(GeoLine3, GeoLine3)"/> gives a nullable point and nothing gave a list. That is
-    /// the better shape when a segment is what is in hand, and the wrong one when it is not: a
-    /// <see cref="GeoEdge3"/> is a segment or a bend and can only offer a direction where both answer with the
-    /// same shape of call, so a segment could be asked about every flat and solid shape in the library and not
-    /// about another segment. The plane has the same exception written out for the same reason.
-    /// </para>
-    /// <para>
-    /// So this is the one-point answer as a list of length one. Nothing new is worked out, and the reading for
-    /// pieces lying along each other is the one two arcs of one circle already get: they meet along a length
-    /// rather than at a place, so no place is named and <c>CollidesWith</c> is what says they touch.
-    /// </para>
-    /// </remarks>
+    //
+    // Two straight pieces meet at one point, so the answer was offered as one point:
+    // GetIntersection(GeoLine3, GeoLine3) gives a nullable point and nothing gave a list. That is
+    // the better shape when a segment is what is in hand, and the wrong one when it is not: a
+    // GeoEdge3 is a segment or a bend and can only offer a direction where both answer with the
+    // same shape of call, so a segment could be asked about every flat and solid shape in the library and not
+    // about another segment. The plane has the same exception written out for the same reason.
+    //
+    // So this is the one-point answer as a list of length one. Nothing new is worked out, and the reading for
+    // pieces lying along each other is the one two arcs of one circle already get: they meet along a length
+    // rather than at a place, so no place is named and CollidesWith is what says they touch.
     public static partial class Intersection3
     {
         #region Two segments

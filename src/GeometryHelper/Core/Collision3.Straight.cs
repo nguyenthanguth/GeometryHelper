@@ -4,13 +4,12 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Whether two straight pieces in space touch.
-    /// <remarks>
-    /// A collision between two open shapes is the crossing test with the place thrown away, except in the one
-    /// case where there is no place to throw away: two pieces lying along each other touch along a length and
-    /// name no point. So this is not <c>GetIntersections(...).Length &gt; 0</c> — it is the shortest line between
-    /// the two having no length, which answers that case as well, and is the same reading two arcs of one circle
-    /// already get.
-    /// </remarks>
+    //
+    // A collision between two open shapes is the crossing test with the place thrown away, except in the one
+    // case where there is no place to throw away: two pieces lying along each other touch along a length and
+    // name no point. So this is not GetIntersections(...).Length > 0 — it is the shortest line between
+    // the two having no length, which answers that case as well, and is the same reading two arcs of one circle
+    // already get.
     public static partial class Collision3
     {
         /// <summary>

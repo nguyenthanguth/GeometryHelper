@@ -6,24 +6,19 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Where an arc in space crosses the surface of a box or a body, and whether it touches one.
-    /// <remarks>
-    /// <para>
-    /// The surface of a box or a body is flat faces, so this is the union of what the arc does against each of
-    /// them, with the shared edges counted once. Nothing new is worked out here.
-    /// </para>
-    /// <para>
-    /// A pierced body needs the same care its signed distance needs. Its boundary is its own faces
-    /// <b>and</b> the walls of every opening, openings of openings included, so the walk gathers candidates
-    /// from all of them and then keeps only the ones the body itself calls
-    /// <see cref="PointLocation.OnSide"/> — which throws out a point on an outer face where an opening has
-    /// taken the material away.
-    /// </para>
-    /// <para>
-    /// Touching is not the same as crossing here, because a body has an inside. An arc wholly within the
-    /// material crosses no face and touches all the same, so where it starts is asked as well. An arc wholly
-    /// within an opening is not in the material, and that same question rules it out.
-    /// </para>
-    /// </remarks>
+    //
+    // The surface of a box or a body is flat faces, so this is the union of what the arc does against each of
+    // them, with the shared edges counted once. Nothing new is worked out here.
+    //
+    // A pierced body needs the same care its signed distance needs. Its boundary is its own faces
+    // and the walls of every opening, openings of openings included, so the walk gathers candidates
+    // from all of them and then keeps only the ones the body itself calls
+    // PointLocation.OnSide — which throws out a point on an outer face where an opening has
+    // taken the material away.
+    //
+    // Touching is not the same as crossing here, because a body has an inside. An arc wholly within the
+    // material crosses no face and touches all the same, so where it starts is asked as well. An arc wholly
+    // within an opening is not in the material, and that same question rules it out.
     public static partial class Arc3
     {
         #region Against a body

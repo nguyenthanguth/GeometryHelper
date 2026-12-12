@@ -78,6 +78,26 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
+        public void EachVertex_IsComparedWithTheLastOneKept_SoACreepingChainKeepsItsThirdVertex()
+        {
+            // Each step is 0.0008, within the 0.001 point tolerance of the one before it, but the third vertex is 0.0016
+            // from the one kept (the first), so it stays.
+            var creeping = new[]
+            {
+                new GeoPoint2(100, 200),
+                new GeoPoint2(100.0008, 200),
+                new GeoPoint2(100.0016, 200),
+            };
+
+            Assert.True(GeoPolyline2.TryCreate(creeping, out GeoPolyline2 polyline));
+
+            Assert.Equal(2, polyline.VertexCount);
+            Assert.Equal(new GeoPoint2(100, 200), polyline.Vertices.First());
+            Assert.Equal(new GeoPoint2(100.0016, 200), polyline.Vertices.Last());
+            Assert.Equal(new GeoPolyline2(creeping), polyline);
+        }
+
+        [Fact]
         public void ALazySequence_IsReadOnce()
         {
             int reads = 0;

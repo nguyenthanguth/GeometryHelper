@@ -9,13 +9,12 @@ namespace GeometryHelper.Dxf
     // DICTIONARYVAR of the dictionary AcDbVariableDictionary of the named object dictionary, its value the text of its
     // group 1, as AutoCAD writes it; or the header's variable of the same name, where a file keeps one there. Where the
     // drawing gives none, the value AutoCAD gives a new drawing.
-    /// <remarks>
-    /// Setting <c>db.Cannoscale = "1:50"</c> writes <c>1:50</c> into the DICTIONARYVAR CANNOSCALE, every other byte of the file
-    /// kept; where the drawing has none, as a drawing of ezdxf, the DICTIONARYVAR is added, owned by the dictionary
-    /// AcDbVariableDictionary, which is added to the named object dictionary where that has none, as AutoCAD adds them; and
-    /// where the CLASSES section lists no DICTIONARYVAR, as in a drawing the library made new, the class is listed as AutoCAD
-    /// 2021 lists it. A value the variable has changes nothing. A file of R12, or one with no CLASSES section, has none to set.
-    /// </remarks>
+    //
+    // Setting db.Cannoscale = "1:50" writes 1:50 into the DICTIONARYVAR CANNOSCALE, every other byte of the file
+    // kept; where the drawing has none, as a drawing of ezdxf, the DICTIONARYVAR is added, owned by the dictionary
+    // AcDbVariableDictionary, which is added to the named object dictionary where that has none, as AutoCAD adds them; and
+    // where the CLASSES section lists no DICTIONARYVAR, as in a drawing the library made new, the class is listed as AutoCAD
+    // 2021 lists it. A value the variable has changes nothing. A file of R12, or one with no CLASSES section, has none to set.
     public sealed partial class DxfDatabase
     {
         private const string VariableDictionary = "AcDbVariableDictionary";

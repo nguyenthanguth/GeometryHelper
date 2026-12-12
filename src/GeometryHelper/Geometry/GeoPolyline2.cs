@@ -168,9 +168,10 @@ namespace GeometryHelper.Geometry
         /// <remarks>
         /// The vertices are filtered exactly as the constructor filters them, so the polyline is the one
         /// <c>new GeoPolyline2(vertices)</c> gives. For the three points (0, 0), (0.0005, 0) and (10, 0) at the default
-        /// point tolerance of 0.001, the second goes and the polyline has two vertices and a length of 10. Four
-        /// vertices all within 0.001 of (100, 200) leave one, so this answers false where the constructor throws an
-        /// <see cref="ArgumentException"/>.
+        /// point tolerance of 0.001, the second goes and the polyline has two vertices and a length of 10. A first
+        /// vertex at (100, 200) followed by three within 0.001 of it leaves one, so this answers false where the constructor
+        /// throws an <see cref="ArgumentException"/>. Each vertex is compared with the last one kept, not with the one before
+        /// it, so (100, 200), (100.0008, 200) and (100.0016, 200) keep the third: it is 0.0016 from the one kept.
         /// </remarks>
         public static bool TryCreate(IEnumerable<GeoPoint2> vertices, out GeoPolyline2 polyline)
         {

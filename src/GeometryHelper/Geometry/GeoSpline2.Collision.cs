@@ -4,10 +4,9 @@ using GeometryHelper.Core;
 namespace GeometryHelper.Geometry
 {
     // Whether a spline touches another shape in the plane.
-    /// <remarks>
-    /// The rule is the others': two shapes collide when they come within the point tolerance of each other, a closed shape read as
-    /// filled. It is read from <see cref="DistanceTo(GeoPoint2)"/> itself, so that a collision and a distance never disagree.
-    /// </remarks>
+    //
+    // The rule is the others': two shapes collide when they come within the point tolerance of each other, a closed shape read as
+    // filled. It is read from DistanceTo(GeoPoint2) itself, so that a collision and a distance never disagree.
     public sealed partial class GeoSpline2
     {
         /// <summary>

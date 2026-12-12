@@ -5,13 +5,12 @@ using GeometryHelper.Core;
 namespace GeometryHelper.Geometry
 {
     // The point of an infinite line nearest a point, and the shortest segment joining a line to another shape in space.
-    /// <remarks>
-    /// Both ends of a shortest segment sit on a boundary, and it leaves this line. A line runs on both ways for ever, so one
-    /// through a closed shape crosses its surface, and the segment is the point where it does: the line through (50, 50, 10)
-    /// along X, in the box 100 by 100 by 20 with a corner at the origin, gets the segment of no length at (0, 50, 10) or
-    /// (100, 50, 10). The curved shapes are not measured, as they are not for a ray or a segment (see
-    /// <see cref="GeoXLine3.DistanceTo(GeoPoint3)"/>), and the boxes go through <c>ToSolid()</c>.
-    /// </remarks>
+    //
+    // Both ends of a shortest segment sit on a boundary, and it leaves this line. A line runs on both ways for ever, so one
+    // through a closed shape crosses its surface, and the segment is the point where it does: the line through (50, 50, 10)
+    // along X, in the box 100 by 100 by 20 with a corner at the origin, gets the segment of no length at (0, 50, 10) or
+    // (100, 50, 10). The curved shapes are not measured, as they are not for a ray or a segment (see
+    // GeoXLine3.DistanceTo(GeoPoint3)), and the boxes go through ToSolid().
     public readonly partial struct GeoXLine3
     {
         /// <summary>

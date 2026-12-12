@@ -5,19 +5,15 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Whether the rim of an ellipse in space touches another shape.
-    /// <remarks>
-    /// <para>
-    /// As the circle in space is asked: touching is crossing, read from the rim, except where the other shape holds the
-    /// whole rim without crossing it. A plane the ellipse lies in, a flat region of its plane that holds it wholly, and a
-    /// body or a box it lies inside all touch it and cross it nowhere; so do a curve lying on the rim along its length.
-    /// Those are told by where the rim starts, the end of its major axis, as the circle tells them by where it starts.
-    /// </para>
-    /// <para>
-    /// The disc is not read. A segment through the middle of the ellipse that never reaches the rim touches nothing here,
-    /// as it touches nothing of a circle; <see cref="Contains(GeoEllipse3, GeoPoint3, Tolerance)"/> is the one that reads
-    /// the ellipse as filled.
-    /// </para>
-    /// </remarks>
+    //
+    // As the circle in space is asked: touching is crossing, read from the rim, except where the other shape holds the
+    // whole rim without crossing it. A plane the ellipse lies in, a flat region of its plane that holds it wholly, and a
+    // body or a box it lies inside all touch it and cross it nowhere; so do a curve lying on the rim along its length.
+    // Those are told by where the rim starts, the end of its major axis, as the circle tells them by where it starts.
+    //
+    // The disc is not read. A segment through the middle of the ellipse that never reaches the rim touches nothing here,
+    // as it touches nothing of a circle; Contains(GeoEllipse3, GeoPoint3, Tolerance) is the one that reads
+    // the ellipse as filled.
     public static partial class Ellipse3
     {
         #region Against a plane, a segment and a ray

@@ -6,22 +6,18 @@ namespace GeometryHelper.Geometry
 {
     // What a curved loop in space can answer by working in its own plane: shaping it, cutting it, and
     // combining it with another shape lying in that same plane.
-    /// <remarks>
-    /// <para>
-    /// A <see cref="GeoPolygonArc3"/> enforces coplanarity, which is what makes all of this exact rather than
-    /// approximate: the loop is laid out as a <see cref="GeoPolygonArc2"/> in its own frame, the whole of the
-    /// plane library answers, and the answer is lifted back. That is already how its area, its centroid, what
-    /// is inside it, its offsets and its rounding are worked out.
-    /// </para>
-    /// <para>
-    /// <b>A second shape has to lie in the loop's plane, and is refused when it does not.</b> Projecting it in
-    /// would be convenient and quietly wrong — two stirrups a hundred apart would report as overlapping — and
-    /// sampling is neither exact nor honest. Refusing is the reading the rest of the library already takes: the
-    /// loop refuses a non-planar set of vertices when it is built, <c>PlanarMap.TryToArc2</c> returns false for
-    /// an arc that is not in the frame, and an arc in space refuses to be measured where there is no closed
-    /// form. This is the same answer to the same kind of question.
-    /// </para>
-    /// </remarks>
+    //
+    // A GeoPolygonArc3 enforces coplanarity, which is what makes all of this exact rather than
+    // approximate: the loop is laid out as a GeoPolygonArc2 in its own frame, the whole of the
+    // plane library answers, and the answer is lifted back. That is already how its area, its centroid, what
+    // is inside it, its offsets and its rounding are worked out.
+    //
+    // A second shape has to lie in the loop's plane, and is refused when it does not. Projecting it in
+    // would be convenient and quietly wrong — two stirrups a hundred apart would report as overlapping — and
+    // sampling is neither exact nor honest. Refusing is the reading the rest of the library already takes: the
+    // loop refuses a non-planar set of vertices when it is built, PlanarMap.TryToArc2 returns false for
+    // an arc that is not in the frame, and an arc in space refuses to be measured where there is no closed
+    // form. This is the same answer to the same kind of question.
     public sealed partial class GeoPolygonArc3
     {
         #region Working in the loop's own plane

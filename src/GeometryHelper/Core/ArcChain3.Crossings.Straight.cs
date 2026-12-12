@@ -5,13 +5,12 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Where a curved chain or loop in space crosses a segment or a ray.
-    /// <remarks>
-    /// These two probes were missing from the set, not refused: a bar could be asked about a plane, an arc, a
-    /// triangle, a polygon, a face, either box and a body, and not about a segment. The reason was one step back
-    /// — a <see cref="GeoEdge3"/> offers a direction only where a segment and a bend answer with the same shape
-    /// of call, and a segment's crossing with another segment was offered as one point rather than as a list.
-    /// With that written out as a list, these follow.
-    /// </remarks>
+    //
+    // These two probes were missing from the set, not refused: a bar could be asked about a plane, an arc, a
+    // triangle, a polygon, a face, either box and a body, and not about a segment. The reason was one step back
+    // — a GeoEdge3 offers a direction only where a segment and a bend answer with the same shape
+    // of call, and a segment's crossing with another segment was offered as one point rather than as a list.
+    // With that written out as a list, these follow.
     internal static partial class ArcChain3
     {
         /// <summary>

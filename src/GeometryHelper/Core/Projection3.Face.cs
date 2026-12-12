@@ -5,12 +5,11 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // The point of a face nearest another point.
-    /// <remarks>
-    /// A face is a flat region with holes in it, so the nearest point of one is not simply the foot of the
-    /// perpendicular: a point over a hole is over nothing, and the nearest material is the rim of that hole.
-    /// The reading matches <see cref="ProjectToPolygon(GeoPolygon3, GeoPoint3)"/>, which answers with a point
-    /// of the region where there is region under the foot and a point of the outline where there is not.
-    /// </remarks>
+    //
+    // A face is a flat region with holes in it, so the nearest point of one is not simply the foot of the
+    // perpendicular: a point over a hole is over nothing, and the nearest material is the rim of that hole.
+    // The reading matches ProjectToPolygon(GeoPolygon3, GeoPoint3), which answers with a point
+    // of the region where there is region under the foot and a point of the outline where there is not.
     public static partial class Projection3
     {
         /// <summary>

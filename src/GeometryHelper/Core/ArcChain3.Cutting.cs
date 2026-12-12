@@ -5,26 +5,21 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Cutting a curved chain in space, and keeping the bends.
-    /// <remarks>
-    /// <para>
-    /// This is the question a bar is asked most often and the one it could not answer: a bar stopped at a pour
-    /// break, or trimmed to the face of a member. <see cref="GeoPolyline3"/> can be cut twelve ways; a curved
-    /// chain could not be cut at all, and turning it into a polyline first to cut it there throws away the
-    /// thing that makes it a bar.
-    /// </para>
-    /// <para>
-    /// So the pieces come back as chains of arcs. Cutting an arc gives two arcs of the same radius, which
-    /// <see cref="GeoEdge3.TrySplitAtParameter(double, out GeoEdge3, out GeoEdge3)"/> already does, so the
-    /// pieces put back end to end draw exactly what went in and each piece's length is still a length a bar
-    /// schedule can use.
-    /// </para>
-    /// <para>
-    /// A cut landing on a corner of the chain, within the point tolerance of it, breaks it between the two edges rather
-    /// than inside either, which is why the walk asks about the end of each edge separately: splitting at a parameter of
-    /// nought or one is refused, and rightly, since it would leave a piece with nothing in it, and so is splitting within
-    /// the tolerance of an end, which would leave a piece shorter than the tolerance.
-    /// </para>
-    /// </remarks>
+    //
+    // This is the question a bar is asked most often and the one it could not answer: a bar stopped at a pour
+    // break, or trimmed to the face of a member. GeoPolyline3 can be cut twelve ways; a curved
+    // chain could not be cut at all, and turning it into a polyline first to cut it there throws away the
+    // thing that makes it a bar.
+    //
+    // So the pieces come back as chains of arcs. Cutting an arc gives two arcs of the same radius, which
+    // GeoEdge3.TrySplitAtParameter(double, out GeoEdge3, out GeoEdge3) already does, so the
+    // pieces put back end to end draw exactly what went in and each piece's length is still a length a bar
+    // schedule can use.
+    //
+    // A cut landing on a corner of the chain, within the point tolerance of it, breaks it between the two edges rather
+    // than inside either, which is why the walk asks about the end of each edge separately: splitting at a parameter of
+    // nought or one is refused, and rightly, since it would leave a piece with nothing in it, and so is splitting within
+    // the tolerance of an end, which would leave a piece shorter than the tolerance.
     internal static partial class ArcChain3
     {
         /// <summary>

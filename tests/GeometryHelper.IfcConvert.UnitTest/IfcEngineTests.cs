@@ -77,6 +77,22 @@ namespace GeometryHelper.IfcConvert.UnitTest
             Assert.Equal(before + 1, IfcEngineLoader.RegisteredDirectories.Count);
         }
 
+        [Fact]
+        public void TheRootOfADrive_KeepsItsSeparator_WhereAFolderLosesItsClosingOne()
+        {
+            string root = Path.GetPathRoot(Path.GetTempPath());
+            string folder = Path.Combine(root, "ifc-engine-" + Guid.NewGuid().ToString("N"));
+
+            Assert.EndsWith(@"\", IfcEngineLoader.NormalizeDirectory(root));
+            Assert.Equal(root, IfcEngineLoader.NormalizeDirectory(root));
+            Assert.Equal(root, IfcEngineLoader.NormalizeDirectory("  " + root + "  "));
+            Assert.Equal(folder, IfcEngineLoader.NormalizeDirectory(folder + @"\"));
+            Assert.Equal(folder, IfcEngineLoader.NormalizeDirectory(folder + "/"));
+
+            IfcEngineLoader.Register(root);
+            Assert.Contains(root, IfcEngineLoader.RegisteredDirectories);
+        }
+
         [Theory]
         [InlineData(null)]
         [InlineData("")]
@@ -89,8 +105,8 @@ namespace GeometryHelper.IfcConvert.UnitTest
         [Fact]
         public void ARegisteredFolder_AnswersTheRequestForTheEngineWithTheFileOfTheProcessBitness()
         {
-            // The engine files sit beside the tests; asking the runtime for "Xbim.Geometry.Engine", which no file is
-            // called, can only be answered by the hook.
+            // The engine files sit beside the tests and earlier tests have loaded the engine, so this is the weak check:
+            // that the call and the load go through. IfcEngineRegisterTests shows that the hook is what finds the engine.
             IfcEngineLoader.Register(AppDomain.CurrentDomain.BaseDirectory);
 
             Assembly engine = Assembly.Load("Xbim.Geometry.Engine");

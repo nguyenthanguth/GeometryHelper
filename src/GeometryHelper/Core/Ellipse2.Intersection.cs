@@ -6,29 +6,24 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Where the rim of an ellipse crosses another shape.
-    /// <remarks>
-    /// <para>
-    /// A segment is read in the ellipse's own frame, scaled so that the ellipse is the unit circle: there the segment is
-    /// still straight, and where it crosses the rim is a quadratic, solved exactly. Whether it only grazes the rim is
-    /// judged as a distance: the rim point whose tangent runs along the segment is within the point tolerance of it, as a
-    /// circle judges a segment by how near its centre's foot comes to the circumference.
-    /// </para>
-    /// <para>
-    /// A circle, an arc or another ellipse is read along the rim: its equation at the point of the rim at angle t is a
-    /// function of t made of two harmonics, a polynomial of degree four in z = e^{it}. Its turning points come from the
-    /// roots of that polynomial, and between two of them it runs one way, so each crossing is found inside a bracket and
-    /// to the last digit. A rim that comes within the point tolerance without crossing touches it, and gives one point,
-    /// midway between the two curves; two crossings no further apart than twice the point tolerance, their half chord within
-    /// it, are one point at the middle of the chord, as two circles' are.
-    /// </para>
-    /// <para>
-    /// The order is the circle's. Crossings of a circle, an arc or another ellipse come in the order of the eccentric angle of
-    /// this ellipse, from the end of its major axis round counter-clockwise, ties broken on X and then Y. Those of a segment
-    /// run along the segment; those of a polyline, a polygon, a rectangle, a triangle or a curved chain or loop come edge by
-    /// edge in the shape's own order, each edge's in its own order; those of a face come from the outline, then from each
-    /// hole.
-    /// </para>
-    /// </remarks>
+    //
+    // A segment is read in the ellipse's own frame, scaled so that the ellipse is the unit circle: there the segment is
+    // still straight, and where it crosses the rim is a quadratic, solved exactly. Whether it only grazes the rim is
+    // judged as a distance: the rim point whose tangent runs along the segment is within the point tolerance of it, as a
+    // circle judges a segment by how near its centre's foot comes to the circumference.
+    //
+    // A circle, an arc or another ellipse is read along the rim: its equation at the point of the rim at angle t is a
+    // function of t made of two harmonics, a polynomial of degree four in z = e^{it}. Its turning points come from the
+    // roots of that polynomial, and between two of them it runs one way, so each crossing is found inside a bracket and
+    // to the last digit. A rim that comes within the point tolerance without crossing touches it, and gives one point,
+    // midway between the two curves; two crossings no further apart than twice the point tolerance, their half chord within
+    // it, are one point at the middle of the chord, as two circles' are.
+    //
+    // The order is the circle's. Crossings of a circle, an arc or another ellipse come in the order of the eccentric angle of
+    // this ellipse, from the end of its major axis round counter-clockwise, ties broken on X and then Y. Those of a segment
+    // run along the segment; those of a polyline, a polygon, a rectangle, a triangle or a curved chain or loop come edge by
+    // edge in the shape's own order, each edge's in its own order; those of a face come from the outline, then from each
+    // hole.
     public static partial class Ellipse2
     {
         #region Segments

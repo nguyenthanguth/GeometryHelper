@@ -7,19 +7,18 @@ namespace GeometryHelper.Core
 {
     // Booleans of bodies that close only within the tolerance, worked out again on the bodies welded where they are not
     // worked out as they came.
-    /// <remarks>
-    /// A body whose faces meet on copies of an edge a hair apart, a crack, closes within the tolerance and no closer. Where
-    /// a plane of the other body crosses such a crack within a few thousandths, the cut leaves a rim gap at the plane wider
-    /// than it bridges, the cell stays whole, and the boolean can be judged no further: a cracked box dipping 0.088 into an
-    /// arm of a cracked U, the cracks 1.7E-5 wide and slanting 0.004 either side of the planes of the other, less the U, was
-    /// not worked out. So where a boolean is not worked out, each body that closes within the tolerance and not at the
-    /// rounding of its coordinates has its corners welded within the tolerance (see <see cref="Weld3"/>) and its faces in
-    /// one plane merged (see <see cref="Merge3.CoplanarFaces(IEnumerable{GeoFace3}, Tolerance)"/>), and the boolean is worked
-    /// out once more on what that gives, by the same checks: the box less the U leaves 475.54, as it should. Of 45 000
-    /// booleans of such a U and a box, both cracked 1E-5 to 1E-4 wide, at a thousandth, a hundredth and 0.05, 5 788 were not
-    /// worked out, and every one is right now. A boolean worked out as the bodies came is as it was, to the bit; so is one
-    /// that is still not worked out.
-    /// </remarks>
+    //
+    // A body whose faces meet on copies of an edge a hair apart, a crack, closes within the tolerance and no closer. Where
+    // a plane of the other body crosses such a crack within a few thousandths, the cut leaves a rim gap at the plane wider
+    // than it bridges, the cell stays whole, and the boolean can be judged no further: a cracked box dipping 0.088 into an
+    // arm of a cracked U, the cracks 1.7E-5 wide and slanting 0.004 either side of the planes of the other, less the U, was
+    // not worked out. So where a boolean is not worked out, each body that closes within the tolerance and not at the
+    // rounding of its coordinates has its corners welded within the tolerance (see Weld3) and its faces in
+    // one plane merged (see Merge3.CoplanarFaces(IEnumerable<GeoFace3>, Tolerance)), and the boolean is worked
+    // out once more on what that gives, by the same checks: the box less the U leaves 475.54, as it should. Of 45 000
+    // booleans of such a U and a box, both cracked 1E-5 to 1E-4 wide, at a thousandth, a hundredth and 0.05, 5 788 were not
+    // worked out, and every one is right now. A boolean worked out as the bodies came is as it was, to the bit; so is one
+    // that is still not worked out.
     public static partial class Boolean3
     {
         #region Cracked bodies

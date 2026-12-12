@@ -4,21 +4,17 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Where a ray in the plane crosses another shape.
-    /// <remarks>
-    /// <para>
-    /// A ray runs on for ever in one direction, so against a shape with an end to it, it is cut: into the segment from
-    /// its origin out past the farthest the shape reaches along it, by a margin of a millimetre or a hundred point
-    /// tolerances, whichever is more. Every crossing lies before that end, and the end itself is never one, so the
-    /// segment crosses where the ray does and is asked as any segment is, its crossings ordered and de-duplicated as a
-    /// segment's are. Against the square 100 by 100 with a corner at the origin, the ray from (-50, 50) along X is asked
-    /// as the segment from there to (101, 50), and crosses at (0, 50) and (100, 50).
-    /// </para>
-    /// <para>
-    /// The parallel test of a segment measures the drift over the longer of the two, and for the cut that is as far as
-    /// the other shape reaches: the ray is drawn as far as the shape makes it. Against another ray nothing is cut, and
-    /// parallel is read by angle alone.
-    /// </para>
-    /// </remarks>
+    //
+    // A ray runs on for ever in one direction, so against a shape with an end to it, it is cut: into the segment from
+    // its origin out past the farthest the shape reaches along it, by a margin of a millimetre or a hundred point
+    // tolerances, whichever is more. Every crossing lies before that end, and the end itself is never one, so the
+    // segment crosses where the ray does and is asked as any segment is, its crossings ordered and de-duplicated as a
+    // segment's are. Against the square 100 by 100 with a corner at the origin, the ray from (-50, 50) along X is asked
+    // as the segment from there to (101, 50), and crosses at (0, 50) and (100, 50).
+    //
+    // The parallel test of a segment measures the drift over the longer of the two, and for the cut that is as far as
+    // the other shape reaches: the ray is drawn as far as the shape makes it. Against another ray nothing is cut, and
+    // parallel is read by angle alone.
     public static partial class Intersection2
     {
         /// <summary>

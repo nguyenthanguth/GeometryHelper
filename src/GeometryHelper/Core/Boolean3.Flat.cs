@@ -5,25 +5,20 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Combining two flat shapes that lie in one plane in space.
-    /// <remarks>
-    /// <para>
-    /// <see cref="Boolean3"/> combined solids and nothing else, so a <see cref="GeoPolygon3"/> and a
-    /// <see cref="GeoFace3"/> — which are areas, not bodies — could not be combined at all, though the plane
-    /// library has done it all along and a curved loop in space already does it through its own lift.
-    /// </para>
-    /// <para>
-    /// Nothing new is worked out. Both shapes are laid out in the first one's frame, the plane library answers,
-    /// and the answer is lifted back, so it is exact rather than approximate. Everything comes back as
-    /// <see cref="GeoFace3"/>, because joining two areas can leave a hole in the middle and only a face can
-    /// hold one — the same reason the plane hands back <see cref="GeoFace2"/>.
-    /// </para>
-    /// <para>
-    /// <b>The second shape has to lie in the first one's plane, and is refused when it does not.</b> Projecting
-    /// it in would report two plates a metre apart as overlapping and say nothing about it. This is the reading
-    /// the rest of the library takes, and <c>SharesPlaneWith</c> on either type asks the question beforehand.
-    /// Winding does not matter: a shape wound the other way round is read as the same area, not as a hole.
-    /// </para>
-    /// </remarks>
+    //
+    // Boolean3 combined solids and nothing else, so a GeoPolygon3 and a
+    // GeoFace3 — which are areas, not bodies — could not be combined at all, though the plane
+    // library has done it all along and a curved loop in space already does it through its own lift.
+    //
+    // Nothing new is worked out. Both shapes are laid out in the first one's frame, the plane library answers,
+    // and the answer is lifted back, so it is exact rather than approximate. Everything comes back as
+    // GeoFace3, because joining two areas can leave a hole in the middle and only a face can
+    // hold one — the same reason the plane hands back GeoFace2.
+    //
+    // The second shape has to lie in the first one's plane, and is refused when it does not. Projecting
+    // it in would report two plates a metre apart as overlapping and say nothing about it. This is the reading
+    // the rest of the library takes, and SharesPlaneWith on either type asks the question beforehand.
+    // Winding does not matter: a shape wound the other way round is read as the same area, not as a hole.
     public static partial class Boolean3
     {
         #region Combining two flat shapes in one plane

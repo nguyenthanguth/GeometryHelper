@@ -180,8 +180,8 @@ namespace GeometryHelper.IfcConvert.Core
         /// that is cached already, which is returned at once.
         /// </param>
         /// <param name="cancellationToken">
-        /// Cancels the read. xBIM reads a large file in steps, and the token is looked at at each of them: a 115 MB
-        /// Tekla model that takes 7 s to read is given up within a fraction of a second of the cancel, not at its end.
+        /// Cancels the read. xBIM reads a large file in steps, and the token is looked at at each of them: the 114 MB
+        /// B5F_steel_BF.ifc, which takes 6 to 9 s to read, was given up 32 to 68 ms after a cancel 2 s into it, not at its end.
         /// </param>
         /// <returns>A cached <see cref="IfcStoreCache"/> instance.</returns>
         /// <exception cref="OperationCanceledException">
@@ -189,6 +189,18 @@ namespace GeometryHelper.IfcConvert.Core
         /// while the product index is built, or while another file is being read ahead of this one. The cache is left as
         /// it was: no half-read file is kept in it or left open, and asking again reads the file afresh.
         /// </exception>
+        /// <remarks>
+        /// A file too large to read in memory (the 114 MB B5F_steel_BF.ifc, for one) is read into a database of temporary
+        /// files in the temp folder, <c>tmpXXXX.tmp</c> and <c>tmpXXXX.jfm</c>, that xBIM deletes when the store is
+        /// disposed. A read given up half way leaves the pair behind, since xBIM does not hand the store back to be
+        /// disposed: 38 MB after 2 s and 78 MB after 4 s of the 114 MB file, two files each time. The database engine
+        /// holds them for as long as the process lives, and deleting them from inside it, after a garbage collection and
+        /// with retries over ten seconds, worked in 13 of 22 tries, so nothing here tries. A file read in memory (the 29 MB
+        /// steel_BF.ifc, for one) leaves nothing, and neither does a cancel while the products are converted. A store that
+        /// is read whole and never disposed leaves them too (137 MB for the 114 MB file): <see cref="ClearGlobalCache()"/>
+        /// before the process ends removes them. A host that cancels the reading of large files can delete the
+        /// <c>tmp*.tmp</c> and <c>tmp*.jfm</c> pairs of its temp folder once its process has ended.
+        /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="filePath"/> is null or whitespace.</exception>
         /// <exception cref="ArgumentException">Thrown when <paramref name="filePath"/> is not a full path.</exception>
         public static IfcStoreCache GetOrCreate(
@@ -426,7 +438,7 @@ namespace GeometryHelper.IfcConvert.Core
         /// <param name="options">Optional conversion options.</param>
         /// <param name="progress">
         /// Receives an <see cref="IfcConvertProgress"/> in the <see cref="IfcConvertPhase.Converting"/> phase each time
-        /// another hundredth of the products is done (a model of 21 000 products reports every 210), and the last with
+        /// another hundredth of the products is done (the 21,754 products of steel_BF.ifc report every 217), and the last with
         /// <see cref="IfcConvertProgress.Completed"/> equal to <see cref="IfcConvertProgress.Total"/>. Null for none.
         /// </param>
         /// <param name="cancellationToken">

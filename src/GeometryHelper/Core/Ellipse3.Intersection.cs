@@ -6,36 +6,30 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Where the rim of an ellipse in space crosses another shape.
-    /// <remarks>
-    /// <para>
-    /// These are the circle in space's questions, asked of the rim as <see cref="Arc3"/> asks them of a circle: the rim
-    /// is what counts, not the disc, so a segment through the middle of the ellipse that never reaches the rim crosses
-    /// nothing. None of it is sampled. Two readings do all the work, as for the circle.
-    /// </para>
-    /// <para>
-    /// <b>In the plane.</b> Where the other shape shares the ellipse's plane, it is laid out in the ellipse's own frame
-    /// and <see cref="Ellipse2"/> answers: a segment edge by edge, a circle, an arc or another ellipse as a curve. Whether
-    /// the two share a plane is the circle's test: the rim stands off the other plane by no more than the planar
-    /// tolerance, and the centre lies on it. A curve laid out keeps its radii, and may lean off the plane, so a crossing
-    /// read there is kept only where it lies within the point tolerance of both rims in space, a touch only where the
-    /// rims come within it of each other in space, and the rim is then searched in space for where the two pass within it
-    /// of each other, as it is for curves not in one plane.
-    /// </para>
-    /// <para>
-    /// <b>Not in the plane.</b> Two planes meet in a line, and every point the rim shares with anything lying in the other
-    /// plane is on that line, where the rim is crossed in closed form; the points the other shape holds are kept. A
-    /// segment or a ray not lying in the plane meets it at one point, kept when it is on the rim. Two ellipses are read
-    /// from the one that comes first in a fixed order, whichever is asked first, and the rim touches another ellipse's, a
-    /// circle or an arc besides where they pass within the point tolerance of each other off that line.
-    /// </para>
-    /// <para>
-    /// The order is the circle's: along the line the two planes share, along a segment or a ray, edge by edge for a flat
-    /// shape, face by face for a body, and in the plane along the line square to the one through the two centres, as two
-    /// circles' crossings lie along their radical line; two ellipses in the plane are put in that order from the one they
-    /// are read from, and the other way round where the other is asked first. A place two faces or two edges share is
-    /// named once.
-    /// </para>
-    /// </remarks>
+    //
+    // These are the circle in space's questions, asked of the rim as Arc3 asks them of a circle: the rim
+    // is what counts, not the disc, so a segment through the middle of the ellipse that never reaches the rim crosses
+    // nothing. None of it is sampled. Two readings do all the work, as for the circle.
+    //
+    // In the plane. Where the other shape shares the ellipse's plane, it is laid out in the ellipse's own frame
+    // and Ellipse2 answers: a segment edge by edge, a circle, an arc or another ellipse as a curve. Whether
+    // the two share a plane is the circle's test: the rim stands off the other plane by no more than the planar
+    // tolerance, and the centre lies on it. A curve laid out keeps its radii, and may lean off the plane, so a crossing
+    // read there is kept only where it lies within the point tolerance of both rims in space, a touch only where the
+    // rims come within it of each other in space, and the rim is then searched in space for where the two pass within it
+    // of each other, as it is for curves not in one plane.
+    //
+    // Not in the plane. Two planes meet in a line, and every point the rim shares with anything lying in the other
+    // plane is on that line, where the rim is crossed in closed form; the points the other shape holds are kept. A
+    // segment or a ray not lying in the plane meets it at one point, kept when it is on the rim. Two ellipses are read
+    // from the one that comes first in a fixed order, whichever is asked first, and the rim touches another ellipse's, a
+    // circle or an arc besides where they pass within the point tolerance of each other off that line.
+    //
+    // The order is the circle's: along the line the two planes share, along a segment or a ray, edge by edge for a flat
+    // shape, face by face for a body, and in the plane along the line square to the one through the two centres, as two
+    // circles' crossings lie along their radical line; two ellipses in the plane are put in that order from the one they
+    // are read from, and the other way round where the other is asked first. A place two faces or two edges share is
+    // named once.
     public static partial class Ellipse3
     {
         /// <summary>

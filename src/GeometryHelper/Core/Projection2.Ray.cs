@@ -4,21 +4,17 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // The shortest segment joining a ray in the plane to another shape.
-    /// <remarks>
-    /// <para>
-    /// A ray runs on for ever in one direction, so against a shape with an end to it, it is cut: into the segment from
-    /// its origin out past the farthest the shape reaches along it, by a margin of a millimetre or a hundred point
-    /// tolerances, whichever is more. Every point of the shape lies behind that end, so a shortest segment the cut gets
-    /// rightly is the ray's own, and the cut is asked as any segment is. Against the square 100 by 100 with a corner at
-    /// the origin, the ray from (-50, 150) along X is asked as the segment from there to (101, 150), and gets a segment
-    /// 50 long down onto the top edge.
-    /// </para>
-    /// <para>
-    /// Both ends sit on a boundary, as for every pair here, and the segment leaves the first shape named. Against a
-    /// point or another ray nothing is cut: every candidate is one the ray really holds, an origin brought onto the other
-    /// or the place where the two cross.
-    /// </para>
-    /// </remarks>
+    //
+    // A ray runs on for ever in one direction, so against a shape with an end to it, it is cut: into the segment from
+    // its origin out past the farthest the shape reaches along it, by a margin of a millimetre or a hundred point
+    // tolerances, whichever is more. Every point of the shape lies behind that end, so a shortest segment the cut gets
+    // rightly is the ray's own, and the cut is asked as any segment is. Against the square 100 by 100 with a corner at
+    // the origin, the ray from (-50, 150) along X is asked as the segment from there to (101, 150), and gets a segment
+    // 50 long down onto the top edge.
+    //
+    // Both ends sit on a boundary, as for every pair here, and the segment leaves the first shape named. Against a
+    // point or another ray nothing is cut: every candidate is one the ray really holds, an origin brought onto the other
+    // or the place where the two cross.
     public static partial class Projection2
     {
         /// <summary>

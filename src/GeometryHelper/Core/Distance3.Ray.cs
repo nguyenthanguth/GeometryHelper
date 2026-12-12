@@ -4,12 +4,11 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Measuring a ray against a face or a body.
-    /// <remarks>
-    /// A ray runs on for ever in one direction, so it cannot be cut into a segment and measured that way
-    /// without choosing how far to cut. Every candidate here is one the ray really holds: an end of the
-    /// other shape brought onto the ray, the origin of the ray brought onto the other shape, or the place
-    /// where the two run past each other.
-    /// </remarks>
+    //
+    // A ray runs on for ever in one direction, so it cannot be cut into a segment and measured that way
+    // without choosing how far to cut. Every candidate here is one the ray really holds: an end of the
+    // other shape brought onto the ray, the origin of the ray brought onto the other shape, or the place
+    // where the two run past each other.
     public static partial class Distance3
     {
         /// <summary>

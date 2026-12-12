@@ -5,12 +5,11 @@ using GeometryHelper.Core;
 namespace GeometryHelper.Geometry
 {
     // The point of an infinite line nearest a point, and the shortest segment joining a line to another shape.
-    /// <remarks>
-    /// Both ends of a shortest segment sit on a boundary, and it leaves this line. A line runs on both ways for ever,
-    /// so one through a closed shape crosses its outline, and the segment is the point where it does: the line through
-    /// (50, 50) along X, in the square 100 by 100 with a corner at the origin, gets the segment of no length at (0, 50)
-    /// or (100, 50).
-    /// </remarks>
+    //
+    // Both ends of a shortest segment sit on a boundary, and it leaves this line. A line runs on both ways for ever,
+    // so one through a closed shape crosses its outline, and the segment is the point where it does: the line through
+    // (50, 50) along X, in the square 100 by 100 with a corner at the origin, gets the segment of no length at (0, 50)
+    // or (100, 50).
     public readonly partial struct GeoXLine2
     {
         /// <summary>

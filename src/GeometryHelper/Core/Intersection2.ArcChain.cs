@@ -4,12 +4,11 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Where a straight shape meets one that curves.
-    /// <remarks>
-    /// The curved shapes could already be asked about the straight ones; these are the pairs that had no
-    /// mirror image to fall back on, so that a polygon can be asked about a bare arc, and a rectangle about
-    /// a chain, in the same breath as everything else. A rectangle is read as its own polygon, and an arc
-    /// is met as an arc rather than cut into pieces first.
-    /// </remarks>
+    //
+    // The curved shapes could already be asked about the straight ones; these are the pairs that had no
+    // mirror image to fall back on, so that a polygon can be asked about a bare arc, and a rectangle about
+    // a chain, in the same breath as everything else. A rectangle is read as its own polygon, and an arc
+    // is met as an arc rather than cut into pieces first.
     public static partial class Intersection2
     {
         /// <summary>

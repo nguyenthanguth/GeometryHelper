@@ -45,12 +45,13 @@ namespace GeometryHelper.TeklaConvert.UnitTest
             // Objects 0 and 3 were not asked about (null ones), and the third has no GlobalId.
             string[] guids = new string[5];
 
-            ReferenceModelObjectConvert.PlaceGuids(
+            bool placed = ReferenceModelObjectConvert.PlaceGuids(
                 new[] { " 2OK7YqI$92Uh_3Uv8dnYh8 ", "", "0abc" },
                 new[] { 1, 2, 4 },
                 guids
             );
 
+            Assert.True(placed);
             Assert.Equal(new[] { null, "2OK7YqI$92Uh_3Uv8dnYh8", null, null, "0abc" }, guids);
         }
 
@@ -58,7 +59,10 @@ namespace GeometryHelper.TeklaConvert.UnitTest
         [InlineData(1, 2)]
         [InlineData(3, 2)]
         [InlineData(0, 2)]
-        public void ANumberOfAnswersThatIsNotTheNumberAsked_Throws_RatherThanGuessWhichIsWhose(int answers, int asked)
+        public void ANumberOfAnswersThatIsNotTheNumberAsked_PlacesNothing_AndSaysSoForTheCallerToAskOneByOne(
+            int answers,
+            int asked
+        )
         {
             var values = new List<string>();
             for (int i = 0; i < answers; i++)
@@ -72,12 +76,11 @@ namespace GeometryHelper.TeklaConvert.UnitTest
                 positions.Add(i);
             }
 
-            Assert.Throws<InvalidOperationException>(() =>
-                ReferenceModelObjectConvert.PlaceGuids(values, positions, new string[asked])
-            );
-            Assert.Throws<InvalidOperationException>(() =>
-                ReferenceModelObjectConvert.PlaceGuids(null, positions, new string[asked])
-            );
+            string[] guids = new string[asked];
+
+            Assert.False(ReferenceModelObjectConvert.PlaceGuids(values, positions, guids));
+            Assert.False(ReferenceModelObjectConvert.PlaceGuids(null, positions, guids));
+            Assert.All(guids, guid => Assert.Null(guid));
         }
 
         [Theory]

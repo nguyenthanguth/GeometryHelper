@@ -5,23 +5,18 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Cutting a curved chain or loop by a box, or by several cutters at once.
-    /// <remarks>
-    /// <para>
-    /// A chain could be cut by one body and a <see cref="GeoPolyline3"/> could be cut by a box or by a whole
-    /// array of them, which is what a bar is really asked: not "does this one opening cut you" but "what is
-    /// left of you once every opening on the drawing has had its say".
-    /// </para>
-    /// <para>
-    /// Nothing new is worked out. Every cutter is asked where it crosses the chain, all the places are cut at
-    /// once, and each piece is then filed by where its <b>middle</b> falls — never by an end, because every end
-    /// is on a surface by construction and a surface belongs to neither side. A piece is inside when it is
-    /// inside <b>any</b> cutter, so overlapping cutters behave as the one region they cover.
-    /// </para>
-    /// <para>
-    /// A null cutter inside an array is passed over rather than throwing, as the straight version does: an array
-    /// gathered from a model has gaps in it, and the caller is asking what cuts, not what exists.
-    /// </para>
-    /// </remarks>
+    //
+    // A chain could be cut by one body and a GeoPolyline3 could be cut by a box or by a whole
+    // array of them, which is what a bar is really asked: not "does this one opening cut you" but "what is
+    // left of you once every opening on the drawing has had its say".
+    //
+    // Nothing new is worked out. Every cutter is asked where it crosses the chain, all the places are cut at
+    // once, and each piece is then filed by where its middle falls — never by an end, because every end
+    // is on a surface by construction and a surface belongs to neither side. A piece is inside when it is
+    // inside any cutter, so overlapping cutters behave as the one region they cover.
+    //
+    // A null cutter inside an array is passed over rather than throwing, as the straight version does: an array
+    // gathered from a model has gaps in it, and the caller is asking what cuts, not what exists.
     internal static partial class ArcChain3
     {
         /// <summary>

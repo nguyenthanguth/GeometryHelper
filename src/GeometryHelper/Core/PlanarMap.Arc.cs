@@ -5,21 +5,17 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Carries geometry that curves between the plane and space.
-    /// <remarks>
-    /// <para>
-    /// The rest of <see cref="PlanarMap"/> carries points, segments, polylines, polygons and faces. Arcs were
-    /// missing, and that left the round trip half open: a curved edge of a plate could be brought into the
-    /// plane to be worked on, but the answer could only be put back by flattening it and losing the curves.
-    /// </para>
-    /// <para>
-    /// A bulge in the plane is read counter-clockwise about the Z axis, so lifting one keeps the bulge as it
-    /// is and hands the frame's Z axis to the edge as the plane it bulges in. Bringing one back is the same
-    /// step in reverse, with one thing to watch: an arc whose normal runs <b>against</b> the frame is the same
-    /// arc seen from behind, so its bulge changes sign on the way down. An arc lies in the plane when no point of
-    /// it stands further off it than the planar tolerance, however its own plane is turned; one that stands off
-    /// it does not, and the <c>Try</c> forms say so rather than flattening it.
-    /// </para>
-    /// </remarks>
+    //
+    // The rest of PlanarMap carries points, segments, polylines, polygons and faces. Arcs were
+    // missing, and that left the round trip half open: a curved edge of a plate could be brought into the
+    // plane to be worked on, but the answer could only be put back by flattening it and losing the curves.
+    //
+    // A bulge in the plane is read counter-clockwise about the Z axis, so lifting one keeps the bulge as it
+    // is and hands the frame's Z axis to the edge as the plane it bulges in. Bringing one back is the same
+    // step in reverse, with one thing to watch: an arc whose normal runs against the frame is the same
+    // arc seen from behind, so its bulge changes sign on the way down. An arc lies in the plane when no point of
+    // it stands further off it than the planar tolerance, however its own plane is turned; one that stands off
+    // it does not, and the Try forms say so rather than flattening it.
     public static partial class PlanarMap
     {
         #region Arcs

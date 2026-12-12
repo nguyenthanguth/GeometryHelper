@@ -5,18 +5,14 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Where a curved chain in space crosses another shape, and whether it touches one.
-    /// <remarks>
-    /// <para>
-    /// A chain is a run of edges and an edge is a straight leg or a bend, so every answer here is the union of
-    /// what its edges answer, with the shared corners counted once. Nothing new is worked out: the arithmetic
-    /// is <see cref="Arc3"/>'s, reached through <see cref="GeoEdge3"/>, which reads each edge as whichever of
-    /// the two it is.
-    /// </para>
-    /// <para>
-    /// This is the shape a reinforcing bar is, so these are the questions a bar is asked: where it crosses a
-    /// pour break, whether it hits an embed, where it leaves the concrete.
-    /// </para>
-    /// </remarks>
+    //
+    // A chain is a run of edges and an edge is a straight leg or a bend, so every answer here is the union of
+    // what its edges answer, with the shared corners counted once. Nothing new is worked out: the arithmetic
+    // is Arc3's, reached through GeoEdge3, which reads each edge as whichever of
+    // the two it is.
+    //
+    // This is the shape a reinforcing bar is, so these are the questions a bar is asked: where it crosses a
+    // pour break, whether it hits an embed, where it leaves the concrete.
     internal static partial class ArcChain3
     {
         /// <summary>

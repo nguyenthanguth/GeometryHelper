@@ -5,24 +5,19 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Cutting the corners of a chain in space, and rounding the corners of a loop.
-    /// <remarks>
-    /// <para>
-    /// Rounding was offered in space and cutting was not, the opposite way round from the plane. A chamfer needs
-    /// no plane at all: it moves back along one leg and forward along the other, so the two points it leaves are
-    /// on the legs themselves and the answer is exact wherever the chain goes. That is why this sits beside
-    /// <see cref="Fillet(GeoPolyline3, double)"/> rather than inside the per-corner frame the fillet needs.
-    /// </para>
-    /// <para>
-    /// The rules are the plane's, rule for rule: a corner that does not turn has nothing to cut off, a corner is
-    /// left alone when a leg is shorter than the distance asked of it, and an edge can give away no more than it
-    /// is long counting both of its ends — where it cannot, the corner taking more of it gives way, and on a tie
-    /// the earlier one, so the answer does not depend on where the walk began.
-    /// </para>
-    /// <para>
-    /// Only a corner between two <b>straight</b> legs is cut, the same rule the fillet keeps. A leg that curves
-    /// leaves at a tangent, so cutting the corner off it would move the cut onto the arc and change its radius.
-    /// </para>
-    /// </remarks>
+    //
+    // Rounding was offered in space and cutting was not, the opposite way round from the plane. A chamfer needs
+    // no plane at all: it moves back along one leg and forward along the other, so the two points it leaves are
+    // on the legs themselves and the answer is exact wherever the chain goes. That is why this sits beside
+    // Fillet(GeoPolyline3, double) rather than inside the per-corner frame the fillet needs.
+    //
+    // The rules are the plane's, rule for rule: a corner that does not turn has nothing to cut off, a corner is
+    // left alone when a leg is shorter than the distance asked of it, and an edge can give away no more than it
+    // is long counting both of its ends — where it cannot, the corner taking more of it gives way, and on a tie
+    // the earlier one, so the answer does not depend on where the walk began.
+    //
+    // Only a corner between two straight legs is cut, the same rule the fillet keeps. A leg that curves
+    // leaves at a tangent, so cutting the corner off it would move the cut onto the arc and change its radius.
     public static partial class Corner3
     {
         #region Cutting the corners of a straight chain

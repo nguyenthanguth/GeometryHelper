@@ -5,12 +5,11 @@ using GeometryHelper.Core;
 namespace GeometryHelper.Geometry
 {
     // The point of a ray nearest a point, and the shortest segment joining a ray to another shape.
-    /// <remarks>
-    /// Both ends of a shortest segment sit on a boundary, and it leaves this ray. A ray runs on for ever, so one starting
-    /// inside a closed shape crosses its outline on the way out, and the segment is the point where it does: the ray
-    /// from (50, 50) along X inside the square 100 by 100 with a corner at the origin gets the segment of no length at
-    /// (100, 50).
-    /// </remarks>
+    //
+    // Both ends of a shortest segment sit on a boundary, and it leaves this ray. A ray runs on for ever, so one starting
+    // inside a closed shape crosses its outline on the way out, and the segment is the point where it does: the ray
+    // from (50, 50) along X inside the square 100 by 100 with a corner at the origin gets the segment of no length at
+    // (100, 50).
     public readonly partial struct GeoRay2
     {
         /// <summary>

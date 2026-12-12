@@ -30,7 +30,8 @@ namespace GeometryHelper.IfcConvert.Core
         /// <remarks>
         /// It loads the engine for the calling thread, as the first conversion on it would, so a true answer costs
         /// the conversion nothing later, and a false one is not remembered: put the engine in place or call
-        /// <see cref="IfcEngineLoader.Register"/> and ask again. The answer for an engine that loads is true on every
+        /// <see cref="IfcEngineLoader.Register"/> and ask again (measured in one process: false before the call, true
+        /// after it, with the engine not beside the application). The answer for an engine that loads is true on every
         /// thread. It never throws.
         /// </remarks>
         public static bool IsAvailable(out string reason)

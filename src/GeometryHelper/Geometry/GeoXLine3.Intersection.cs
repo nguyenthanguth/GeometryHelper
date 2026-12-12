@@ -5,12 +5,11 @@ using GeometryHelper.Core;
 namespace GeometryHelper.Geometry
 {
     // Where an infinite line crosses another shape in space.
-    /// <remarks>
-    /// The crossings are those of the surface or the boundary, in the order and with the repeats left out that a segment's
-    /// are. The line through (-50, 50, 10) along X crosses the box 100 by 100 by 20 with a corner at the origin at
-    /// (0, 50, 10) and at (100, 50, 10), in that order, and a line through the middle of the box gives the same two whatever
-    /// its origin. A flat shape is crossed at one point, or nowhere: a line lying in its plane names no place.
-    /// </remarks>
+    //
+    // The crossings are those of the surface or the boundary, in the order and with the repeats left out that a segment's
+    // are. The line through (-50, 50, 10) along X crosses the box 100 by 100 by 20 with a corner at the origin at
+    // (0, 50, 10) and at (100, 50, 10), in that order, and a line through the middle of the box gives the same two whatever
+    // its origin. A flat shape is crossed at one point, or nowhere: a line lying in its plane names no place.
     public readonly partial struct GeoXLine3
     {
         /// <summary>

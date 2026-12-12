@@ -37,32 +37,32 @@ namespace GeometryHelper.TeklaConvert.UnitTest
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
-        public void CreateOptions_WithoutOptions_IsTheSameAsPassingTeklaDefault(bool wholeModel)
+        public void CreateOptions_WithoutOptions_IsTheSameAsPassingCreateTeklaDefault(bool wholeModel)
         {
             IfcConvertOptions fromNull = ReferenceModelConvert.CreateOptions(2.5, null, wholeModel);
-            IfcConvertOptions fromTeklaDefault = ReferenceModelConvert.CreateOptions(
+            IfcConvertOptions fromCreateTeklaDefault = ReferenceModelConvert.CreateOptions(
                 2.5,
-                IfcConvertOptions.TeklaDefault,
+                IfcConvertOptions.CreateTeklaDefault(),
                 wholeModel
             );
 
-            Assert.Equal(fromNull.Tolerance, fromTeklaDefault.Tolerance);
-            Assert.Equal(fromNull.ScaleFactor, fromTeklaDefault.ScaleFactor);
-            Assert.Equal(fromNull.CoordinateSpace, fromTeklaDefault.CoordinateSpace);
-            Assert.Equal(fromNull.TargetUnit, fromTeklaDefault.TargetUnit);
-            Assert.Equal(fromNull.TessellateNonPlanarFaces, fromTeklaDefault.TessellateNonPlanarFaces);
-            Assert.Equal(fromNull.DeflectionTolerance, fromTeklaDefault.DeflectionTolerance);
-            Assert.Equal(fromNull.ApplyVoids, fromTeklaDefault.ApplyVoids);
-            Assert.Equal(fromNull.IncludeNonPhysicalProducts, fromTeklaDefault.IncludeNonPhysicalProducts);
-            Assert.Equal(fromNull.IncludeAggregatedParts, fromTeklaDefault.IncludeAggregatedParts);
-            Assert.Equal(fromNull.SkipNames, fromTeklaDefault.SkipNames);
-            Assert.Equal(fromNull.OnlyNames, fromTeklaDefault.OnlyNames);
+            Assert.Equal(fromNull.Tolerance, fromCreateTeklaDefault.Tolerance);
+            Assert.Equal(fromNull.ScaleFactor, fromCreateTeklaDefault.ScaleFactor);
+            Assert.Equal(fromNull.CoordinateSpace, fromCreateTeklaDefault.CoordinateSpace);
+            Assert.Equal(fromNull.TargetUnit, fromCreateTeklaDefault.TargetUnit);
+            Assert.Equal(fromNull.TessellateNonPlanarFaces, fromCreateTeklaDefault.TessellateNonPlanarFaces);
+            Assert.Equal(fromNull.DeflectionTolerance, fromCreateTeklaDefault.DeflectionTolerance);
+            Assert.Equal(fromNull.ApplyVoids, fromCreateTeklaDefault.ApplyVoids);
+            Assert.Equal(fromNull.IncludeNonPhysicalProducts, fromCreateTeklaDefault.IncludeNonPhysicalProducts);
+            Assert.Equal(fromNull.IncludeAggregatedParts, fromCreateTeklaDefault.IncludeAggregatedParts);
+            Assert.Equal(fromNull.SkipNames, fromCreateTeklaDefault.SkipNames);
+            Assert.Equal(fromNull.OnlyNames, fromCreateTeklaDefault.OnlyNames);
         }
 
         [Fact]
         public void CreateOptions_WithANewInstance_DoesNotKeepTheAggregatedPartsNullKeeps()
         {
-            // The two are not the same, and the docs say so: null is TeklaDefault, not new IfcConvertOptions().
+            // The two are not the same, and the docs say so: null is CreateTeklaDefault(), not new IfcConvertOptions().
             Assert.True(ReferenceModelConvert.CreateOptions(1.0, null, false).IncludeAggregatedParts);
             Assert.False(
                 ReferenceModelConvert.CreateOptions(1.0, new IfcConvertOptions(), false).IncludeAggregatedParts

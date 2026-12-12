@@ -5,26 +5,21 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // The shortest segment joining a chain or loop that may curve to something else.
-    /// <remarks>
-    /// <para>
-    /// Both ends of the segment sit on a boundary, so a shape lying wholly inside a closed one still
-    /// reports the gap out to its outline rather than nothing at all. <see cref="Distance2"/> takes the
-    /// opposite view and reads a closed shape as a filled region, so the two deliberately disagree for
-    /// that pair; everywhere else the segment is exactly as long as the distance, except for a point within the tolerance of the centre of an
-    /// arc, which is carried to the arc's start. A point beside a straight side is joined to the side as it is however short.
-    /// </para>
-    /// <para>
-    /// Against anything but a point, every side is joined as it is however short, as the distance measures it: at a
-    /// hundredth, the loop (0, 0), (10, 0), (10, 0.006), (0, 10) is joined to the segment from (10.03, 0.003) to
-    /// (10.05, 0.003) by the line from (10, 0.003), 0.03 long, where read as its start its side 0.006 long gave one from a
-    /// corner 0.0301496 long. Where the two come within the tolerance without meeting, the segment may still be one of no
-    /// length, a touch.
-    /// </para>
-    /// <para>
-    /// Arcs are measured as arcs, not cut into pieces first, so the answer is exact. Where the two
-    /// boundaries cross, the segment has no length and sits at the crossing.
-    /// </para>
-    /// </remarks>
+    //
+    // Both ends of the segment sit on a boundary, so a shape lying wholly inside a closed one still
+    // reports the gap out to its outline rather than nothing at all. Distance2 takes the
+    // opposite view and reads a closed shape as a filled region, so the two deliberately disagree for
+    // that pair; everywhere else the segment is exactly as long as the distance, except for a point within the tolerance of the centre of an
+    // arc, which is carried to the arc's start. A point beside a straight side is joined to the side as it is however short.
+    //
+    // Against anything but a point, every side is joined as it is however short, as the distance measures it: at a
+    // hundredth, the loop (0, 0), (10, 0), (10, 0.006), (0, 10) is joined to the segment from (10.03, 0.003) to
+    // (10.05, 0.003) by the line from (10, 0.003), 0.03 long, where read as its start its side 0.006 long gave one from a
+    // corner 0.0301496 long. Where the two come within the tolerance without meeting, the segment may still be one of no
+    // length, a touch.
+    //
+    // Arcs are measured as arcs, not cut into pieces first, so the answer is exact. Where the two
+    // boundaries cross, the segment has no length and sits at the crossing.
     public static partial class Projection2
     {
         #region GeoPolygonArc2

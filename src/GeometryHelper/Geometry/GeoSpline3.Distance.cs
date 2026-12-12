@@ -4,29 +4,25 @@ using GeometryHelper.Internal.Nurbs;
 namespace GeometryHelper.Geometry
 {
     // How far a spline is from a point, and whether a point lies on it, and how far it is from every other shape in space.
-    /// <remarks>
-    /// <para>
-    /// A shape is read as the other curves in space read it: a flat shape, a triangle, a polygon or a face, is filled, and a spline that
-    /// pierces it, or lies in it, is nought from it; a circle or an ellipse is the disc it is, as its own distance to a point reads it; a
-    /// box, an oriented box, a solid or a ball is material, so a spline inside it is nought from it; a plane is a surface without ends, not
-    /// a half of space; and a curved chain and a curved loop are the paths they are, a loop not filled. The spline itself is a curve, with no
-    /// inside. The distance is nought only where the two truly meet, a crossing or a touch found to rounding, and otherwise the gap,
-    /// measured exactly: it is never read through the tolerance, and the planar tolerance is not read at all.
-    /// </para>
-    /// <para>
-    /// The pairs with a segment, a ray or a line without ends are solved as polynomials, to rounding: the part of a span's offset that
-    /// stands square to the line is two signed polynomials in Bernstein form, both nought where the span meets the line, and a span in a
-    /// plane through the line has its signed offset in that plane, as in the plane, so a crossing however shallow is nought; with a plane
-    /// the signed offset of the span is one, and with a ball the squared distance from the centre less the squared radius; a flat shape is
-    /// its plane, taken where the foot of the place stands over the shape, and its outline; a body is its faces and the test of its
-    /// material. A place where the spline comes nearest a line out of such a plane is a stationary point of the squared offset, brought to
-    /// its last digit by Newton's method on the distance, or where the distance has no curvature by a golden section down its slope. With an
-    /// arc, a circle, an ellipse or another spline the nearest approach is found by cutting both in halves while their hulls are near
-    /// enough to matter, nearest bound first, and bringing the nearest pair to rounding by Newton's method, as it is in the plane
-    /// (see <see cref="GeoSpline2.DistanceTo(GeoSpline2, Tolerance)"/>); the hair that bounds the doubt is a billionth of the size of the
-    /// shapes, and never more than a thousandth of the distance itself. Two splines in one plane, to a snap, are measured in that plane.
-    /// </para>
-    /// </remarks>
+    //
+    // A shape is read as the other curves in space read it: a flat shape, a triangle, a polygon or a face, is filled, and a spline that
+    // pierces it, or lies in it, is nought from it; a circle or an ellipse is the disc it is, as its own distance to a point reads it; a
+    // box, an oriented box, a solid or a ball is material, so a spline inside it is nought from it; a plane is a surface without ends, not
+    // a half of space; and a curved chain and a curved loop are the paths they are, a loop not filled. The spline itself is a curve, with no
+    // inside. The distance is nought only where the two truly meet, a crossing or a touch found to rounding, and otherwise the gap,
+    // measured exactly: it is never read through the tolerance, and the planar tolerance is not read at all.
+    //
+    // The pairs with a segment, a ray or a line without ends are solved as polynomials, to rounding: the part of a span's offset that
+    // stands square to the line is two signed polynomials in Bernstein form, both nought where the span meets the line, and a span in a
+    // plane through the line has its signed offset in that plane, as in the plane, so a crossing however shallow is nought; with a plane
+    // the signed offset of the span is one, and with a ball the squared distance from the centre less the squared radius; a flat shape is
+    // its plane, taken where the foot of the place stands over the shape, and its outline; a body is its faces and the test of its
+    // material. A place where the spline comes nearest a line out of such a plane is a stationary point of the squared offset, brought to
+    // its last digit by Newton's method on the distance, or where the distance has no curvature by a golden section down its slope. With an
+    // arc, a circle, an ellipse or another spline the nearest approach is found by cutting both in halves while their hulls are near
+    // enough to matter, nearest bound first, and bringing the nearest pair to rounding by Newton's method, as it is in the plane
+    // (see GeoSpline2.DistanceTo(GeoSpline2, Tolerance)); the hair that bounds the doubt is a billionth of the size of the
+    // shapes, and never more than a thousandth of the distance itself. Two splines in one plane, to a snap, are measured in that plane.
     public sealed partial class GeoSpline3
     {
         /// <summary>

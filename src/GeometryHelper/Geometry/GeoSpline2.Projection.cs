@@ -4,11 +4,10 @@ namespace GeometryHelper.Geometry
 {
     // The point of a spline nearest a point, where on the spline it lies, and the shortest segment joining the two; and the shortest
     // segment from a spline to every other shape in the plane.
-    /// <remarks>
-    /// The segment runs from the nearest point of the spline to the nearest point of the boundary of the shape, so it has no length
-    /// where the two meet, and where a spline lies inside a closed shape, which is nought from it, it is as long as the gap out to
-    /// the outline, as it is for the other curves. The shape asked the same question gives the same segment turned round, to the bit.
-    /// </remarks>
+    //
+    // The segment runs from the nearest point of the spline to the nearest point of the boundary of the shape, so it has no length
+    // where the two meet, and where a spline lies inside a closed shape, which is nought from it, it is as long as the gap out to
+    // the outline, as it is for the other curves. The shape asked the same question gives the same segment turned round, to the bit.
     public sealed partial class GeoSpline2
     {
         /// <summary>

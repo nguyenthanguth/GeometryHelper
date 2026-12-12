@@ -7,12 +7,11 @@ namespace GeometryHelper.Dxf
 {
     // The TABLECONTENT, TABLEGEOMETRY and round trip AutoCAD 2021 makes of a table when it reads the file, made when the
     // drawing is saved (DxfDatabase.Save(string)), so that AutoCAD has nothing to build or mend.
-    /// <remarks>
-    /// AutoCAD gives every table of a file that holds none its extension dictionary, with <c>ACAD_XREC_ROUNDTRIP</c> and in it
-    /// the XRECORD of <c>ACAD_ROUNDTRIP_2008_TABLE_ENTITY</c>: the TABLECONTENT of the table's columns and rows, each cell with
-    /// its content (value, format) and its look (alignment, fill, the lines it sets), and the TABLEGEOMETRY of its cells. What a
-    /// cell holds is read from the cell's own groups as AutoCAD reads them.
-    /// </remarks>
+    //
+    // AutoCAD gives every table of a file that holds none its extension dictionary, with ACAD_XREC_ROUNDTRIP and in it
+    // the XRECORD of ACAD_ROUNDTRIP_2008_TABLE_ENTITY: the TABLECONTENT of the table's columns and rows, each cell with
+    // its content (value, format) and its look (alignment, fill, the lines it sets), and the TABLEGEOMETRY of its cells. What a
+    // cell holds is read from the cell's own groups as AutoCAD reads them.
     public sealed partial class DxfTable
     {
         // A cell's flags of overrides as AutoCAD's own content format names them (the 90 of its CONTENTFORMAT): the kind and the

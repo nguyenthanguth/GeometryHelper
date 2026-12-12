@@ -4,19 +4,15 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Measuring a chain in space against the shapes around it.
-    /// <remarks>
-    /// <para>
-    /// A chain could be measured to a point and to nothing else, which left the way out of a curved chain
-    /// leading nowhere: <see cref="GeoPolylineArc3.ToPolyline3(double)"/> hands back a straight chain
-    /// following the arcs as closely as asked, and there was then nothing to ask it. These are the pairs that
-    /// close that gap, and every one of them is exact for the straight chain it is given.
-    /// </para>
-    /// <para>
-    /// So the way to measure a bent bar against anything is to say how closely it should be followed and then
-    /// ask the ordinary question: <c>bar.ToPolyline3(0.1).DistanceTo(slab)</c>. The accuracy sits in the call
-    /// where it can be seen, which is the same bargain <see cref="GeoCircle3"/> offers.
-    /// </para>
-    /// </remarks>
+    //
+    // A chain could be measured to a point and to nothing else, which left the way out of a curved chain
+    // leading nowhere: GeoPolylineArc3.ToPolyline3(double) hands back a straight chain
+    // following the arcs as closely as asked, and there was then nothing to ask it. These are the pairs that
+    // close that gap, and every one of them is exact for the straight chain it is given.
+    //
+    // So the way to measure a bent bar against anything is to say how closely it should be followed and then
+    // ask the ordinary question: bar.ToPolyline3(0.1).DistanceTo(slab). The accuracy sits in the call
+    // where it can be seen, which is the same bargain GeoCircle3 offers.
     public static partial class Distance3
     {
         /// <summary>

@@ -12,24 +12,24 @@ namespace GeometryHelper.IfcConvert.Core
     /// <c>false</c>. <c>GeometryHelper.TeklaConvert</c> starts from other values when it is given no options
     /// (<see cref="ApplyVoids"/> <c>false</c>, <see cref="IncludeAggregatedParts"/> <c>true</c>), so <c>null</c> there
     /// is not the same as <c>new IfcConvertOptions()</c>: an assembly comes back with its parts for <c>null</c> and empty
-    /// for the new instance. Those values are <see cref="TeklaDefault"/>, to pass on purpose or to change one setting of.
+    /// for the new instance. Those values are <see cref="CreateTeklaDefault"/>, to pass on purpose or to change one setting of.
     /// </para>
     /// </summary>
     public sealed class IfcConvertOptions
     {
         /// <summary>
-        /// Gets new options with the values <c>GeometryHelper.TeklaConvert</c> uses where it is given <c>null</c> options:
+        /// Creates new options with the values <c>GeometryHelper.TeklaConvert</c> uses where it is given <c>null</c> options:
         /// <see cref="ApplyVoids"/> <c>false</c> and <see cref="IncludeAggregatedParts"/> <c>true</c>, every other setting
         /// as <c>new IfcConvertOptions()</c> has it. A selected Tekla assembly then returns its parts, as Tekla selects
         /// them, and openings are left uncut for speed.
         /// </summary>
         /// <remarks>
-        /// It differs from <c>new IfcConvertOptions()</c> in <see cref="IncludeAggregatedParts"/> alone. Each read of this
-        /// property makes a new instance, since options can be changed: <c>TeklaDefault.ApplyVoids = true</c> changes only
-        /// the instance in hand. TeklaConvert still sets the unit, the scale and the coordinate space of the reference
+        /// It differs from <c>new IfcConvertOptions()</c> in <see cref="IncludeAggregatedParts"/> alone. Each call makes a
+        /// new instance, since options can be changed: <c>CreateTeklaDefault().ApplyVoids = true</c> changes only the
+        /// instance in hand. TeklaConvert still sets the unit, the scale and the coordinate space of the reference
         /// model on a copy of whatever it is given.
         /// </remarks>
-        public static IfcConvertOptions TeklaDefault =>
+        public static IfcConvertOptions CreateTeklaDefault() =>
             new IfcConvertOptions { ApplyVoids = false, IncludeAggregatedParts = true };
 
         /// <summary>
@@ -75,7 +75,7 @@ namespace GeometryHelper.IfcConvert.Core
         /// Defaults to <c>false</c>, for speed: every opening costs a boolean operation (on a Tekla steel model, 500 beams took
         /// 29 s with openings cut and 1.5 s without), and cut bodies can come back not closed. Set it to <c>true</c> when the
         /// openings matter.
-        /// GeometryHelper.TeklaConvert also leaves openings uncut where it is given no options (see <see cref="TeklaDefault"/>).
+        /// GeometryHelper.TeklaConvert also leaves openings uncut where it is given no options (see <see cref="CreateTeklaDefault"/>).
         /// </summary>
         public bool ApplyVoids { get; set; } = false;
 
@@ -93,7 +93,7 @@ namespace GeometryHelper.IfcConvert.Core
         /// recursively. Tekla exports an assembly as an IfcElementAssembly with no body of its own whose plates and
         /// profiles are aggregated parts; with this option its GlobalId returns the whole assembly.
         /// Defaults to <c>false</c>, which is not what GeometryHelper.TeklaConvert uses where it is given no options: there
-        /// <c>null</c> means <see cref="TeklaDefault"/>, with this <c>true</c>, so a selected assembly returns its parts.
+        /// <c>null</c> means <see cref="CreateTeklaDefault"/>, with this <c>true</c>, so a selected assembly returns its parts.
         /// Model-wide queries visit the parts themselves too, so enabling it there
         /// counts each part twice.
         /// </summary>

@@ -7,36 +7,31 @@ namespace GeometryHelper.Dxf
 {
     // The links of a table's cells to data, as AutoCAD's Table keeps them: a range of cells filled from a
     // DxfDataLink of the drawing, the link named by the range's top left cell.
-    /// <remarks>
-    /// <para>
-    /// AutoCAD 2021 names a link in the TABLECONTENT it keeps for the table from R2007 on, which the table's extension
-    /// dictionary holds under ACAD_XREC_ROUNDTRIP, through an XRECORD of ACAD_ROUNDTRIP_2008_TABLE_ENTITY: the range's top
-    /// left cell there, after its custom data, has its 92 odd, then the DATALINK's handle (340), the range's rows (93) and
-    /// columns (94) and a 96, its state (90) with the flag 4 of a linked cell. AutoCAD's table F6 linked over (1, 0) to (2, 1),
-    /// which it read back as (1, 0) alone, has in its TABLECONTENT 149 the cell (1, 0) of <c>90 4</c> and <c>92 1</c>,
-    /// <c>340 142</c>, <c>93 1</c>, <c>94 1</c>, <c>96 1</c>, and in its ACAD_TABLE no link at all, <c>92 0</c> in every
-    /// cell. That is read here, each cell of the TABLECONTENT taken as the table's of its row and column, whatever rows the
-    /// TABLECONTENT has: AutoCAD 2021 read the link of (1, 0) of a table given a fourth row by a program that left its
-    /// TABLECONTENT of three as it was (its 73-e), and wrote a TABLECONTENT of four rows when it saved it. A TABLECONTENT is
-    /// read only for a table the drawing's ACDB_RECOMPOSE_DATA lists, as AutoCAD 2021 reads it.
-    /// </para>
-    /// <para>
-    /// The same run straight after the 92 of a cell of the ACAD_TABLE, which the library first guessed, is read as well, as
-    /// before; AutoCAD reads no link from it, and reads the cells after such a run awry (its 74-a, saved again, had them a
-    /// cell along). Only a text cell (171 of 1) names a link so: a block cell's 340 names its block, whatever its 92, and a
-    /// range whose top left cell comes to be a block cell, by rows or columns taken out before it, loses its link. Those
-    /// links are moved and copied with their cells; a link of the TABLECONTENT moves with its cell as rows and columns are
-    /// put in and taken out, the TABLECONTENT's rows and columns with them, as AutoCAD 2021 writes them. A link the drawing
-    /// has no DATALINK of is read as none.
-    /// </para>
-    /// <para>
-    /// Links are taken away as AutoCAD's <c>RemoveDataLink</c> takes them, the TABLECONTENT's cell made unlinked in place, its
-    /// 92 even, its run out, and the flag 4 cleared from it and from every other cell of its range; and put in as AutoCAD's
-    /// <c>SetDataLink</c> puts them, into the cell of the TABLECONTENT, to a DATALINK the drawing has
-    /// (<see cref="SetDataLink(DxfCellRange, DxfDataLink)"/>). A table of no TABLECONTENT, as a program other than AutoCAD
-    /// writes one, is given one from R2007 on, as AutoCAD 2021 gave one to the ezdxf table it linked.
-    /// </para>
-    /// </remarks>
+    //
+    // AutoCAD 2021 names a link in the TABLECONTENT it keeps for the table from R2007 on, which the table's extension
+    // dictionary holds under ACAD_XREC_ROUNDTRIP, through an XRECORD of ACAD_ROUNDTRIP_2008_TABLE_ENTITY: the range's top
+    // left cell there, after its custom data, has its 92 odd, then the DATALINK's handle (340), the range's rows (93) and
+    // columns (94) and a 96, its state (90) with the flag 4 of a linked cell. AutoCAD's table F6 linked over (1, 0) to (2, 1),
+    // which it read back as (1, 0) alone, has in its TABLECONTENT 149 the cell (1, 0) of 90 4 and 92 1,
+    // 340 142, 93 1, 94 1, 96 1, and in its ACAD_TABLE no link at all, 92 0 in every
+    // cell. That is read here, each cell of the TABLECONTENT taken as the table's of its row and column, whatever rows the
+    // TABLECONTENT has: AutoCAD 2021 read the link of (1, 0) of a table given a fourth row by a program that left its
+    // TABLECONTENT of three as it was (its 73-e), and wrote a TABLECONTENT of four rows when it saved it. A TABLECONTENT is
+    // read only for a table the drawing's ACDB_RECOMPOSE_DATA lists, as AutoCAD 2021 reads it.
+    //
+    // The same run straight after the 92 of a cell of the ACAD_TABLE, which the library first guessed, is read as well, as
+    // before; AutoCAD reads no link from it, and reads the cells after such a run awry (its 74-a, saved again, had them a
+    // cell along). Only a text cell (171 of 1) names a link so: a block cell's 340 names its block, whatever its 92, and a
+    // range whose top left cell comes to be a block cell, by rows or columns taken out before it, loses its link. Those
+    // links are moved and copied with their cells; a link of the TABLECONTENT moves with its cell as rows and columns are
+    // put in and taken out, the TABLECONTENT's rows and columns with them, as AutoCAD 2021 writes them. A link the drawing
+    // has no DATALINK of is read as none.
+    //
+    // Links are taken away as AutoCAD's RemoveDataLink takes them, the TABLECONTENT's cell made unlinked in place, its
+    // 92 even, its run out, and the flag 4 cleared from it and from every other cell of its range; and put in as AutoCAD's
+    // SetDataLink puts them, into the cell of the TABLECONTENT, to a DATALINK the drawing has
+    // (SetDataLink(DxfCellRange, DxfDataLink)). A table of no TABLECONTENT, as a program other than AutoCAD
+    // writes one, is given one from R2007 on, as AutoCAD 2021 gave one to the ezdxf table it linked.
     public sealed partial class DxfTable
     {
         // The links of the layout read last, kept with it and with the count of the file's changes they were read at.

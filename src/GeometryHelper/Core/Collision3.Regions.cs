@@ -6,27 +6,22 @@ namespace GeometryHelper.Core
 {
     // Whether two flat regions in space touch, whether a plane touches a region, a ray or a body, whether two rays
     // touch, and whether a region touches a body or a box.
-    /// <remarks>
-    /// <para>
-    /// <b>Two regions.</b> A triangle, a polygon and a face are read filled, a face by its material. Two of them touch
-    /// exactly where an edge of either reaches the other region, which is the segment against a region asked once for
-    /// each edge, a region lying inside the other included. A square 20 by 20 standing upright in the middle of a hole
-    /// 40 by 40 in a plate 100 by 100 touches nothing.
-    /// </para>
-    /// <para>
-    /// <b>Within the tolerance.</b> Two regions touch wherever the gap between them is no longer than the point
-    /// tolerance, the gap <see cref="Distance3"/> measures, exact and in space, whether they lie level, tilted or in
-    /// planes that are not one: a plate one side 0.0002 and the other 0.0011 over a square in the floor is 0.0002 from
-    /// it and touches it, as it does lying level 0.0009 over it, and a square lying beside it 0.0012 off its side does
-    /// not touch it. Nothing is laid out flat for the purpose: a region off another's plane by less than the planar
-    /// tolerance is as far from it in space as it is.
-    /// </para>
-    /// <para>
-    /// <b>A plane.</b> A bounded shape touches a plane when the heights of its corners above it change sign or reach
-    /// nought within the point tolerance, as a straight chain is measured against a plane. A body touches it when one
-    /// of its faces does, read over the material, so a body in two pieces either side of the plane does not.
-    /// </para>
-    /// </remarks>
+    //
+    // Two regions. A triangle, a polygon and a face are read filled, a face by its material. Two of them touch
+    // exactly where an edge of either reaches the other region, which is the segment against a region asked once for
+    // each edge, a region lying inside the other included. A square 20 by 20 standing upright in the middle of a hole
+    // 40 by 40 in a plate 100 by 100 touches nothing.
+    //
+    // Within the tolerance. Two regions touch wherever the gap between them is no longer than the point
+    // tolerance, the gap Distance3 measures, exact and in space, whether they lie level, tilted or in
+    // planes that are not one: a plate one side 0.0002 and the other 0.0011 over a square in the floor is 0.0002 from
+    // it and touches it, as it does lying level 0.0009 over it, and a square lying beside it 0.0012 off its side does
+    // not touch it. Nothing is laid out flat for the purpose: a region off another's plane by less than the planar
+    // tolerance is as far from it in space as it is.
+    //
+    // A plane. A bounded shape touches a plane when the heights of its corners above it change sign or reach
+    // nought within the point tolerance, as a straight chain is measured against a plane. A body touches it when one
+    // of its faces does, read over the material, so a body in two pieces either side of the plane does not.
     public static partial class Collision3
     {
         #region Two flat regions

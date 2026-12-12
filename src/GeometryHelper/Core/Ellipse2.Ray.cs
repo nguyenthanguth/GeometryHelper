@@ -4,14 +4,13 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // What an ellipse asks of a ray in the plane.
-    /// <remarks>
-    /// A ray runs on for ever in one direction, so against an ellipse it is cut: into the segment from its origin out
-    /// past the farthest the ellipse could reach along it, the centre brought onto the ray and the major radius added,
-    /// by a margin of a millimetre or a hundred point tolerances, whichever is more. Every point of the ellipse lies
-    /// behind that end, so the segment meets the ellipse where the ray does and is asked as any segment is. Against the
-    /// ellipse round the origin with radii 50 and 30, the ray from (-100, 0) along X is asked as the segment from there
-    /// to (51, 0). The ray asks nothing of the ellipse: the ellipse is asked from the ellipse.
-    /// </remarks>
+    //
+    // A ray runs on for ever in one direction, so against an ellipse it is cut: into the segment from its origin out
+    // past the farthest the ellipse could reach along it, the centre brought onto the ray and the major radius added,
+    // by a margin of a millimetre or a hundred point tolerances, whichever is more. Every point of the ellipse lies
+    // behind that end, so the segment meets the ellipse where the ray does and is asked as any segment is. Against the
+    // ellipse round the origin with radii 50 and 30, the ray from (-100, 0) along X is asked as the segment from there
+    // to (51, 0). The ray asks nothing of the ellipse: the ellipse is asked from the ellipse.
     public static partial class Ellipse2
     {
         /// <summary>

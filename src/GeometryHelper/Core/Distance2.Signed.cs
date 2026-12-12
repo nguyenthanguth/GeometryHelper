@@ -5,32 +5,26 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // How far a point stands from a closed shape, and on which side.
-    /// <remarks>
-    /// <para>
-    /// <see cref="DistanceTo(GeoPolygon2, GeoPoint2)"/> reads a closed shape as a filled region, so a point
-    /// anywhere inside one is nought away and how far in it sits cannot be recovered from the answer.
-    /// <c>SignedDistanceTo</c> keeps that depth: the magnitude is the distance to the **boundary**, whichever
-    /// side of it the point is on, and the sign says which side.
-    /// </para>
-    /// <para>
-    /// The rule is tied to <see cref="Containment2.Locate(GeoPolygon2, GeoPoint2)"/> and is the whole of the
-    /// definition: <b>negative</b> where <c>Locate</c> answers <see cref="PointLocation.Inside"/>,
-    /// <b>nought</b> where it answers <see cref="PointLocation.OnSide"/>, and <b>positive</b> where it
-    /// answers <see cref="PointLocation.OutSide"/>. So
-    /// <c>Math.Abs(shape.SignedDistanceTo(point))</c> is the distance out to the outline, and
-    /// <c>shape.SignedDistanceTo(point) &lt; 0.0</c> says the same as <c>Contains</c> does, bar the boundary.
-    /// </para>
-    /// <para>
-    /// Within the tolerance band around the boundary the sign is not worth reading, because the answer there
-    /// is nought either way and which side of nought it falls on turns on rounding. That is what a tolerance
-    /// means everywhere else in this library too.
-    /// </para>
-    /// <para>
-    /// The library already carried this idea for a flat surface, in
-    /// <see cref="GeoPlane3.SignedDistanceTo(GeoPoint3)"/>, and names it the same way it names
-    /// <see cref="GeoPolygon2.SignedArea"/> beside <see cref="GeoPolygon2.Area"/>.
-    /// </para>
-    /// </remarks>
+    //
+    // DistanceTo(GeoPolygon2, GeoPoint2) reads a closed shape as a filled region, so a point
+    // anywhere inside one is nought away and how far in it sits cannot be recovered from the answer.
+    // SignedDistanceTo keeps that depth: the magnitude is the distance to the **boundary**, whichever
+    // side of it the point is on, and the sign says which side.
+    //
+    // The rule is tied to Containment2.Locate(GeoPolygon2, GeoPoint2) and is the whole of the
+    // definition: negative where Locate answers PointLocation.Inside,
+    // nought where it answers PointLocation.OnSide, and positive where it
+    // answers PointLocation.OutSide. So
+    // Math.Abs(shape.SignedDistanceTo(point)) is the distance out to the outline, and
+    // shape.SignedDistanceTo(point) < 0.0 says the same as Contains does, bar the boundary.
+    //
+    // Within the tolerance band around the boundary the sign is not worth reading, because the answer there
+    // is nought either way and which side of nought it falls on turns on rounding. That is what a tolerance
+    // means everywhere else in this library too.
+    //
+    // The library already carried this idea for a flat surface, in
+    // GeoPlane3.SignedDistanceTo(GeoPoint3), and names it the same way it names
+    // GeoPolygon2.SignedArea beside GeoPolygon2.Area.
     public static partial class Distance2
     {
         /// <summary>

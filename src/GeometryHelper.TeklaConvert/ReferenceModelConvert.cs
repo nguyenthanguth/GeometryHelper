@@ -146,12 +146,12 @@ namespace GeometryHelper.TeklaConvert
         /// <param name="referenceModel">The reference model whose scale is used.</param>
         /// <param name="options">
         /// The settings to start from, which are copied and left unchanged. Null means
-        /// <see cref="IfcConvertOptions.TeklaDefault"/>, which is not <c>new IfcConvertOptions()</c>: it returns the
+        /// <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not <c>new IfcConvertOptions()</c>: it returns the
         /// parts of an assembly (<see cref="IfcConvertOptions.IncludeAggregatedParts"/> true), as Tekla selects them,
         /// where the new instance returns an assembly empty, and it leaves openings uncut
         /// (<see cref="IfcConvertOptions.ApplyVoids"/> false) for speed, as the new instance does. Pass options with
         /// <c>ApplyVoids = true</c> for bolt holes and other openings cut as Tekla shows them, and start them from
-        /// <see cref="IfcConvertOptions.TeklaDefault"/> to keep the parts.
+        /// <see cref="IfcConvertOptions.CreateTeklaDefault"/> to keep the parts.
         /// </param>
         /// <returns>New options for this reference model.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceModel"/> is null.</exception>
@@ -173,7 +173,7 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceModel">The reference model.</param>
         /// <param name="options">
-        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
         /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
         /// </param>
         /// <returns>The bodies that could be read; empty when the file cannot be read or is not IFC.</returns>
@@ -193,7 +193,7 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceModels">The reference models. Null entries and repeats are skipped.</param>
         /// <param name="options">
-        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
         /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
         /// </param>
         /// <returns>
@@ -221,7 +221,7 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceModel">The reference model.</param>
         /// <param name="options">
-        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
         /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
         /// </param>
         /// <returns>One entry per physical product; empty when the file cannot be read or is not IFC.</returns>
@@ -246,12 +246,12 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceModel">The reference model.</param>
         /// <param name="options">
-        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>. See
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>. See
         /// <see cref="CreateIfcConvertOptions"/>.
         /// </param>
         /// <param name="progress">
         /// Receives an <see cref="IfcConvertProgress"/>: <see cref="IfcConvertPhase.Opening"/> in percent while the file is
-        /// read the first time (7 to 11 s for a 115 MB Tekla model, during which nothing else moves), then
+        /// read the first time (6 to 9 s for the 114 MB B5F_steel_BF.ifc, during which nothing else moves), then
         /// <see cref="IfcConvertPhase.Converting"/> in products. Null for none.
         /// </param>
         /// <param name="cancellationToken">Cancels the read; see <see cref="IfcStoreCache.GetOrCreate(string, IProgress{IfcConvertProgress}, CancellationToken)"/>.</param>
@@ -280,7 +280,7 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceModels">The reference models. Null entries and repeats are skipped.</param>
         /// <param name="options">
-        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
         /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See <see cref="CreateIfcConvertOptions"/>.
         /// </param>
         /// <returns>
@@ -309,7 +309,7 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceModels">The reference models. Null entries and repeats are skipped.</param>
         /// <param name="options">
-        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>. See
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>. See
         /// <see cref="CreateIfcConvertOptions"/>.
         /// </param>
         /// <param name="progress">
@@ -522,13 +522,13 @@ namespace GeometryHelper.TeklaConvert
         }
 
         /// <summary>
-        /// Copies <paramref name="options"/> (null is <see cref="IfcConvertOptions.TeklaDefault"/>) and sets what belongs
+        /// Copies <paramref name="options"/> (null is <see cref="IfcConvertOptions.CreateTeklaDefault"/>) and sets what belongs
         /// to the reference model: millimetres, its scale and global IFC coordinates. A whole-model read never adds
         /// aggregated parts.
         /// </summary>
         internal static IfcConvertOptions CreateOptions(double scale, IfcConvertOptions options, bool wholeModel)
         {
-            IfcConvertOptions result = options != null ? options.Clone() : IfcConvertOptions.TeklaDefault;
+            IfcConvertOptions result = options != null ? options.Clone() : IfcConvertOptions.CreateTeklaDefault();
 
             result.TargetUnit = LengthUnit.Millimeters;
             result.ScaleFactor = scale > 0.0 && !double.IsInfinity(scale) ? scale : 1.0;
@@ -635,9 +635,10 @@ namespace GeometryHelper.TeklaConvert
 
                 return moved.Where(geometry => geometry != null).ToList();
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // A cancel is not a failure of the file: it ends the call.
+                // A cancel is not a failure of the file: it ends the call. One that does not come from the token (a caller
+                // who gave none) is an error of the file like any other.
                 throw;
             }
             catch (Exception exception)
@@ -663,9 +664,10 @@ namespace GeometryHelper.TeklaConvert
             {
                 return IfcStoreCache.GetOrCreate(ifcFilePath, progress, cancellationToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // A cancel is not a failure of the file: it ends the call.
+                // A cancel is not a failure of the file: it ends the call. One that does not come from the token (a caller
+                // who gave none) is an error of the file like any other.
                 throw;
             }
             catch (Exception exception)

@@ -4,14 +4,13 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Whether a ray in the plane touches another shape.
-    /// <remarks>
-    /// A ray runs on for ever in one direction, so against a shape with an end to it, it is cut: into the segment from
-    /// its origin out past the farthest the shape reaches along it, by a margin of a millimetre or a hundred point
-    /// tolerances, whichever is more. Nothing past that end is nearer the shape than the end itself, so the segment
-    /// touches what the ray touches, and is asked as any segment is. Against the square 100 by 100 with a corner at
-    /// the origin, the ray from (-50, 50) along X is asked as the segment from there to (101, 50). Against another ray
-    /// nothing is cut, as there is no end to cut past.
-    /// </remarks>
+    //
+    // A ray runs on for ever in one direction, so against a shape with an end to it, it is cut: into the segment from
+    // its origin out past the farthest the shape reaches along it, by a margin of a millimetre or a hundred point
+    // tolerances, whichever is more. Nothing past that end is nearer the shape than the end itself, so the segment
+    // touches what the ray touches, and is asked as any segment is. Against the square 100 by 100 with a corner at
+    // the origin, the ray from (-50, 50) along X is asked as the segment from there to (101, 50). Against another ray
+    // nothing is cut, as there is no end to cut past.
     public static partial class Collision2
     {
         /// <summary>

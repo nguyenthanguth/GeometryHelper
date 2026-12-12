@@ -7,23 +7,18 @@ namespace GeometryHelper.Geometry
 {
     // The point of a curved loop nearest another shape, the shortest segment joining the two, and which
     // edge of it faces one.
-    /// <remarks>
-    /// <para>
-    /// Everything but the nearest point to a point is worked out in the loop's own plane: the probe is laid out
-    /// there, the plane library answers, and the answer is lifted back, so it is exact.
-    /// </para>
-    /// <para>
-    /// <b>A point needs no coplanarity and every other shape does.</b> That is not a compromise: a point off the
-    /// plane stands at the same height above every point of the boundary, so the nearest place to it is the
-    /// nearest place to its shadow. Two shapes in different planes have no such shortcut, so they are refused,
-    /// as they are for the booleans -- SharesPlaneWith asks beforehand.
-    /// </para>
-    /// <para>
-    /// GetClosestEdge takes a <b>primitive</b> probe only -- a point, a segment, an arc, a circle or an edge.
-    /// The nearest edge of one many-edged shape to another is a <i>pair</i> of edges, which is a different
-    /// question and not this one.
-    /// </para>
-    /// </remarks>
+    //
+    // Everything but the nearest point to a point is worked out in the loop's own plane: the probe is laid out
+    // there, the plane library answers, and the answer is lifted back, so it is exact.
+    //
+    // A point needs no coplanarity and every other shape does. That is not a compromise: a point off the
+    // plane stands at the same height above every point of the boundary, so the nearest place to it is the
+    // nearest place to its shadow. Two shapes in different planes have no such shortcut, so they are refused,
+    // as they are for the booleans -- SharesPlaneWith asks beforehand.
+    //
+    // GetClosestEdge takes a primitive probe only -- a point, a segment, an arc, a circle or an edge.
+    // The nearest edge of one many-edged shape to another is a pair of edges, which is a different
+    // question and not this one.
     public sealed partial class GeoPolygonArc3
     {
         /// <summary>

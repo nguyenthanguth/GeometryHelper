@@ -55,15 +55,17 @@ namespace GeometryHelper.TeklaConvert
         /// <param name="referenceObjects">The reference objects, for example those selected in the model.</param>
         /// <returns>
         /// One entry for each object given, in the order given, each what <see cref="GetIfcGuid"/> gives for it: the
-        /// GlobalId, or null where the object has none (an object of a DWG reference model, for one). A null object
-        /// has a null entry. An empty collection gives an empty array.
+        /// GlobalId, or null where the object has none. A null object has a null entry. An empty collection gives an empty
+        /// array.
         /// </returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="referenceObjects"/> is null.</exception>
         /// <remarks>
         /// <see cref="GetIfcGuid"/> asks Tekla once for each object, and each ask is a round trip to the running Tekla.
         /// In the 2025 and 2026 builds this asks once for all of them (<c>Model.GetReportPropertyStr</c>): 3 000 objects of
-        /// a reference model of 21 754 took 0.8 to 1.0 s one by one and 0.4 to 0.5 s together on Tekla 2025, and 300
-        /// took 70 to 80 ms and 35 to 55 ms. The answers are the same. The Open API of Tekla 2020 has no call for many
+        /// steel_BF.ifc (a 29 MB file of 21,754 physical products) took 0.8 to 1.0 s one by one and 0.4 to 0.5 s together
+        /// on Tekla 2025, and 300 took 70 to 80 ms and 35 to 55 ms. The answers are the same. Should Tekla answer for a
+        /// different number of objects than it was asked about, which would leave the answers impossible to match to the
+        /// objects, the objects are asked for one by one instead, and a Warn line says so. The Open API of Tekla 2020 has no call for many
         /// objects at once, so the 2020 build asks for each in turn, as <see cref="GetIfcGuid"/> does.
         /// </remarks>
         public static string[] GetIfcGuids(this IEnumerable<ReferenceModelObject> referenceObjects)
@@ -97,7 +99,16 @@ namespace GeometryHelper.TeklaConvert
             if (identifiers.Count > 0)
             {
                 List<string> values = new Model().GetReportPropertyStr(identifiers, GuidProperty);
-                PlaceGuids(values, positions, guids);
+                if (!PlaceGuids(values, positions, guids))
+                {
+                    GeometryHelperLog.Warn(
+                        $"Tekla gave {(values == null ? "no" : values.Count.ToString())} values of {GuidProperty} for {positions.Count} reference objects; asking for each object in turn."
+                    );
+                    foreach (int position in positions)
+                    {
+                        guids[position] = objects[position].GetIfcGuid();
+                    }
+                }
             }
 #endif
 
@@ -106,22 +117,24 @@ namespace GeometryHelper.TeklaConvert
 
         /// <summary>
         /// Puts the answers of Tekla, one for each object it was asked about, at the positions those objects had in the
-        /// list given, cleaned as <see cref="GetIfcGuid"/> cleans one. Throws when Tekla answers for other objects than it
-        /// was asked about, since matching the answers to the objects would be a guess.
+        /// list given, cleaned as <see cref="GetIfcGuid"/> cleans one. Places nothing and gives false when Tekla answers
+        /// for another number of objects than it was asked about, since matching the answers to the objects would be a
+        /// guess; the caller then asks for each object in turn.
         /// </summary>
-        internal static void PlaceGuids(IReadOnlyList<string> values, IReadOnlyList<int> positions, string[] guids)
+        /// <returns>True when the answers were placed.</returns>
+        internal static bool PlaceGuids(IReadOnlyList<string> values, IReadOnlyList<int> positions, string[] guids)
         {
             if (values == null || values.Count != positions.Count)
             {
-                throw new InvalidOperationException(
-                    $"Tekla gave {(values == null ? "no" : values.Count.ToString())} values of {GuidProperty} for {positions.Count} reference objects."
-                );
+                return false;
             }
 
             for (int i = 0; i < positions.Count; i++)
             {
                 guids[positions[i]] = CleanGuid(values[i]);
             }
+
+            return true;
         }
 
         /// <summary>
@@ -137,7 +150,7 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceObject">The reference object.</param>
         /// <param name="options">
-        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
         /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See
         /// <see cref="ReferenceModelConvert.CreateIfcConvertOptions"/>.
         /// </param>
@@ -162,7 +175,7 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceObjects">The reference objects, for example those selected in the model.</param>
         /// <param name="options">
-        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
         /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See
         /// <see cref="ReferenceModelConvert.CreateIfcConvertOptions"/>.
         /// </param>
@@ -182,7 +195,7 @@ namespace GeometryHelper.TeklaConvert
         /// </summary>
         /// <param name="referenceObjects">The reference objects, for example those selected in the model.</param>
         /// <param name="options">
-        /// The conversion settings. Null means <see cref="IfcConvertOptions.TeklaDefault"/>, which is not
+        /// The conversion settings. Null means <see cref="IfcConvertOptions.CreateTeklaDefault"/>, which is not
         /// <c>new IfcConvertOptions()</c>: an assembly returns its parts. See
         /// <see cref="ReferenceModelConvert.CreateIfcConvertOptions"/>.
         /// </param>
@@ -196,7 +209,7 @@ namespace GeometryHelper.TeklaConvert
         /// <see cref="IfcProductGeometry.GlobalId"/> leads back to the Tekla object through
         /// <c>ReferenceModel.GetReferenceModelObjectByExternalGuid</c>, and <see cref="IfcProductGeometry.Placement"/>
         /// is the product's own frame, carried into the current work plane as well. A file that has not been read yet is
-        /// read by this call (7 to 11 s for a 115 MB Tekla model), with no progress and no way to cancel: to have those,
+        /// read by this call (6 to 9 s for the 114 MB B5F_steel_BF.ifc), with no progress and no way to cancel: to have those,
         /// read it first with <see cref="IfcStoreCache.GetOrCreate(string, IProgress{IfcConvertProgress}, System.Threading.CancellationToken)"/>
         /// on the path <see cref="ReferenceModelConvert.GetIfcFilePath"/> gives, and this call finds it in the cache.
         /// </remarks>

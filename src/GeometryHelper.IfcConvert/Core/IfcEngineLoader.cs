@@ -40,12 +40,14 @@ namespace GeometryHelper.IfcConvert.Core
         /// The folder that holds the engine files, as a full path or one relative to the current folder at the time of
         /// the call. It is not checked to exist: a host may put the files there after registering.
         /// </param>
-        /// <exception cref="ArgumentNullException">Thrown when <paramref name="directory"/> is null or blank.</exception>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="directory"/> is null or blank, as the path of
+        /// <see cref="IfcStoreCache"/> is.</exception>
         /// <remarks>
         /// Registering a folder twice, in any spelling of its path (letter case, <c>/</c> or <c>\</c>, a closing
-        /// separator), changes nothing. Folders registered one after another are tried in that order, and the hook is
-        /// added to <see cref="AppDomain.AssemblyResolve"/> once, however many are given. It answers only for the
-        /// engine's name: any other assembly is left to the runtime. A host that puts the 64-bit engine in
+        /// separator), changes nothing. The root of a drive keeps its separator (<c>D:\</c>, not <c>D:</c>, which would
+        /// mean the current folder of that drive). Folders registered one after another are tried in that order, and the
+        /// hook is added to <see cref="AppDomain.AssemblyResolve"/> once, however many are given. It answers only for
+        /// the engine's name: any other assembly is left to the runtime. A host that puts the 64-bit engine in
         /// <c>C:\Plugin\native</c> calls <c>IfcEngineLoader.Register(@"C:\Plugin\native")</c>.
         /// </remarks>
         public static void Register(string directory)
@@ -55,7 +57,7 @@ namespace GeometryHelper.IfcConvert.Core
                 throw new ArgumentNullException(nameof(directory));
             }
 
-            string full = Path.GetFullPath(directory.Trim()).TrimEnd('\\', '/');
+            string full = NormalizeDirectory(directory);
 
             lock (Gate)
             {
@@ -70,6 +72,17 @@ namespace GeometryHelper.IfcConvert.Core
                     _hooked = true;
                 }
             }
+        }
+
+        /// <summary>
+        /// The full path of a folder in one spelling: without a closing separator, except for a root (<c>D:\</c>,
+        /// <c>\\server\share\</c>), which is nothing without it (<c>D:</c> is the current folder of drive D).
+        /// </summary>
+        internal static string NormalizeDirectory(string directory)
+        {
+            string full = Path.GetFullPath(directory.Trim());
+            string root = Path.GetPathRoot(full);
+            return full.Length > root.Length ? full.TrimEnd('\\', '/') : full;
         }
 
         /// <summary>

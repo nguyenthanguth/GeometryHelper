@@ -154,6 +154,38 @@ namespace GeometryHelper.IfcConvert.UnitTest
         }
 
         [Fact]
+        public void ACancelWhileXbimIsStillReading_ThrowsOutOfTheRead_AndNothingAfterItIsReported()
+        {
+            WithFile(5000, (path, _) =>
+            {
+                using (var cancel = new CancellationTokenSource())
+                {
+                    // Cancelled at the first report short of the end: xBIM is in the middle of reading, and the
+                    // exception comes out of its own read, not out of the checks the constructor makes after it.
+                    var reports = new Reports(r =>
+                    {
+                        if (r.Completed < 100)
+                        {
+                            cancel.Cancel();
+                        }
+                    });
+
+                    Assert.Throws<OperationCanceledException>(() =>
+                        IfcStoreCache.GetOrCreate(path, reports, cancel.Token)
+                    );
+
+                    Assert.NotEmpty(reports.All);
+                    Assert.True(reports.All.Last().Completed < 100, "the read was given up before its end");
+                    Assert.DoesNotContain(reports.All, r => r.Completed == 100);
+                }
+
+                Assert.False(IsCached(path));
+
+                Assert.Equal(5000, IfcStoreCache.GetOrCreate(path).ProductCount);
+            });
+        }
+
+        [Fact]
         public void Converting_ReportsProductsDoneOutOfTotal_AboutOncePerHundredth_AndEndsAtTheTotal()
         {
             WithFile(500, (path, model) =>

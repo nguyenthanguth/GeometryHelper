@@ -4,12 +4,11 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // Cutting an arc in space in two.
-    /// <remarks>
-    /// An arc in the plane could be cut at a parameter or at a point and an arc in space could not, though a
-    /// whole chain of them could be. Nothing new is worked out: the centre, the radius and the plane all stay,
-    /// only the sweep is shared out between the two pieces, so the pieces put back end to end draw exactly what
-    /// went in.
-    /// </remarks>
+    //
+    // An arc in the plane could be cut at a parameter or at a point and an arc in space could not, though a
+    // whole chain of them could be. Nothing new is worked out: the centre, the radius and the plane all stay,
+    // only the sweep is shared out between the two pieces, so the pieces put back end to end draw exactly what
+    // went in.
     public static partial class Arc3
     {
         /// <summary>

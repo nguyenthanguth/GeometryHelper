@@ -4,61 +4,55 @@ using GeometryHelper.Core;
 namespace GeometryHelper.Geometry
 {
     // How far a spline is from another spline, whether they touch, where they cross and the shortest segment between them.
-    /// <remarks>
-    /// <para>
-    /// Two splines are asked about each other from either side with the same answer to the bit: the work is done from the one
-    /// that comes first in a fixed order (degree, number of control points, then the control points, weights and knots), and the
-    /// other side turns the shortest segment round and gives the same points in order along itself. The spline against itself, or
-    /// against a copy, runs along it from start to end: it is nought from it, collides with it, and crosses it nowhere.
-    /// </para>
-    /// <para>
-    /// The pieces of the two splines are cut in halves while their hulls, measured by their boxes and by the shadows of their
-    /// control points on the chord of each part and its square, are near enough to matter and they are not yet straight; each pair
-    /// that is straight to a thousandth of its size, and whose tangents can never run the same way, or that is straight to a
-    /// billionth, is measured as two segments and brought to the real curves by Newton's method. For the nearest approach the
-    /// parts are taken nearest bound first, and the cutting ends when the nearest bound left is no nearer than the best found less
-    /// a hair (a billionth of the size of the shapes, and never more than a thousandth of the distance); for the places two splines
-    /// meet, a part is left when the hulls show no meeting in it within the point tolerance. The distance is exact to rounding where
-    /// Newton's method settles, which it does wherever the curves cross or the nearest points are not parallel, and otherwise right
-    /// to that hair. A crossing at any angle, however shallow, is found by the offset of the one curve from the other along its
-    /// normal, which changes sign where they cross: a line 40 long that cuts a circle spline of radius 1 000 in a chord of 0.004
-    /// meets it twice, as the <see cref="GeoCircle2"/> does. Two meetings are one place only when they are within the point
-    /// tolerance of each other.
-    /// </para>
-    /// <para>
-    /// Two spans that are both arcs of circles, as the spans of <see cref="FromArc(GeoArc2)"/> and <see cref="FromCircle(GeoCircle2)"/>
-    /// are, are met in closed form, as the two circles meet by the rule of <see cref="GeoCircle2.GetIntersections(GeoCircle2, Tolerance)"/>,
-    /// and measured as they are for the distance, where their circles, read from their control points, are known within a hundredth
-    /// of the tolerance, and a snap for the distance; flat arcs are cut as any spans are. Two circle splines nearly about one centre were cut into millions of pairs: of radius
-    /// 100 000 and 100 000.0005 with their centres 0.01 apart they took 16 s, gave no crossing and were 4.8E-5 apart; they cross at
-    /// (-4 999.995, 99 874.922) and (-4 999.995, -99 874.922), as the circles do, and are nought apart, in a third of a millisecond. Two
-    /// circles of radius 1 000 and 1 000.00002 with their centres 1E-4 apart are one circle at a tolerance of a thousandth, as the circles
-    /// read them, and give no place, and at a tolerance of a hundred-thousandth cross at (-200, 979.8) and (-200, -979.8) at an angle of 1E-7.
-    /// </para>
-    /// <para>
-    /// Where two splines stay within the point tolerance of each other, and level (their distance changing by no more than half the
-    /// tolerance) for a quarter of the size of the smaller, seen from both of them, they lie along each other, as two circles
-    /// 0.0005 apart do, or a spline and a curve fitted to it: no place is given in the stretch, since the places there would be where
-    /// the rounding of the numbers has them cross, the distance is the gap and no less (0.0005 for the circles), and they collide.
-    /// A stretch that either leaves by more than the tolerance, as a dart of a polyline 2E-4 off a line going out a unit and back
-    /// does, is cut out and the stretch cut in two there, and the crossings at the dart's edges are given. A sign change of the
-    /// offset inside a stretch, by more than a hundredth of the tolerance to each side, is a crossing and is given. A touch, whose
-    /// distance goes from nought to the tolerance and past it within a few units, and a crossing at any angle, are not level, and are
-    /// places. A spline fitted through 37 points of a quarter circle of radius 1 000 gives its true crossings against a
-    /// <see cref="GeoArc2"/> of that arc, which is solved exactly (72 of them, the fit being off the arc a little between its
-    /// points), and is along the arc spline of it (<see cref="FromArc(GeoArc2)"/>), where only the crossings that go more than a
-    /// hundredth of the tolerance to each side are given (10, in the first and last tenth of the fit). The cutting for the least distance is
-    /// bounded: past 40 000 pairs of parts in one question, the curves are looked at at 128 points and the least of them brought to the
-    /// real curves, and the answer is the best found. What is promised then is that it is the distance of a real pair of points, so
-    /// the truth lies between it and the nearest bound left, and one Debug line gives both (<see cref="GeometryHelperLog"/>); a
-    /// meeting not yet found is not in the answer. Two splines a hair apart and side by side for 6 000 take 0.15 s. Short of
-    /// the budget a crossing is never passed over for a nearer approach found first. The cutting for the places is bounded at two million pairs
-    /// and logs one Debug line past it; nothing built in the tests reaches it, and two splines that stay within the tolerance of
-    /// each other for a long stretch and are not level there, or hug each other for less than a quarter of the size at a distance
-    /// that makes every part of the one a near match for hundreds of the other, could. The size is how far the control points of the
-    /// smaller reach from its first, the same however the two are turned.
-    /// </para>
-    /// </remarks>
+    //
+    // Two splines are asked about each other from either side with the same answer to the bit: the work is done from the one
+    // that comes first in a fixed order (degree, number of control points, then the control points, weights and knots), and the
+    // other side turns the shortest segment round and gives the same points in order along itself. The spline against itself, or
+    // against a copy, runs along it from start to end: it is nought from it, collides with it, and crosses it nowhere.
+    //
+    // The pieces of the two splines are cut in halves while their hulls, measured by their boxes and by the shadows of their
+    // control points on the chord of each part and its square, are near enough to matter and they are not yet straight; each pair
+    // that is straight to a thousandth of its size, and whose tangents can never run the same way, or that is straight to a
+    // billionth, is measured as two segments and brought to the real curves by Newton's method. For the nearest approach the
+    // parts are taken nearest bound first, and the cutting ends when the nearest bound left is no nearer than the best found less
+    // a hair (a billionth of the size of the shapes, and never more than a thousandth of the distance); for the places two splines
+    // meet, a part is left when the hulls show no meeting in it within the point tolerance. The distance is exact to rounding where
+    // Newton's method settles, which it does wherever the curves cross or the nearest points are not parallel, and otherwise right
+    // to that hair. A crossing at any angle, however shallow, is found by the offset of the one curve from the other along its
+    // normal, which changes sign where they cross: a line 40 long that cuts a circle spline of radius 1 000 in a chord of 0.004
+    // meets it twice, as the GeoCircle2 does. Two meetings are one place only when they are within the point
+    // tolerance of each other.
+    //
+    // Two spans that are both arcs of circles, as the spans of FromArc(GeoArc2) and FromCircle(GeoCircle2)
+    // are, are met in closed form, as the two circles meet by the rule of GeoCircle2.GetIntersections(GeoCircle2, Tolerance),
+    // and measured as they are for the distance, where their circles, read from their control points, are known within a hundredth
+    // of the tolerance, and a snap for the distance; flat arcs are cut as any spans are. Two circle splines nearly about one centre were cut into millions of pairs: of radius
+    // 100 000 and 100 000.0005 with their centres 0.01 apart they took 16 s, gave no crossing and were 4.8E-5 apart; they cross at
+    // (-4 999.995, 99 874.922) and (-4 999.995, -99 874.922), as the circles do, and are nought apart, in a third of a millisecond. Two
+    // circles of radius 1 000 and 1 000.00002 with their centres 1E-4 apart are one circle at a tolerance of a thousandth, as the circles
+    // read them, and give no place, and at a tolerance of a hundred-thousandth cross at (-200, 979.8) and (-200, -979.8) at an angle of 1E-7.
+    //
+    // Where two splines stay within the point tolerance of each other, and level (their distance changing by no more than half the
+    // tolerance) for a quarter of the size of the smaller, seen from both of them, they lie along each other, as two circles
+    // 0.0005 apart do, or a spline and a curve fitted to it: no place is given in the stretch, since the places there would be where
+    // the rounding of the numbers has them cross, the distance is the gap and no less (0.0005 for the circles), and they collide.
+    // A stretch that either leaves by more than the tolerance, as a dart of a polyline 2E-4 off a line going out a unit and back
+    // does, is cut out and the stretch cut in two there, and the crossings at the dart's edges are given. A sign change of the
+    // offset inside a stretch, by more than a hundredth of the tolerance to each side, is a crossing and is given. A touch, whose
+    // distance goes from nought to the tolerance and past it within a few units, and a crossing at any angle, are not level, and are
+    // places. A spline fitted through 37 points of a quarter circle of radius 1 000 gives its true crossings against a
+    // GeoArc2 of that arc, which is solved exactly (72 of them, the fit being off the arc a little between its
+    // points), and is along the arc spline of it (FromArc(GeoArc2)), where only the crossings that go more than a
+    // hundredth of the tolerance to each side are given (10, in the first and last tenth of the fit). The cutting for the least distance is
+    // bounded: past 40 000 pairs of parts in one question, the curves are looked at at 128 points and the least of them brought to the
+    // real curves, and the answer is the best found. What is promised then is that it is the distance of a real pair of points, so
+    // the truth lies between it and the nearest bound left, and one Debug line gives both (GeometryHelperLog); a
+    // meeting not yet found is not in the answer. Two splines a hair apart and side by side for 6 000 take 0.15 s. Short of
+    // the budget a crossing is never passed over for a nearer approach found first. The cutting for the places is bounded at two million pairs
+    // and logs one Debug line past it; nothing built in the tests reaches it, and two splines that stay within the tolerance of
+    // each other for a long stretch and are not level there, or hug each other for less than a quarter of the size at a distance
+    // that makes every part of the one a near match for hundreds of the other, could. The size is how far the control points of the
+    // smaller reach from its first, the same however the two are turned.
     public sealed partial class GeoSpline2
     {
         #region Against another spline

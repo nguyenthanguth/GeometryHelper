@@ -5,12 +5,14 @@ namespace GeometryHelper.IfcConvert.Core
     /// </summary>
     /// <remarks>
     /// A file is read in two phases, one after the other: <see cref="IfcConvertPhase.Opening"/>, in percent of the file,
-    /// then <see cref="IfcConvertPhase.Converting"/>, in products. A 115 MB Tekla model of 21 000 products reports about a
-    /// hundred times in each: the opening in whole percents, the conversion each time another hundredth of the products
-    /// is done, and the last report of a phase has <see cref="Completed"/> equal to <see cref="Total"/>. On a file
-    /// converted on every core at once the reports of the conversion come from several threads, one at a time and with
-    /// <see cref="Completed"/> only growing. Wrap the receiving side in <c>Progress&lt;T&gt;</c>, which posts to the
-    /// thread it was made on, to update a window.
+    /// then <see cref="IfcConvertPhase.Converting"/>, in products. The opening reports each new whole percent, 101 times
+    /// at most, from 0 to 100 (the 29 MB steel_BF.ifc reported 101 times, the 114 MB B5F_steel_BF.ifc 100). The
+    /// conversion reports each time another hundredth of the products is done: from 200 products up that is 100 to 150
+    /// reports (the 21,754 products of steel_BF.ifc reported 101 times), and a model of fewer than 200 products reports
+    /// after each product. The last report of a phase has <see cref="Completed"/> equal to <see cref="Total"/>. On a
+    /// file converted on every core at once the reports of the conversion come from several threads, one at a time and
+    /// with <see cref="Completed"/> only growing. Wrap the receiving side in <c>Progress&lt;T&gt;</c>, which posts to
+    /// the thread it was made on, to update a window.
     /// </remarks>
     public sealed class IfcConvertProgress
     {

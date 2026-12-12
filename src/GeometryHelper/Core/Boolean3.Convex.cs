@@ -5,13 +5,12 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Core
 {
     // The region two convex bodies share, found by clipping one by the faces of the other.
-    /// <remarks>
-    /// Two convex bodies share at most one region, and it is convex: what is left of the first once everything
-    /// in front of each face of the second is cut away. Clipping each face against a plane, and capping the cut,
-    /// costs a pass over the corners per face of the second body, where the general boolean cuts the first into
-    /// cells by every plane of both and sorts the cells. A round bar crossing another is the common case in a
-    /// model: a reinforcing cage, a mesh, bolts through plates' clearance.
-    /// </remarks>
+    //
+    // Two convex bodies share at most one region, and it is convex: what is left of the first once everything
+    // in front of each face of the second is cut away. Clipping each face against a plane, and capping the cut,
+    // costs a pass over the corners per face of the second body, where the general boolean cuts the first into
+    // cells by every plane of both and sorts the cells. A round bar crossing another is the common case in a
+    // model: a reinforcing cage, a mesh, bolts through plates' clearance.
     public static partial class Boolean3
     {
         /// <summary>

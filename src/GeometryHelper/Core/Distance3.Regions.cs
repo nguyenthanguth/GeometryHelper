@@ -6,25 +6,21 @@ namespace GeometryHelper.Core
 {
     // Measuring two flat regions in space against each other, a region or a ray against a plane, a segment, a chain or a
     // ray against a face, a ray against a polygon, a ray or a chain, a body against a face, and a box against those.
-    /// <remarks>
-    /// <para>
-    /// Two shapes that truly meet are nought apart, a rim counting as meeting, and otherwise the distance is the gap,
-    /// measured exactly: the least of every edge of the first against the second and every edge of the second against
-    /// the first, a ray standing in for an edge. Nothing widens a shape by the point tolerance, so two regions in one plane
-    /// 0.0005 apart are 0.0005 apart, and a region hovering 0.0003 over another is 0.0003 from it; they
-    /// <see cref="Collision3">collide</see> exactly where that gap is within the point tolerance.
-    /// </para>
-    /// <para>
-    /// A plane is measured by the heights of the corners, as a chain is
-    /// (<see cref="DistanceTo(GeoPolyline3, GeoPlane3, Tolerance)"/>): nought where it touches, otherwise the height of
-    /// the nearest corner. A body is read solid through, as it is against a polygon. A box is read through its body: each
-    /// answer about a box is the answer about <see cref="GeoObb3.ToSolid"/>, or about <c>ToObb().ToSolid()</c> for an
-    /// axis-aligned one, so an empty axis-aligned box is refused, as <see cref="DistanceTo(GeoPolyline3, GeoAabb3)"/>
-    /// refuses it. A box flat on some axis, or no thicker than the point tolerance on two, has no body and is read as the
-    /// shape it has become: flat on one axis its rectangle, on two its segment, on all three its point. A box 100 by 100 by
-    /// 0 is 20 from a triangle lying 20 over it.
-    /// </para>
-    /// </remarks>
+    //
+    // Two shapes that truly meet are nought apart, a rim counting as meeting, and otherwise the distance is the gap,
+    // measured exactly: the least of every edge of the first against the second and every edge of the second against
+    // the first, a ray standing in for an edge. Nothing widens a shape by the point tolerance, so two regions in one plane
+    // 0.0005 apart are 0.0005 apart, and a region hovering 0.0003 over another is 0.0003 from it; they
+    // collide exactly where that gap is within the point tolerance.
+    //
+    // A plane is measured by the heights of the corners, as a chain is
+    // (DistanceTo(GeoPolyline3, GeoPlane3, Tolerance)): nought where it touches, otherwise the height of
+    // the nearest corner. A body is read solid through, as it is against a polygon. A box is read through its body: each
+    // answer about a box is the answer about GeoObb3.ToSolid, or about ToObb().ToSolid() for an
+    // axis-aligned one, so an empty axis-aligned box is refused, as DistanceTo(GeoPolyline3, GeoAabb3)
+    // refuses it. A box flat on some axis, or no thicker than the point tolerance on two, has no body and is read as the
+    // shape it has become: flat on one axis its rectangle, on two its segment, on all three its point. A box 100 by 100 by
+    // 0 is 20 from a triangle lying 20 over it.
     public static partial class Distance3
     {
         #region A segment, a chain and a ray against a face, and a ray against a polygon

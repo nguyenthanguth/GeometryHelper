@@ -4,21 +4,18 @@ using GeometryHelper.Internal.Nurbs;
 namespace GeometryHelper.Geometry
 {
     // How far a spline is from a point, and whether a point lies on it, and how far it is from every other shape in the plane.
-    /// <remarks>
-    /// <para>
-    /// A shape is read as the other curves read it: a closed one, a polygon, a rectangle, a triangle, a face, a circle, an ellipse or a
-    /// curved loop, is a region, and a spline inside it is nought from it; the spline itself is a curve, with no inside. The distance
-    /// is nought only where the two truly meet, a crossing or a touch found to rounding, and otherwise the gap, measured exactly:
-    /// it is never read through the tolerance. The pairs with a segment, a ray, a line without ends, an arc or a circle are solved
-    /// as polynomials, to rounding; with an ellipse or another spline the nearest approach is found by cutting both in halves while
-    /// their hulls are near enough to matter, and bringing the nearest pair to rounding by Newton's method. The parts are taken
-    /// nearest bound first, and the cutting ends when the nearest bound left is no nearer than the best found less a hair, the
-    /// hair being a billionth of the size of the shapes (0.001 at a size of a million) and never more than a thousandth of the
-    /// distance itself, so a distance of 0.0009 at a million is never read above the point tolerance; the answer is that of a
-    /// real pair of points, no nearer than the truth and within the hair of it, and to rounding wherever Newton's method settles,
-    /// which is wherever the curves cross or the nearest points are not parallel.
-    /// </para>
-    /// </remarks>
+    //
+    // A shape is read as the other curves read it: a closed one, a polygon, a rectangle, a triangle, a face, a circle, an ellipse or a
+    // curved loop, is a region, and a spline inside it is nought from it; the spline itself is a curve, with no inside. The distance
+    // is nought only where the two truly meet, a crossing or a touch found to rounding, and otherwise the gap, measured exactly:
+    // it is never read through the tolerance. The pairs with a segment, a ray, a line without ends, an arc or a circle are solved
+    // as polynomials, to rounding; with an ellipse or another spline the nearest approach is found by cutting both in halves while
+    // their hulls are near enough to matter, and bringing the nearest pair to rounding by Newton's method. The parts are taken
+    // nearest bound first, and the cutting ends when the nearest bound left is no nearer than the best found less a hair, the
+    // hair being a billionth of the size of the shapes (0.001 at a size of a million) and never more than a thousandth of the
+    // distance itself, so a distance of 0.0009 at a million is never read above the point tolerance; the answer is that of a
+    // real pair of points, no nearer than the truth and within the hair of it, and to rounding wherever Newton's method settles,
+    // which is wherever the curves cross or the nearest points are not parallel.
     public sealed partial class GeoSpline2
     {
         /// <summary>

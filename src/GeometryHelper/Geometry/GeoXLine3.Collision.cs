@@ -5,12 +5,11 @@ using GeometryHelper.Core;
 namespace GeometryHelper.Geometry
 {
     // Whether an infinite line touches another shape in space.
-    /// <remarks>
-    /// A closed shape is read as filled: a line reaching its material collides with it. The line through (50, 50, 10) along X
-    /// runs through the box 100 by 100 by 20 with a corner at the origin and collides with it; the line through (-50, 150, 10)
-    /// along X passes beside it and does not. Two shapes touch where the exact gap between them is no more than the point
-    /// tolerance, so a line 0.0005 above the top of the box touches it and one 0.002 above does not.
-    /// </remarks>
+    //
+    // A closed shape is read as filled: a line reaching its material collides with it. The line through (50, 50, 10) along X
+    // runs through the box 100 by 100 by 20 with a corner at the origin and collides with it; the line through (-50, 150, 10)
+    // along X passes beside it and does not. Two shapes touch where the exact gap between them is no more than the point
+    // tolerance, so a line 0.0005 above the top of the box touches it and one 0.002 above does not.
     public readonly partial struct GeoXLine3
     {
         /// <summary>

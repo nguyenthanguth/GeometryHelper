@@ -4,24 +4,24 @@ using Xunit;
 namespace GeometryHelper.IfcConvert.UnitTest
 {
     /// <summary>
-    /// <see cref="IfcConvertOptions.TeklaDefault"/> is what <c>GeometryHelper.TeklaConvert</c> reads <c>null</c> options
+    /// <see cref="IfcConvertOptions.CreateTeklaDefault"/> is what <c>GeometryHelper.TeklaConvert</c> reads <c>null</c> options
     /// as: the parts of an assembly kept, openings uncut, and nothing else different from a new instance.
     /// </summary>
-    public class TeklaDefaultOptionsTests
+    public class CreateTeklaDefaultTests
     {
         [Fact]
-        public void TeklaDefault_KeepsAggregatedPartsAndLeavesOpeningsUncut()
+        public void CreateTeklaDefault_KeepsAggregatedPartsAndLeavesOpeningsUncut()
         {
-            IfcConvertOptions options = IfcConvertOptions.TeklaDefault;
+            IfcConvertOptions options = IfcConvertOptions.CreateTeklaDefault();
 
             Assert.True(options.IncludeAggregatedParts);
             Assert.False(options.ApplyVoids);
         }
 
         [Fact]
-        public void TeklaDefault_DiffersFromANewInstanceInAggregatedPartsAlone()
+        public void CreateTeklaDefault_DiffersFromANewInstanceInAggregatedPartsAlone()
         {
-            IfcConvertOptions tekla = IfcConvertOptions.TeklaDefault;
+            IfcConvertOptions tekla = IfcConvertOptions.CreateTeklaDefault();
             IfcConvertOptions plain = new IfcConvertOptions();
 
             Assert.NotEqual(plain.IncludeAggregatedParts, tekla.IncludeAggregatedParts);
@@ -36,13 +36,13 @@ namespace GeometryHelper.IfcConvert.UnitTest
         }
 
         [Fact]
-        public void TeklaDefault_IsANewInstanceEachTime()
+        public void CreateTeklaDefault_IsANewInstanceEachTime()
         {
-            IfcConvertOptions first = IfcConvertOptions.TeklaDefault;
+            IfcConvertOptions first = IfcConvertOptions.CreateTeklaDefault();
             first.ApplyVoids = true;
             first.SkipNames.Add("Bolt assembly");
 
-            IfcConvertOptions second = IfcConvertOptions.TeklaDefault;
+            IfcConvertOptions second = IfcConvertOptions.CreateTeklaDefault();
 
             Assert.NotSame(first, second);
             Assert.False(second.ApplyVoids);
