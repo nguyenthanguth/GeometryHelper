@@ -18,6 +18,14 @@ namespace GeometryHelper.Dwg
         /// <summary>The versions written: AC1015 (R2000), AC1018 (R2004), AC1021 (R2007), AC1024 (R2010), AC1027 (R2013) and AC1032 (R2018).</summary>
         public static readonly string[] Versions = { "AC1015", "AC1018", "AC1021", "AC1024", "AC1027", "AC1032" };
 
+        /// <summary>
+        /// The library version written into the <c>AcDb:AppInfo</c> section of the file the calling thread writes; null
+        /// (the default) writes the version of this assembly. A test that pins the bytes of a file sets it so a version
+        /// bump does not change them.
+        /// </summary>
+        [ThreadStatic]
+        internal static string AppVersionOverride;
+
         private static readonly byte[] HeaderStart =
         {
             0xCF,
@@ -2017,7 +2025,7 @@ namespace GeometryHelper.Dwg
 
         private static byte[] AppInfo()
         {
-            string version = typeof(DwgFileWriter).Assembly.GetName().Version.ToString();
+            string version = AppVersionOverride ?? typeof(DwgFileWriter).Assembly.GetName().Version.ToString();
             var info = new MemoryStream();
             Long(info, 3);
             Unicode(info, "AppInfoDataList");

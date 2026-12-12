@@ -50,6 +50,30 @@ namespace GeometryHelper.UnitTest.Dwg
             }
         }
 
+        /// <summary>
+        /// The library version the pinned hashes were captured with. The writer puts its version in the AcDb:AppInfo
+        /// section, so the hashes are computed with that version fixed, not the one built.
+        /// </summary>
+        private const string PinnedVersion = "13.17.3.0";
+
+        private static string PinnedSha256(DxfDatabase database, string targetVersion, bool throughText)
+        {
+            string before = DwgFileWriter.AppVersionOverride;
+            DwgFileWriter.AppVersionOverride = PinnedVersion;
+            try
+            {
+                return Sha256(
+                    throughText
+                        ? DwgWriter.ToDwg(database.ToText(), targetVersion)
+                        : DwgWriter.ToDwg(database, targetVersion)
+                );
+            }
+            finally
+            {
+                DwgFileWriter.AppVersionOverride = before;
+            }
+        }
+
         private static DxfDatabase EditedCurves()
         {
             DxfDatabase database = Fixture("curves_AC1032");
@@ -92,8 +116,8 @@ namespace GeometryHelper.UnitTest.Dwg
         public void GoldenSha256_MatchesIdentically(string name, string targetVersion, string expectedSha256)
         {
             DxfDatabase database = Fixture(name);
-            Assert.Equal(expectedSha256, Sha256(DwgWriter.ToDwg(database, targetVersion)));
-            Assert.Equal(expectedSha256, Sha256(DwgWriter.ToDwg(database.ToText(), targetVersion)));
+            Assert.Equal(expectedSha256, PinnedSha256(database, targetVersion, false));
+            Assert.Equal(expectedSha256, PinnedSha256(database, targetVersion, true));
         }
 
         [Theory]
@@ -104,8 +128,8 @@ namespace GeometryHelper.UnitTest.Dwg
         public void EditedCurvesGoldenSha256_MatchesIdentically(string targetVersion, string expectedSha256)
         {
             DxfDatabase database = EditedCurves();
-            Assert.Equal(expectedSha256, Sha256(DwgWriter.ToDwg(database, targetVersion)));
-            Assert.Equal(expectedSha256, Sha256(DwgWriter.ToDwg(database.ToText(), targetVersion)));
+            Assert.Equal(expectedSha256, PinnedSha256(database, targetVersion, false));
+            Assert.Equal(expectedSha256, PinnedSha256(database, targetVersion, true));
         }
 
         private static void AssertSameDwg(DxfDatabase database, string targetVersion, string templateDescription = null)
