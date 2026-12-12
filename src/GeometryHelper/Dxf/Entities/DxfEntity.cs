@@ -2471,6 +2471,17 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // Each part takes the polyline's extended data, its hyperlinks (PE_URL) among it, as AutoCAD's Explode gives it.
+            IReadOnlyList<DxfTypedValue> data = XData;
+
+            if (data.Count > 0)
+            {
+                foreach (DxfEntity part in parts)
+                {
+                    part.WriteXData(data, false);
+                }
+            }
+
             return parts;
         }
 

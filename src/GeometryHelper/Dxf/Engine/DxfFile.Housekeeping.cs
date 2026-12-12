@@ -114,7 +114,8 @@ namespace GeometryHelper.Dxf
         /// attributes among them, the layer (8), the linetype (6), the text style of a text or of a cell of a table (7), the
         /// dimension style of a dimension, a leader or a tolerance (3) and the block of an INSERT, a dimension or a table (2),
         /// outside the groups of the applications, the arrow an override of a dimension of R12 names by name (1070 5, 6 or 7,
-        /// then 1000 the block's name) and the layers a viewport freezes (331, or 1003 of its extended data before R2000); a
+        /// then 1000 the block's name), the layers a viewport freezes (331) and each layer the extended data of any record names
+        /// (1003, which AutoCAD keeps from a purge); a
         /// layer's and a multiline style's linetype (6), the text style of a table style (7) and the arrow blocks of a
         /// dimension style, of any version (5, 6, 7); and the records the header names (<c>$CLAYER</c>, <c>$CELTYPE</c>,
         /// <c>$TEXTSTYLE</c>, <c>$DIMSTYLE</c>, <c>$DIMBLK</c>, <c>$CMLSTYLE</c> and their kin). Apart from the counts, every
@@ -148,8 +149,7 @@ namespace GeometryHelper.Dxf
                         && HandleOf(record, out ulong recHandle)
                         && layerStates.Contains(recHandle);
 
-                    // A viewport freezes layers by handle (331), held hard as AutoCAD holds them; before R2000 by name (1003 of its
-                    // extended data).
+                    // A viewport freezes layers by handle (331), held hard as AutoCAD holds them.
                     bool viewport = entities && type == "VIEWPORT";
 
                     for (int i = 1; i < pairs.Count; i++)
@@ -177,7 +177,7 @@ namespace GeometryHelper.Dxf
                                 uses.Handle(handle);
                                 uses.Pointed(handle);
                             }
-                            else if (code == 1003 && viewport && !Supports(1015))
+                            else if (code == 1003)
                             {
                                 uses.Name("LAYER", DxfReader.NameOf(Text(record, pairs[i])).Trim());
                             }

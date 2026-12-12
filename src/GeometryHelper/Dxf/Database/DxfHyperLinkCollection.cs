@@ -19,7 +19,9 @@ namespace GeometryHelper.Dxf
     /// <para>
     /// A hyperlink read from the collection is a copy: one changed is written by setting it back, <c>links[0] = link</c>.
     /// The extended data a file gives in braces beyond the description and the sub-location, as AutoCAD's own flags, is read
-    /// past and not written again.
+    /// past and kept with the hyperlink: it is written again as it was while the hyperlink's description and sub-location are
+    /// as they were read (one added or taken out beside it leaves it be), and dropped when either is changed, the hyperlink
+    /// then being written afresh.
     /// </para>
     /// </remarks>
     public sealed class DxfHyperLinkCollection : IEnumerable<DxfHyperLink>
@@ -169,9 +171,33 @@ namespace GeometryHelper.Dxf
             DxfHyperLink last = null;
             int depth = 0;
             int texts = 0;
+            int after = 0;
 
-            for (int i = 1; i < data.Count; i++)
+            for (int i = 1; i <= data.Count; i++)
             {
+                // The groups after a hyperlink's address, up to the next address, are kept with it.
+                if (i == data.Count || (depth == 0 && data[i].TypeCode == 1000))
+                {
+                    if (last != null && i > after)
+                    {
+                        var rest = new List<DxfTypedValue>(i - after);
+
+                        for (int g = after; g < i; g++)
+                        {
+                            rest.Add(data[g]);
+                        }
+
+                        last.Keep(rest);
+                    }
+
+                    if (i == data.Count)
+                    {
+                        break;
+                    }
+
+                    after = i + 1;
+                }
+
                 DxfTypedValue group = data[i];
 
                 if (group.TypeCode == 1002)
@@ -226,6 +252,15 @@ namespace GeometryHelper.Dxf
             foreach (DxfHyperLink link in links)
             {
                 data.Add(new DxfTypedValue(1000, link.Name));
+
+                // A hyperlink read from a file, its text unchanged, is written as it was read, its flags in the braces too.
+                IReadOnlyList<DxfTypedValue> kept = link.KeptGroups();
+
+                if (kept != null)
+                {
+                    data.AddRange(kept);
+                    continue;
+                }
 
                 if (link.Description.Length == 0 && link.SubLocation.Length == 0)
                 {

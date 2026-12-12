@@ -1620,7 +1620,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets the lines and arcs the polyline breaks into, as AutoCAD's <c>Explode</c>: a LINE for each straight segment and an
-        /// ARC for each bulged one, in its order, in the plane of its normal at its elevation, each with its look and thickness;
+        /// ARC for each bulged one, in its order, in the plane of its normal at its elevation, each with its look, thickness and extended data (its hyperlinks among it);
         /// its widths left out, as AutoCAD leaves them out, and a segment of no length too. A closed square of side 10 with one
         /// side bulged by 1 comes out as three lines and a half circle, and a donut, two vertices 10 apart each bulged by 1 and
         /// closed, as two half circles of radius 5. Each LINE and ARC is on the polyline's

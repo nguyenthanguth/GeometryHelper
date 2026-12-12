@@ -153,16 +153,16 @@ namespace GeometryHelper.UnitTest.Dxf
                 line.XData = new[] { new DxfTypedValue(1001, "GHAPP"), new DxfTypedValue(1002, "bad") }
             );
 
-            // Measured AutoCAD 2021 xdsize boundary: 65 strings of 250 chars (3 + 65 * 503 = 32698 <= 32767)
-            // is accepted by AutoCAD 2021, whereas 66 strings of 250 chars (33201 > 32767) is discarded.
+            // Measured AutoCAD 2021 xdsize boundary (entmod, audit71): 32 strings of 250 chars (3 + 32 * 503 = 16099 <= 16383)
+            // are accepted, whereas 33 strings of 250 chars (16602 > 16383) give "Too much extended object data - ignored".
             string chunk = new string('A', 250);
             var fits = new List<DxfTypedValue> { new DxfTypedValue(1001, "GHAPP") };
-            for (int i = 0; i < 65; i++)
+            for (int i = 0; i < 32; i++)
             {
                 fits.Add(new DxfTypedValue(1000, chunk));
             }
             line.XData = fits;
-            Assert.Equal(66, line.GetXDataForApplication("GHAPP").Count);
+            Assert.Equal(33, line.GetXDataForApplication("GHAPP").Count);
 
             var tooBig = new List<DxfTypedValue>(fits) { new DxfTypedValue(1000, chunk) };
             Assert.Throws<ArgumentException>(() => line.XData = tooBig);

@@ -591,8 +591,10 @@ namespace GeometryHelper.Dxf
         /// Moves, turns, scales or mirrors the object's extended data by a transformation, as AutoCAD's <c>XDataTransformBy</c>:
         /// a position of the world (1011, 1021, 1031) is moved, a displacement (1012) turned and scaled but not moved, a direction
         /// (1013) turned but kept its length, a distance (1041) and a scale factor (1042) scaled by the transformation's scale, the
-        /// greatest stretch of its axes; a plain point (1010) and every other group kept, as AutoCAD keeps them. A value the
-        /// transformation leaves as it was keeps its text, and an object whose data it leaves is not written.
+        /// greatest stretch of its axes, and made negative by a mirror; a plain point (1010) and every other group kept, as
+        /// AutoCAD keeps them. A value the transformation leaves as it was keeps its text, and an object whose data it leaves is
+        /// not written. A distance of 10 and a scale factor of 2 mirrored across the X axis come out as -10 and -2, as AutoCAD's
+        /// <c>MIRROR</c> gives them, and mirrored and doubled as -20 and -4.
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
@@ -635,6 +637,13 @@ namespace GeometryHelper.Dxf
                             + transform[2, c] * transform[2, c]
                     )
                 );
+            }
+
+            // A mirror turns a distance and a scale factor negative, as AutoCAD does: the stretch takes the sign of the
+            // determinant, read on the axes as unit lengths so that a very large or small stretch cannot lose it.
+            if (ReversesHandedness(transform))
+            {
+                scale = -scale;
             }
 
             bool changed = false;
@@ -738,6 +747,36 @@ namespace GeometryHelper.Dxf
             }
 
             return changed ? data : null;
+        }
+
+        /// <summary>
+        /// Whether a transformation reverses handedness, as a mirror does: the triple product of its three axes taken as unit
+        /// vectors is negative. A transformation with an axis of no length, which flattens space, does not.
+        /// </summary>
+        private static bool ReversesHandedness(GeoTransform3 transform)
+        {
+            var axes = new double[3][];
+
+            for (int c = 0; c < 3; c++)
+            {
+                double x = transform[0, c];
+                double y = transform[1, c];
+                double z = transform[2, c];
+                double length = Math.Sqrt(x * x + y * y + z * z);
+
+                if (!(length > 0.0) || !Guard.IsFinite(length))
+                {
+                    return false;
+                }
+
+                axes[c] = new[] { x / length, y / length, z / length };
+            }
+
+            double triple =
+                axes[0][0] * (axes[1][1] * axes[2][2] - axes[1][2] * axes[2][1])
+                - axes[0][1] * (axes[1][0] * axes[2][2] - axes[1][2] * axes[2][0])
+                + axes[0][2] * (axes[1][0] * axes[2][1] - axes[1][1] * axes[2][0]);
+            return triple < 0.0;
         }
 
         /// <summary>The number of a group of extended data; nought where there is none or it is not a finite number.</summary>
@@ -880,10 +919,17 @@ namespace GeometryHelper.Dxf
         /// gives the application GHPROBE a text and a real. An application the file's table of applications does not list is
         /// added to it, as AutoCAD registers one. Data the same as the object has changes nothing.
         /// </para>
+        /// <para>
+        /// All the data of an object is limited to 16 383 <c>xdsize</c> units, as AutoCAD limits it (a string of 250 letters
+        /// costs 503, a 1001 3, a real 9): data of 16 383 units is set, and one of 16 384 is refused, where AutoCAD says "Too much
+        /// extended object data - ignored" and leaves the object as it was. Here the setter throws an
+        /// <see cref="ArgumentException"/> and leaves it as it was. Data a file already holds above the limit is read and kept as
+        /// it is, and the library's own copies and moves of it do not refuse it.
+        /// </para>
         /// </value>
         /// <exception cref="ArgumentNullException">Thrown when the groups set are null.</exception>
         /// <exception cref="ArgumentException">Thrown when the groups set do not begin with a 1001, have a code outside 1000 to
-        /// 1071, or name an application with no name.</exception>
+        /// 1071, name an application with no name, or bring the object's data above 16 383 <c>xdsize</c> units.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the object is erased, or is model or paper space of a file
         /// that has no record of it, as one of R12 with no block of it.</exception>
         public IReadOnlyList<DxfTypedValue> XData
@@ -907,7 +953,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Writes extended data application by application, as <see cref="XData"/> does. When <paramref name="validate"/> is
         /// true (the public setter), checks DXF extended-data group codes, leading 1001, and for each application changed or
-        /// added by the caller checks its APPID name, balanced 1002 braces and the 32 767 xdsize-unit cap; when false (the
+        /// added by the caller checks its APPID name, balanced 1002 braces and the 16 383 xdsize-unit cap; when false (the
         /// library's own rewrites and copies of file-read data), preserves pre-existing file data such as an unmatched 1002 '{'
         /// that AutoCAD 2021 opens.
         /// </summary>
@@ -1221,7 +1267,7 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
-        private const int MaxXDataSize = 32767;
+        private const int MaxXDataSize = 16383;
 
         /// <summary>Whether a DXF group code is a valid extended-data code as AutoCAD 2021 accepts it.</summary>
         private static bool IsValidXDataCode(int code) =>
@@ -1234,7 +1280,7 @@ namespace GeometryHelper.Dxf
             || code == 1071;
 
         /// <summary>
-        /// The size AutoCAD 2021 reports via <c>(xdsize)</c> for an object's extended data against its 32 767 xdsize-unit
+        /// The size AutoCAD 2021 reports via <c>(xdsize)</c> for an object's extended data against its 16 383 xdsize-unit
         /// DXF limit (UTF-16 strings count <c>2 * length + 3</c>; per-code costs measured in AutoCAD 2021 <c>accoreconsole</c>).
         /// </summary>
         private static long XDataSize(IReadOnlyList<DxfTypedValue> groups)
