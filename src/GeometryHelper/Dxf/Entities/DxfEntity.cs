@@ -821,8 +821,8 @@ namespace GeometryHelper.Dxf
         /// Moves, turns, scales or mirrors the entity by a transformation, as AutoCAD's <c>TransformBy</c> does: its record is
         /// written anew with the new geometry, its look kept, and its extended data moved with it in the same writing, as
         /// <see cref="DxfDBObject.XDataTransformBy"/> moves it: a world position (1011) moved, a displacement (1012) and a
-        /// direction (1013) turned, a distance (1041) and a scale factor (1042) scaled. An entity with none of those keeps its
-        /// extended data's bytes. Each class moves its own geometry as its page says.
+        /// direction (1013) turned, a distance (1041) and a scale factor (1042) scaled, and made negative by a mirror. An entity
+        /// with none of those keeps its extended data's bytes. Each class moves its own geometry as its page says.
         /// </summary>
         /// <param name="transform">The transformation.</param>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
@@ -2468,6 +2468,17 @@ namespace GeometryHelper.Dxf
                     case GeoCircle3 _:
                         parts.Add(PartOn(shape, normal, look, thickness));
                         break;
+                }
+            }
+
+            // Each part takes the polyline's extended data, its hyperlinks (PE_URL) among it, as AutoCAD's Explode gives it.
+            IReadOnlyList<DxfTypedValue> data = XData;
+
+            if (data.Count > 0)
+            {
+                foreach (DxfEntity part in parts)
+                {
+                    part.WriteXData(data, false);
                 }
             }
 

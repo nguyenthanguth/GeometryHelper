@@ -1795,9 +1795,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the lines and arcs the polyline breaks into, as AutoCAD's <c>Explode</c>: a LINE for each straight segment and an
         /// ARC for each bulged one, in its order, as <see cref="DxfReader"/> draws it (one fitted to a curve or a spline through
-        /// the vertices it is drawn through), each with its look and thickness; its widths left out, as AutoCAD leaves them out,
-        /// and a segment of no length too. Each LINE and ARC is on the polyline's <see cref="Normal"/>, as AutoCAD gives it the
-        /// polyline's, so that its wall stands up the same way.
+        /// the vertices it is drawn through), each with its look, thickness and extended data (its hyperlinks among it); its
+        /// widths left out, as AutoCAD leaves them out, and a segment of no length too. Each LINE and ARC is on the polyline's
+        /// <see cref="Normal"/>, as AutoCAD gives it the polyline's, so that its wall stands up the same way.
         /// </summary>
         /// <returns>The entities, in no file, to be added to a drawing by <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/>.</returns>
         public override IReadOnlyList<DxfEntity> Explode()

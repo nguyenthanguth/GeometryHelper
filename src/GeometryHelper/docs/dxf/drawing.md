@@ -345,12 +345,16 @@ named in the groups given having its data replaced and one the table of applicat
 `line.XData = new[] { new DxfTypedValue(1001, "GH"), new DxfTypedValue(1000, "B-12") }`. `GetXDataForApplication("GH")`
 gives one application's. Setting `XData` checks that every group uses a valid DXF extended-data code (`1000`–`1005`,
 `1010`–`1013`, `1020`–`1023`, `1030`–`1033`, `1040`–`1042`, `1070`, `1071`), that each changed or added `1001`
-application name is a valid symbol-table name with balanced `1002` `{`/`}` control strings, and that the object's merged
-extended data stays within AutoCAD 2021's limit of 32 767 `xdsize` units. A text of extended data is read with its
-escapes as letters, as a layer's name is, so that a letter
+application name is a valid symbol-table name with balanced `1002` `{`/`}` control strings, and that the extended data
+given in one setting stays within AutoCAD 2021's limit of 16 383 `xdsize` units, as one `entmod` does (above it the
+setter throws an `ArgumentException` and leaves the data as it was; the data the object already holds does not count, so
+a second application set after a first of 16 099 units is taken; an application given twice in one call counts as its last
+copy, and one given again with the data the object already has is not counted, which is this library's choice and not
+measured in AutoCAD 2021). A text of extended data is read with its escapes as
+letters, as a layer's name is, so that a letter
 the file's code page has not, written as `\U+0110`, comes back as the letter it was set as. `XDataTransformBy` moves the
 extended data as AutoCAD moves it: a position of the world (1011) moved, a displacement (1012) turned and scaled, a direction
-(1013) turned, a distance (1041) and a scale factor (1042) scaled, a plain point (1010) kept.
+(1013) turned, a distance (1041) and a scale factor (1042) scaled and made negative by a mirror, a plain point (1010) kept.
 
 ### Groups
 

@@ -133,6 +133,8 @@ namespace GeometryHelper.Dxf
         /// any pointer of the drawing names, a soft one too, as a 330 of an XRECORD's data, is kept, as its own <c>Erase</c>
         /// refuses it, soft pointers in layer-state XRECORDs (<c>ACAD_LAYERSTATES</c>, view snapshots <c>ACAD_VIEWS_*</c> among
         /// them) aside, which AutoCAD 2021 ignores when purging and leaves dangling in the state.
+        /// A layer the extended data of any object names (a 1003 group) is kept too, as AutoCAD 2021 keeps it: a layer XLAY no
+        /// entity is on, named by a 1003 of a line on layer 0, stays after a purge of layers.
         /// </summary>
         /// <remarks>
         /// <para>
