@@ -672,7 +672,10 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private void ReadMTextColumns()
         {
-            if (!_data.Bit())
+            bool notAnnotative = _data.Bit();
+            _object.MTextNotAnnotative = notAnnotative;
+
+            if (!notAnnotative)
             {
                 return;
             }
@@ -1511,6 +1514,7 @@ namespace GeometryHelper.Dwg
             double boxHeight = R2010Plus ? double.NaN : _data.BitDouble();
             double boxWidth = R2010Plus ? double.NaN : _data.BitDouble();
             bool hookOnX = _data.Bit();
+            _object.LeaderHookOnX = hookOnX;
             bool arrow = _data.Bit();
             _data.BitShort();
             _data.Bit();
@@ -1581,7 +1585,7 @@ namespace GeometryHelper.Dwg
         /// MTEXT (<c>annotation == 0</c>), with at least two vertices whose last segment stands more than 15 degrees off the
         /// horizontal direction (<c>211</c>) either way.
         /// </summary>
-        private static bool LeaderHasHookLine(int annotation, int path, List<double[]> points, double[] horizontal)
+        internal static bool LeaderHasHookLine(int annotation, int path, List<double[]> points, double[] horizontal)
         {
             if (annotation != 0 || path != 0 || points.Count < 2)
             {

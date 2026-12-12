@@ -989,21 +989,289 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        private void WriteObjectContextHeader(DwgGroups ctx)
+        {
+            _data.BitShort(ctx.Int(70, 4));
+            _data.Bit(ctx.Int(290) != 0);
+        }
+
+        private void WriteAnnotScaleContextHeader(DwgGroups ctx, DwgGroups annot)
+        {
+            WriteObjectContextHeader(ctx);
+            H(5, annot.Handle(340));
+        }
+
         /// <summary>
         /// Writes an ACDB_TEXTOBJECTCONTEXTDATA_CLASS object (R2010+): context version (70), isDefault (290), scale
         /// soft-pointer handle (340), horizontal mode (70), rotation in radians (50), and insertion/alignment 2RD points.
         /// </summary>
-        private void WriteTextObjectContextData()
+        private void WriteTextObjectContextData() =>
+            WriteTextObjectContextData(
+                _record.Of("AcDbObjectContextData"),
+                _record.Of("AcDbAnnotScaleObjectContextData")
+            );
+
+        private void WriteTextObjectContextData(DwgGroups ctx, DwgGroups annot)
         {
-            DwgGroups ctx = _record.Of("AcDbObjectContextData");
-            DwgGroups annot = _record.Of("AcDbAnnotScaleObjectContextData");
-            _data.BitShort(ctx.Int(70, 4));
-            _data.Bit(ctx.Int(290) != 0);
-            H(5, annot.Handle(340));
+            WriteAnnotScaleContextHeader(ctx, annot);
             _data.BitShort(annot.Int(70));
             _data.BitDouble(Radians(annot.Double(50)));
             _data.RawPoint2(annot.Point(10));
             _data.RawPoint2(annot.Point(11));
+        }
+
+        private void WriteMTextObjectContextData() =>
+            WriteMTextObjectContextData(
+                _record.Of("AcDbObjectContextData"),
+                _record.Of("AcDbAnnotScaleObjectContextData")
+            );
+
+        private void WriteMTextObjectContextData(DwgGroups ctx, DwgGroups annot)
+        {
+            WriteAnnotScaleContextHeader(ctx, annot);
+            _data.BitShort(annot.Int(70, 1));
+            _data.Point3(annot.Point(10, 1.0, 0.0, 0.0));
+            _data.Point3(annot.Point(11));
+            _data.BitDouble(annot.Double(40));
+            _data.BitDouble(annot.Double(41));
+            _data.BitDouble(annot.Double(42));
+            _data.BitDouble(annot.Double(43));
+            int columnType = annot.Int(71);
+            _data.BitShort(columnType);
+
+            if (columnType != 0)
+            {
+                bool autoHeight = annot.Int(73) != 0;
+                List<string> heights = columnType == 2 && !autoHeight ? annot.Each(46) : null;
+                int columnCount = annot.Int(72);
+
+                if (columnCount == 0 && heights != null && heights.Count > 0)
+                {
+                    columnCount = heights.Count;
+                }
+
+                _data.BitLong(columnCount);
+                _data.BitDouble(annot.Double(44));
+                _data.BitDouble(annot.Double(45));
+                _data.Bit(autoHeight);
+                _data.Bit(annot.Int(74) != 0);
+
+                if (heights != null)
+                {
+                    for (int i = 0; i < columnCount; i++)
+                    {
+                        _data.BitDouble(i < heights.Count ? DwgRecord.Double(heights[i]) : 0.0);
+                    }
+                }
+            }
+        }
+
+        private void WriteMTextAttributeObjectContextData()
+        {
+            int embeddedAt = _record.Body.FindIndex(g => g.Key == 101 && g.Value.Trim() == "Embedded Object");
+            List<KeyValuePair<int, string>> outer =
+                embeddedAt < 0 ? _record.Body : _record.Body.GetRange(0, embeddedAt);
+            DwgGroups ctx = new DwgGroups(outer, "AcDbObjectContextData");
+            DwgGroups annot = new DwgGroups(outer, "AcDbAnnotScaleObjectContextData");
+            WriteTextObjectContextData(ctx, annot);
+            bool hasMText = embeddedAt >= 0 || annot.Int(290) != 0;
+            _data.Bit(hasMText);
+
+            if (!hasMText)
+            {
+                return;
+            }
+
+            // Embedded AcDbMTextObjectContextData carries a non-entity object header before its own context fields.
+            _data.BitLong(0);
+
+            if (R2004Plus)
+            {
+                _data.Bit(true);
+            }
+
+            if (R2013Plus)
+            {
+                _data.Bit(false);
+            }
+
+            H(4, 0);
+            List<KeyValuePair<int, string>> embedded =
+                embeddedAt < 0
+                    ? new List<KeyValuePair<int, string>>(0)
+                    : _record.Body.GetRange(embeddedAt + 1, _record.Body.Count - embeddedAt - 1);
+            WriteMTextObjectContextData(
+                new DwgGroups(embedded, "AcDbObjectContextData"),
+                new DwgGroups(embedded, "AcDbAnnotScaleObjectContextData")
+            );
+        }
+
+        private void WriteBlockReferenceObjectContextData()
+        {
+            DwgGroups annot = _record.Of("AcDbAnnotScaleObjectContextData");
+            WriteAnnotScaleContextHeader(_record.Of("AcDbObjectContextData"), annot);
+            _data.BitDouble(Radians(annot.Double(50)));
+            _data.Point3(annot.Point(10));
+            _data.Point3(new[] { annot.Double(41, 1.0), annot.Double(42, 1.0), annot.Double(43, 1.0) });
+        }
+
+        private void WriteHatchScaleObjectContextData()
+        {
+            WriteAnnotScaleContextHeader(
+                _record.Of("AcDbObjectContextData"),
+                _record.Of("AcDbAnnotScaleObjectContextData")
+            );
+            var hatch = new Cursor(_record.Of("AcDbHatchObjectContextData"));
+            int lines = hatch.Count(78);
+            _data.BitLong(lines);
+
+            for (int i = 0; i < lines; i++)
+            {
+                _data.BitDouble(Radians(hatch.Double(53)));
+                _data.BitDouble(hatch.Double(43));
+                _data.BitDouble(hatch.Double(44));
+                _data.BitDouble(hatch.Double(45));
+                _data.BitDouble(hatch.Double(46));
+                int dashes = hatch.Count(79);
+                _data.BitLong(dashes);
+
+                for (int j = 0; j < dashes; j++)
+                {
+                    _data.BitDouble(hatch.Double(49));
+                }
+            }
+
+            _data.BitDouble(hatch.Double(40, 1.0));
+            _data.Point3(hatch.Point(10));
+            _data.BitLong(hatch.Int(90));
+            _data.BitLong(hatch.Int(90));
+            _data.Bit(hatch.Int(290) != 0);
+        }
+
+        private void WriteHatchViewObjectContextData()
+        {
+            WriteHatchScaleObjectContextData();
+            DwgGroups view = _record.Of("AcDbHatchViewContextData");
+            H(4, view.Handle(330));
+            _data.Point3(view.Point(10, 0.0, 0.0, 1.0));
+            _data.BitDouble(Radians(view.Double(51)));
+            _data.Bit(view.Int(290) != 0);
+        }
+
+        private void WriteMLeaderObjectContextData()
+        {
+            WriteObjectContextHeader(_record.Of("AcDbObjectContextData"));
+            var groups = new List<KeyValuePair<int, string>>(_record.Of("AcDbAnnotScaleObjectContextData").All);
+            int scaleIndex = groups.FindIndex(g => g.Key == 340);
+            ulong scale = 0;
+
+            if (scaleIndex >= 0)
+            {
+                scale = DwgRecord.Hex(groups[scaleIndex].Value);
+                groups.RemoveAt(scaleIndex);
+            }
+
+            H(5, scale);
+            var context = new List<KeyValuePair<int, string>>();
+            var leaders = new List<List<KeyValuePair<int, string>>>();
+            ExtractLeaderRoots(groups, 0, groups.Count, context, leaders);
+            WriteMultiLeaderContext(new Cursor(context), leaders);
+        }
+
+        private void WriteLeaderObjectContextData()
+        {
+            WriteObjectContextHeader(_record.Of("AcDbObjectContextData"));
+            var leader = new Cursor(_record.Of("AcDbAnnotScaleObjectContextData"));
+            H(5, leader.Handle(340));
+            leader.Int(70);
+            var vertices = new List<double[]>();
+
+            while (leader.At(10))
+            {
+                vertices.Add(leader.Point(10));
+            }
+
+            _data.BitLong(vertices.Count);
+
+            foreach (double[] vertex in vertices)
+            {
+                _data.Point3(vertex);
+            }
+
+            _data.Point3(leader.At(11) ? leader.Point(11) : new[] { 1.0, 0.0, 0.0 });
+            _data.Bit(leader.Int(290) != 0);
+            _data.Point3(leader.Point(12));
+            _data.Point3(leader.Point(13));
+        }
+
+        private void WriteAlignedDimensionObjectContextData() =>
+            WriteDimensionObjectContextData(null, 0, "AcDbAlignedDimensionObjectContextData", 1);
+
+        private void WriteRadialDimensionObjectContextData() =>
+            WriteDimensionObjectContextData(null, 0, "AcDbRadialDimensionObjectContextData", 1);
+
+        private void WriteDiametricDimensionObjectContextData() =>
+            WriteDimensionObjectContextData(null, 0, "AcDbDiametricDimensionObjectContextData", 2);
+
+        private void WriteAngularDimensionObjectContextData() =>
+            WriteDimensionObjectContextData(null, 0, "AcDbAngularDimensionObjectContextData", 1);
+
+        private void WriteOrdinateDimensionObjectContextData() =>
+            WriteDimensionObjectContextData(null, 0, "AcDbOrdinateDimensionObjectContextData", 2);
+
+        private void WriteRadialDimensionLargeObjectContextData() =>
+            WriteDimensionObjectContextData(
+                "AcDbRadialDimensionObjectContextData",
+                1,
+                "AcDbRadialDimensionLargeObjectContextData",
+                2
+            );
+
+        private void WriteDimensionObjectContextData(
+            string beforeSubclass,
+            int beforePoints,
+            string subclass,
+            int points
+        )
+        {
+            WriteAnnotScaleContextHeader(
+                _record.Of("AcDbObjectContextData"),
+                _record.Of("AcDbAnnotScaleObjectContextData")
+            );
+            DwgGroups dim = _record.Of("AcDbDimensionObjectContextData");
+            H(5, _drawing.HandleOf("BLOCK_RECORD", dim.Text(2)));
+            _data.RawPoint2(dim.Point(10));
+            _data.Bit(dim.Int(294, 1) != 0);
+            _data.BitDouble(dim.Double(140));
+            _data.Bit(dim.Int(293) != 0);
+            _data.Bit(dim.Int(298) != 0);
+            _data.Bit(dim.Int(291) != 0);
+            _data.Bit(dim.Int(70) != 0);
+            _data.Bit(dim.Int(292) != 0);
+            _data.Bit(dim.Int(71) != 0);
+            _data.RawChar(dim.Int(280));
+            _data.Bit(dim.Int(295) != 0);
+            _data.Bit(dim.Int(296) != 0);
+            _data.Bit(dim.Int(297) != 0);
+
+            int code = 11;
+
+            if (beforeSubclass != null)
+            {
+                DwgGroups before = _record.Of(beforeSubclass);
+
+                for (int i = 0; i < beforePoints; i++)
+                {
+                    _data.Point3(before.Point(code++));
+                }
+            }
+
+            DwgGroups sub = _record.Of(subclass);
+
+            for (int i = 0; i < points; i++)
+            {
+                _data.Point3(sub.Point(code++));
+            }
         }
 
         /// <summary>

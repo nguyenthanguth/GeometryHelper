@@ -952,26 +952,250 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        private void ReadTextObjectContextData()
+        private void ReadAnnotScaleContextHeader()
         {
             int version = _data.BitShort();
             bool isDefault = _data.Bit();
             ulong scale = H();
-            int horizontalMode = _data.BitShort();
-            double rotation = Degrees(_data.BitDouble());
-            double[] insertion = _data.RawPoint2();
-            double[] alignment = _data.RawPoint2();
             _object.Add(100, "AcDbObjectContextData");
             _object.Add(70, version);
             _object.Add(290, isDefault ? 1 : 0);
             _object.Add(100, "AcDbAnnotScaleObjectContextData");
             _object.Add(340, scale);
+        }
+
+        private void ReadTextObjectContextData()
+        {
+            ReadAnnotScaleContextHeader();
+            int horizontalMode = _data.BitShort();
+            double rotation = Degrees(_data.BitDouble());
+            double[] insertion = _data.RawPoint2();
+            double[] alignment = _data.RawPoint2();
             _object.Add(70, horizontalMode);
             _object.Add(50, rotation);
             _object.Add(10, insertion[0]);
             _object.Add(20, insertion[1]);
             _object.Add(11, alignment[0]);
             _object.Add(21, alignment[1]);
+        }
+
+        private void ReadMTextObjectContextData()
+        {
+            ReadAnnotScaleContextHeader();
+            int attachment = _data.BitShort();
+            double[] xDirection = _data.Point3();
+            double[] insertion = _data.Point3();
+            double rectWidth = _data.BitDouble();
+            double rectHeight = _data.BitDouble();
+            double extentsWidth = _data.BitDouble();
+            double extentsHeight = _data.BitDouble();
+            int columnType = _data.BitShort();
+            _object.Add(70, attachment);
+            _object.AddPoint(10, xDirection);
+            _object.AddPoint(11, insertion);
+            _object.Add(40, rectWidth);
+            _object.Add(41, rectHeight);
+            _object.Add(42, extentsWidth);
+            _object.Add(43, extentsHeight);
+            _object.Add(71, columnType);
+
+            if (columnType != 0)
+            {
+                int columnCount = Count(_data.BitLong(), 1);
+                double columnWidth = _data.BitDouble();
+                double gutter = _data.BitDouble();
+                bool autoHeight = _data.Bit();
+                bool flowReversed = _data.Bit();
+                _object.Add(72, columnCount);
+                _object.Add(44, columnWidth);
+                _object.Add(45, gutter);
+                _object.Add(73, autoHeight ? 1 : 0);
+                _object.Add(74, flowReversed ? 1 : 0);
+
+                if (columnType == 2 && !autoHeight)
+                {
+                    int heights = Count(columnCount, 2);
+
+                    for (int i = 0; i < heights; i++)
+                    {
+                        _object.Add(46, _data.BitDouble());
+                    }
+                }
+            }
+        }
+
+        private void ReadMTextAttributeObjectContextData()
+        {
+            ReadTextObjectContextData();
+            bool hasMText = _data.Bit();
+            _object.Add(290, hasMText ? 1 : 0);
+
+            if (!hasMText)
+            {
+                return;
+            }
+
+            // Embedded AcDbMTextObjectContextData carries a non-entity object header before its own context fields.
+            int reactors = Count(_data.BitLong(), 1);
+            bool noDictionary = ReadDictionaryFlags();
+            H();
+
+            for (int i = 0; i < reactors; i++)
+            {
+                H();
+            }
+
+            if (!noDictionary)
+            {
+                H();
+            }
+
+            _object.Add(101, "Embedded Object");
+            ReadMTextObjectContextData();
+        }
+
+        private void ReadBlockReferenceObjectContextData()
+        {
+            ReadAnnotScaleContextHeader();
+            double rotation = Degrees(_data.BitDouble());
+            double[] insertion = _data.Point3();
+            double[] scaleFactors = _data.Point3();
+            _object.Add(50, rotation);
+            _object.AddPoint(10, insertion);
+            _object.Add(41, scaleFactors[0]);
+            _object.Add(42, scaleFactors[1]);
+            _object.Add(43, scaleFactors[2]);
+        }
+
+        private void ReadHatchScaleObjectContextData()
+        {
+            ReadAnnotScaleContextHeader();
+            int lines = Count(_data.BitLong(), 12);
+            _object.Add(100, "AcDbHatchObjectContextData");
+            _object.Add(78, lines);
+
+            for (int i = 0; i < lines; i++)
+            {
+                double angle = Degrees(_data.BitDouble());
+                double baseX = _data.BitDouble();
+                double baseY = _data.BitDouble();
+                double offsetX = _data.BitDouble();
+                double offsetY = _data.BitDouble();
+                int dashes = Count(_data.BitLong(), 2);
+                _object.Add(53, angle);
+                _object.Add(43, baseX);
+                _object.Add(44, baseY);
+                _object.Add(45, offsetX);
+                _object.Add(46, offsetY);
+                _object.Add(79, dashes);
+
+                for (int j = 0; j < dashes; j++)
+                {
+                    _object.Add(49, _data.BitDouble());
+                }
+            }
+
+            _object.Add(40, _data.BitDouble());
+            _object.AddPoint(10, _data.Point3());
+            _object.Add(90, _data.BitLong());
+            _object.Add(90, _data.BitLong());
+            _object.Add(290, _data.Bit() ? 1 : 0);
+        }
+
+        private void ReadHatchViewObjectContextData()
+        {
+            ReadHatchScaleObjectContextData();
+            ulong viewport = H();
+            double[] viewDirection = _data.Point3();
+            double rotation = Degrees(_data.BitDouble());
+            bool flag = _data.Bit();
+            _object.Add(100, "AcDbHatchViewContextData");
+            _object.Add(330, viewport);
+            _object.AddPoint(10, viewDirection);
+            _object.Add(51, rotation);
+            _object.Add(290, flag ? 1 : 0);
+        }
+
+        private void ReadMLeaderObjectContextData()
+        {
+            ReadAnnotScaleContextHeader();
+            ReadMultiLeaderContext();
+        }
+
+        private void ReadLeaderObjectContextData()
+        {
+            ReadAnnotScaleContextHeader();
+            int vertices = Count(_data.BitLong(), 6);
+            _object.Add(70, vertices);
+
+            for (int i = 0; i < vertices; i++)
+            {
+                _object.AddPoint(10, _data.Point3());
+            }
+
+            _object.AddPoint(11, _data.Point3());
+            _object.Add(290, _data.Bit() ? 1 : 0);
+            _object.AddPoint(12, _data.Point3());
+            _object.AddPoint(13, _data.Point3());
+        }
+
+        private void ReadDimensionObjectContextData(
+            string beforeSubclass,
+            int beforePoints,
+            string subclass,
+            int points
+        )
+        {
+            ReadAnnotScaleContextHeader();
+            ulong block = H();
+            double[] textPosition = _data.RawPoint2();
+            bool defaultTextPosition = _data.Bit();
+            double textRotation = _data.BitDouble();
+            bool flag293 = _data.Bit();
+            bool flag298 = _data.Bit();
+            bool flag291 = _data.Bit();
+            bool flag70 = _data.Bit();
+            bool flag292 = _data.Bit();
+            bool flag71 = _data.Bit();
+            int dimFit = _data.RawChar();
+            bool flag295 = _data.Bit();
+            bool flag296 = _data.Bit();
+            bool flag297 = _data.Bit();
+            _object.Add(100, "AcDbDimensionObjectContextData");
+            _object.Add(2, new DwgName(block));
+            _object.Add(293, flag293 ? 1 : 0);
+            _object.Add(10, textPosition[0]);
+            _object.Add(20, textPosition[1]);
+            _object.Add(294, defaultTextPosition ? 1 : 0);
+            _object.Add(140, textRotation);
+            _object.Add(298, flag298 ? 1 : 0);
+            _object.Add(291, flag291 ? 1 : 0);
+            _object.Add(70, flag70 ? 1 : 0);
+            _object.Add(292, flag292 ? 1 : 0);
+            _object.Add(71, flag71 ? 1 : 0);
+            _object.Add(280, dimFit);
+            _object.Add(295, flag295 ? 1 : 0);
+            _object.Add(296, flag296 ? 1 : 0);
+            _object.Add(297, flag297 ? 1 : 0);
+
+            int code = 11;
+
+            if (beforeSubclass != null)
+            {
+                _object.Add(100, beforeSubclass);
+
+                for (int i = 0; i < beforePoints; i++)
+                {
+                    _object.AddPoint(code++, _data.Point3());
+                }
+            }
+
+            _object.Add(100, subclass);
+
+            for (int i = 0; i < points; i++)
+            {
+                _object.AddPoint(code++, _data.Point3());
+            }
         }
 
         private void ReadDimAssoc()

@@ -692,19 +692,93 @@ namespace GeometryHelper.Dwg
 
             if (R2018Plus)
             {
-                _data.Bit(true);
-                _data.BitShort(4);
-                _data.Bit(true);
-                H(5, 0);
-                _data.BitLong(text.Int(71, 1));
-                _data.Point3(direction);
-                _data.Point3(insertion);
-                _data.BitDouble(text.Double(41));
-                _data.BitDouble(text.Double(46));
-                _data.BitDouble(extentsWidth);
-                _data.BitDouble(extentsHeight);
-                _data.BitShort(0);
+                if (!embedded && IsAnnotativeMText(_record))
+                {
+                    _data.Bit(false);
+                }
+                else
+                {
+                    _data.Bit(true);
+                    _data.BitShort(4);
+                    _data.Bit(true);
+                    H(5, 0);
+                    _data.BitLong(text.Int(71, 1));
+                    _data.Point3(direction);
+                    _data.Point3(insertion);
+                    _data.BitDouble(text.Double(41));
+                    _data.BitDouble(text.Double(46));
+                    _data.BitDouble(extentsWidth);
+                    _data.BitDouble(extentsHeight);
+                    _data.BitShort(0);
+                }
             }
+        }
+
+        /// <summary>
+        /// Whether an MTEXT record is annotative (carries written annotation scale context objects or active
+        /// <c>AcadAnnotative</c> extended data): in R2018 AutoCAD writes <c>isNotAnnotative = false</c> (bit 0) and
+        /// omits the inline default-context block so the <c>ACDB_MTEXTOBJECTCONTEXTDATA_CLASS</c> objects stay intact.
+        /// </summary>
+        private bool IsAnnotativeMText(DwgRecord record) =>
+            HasWrittenAnnotationScaleContexts(record) || HasActiveAnnotativeXData(record);
+
+        private bool HasWrittenAnnotationScaleContexts(DwgRecord record)
+        {
+            if (record == null || record.XDictionary == 0 || !_written.Contains(record.XDictionary))
+            {
+                return false;
+            }
+
+            DwgRecord manager = FindExtensionDictionaryEntry(record, "AcDbContextDataManager");
+            DwgRecord scales = FindDictionaryEntry(manager, "ACDB_ANNOTATIONSCALES", out _);
+
+            if (scales == null || scales.Type != "DICTIONARY")
+            {
+                return false;
+            }
+
+            foreach (KeyValuePair<int, string> group in scales.Of("AcDbDictionary").All)
+            {
+                if ((group.Key == 350 || group.Key == 360) && _written.Contains(DwgRecord.Hex(group.Value)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool HasActiveAnnotativeXData(DwgRecord record)
+        {
+            if (record == null || record.XData.Count == 0)
+            {
+                return false;
+            }
+
+            bool inApp = false;
+            bool named = false;
+            int whole = 0;
+
+            foreach (KeyValuePair<int, string> group in record.XData)
+            {
+                if (group.Key == 1001)
+                {
+                    inApp = string.Equals(group.Value.Trim(), "AcadAnnotative", StringComparison.OrdinalIgnoreCase);
+                    named = false;
+                    whole = 0;
+                }
+                else if (inApp && group.Key == 1000)
+                {
+                    named = string.Equals(group.Value.Trim(), "AnnotativeData", StringComparison.OrdinalIgnoreCase);
+                    whole = 0;
+                }
+                else if (named && group.Key == 1070 && ++whole == 2)
+                {
+                    return DwgRecord.Int(group.Value) != 0;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>The LEADER whose annotation is the object of <paramref name="annotation"/>; null for none.</summary>

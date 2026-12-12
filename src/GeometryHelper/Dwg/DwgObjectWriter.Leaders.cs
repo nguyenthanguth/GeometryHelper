@@ -22,20 +22,7 @@ namespace GeometryHelper.Dwg
             {
                 // The leaders of the context, each between 302 LEADER{ and 303 }, apart from the rest of it.
                 int end = close < 0 ? groups.Count : close;
-
-                for (int i = open + 1; i < end; i++)
-                {
-                    if (groups[i].Key == 302 && groups[i].Value.Trim() == "LEADER{")
-                    {
-                        int last = groups.FindIndex(i, g => g.Key == 303 && g.Value.Trim() == "}");
-                        last = last < 0 || last > end ? end : last;
-                        leaders.Add(groups.GetRange(i + 1, last - i - 1));
-                        i = last;
-                        continue;
-                    }
-
-                    context.Add(groups[i]);
-                }
+                ExtractLeaderRoots(groups, open + 1, end, context, leaders);
             }
 
             var own = new Cursor(
@@ -144,6 +131,30 @@ namespace GeometryHelper.Dwg
             if (R2013Plus)
             {
                 _data.Bit(own.Int(295) != 0);
+            }
+        }
+
+        /// <summary>Splits each <c>302 LEADER{ ... 303 }</c> block out of a multileader context group range.</summary>
+        private static void ExtractLeaderRoots(
+            List<KeyValuePair<int, string>> groups,
+            int start,
+            int end,
+            List<KeyValuePair<int, string>> context,
+            List<List<KeyValuePair<int, string>>> leaders
+        )
+        {
+            for (int i = start; i < end; i++)
+            {
+                if (groups[i].Key == 302 && groups[i].Value.Trim() == "LEADER{")
+                {
+                    int last = groups.FindIndex(i, g => g.Key == 303 && g.Value.Trim() == "}");
+                    last = last < 0 || last > end ? end : last;
+                    leaders.Add(groups.GetRange(i + 1, last - i - 1));
+                    i = last;
+                    continue;
+                }
+
+                context.Add(groups[i]);
             }
         }
 

@@ -541,6 +541,32 @@ namespace GeometryHelper.Dwg
                     return WriteBreakData;
                 case "ACDB_TEXTOBJECTCONTEXTDATA_CLASS":
                     return R2010Plus ? WriteTextObjectContextData : (Action)null;
+                case "ACDB_MTEXTOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteMTextObjectContextData : (Action)null;
+                case "ACDB_MTEXTATTRIBUTEOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteMTextAttributeObjectContextData : (Action)null;
+                case "ACDB_BLKREFOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteBlockReferenceObjectContextData : (Action)null;
+                case "ACDB_HATCHSCALECONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteHatchScaleObjectContextData : (Action)null;
+                case "ACDB_HATCHVIEWCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteHatchViewObjectContextData : (Action)null;
+                case "ACDB_MLEADEROBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteMLeaderObjectContextData : (Action)null;
+                case "ACDB_LEADEROBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteLeaderObjectContextData : (Action)null;
+                case "ACDB_ALDIMOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteAlignedDimensionObjectContextData : (Action)null;
+                case "ACDB_RADIMOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteRadialDimensionObjectContextData : (Action)null;
+                case "ACDB_DMDIMOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteDiametricDimensionObjectContextData : (Action)null;
+                case "ACDB_ANGDIMOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteAngularDimensionObjectContextData : (Action)null;
+                case "ACDB_ORDDIMOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteOrdinateDimensionObjectContextData : (Action)null;
+                case "ACDB_RADIMLRGOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteRadialDimensionLargeObjectContextData : (Action)null;
                 case "ARC_DIMENSION":
                     return WriteArcDimension;
                 case "LARGE_RADIAL_DIMENSION":
@@ -1634,19 +1660,23 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
-            DwgRecord dictionary = _drawing.Find(owner.XDictionary);
+            DwgRecord found = FindDictionaryEntry(_drawing.Find(owner.XDictionary), entryName, out int count);
+            return found == null || (requireSoleEntry && count != 1) ? null : found;
+        }
+
+        private DwgRecord FindDictionaryEntry(DwgRecord dictionary, string entryName, out int count)
+        {
+            count = 0;
 
             if (dictionary == null || dictionary.Type != "DICTIONARY")
             {
                 return null;
             }
 
-            IEnumerable<KeyValuePair<int, string>> groups = dictionary.Of("AcDbDictionary").All;
             ulong found = 0;
-            int count = 0;
             string pending = null;
 
-            foreach (KeyValuePair<int, string> group in groups)
+            foreach (KeyValuePair<int, string> group in dictionary.Of("AcDbDictionary").All)
             {
                 if (group.Key == 3)
                 {
@@ -1665,12 +1695,7 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            if (found == 0 || (requireSoleEntry && count != 1))
-            {
-                return null;
-            }
-
-            return _drawing.Find(found);
+            return found == 0 ? null : _drawing.Find(found);
         }
 
         /// <summary>

@@ -13,9 +13,11 @@ namespace GeometryHelper.Dwg
             DwgGroups leader = _record.Of("AcDbLeader");
             List<double[]> points = Points(leader, 10);
             int annotation = leader.Int(73, 3);
+            int path = leader.Int(72);
+            double[] horizontal = leader.Point(211, 1);
             _data.Bit(false);
             _data.BitShort(annotation);
-            _data.BitShort(leader.Int(72));
+            _data.BitShort(path);
             _data.BitLong(points.Count);
 
             foreach (double[] point in points)
@@ -26,7 +28,7 @@ namespace GeometryHelper.Dwg
             // The projected end point, which AutoCAD 2021 keeps as (0, 0, 0).
             _data.Point3(new double[3]);
             _data.Point3(leader.Point(210, 0, 0, 1));
-            _data.Point3(leader.Point(211, 1));
+            _data.Point3(horizontal);
             _data.Point3(leader.Point(212));
             _data.Point3(leader.Point(213));
 
@@ -36,8 +38,9 @@ namespace GeometryHelper.Dwg
                 _data.BitDouble(leader.Double(41));
             }
 
-            // AutoCAD defaults DXF group 74 (hooklineonxdir) to 1 when omitted (as AutoCAD DXFOUT omits it for 74=1).
-            _data.Bit(leader.Int(74, 1) != 0);
+            // AutoCAD stores hooklineonxdir=0 whenever the leader has no hookline, and defaults omitted 74 to 1 when it does.
+            bool hasHook = DwgObjectReader.LeaderHasHookLine(annotation, path, points, horizontal);
+            _data.Bit(hasHook && leader.Int(74, 1) != 0);
             _data.Bit(leader.Int(71, 1) != 0);
             _data.BitShort(0);
             _data.Bit(false);

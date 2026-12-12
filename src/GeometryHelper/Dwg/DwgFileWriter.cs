@@ -298,6 +298,123 @@ namespace GeometryHelper.Dwg
                 "0",
                 "1024",
             },
+            new[]
+            {
+                "ACDB_MTEXTOBJECTCONTEXTDATA_CLASS",
+                "AcDbMTextObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_MTEXTATTRIBUTEOBJECTCONTEXTDATA_CLASS",
+                "AcDbMTextAttributeObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_BLKREFOBJECTCONTEXTDATA_CLASS",
+                "AcDbBlkRefObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_HATCHSCALECONTEXTDATA_CLASS",
+                "AcDbHatchScaleContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_HATCHVIEWCONTEXTDATA_CLASS",
+                "AcDbHatchViewContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_MLEADEROBJECTCONTEXTDATA_CLASS",
+                "AcDbMLeaderObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_LEADEROBJECTCONTEXTDATA_CLASS",
+                "AcDbLeaderObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_ALDIMOBJECTCONTEXTDATA_CLASS",
+                "AcDbAlignedDimensionObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_RADIMOBJECTCONTEXTDATA_CLASS",
+                "AcDbRadialDimensionObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_DMDIMOBJECTCONTEXTDATA_CLASS",
+                "AcDbDiametricDimensionObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_ANGDIMOBJECTCONTEXTDATA_CLASS",
+                "AcDbAngularDimensionObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_ORDDIMOBJECTCONTEXTDATA_CLASS",
+                "AcDbOrdinateDimensionObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
+                "ACDB_RADIMLRGOBJECTCONTEXTDATA_CLASS",
+                "AcDbRadialDimensionLargeObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
             new[] { "ACDBASSOCNETWORK", "AcDbAssocNetwork", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "ACDBASSOCACTION", "AcDbAssocAction", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "ACDBASSOCDEPENDENCY", "AcDbAssocDependency", "ObjectDBX Classes", "1025", "0", "0" },

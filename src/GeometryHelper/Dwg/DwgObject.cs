@@ -518,6 +518,35 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// Of an R2018 MTEXT: the "is not annotative" bit that precedes its inline column/default-context block; null for
+        /// earlier releases or other object types.
+        /// </summary>
+        public bool? MTextNotAnnotative
+        {
+            get => _extra?.MTextNotAnnotative;
+            set
+            {
+                if (value != null || _extra != null)
+                {
+                    Extra.MTextNotAnnotative = value;
+                }
+            }
+        }
+
+        /// <summary>Of a LEADER: the <c>hooklineonxdir</c> bit read from the binary entity; null for other object types.</summary>
+        public bool? LeaderHookOnX
+        {
+            get => _extra?.LeaderHookOnX;
+            set
+            {
+                if (value != null || _extra != null)
+                {
+                    Extra.LeaderHookOnX = value;
+                }
+            }
+        }
+
+        /// <summary>
         /// Makes room in <see cref="Body"/> for <paramref name="groups"/> groups in one array, where an entity knows how many
         /// it will add: a list grown by adding holds twice what it was given as it passes 4, 8, 16, and the room it does not use
         /// is kept by each of the objects of a drawing.
@@ -579,5 +608,7 @@ namespace GeometryHelper.Dwg
         public double[] TextExtents;
         public ulong Annotation;
         public List<ulong> Viewports;
+        public bool? MTextNotAnnotative;
+        public bool? LeaderHookOnX;
     }
 }

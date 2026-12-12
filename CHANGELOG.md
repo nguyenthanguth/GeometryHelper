@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Annotative multiline text (including static and dynamic columns), attributes (single-line and multiline), block references, hatches (scale and view contexts), multileaders, leaders, and all six dimension kinds (aligned/linear, radial, diametric, angular/arc-length, ordinate, and jogged radial) now keep their annotation scales and per-scale positions when reading or writing R2010–R2018 DWG files, as AutoCAD 2021 does, with two exceptions measured in AutoCAD 2021: a multiline attribute written to R2018 comes back 2.45 higher at one scale (699.95 against 697.5), and a leader with a hook line loses its hook when written, so AutoCAD rebuilds its default scale position from the leader; writing R2007 DWG continues to omit annotation scale contexts (same policy as single-line text).
+
 **FIXED.** Reading and writing `DIMASSOC` (`AcDbDimAssoc`) in R2004–R2018 DWG files now writes and reads the second intersection object block (`332`/`74`/`92`/`302`) for `ApparentIntersection` (`72 = 11`) instead of `Insertion` (`72 = 7`), and stores Xref handles (`301`/`302`) as text strings rather than internal drawing handles, so apparent-intersection, insertion, and Xref associative dimensions round-trip cleanly with AutoCAD 2021.
 
 **FIXED.** `DxfDimAssoc` and `DxfOsnapPointRef` now preserve Xref handle groups `301` and `302` when reading a DXF `DIMASSOC`, copying point references (`WithLastPoint`, `WithViewport`), and writing them back through `DxfDimension.SetDimAssoc`.
