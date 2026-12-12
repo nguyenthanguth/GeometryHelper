@@ -7,10 +7,8 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of a rectangle nearest another shape, the shortest segment joining the two, and which
-    /// edge of it faces one.
-    /// </summary>
+    // The point of a rectangle nearest another shape, the shortest segment joining the two, and which
+    // edge of it faces one.
     public readonly partial struct GeoRectangle2
     {
         /// <summary>

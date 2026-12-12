@@ -34,6 +34,41 @@ namespace GeometryHelper.TeklaConvert.UnitTest
             Assert.True(options.IncludeAggregatedParts);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void CreateOptions_WithoutOptions_IsTheSameAsPassingCreateTeklaDefault(bool wholeModel)
+        {
+            IfcConvertOptions fromNull = ReferenceModelConvert.CreateOptions(2.5, null, wholeModel);
+            IfcConvertOptions fromCreateTeklaDefault = ReferenceModelConvert.CreateOptions(
+                2.5,
+                IfcConvertOptions.CreateTeklaDefault(),
+                wholeModel
+            );
+
+            Assert.Equal(fromNull.Tolerance, fromCreateTeklaDefault.Tolerance);
+            Assert.Equal(fromNull.ScaleFactor, fromCreateTeklaDefault.ScaleFactor);
+            Assert.Equal(fromNull.CoordinateSpace, fromCreateTeklaDefault.CoordinateSpace);
+            Assert.Equal(fromNull.TargetUnit, fromCreateTeklaDefault.TargetUnit);
+            Assert.Equal(fromNull.TessellateNonPlanarFaces, fromCreateTeklaDefault.TessellateNonPlanarFaces);
+            Assert.Equal(fromNull.DeflectionTolerance, fromCreateTeklaDefault.DeflectionTolerance);
+            Assert.Equal(fromNull.ApplyVoids, fromCreateTeklaDefault.ApplyVoids);
+            Assert.Equal(fromNull.IncludeNonPhysicalProducts, fromCreateTeklaDefault.IncludeNonPhysicalProducts);
+            Assert.Equal(fromNull.IncludeAggregatedParts, fromCreateTeklaDefault.IncludeAggregatedParts);
+            Assert.Equal(fromNull.SkipNames, fromCreateTeklaDefault.SkipNames);
+            Assert.Equal(fromNull.OnlyNames, fromCreateTeklaDefault.OnlyNames);
+        }
+
+        [Fact]
+        public void CreateOptions_WithANewInstance_DoesNotKeepTheAggregatedPartsNullKeeps()
+        {
+            // The two are not the same, and the docs say so: null is CreateTeklaDefault(), not new IfcConvertOptions().
+            Assert.True(ReferenceModelConvert.CreateOptions(1.0, null, false).IncludeAggregatedParts);
+            Assert.False(
+                ReferenceModelConvert.CreateOptions(1.0, new IfcConvertOptions(), false).IncludeAggregatedParts
+            );
+        }
+
         [Fact]
         public void CreateOptions_KeepsTheCallersSettingsAndLeavesTheCallersObjectAlone()
         {

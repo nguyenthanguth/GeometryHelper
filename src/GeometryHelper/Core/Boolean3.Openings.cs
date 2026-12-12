@@ -5,32 +5,25 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Cutting a body's openings into it, so that its faces are the surface of its material.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A <see cref="GeoSolid3"/> keeps its openings as whole bodies subtracted from it, not as holes cut in
-    /// its faces: a plate with a bolt hole has a top face that is a whole square, and a separate box where the
-    /// hole is. That is the right way to hold a model read from Tekla or IFC, and the wrong thing to hand to
-    /// anything that reads the faces as the boundary of the material — a pin through the hole crosses that
-    /// whole square and looks like it touches the plate.
-    /// </para>
-    /// <para>
-    /// This turns such a body into one with no openings, whose faces are exactly where the material ends: the
-    /// outer faces with the parts over each opening taken away, and the walls of each opening where they run
-    /// through the body. It is the boolean machinery with one operand — split the body into cells, keep the
-    /// cells that are material, glue them — and <see cref="Containment3"/> already knows which cells are
-    /// material, nested openings included.
-    /// </para>
-    /// <para>
-    /// <b>Each opening cuts only the cells near it.</b> The knives are the face planes of an opening, and a
-    /// plane is infinite: slicing the whole body by every one of them turns a plate with twenty bolt holes into
-    /// a grid of a thousand cells. A cell whose box does not meet an opening's box is wholly outside that
-    /// opening already, so it is left alone, and the work grows with the number of openings rather than with
-    /// its square.
-    /// </para>
-    /// </remarks>
+    // Cutting a body's openings into it, so that its faces are the surface of its material.
+    //
+    // A GeoSolid3 keeps its openings as whole bodies subtracted from it, not as holes cut in
+    // its faces: a plate with a bolt hole has a top face that is a whole square, and a separate box where the
+    // hole is. That is the right way to hold a model read from Tekla or IFC, and the wrong thing to hand to
+    // anything that reads the faces as the boundary of the material — a pin through the hole crosses that
+    // whole square and looks like it touches the plate.
+    //
+    // This turns such a body into one with no openings, whose faces are exactly where the material ends: the
+    // outer faces with the parts over each opening taken away, and the walls of each opening where they run
+    // through the body. It is the boolean machinery with one operand — split the body into cells, keep the
+    // cells that are material, glue them — and Containment3 already knows which cells are
+    // material, nested openings included.
+    //
+    // Each opening cuts only the cells near it. The knives are the face planes of an opening, and a
+    // plane is infinite: slicing the whole body by every one of them turns a plate with twenty bolt holes into
+    // a grid of a thousand cells. A cell whose box does not meet an opening's box is wholly outside that
+    // opening already, so it is left alone, and the work grows with the number of openings rather than with
+    // its square.
     public static partial class Boolean3
     {
         #region Cutting the openings in

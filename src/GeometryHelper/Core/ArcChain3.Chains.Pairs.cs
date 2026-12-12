@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// One chain in space against another: the six pairs the walk over edge pairs answers.
-    /// </summary>
+    // One chain in space against another: the six pairs the walk over edge pairs answers.
     internal static partial class ArcChain3
     {
         /// <summary>

@@ -4,15 +4,12 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a ball touches another shape.
-    /// </summary>
-    /// <remarks>
-    /// A ball touches a shape where the exact gap between them is no more than the point tolerance, so the answer is that of
-    /// <c>DistanceTo</c> read against it: a shape inside the ball collides with it, a shape within the tolerance of its surface collides with it, and the ball
-    /// of radius 50 about the origin touches the plane 50.0005 above it and not the plane 50.002 above it. A point answers with
-    /// <see cref="Contains(GeoPoint3)"/>.
-    /// </remarks>
+    // Whether a ball touches another shape.
+    //
+    // A ball touches a shape where the exact gap between them is no more than the point tolerance, so the answer is that of
+    // DistanceTo read against it: a shape inside the ball collides with it, a shape within the tolerance of its surface collides with it, and the ball
+    // of radius 50 about the origin touches the plane 50.0005 above it and not the plane 50.002 above it. A point answers with
+    // Contains(GeoPoint3).
     public readonly partial struct GeoSphere3
     {
         /// <summary>

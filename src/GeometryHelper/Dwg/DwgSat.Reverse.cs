@@ -6,14 +6,12 @@ using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
 {
-    /// <summary>
-    /// The other way: the SAT of a body read back into the SAB it came from. A SAT value says what it is no better than its
-    /// look does (0 is a whole number or a real, a vector is three numbers), so the records are read by the grammars of
-    /// <see cref="ToSat(byte[])"/> turned round, and the records whose values the grammars leave to "*" (the transform, the
-    /// edges and the tolerant ones, the point, the name attribute) by a layout of their own that gives each value its kind.
-    /// A record, a subtype or a value that fits no grammar refuses the data, so that no SAB is written that is not AutoCAD's.
-    /// The SAT of R2000, ACIS 4.00, is read as the records of R2004 (<c>DwgSat.Acis4.cs</c>) and written from them.
-    /// </summary>
+    // The other way: the SAT of a body read back into the SAB it came from. A SAT value says what it is no better than its
+    // look does (0 is a whole number or a real, a vector is three numbers), so the records are read by the grammars of
+    // ToSat(byte[]) turned round, and the records whose values the grammars leave to "*" (the transform, the
+    // edges and the tolerant ones, the point, the name attribute) by a layout of their own that gives each value its kind.
+    // A record, a subtype or a value that fits no grammar refuses the data, so that no SAB is written that is not AutoCAD's.
+    // The SAT of R2000, ACIS 4.00, is read as the records of R2004 (DwgSat.Acis4.cs) and written from them.
     internal static partial class DwgSat
     {
         /// <summary>The records whose values the grammars leave to "*": each value with its kind, as the SAB gives it.</summary>

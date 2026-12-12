@@ -4,15 +4,12 @@ using GeometryHelper.Internal.Nurbs;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Carries splines between the plane and space.
-    /// </summary>
-    /// <remarks>
-    /// A spline is carried by carrying its control points, which is exact: the laying of the plane into space and the
-    /// projection of space onto the plane are both affine, and an affine map takes a NURBS to the NURBS of the carried
-    /// control points with the same weights and knots. A spline lying in the plane of the frame comes back from the plane
-    /// as it went in, to rounding.
-    /// </remarks>
+    // Carries splines between the plane and space.
+    //
+    // A spline is carried by carrying its control points, which is exact: the laying of the plane into space and the
+    // projection of space onto the plane are both affine, and an affine map takes a NURBS to the NURBS of the carried
+    // control points with the same weights and knots. A spline lying in the plane of the frame comes back from the plane
+    // as it went in, to rounding.
     public static partial class PlanarMap
     {
         #region Splines

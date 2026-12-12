@@ -6,12 +6,10 @@ using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The extended data AutoCAD 2021 gives the INSERT a hatch is broken into when it saves R12: the hatch as the application
-    /// <c>ACAD</c> holds it for R14, which the pieces alone would lose. A hatch of a pattern is <c>HATCH</c> with its name, scale
-    /// and angle, the objects it follows (<c>ASC_BOUNDS</c>) and its seed points (<c>ASC_SEEDPOINT</c>) when it is associative,
-    /// then <c>R14_HATCH_DATA</c>; a hatch filled solid or with a gradient holds <c>R14_HATCH_DATA</c> alone.
-    /// </summary>
+    // The extended data AutoCAD 2021 gives the INSERT a hatch is broken into when it saves R12: the hatch as the application
+    // ACAD holds it for R14, which the pieces alone would lose. A hatch of a pattern is HATCH with its name, scale
+    // and angle, the objects it follows (ASC_BOUNDS) and its seed points (ASC_SEEDPOINT) when it is associative,
+    // then R14_HATCH_DATA; a hatch filled solid or with a gradient holds R14_HATCH_DATA alone.
     internal sealed partial class DxfVersionConverter
     {
         // The handles of the entities each associative hatch follows, by the handle of the entity: the boundary carries the

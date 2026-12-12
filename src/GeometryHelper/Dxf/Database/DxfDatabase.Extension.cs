@@ -2,10 +2,8 @@ using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// What AutoCAD's <c>Database</c> keeps in the extension dictionaries of model space and of the layer table: the
-    /// drawing's geographic location, its layer filters and its layer states.
-    /// </summary>
+    // What AutoCAD's Database keeps in the extension dictionaries of model space and of the layer table: the
+    // drawing's geographic location, its layer filters and its layer states.
     public sealed partial class DxfDatabase
     {
         private DxfLayerStateManager _layerStateManager;

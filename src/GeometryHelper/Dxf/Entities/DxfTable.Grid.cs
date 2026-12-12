@@ -4,10 +4,8 @@ using System.Globalization;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The lines of a table's grid, as AutoCAD's <c>Table</c> reads and sets them: the edges of a cell, each the cell's own
-    /// override with its flag, and the lines of the rows of a kind, the table's own with its flags 94 to 96.
-    /// </summary>
+    // The lines of a table's grid, as AutoCAD's Table reads and sets them: the edges of a cell, each the cell's own
+    // override with its flag, and the lines of the rows of a kind, the table's own with its flags 94 to 96.
     public sealed partial class DxfTable
     {
         // The groups of a cell's edges, top, right, bottom and left: their colours, lineweights and showing.

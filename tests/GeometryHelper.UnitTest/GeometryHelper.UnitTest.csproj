@@ -38,4 +38,9 @@
     <ItemGroup>
         <EmbeddedResource Include="Dwg\Data\*.gz" />
     </ItemGroup>
+
+    <!-- The check that a type has one summary reads the documentation file beside the assembly. -->
+    <ItemGroup>
+        <Compile Include="..\Shared\TypeSummaries.cs" Link="Shared\TypeSummaries.cs" />
+    </ItemGroup>
 </Project>

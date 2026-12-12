@@ -2,10 +2,8 @@ using GeometryHelper;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A point asked how far it is from a spline, which of the spline is nearest, and where the shortest segment between
-    /// them runs.
-    /// </summary>
+    // A point asked how far it is from a spline, which of the spline is nearest, and where the shortest segment between
+    // them runs.
     public readonly partial struct GeoPoint2
     {
         #region Splines

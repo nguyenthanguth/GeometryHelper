@@ -4,30 +4,22 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where two curves in space cross each other, and whether they touch.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Both cases come down to a line, which is why they share
-    /// <see cref="PointsOnLine(GeoArc3, GeoPoint3, GeoVector3, Tolerance)"/>.
-    /// </para>
-    /// <para>
-    /// <b>Not coplanar.</b> The two planes meet in a line and anything common to both curves is on it.
-    /// </para>
-    /// <para>
-    /// <b>Coplanar.</b> Two circles in one plane meet on their radical line, which is square to the line
-    /// joining their centres and at <c>(d² + r₁² - r₂²) / 2d</c> along it. Every point of one circle on that
-    /// line is on the other as well, so the candidates come out of the same quadratic as everywhere else and
-    /// no projection into the plane is needed.
-    /// </para>
-    /// <para>
-    /// <b>Two arcs of one circle</b> are the case that is not about points at all. Concentric circles of equal
-    /// radius lie on each other and share a whole stretch, so there is nothing to name as a crossing; whether
-    /// they touch is settled by asking whether either holds an end of the other, which is where an overlap
-    /// begins and ends. <see cref="Collision2"/> reaches the same answer the same way in the plane.
-    /// </para>
-    /// </remarks>
+    // Where two curves in space cross each other, and whether they touch.
+    //
+    // Both cases come down to a line, which is why they share
+    // PointsOnLine(GeoArc3, GeoPoint3, GeoVector3, Tolerance).
+    //
+    // Not coplanar. The two planes meet in a line and anything common to both curves is on it.
+    //
+    // Coplanar. Two circles in one plane meet on their radical line, which is square to the line
+    // joining their centres and at (d² + r₁² - r₂²) / 2d along it. Every point of one circle on that
+    // line is on the other as well, so the candidates come out of the same quadratic as everywhere else and
+    // no projection into the plane is needed.
+    //
+    // Two arcs of one circle are the case that is not about points at all. Concentric circles of equal
+    // radius lie on each other and share a whole stretch, so there is nothing to name as a crossing; whether
+    // they touch is settled by asking whether either holds an end of the other, which is where an overlap
+    // begins and ends. Collision2 reaches the same answer the same way in the plane.
     public static partial class Arc3
     {
         /// <summary>

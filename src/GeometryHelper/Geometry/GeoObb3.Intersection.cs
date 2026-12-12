@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where an oriented box crosses another shape.
-    /// </summary>
+    // Where an oriented box crosses another shape.
     public sealed partial class GeoObb3
     {
         /// <summary>

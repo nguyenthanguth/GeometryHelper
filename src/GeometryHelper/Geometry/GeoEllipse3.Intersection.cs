@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where the rim of an ellipse in space crosses another shape.
-    /// </summary>
+    // Where the rim of an ellipse in space crosses another shape.
     public readonly partial struct GeoEllipse3
     {
         /// <summary>

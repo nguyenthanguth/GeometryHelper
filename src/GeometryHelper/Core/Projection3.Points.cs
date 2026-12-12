@@ -3,22 +3,16 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The shortest segment joining a shape in space to a point.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Each segment leaves the point of the shape that the matching <c>ProjectTo...</c> gives and ends on the point,
-    /// and <see cref="Distance3"/> measures the distance from that same nearest point, so the segment is exactly as
-    /// long as the distance.
-    /// </para>
-    /// <para>
-    /// A flat region is read as its distance reads it: a triangle, a polygon, a face and a disc are filled, so a point
-    /// above one goes straight down to it where its foot lands on the material, and a point lying on it gets a segment
-    /// of no length. Only a solid differs, since its segment runs to the surface even from inside; see
-    /// <see cref="GetShortestLineTo(GeoSolid3, GeoPoint3, Tolerance)"/>.
-    /// </para>
-    /// </remarks>
+    // The shortest segment joining a shape in space to a point.
+    //
+    // Each segment leaves the point of the shape that the matching ProjectTo... gives and ends on the point,
+    // and Distance3 measures the distance from that same nearest point, so the segment is exactly as
+    // long as the distance.
+    //
+    // A flat region is read as its distance reads it: a triangle, a polygon, a face and a disc are filled, so a point
+    // above one goes straight down to it where its foot lands on the material, and a point lying on it gets a segment
+    // of no length. Only a solid differs, since its segment runs to the surface even from inside; see
+    // GetShortestLineTo(GeoSolid3, GeoPoint3, Tolerance).
     public static partial class Projection3
     {
         /// <summary>

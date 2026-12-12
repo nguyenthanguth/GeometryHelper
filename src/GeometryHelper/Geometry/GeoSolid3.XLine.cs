@@ -4,10 +4,8 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A solid asked about an infinite line: whether they touch, how far apart they are, where the line crosses its surface and
-    /// where the shortest segment between them runs.
-    /// </summary>
+    // A solid asked about an infinite line: whether they touch, how far apart they are, where the line crosses its surface and
+    // where the shortest segment between them runs.
     public sealed partial class GeoSolid3
     {
         #region XLines

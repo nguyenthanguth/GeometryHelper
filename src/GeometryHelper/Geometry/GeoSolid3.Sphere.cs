@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A solid asked about a ball: how far apart they are, whether they touch, and where the shortest segment between them runs.
-    /// </summary>
+    // A solid asked about a ball: how far apart they are, whether they touch, and where the shortest segment between them runs.
     public sealed partial class GeoSolid3
     {
         #region Spheres

@@ -3,16 +3,13 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// What a triangle of the plane asks of a ray.
-    /// </summary>
-    /// <remarks>
-    /// A ray runs on for ever in one direction, so against a triangle it is cut: into the segment from its origin out
-    /// past the farthest corner along it, by a margin of a millimetre or a hundred point tolerances, whichever is more.
-    /// Every point of the triangle lies behind that end, so the segment meets the triangle where the ray does and is
-    /// asked as any segment is. Against the triangle (0, 0), (100, 0), (0, 100), the ray from (-50, 20) along X is
-    /// asked as the segment from there to (101, 20).
-    /// </remarks>
+    // What a triangle of the plane asks of a ray.
+    //
+    // A ray runs on for ever in one direction, so against a triangle it is cut: into the segment from its origin out
+    // past the farthest corner along it, by a margin of a millimetre or a hundred point tolerances, whichever is more.
+    // Every point of the triangle lies behind that end, so the segment meets the triangle where the ray does and is
+    // asked as any segment is. Against the triangle (0, 0), (100, 0), (0, 100), the ray from (-50, 20) along X is
+    // asked as the segment from there to (101, 20).
     public static partial class Triangle2
     {
         /// <summary>

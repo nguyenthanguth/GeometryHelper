@@ -6,12 +6,10 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The copy of a block's associative network that an anonymous block standing for it holds, as AutoCAD 2021 writes one
-    /// into the anonymous block of an INSERT it sets (plugin D27b): AutoCAD solves the block's constraints again at a value
-    /// set later only through that copy, and left an INSERT whose anonymous block held none, or one naming entities gone,
-    /// as it was until RESETBLOCK.
-    /// </summary>
+    // The copy of a block's associative network that an anonymous block standing for it holds, as AutoCAD 2021 writes one
+    // into the anonymous block of an INSERT it sets (plugin D27b): AutoCAD solves the block's constraints again at a value
+    // set later only through that copy, and left an INSERT whose anonymous block held none, or one naming entities gone,
+    // as it was until RESETBLOCK.
     internal sealed partial class DxfBlockConstraints
     {
         /// <summary>

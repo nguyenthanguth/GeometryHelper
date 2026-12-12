@@ -3,16 +3,13 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Whether a straight shape touches or overlaps one that curves.
-    /// </summary>
-    /// <remarks>
-    /// The rule is the one used everywhere else in this class: two shapes collide when their boundaries
-    /// meet, or when one lies inside the other and the two never cross at all. A polygon, a rectangle and
-    /// a circle are closed and so have an inside; a segment, a polyline and an arc do not, so for those
-    /// nothing but a meeting counts. Two shapes meet where they cross or come within the point tolerance of
-    /// each other, measured edge by edge along the arcs.
-    /// </remarks>
+    // Whether a straight shape touches or overlaps one that curves.
+    //
+    // The rule is the one used everywhere else in this class: two shapes collide when their boundaries
+    // meet, or when one lies inside the other and the two never cross at all. A polygon, a rectangle and
+    // a circle are closed and so have an inside; a segment, a polyline and an arc do not, so for those
+    // nothing but a meeting counts. Two shapes meet where they cross or come within the point tolerance of
+    // each other, measured edge by edge along the arcs.
     public static partial class Collision2
     {
         /// <summary>

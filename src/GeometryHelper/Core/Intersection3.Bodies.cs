@@ -4,30 +4,24 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where a flat region crosses the surface of a body or a box, and where a plane crosses a box.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A region and a body meet where an edge of the region crosses the surface, or where an edge of the body crosses
-    /// the region; a region lying wholly inside crosses nothing. So the crossings are both of those, the region's edges
-    /// first, then the body's face by face, each place named once. The body is read by its material, every opening cut
-    /// in, so the walls of an opening are surface and a region inside an opening crosses nothing. A box 100 by 100 by
-    /// 100 with a corner at the origin and the square 200 by 200 lying across it at half its height cross where the
-    /// four upright edges of the box pass through the square, at (0, 0, 50), (100, 0, 50), (100, 100, 50) and
-    /// (0, 100, 50).
-    /// </para>
-    /// <para>
-    /// A box is read through its body: each crossing with a box is the crossing with <see cref="GeoObb3.ToSolid"/>, or
-    /// with <c>ToObb().ToSolid()</c> for an axis-aligned one, so it is exactly the answer the body would give. A box flat
-    /// on some axis, or no thicker than the point tolerance on two, has no body and is read as the shape it has become,
-    /// as <c>CollidesWith</c> and <c>DistanceTo</c> read it: flat on one axis it is its rectangle, crossed as a polygon
-    /// is; on two its segment, and on all three its centre, crossed where the segment meets the other shape, one place
-    /// at most. The plane x = 30 crosses the box 100 by 100 by 0 about (50, 50, 0) at (30, 100, 0) and (30, 0, 0), the
-    /// ends of the segment they share, on its edges, and the box 100 by 0.000002 by 0.000002 about (50, 0, 0) at
-    /// (30, 0, 0); both were crossed nowhere.
-    /// </para>
-    /// </remarks>
+    // Where a flat region crosses the surface of a body or a box, and where a plane crosses a box.
+    //
+    // A region and a body meet where an edge of the region crosses the surface, or where an edge of the body crosses
+    // the region; a region lying wholly inside crosses nothing. So the crossings are both of those, the region's edges
+    // first, then the body's face by face, each place named once. The body is read by its material, every opening cut
+    // in, so the walls of an opening are surface and a region inside an opening crosses nothing. A box 100 by 100 by
+    // 100 with a corner at the origin and the square 200 by 200 lying across it at half its height cross where the
+    // four upright edges of the box pass through the square, at (0, 0, 50), (100, 0, 50), (100, 100, 50) and
+    // (0, 100, 50).
+    //
+    // A box is read through its body: each crossing with a box is the crossing with GeoObb3.ToSolid, or
+    // with ToObb().ToSolid() for an axis-aligned one, so it is exactly the answer the body would give. A box flat
+    // on some axis, or no thicker than the point tolerance on two, has no body and is read as the shape it has become,
+    // as CollidesWith and DistanceTo read it: flat on one axis it is its rectangle, crossed as a polygon
+    // is; on two its segment, and on all three its centre, crossed where the segment meets the other shape, one place
+    // at most. The plane x = 30 crosses the box 100 by 100 by 0 about (50, 50, 0) at (30, 100, 0) and (30, 0, 0), the
+    // ends of the segment they share, on its edges, and the box 100 by 0.000002 by 0.000002 about (50, 0, 0) at
+    // (30, 0, 0); both were crossed nowhere.
     public static partial class Intersection3
     {
         #region A flat region against a body

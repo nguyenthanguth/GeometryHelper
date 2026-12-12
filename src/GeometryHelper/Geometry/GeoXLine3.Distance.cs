@@ -4,16 +4,13 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far an infinite line is from another shape in space.
-    /// </summary>
-    /// <remarks>
-    /// A closed shape is read as filled, as <see cref="GeometryHelper.Core.Distance3"/> reads it: a line through a solid is
-    /// nought from it. The line through (-50, 150, 10) along X passes 50 beside the box 100 by 100 by 20 with a corner at the
-    /// origin. The curved shapes (an arc, a circle, an ellipse, an edge and the curved chains) are not measured, as they are not
-    /// for a ray or a segment: the distance from a curve in space to anything but a point has no closed form, and
-    /// <c>ToPolyline3(chordTolerance)</c> is the way to ask for it. They are asked whether they touch and where they cross.
-    /// </remarks>
+    // How far an infinite line is from another shape in space.
+    //
+    // A closed shape is read as filled, as GeometryHelper.Core.Distance3 reads it: a line through a solid is
+    // nought from it. The line through (-50, 150, 10) along X passes 50 beside the box 100 by 100 by 20 with a corner at the
+    // origin. The curved shapes (an arc, a circle, an ellipse, an edge and the curved chains) are not measured, as they are not
+    // for a ray or a segment: the distance from a curve in space to anything but a point has no closed form, and
+    // ToPolyline3(chordTolerance) is the way to ask for it. They are asked whether they touch and where they cross.
     public readonly partial struct GeoXLine3
     {
         /// <summary>

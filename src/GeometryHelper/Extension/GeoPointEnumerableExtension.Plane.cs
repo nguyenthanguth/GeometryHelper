@@ -6,7 +6,7 @@ using GeometryHelper.Geometry;
 namespace GeometryHelper.Extension
 {
     /// <summary>
-    /// Provides extension methods over collections of 2D points.
+    /// Provides extension methods over collections of 2D points and of 3D points.
     /// </summary>
     public static partial class GeoPointEnumerableExtension
     {

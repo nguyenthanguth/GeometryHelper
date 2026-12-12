@@ -4,26 +4,19 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where an arc in space crosses a flat region, and whether it touches one.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// A flat region has a plane and a boundary, and which of the two the answer comes from depends on how the
-    /// arc lies.
-    /// </para>
-    /// <para>
-    /// <b>Not coplanar.</b> The arc meets the region's plane in at most two points, and each of those counts
-    /// only if the region holds it. That is a crossing of the region's <i>material</i>, and it is the case a
-    /// bar leaving a plate is.
-    /// </para>
-    /// <para>
-    /// <b>Coplanar.</b> The arc runs in the plane of the region, so it crosses nothing by piercing it and the
-    /// answer is where it cuts the <i>boundary</i> — the outline, and for a face the rim of every hole. An arc
-    /// lying wholly within the material crosses nothing and still touches, which is the one place the two
-    /// questions part, as it is for a plane.
-    /// </para>
-    /// </remarks>
+    // Where an arc in space crosses a flat region, and whether it touches one.
+    //
+    // A flat region has a plane and a boundary, and which of the two the answer comes from depends on how the
+    // arc lies.
+    //
+    // Not coplanar. The arc meets the region's plane in at most two points, and each of those counts
+    // only if the region holds it. That is a crossing of the region's material, and it is the case a
+    // bar leaving a plate is.
+    //
+    // Coplanar. The arc runs in the plane of the region, so it crosses nothing by piercing it and the
+    // answer is where it cuts the boundary — the outline, and for a face the rim of every hole. An arc
+    // lying wholly within the material crosses nothing and still touches, which is the one place the two
+    // questions part, as it is for a plane.
     public static partial class Arc3
     {
         #region Reading a boundary

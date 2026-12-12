@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far a triangle is from another shape, and how deep inside one it sits.
-    /// </summary>
+    // How far a triangle is from another shape, and how deep inside one it sits.
     public readonly partial struct GeoTriangle3
     {
         /// <summary>

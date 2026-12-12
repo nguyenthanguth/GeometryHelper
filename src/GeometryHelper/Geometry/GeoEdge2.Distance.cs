@@ -3,9 +3,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far an edge is from another shape, and how deep inside one it sits.
-    /// </summary>
+    // How far an edge is from another shape, and how deep inside one it sits.
     public readonly partial struct GeoEdge2
     {
         /// <summary>

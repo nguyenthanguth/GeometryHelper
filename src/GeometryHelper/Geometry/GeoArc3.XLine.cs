@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// An arc asked whether it touches an infinite line and where they cross.
-    /// </summary>
+    // An arc asked whether it touches an infinite line and where they cross.
     public readonly partial struct GeoArc3
     {
         #region XLines

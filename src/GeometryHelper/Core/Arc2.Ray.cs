@@ -3,9 +3,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// What an arc and a ray in the plane ask each other.
-    /// </summary>
+    // What an arc and a ray in the plane ask each other.
     /// <remarks>
     /// A ray runs on for ever in one direction, so against an arc it is cut: into the segment from its origin out past
     /// the farthest the arc's circle reaches along it, the centre brought onto the ray and the radius added, by a margin

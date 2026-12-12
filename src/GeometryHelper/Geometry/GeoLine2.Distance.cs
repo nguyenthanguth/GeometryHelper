@@ -6,9 +6,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far a segment is from another shape, and how deep inside one it sits.
-    /// </summary>
+    // How far a segment is from another shape, and how deep inside one it sits.
     public readonly partial struct GeoLine2
     {
         /// <summary>

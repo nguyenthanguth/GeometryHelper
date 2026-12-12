@@ -143,7 +143,8 @@ the parts a product aggregates come too. Every call writes one Info line; the it
   order of where they lie, low corner first, and their warnings in the order of their text. The engine hands the
   shells back in an order that is not the same from one reading of a file to the next.
 - **Assemblies**: with `IncludeAggregatedParts`, a product also returns the parts it aggregates, for
-  example a Tekla `IfcElementAssembly`, which has no body of its own.
+  example a Tekla `IfcElementAssembly`, which has no body of its own. It is off in a new `IfcConvertOptions`;
+  `IfcConvertOptions.CreateTeklaDefault()` has it on, which is what `GeometryHelper.TeklaConvert` reads `null` options as.
 - **Units**: property and quantity units come from the value when present, otherwise from the project
   unit for that measure. Tekla, for example, exports lengths in mm but areas in m2 and volumes in m3.
   Properties attached to the product's type are included, and occurrence values override them.
@@ -316,6 +317,50 @@ Measured on a 115 MB Tekla IFC (25 000 products):
   a 114 MB one. The products of a file in memory can be converted from several threads at once; convert those
   of a file on disk one at a time.
 - `IfcStoreCache.GetGlobalCacheInfo()` lists the cached paths and their product counts.
+
+### Progress and cancelling
+
+The first read of a large file stops the caller for seconds: `B5F_steel_BF.ifc`, a 114 MB Tekla steel model of 25,383
+products that xBIM keeps in a database on disk, opens in 6 to 9 s. `IfcStoreCache.GetOrCreate(path, progress,
+cancellationToken)` reports the percent of the file read to an `IProgress<IfcConvertProgress>` (`Phase` `Opening`,
+`Completed` 0 to 100, 100 reports for that file) and gives up with `OperationCanceledException` when the token is
+cancelled: a cancel 2 s into it threw 32 to 68 ms later and left nothing in the cache. xBIM reads such a file into a
+database of temporary files in the temp folder (`tmpXXXX.tmp` and `tmpXXXX.jfm`), which it deletes when the store is
+disposed (`ClearGlobalCache`). A read given up half way leaves the pair behind (38 MB after 2 s, 78 MB after 4 s),
+since xBIM never hands the store back, and the database engine keeps them locked while the process lives; deleting
+them from inside it worked in 13 of 22 tries, so the library does not try. A file read in memory, such as the 29 MB
+`steel_BF.ifc` below, leaves nothing. A host that cancels such reads can delete the `tmp*.tmp` and `tmp*.jfm` pairs of
+its temp folder once its process has ended. `GetAllGeometries(options, progress, cancellationToken)` reports the
+products converted out of the total (`Phase` `Converting`, each time another hundredth of them is done: the 21,754
+products of `steel_BF.ifc`, a 29 MB file of 21,757 products read in memory, report 101 times in 6.8 s; a model of 200
+products or more reports 100 to 150 times, a smaller one after each product) and checks the token between products, so
+a cancel 3 s into that conversion threw 97 and 140 ms later with every product converted so far kept, whole, in the
+cache. Both overloads without progress and token do what they always did, at the same speed (opening the 114 MB file:
+6.2 and 6.5 s with progress, 6.2 and 6.5 s without; converting the 21,754 products: 6.8 and 10.5 s with,
+7.0 and 10.0 s without, the machine busier for the second pair).
+
+### Is the geometry engine there?
+
+The geometry engine is a native file, `Xbim.Geometry.Engine64.dll`, that has to be where xBIM looks for it. Where it
+is missing, nothing is thrown: the products come back without solids, each with a warning
+(`Conversion failed: FileLoadException: Failed to load Xbim.Geometry.Engine64.dll`), which looks like a model with no
+geometry. `IfcEngine.IsAvailable(out string reason)` asks first, and `reason` says what failed, which file the process
+needs and whether the application folder holds it. A host that loads this library from memory (Costura) or from a
+folder of its own, such as an AutoCAD plugin, calls `IfcEngineLoader.Register(folderOfTheEngineFiles)` once before the
+first file is opened: xBIM's request for `Xbim.Geometry.Engine` is then answered with `Xbim.Geometry.Engine64.dll` or
+`Xbim.Geometry.Engine32.dll` from that folder, by the bitness of the process. Registering a folder again does nothing.
+
+### Metadata and materials of products
+
+- `GetProductMetadata(globalIds)` (and `GetProductMetadata(globalId)`) gives the name, type and tag of the products
+  asked for, one lookup each, where `GetProductCatalog()` builds a record for every product of the file: 300 products of
+  a model of 21,757 took 0.1 ms, against 5 to 10 ms for the catalog and a dictionary of it.
+- `GetMaterials(globalId)` gives the materials of a product (`IfcRelAssociatesMaterial`): an `IfcMaterial`, a list, a
+  layer set or its usage, a profile set or its usage (with `ProfileName`, the name of the profile), or a constituent
+  set, each as an `IfcProductMaterial` with the name and category of the material and the set and part it comes from.
+  The material of the product's type is given only where the product has none of its own.
+- `IfcPropertyValue.TypeName` of a property with no value is the type the property's IFC4 template gives (`IfcLabel`)
+  or empty, where it was the class name `IfcPropertySingleValue`.
 
 ## Using with Tekla Structures
 

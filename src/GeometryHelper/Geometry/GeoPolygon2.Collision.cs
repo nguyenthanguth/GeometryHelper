@@ -7,9 +7,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a polygon touches another shape.
-    /// </summary>
+    // Whether a polygon touches another shape.
     public sealed partial class GeoPolygon2
     {
         /// <summary>

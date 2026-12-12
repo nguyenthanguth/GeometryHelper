@@ -177,8 +177,11 @@ new Model().CommitChanges();
 | `ToIfcGeometries()` on a sequence of `ReferenceModelObject` | One `IfcProductGeometry` per product, in the order given |
 | `ToGeoSolids()` on a `ReferenceModel` or a sequence of them | Every physical product of the IFC file |
 | `ToIfcGeometries()` on a `ReferenceModel` or a sequence of them | One `IfcProductGeometry` per physical product of the IFC file |
+| `ToIfcGeometries(options, progress, cancellationToken)` on a `ReferenceModel` or a sequence of them | The same, reporting how far the reading has got and giving up when asked to (see below) |
 | `ReferenceModelObject.GetIfcGuid()` | The IFC GlobalId (`EXTERNAL.GUID`), or null |
-| `ReferenceModel.GetIfcFilePath()` | The full path of the IFC file of the active revision, or null |
+| `GetIfcGuids()` on a sequence of `ReferenceModelObject` | The GlobalIds of all of them in one request to Tekla (2025 and 2026), in the order given |
+| `ReferenceModel.GetIfcFilePath()` | The full path of the IFC file Tekla keeps for the active revision (`datastorage\ref\<hash>.ifczip`), or null |
+| `ReferenceModel.GetDisplayFileName()` | The name of the file the user added, `B5F_steel_BF.ifc`, to show in a list |
 | `ReferenceModel.GetIfcToGlobal()`, `GetIfcToWorkPlane()` | The placement, for geometry you read yourself |
 | `ReferenceModel.CreateIfcConvertOptions(options)` | The options to read with: millimetres and the reference model's scale |
 
@@ -188,9 +191,12 @@ Worth knowing:
   read and an object that cannot be converted are left out; an empty result means nothing could be read. What
   was left out, and why, is written to `GeometryHelperLog` (GeometryHelper), along with one line per call
   saying how many products were converted.
-- **Options.** Without options, a selected assembly returns its parts (`IncludeAggregatedParts`), as Tekla
-  selects them, and openings are left uncut (`ApplyVoids`) for speed. Pass
-  `new IfcConvertOptions { ApplyVoids = true, IncludeAggregatedParts = true }` to cut bolt holes and other
+- **Options.** Without options (`null`), a selected assembly returns its parts (`IncludeAggregatedParts`), as
+  Tekla selects them, and openings are left uncut (`ApplyVoids`) for speed. That is
+  `IfcConvertOptions.CreateTeklaDefault()`, which is not `new IfcConvertOptions()`: the new instance has
+  `IncludeAggregatedParts` false and returns an assembly empty. Start from `CreateTeklaDefault()` when you change one
+  setting and want the rest as `null` has it, for example
+  `var options = IfcConvertOptions.CreateTeklaDefault(); options.ApplyVoids = true;` to cut bolt holes and other
   openings as Tekla shows them. That is much slower on steel (500 beams took 29 s instead of 1.5 s), and
   cut bodies can come back not closed. The unit, the scale and the coordinate space always follow the
   reference model. `ReferenceModel.ToGeoSolids()` never adds aggregated parts: it visits the parts
@@ -212,6 +218,17 @@ Worth knowing:
   Each object is converted under
   the tolerance in force where you call, a `Tolerance.Use` scope included, and a writer set on
   `GeometryHelperLog` is called from those threads, one message at a time.
+- **Progress and cancel.** Reading a large IFC file the first time takes seconds (6 to 9 s for the 114 MB
+  `B5F_steel_BF.ifc`), and the Tekla or AutoCAD that called waits. `ToIfcGeometries(options, progress,
+  cancellationToken)` on a `ReferenceModel` or a sequence of them reports an `IfcConvertProgress` to an
+  `IProgress<IfcConvertProgress>` (the percent of the file read, up to 101 reports, then the products converted out of
+  the total: 100 to 150 reports from 200 products up, 101 for the 21,754 products of the 29 MB `steel_BF.ifc`, one
+  per product for a smaller model) and throws `OperationCanceledException` when the token is cancelled: within
+  100 ms while the file is being read (32 to 68 ms in the measured runs), within 150 ms while it is converted (97 and 140 ms),
+  the IFC files and products read so far staying in the cache. A large file that was being read leaves its temporary
+  database in the temp folder (38 MB after 2 s, 78 MB after 4 s): see `IfcStoreCache.GetOrCreate` in the IfcConvert
+  README. A file that cannot be read is still left out and logged; only a cancel ends the call. The overload
+  taking objects has no progress: read the file first with `IfcStoreCache.GetOrCreate(path, progress, token)`.
 - **Several reference models.** Objects are grouped by reference model, so each is placed with its own
   position, rotation and scale. The same IFC file inserted twice is parsed once and placed twice.
 - **Assemblies.** Selecting an assembly *and* its parts returns those parts twice.

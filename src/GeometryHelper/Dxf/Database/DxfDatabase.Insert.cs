@@ -5,7 +5,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>Another drawing inserted into this one, as AutoCAD's <c>Database.Insert</c> inserts a database.</summary>
+    // Another drawing inserted into this one, as AutoCAD's Database.Insert inserts a database.
     public sealed partial class DxfDatabase
     {
         /// <summary>

@@ -2,9 +2,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// How far an ellipse is from another shape, and how deep inside it a point sits.
-    /// </summary>
+    // How far an ellipse is from another shape, and how deep inside it a point sits.
     public readonly partial struct GeoEllipse2
     {
         /// <summary>

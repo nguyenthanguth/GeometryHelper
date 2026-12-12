@@ -6,9 +6,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a solid touches another shape.
-    /// </summary>
+    // Whether a solid touches another shape.
     public sealed partial class GeoSolid3
     {
         /// <summary>

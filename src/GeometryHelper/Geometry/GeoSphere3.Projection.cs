@@ -4,14 +4,11 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of a ball nearest another shape, and the shortest segment joining the two.
-    /// </summary>
-    /// <remarks>
-    /// The segment leaves the surface of the ball, on the line from its centre to the point of the shape nearest the centre, and lands on that point, so
-    /// it is as long as the distance to the shape. Where the shape reaches into the ball it has no length, and lies at the point of the shape nearest the
-    /// centre, the centre itself where the shape holds it.
-    /// </remarks>
+    // The point of a ball nearest another shape, and the shortest segment joining the two.
+    //
+    // The segment leaves the surface of the ball, on the line from its centre to the point of the shape nearest the centre, and lands on that point, so
+    // it is as long as the distance to the shape. Where the shape reaches into the ball it has no length, and lies at the point of the shape nearest the
+    // centre, the centre itself where the shape holds it.
     public readonly partial struct GeoSphere3
     {
         /// <summary>

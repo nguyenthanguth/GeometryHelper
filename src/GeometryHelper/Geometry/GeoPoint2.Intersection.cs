@@ -5,8 +5,6 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where a point crosses another shape.
-    /// </summary>
+    // Where a point crosses another shape.
     public readonly partial struct GeoPoint2 { }
 }

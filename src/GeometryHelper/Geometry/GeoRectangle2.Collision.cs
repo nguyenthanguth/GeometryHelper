@@ -7,9 +7,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Whether a rectangle touches another shape.
-    /// </summary>
+    // Whether a rectangle touches another shape.
     public readonly partial struct GeoRectangle2
     {
         /// <summary>

@@ -6,10 +6,8 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// Keeping the drawing tidy, as AutoCAD's <c>Database</c> does: its empty objects counted and erased, the references to its
-    /// objects counted, what nothing uses found for purging, and its extents worked out anew.
-    /// </summary>
+    // Keeping the drawing tidy, as AutoCAD's Database does: its empty objects counted and erased, the references to its
+    // objects counted, what nothing uses found for purging, and its extents worked out anew.
     public sealed partial class DxfDatabase
     {
         /// <summary>

@@ -5,23 +5,17 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where the surface of a ball is crossed by another shape.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// It is the surface that is crossed, not the ball: a line, a ray or a segment crosses it in no point, one where it grazes it, or two, a curve in as many
-    /// points as it meets it, and a flat shape where its boundary does. A line or a curve that lies wholly inside the ball collides with it and crosses it
-    /// nowhere, and a curve that lies on the surface itself touches it along its length and crosses it nowhere, as two arcs of one circle cross nowhere. The points of a line, a ray or a segment run along it, those of a curve along the curve, and those of a chain or a boundary in the order of its edges,
-    /// a corner on the surface once. A line that passes within the point tolerance outside the surface touches it at its foot, and one whose two crossings are
-    /// no further apart than the point tolerance touches it at the one.
-    /// </para>
-    /// <para>
-    /// A plane or another ball is cut in a circle, which is not a list of points: <see cref="TryGetIntersectionCircle(GeoPlane3, out GeoCircle3)"/> gives it,
-    /// and <see cref="TryGetTangentPoint(GeoPlane3, out GeoPoint3)"/> the one point where they only touch. Touching is read within the point tolerance, so two shells that cross within that tolerance of each other, or a plane that cuts less than that deep, touch at a point though the circle they truly share can be a few units across: sqrt(2 R tol), 4.5 for a radius R of 10 000 at the default tolerance. A body or a box is asked whether it touches the ball,
-    /// and where their surfaces cross is the clash's question.
-    /// </para>
-    /// </remarks>
+    // Where the surface of a ball is crossed by another shape.
+    //
+    // It is the surface that is crossed, not the ball: a line, a ray or a segment crosses it in no point, one where it grazes it, or two, a curve in as many
+    // points as it meets it, and a flat shape where its boundary does. A line or a curve that lies wholly inside the ball collides with it and crosses it
+    // nowhere, and a curve that lies on the surface itself touches it along its length and crosses it nowhere, as two arcs of one circle cross nowhere. The points of a line, a ray or a segment run along it, those of a curve along the curve, and those of a chain or a boundary in the order of its edges,
+    // a corner on the surface once. A line that passes within the point tolerance outside the surface touches it at its foot, and one whose two crossings are
+    // no further apart than the point tolerance touches it at the one.
+    //
+    // A plane or another ball is cut in a circle, which is not a list of points: TryGetIntersectionCircle(GeoPlane3, out GeoCircle3) gives it,
+    // and TryGetTangentPoint(GeoPlane3, out GeoPoint3) the one point where they only touch. Touching is read within the point tolerance, so two shells that cross within that tolerance of each other, or a plane that cuts less than that deep, touch at a point though the circle they truly share can be a few units across: sqrt(2 R tol), 4.5 for a radius R of 10 000 at the default tolerance. A body or a box is asked whether it touches the ball,
+    // and where their surfaces cross is the clash's question.
     public readonly partial struct GeoSphere3
     {
         /// <summary>

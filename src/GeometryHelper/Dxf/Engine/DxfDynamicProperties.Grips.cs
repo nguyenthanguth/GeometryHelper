@@ -4,7 +4,7 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>The custom grips of an INSERT of a dynamic block, read from its block's graph and the INSERT's saved values.</summary>
+    // The custom grips of an INSERT of a dynamic block, read from its block's graph and the INSERT's saved values.
     internal static partial class DxfDynamicProperties
     {
         /// <summary>

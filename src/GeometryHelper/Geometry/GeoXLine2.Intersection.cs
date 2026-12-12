@@ -4,14 +4,11 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where an infinite line crosses another shape.
-    /// </summary>
-    /// <remarks>
-    /// The crossings are those of the boundary, in the order and with the repeats left out that a segment's are. The
-    /// line through (-50, 50) along X crosses the square 100 by 100 with a corner at the origin at (0, 50) and at
-    /// (100, 50), and a line through the middle of the square gives the same two whatever its origin.
-    /// </remarks>
+    // Where an infinite line crosses another shape.
+    //
+    // The crossings are those of the boundary, in the order and with the repeats left out that a segment's are. The
+    // line through (-50, 50) along X crosses the square 100 by 100 with a corner at the origin at (0, 50) and at
+    // (100, 50), and a line through the middle of the square gives the same two whatever its origin.
     public readonly partial struct GeoXLine2
     {
         /// <summary>

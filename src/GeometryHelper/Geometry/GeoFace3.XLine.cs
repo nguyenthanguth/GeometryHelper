@@ -4,10 +4,8 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A face asked about an infinite line: whether they touch, how far apart they are, where they cross and where the shortest
-    /// segment between them runs.
-    /// </summary>
+    // A face asked about an infinite line: whether they touch, how far apart they are, where they cross and where the shortest
+    // segment between them runs.
     public sealed partial class GeoFace3
     {
         #region XLines

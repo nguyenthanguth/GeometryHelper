@@ -2,10 +2,8 @@ using System;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The numbers behind an ellipse, each read on the ellipse scaled so that its major radius is one and its minor
-    /// radius is the ratio of the two, which keeps every one of them between nought and one whatever the drawing measures.
-    /// </summary>
+    // The numbers behind an ellipse, each read on the ellipse scaled so that its major radius is one and its minor
+    // radius is the ratio of the two, which keeps every one of them between nought and one whatever the drawing measures.
     public static partial class Ellipse2
     {
         private const double HalfPi = Math.PI * 0.5;

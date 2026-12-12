@@ -2,15 +2,12 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// Where a circle in space crosses a plane, a segment or a ray, and whether it touches one.
-    /// </summary>
-    /// <remarks>
-    /// A circle is an arc that sweeps a whole turn, which <see cref="GeoArc3"/> takes as equal start and end
-    /// angles, so every pair here hands the work to the arc rather than working it out a second time. Nothing
-    /// is lost: a whole turn reaches every point of its circle, so the sweep test the arc applies never
-    /// rejects anything.
-    /// </remarks>
+    // Where a circle in space crosses a plane, a segment or a ray, and whether it touches one.
+    //
+    // A circle is an arc that sweeps a whole turn, which GeoArc3 takes as equal start and end
+    // angles, so every pair here hands the work to the arc rather than working it out a second time. Nothing
+    // is lost: a whole turn reaches every point of its circle, so the sweep test the arc applies never
+    // rejects anything.
     public static partial class Arc3
     {
         /// <summary>

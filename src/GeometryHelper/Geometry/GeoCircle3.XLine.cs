@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A circle asked whether its rim touches an infinite line and where they cross.
-    /// </summary>
+    // A circle asked whether its rim touches an infinite line and where they cross.
     public readonly partial struct GeoCircle3
     {
         #region XLines

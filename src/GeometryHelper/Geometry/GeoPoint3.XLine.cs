@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A point asked how far it is from an infinite line, and where the shortest segment between them runs.
-    /// </summary>
+    // A point asked how far it is from an infinite line, and where the shortest segment between them runs.
     public readonly partial struct GeoPoint3
     {
         #region XLines

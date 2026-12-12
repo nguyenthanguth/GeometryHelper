@@ -5,10 +5,8 @@ using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The objects of the OBJECTS section AutoCAD's <c>Database</c> reaches by their ids: the named object dictionary and the
-    /// dictionaries named in it, the layouts, and the properties of the drawing (DWGPROPS).
-    /// </summary>
+    // The objects of the OBJECTS section AutoCAD's Database reaches by their ids: the named object dictionary and the
+    // dictionaries named in it, the layouts, and the properties of the drawing (DWGPROPS).
     public sealed partial class DxfDatabase
     {
         private Dictionary<string, DxfItem> _entities;

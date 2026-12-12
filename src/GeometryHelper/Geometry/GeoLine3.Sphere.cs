@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// A segment asked about a ball: how far apart they are, whether they touch, where they cross, and where the shortest segment between them runs.
-    /// </summary>
+    // A segment asked about a ball: how far apart they are, whether they touch, where they cross, and where the shortest segment between them runs.
     public readonly partial struct GeoLine3
     {
         #region Spheres

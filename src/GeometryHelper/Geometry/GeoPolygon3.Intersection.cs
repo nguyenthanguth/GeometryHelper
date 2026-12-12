@@ -6,9 +6,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where a polygon crosses another shape.
-    /// </summary>
+    // Where a polygon crosses another shape.
     public sealed partial class GeoPolygon3
     {
         /// <summary>

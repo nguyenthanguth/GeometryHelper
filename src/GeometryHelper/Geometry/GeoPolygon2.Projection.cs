@@ -7,10 +7,8 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of a polygon nearest another shape, the shortest segment joining the two, and which
-    /// edge of it faces one.
-    /// </summary>
+    // The point of a polygon nearest another shape, the shortest segment joining the two, and which
+    // edge of it faces one.
     public sealed partial class GeoPolygon2
     {
         /// <summary>

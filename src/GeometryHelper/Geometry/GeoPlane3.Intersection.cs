@@ -6,9 +6,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where a plane crosses another shape.
-    /// </summary>
+    // Where a plane crosses another shape.
     public readonly partial struct GeoPlane3
     {
         /// <summary>

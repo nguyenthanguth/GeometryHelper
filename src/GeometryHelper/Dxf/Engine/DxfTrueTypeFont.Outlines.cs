@@ -3,11 +3,9 @@ using System.Collections.Generic;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The outlines of the letters of a TrueType font, read from its <c>glyf</c> table for the commands that turn words into
-    /// lines (TXTEXP): each letter as closed contours of straight pieces, in the font's units, the curves of the outline
-    /// (quadratic Béziers, whose off-curve points the font leaves between on-curve ones) cut into six pieces each.
-    /// </summary>
+    // The outlines of the letters of a TrueType font, read from its glyf table for the commands that turn words into
+    // lines (TXTEXP): each letter as closed contours of straight pieces, in the font's units, the curves of the outline
+    // (quadratic Béziers, whose off-curve points the font leaves between on-curve ones) cut into six pieces each.
     internal sealed partial class DxfTrueTypeFont
     {
         /// <summary>How many straight pieces a curve of the outline is cut into.</summary>

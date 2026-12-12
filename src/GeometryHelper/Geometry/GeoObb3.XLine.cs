@@ -4,9 +4,7 @@ using GeometryHelper.Core;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// An oriented box asked whether it touches an infinite line, how far apart they are and where they cross.
-    /// </summary>
+    // An oriented box asked whether it touches an infinite line, how far apart they are and where they cross.
     public sealed partial class GeoObb3
     {
         #region XLines

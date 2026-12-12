@@ -4,35 +4,28 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Core
 {
-    /// <summary>
-    /// The exact gap between an arc in space and a point, a segment, a flat region, the surface of a body or another arc.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Nothing here is widened by a tolerance, and a crossing is not looked for by sampling. An arc is the circle it lies on
-    /// less the stretch it does not sweep, and the nearest pair of an arc and anything else is one of a short list, every
-    /// entry of which is a real distance from a real point of the arc, so the least of them is the gap: an end of the arc
-    /// against the other shape; an end, a corner or an edge of the other shape against the arc; and the places where the
-    /// distance along the arc turns, which for a straight line, a plane or a segment are the roots of a trigonometric
-    /// polynomial of the second degree in the angle. That polynomial is a quartic in the tangent of half the angle measured
-    /// from the middle of the arc's sweep, where no root of the arc's is near infinity, whose real roots are found between
-    /// the roots of its derivatives, so none is lost to a coarse step.
-    /// </para>
-    /// <para>
-    /// Two arcs are the one case with no closed form. The distance from a point of one to the other arc is exact, and it
-    /// changes by no more than the length moved, so the arc is halved until each stretch of it is proved further than the
-    /// distance asked, or a point within it is found: a proof, not a sample. Circles on one axis in parallel planes stand the
-    /// same distance apart at every angle, so their ends decide them. Arcs nearly so are compared with the copy of one that
-    /// stands exactly on the axis of the other, which the ends decide and which is never further from it than the tilt times
-    /// the radius and the offset of the centres; that proves the pair clear when the copy is clear by more. What neither
-    /// settles within its budget, a pair of partial arcs nearly on one axis whose distance stays near-constant just beyond
-    /// the one asked, is searched and not proved: the walk of the arcs, every low point polished, decides it.
-    /// </para>
-    /// <para>
-    /// A shape's own sides are exact. A segment a caller gave that is no longer than the point tolerance is read as its
-    /// start, unless it truly meets the arc, as the straight shapes read it.
-    /// </para>
-    /// </remarks>
+    // The exact gap between an arc in space and a point, a segment, a flat region, the surface of a body or another arc.
+    //
+    // Nothing here is widened by a tolerance, and a crossing is not looked for by sampling. An arc is the circle it lies on
+    // less the stretch it does not sweep, and the nearest pair of an arc and anything else is one of a short list, every
+    // entry of which is a real distance from a real point of the arc, so the least of them is the gap: an end of the arc
+    // against the other shape; an end, a corner or an edge of the other shape against the arc; and the places where the
+    // distance along the arc turns, which for a straight line, a plane or a segment are the roots of a trigonometric
+    // polynomial of the second degree in the angle. That polynomial is a quartic in the tangent of half the angle measured
+    // from the middle of the arc's sweep, where no root of the arc's is near infinity, whose real roots are found between
+    // the roots of its derivatives, so none is lost to a coarse step.
+    //
+    // Two arcs are the one case with no closed form. The distance from a point of one to the other arc is exact, and it
+    // changes by no more than the length moved, so the arc is halved until each stretch of it is proved further than the
+    // distance asked, or a point within it is found: a proof, not a sample. Circles on one axis in parallel planes stand the
+    // same distance apart at every angle, so their ends decide them. Arcs nearly so are compared with the copy of one that
+    // stands exactly on the axis of the other, which the ends decide and which is never further from it than the tilt times
+    // the radius and the offset of the centres; that proves the pair clear when the copy is clear by more. What neither
+    // settles within its budget, a pair of partial arcs nearly on one axis whose distance stays near-constant just beyond
+    // the one asked, is searched and not proved: the walk of the arcs, every low point polished, decides it.
+    //
+    // A shape's own sides are exact. A segment a caller gave that is no longer than the point tolerance is read as its
+    // start, unless it truly meets the arc, as the straight shapes read it.
     internal static partial class Gap3
     {
         /// <summary>

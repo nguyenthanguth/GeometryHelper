@@ -94,7 +94,7 @@ namespace GeometryHelper.IfcConvert.Core.Internal
             IEnumerable<IfcPropertyValue> values;
             if (definition is IIfcPropertySet pset)
             {
-                values = pset.HasProperties.SelectMany(p => ReadProperty(p, string.Empty));
+                values = pset.HasProperties.SelectMany(p => ReadProperty(p, string.Empty, pset));
             }
             else if (definition is IIfcElementQuantity qset)
             {
@@ -115,7 +115,11 @@ namespace GeometryHelper.IfcConvert.Core.Internal
             list.AddRange(values);
         }
 
-        private IEnumerable<IfcPropertyValue> ReadProperty(IIfcProperty property, string namePrefix)
+        private IEnumerable<IfcPropertyValue> ReadProperty(
+            IIfcProperty property,
+            string namePrefix,
+            IIfcPropertySet owner
+        )
         {
             if (property == null)
             {
@@ -129,7 +133,13 @@ namespace GeometryHelper.IfcConvert.Core.Internal
                 case IIfcPropertySingleValue single:
                     if (single.NominalValue == null)
                     {
-                        yield return new IfcPropertyValue(name, null, "IfcPropertySingleValue", string.Empty);
+                        // The file gives no value and so no type; only a property template can say which it should be.
+                        yield return new IfcPropertyValue(
+                            name,
+                            null,
+                            TemplateValueType(owner, property.Name.ToString()),
+                            string.Empty
+                        );
                         yield break;
                     }
 
@@ -180,7 +190,7 @@ namespace GeometryHelper.IfcConvert.Core.Internal
                     // Flatten nested properties as "Complex.Child" so they stay addressable by name.
                     foreach (IIfcProperty child in complex.HasProperties)
                     {
-                        foreach (IfcPropertyValue value in ReadProperty(child, name + "."))
+                        foreach (IfcPropertyValue value in ReadProperty(child, name + ".", null))
                         {
                             yield return value;
                         }
@@ -193,6 +203,34 @@ namespace GeometryHelper.IfcConvert.Core.Internal
                     yield return new IfcPropertyValue(name, null, property.GetType().Name, string.Empty);
                     yield break;
             }
+        }
+
+        /// <summary>
+        /// The value type an IFC4 property template (<c>IfcSimplePropertyTemplate.PrimaryMeasureType</c>) gives the
+        /// property of a set, as the schema names it (<c>IfcLabel</c>), or null when the set has no template, the
+        /// template does not list the property, or names a type the schema does not know.
+        /// </summary>
+        private static string TemplateValueType(IIfcPropertySet owner, string propertyName)
+        {
+            foreach (IIfcRelDefinesByTemplate rel in owner?.IsDefinedBy ?? Enumerable.Empty<IIfcRelDefinesByTemplate>())
+            {
+                foreach (
+                    IIfcSimplePropertyTemplate template in rel.RelatingTemplate?.HasPropertyTemplates.OfType<IIfcSimplePropertyTemplate>()
+                        ?? Enumerable.Empty<IIfcSimplePropertyTemplate>()
+                )
+                {
+                    string measure = template.PrimaryMeasureType?.ToString();
+                    if (
+                        !string.IsNullOrWhiteSpace(measure)
+                        && string.Equals(template.Name.ToString(), propertyName, StringComparison.OrdinalIgnoreCase)
+                    )
+                    {
+                        return owner.Model.Metadata.ExpressType(measure.Trim().ToUpperInvariant())?.Name;
+                    }
+                }
+            }
+
+            return null;
         }
 
         private IfcPropertyValue ReadQuantity(IIfcPhysicalQuantity quantity)

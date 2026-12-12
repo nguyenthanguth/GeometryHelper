@@ -5,10 +5,8 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// The point of an axis-aligned box nearest another shape, the shortest segment joining the two, and which
-    /// edge of it faces one.
-    /// </summary>
+    // The point of an axis-aligned box nearest another shape, the shortest segment joining the two, and which
+    // edge of it faces one.
     public readonly partial struct GeoAabb3
     {
         /// <summary>

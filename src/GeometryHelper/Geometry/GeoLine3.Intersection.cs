@@ -5,9 +5,7 @@ using GeometryHelper.Enums;
 
 namespace GeometryHelper.Geometry
 {
-    /// <summary>
-    /// Where a segment crosses another shape.
-    /// </summary>
+    // Where a segment crosses another shape.
     public readonly partial struct GeoLine3
     {
         /// <summary>

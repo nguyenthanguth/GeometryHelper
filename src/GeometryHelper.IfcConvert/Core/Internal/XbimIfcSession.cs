@@ -4,10 +4,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Threading.Tasks;
 using GeometryHelper.Geometry;
 using GeometryHelper.IfcConvert.Converters.Internal;
 using GeometryHelper.IfcConvert.Models;
+using Xbim.Common;
 using Xbim.Common.Configuration;
 using Xbim.Ifc;
 using Xbim.Ifc4.Interfaces;
@@ -23,6 +25,7 @@ namespace GeometryHelper.IfcConvert.Core.Internal
     {
         private bool _disposed;
         private readonly IfcStore _store;
+        private readonly string _filePath;
         private readonly Dictionary<string, IIfcProduct> _productsByGuid;
 
         /// <summary>
@@ -69,29 +72,97 @@ namespace GeometryHelper.IfcConvert.Core.Internal
             _ = XbimServices.Current.ServiceProvider;
         }
 
-        public XbimIfcSession(string filePath)
+        public XbimIfcSession(
+            string filePath,
+            IProgress<IfcConvertProgress> progress = null,
+            CancellationToken cancellationToken = default
+        )
         {
-            _store = IfcStore.Open(filePath);
+            _filePath = filePath;
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                _store = IfcStore.Open(filePath, null, null, OpeningReport(filePath, progress, cancellationToken));
+            }
+            catch (Exception) when (cancellationToken.IsCancellationRequested)
+            {
+                // xBIM may wrap what the callback threw (it does reading a zipped file), so a read that fails once the
+                // token is cancelled is the cancel.
+                throw new OperationCanceledException(cancellationToken);
+            }
+
             _units = new Lazy<IfcUnits>(() => new IfcUnits(_store));
             _propertyReader = new Lazy<PropertyReader>(() => new PropertyReader(_units.Value));
-            (_productsByGuid, DuplicateGlobalIds) = IndexProducts(_store);
+
+            try
+            {
+                progress?.Report(new IfcConvertProgress(IfcConvertPhase.Opening, filePath, 100, 100));
+                cancellationToken.ThrowIfCancellationRequested();
+                (_productsByGuid, DuplicateGlobalIds) = IndexProducts(_store, cancellationToken);
+            }
+            catch
+            {
+                // A file whose index was not finished (a cancelled read) is not kept open, nor cached.
+                _store.Dispose();
+                throw;
+            }
         }
 
         public XbimIfcSession(IfcStore store)
         {
             _store = store ?? throw new ArgumentNullException(nameof(store));
+            _filePath = store.FileName ?? string.Empty;
             _units = new Lazy<IfcUnits>(() => new IfcUnits(_store));
             _propertyReader = new Lazy<PropertyReader>(() => new PropertyReader(_units.Value));
-            (_productsByGuid, DuplicateGlobalIds) = IndexProducts(_store);
+            (_productsByGuid, DuplicateGlobalIds) = IndexProducts(_store, CancellationToken.None);
         }
 
-        private static (Dictionary<string, IIfcProduct>, IReadOnlyList<string>) IndexProducts(IfcStore store)
+        /// <summary>
+        /// The callback xBIM calls with the percentage of the file read. It reports each new whole percent below 100
+        /// (the constructor reports 100 when the read is over) and, once the token is cancelled, throws out of the read
+        /// at the next call. Null, as the read has always been made, when there is nobody to report to and nothing to
+        /// cancel.
+        /// </summary>
+        private static ReportProgressDelegate OpeningReport(
+            string filePath,
+            IProgress<IfcConvertProgress> progress,
+            CancellationToken cancellationToken
+        )
+        {
+            if (progress == null && !cancellationToken.CanBeCanceled)
+            {
+                return null;
+            }
+
+            int last = -1;
+            return (percent, state) =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                percent = Math.Max(0, Math.Min(100, percent));
+                if (percent != last && percent < 100)
+                {
+                    last = percent;
+                    progress?.Report(new IfcConvertProgress(IfcConvertPhase.Opening, filePath, percent, 100));
+                }
+            };
+        }
+
+        private static (Dictionary<string, IIfcProduct>, IReadOnlyList<string>) IndexProducts(
+            IfcStore store,
+            CancellationToken cancellationToken
+        )
         {
             Dictionary<string, IIfcProduct> byGuid = new Dictionary<string, IIfcProduct>(StringComparer.Ordinal);
             HashSet<string> duplicates = new HashSet<string>(StringComparer.Ordinal);
+            int visited = 0;
 
             foreach (IIfcProduct product in store.Instances.OfType<IIfcProduct>())
             {
+                if ((++visited & 255) == 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
                 string guid = product.GlobalId.ToString();
                 if (string.IsNullOrWhiteSpace(guid))
                 {
@@ -281,23 +352,33 @@ namespace GeometryHelper.IfcConvert.Core.Internal
 
         public IReadOnlyList<GeoSolid3> GetAllSolids(IfcConvertOptions options)
         {
-            return GetAllGeometries(options).SelectMany(geometry => geometry.Solids).ToList();
+            return GetAllGeometries(options, null, CancellationToken.None)
+                .SelectMany(geometry => geometry.Solids)
+                .ToList();
         }
 
         /// <summary>
         /// Every product model-wide queries visit, converted, in the order <see cref="EnumerateGeometries"/> gives them.
         /// </summary>
-        public IReadOnlyList<IfcProductGeometry> GetAllGeometries(IfcConvertOptions options)
+        public IReadOnlyList<IfcProductGeometry> GetAllGeometries(
+            IfcConvertOptions options,
+            IProgress<IfcConvertProgress> progress,
+            CancellationToken cancellationToken
+        )
         {
+            cancellationToken.ThrowIfCancellationRequested();
             KeyValuePair<string, IIfcProduct>[] products = ModelWideProducts(options).ToArray();
             var geometries = new IfcProductGeometry[products.Length];
+            Action reportOneDone = ProductsDoneReporter(products.Length, progress);
 
             if (!IsInMemory)
             {
                 // A file xBIM keeps in a database on disk is read one product at a time.
                 for (int i = 0; i < products.Length; i++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     geometries[i] = GetCachedGeometry(products[i].Key, products[i].Value, options);
+                    reportOneDone();
                 }
 
                 return geometries;
@@ -310,7 +391,7 @@ namespace GeometryHelper.IfcConvert.Core.Internal
             Tolerance tolerance = Tolerance.Global;
             var failures = new Exception[products.Length];
 
-            Parallel.For(0, products.Length, i =>
+            Parallel.For(0, products.Length, new ParallelOptions { CancellationToken = cancellationToken }, i =>
             {
                 try
                 {
@@ -323,6 +404,8 @@ namespace GeometryHelper.IfcConvert.Core.Internal
                 {
                     failures[i] = exception;
                 }
+
+                reportOneDone();
             });
 
             Exception first = failures.FirstOrDefault(failure => failure != null);
@@ -332,6 +415,47 @@ namespace GeometryHelper.IfcConvert.Core.Internal
             }
 
             return geometries;
+        }
+
+        /// <summary>
+        /// Returns what to call as each product is done: it counts them and reports every hundredth of the total (and the
+        /// last), one report at a time and with the count only growing, from whichever thread finishes the product.
+        /// </summary>
+        private Action ProductsDoneReporter(int total, IProgress<IfcConvertProgress> progress)
+        {
+            if (progress == null)
+            {
+                return () => { };
+            }
+
+            if (total == 0)
+            {
+                progress.Report(new IfcConvertProgress(IfcConvertPhase.Converting, _filePath, 0, 0));
+                return () => { };
+            }
+
+            int step = Math.Max(1, total / 100);
+            int done = 0;
+            int reported = 0;
+            object gate = new object();
+
+            return () =>
+            {
+                int count = Interlocked.Increment(ref done);
+                if (count % step == 0 || count == total)
+                {
+                    lock (gate)
+                    {
+                        if (count > reported)
+                        {
+                            reported = count;
+                            progress.Report(
+                                new IfcConvertProgress(IfcConvertPhase.Converting, _filePath, count, total)
+                            );
+                        }
+                    }
+                }
+            };
         }
 
         public IEnumerable<IfcProductGeometry> EnumerateGeometries(IfcConvertOptions options)
@@ -358,19 +482,49 @@ namespace GeometryHelper.IfcConvert.Core.Internal
             List<IfcProductMetadata> catalog = new List<IfcProductMetadata>(_productsByGuid.Count);
             foreach (IIfcProduct product in _productsByGuid.Values)
             {
-                string typeName = IfcTypeNames.GetName(product);
-                string tag = (product as IIfcElement)?.Tag?.ToString() ?? string.Empty;
-                catalog.Add(
-                    new IfcProductMetadata(
-                        product.GlobalId.ToString(),
-                        product.Name?.ToString() ?? string.Empty,
-                        typeName,
-                        tag
-                    )
-                );
+                catalog.Add(ToMetadata(product));
             }
 
             return catalog;
+        }
+
+        public IReadOnlyList<IfcProductMetadata> GetProductMetadata(IEnumerable<string> guids)
+        {
+            // _productsByGuid is the index by GlobalId already, so each id is one lookup, not a pass over the catalog.
+            List<IfcProductMetadata> metadata = new List<IfcProductMetadata>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string guid in guids)
+            {
+                if (
+                    !string.IsNullOrWhiteSpace(guid)
+                    && seen.Add(guid)
+                    && _productsByGuid.TryGetValue(guid, out IIfcProduct product)
+                )
+                {
+                    metadata.Add(ToMetadata(product));
+                }
+            }
+
+            return metadata;
+        }
+
+        private static IfcProductMetadata ToMetadata(IIfcProduct product)
+        {
+            string typeName = IfcTypeNames.GetName(product);
+            string tag = (product as IIfcElement)?.Tag?.ToString() ?? string.Empty;
+            return new IfcProductMetadata(
+                product.GlobalId.ToString(),
+                product.Name?.ToString() ?? string.Empty,
+                typeName,
+                tag
+            );
+        }
+
+        public IReadOnlyList<IfcProductMaterial> GetMaterials(string guid)
+        {
+            return _productsByGuid.TryGetValue(guid ?? string.Empty, out IIfcProduct product)
+                ? MaterialReader.Read(product)
+                : Array.Empty<IfcProductMaterial>();
         }
 
         public IReadOnlyDictionary<string, IfcPropertySet> GetProperties(string guid)
