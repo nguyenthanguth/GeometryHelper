@@ -293,6 +293,18 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             Assert.Null(flat.GetPresentationData(out _));
 
+            // A size of 0x80000000 is negative as a signed number and has no absolute value: damage, not an exception.
+            foreach (uint size in new[] { 0x80000000u, 0xFFFFFFFFu })
+            {
+                DxfOle2Frame negative = Embedded(
+                    ExcelSheet12,
+                    "Excel.Sheet.12",
+                    Stream(PresentationName, Presentation(14, wmf, size, 503))
+                );
+                Assert.Null(negative.GetPresentationData(out DxfOlePictureFormat none));
+                Assert.Equal(DxfOlePictureFormat.None, none);
+            }
+
             DxfOle2Frame truncated = Embedded(
                 ExcelSheet12,
                 "Excel.Sheet.12",
@@ -381,6 +393,22 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             Assert.Equal(zip, word.GetEmbeddedDocument(out string docx));
             Assert.Equal(".docx", docx);
+        }
+
+        [Fact]
+        public void AContentTypesPartOfMoreThanOneMegabyte_NamesNothing_ForAnyDeclaredLength()
+        {
+            string filler = new string(' ', (1 << 20) + 10);
+            byte[] zip = Zip(
+                new[]
+                {
+                    "[Content_Types].xml",
+                    filler + "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+                }
+            );
+
+            Assert.Null(Embedded(Unknown, null, Stream("Package", zip)).GetEmbeddedDocument(out string extension));
+            Assert.Equal(string.Empty, extension);
         }
 
         [Fact]

@@ -700,10 +700,20 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            int width = Math.Abs(unchecked((int)DxfCompoundFile.U32(stream, at + 16)));
-            int height = Math.Abs(unchecked((int)DxfCompoundFile.U32(stream, at + 20)));
+            uint wide = DxfCompoundFile.U32(stream, at + 16);
+            uint high = DxfCompoundFile.U32(stream, at + 20);
             uint size = DxfCompoundFile.U32(stream, at + 24);
             at += 28;
+
+            // A size is a positive number of hundredths of a millimetre; one above 2 147 483 647 is negative as a signed one: damage.
+            if (wide > int.MaxValue || high > int.MaxValue)
+            {
+                why = "gives the size " + wide + " by " + high + ", which is negative";
+                return null;
+            }
+
+            int width = (int)wide;
+            int height = (int)high;
 
             if (size > stream.Length - at)
             {
@@ -970,17 +980,31 @@ namespace GeometryHelper.Dxf
                 {
                     ZipArchiveEntry entry = zip.GetEntry("[Content_Types].xml");
 
-                    if (entry == null || entry.Length > 1 << 20)
+                    if (entry == null)
                     {
                         return null;
                     }
 
-                    string types;
+                    // The part is read through a buffer of 1 MB and no further, whatever length the zip declares for it.
+                    var buffer = new byte[1 << 20];
+                    int read = 0;
 
-                    using (var reader = new StreamReader(entry.Open(), Encoding.UTF8))
+                    using (Stream part = entry.Open())
                     {
-                        types = reader.ReadToEnd();
+                        int got;
+
+                        while (read < buffer.Length && (got = part.Read(buffer, read, buffer.Length - read)) > 0)
+                        {
+                            read += got;
+                        }
+
+                        if (read == buffer.Length && part.ReadByte() >= 0)
+                        {
+                            return null;
+                        }
                     }
+
+                    string types = Encoding.UTF8.GetString(buffer, 0, read);
 
                     // The macro-enabled and binary forms first: each names the plain one's words too, in other letters.
                     foreach (KeyValuePair<string, string> kind in ContentTypes)
