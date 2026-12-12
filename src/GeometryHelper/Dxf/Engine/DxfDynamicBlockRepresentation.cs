@@ -5190,51 +5190,33 @@ namespace GeometryHelper.Dxf
             internal static Table Of(IReadOnlyList<DxfTypedValue> groups, Block block, string name)
             {
                 var table = new Table();
-                List<DxfTypedValue> own = DxfDynamicProperties.Section(groups, "AcDbBlockLookupAction");
-                int rows = Param.FlagsOf(own, 92),
-                    width = Param.FlagsOf(own, 93);
-                var cells = new List<string>();
+                DxfDynamicProperties.LookupTableRead read = DxfDynamicProperties.LookupTable(
+                    DxfDynamicProperties.Section(groups, "AcDbBlockLookupAction")
+                );
+                int rows = read.Rows,
+                    width = read.Width;
 
-                foreach (DxfTypedValue group in own)
+                foreach (DxfDynamicProperties.LookupColumn described in read.Columns)
                 {
-                    if (group.TypeCode == 302 && table._columns.Count == 0)
-                    {
-                        cells.Add(DxfReader.Decode(group.Value ?? string.Empty));
-                    }
-                    else if (group.TypeCode == 303)
-                    {
-                        table._columns.Add(new Column());
-                    }
-                    else if (table._columns.Count > 0)
-                    {
-                        Column column = table._columns[table._columns.Count - 1];
-
-                        switch (group.TypeCode)
+                    table._columns.Add(
+                        new Column
                         {
-                            case 94:
-                                column.Node = group.Value?.Trim();
-                                break;
-                            case 282:
-                                column.LookedUp = group.Value?.Trim() == "1";
-                                break;
-                            case 305:
-                                column.Unmatched = DxfReader.Decode(group.Value ?? string.Empty);
-                                break;
-                            case 304:
-                                column.Connection = group.Value?.Trim();
-                                break;
+                            Node = described.Node,
+                            LookedUp = described.LookedUp,
+                            Unmatched = described.Unmatched,
+                            Connection = described.Connection,
                         }
-                    }
+                    );
                 }
 
-                if (rows <= 0 || width <= 0 || width != table._columns.Count || cells.Count != rows * width)
+                if (!read.IsWhole)
                 {
                     throw new NotSupportedException("A lookup table of the block " + name + " cannot be read whole.");
                 }
 
                 for (int r = 0; r < rows; r++)
                 {
-                    table._rows.Add(cells.GetRange(r * width, width).ToArray());
+                    table._rows.Add(read.Cells.GetRange(r * width, width).ToArray());
                 }
 
                 for (int c = 0; c < width; c++)

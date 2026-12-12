@@ -824,6 +824,113 @@ namespace GeometryHelper.Dxf
             );
         }
 
+        /// <summary>One column of a lookup table, as <see cref="LookupTable"/> reads it: the first group of each code of its description.</summary>
+        internal sealed class LookupColumn
+        {
+            /// <summary>The id of the parameter the column is of (94), trimmed; null where the column gives none.</summary>
+            internal string Node { get; set; }
+
+            /// <summary>What the column connects to on its parameter (304), trimmed: <c>UpdatedDistance</c>, <c>UpdatedAngle</c>, <c>VisibilityState</c>, <c>lookupString</c>; null where none.</summary>
+            internal string Connection { get; set; }
+
+            /// <summary>Whether the column is looked up (282 of 1), else an input.</summary>
+            internal bool LookedUp { get; set; }
+
+            /// <summary>The column's label of no match (305), its escapes read; empty where none.</summary>
+            internal string Unmatched { get; set; } = string.Empty;
+
+            /// <summary>Whether the column allows a reverse lookup (281 of 1).</summary>
+            internal bool ReverseLookup { get; set; }
+        }
+
+        /// <summary>A lookup table as <see cref="LookupTable"/> reads it.</summary>
+        internal sealed class LookupTableRead
+        {
+            /// <summary>The cells, row by row, their escapes read and otherwise as the file holds them.</summary>
+            internal List<string> Cells { get; } = new List<string>();
+
+            /// <summary>The columns, in the order the file describes them.</summary>
+            internal List<LookupColumn> Columns { get; } = new List<LookupColumn>();
+
+            /// <summary>The number of rows the table says it has (92); 0 where it says none.</summary>
+            internal int Rows { get; set; }
+
+            /// <summary>The number of columns the table says it has (93); 0 where it says none.</summary>
+            internal int Width { get; set; }
+
+            /// <summary>Whether the table holds what it says: rows and columns, a description for each column, and a cell for each row of each.</summary>
+            internal bool IsWhole => Rows > 0 && Width > 0 && Width == Columns.Count && Cells.Count == Rows * Width;
+        }
+
+        /// <summary>
+        /// Reads the table of a lookup action: the groups of its <c>AcDbBlockLookupAction</c> section are the row count (92), the
+        /// column count (93), the cells (302) before the first column, and then a description of each column that starts at a 303,
+        /// of which the first group of each code counts.
+        /// </summary>
+        /// <param name="action">The groups of the action's section (<see cref="Section"/> of <c>AcDbBlockLookupAction</c>).</param>
+        internal static LookupTableRead LookupTable(List<DxfTypedValue> action)
+        {
+            var read = new LookupTableRead
+            {
+                Rows = int.TryParse(
+                    Text(action, 92)?.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int rows
+                )
+                    ? rows
+                    : 0,
+                Width = int.TryParse(
+                    Text(action, 93)?.Trim(),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int width
+                )
+                    ? width
+                    : 0,
+            };
+            var seen = new HashSet<int>();
+
+            foreach (DxfTypedValue group in action)
+            {
+                if (group.TypeCode == 302 && read.Columns.Count == 0)
+                {
+                    read.Cells.Add(DxfReader.Decode(group.Value ?? string.Empty));
+                }
+                else if (group.TypeCode == 303)
+                {
+                    read.Columns.Add(new LookupColumn());
+                    seen.Clear();
+                }
+                else if (read.Columns.Count > 0 && seen.Add(group.TypeCode))
+                {
+                    LookupColumn column = read.Columns[read.Columns.Count - 1];
+                    string value = group.Value ?? string.Empty;
+
+                    switch (group.TypeCode)
+                    {
+                        case 94:
+                            column.Node = value.Trim();
+                            break;
+                        case 282:
+                            column.LookedUp = value.Trim() == "1";
+                            break;
+                        case 281:
+                            column.ReverseLookup = value.Trim() == "1";
+                            break;
+                        case 305:
+                            column.Unmatched = DxfReader.Decode(value);
+                            break;
+                        case 304:
+                            column.Connection = value.Trim();
+                            break;
+                    }
+                }
+            }
+
+            return read;
+        }
+
         /// <summary>
         /// A lookup parameter: the value the INSERT saved (1 of its data); its column of the lookup table of the action its 94
         /// names, the column whose node (94) is the parameter's, gives the values allowed, each once, in the order of the rows.
@@ -874,28 +981,10 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            // The cells, row by row, then a description of each column: its node (94), whether it is looked up (282 of 1),
-            // its label of no match (305) and whether it allows a reverse lookup (281).
-            var cells = new List<string>();
-            var columns = new List<Dictionary<int, string>>();
-
-            foreach (DxfTypedValue group in table)
-            {
-                if (group.TypeCode == 302 && columns.Count == 0)
-                {
-                    cells.Add(DxfReader.Decode(group.Value ?? string.Empty));
-                }
-                else if (group.TypeCode == 303)
-                {
-                    columns.Add(new Dictionary<int, string>());
-                }
-                else if (columns.Count > 0 && !columns[columns.Count - 1].ContainsKey(group.TypeCode))
-                {
-                    columns[columns.Count - 1].Add(group.TypeCode, group.Value ?? string.Empty);
-                }
-            }
-
-            int column = columns.FindIndex(c => c.TryGetValue(94, out string node) && node.Trim() == id);
+            LookupTableRead read = LookupTable(table);
+            List<string> cells = read.Cells;
+            List<LookupColumn> columns = read.Columns;
+            int column = columns.FindIndex(c => c.Node == id);
 
             if (column < 0 || column >= width)
             {
@@ -912,10 +1001,8 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            bool inputs = columns.Exists(c => !(c.TryGetValue(282, out string looked) && looked.Trim() == "1"));
-            string unmatched = DxfReader.Decode(
-                columns[column].TryGetValue(305, out string label) ? label : string.Empty
-            );
+            bool inputs = columns.Exists(c => !c.LookedUp);
+            string unmatched = columns[column].Unmatched;
             string value = Saved(cache)
                 ?? (
                     inputs ? Matched(cells, columns, width, column, nodes, saved) ?? unmatched
@@ -923,7 +1010,7 @@ namespace GeometryHelper.Dxf
                     : string.Empty
                 );
 
-            bool readOnly = !(columns[column].TryGetValue(281, out string reverse) && reverse.Trim() == "1");
+            bool readOnly = !columns[column].ReverseLookup;
 
             if (inputs && (value == unmatched || readOnly) && !allowed.Contains(unmatched))
             {
@@ -956,7 +1043,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static string Matched(
             List<string> cells,
-            List<Dictionary<int, string>> columns,
+            List<LookupColumn> columns,
             int width,
             int column,
             List<DxfItem> nodes,
@@ -974,15 +1061,15 @@ namespace GeometryHelper.Dxf
                     return null;
                 }
 
-                Dictionary<int, string> described = columns[c];
+                LookupColumn described = columns[c];
 
-                if (described.TryGetValue(282, out string looked) && looked.Trim() == "1")
+                if (described.LookedUp)
                 {
                     continue;
                 }
 
-                string node = described.TryGetValue(94, out string read) ? read.Trim() : null;
-                string connection = described.TryGetValue(304, out string named) ? named.Trim() : null;
+                string node = described.Node;
+                string connection = described.Connection;
                 DxfItem parameter =
                     node == null ? null : nodes.Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == node);
                 IReadOnlyList<DxfTypedValue> cache =
