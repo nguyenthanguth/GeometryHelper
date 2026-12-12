@@ -255,7 +255,10 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains("$HYPERLINKBASE\n  1\nhttps://example.com/plates/\n", text, StringComparison.Ordinal);
             Assert.DoesNotContain("DWGPROPS", text, StringComparison.Ordinal);
             DxfDatabaseSummaryInfo read = DxfDatabase.Parse(text).SummaryInfo;
-            Assert.Equal(Plate(), read);
+            Assert.Equal(
+                new DxfDatabaseSummaryInfoBuilder(Plate()) { LastSavedBy = "ezdxf" }.ToDatabaseSummaryInfo(),
+                read
+            );
 
             // The same again changes nothing.
             db.SummaryInfo = read;

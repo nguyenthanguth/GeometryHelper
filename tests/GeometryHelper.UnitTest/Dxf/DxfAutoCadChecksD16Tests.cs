@@ -761,7 +761,7 @@ namespace GeometryHelper.UnitTest.Dxf
             // Plugin v8, 26: AutoCAD 2021 saved 26-d as R2018 with $TITLE, $SUBJECT, $AUTHOR, $KEYWORDS, $COMMENTS, $LASTSAVEDBY,
             // $REVISIONNUMBER and the pairs, straight after $DWGCODEPAGE.
             DxfDatabase db = DxfDatabase.Parse(DxfObjectsEzdxfDrawings.R2018);
-            string saver = db.GetHeader("$LASTSAVEDBY")[0].Value;
+            string saver = db.SummaryInfo.LastSavedBy;
 
             db.SummaryInfo = new DxfDatabaseSummaryInfoBuilder(db.SummaryInfo)
             {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
 {
@@ -930,10 +931,11 @@ namespace GeometryHelper.Dwg
             {
                 case 1000:
                     values.WriteByte(0);
+                    string unescaped = DxfReader.Carets(value);
 
                     if (R2007Plus)
                     {
-                        string text = value;
+                        string text = unescaped;
 
                         if (text.Length > ushort.MaxValue)
                         {
@@ -949,7 +951,7 @@ namespace GeometryHelper.Dwg
                     else
                     {
                         // A length of two bytes, then the code page, one byte (30 for ANSI_1252), as AutoCAD writes it.
-                        byte[] bytes = _drawing.PageBytes(value);
+                        byte[] bytes = _drawing.PageBytes(unescaped);
                         int len = Math.Min(bytes.Length, ushort.MaxValue);
 
                         if (bytes.Length > ushort.MaxValue)

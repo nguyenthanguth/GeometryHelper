@@ -79,13 +79,12 @@ namespace GeometryHelper.Dxf
             set => _keywords = DxfDatabaseSummaryInfo.Line(value, nameof(value));
         }
 
-        /// <summary>Gets or sets the comments, as AutoCAD's <c>Comments</c>; one line, as a group of DXF holds one.</summary>
+        /// <summary>Gets or sets the comments, as AutoCAD's <c>Comments</c>; may span more than one line.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
         public string Comments
         {
             get => _comments;
-            set => _comments = DxfDatabaseSummaryInfo.Line(value, nameof(value));
+            set => _comments = value ?? throw new ArgumentNullException(nameof(value));
         }
 
         /// <summary>Gets or sets who saved the drawing last, as AutoCAD's <c>LastSavedBy</c>.</summary>

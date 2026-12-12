@@ -688,9 +688,11 @@ namespace GeometryHelper.Dwg
                     || (code >= 1000 && code <= 1003)
                 )
                 {
+                    string unescaped = DxfReader.Carets(value);
+
                     if (R2007Plus)
                     {
-                        string text = value;
+                        string text = unescaped;
 
                         if (text.Length > ushort.MaxValue)
                         {
@@ -704,7 +706,7 @@ namespace GeometryHelper.Dwg
                     }
                     else
                     {
-                        byte[] encoded = _drawing.PageBytes(value);
+                        byte[] encoded = _drawing.PageBytes(unescaped);
                         int len = Math.Min(encoded.Length, ushort.MaxValue);
 
                         if (encoded.Length > ushort.MaxValue)

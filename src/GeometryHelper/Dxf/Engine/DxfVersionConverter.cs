@@ -739,6 +739,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            ConvertSummaryInfo(header);
             ConvertHeader(header);
             Regions();
             Solids();
@@ -848,6 +849,282 @@ namespace GeometryHelper.Dxf
 
             header.Records.Clear();
             header.Records.AddRange(kept);
+        }
+
+        /// <summary>
+        /// Moves drawing and custom properties across the R2000 / R2004 boundary, as AutoCAD 2021 does: from the header
+        /// (<c>$TITLE..$CUSTOMPROPERTY</c>) into a <c>DWGPROPS</c> XRECORD in <c>NAMEDOBJDICT</c> when saving R2004+ as
+        /// R2000, and from <c>DWGPROPS</c> into the header after <c>$DWGCODEPAGE</c> (removing <c>DWGPROPS</c>) when
+        /// saving R2000 as R2004+.
+        /// </summary>
+        private void ConvertSummaryInfo(Section header)
+        {
+            if (header == null)
+            {
+                return;
+            }
+
+            if (_source >= 1018 && _target < 1018)
+            {
+                MoveHeaderSummaryToDwgProps(header);
+            }
+            else if (_source < 1018 && _target >= 1018)
+            {
+                MoveDwgPropsToHeaderSummary(header);
+            }
+        }
+
+        private void MoveHeaderSummaryToDwgProps(Section header)
+        {
+            var texts = new string[7];
+            var customPairs = new List<KeyValuePair<string, string>>();
+            string hyperlinkBase = string.Empty;
+            string editing = null;
+            string created = null;
+            string updated = null;
+            bool hasHeaderSummary = false;
+
+            foreach (Record record in header.Records)
+            {
+                if (record.Groups.Count < 2)
+                {
+                    continue;
+                }
+
+                string name = record.Groups[0].Value;
+                string raw = record.Groups[1].Value;
+                int at = Array.IndexOf(DxfDatabaseSummaryInfo.HeaderTexts, name);
+
+                if (at >= 0)
+                {
+                    if (texts[at] == null)
+                    {
+                        texts[at] = DxfReader.Carets(raw);
+                    }
+
+                    hasHeaderSummary = true;
+                    continue;
+                }
+
+                if (name == "$CUSTOMPROPERTYTAG" || name == "$CUSTOMPROPERTY")
+                {
+                    customPairs.Add(new KeyValuePair<string, string>(name, DxfReader.Carets(raw)));
+                    hasHeaderSummary = true;
+                }
+                else if (name == "$HYPERLINKBASE")
+                {
+                    hyperlinkBase = DxfReader.Carets(raw);
+                }
+                else if (name == "$TDINDWG")
+                {
+                    editing = raw.Trim();
+                }
+                else if (name == "$TDCREATE")
+                {
+                    created = raw.Trim();
+                }
+                else if (name == "$TDUPDATE")
+                {
+                    updated = raw.Trim();
+                }
+            }
+
+            if (!hasHeaderSummary)
+            {
+                return;
+            }
+
+            Section objects = Find("OBJECTS");
+            Record root = objects?.Records.Find(r => !r.Dropped && r.Type == "DICTIONARY" && OwnerOf(r) == "0");
+
+            if (root == null)
+            {
+                return;
+            }
+
+            var info = new DxfDatabaseSummaryInfo(
+                texts,
+                hyperlinkBase,
+                DxfDatabaseSummaryInfo.PairCustomProperties(customPairs)
+            );
+            int entry = FindDictionaryEntry(root.Groups, "DWGPROPS", true);
+            Record existing = entry < 0 ? null : ObjectAt(root.Groups[entry + 1].Value);
+
+            if (
+                existing != null
+                && !existing.Dropped
+                && existing.Type == "XRECORD"
+                && Subclass(existing.Groups, "AcDbXrecord", out int marker, out int end)
+            )
+            {
+                int start = marker + 1;
+
+                if (start < end && existing.Groups[start].Code == 280)
+                {
+                    start++;
+                }
+
+                var kept = new List<DxfTypedValue>(end - start);
+
+                for (int i = start; i < end; i++)
+                {
+                    kept.Add(DxfTypedValue.Read(existing.Groups[i].Code, existing.Groups[i].Value));
+                }
+
+                List<Group> replacement = SummaryGroups(info.Written(kept, editing, created, updated));
+                existing.Groups.RemoveRange(start, end - start);
+                existing.Groups.InsertRange(start, replacement);
+                return;
+            }
+
+            string rootHandle = HandleOf(root);
+            string newHandle = NewHandle() ?? HandleAfterTheLast();
+
+            if (rootHandle == null || newHandle == null)
+            {
+                return;
+            }
+
+            int insertAt = root.Groups.FindIndex(g => g.Code == 1001);
+
+            if (insertAt < 0)
+            {
+                insertAt = root.Groups.Count;
+            }
+
+            root.Groups.InsertRange(insertAt, new[] { new Group(3, "DWGPROPS"), new Group(350, newHandle) });
+            var groups = new List<Group>
+            {
+                new Group(0, "XRECORD"),
+                new Group(5, newHandle),
+                new Group(102, "{ACAD_REACTORS"),
+                new Group(330, rootHandle),
+                new Group(102, "}"),
+                new Group(330, rootHandle),
+                new Group(100, "AcDbXrecord"),
+                Whole(280, 1),
+            };
+            groups.AddRange(SummaryGroups(info.Written(null, editing, created, updated)));
+            _added.Add(new Record { Groups = groups });
+        }
+
+        private void MoveDwgPropsToHeaderSummary(Section header)
+        {
+            Section objects = Find("OBJECTS");
+            Record root = objects?.Records.Find(r => !r.Dropped && r.Type == "DICTIONARY" && OwnerOf(r) == "0");
+            int entry = root == null ? -1 : FindDictionaryEntry(root.Groups, "DWGPROPS", true);
+            Record xrecord = entry < 0 ? null : ObjectAt(root.Groups[entry + 1].Value);
+
+            if (
+                xrecord == null
+                || xrecord.Dropped
+                || xrecord.Type != "XRECORD"
+                || !Subclass(xrecord.Groups, "AcDbXrecord", out int marker, out int end)
+            )
+            {
+                return;
+            }
+
+            int start = marker + 1;
+
+            if (start < end && xrecord.Groups[start].Code == 280)
+            {
+                start++;
+            }
+
+            var data = new List<DxfTypedValue>(end - start);
+
+            for (int i = start; i < end; i++)
+            {
+                data.Add(DxfTypedValue.Read(xrecord.Groups[i].Code, xrecord.Groups[i].Value));
+            }
+
+            DxfDatabaseSummaryInfo info = DxfDatabaseSummaryInfo.Read(data);
+            header.Records.RemoveAll(r =>
+                r.Groups.Count > 0 && Array.IndexOf(DxfDatabaseSummaryInfo.SummaryVariables, r.Groups[0].Value) >= 0
+            );
+
+            var added = new List<Record>();
+            string[] texts = info.Texts;
+
+            foreach (int i in DxfDatabaseSummaryInfo.HeaderTextOrder)
+            {
+                if (texts[i].Length > 0)
+                {
+                    var rec = new Record();
+                    rec.Groups.Add(new Group(9, DxfDatabaseSummaryInfo.HeaderTexts[i]));
+                    rec.Groups.Add(new Group(1, DxfReader.InCaretForm(texts[i])));
+                    added.Add(rec);
+                }
+            }
+
+            foreach (KeyValuePair<string, string> property in info.CustomProperties)
+            {
+                var tagRec = new Record();
+                tagRec.Groups.Add(new Group(9, "$CUSTOMPROPERTYTAG"));
+                tagRec.Groups.Add(new Group(1, DxfReader.InCaretForm(property.Key)));
+                added.Add(tagRec);
+
+                var valueRec = new Record();
+                valueRec.Groups.Add(new Group(9, "$CUSTOMPROPERTY"));
+                valueRec.Groups.Add(new Group(1, DxfReader.InCaretForm(property.Value)));
+                added.Add(valueRec);
+            }
+
+            int after = header.Records.FindIndex(r => r.Groups.Count > 0 && r.Groups[0].Value == "$DWGCODEPAGE");
+
+            if (after < 0)
+            {
+                after = header.Records.FindIndex(r => r.Groups.Count > 0 && r.Groups[0].Value == "$ACADVER");
+            }
+
+            header.Records.InsertRange(after >= 0 ? after + 1 : 0, added);
+
+            if (info.HyperlinkBase.Length > 0)
+            {
+                string encodedBase = DxfReader.InCaretForm(info.HyperlinkBase);
+                Record hb = header.Records.Find(r => r.Groups.Count > 0 && r.Groups[0].Value == "$HYPERLINKBASE");
+
+                if (hb == null)
+                {
+                    var rec = new Record();
+                    rec.Groups.Add(new Group(9, "$HYPERLINKBASE"));
+                    rec.Groups.Add(new Group(1, encodedBase));
+                    header.Records.Add(rec);
+                }
+                else if (hb.Groups.Count < 2)
+                {
+                    hb.Groups.Add(new Group(1, encodedBase));
+                }
+                else if (hb.Groups[1].Value.Length == 0)
+                {
+                    hb.Groups[1] = new Group(1, encodedBase);
+                }
+            }
+
+            Drop(xrecord, _quiet);
+        }
+
+        private List<Group> SummaryGroups(IReadOnlyList<DxfTypedValue> data)
+        {
+            var groups = new List<Group>(data.Count);
+
+            foreach (DxfTypedValue item in data)
+            {
+                if (
+                    item.TypeCode == 90
+                    && int.TryParse(item.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)
+                )
+                {
+                    groups.Add(Whole(90, n));
+                }
+                else
+                {
+                    groups.Add(new Group(item.TypeCode, item.Value));
+                }
+            }
+
+            return groups;
         }
 
         #endregion

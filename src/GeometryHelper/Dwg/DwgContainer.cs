@@ -199,7 +199,7 @@ namespace GeometryHelper.Dwg
         public byte[] Preview { get; private set; }
 
         /// <summary>The data of the <c>AcDb:SummaryInfo</c> section, where the file has one that is whole (R2004 and later); null where it has none or it is broken, which the file does not hang on.</summary>
-        public byte[] SummaryInfo { get; private set; }
+        public byte[] SummaryInfo { get; internal set; }
 
         /// <summary>
         /// The version string of a file, its first six bytes, where they are those of a DWG (<c>AC</c> and four digits or

@@ -1323,11 +1323,14 @@ namespace GeometryHelper.Dwg
                 _left[none.Key] = none.Value;
             }
 
+            ulong dwgProps = _number >= 1018 ? Entry(null, "DWGPROPS") : 0;
+
             foreach (DwgRecord record in _drawing.All)
             {
                 if (
                     _drawing.Find(record.Handle) != record
                     || record.Type == "ENDTAB"
+                    || (dwgProps != 0 && record.Handle == dwgProps && record.Type == "XRECORD")
                     || (_number >= 1024 && DwgObjectWriter.IsOfDxfAlone(record))
                     || (_number >= 1027 && _objects.IsRoundTripOfVisualStyle(record))
                     || (_number >= 1032 && _objects.IsRoundTripOfViewStyle(record))
@@ -2344,12 +2347,24 @@ namespace GeometryHelper.Dwg
                         data.BitDouble(Real(name));
                         break;
                     case "TV":
-                        Text(
-                            data,
-                            strings,
-                            Unnamed.TryGetValue(name, out object text) ? (string)text : Value(name, string.Empty)
-                        );
+                    {
+                        string textValue = Unnamed.TryGetValue(name, out object text)
+                            ? (string)text
+                            : DxfReader.Carets(Value(name, string.Empty));
+
+                        if (
+                            name == "HYPERLINKBASE"
+                            && textValue.Length == 0
+                            && _number >= 1018
+                            && !DwgSummaryInfo.HasHeaderPropertyVariables(_drawing)
+                        )
+                        {
+                            textValue = DwgSummaryInfo.ReadDwgProps(_drawing)?.HyperlinkBase ?? string.Empty;
+                        }
+
+                        Text(data, strings, textValue);
                         break;
+                    }
                     case "H":
                         handleStream.Handle(5, Reference(name));
                         break;
@@ -2661,9 +2676,12 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>The root dictionary: the first DICTIONARY of the objects that no object owns.</summary>
-        private DwgRecord Root()
+        private DwgRecord Root() => Root(_drawing);
+
+        /// <summary>The root dictionary of <paramref name="drawing"/>: the first DICTIONARY of its objects that no object owns.</summary>
+        internal static DwgRecord Root(DwgDrawing drawing)
         {
-            return _drawing.Objects.Find(record => record.Type == "DICTIONARY" && record.Owner == 0);
+            return drawing.Objects.Find(record => record.Type == "DICTIONARY" && record.Owner == 0);
         }
 
         /// <summary>The handle of the entry <paramref name="name"/> of the dictionary that the root names <paramref name="dictionary"/>, or of the root itself where that is null.</summary>
@@ -2679,7 +2697,7 @@ namespace GeometryHelper.Dwg
             return holder == null ? 0 : EntryOf(holder, name);
         }
 
-        private static ulong EntryOf(DwgRecord dictionary, string name)
+        internal static ulong EntryOf(DwgRecord dictionary, string name)
         {
             string key = null;
 

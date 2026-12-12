@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using GeometryHelper.Dxf;
 using GeometryHelper.Export;
 
 namespace GeometryHelper.Dwg
@@ -92,17 +93,42 @@ namespace GeometryHelper.Dwg
         /// Writes the section of a drawing from its header: the texts of <c>$TITLE</c>, <c>$SUBJECT</c>, <c>$AUTHOR</c>,
         /// <c>$KEYWORDS</c>, <c>$COMMENTS</c>, <c>$LASTSAVEDBY</c>, <c>$REVISIONNUMBER</c> and <c>$HYPERLINKBASE</c>, the time
         /// spent from <c>$TDINDWG</c>, the dates from <c>$TDUCREATE</c> and <c>$TDUUPDATE</c> (the local ones where those are
-        /// not in the header), and the custom properties.
+        /// not in the header), and the custom properties. When the header holds no property variables and the named object
+        /// dictionary carries an R2000 <c>DWGPROPS</c> XRECORD, reads the properties from that XRECORD instead.
         /// </summary>
         /// <param name="drawing">The drawing.</param>
         /// <param name="unicode">Whether the strings are written as UTF-16 (R2007 and later) rather than in the code page.</param>
         public static byte[] Write(DwgDrawing drawing, bool unicode)
         {
             var section = new MemoryStream();
+            DxfDatabaseSummaryInfo dwgProps = HasHeaderPropertyVariables(drawing) ? null : ReadDwgProps(drawing);
 
-            foreach (string variable in TextVariables)
+            if (dwgProps != null)
             {
-                Text(section, drawing, drawing.HeaderText(variable, string.Empty).Trim(), unicode);
+                string headerBase = DxfReader.Carets(drawing.HeaderText("HYPERLINKBASE", string.Empty));
+                string[] texts =
+                {
+                    dwgProps.Title,
+                    dwgProps.Subject,
+                    dwgProps.Author,
+                    dwgProps.Keywords,
+                    dwgProps.Comments,
+                    dwgProps.LastSavedBy,
+                    dwgProps.RevisionNumber,
+                    headerBase.Length > 0 ? headerBase : dwgProps.HyperlinkBase,
+                };
+
+                foreach (string value in texts)
+                {
+                    Text(section, drawing, value, unicode);
+                }
+            }
+            else
+            {
+                foreach (string variable in TextVariables)
+                {
+                    Text(section, drawing, DxfReader.Carets(drawing.HeaderText(variable, string.Empty)), unicode);
+                }
             }
 
             DwgFileWriter.Julian(drawing.HeaderText("TDINDWG", "0"), out int days, out int milliseconds);
@@ -110,17 +136,93 @@ namespace GeometryHelper.Dwg
             Whole32(section, milliseconds);
             Date(section, drawing.Header("TDUCREATE") != null ? "TDUCREATE" : "TDCREATE", drawing);
             Date(section, drawing.Header("TDUUPDATE") != null ? "TDUUPDATE" : "TDUPDATE", drawing);
-            Whole16(section, Math.Min(ushort.MaxValue, drawing.CustomProperties.Count));
 
-            for (int i = 0; i < drawing.CustomProperties.Count && i < ushort.MaxValue; i++)
+            if (dwgProps != null)
             {
-                Text(section, drawing, drawing.CustomProperties[i].Key, unicode);
-                Text(section, drawing, drawing.CustomProperties[i].Value, unicode);
+                IReadOnlyList<KeyValuePair<string, string>> custom = dwgProps.CustomProperties;
+                Whole16(section, Math.Min(ushort.MaxValue, custom.Count));
+
+                for (int i = 0; i < custom.Count && i < ushort.MaxValue; i++)
+                {
+                    Text(section, drawing, custom[i].Key, unicode);
+                    Text(section, drawing, custom[i].Value, unicode);
+                }
+            }
+            else
+            {
+                Whole16(section, Math.Min(ushort.MaxValue, drawing.CustomProperties.Count));
+
+                for (int i = 0; i < drawing.CustomProperties.Count && i < ushort.MaxValue; i++)
+                {
+                    Text(section, drawing, DxfReader.Carets(drawing.CustomProperties[i].Key), unicode);
+                    Text(section, drawing, DxfReader.Carets(drawing.CustomProperties[i].Value), unicode);
+                }
             }
 
             Whole32(section, 0);
             Whole32(section, 0);
             return section.ToArray();
+        }
+
+        /// <summary>
+        /// Reads the drawing properties held in the named object dictionary's <c>DWGPROPS</c> XRECORD, if present; null otherwise.
+        /// </summary>
+        internal static DxfDatabaseSummaryInfo ReadDwgProps(DwgDrawing drawing)
+        {
+            DwgRecord root = DwgFileWriter.Root(drawing);
+            ulong handle = root == null ? 0 : DwgFileWriter.EntryOf(root, "DWGPROPS");
+
+            DwgRecord xrecord = handle == 0 ? null : drawing.Find(handle);
+
+            if (xrecord == null || xrecord.Type != "XRECORD")
+            {
+                return null;
+            }
+
+            List<KeyValuePair<int, string>> body = xrecord.Body;
+            int start = body.FindIndex(g => g.Key == 100 && g.Value.Trim() == "AcDbXrecord");
+
+            if (start < 0)
+            {
+                return null;
+            }
+
+            start++;
+
+            if (start < body.Count && body[start].Key == 280)
+            {
+                start++;
+            }
+
+            var data = new List<DxfTypedValue>(body.Count - start);
+
+            for (int i = start; i < body.Count; i++)
+            {
+                data.Add(DxfTypedValue.Read(body[i].Key, body[i].Value));
+            }
+
+            return DxfDatabaseSummaryInfo.Read(data);
+        }
+
+        /// <summary>Whether the header of <paramref name="drawing"/> holds property variables, in which case DWGPROPS is not read.</summary>
+        internal static bool HasHeaderPropertyVariables(DwgDrawing drawing)
+        {
+            if (drawing.CustomProperties.Count > 0)
+            {
+                return true;
+            }
+
+            // Standard header summary variables (excluding HYPERLINKBASE, which R2000 also carries alongside DWGPROPS,
+            // and excluding LASTSAVEDBY alone when a legacy R2018 DXF still holds DWGPROPS).
+            for (int i = 0; i < 7; i++)
+            {
+                if (i != 5 && drawing.Header(TextVariables[i]) != null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>The page size AutoCAD gives the section: its length up to the next 128 bytes.</summary>
