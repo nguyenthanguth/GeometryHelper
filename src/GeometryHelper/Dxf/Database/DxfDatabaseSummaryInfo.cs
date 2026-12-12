@@ -51,6 +51,43 @@ namespace GeometryHelper.Dxf
             "$CUSTOMPROPERTY",
         };
 
+        /// <summary>
+        /// Pairs consecutive <c>$CUSTOMPROPERTYTAG</c> and <c>$CUSTOMPROPERTY</c> entries from a header stream in order; a
+        /// tag with no following value gets an empty value.
+        /// </summary>
+        internal static List<KeyValuePair<string, string>> PairCustomProperties(
+            IEnumerable<KeyValuePair<string, string>> variables
+        )
+        {
+            var custom = new List<KeyValuePair<string, string>>();
+            string tag = null;
+
+            foreach (KeyValuePair<string, string> entry in variables)
+            {
+                if (entry.Key == "$CUSTOMPROPERTYTAG")
+                {
+                    if (tag != null)
+                    {
+                        custom.Add(new KeyValuePair<string, string>(tag, string.Empty));
+                    }
+
+                    tag = entry.Value;
+                }
+                else if (entry.Key == "$CUSTOMPROPERTY" && tag != null)
+                {
+                    custom.Add(new KeyValuePair<string, string>(tag, entry.Value));
+                    tag = null;
+                }
+            }
+
+            if (tag != null)
+            {
+                custom.Add(new KeyValuePair<string, string>(tag, string.Empty));
+            }
+
+            return custom;
+        }
+
         internal static readonly DxfDatabaseSummaryInfo Empty = new DxfDatabaseSummaryInfo(
             new string[7],
             string.Empty,

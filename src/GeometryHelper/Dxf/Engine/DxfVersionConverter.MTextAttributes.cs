@@ -1056,11 +1056,20 @@ namespace GeometryHelper.Dxf
             );
         }
 
-        private static int FindDictionaryEntry(List<Group> groups, string name)
+        private static int FindDictionaryEntry(
+            List<Group> groups,
+            string name,
+            bool allowSoftOwner = false,
+            StringComparison comparison = StringComparison.Ordinal
+        )
         {
             for (int i = 0; i < groups.Count - 1; i++)
             {
-                if (groups[i].Code == 3 && groups[i].Value == name && groups[i + 1].Code == 360)
+                if (
+                    groups[i].Code == 3
+                    && string.Equals(groups[i].Value.Trim(), name, comparison)
+                    && (groups[i + 1].Code == 360 || (allowSoftOwner && groups[i + 1].Code == 350))
+                )
                 {
                     return i;
                 }

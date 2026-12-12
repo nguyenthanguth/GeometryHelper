@@ -162,7 +162,8 @@ namespace GeometryHelper.Dxf
         /// text not empty in its variable, <c>$TITLE</c>, <c>$SUBJECT</c>, <c>$AUTHOR</c>, <c>$KEYWORDS</c>, <c>$COMMENTS</c>,
         /// <c>$LASTSAVEDBY</c> and <c>$REVISIONNUMBER</c>, then a <c>$CUSTOMPROPERTYTAG</c> and a <c>$CUSTOMPROPERTY</c> for each custom property, as
         /// many as there are, after <c>$DWGCODEPAGE</c>, as AutoCAD 2021 wrote the header of R2004, R2010 and R2018; an empty text has
-        /// no variable, and the base of the hyperlinks goes to <c>$HYPERLINKBASE</c>. A DWGPROPS the drawing has is taken out,
+        /// no variable (except an empty <see cref="DxfDatabaseSummaryInfo.LastSavedBy"/>, which keeps any existing <c>$LASTSAVEDBY</c> in place),
+        /// and the base of the hyperlinks goes to <c>$HYPERLINKBASE</c>. A DWGPROPS the drawing has is taken out,
         /// as AutoCAD 2021 saved one of R2018 read with a DWGPROPS without it.
         /// </para>
         /// <para>
@@ -603,41 +604,17 @@ namespace GeometryHelper.Dxf
         /// The custom properties of the header, each the value of a <c>$CUSTOMPROPERTYTAG</c> and of the
         /// <c>$CUSTOMPROPERTY</c> after it, in the order of the file; a tag with no value after it has an empty one.
         /// </summary>
-        private List<KeyValuePair<string, string>> HeaderCustomProperties()
-        {
-            var custom = new List<KeyValuePair<string, string>>();
-            string tag = null;
-
-            foreach (KeyValuePair<string, IReadOnlyList<DxfTypedValue>> variable in File.HeaderInOrder())
-            {
-                string text =
-                    variable.Value.Count > 0
-                        ? DxfReader.Decode(DxfReader.Carets(variable.Value[0].Value ?? string.Empty))
-                        : string.Empty;
-
-                if (variable.Key == "$CUSTOMPROPERTYTAG")
-                {
-                    if (tag != null)
-                    {
-                        custom.Add(new KeyValuePair<string, string>(tag, string.Empty));
-                    }
-
-                    tag = text;
-                }
-                else if (variable.Key == "$CUSTOMPROPERTY" && tag != null)
-                {
-                    custom.Add(new KeyValuePair<string, string>(tag, text));
-                    tag = null;
-                }
-            }
-
-            if (tag != null)
-            {
-                custom.Add(new KeyValuePair<string, string>(tag, string.Empty));
-            }
-
-            return custom;
-        }
+        private List<KeyValuePair<string, string>> HeaderCustomProperties() =>
+            DxfDatabaseSummaryInfo.PairCustomProperties(
+                File.HeaderInOrder()
+                    .Where(v => v.Key == "$CUSTOMPROPERTYTAG" || v.Key == "$CUSTOMPROPERTY")
+                    .Select(v => new KeyValuePair<string, string>(
+                        v.Key,
+                        v.Value.Count > 0
+                            ? DxfReader.Decode(DxfReader.Carets(v.Value[0].Value ?? string.Empty))
+                            : string.Empty
+                    ))
+            );
 
         /// <summary>
         /// Writes the properties of a drawing of R2004 or later in its header, as <see cref="SummaryInfo"/> says, and takes out
@@ -647,9 +624,16 @@ namespace GeometryHelper.Dxf
         {
             string[] texts = value.Texts;
             var run = new List<KeyValuePair<string, IReadOnlyList<DxfTypedValue>>>();
+            IReadOnlyList<DxfTypedValue> saved = texts[5].Length == 0 ? File.HeaderOf("$LASTSAVEDBY") : null;
 
             foreach (int i in DxfDatabaseSummaryInfo.HeaderTextOrder)
             {
+                if (i == 5 && saved != null)
+                {
+                    run.Add(new KeyValuePair<string, IReadOnlyList<DxfTypedValue>>("$LASTSAVEDBY", saved));
+                    continue;
+                }
+
                 if (texts[i].Length > 0)
                 {
                     run.Add(

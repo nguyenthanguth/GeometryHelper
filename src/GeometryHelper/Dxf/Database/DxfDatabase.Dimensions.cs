@@ -950,7 +950,7 @@ namespace GeometryHelper.Dxf
                 case DxfDimKind.Text:
                     return database == null
                         ? header.Fallback
-                        : database.TextOf(header.Variable, header.Code, header.Fallback);
+                        : database.TextOf(header.Variable, header.Code, header.Fallback, false);
                 case DxfDimKind.Block:
                 case DxfDimKind.Linetype:
                 case DxfDimKind.TextStyle:
@@ -1036,7 +1036,7 @@ namespace GeometryHelper.Dxf
                         );
                     }
 
-                    text = DxfReader.InCaretForm((string)value);
+                    text = (string)value;
                     break;
                 case DxfDimKind.Block:
                 case DxfDimKind.Linetype:

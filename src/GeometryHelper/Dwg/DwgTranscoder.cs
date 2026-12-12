@@ -1533,7 +1533,7 @@ namespace GeometryHelper.Dwg
         /// <c>$TITLE</c>, <c>$SUBJECT</c>, <c>$AUTHOR</c>, <c>$KEYWORDS</c>, <c>$COMMENTS</c>, <c>$LASTSAVEDBY</c> and
         /// <c>$REVISIONNUMBER</c>, each where it is not empty, then a <c>$CUSTOMPROPERTYTAG</c> and a <c>$CUSTOMPROPERTY</c> for
         /// each custom property. The base of the hyperlinks (<c>fields.Texts[7]</c>) fills <c>$HYPERLINKBASE</c> when the header's
-        /// own value is empty.
+        /// own value is empty (not measured against an AutoCAD file).
         /// </summary>
         private void WriteSummaryInfo(DwgSummaryInfo.Fields fields)
         {

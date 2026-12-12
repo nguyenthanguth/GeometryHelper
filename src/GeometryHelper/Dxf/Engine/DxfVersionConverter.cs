@@ -877,8 +877,7 @@ namespace GeometryHelper.Dxf
         private void MoveHeaderSummaryToDwgProps(Section header)
         {
             var texts = new string[7];
-            var custom = new List<KeyValuePair<string, string>>();
-            string tag = null;
+            var customPairs = new List<KeyValuePair<string, string>>();
             string hyperlinkBase = string.Empty;
             string editing = null;
             string created = null;
@@ -907,20 +906,9 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                if (name == "$CUSTOMPROPERTYTAG")
+                if (name == "$CUSTOMPROPERTYTAG" || name == "$CUSTOMPROPERTY")
                 {
-                    if (tag != null)
-                    {
-                        custom.Add(new KeyValuePair<string, string>(tag, string.Empty));
-                    }
-
-                    tag = DxfReader.Carets(raw);
-                    hasHeaderSummary = true;
-                }
-                else if (name == "$CUSTOMPROPERTY" && tag != null)
-                {
-                    custom.Add(new KeyValuePair<string, string>(tag, DxfReader.Carets(raw)));
-                    tag = null;
+                    customPairs.Add(new KeyValuePair<string, string>(name, DxfReader.Carets(raw)));
                     hasHeaderSummary = true;
                 }
                 else if (name == "$HYPERLINKBASE")
@@ -941,11 +929,6 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (tag != null)
-            {
-                custom.Add(new KeyValuePair<string, string>(tag, string.Empty));
-            }
-
             if (!hasHeaderSummary)
             {
                 return;
@@ -959,12 +942,28 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            var info = new DxfDatabaseSummaryInfo(texts, hyperlinkBase, custom);
-            Record existing = FindRootXrecord(objects, root, "DWGPROPS");
+            var info = new DxfDatabaseSummaryInfo(
+                texts,
+                hyperlinkBase,
+                DxfDatabaseSummaryInfo.PairCustomProperties(customPairs)
+            );
+            int entry = FindDictionaryEntry(root.Groups, "DWGPROPS", true, StringComparison.OrdinalIgnoreCase);
+            Record existing = entry < 0 ? null : ObjectAt(root.Groups[entry + 1].Value);
 
-            if (existing != null)
+            if (
+                existing != null
+                && !existing.Dropped
+                && existing.Type == "XRECORD"
+                && Subclass(existing.Groups, "AcDbXrecord", out int marker, out int end)
+            )
             {
-                XrecordDataRange(existing.Groups, out int start, out int end);
+                int start = marker + 1;
+
+                if (start < end && existing.Groups[start].Code == 280)
+                {
+                    start++;
+                }
+
                 var kept = new List<DxfTypedValue>(end - start);
 
                 for (int i = start; i < end; i++)
@@ -1013,14 +1012,29 @@ namespace GeometryHelper.Dxf
         {
             Section objects = Find("OBJECTS");
             Record root = objects?.Records.Find(r => !r.Dropped && r.Type == "DICTIONARY" && OwnerOf(r) == "0");
-            Record xrecord = root == null ? null : FindRootXrecord(objects, root, "DWGPROPS");
+            int entry =
+                root == null
+                    ? -1
+                    : FindDictionaryEntry(root.Groups, "DWGPROPS", true, StringComparison.OrdinalIgnoreCase);
+            Record xrecord = entry < 0 ? null : ObjectAt(root.Groups[entry + 1].Value);
 
-            if (xrecord == null)
+            if (
+                xrecord == null
+                || xrecord.Dropped
+                || xrecord.Type != "XRECORD"
+                || !Subclass(xrecord.Groups, "AcDbXrecord", out int marker, out int end)
+            )
             {
                 return;
             }
 
-            XrecordDataRange(xrecord.Groups, out int start, out int end);
+            int start = marker + 1;
+
+            if (start < end && xrecord.Groups[start].Code == 280)
+            {
+                start++;
+            }
+
             var data = new List<DxfTypedValue>(end - start);
 
             for (int i = start; i < end; i++)
@@ -1092,69 +1106,6 @@ namespace GeometryHelper.Dxf
             }
 
             Drop(xrecord, _quiet);
-        }
-
-        private Record FindRootXrecord(Section objects, Record root, string entryName)
-        {
-            string handle = null;
-
-            for (int i = 1; i + 1 < root.Groups.Count; i++)
-            {
-                if (
-                    root.Groups[i].Code == 3
-                    && string.Equals(root.Groups[i].Value.Trim(), entryName, StringComparison.OrdinalIgnoreCase)
-                    && (root.Groups[i + 1].Code == 350 || root.Groups[i + 1].Code == 360)
-                )
-                {
-                    handle = root.Groups[i + 1].Value.Trim();
-                    break;
-                }
-            }
-
-            return handle == null
-                ? null
-                : objects.Records.Find(r =>
-                    !r.Dropped
-                    && r.Type == "XRECORD"
-                    && string.Equals(HandleOf(r), handle, StringComparison.OrdinalIgnoreCase)
-                );
-        }
-
-        private static void XrecordDataRange(List<Group> groups, out int start, out int end)
-        {
-            start = groups.Count;
-            end = groups.Count;
-            bool braced = false;
-
-            for (int i = 0; i < groups.Count; i++)
-            {
-                Group g = groups[i];
-
-                if (g.Code == 102)
-                {
-                    braced = g.Value.Trim().StartsWith("{", StringComparison.Ordinal);
-                }
-                else if (!braced && g.Code == 100 && g.Value.Trim() == "AcDbXrecord")
-                {
-                    start = i + 1 < groups.Count && groups[i + 1].Code == 280 ? i + 2 : i + 1;
-                    break;
-                }
-                else if (g.Code == 1001)
-                {
-                    start = i;
-                    end = i;
-                    return;
-                }
-            }
-
-            for (int i = start; i < groups.Count; i++)
-            {
-                if (groups[i].Code == 1001)
-                {
-                    end = i;
-                    return;
-                }
-            }
         }
 
         private List<Group> SummaryGroups(IReadOnlyList<DxfTypedValue> data)

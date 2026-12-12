@@ -78,7 +78,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         public int OriginalFileMaintenanceVersion => Maintenance();
 
-        /// <summary>Gets the menu file the drawing was last edited with (<c>$MENU</c>), as AutoCAD's <c>Menu</c>: <c>.</c> where the header gives none.</summary>
+        /// <summary>Gets the menu file the drawing was last edited with (<c>$MENU</c>), as AutoCAD's <c>Menu</c>: <c>.</c> where the header gives none; AutoCAD caret escapes (<c>^ </c>, <c>^I</c>, etc.) are decoded.</summary>
         public string Menu => TextOf("$MENU", 1, ".");
 
         /// <summary>
@@ -293,7 +293,7 @@ namespace GeometryHelper.Dxf
             set => PutGuid("$VERSIONGUID", value, VersionGuid);
         }
 
-        /// <summary>Gets or sets the path the relative hyperlinks of the drawing start from (<c>$HYPERLINKBASE</c>), as AutoCAD's <c>HyperlinkBase</c>: empty, the folder of the drawing, where the header gives none.</summary>
+        /// <summary>Gets or sets the path the relative hyperlinks of the drawing start from (<c>$HYPERLINKBASE</c>), as AutoCAD's <c>HyperlinkBase</c>: empty, the folder of the drawing, where the header gives none; AutoCAD caret escapes (<c>^ </c>, <c>^I</c>, etc.) are decoded on get and encoded on set.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the path set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the path set holds a line break.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
@@ -303,7 +303,7 @@ namespace GeometryHelper.Dxf
             set => PutText("$HYPERLINKBASE", 1, value, HyperlinkBase, 1015);
         }
 
-        /// <summary>Gets or sets the plot style table the drawing plots with (<c>$STYLESHEET</c>), as AutoCAD's <c>StyleSheet</c>, by the name of its file, as <c>monochrome.ctb</c>; empty where the header gives none.</summary>
+        /// <summary>Gets or sets the plot style table the drawing plots with (<c>$STYLESHEET</c>), as AutoCAD's <c>StyleSheet</c>, by the name of its file, as <c>monochrome.ctb</c>; empty where the header gives none; AutoCAD caret escapes (<c>^ </c>, <c>^I</c>, etc.) are decoded on get and encoded on set.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name set holds a line break.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
@@ -313,7 +313,7 @@ namespace GeometryHelper.Dxf
             set => PutText("$STYLESHEET", 1, value, StyleSheet, 1015);
         }
 
-        /// <summary>Gets or sets the name of the project the drawing belongs to (<c>$PROJECTNAME</c>), as AutoCAD's <c>ProjectName</c>, under which AutoCAD looks for its external references; empty where the header gives none.</summary>
+        /// <summary>Gets or sets the name of the project the drawing belongs to (<c>$PROJECTNAME</c>), as AutoCAD's <c>ProjectName</c>, under which AutoCAD looks for its external references; empty where the header gives none; AutoCAD caret escapes (<c>^ </c>, <c>^I</c>, etc.) are decoded on get and encoded on set.</summary>
         /// <exception cref="ArgumentNullException">Thrown when the name set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the name set holds a line break.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2004 (AC1018), which has no such variable.</exception>
@@ -700,11 +700,11 @@ namespace GeometryHelper.Dxf
 
         private bool Bool(string name, int code, bool fallback) => Whole(name, code, fallback ? 1 : 0) != 0;
 
-        /// <summary>A text of the header as it is written, its spaces kept, as ezdxf reads it, and its caret and character escapes read as letters.</summary>
-        private string TextOf(string name, int code, string fallback)
+        /// <summary>A text of the header as it is written, its spaces kept, as ezdxf reads it, and its character escapes read as letters; caret escapes are decoded when <paramref name="carets"/> is true.</summary>
+        private string TextOf(string name, int code, string fallback, bool carets = true)
         {
             string written = First(name, code);
-            return written == null ? fallback : DxfReader.Decode(DxfReader.Carets(written));
+            return written == null ? fallback : DxfReader.Decode(carets ? DxfReader.Carets(written) : written);
         }
 
         private void PutBool(string name, int code, bool value, bool now, int since)

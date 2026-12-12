@@ -259,5 +259,102 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal("https://a.example/", back.HyperlinkBase);
             Assert.Equal("https://a.example/", back.SummaryInfo.HyperlinkBase);
         }
+
+        [Fact]
+        public void Round2_R2000WithMTextColumnXDataAndDwgProps_WrittenToAC1032Dwg_KeepsMTextDirectionAndSummaryInfo()
+        {
+            // Round 2 review item 1: R2000 drawing with an MTEXT carrying ACAD_MTEXT_COLUMN_INFO XDATA plus DWGPROPS
+            // written to AC1032 DWG must not go through ParseConverted (which corrupts MTEXT Direction to (0, 10, 0)),
+            // while still moving DWGPROPS into AcDb:SummaryInfo and omitting DWGPROPS from the R2018 DWG.
+            var r2000 = new DxfDatabase("AC1015");
+            DxfDatabaseSummaryInfo info = Audit71FullInfo();
+            r2000.SummaryInfo = info;
+
+            var mtext = new DxfMText
+            {
+                Location = new GeoPoint3(0.0, 10.0, 0.0),
+                Contents = "HdrTitle",
+                TextHeight = 2.5,
+                Width = 100.0,
+            };
+            r2000.ModelSpace.AppendEntity(mtext);
+            mtext.XData = new[]
+            {
+                new DxfTypedValue(1001, "ACAD"),
+                new DxfTypedValue(1000, "ACAD_MTEXT_COLUMN_INFO_BEGIN"),
+                new DxfTypedValue(1070, "75"),
+                new DxfTypedValue(1070, "2"),
+                new DxfTypedValue(1070, "79"),
+                new DxfTypedValue(1070, "0"),
+                new DxfTypedValue(1070, "76"),
+                new DxfTypedValue(1070, "1"),
+                new DxfTypedValue(1070, "78"),
+                new DxfTypedValue(1070, "0"),
+                new DxfTypedValue(1070, "48"),
+                new DxfTypedValue(1040, "100.0"),
+                new DxfTypedValue(1070, "49"),
+                new DxfTypedValue(1040, "12.5"),
+                new DxfTypedValue(1070, "50"),
+                new DxfTypedValue(1070, "1"),
+                new DxfTypedValue(1040, "0.0"),
+                new DxfTypedValue(1000, "ACAD_MTEXT_COLUMN_INFO_END"),
+            };
+
+            byte[] dwg = WrittenDwg(r2000, "AC1032");
+            DxfDatabase back = DwgReader.Open(new MemoryStream(dwg, false));
+
+            DxfMText readMText = Assert.Single(back.ModelSpace.OfType<DxfMText>());
+            Assert.Equal(1.0, readMText.Direction.X, 6);
+            Assert.Equal(0.0, readMText.Direction.Y, 6);
+            Assert.Equal(0.0, readMText.Direction.Z, 6);
+            Assert.Equal(info, back.SummaryInfo);
+            Assert.False(back.NamedObjectsDictionary.Contains("DWGPROPS"));
+        }
+
+        [Fact]
+        public void Round2_WriteSummaryToHeader_WithEmptyLastSavedBy_KeepsExistingLastSavedBy()
+        {
+            // Round 2 review item 2: setting SummaryInfo with empty LastSavedBy on an R2004+ drawing keeps an
+            // existing $LASTSAVEDBY variable in the header instead of deleting it.
+            var db = new DxfDatabase("AC1032");
+            db.SetHeader("$LASTSAVEDBY", new DxfTypedValue(1, "ezdxf"));
+            db.SummaryInfo = new DxfDatabaseSummaryInfoBuilder
+            {
+                Title = "Plate B-12",
+                LastSavedBy = string.Empty,
+            }.ToDatabaseSummaryInfo();
+
+            DxfDatabase back = DxfDatabase.Parse(db.ToText());
+            Assert.Equal("ezdxf", back.SummaryInfo.LastSavedBy);
+            Assert.Equal("Plate B-12", back.SummaryInfo.Title);
+        }
+
+        [Fact]
+        public void Round2_DimpostAndDimapost_StayInFileForm_WhileProjectNameAndStyleSheetDecodeCarets()
+        {
+            // Round 2 review items 3 & 7: Dimpost/Dimapost keep file form (matching DxfDimStyleTableRecord across
+            // GetDimstyleData/SetDimstyleData), while ProjectName/HyperlinkBase/StyleSheet/Menu decode/encode carets.
+            var db = new DxfDatabase("AC1032");
+            db.Dimpost = "x^ y";
+            db.Dimapost = "a^b";
+            Assert.Equal("x^ y", db.Dimpost);
+            Assert.Equal("a^b", db.Dimapost);
+            Assert.Contains("$DIMPOST\n  1\nx^ y\n", db.ToText().Replace("\r\n", "\n"), StringComparison.Ordinal);
+
+            DxfDimStyleTableRecord style = db.GetDimstyleData();
+            Assert.Equal("x^ y", style.Dimpost);
+            Assert.Equal("a^b", style.Dimapost);
+            db.SetDimstyleData(style);
+            Assert.Equal("x^ y", db.Dimpost);
+            Assert.Equal("a^b", db.Dimapost);
+
+            db.ProjectName = "Proj^1\tA";
+            db.StyleSheet = "mono^1.ctb";
+            db.HyperlinkBase = "https://a^b.example/";
+            DxfDatabase roundTrip = DxfDatabase.Parse(db.ToText());
+            Assert.Equal("Proj^1\tA", roundTrip.ProjectName);
+            Assert.Equal("mono^1.ctb", roundTrip.StyleSheet);
+            Assert.Equal("https://a^b.example/", roundTrip.HyperlinkBase);
+        }
     }
 }

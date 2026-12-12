@@ -243,12 +243,8 @@ namespace GeometryHelper.UnitTest.Dxf
             // AutoCAD 2021's R2018 of 26-a: the texts and the pairs after $DWGCODEPAGE, the $LASTSAVEDBY ezdxf wrote moved
             // between them before the revision, as AutoCAD wrote it in plugin v8 (D16); the hyperlink base in $HYPERLINKBASE.
             DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
-            DxfDatabaseSummaryInfo expected = new DxfDatabaseSummaryInfoBuilder(Plate())
-            {
-                LastSavedBy = db.SummaryInfo.LastSavedBy,
-            }.ToDatabaseSummaryInfo();
 
-            db.SummaryInfo = expected;
+            db.SummaryInfo = Plate();
 
             string text = db.ToText();
             Assert.Contains(
@@ -259,7 +255,10 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains("$HYPERLINKBASE\n  1\nhttps://example.com/plates/\n", text, StringComparison.Ordinal);
             Assert.DoesNotContain("DWGPROPS", text, StringComparison.Ordinal);
             DxfDatabaseSummaryInfo read = DxfDatabase.Parse(text).SummaryInfo;
-            Assert.Equal(expected, read);
+            Assert.Equal(
+                new DxfDatabaseSummaryInfoBuilder(Plate()) { LastSavedBy = "ezdxf" }.ToDatabaseSummaryInfo(),
+                read
+            );
 
             // The same again changes nothing.
             db.SummaryInfo = read;

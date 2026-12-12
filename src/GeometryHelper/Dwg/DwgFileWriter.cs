@@ -1323,11 +1323,14 @@ namespace GeometryHelper.Dwg
                 _left[none.Key] = none.Value;
             }
 
+            ulong dwgProps = _number >= 1018 ? Entry(null, "DWGPROPS") : 0;
+
             foreach (DwgRecord record in _drawing.All)
             {
                 if (
                     _drawing.Find(record.Handle) != record
                     || record.Type == "ENDTAB"
+                    || (dwgProps != 0 && record.Handle == dwgProps && record.Type == "XRECORD")
                     || (_number >= 1024 && DwgObjectWriter.IsOfDxfAlone(record))
                     || (_number >= 1027 && _objects.IsRoundTripOfVisualStyle(record))
                     || (_number >= 1032 && _objects.IsRoundTripOfViewStyle(record))
@@ -2344,14 +2347,19 @@ namespace GeometryHelper.Dwg
                         data.BitDouble(Real(name));
                         break;
                     case "TV":
-                        Text(
-                            data,
-                            strings,
-                            Unnamed.TryGetValue(name, out object text)
-                                ? (string)text
-                                : DxfReader.Carets(Value(name, string.Empty))
-                        );
+                    {
+                        string textValue = Unnamed.TryGetValue(name, out object text)
+                            ? (string)text
+                            : DxfReader.Carets(Value(name, string.Empty));
+
+                        if (name == "HYPERLINKBASE" && textValue.Length == 0 && _number >= 1018)
+                        {
+                            textValue = DwgSummaryInfo.ReadDwgProps(_drawing)?.HyperlinkBase ?? string.Empty;
+                        }
+
+                        Text(data, strings, textValue);
                         break;
+                    }
                     case "H":
                         handleStream.Handle(5, Reference(name));
                         break;
