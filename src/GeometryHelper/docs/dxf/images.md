@@ -191,6 +191,8 @@ foreach (DxfOle2Frame frame in db.ModelSpace.OfType<DxfOle2Frame>())
 {
     byte[] picture = frame.GetPictureData(out DxfOlePictureFormat format);   // a .bmp, .wmf or .emf; null where none
     if (format == DxfOlePictureFormat.Dib) File.WriteAllBytes(frame.Handle + ".bmp", picture);
+    byte[] shown = frame.GetPresentationData(out format);                    // a sheet of Excel as AutoCAD shows it
+    byte[] sheet = frame.GetEmbeddedDocument(out string extension);          // its .xlsx, to open in Excel
     GeoAabb3 box = frame.GeometricExtents;                                   // (10, 20, 0) to (40, 40, 0)
 }
 
@@ -234,6 +236,8 @@ It comes from the compound file, read by the library's own reader of MS-CFB.
 | `LinkName`, `LinkPath` | the source of a link, the display name of its moniker and its file (`C:\Drawings\cost.xlsx!Sheet1!R1C1:R4C3` and `C:\Drawings\cost.xlsx`); empty for an object not linked |
 | `GetCompoundDocument()` | the library's own: the compound file as written, which Windows opens as a file of structured storage |
 | `GetPictureData(out format)` | the library's own: the picture of a static object as the bytes of its file, a .bmp (`DxfOlePictureFormat.Dib`, 78 bytes for the picture of 3 by 2 pixels of 24 bits), a placeable .wmf or an .emf; null for an object embedded or linked, which AutoCAD draws through its application |
+| `GetPresentationData(out format)` | the library's own: the picture an object embedded or linked keeps beside it (`\2OlePres000`), which AutoCAD 2021 shows of a sheet of Excel; a metafile of the standard form (the kind Excel leaves, 16 193 by 503 hundredths of a millimetre for a row of cells) as a placeable .wmf of that size, a placeable one as it is, an .emf or a .bmp, by the data's own first bytes; null where the object keeps none |
+| `GetEmbeddedDocument(out extension)` | the library's own: the document an embedded object carries as a file and its extension: the stream `Package` of Office 2007 and later (`.xlsx`, `.docx`, `.pptx` and their macro forms, by ProgID, class or content types), the compound file itself with `.xls`, `.doc` or `.ppt` for the older Office; null for a static picture, a link (its file is `LinkPath`), a file packed and a damaged object. Changes made in the application are not in the drawing |
 
 ### Moving and sizing
 

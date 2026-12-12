@@ -306,6 +306,20 @@ namespace GeometryHelper.Dxf
             );
         }
 
+        /// <summary>Whether the root storage has a stream of the name, compared as <see cref="Stream"/> compares it.</summary>
+        internal bool HasStream(string name)
+        {
+            foreach (KeyValuePair<string, int> stream in _streams)
+            {
+                if (string.Equals(stream.Key, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// The bytes of a stream of the root storage, its name compared as MS-CFB compares them, letters of either case the same;
         /// null where the root has no stream of the name, or, with the reason, where its sectors run past the end of the file or

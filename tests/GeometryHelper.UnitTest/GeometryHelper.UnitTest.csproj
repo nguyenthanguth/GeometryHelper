@@ -26,6 +26,7 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\GeometryHelper\GeometryHelper.csproj" />
+        <Reference Include="System.IO.Compression" />
     </ItemGroup>
 
     <!-- Clipper2's own tests, under Clipper\, read their cases from these files of the Clipper2 repository. -->

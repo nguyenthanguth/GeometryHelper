@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
 using System.Text;
 using GeometryHelper.Geometry;
 
@@ -608,6 +611,451 @@ namespace GeometryHelper.Dxf
                     format = kind;
                     return emf;
             }
+        }
+
+        /// <summary>
+        /// The picture an object keeps beside it for showing it without its application, from its presentation streams
+        /// <c>\2OlePres000</c>, then <c>\2OlePres001</c> and on where one holds no picture (MS-OLEDS's presentation stream: the
+        /// clipboard format, the target device, the aspect, the size in hundredths of a millimetre, then the data), as the bytes of a file
+        /// of the kind the data itself is by its first bytes, whatever clipboard format the stream names: a metafile of the
+        /// standard form as a placeable .wmf of the size the stream gives, a placeable one as it is, an enhanced metafile as an
+        /// .emf, a bitmap as a .bmp (a DIB without its file header given one). Null, with the reason where a stream was damaged
+        /// or of none of those, and no reason where there is no presentation.
+        /// </summary>
+        internal static byte[] Presentation(DxfCompoundFile file, out DxfOlePictureFormat format, out string why)
+        {
+            format = DxfOlePictureFormat.None;
+            why = null;
+
+            for (int n = 0; n < 100; n++)
+            {
+                string name = "\u0002OlePres" + n.ToString("000", CultureInfo.InvariantCulture);
+                byte[] stream = file.Stream(name, out string damaged);
+
+                if (stream == null)
+                {
+                    if (damaged == null)
+                    {
+                        break;
+                    }
+
+                    why = why ?? damaged;
+                    continue;
+                }
+
+                byte[] picture = PresentationPicture(stream, out format, out string refused);
+
+                if (picture != null)
+                {
+                    why = null;
+                    return picture;
+                }
+
+                why = why ?? (refused == null ? null : "its stream " + DxfCompoundFile.Shown(name) + " " + refused);
+            }
+
+            return null;
+        }
+
+        /// <summary>The picture of one presentation stream, as <see cref="Presentation"/> gives it; null, with the reason, where it has none.</summary>
+        private static byte[] PresentationPicture(byte[] stream, out DxfOlePictureFormat format, out string why)
+        {
+            format = DxfOlePictureFormat.None;
+            why = null;
+
+            if (stream.Length < 4)
+            {
+                why = "is too short to hold a presentation";
+                return null;
+            }
+
+            uint marker = DxfCompoundFile.U32(stream, 0);
+            uint clipboard =
+                (marker == 0xFFFFFFFF || marker == 0xFFFFFFFE) && stream.Length >= 8
+                    ? DxfCompoundFile.U32(stream, 4)
+                    : 0;
+            int at = 0;
+
+            // The clipboard format, then the target device: its size, which counts the 4 bytes of itself, 4 where there is none.
+            if (!SkipClipboardFormat(stream, ref at, 1) || at + 4 > stream.Length)
+            {
+                why = "ends within its clipboard format";
+                return null;
+            }
+
+            uint device = DxfCompoundFile.U32(stream, at);
+
+            if (device > stream.Length - at)
+            {
+                why = "ends within its target device";
+                return null;
+            }
+
+            at += device > 4 ? (int)device : 4;
+
+            // The aspect, the index, the advise flags and a reserved word, the size in hundredths of a millimetre, the size of the data.
+            if (at + 28 > stream.Length)
+            {
+                why = "ends within its header";
+                return null;
+            }
+
+            uint wide = DxfCompoundFile.U32(stream, at + 16);
+            uint high = DxfCompoundFile.U32(stream, at + 20);
+            uint size = DxfCompoundFile.U32(stream, at + 24);
+            at += 28;
+
+            // A size is a positive number of hundredths of a millimetre; one above 2 147 483 647 is negative as a signed one: damage.
+            if (wide > int.MaxValue || high > int.MaxValue)
+            {
+                why = "gives the size " + wide + " by " + high + ", which is negative";
+                return null;
+            }
+
+            int width = (int)wide;
+            int height = (int)high;
+
+            if (size > stream.Length - at)
+            {
+                why = "counts " + size + " bytes of data, and holds " + (stream.Length - at);
+                return null;
+            }
+
+            if (size == 0)
+            {
+                return null;
+            }
+
+            var data = new byte[size];
+            Array.Copy(stream, at, data, 0, data.Length);
+            return PictureOfData(data, clipboard, width, height, out format, out why);
+        }
+
+        /// <summary>The kind of picture some bytes are by their first bytes, as a file; null, with the reason, where they are of none, or a metafile has no size to place it.</summary>
+        private static byte[] PictureOfData(
+            byte[] data,
+            uint clipboard,
+            int width,
+            int height,
+            out DxfOlePictureFormat format,
+            out string why
+        )
+        {
+            format = DxfOlePictureFormat.None;
+            why = null;
+
+            if (data.Length >= 40 && DxfCompoundFile.U32(data, 0) == 0x9AC6CDD7)
+            {
+                format = DxfOlePictureFormat.Metafile;
+                return data;
+            }
+
+            // A Windows metafile of the standard form: its type (1 in memory, 2 on disk), its header of 9 words, its version.
+            if (
+                data.Length >= 18
+                && (data[0] == 1 || data[0] == 2)
+                && data[1] == 0
+                && DxfCompoundFile.U16(data, 2) == 9
+                && (DxfCompoundFile.U16(data, 4) == 0x0100 || DxfCompoundFile.U16(data, 4) == 0x0300)
+            )
+            {
+                byte[] placeable = Placeable(data, width, height);
+
+                if (placeable == null)
+                {
+                    why = "holds a metafile of no size to place it by, " + width + " by " + height;
+                    return null;
+                }
+
+                format = DxfOlePictureFormat.Metafile;
+                return placeable;
+            }
+
+            if (data.Length >= 108 && DxfCompoundFile.U32(data, 0) == 1 && DxfCompoundFile.U32(data, 40) == 0x464D4520)
+            {
+                uint size = DxfCompoundFile.U32(data, 48);
+
+                if (size < 108 || size > data.Length)
+                {
+                    why = "holds an enhanced metafile of " + size + " bytes in " + data.Length;
+                    return null;
+                }
+
+                var emf = new byte[size];
+                Array.Copy(data, emf, emf.Length);
+                format = DxfOlePictureFormat.EnhancedMetafile;
+                return emf;
+            }
+
+            byte[] bmp = data;
+            uint header = data.Length >= 4 ? DxfCompoundFile.U32(data, 0) : 0;
+
+            // A DIB, a bitmap without its file header (clipboard format 8): given the header of the file, its pixels after the
+            // header, the masks and the colours.
+            if ((header == 40 || header == 52 || header == 56 || header == 108 || header == 124) && data.Length >= 40)
+            {
+                int bits = DxfCompoundFile.U16(data, 14);
+                uint compression = DxfCompoundFile.U32(data, 16);
+                uint used = DxfCompoundFile.U32(data, 32);
+                long colours =
+                    used != 0 ? used
+                    : bits <= 8 ? 1L << bits
+                    : 0;
+                long masks = header == 40 && compression == 3 ? 12 : 0;
+                bmp = new byte[14 + data.Length];
+                bmp[0] = (byte)'B';
+                bmp[1] = (byte)'M';
+                Array.Copy(BitConverter.GetBytes(bmp.Length), 0, bmp, 2, 4);
+                Array.Copy(
+                    BitConverter.GetBytes((int)Math.Min(int.MaxValue, 14 + header + masks + colours * 4)),
+                    0,
+                    bmp,
+                    10,
+                    4
+                );
+                Array.Copy(data, 0, bmp, 14, data.Length);
+            }
+
+            if (
+                bmp.Length >= 2
+                && bmp[0] == (byte)'B'
+                && bmp[1] == (byte)'M'
+                && TryBitmap(bmp, out _, out _, out _, out _, out _)
+            )
+            {
+                format = DxfOlePictureFormat.Dib;
+                return bmp;
+            }
+
+            why = "holds a picture of none of the kinds read (clipboard format " + clipboard + ")";
+            return null;
+        }
+
+        /// <summary>
+        /// A metafile of the standard form given the header of a placeable one, as Windows' own <c>SetWinMetaFileBits</c> takes it:
+        /// its box from (0, 0) to the size in hundredths of a millimetre, 2 540 units an inch, the box and the units divided by one
+        /// whole number where a side is over 32 767, which the header's 16 bits hold; null where a side is nought or the size is so
+        /// large that the units would come to nought.
+        /// </summary>
+        private static byte[] Placeable(byte[] wmf, int width, int height)
+        {
+            if (width <= 0 || height <= 0)
+            {
+                return null;
+            }
+
+            int divide = (Math.Max(width, height) + short.MaxValue - 1) / short.MaxValue;
+            int inch = 2540 / divide;
+
+            if (inch < 1)
+            {
+                return null;
+            }
+
+            var bytes = new byte[22 + wmf.Length];
+            Array.Copy(BitConverter.GetBytes(0x9AC6CDD7u), 0, bytes, 0, 4);
+            Array.Copy(BitConverter.GetBytes((short)Math.Max(1, width / divide)), 0, bytes, 10, 2);
+            Array.Copy(BitConverter.GetBytes((short)Math.Max(1, height / divide)), 0, bytes, 12, 2);
+            Array.Copy(BitConverter.GetBytes((ushort)inch), 0, bytes, 14, 2);
+            ushort sum = 0;
+
+            for (int i = 0; i < 20; i += 2)
+            {
+                sum ^= (ushort)DxfCompoundFile.U16(bytes, i);
+            }
+
+            Array.Copy(BitConverter.GetBytes(sum), 0, bytes, 20, 2);
+            Array.Copy(wmf, 0, bytes, 22, wmf.Length);
+            return bytes;
+        }
+
+        // The streams that make a document of Office before 2007 of the compound file itself, and the extension of each.
+        private static readonly KeyValuePair<string, string>[] OlderOffice =
+        {
+            new KeyValuePair<string, string>("Workbook", ".xls"),
+            new KeyValuePair<string, string>("Book", ".xls"),
+            new KeyValuePair<string, string>("WordDocument", ".doc"),
+            new KeyValuePair<string, string>("PowerPoint Document", ".ppt"),
+        };
+
+        // The classes of Office 2007's objects whose ProgID a file may leave out, as Windows' registry names them.
+        private static readonly Guid ExcelSheet12 = new Guid("00020830-0000-0000-C000-000000000046");
+        private static readonly Guid WordDocument12 = new Guid("F4754C9B-64F5-4B40-8AF4-679732AC0607");
+        private static readonly Guid PowerPointShow12 = new Guid("CF4F55F4-8F87-4D47-80BB-5808164BB3F8");
+
+        /// <summary>
+        /// The document an embedded object carries, as a file: the stream <c>Package</c> where it is a zip of Office 2007 or later
+        /// (its extension by the ProgID of <c>\1CompObj</c>, then the class of the object, then the content types of the zip),
+        /// the compound file itself where it holds the stream of a workbook, a document or a presentation of Office before 2007.
+        /// Null, with the reason, for a static or linked object, and one carrying none of these.
+        /// </summary>
+        internal static byte[] Document(DxfCompoundFile file, byte[] binary, out string extension, out string why)
+        {
+            extension = string.Empty;
+            why = null;
+
+            switch (TypeOf(file))
+            {
+                case DxfOle2FrameItemType.Link:
+                    why = "it is linked: its document is the file its link names";
+                    return null;
+                case DxfOle2FrameItemType.Static:
+                    why = "it is a static picture, which carries no document";
+                    return null;
+            }
+
+            byte[] package = file.Stream("Package", out why);
+
+            if (package != null)
+            {
+                string zipped =
+                    package.Length >= 4 && package[0] == (byte)'P' && package[1] == (byte)'K'
+                        ? ExtensionOfPackage(file, package)
+                        : null;
+
+                if (zipped != null)
+                {
+                    extension = zipped;
+                    why = null;
+                    return package;
+                }
+
+                why = "its stream Package is not a zip of Excel, Word or PowerPoint";
+            }
+
+            foreach (KeyValuePair<string, string> older in OlderOffice)
+            {
+                if (file.HasStream(older.Key))
+                {
+                    extension = older.Value;
+                    why = null;
+                    return CompoundBytes(binary);
+                }
+            }
+
+            why = why ?? "it holds no stream Package, Workbook, WordDocument or PowerPoint Document";
+            return null;
+        }
+
+        /// <summary>The extension of a zip of Office as the object names it: by ProgID, by its class, then by the content types of the zip; null for none.</summary>
+        private static string ExtensionOfPackage(DxfCompoundFile file, byte[] package)
+        {
+            switch (ProgIdOf(file))
+            {
+                case "Excel.Sheet.12":
+                    return ".xlsx";
+                case "Excel.SheetMacroEnabled.12":
+                    return ".xlsm";
+                case "Excel.SheetBinaryMacroEnabled.12":
+                    return ".xlsb";
+                case "Word.Document.12":
+                    return ".docx";
+                case "Word.DocumentMacroEnabled.12":
+                    return ".docm";
+                case "PowerPoint.Show.12":
+                    return ".pptx";
+                case "PowerPoint.ShowMacroEnabled.12":
+                    return ".pptm";
+            }
+
+            if (file.RootClassId == ExcelSheet12)
+            {
+                return ".xlsx";
+            }
+
+            if (file.RootClassId == WordDocument12)
+            {
+                return ".docx";
+            }
+
+            if (file.RootClassId == PowerPointShow12)
+            {
+                return ".pptx";
+            }
+
+            try
+            {
+                using (var stream = new MemoryStream(package, false))
+                using (var zip = new ZipArchive(stream, ZipArchiveMode.Read))
+                {
+                    ZipArchiveEntry entry = zip.GetEntry("[Content_Types].xml");
+
+                    if (entry == null)
+                    {
+                        return null;
+                    }
+
+                    // The part is read through a buffer of 1 MB and no further, whatever length the zip declares for it.
+                    var buffer = new byte[1 << 20];
+                    int read = 0;
+
+                    using (Stream part = entry.Open())
+                    {
+                        int got;
+
+                        while (read < buffer.Length && (got = part.Read(buffer, read, buffer.Length - read)) > 0)
+                        {
+                            read += got;
+                        }
+
+                        if (read == buffer.Length && part.ReadByte() >= 0)
+                        {
+                            return null;
+                        }
+                    }
+
+                    string types = Encoding.UTF8.GetString(buffer, 0, read);
+
+                    // The macro-enabled and binary forms first: each names the plain one's words too, in other letters.
+                    foreach (KeyValuePair<string, string> kind in ContentTypes)
+                    {
+                        if (types.IndexOf(kind.Key, StringComparison.Ordinal) >= 0)
+                        {
+                            return kind.Value;
+                        }
+                    }
+                }
+            }
+            catch (InvalidDataException)
+            {
+                return null;
+            }
+            catch (IOException)
+            {
+                return null;
+            }
+
+            return null;
+        }
+
+        // The main parts of Office 2007's files, by the content type each is of, and the extension each gives.
+        private static readonly KeyValuePair<string, string>[] ContentTypes =
+        {
+            new KeyValuePair<string, string>("spreadsheetml.sheet.macroEnabled.main", ".xlsm"),
+            new KeyValuePair<string, string>("ms-excel.sheet.binary.macroEnabled.main", ".xlsb"),
+            new KeyValuePair<string, string>("spreadsheetml.sheet.main", ".xlsx"),
+            new KeyValuePair<string, string>("wordprocessingml.document.macroEnabled.main", ".docm"),
+            new KeyValuePair<string, string>("wordprocessingml.document.main", ".docx"),
+            new KeyValuePair<string, string>("presentationml.presentation.macroEnabled.main", ".pptm"),
+            new KeyValuePair<string, string>("presentationml.presentation.main", ".pptx"),
+        };
+
+        /// <summary>The ProgID of the object, from its <c>\1CompObj</c> stream (MS-OLEDS 2.3.8); null where it has none.</summary>
+        private static string ProgIdOf(DxfCompoundFile file)
+        {
+            byte[] stream = file.Stream("\u0001CompObj", out _);
+
+            if (stream == null || stream.Length < 32)
+            {
+                return null;
+            }
+
+            int at = 28;
+            string progId =
+                AnsiString(stream, ref at) != null && SkipClipboardFormat(stream, ref at, 1)
+                    ? Ascii(AnsiString(stream, ref at))
+                    : null;
+            return string.IsNullOrEmpty(progId) ? null : progId;
         }
 
         /// <summary>The kind of picture of a static object by the class of its storage; none for another class.</summary>

@@ -375,8 +375,8 @@ namespace GeometryHelper.Dxf
         /// Gives the picture of a static object as the bytes of its file, the library's own: of a bitmap pasted, the .bmp its
         /// <c>CONTENTS</c> stream holds, as Windows wrote it; of a metafile, a placeable .wmf; of an enhanced metafile, the .emf.
         /// The picture of 3 by 2 pixels of 24 bits gives a .bmp of 78 bytes, of 96 dots an inch where it was so made. None for an
-        /// object embedded or linked, which AutoCAD shows through its application, and for a compound file damaged, which is said
-        /// in the log at Debug.
+        /// object embedded or linked, which AutoCAD shows through its application (the picture it keeps is
+        /// <see cref="GetPresentationData"/>'s), and for a compound file damaged, which is said in the log at Debug.
         /// </summary>
         /// <param name="format">The kind of file given; <see cref="DxfOlePictureFormat.None"/> where none is.</param>
         /// <returns>The bytes, a new array on each call; null where there is no picture.</returns>
@@ -394,6 +394,68 @@ namespace GeometryHelper.Dxf
             }
 
             return picture;
+        }
+
+        /// <summary>
+        /// Gives the picture an object embedded or linked keeps beside it, as the bytes of a file, the library's own: the
+        /// presentation the application of the object left in the compound file (the stream <c>\2OlePres000</c>, and
+        /// <c>\2OlePres001</c> and on where one holds no picture; MS-OLEDS), which is what AutoCAD 2021 shows of a sheet of Excel
+        /// in a drawing. The kind is read from the data itself, whatever clipboard format the stream names: a metafile of the
+        /// standard form (the one Excel leaves, though it names an enhanced metafile) is given as a placeable .wmf of the size
+        /// the stream gives in hundredths of a millimetre, a placeable one as it is, an enhanced metafile as the .emf, a bitmap
+        /// as the .bmp (a device independent bitmap without its file header is given one). A sheet of Excel 16 193 by 503
+        /// hundredths of a millimetre, a little over 161 by 5 mm, gives a .wmf with that box and 2 540 units an inch. Where a
+        /// side is over 32 767, which a placeable header's 16 bits cannot hold, the box and the units are divided by one whole
+        /// number, the picture's shape kept. None for an object with no presentation, a static picture among them (its picture is
+        /// <see cref="GetPictureData"/>'s), and for a presentation damaged, of none of the three kinds, or a metafile of no size,
+        /// which is said in the log at Debug.
+        /// </summary>
+        /// <param name="format">The kind of file given; <see cref="DxfOlePictureFormat.None"/> where none is.</param>
+        /// <returns>The bytes, a new array on each call; null where there is no picture.</returns>
+        public byte[] GetPresentationData(out DxfOlePictureFormat format)
+        {
+            format = DxfOlePictureFormat.None;
+            DxfCompoundFile file = DxfOleData.Compound(Binary(), out string why);
+            byte[] picture = file == null ? null : DxfOleData.Presentation(file, out format, out why);
+
+            if (picture == null && why != null)
+            {
+                GeometryHelperLog.Debug(
+                    "DxfOle2Frame: the OLE2FRAME " + (Handle ?? string.Empty) + " gives no presentation: " + why + "."
+                );
+            }
+
+            return picture;
+        }
+
+        /// <summary>
+        /// Gives the document an embedded object carries, as the bytes of a file an application opens, the library's own: for an
+        /// object of Office 2007 or later, its stream <c>Package</c> (a sheet of Excel of 18 000 bytes gives those 18 000 bytes,
+        /// a .xlsx), its extension from the ProgID of the object (<c>Excel.Sheet.12</c>), then its class, then the content types
+        /// inside the zip: .xlsx, .xlsm, .xlsb, .docx, .docm, .pptx or .pptm; for an object of an older Office, the compound
+        /// file itself, as <see cref="GetCompoundDocument"/> gives it, with .xls for a workbook, .doc for a document or .ppt for
+        /// a presentation. None for a static picture, which carries no document, for a linked object, whose document is the file
+        /// <see cref="LinkPath"/> names, for a file packed (<c>OLE Package</c>), and for an object whose zip is none of
+        /// Office's or whose compound file is damaged, said in the log at Debug. Changes made in the application are not in the
+        /// drawing's copy: the bytes are those the drawing holds.
+        /// </summary>
+        /// <param name="extension">The extension with its dot (<c>.xlsx</c>); empty where there is no document.</param>
+        /// <returns>The bytes, a new array on each call; null where there is no document.</returns>
+        public byte[] GetEmbeddedDocument(out string extension)
+        {
+            extension = string.Empty;
+            byte[] binary = Binary();
+            DxfCompoundFile file = DxfOleData.Compound(binary, out string why);
+            byte[] document = file == null ? null : DxfOleData.Document(file, binary, out extension, out why);
+
+            if (document == null && why != null)
+            {
+                GeometryHelperLog.Debug(
+                    "DxfOle2Frame: the OLE2FRAME " + (Handle ?? string.Empty) + " gives no document: " + why + "."
+                );
+            }
+
+            return document;
         }
 
         #endregion
