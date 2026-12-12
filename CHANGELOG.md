@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfOle2Frame.GetPresentationData` gives the picture an embedded or linked OLE object keeps beside it, the one AutoCAD 2021 shows of a sheet of Excel in a drawing: read from the stream `\2OlePres000` (and `OlePres001` and on where one holds no picture) and given as a placeable .wmf, an .emf or a .bmp by the data's own first bytes, whatever clipboard format the stream names. A sheet of Excel of 16 193 by 503 hundredths of a millimetre (a metafile of the standard form that the stream calls an enhanced metafile) gives a .wmf with that box and 2 540 units an inch; a side over 32 767 is divided to fit the header's 16 bits. `GetPictureData` is unchanged and still gives none for an object embedded or linked.
+
+**NEW.** `DxfOle2Frame.GetEmbeddedDocument` gives the document an embedded OLE object carries, as the bytes of a file and its extension: the stream `Package` of an object of Office 2007 or later (`.xlsx`, `.xlsm`, `.xlsb`, `.docx`, `.docm`, `.pptx`, `.pptm`, named by the ProgID, the class, then the content types of the zip), or the compound file itself for the older Office (`.xls`, `.doc`, `.ppt`). None for a static picture, a link, a file packed and a damaged object.
+
 **FIXED.** A mirror now turns a distance (extended data 1041) and a scale factor (1042) negative, as AutoCAD's `MIRROR` does. `XDataTransformBy` and `TransformBy` on a line carrying a distance of 10 and a scale factor of 2 mirrored across the X axis gave 10 and 2, where AutoCAD 2021 gives -10 and -2 (mirrored and doubled, -20 and -4; a turn or a scale alone keeps the sign).
 
 **FIXED.** Exploding a polyline (`DxfPolyline`, `DxfPolyline2d`, `DxfPolyline3d`) gives each line and arc it breaks into the polyline's extended data, its hyperlinks (`PE_URL`) among it, as AutoCAD's `EXPLODE` does. A lightweight polyline of three vertices with a hyperlink and the data of an application XPL came apart into two lines with no data at all.

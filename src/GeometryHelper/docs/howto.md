@@ -69,7 +69,8 @@ where it compares coordinates; the pages say which.
 | make a dynamic block | `AddLinearParameter`, `AddStretchAction`, `AddLookupParameter`, ... | [Dynamic blocks](dxf/dynamic-blocks.md) |
 | fill a boundary with a hatch | `hatch.AppendLoop(...)`, `hatch.SetHatchPattern(...)` | [Hatches, leaders and dimensions](dxf/annotation.md#hatches) |
 | place a picture by its file | `new DxfRasterImageDef(path, size)`, `new DxfRasterImage(definition)`, `SetOrientation` | [Images, wipeouts and OLE objects](dxf/images.md#images-and-wipeouts) |
-| take the picture out of an OLE object | `frame.GetPictureData(out format)` | [Images, wipeouts and OLE objects](dxf/images.md#ole-objects) |
+| take the picture out of an OLE object | `frame.GetPictureData(out format)`, or `GetPresentationData(out format)` for a sheet of Excel | [Images, wipeouts and OLE objects](dxf/images.md#ole-objects) |
+| take the document out of an embedded OLE object | `frame.GetEmbeddedDocument(out extension)` | [Images, wipeouts and OLE objects](dxf/images.md#ole-objects) |
 | embed a .bmp or a .png in the drawing | `new DxfOle2Frame(bytes)` | [Images, wipeouts and OLE objects](dxf/images.md#ole-objects) |
 
 ## In the CAD app
