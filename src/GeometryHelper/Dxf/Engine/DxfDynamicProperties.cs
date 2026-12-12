@@ -1270,6 +1270,52 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The highest id of a node that an INSERT of an anonymous block of the block still saves data of, nought for none: a block
+        /// whose evaluation graph was taken out (every parameter erased in the Block Editor and saved) keeps its anonymous blocks
+        /// and their INSERTs, which hold the values of the parameters it had by their node's id, so that a graph made anew for it
+        /// starts above that id and gives the new parameters none of the old numbers.
+        /// </summary>
+        internal static int HighestSavedNode(DxfBlockTableRecord block)
+        {
+            IReadOnlyList<DxfBlockTableRecord> anonymous = block.GetAnonymousBlocks();
+            DxfDatabase database = block.File?.Database;
+            int highest = 0;
+
+            if (anonymous.Count == 0 || database == null)
+            {
+                return highest;
+            }
+
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfBlockTableRecord record in anonymous)
+            {
+                names.Add(record.Name);
+            }
+
+            foreach (DxfBlockTableRecord owner in database.BlockTable)
+            {
+                foreach (DxfEntity entity in owner)
+                {
+                    if (!(entity is DxfBlockReference insert) || insert.IsErased || !names.Contains(insert.Name))
+                    {
+                        continue;
+                    }
+
+                    foreach (string key in Saved(insert).Keys)
+                    {
+                        if (int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id))
+                        {
+                            highest = Math.Max(highest, id);
+                        }
+                    }
+                }
+            }
+
+            return highest;
+        }
+
+        /// <summary>
         /// The data the INSERT's representation keeps of each node of its dynamic block, by the node's id: the XRECORDs of
         /// ACAD_ENHANCEDBLOCKDATA under AppDataCache under AcDbBlockRepresentation of its extension dictionary; none where it
         /// has none, as an INSERT of the dynamic block itself.

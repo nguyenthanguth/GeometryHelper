@@ -1839,6 +1839,13 @@ namespace GeometryHelper.Dxf
                 Tag(block);
                 var graph = new Graph(file, item);
                 graph.Read();
+
+                // A graph made anew for a block whose graph was taken out goes on above the nodes its INSERTs still hold values of.
+                if (graph._nodes.Count == 0 && graph._last == 0)
+                {
+                    graph._last = DxfDynamicProperties.HighestSavedNode(block);
+                }
+
                 return graph;
             }
 
