@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -1285,7 +1284,6 @@ namespace GeometryHelper.Dxf
 
             if (graph.Count == 0)
             {
-                Graph.KeepIds(block, graph.NextId - 1);
                 block.ExtensionDictionary.Remove("ACAD_ENHANCEDBLOCK");
             }
             else
@@ -1777,25 +1775,10 @@ namespace GeometryHelper.Dxf
             private int _last;
             private int _read; // how many nodes the record held when read
 
-            /// <summary>
-            /// The last id of the graph of a block whose graph was emptied, so that the graph made anew for it goes on from there:
-            /// the ids of the parameters and actions it held are never given to another, as AutoCAD's Block Editor never gives them,
-            /// and an INSERT's saved values of a parameter taken out match no parameter put in its place.
-            /// </summary>
-            private static readonly ConditionalWeakTable<DxfBlockTableRecord, StrongBox<int>> Emptied =
-                new ConditionalWeakTable<DxfBlockTableRecord, StrongBox<int>>();
-
             private Graph(DxfFile file, DxfItem item)
             {
                 File = file;
                 _item = item;
-            }
-
-            /// <summary>Keeps the last id of a graph about to be taken out of its block, for the graph made anew for it.</summary>
-            internal static void KeepIds(DxfBlockTableRecord block, int last)
-            {
-                Emptied.Remove(block);
-                Emptied.Add(block, new StrongBox<int>(last));
             }
 
             internal DxfFile File { get; }
@@ -1857,9 +1840,10 @@ namespace GeometryHelper.Dxf
                 var graph = new Graph(file, item);
                 graph.Read();
 
-                if (Emptied.TryGetValue(block, out StrongBox<int> kept))
+                // A graph made anew for a block whose graph was taken out goes on above the nodes its INSERTs still hold values of.
+                if (graph._nodes.Count == 0 && graph._last == 0)
                 {
-                    graph._last = Math.Max(graph._last, kept.Value);
+                    graph._last = DxfDynamicProperties.HighestSavedNode(block);
                 }
 
                 return graph;
