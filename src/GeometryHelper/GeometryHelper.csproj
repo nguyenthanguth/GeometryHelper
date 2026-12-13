@@ -13,35 +13,32 @@
         <PackageIcon>icon.png</PackageIcon>
         <PackageTags>geometry 2d 3d polygon polyline solid offset trim extend boolean clipper label-placement bin-packing sheet-layout cad autocad tekla bim drawing</PackageTags>
         <PackageReleaseNotes>
-      NEW IN 13.19.0
+      NEW IN 13.20.0
 
-      A minor release: public members added, none removed or renamed. One behaviour changes, marked CHANGED below.
-      GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they are released with it.
+      A minor release of fixes: no public member added, removed or renamed. Two behaviours change where they were wrong,
+      marked CHANGED below. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they are released
+      with it.
 
-      NEW, OLE objects
-      - DxfOle2Frame.GetPresentationData gives the picture an embedded or linked OLE object keeps beside it (the one
-        AutoCAD 2021 shows of an Excel sheet in a drawing), from the stream \2OlePres000: a placeable .wmf, an .emf or a
-        .bmp, by the data's own kind. A damaged presentation gives none.
-      - DxfOle2Frame.GetEmbeddedDocument gives the document an embedded object carries as the bytes of a file and its
-        extension: the Package stream of Office 2007 or later (.xlsx, .xlsm, .xlsb, .docx, .docm, .pptx, .pptm) or the
-        compound file of older Office (.xls, .doc, .ppt).
+      FIXED, DWG
+      - A DWG of R2013 or later keeps the knot parameterisation of a spline through fit points (SqrtChord, Uniform); it
+        was read as Chord, moving the curve by up to 20 mm.
+      - The DWG writer turns the caret form of a table's texts (^I, ^J, "^ ") back into the characters for every DWG
+        version; a long cell text read in pieces is joined before the carets are read.
 
-      CHANGED, extended data (read before you update)
-      - Setting DxfDBObject.XData is limited to 16 383 xdsize units in the applications one setting gives, as AutoCAD
-        2021 limits one entmod; 16 384 to 32 767 units in one setting now throw ArgumentException. Data a file already
-        holds above the limit is read and kept.
+      CHANGED, text encodings and tables (read before you update)
+      - A DXF before R2007 is read in the code page its header names (GBK, Shift-JIS, Big5, ...) even where its bytes
+        are valid UTF-8, as AutoCAD reads it. A Windows-1252 file is read as UTF-8 only on clear evidence (a letter of
+        three or four bytes, or of two bytes whose lead is not D7 or D8, or two such letters side by side).
+      - DxfTable.TextString, Value, SetTextString and SetValue read and write the caret form as a TEXT's TextString
+        does; the table's picture and cell checksums are of the characters.
 
-      FIXED
-      - A mirror turns extended-data distances (1041) and scale factors (1042) negative, as AutoCAD's MIRROR does.
-      - Exploding a polyline gives each line and arc it breaks into the polyline's extended data and hyperlinks.
-      - DxfDatabase.Purge and CountHardReferences keep a layer that extended data names (a 1003 group).
-      - A hyperlink keeps the groups it holds beyond its description and sub-location when another is added or removed;
-        DxfHyperLink.DisplayString of a link to a view of the drawing itself is #PlanView, not empty.
-      - A dynamic block whose parameters and actions are all replaced numbers its new nodes above those its block
-        references still hold, so the references take the new parameters' own values (after save and reopen and undo
-        too), not the old parameters' values.
+      FIXED, geometry
+      - Boolean3.SplitShells turns a body wound inwards outwards first: a mirrored hollow box is one body of the right
+        volume, not two of opposite signs.
+      - GeoAabb3.Translate of an empty box is an empty box.
 
       The full list is in CHANGELOG.md of the repository.
+
         </PackageReleaseNotes>
 
         <!-- 3. Embed source code and Debug symbols into DLL to support F12 original code viewing -->
