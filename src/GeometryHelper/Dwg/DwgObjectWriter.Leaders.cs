@@ -102,7 +102,7 @@ namespace GeometryHelper.Dwg
                     value = own.Text(302);
                 }
 
-                labels.Add(new object[] { definition, value, index, width });
+                labels.Add(new object[] { definition, DxfReader.Carets(value), index, width });
             }
 
             bool zeroBased = labels.Exists(l => (int)l[2] == 0);
@@ -182,7 +182,7 @@ namespace GeometryHelper.Dwg
 
             if (text)
             {
-                T(context.Text(304));
+                T(DxfReader.Carets(context.Text(304)));
                 _data.Point3(context.At(11) ? context.Point(11) : new[] { 0.0, 0.0, 1.0 });
                 H(5, context.Handle(340));
                 _data.Point3(context.Point(12));

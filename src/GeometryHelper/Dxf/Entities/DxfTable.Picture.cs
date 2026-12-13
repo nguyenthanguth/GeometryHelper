@@ -591,7 +591,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                string words = DxfReader.Decode(cell.Text());
+                string words = cell.Words();
 
                 if (words.Length == 0 || (r0 == skipRow && c0 == skipColumn))
                 {

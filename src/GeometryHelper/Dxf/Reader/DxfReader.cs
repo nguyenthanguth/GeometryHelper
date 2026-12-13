@@ -638,9 +638,10 @@ namespace GeometryHelper.Dxf
             /// Whether a file before R2007 that names the code page <paramref name="number"/> (1252 where it names none) is read as
             /// UTF-8: its bytes beyond ASCII are UTF-8 and the page is Windows-1252, since any other page is the file's word and
             /// two letters of GBK, Shift-JIS or Big5 are UTF-8 by chance. Of Windows-1252 the bytes have to be UTF-8 beyond a
-            /// chance too: a letter of three or four bytes, a Latin letter of two (U+0080 to U+017F, the bytes C2 to C5 and a
-            /// byte after them, as the ü of Grün, C3 BC), or two letters of two bytes one after the other. One other letter
-            /// of two bytes, the Arabic ر as D8 B1, is as likely the Ø± of Windows-1252, and is read as that.
+            /// chance too: a letter of three or four bytes, or a letter of two bytes of any lead but D7 and D8 (the ü of Grün,
+            /// C3 BC; the ư of Thư, C6 B0; the Φ of Φ12, CE A6), or two letters of two bytes one after the other. A lone letter
+            /// of two bytes of the lead D7 or D8, the Arabic ر as D8 B1, is as likely the Ø± or the × of Windows-1252 and is read
+            /// as that.
             /// </summary>
             internal static bool ReadsAsUtf8(byte[] bytes, int start, int length, int number)
             {
@@ -661,7 +662,7 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    if (b >= 0xE0 || b <= 0xC5 || pair)
+                    if (b >= 0xE0 || (b != 0xD7 && b != 0xD8) || pair)
                     {
                         return true;
                     }

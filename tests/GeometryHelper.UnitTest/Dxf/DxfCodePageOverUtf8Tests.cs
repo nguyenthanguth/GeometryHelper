@@ -32,6 +32,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData(936, "L\u4E2D\u6587")]
         [InlineData(932, "L\u30C6\u30B9\u30C8")]
         [InlineData(1252, "L\u00D8\u00B1")]
+        [InlineData(1252, "L\u00D72")]
         public void ATextInTheCodePageOfItsHeader_IsReadInThatPage_WhetherOrNotItsBytesAreUtf8ByChance(
             int page,
             string layer
@@ -75,6 +76,14 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("ANSI_1252", "L\u0111\u01B0\u1EDDng")]
         [InlineData("ANSI_1252", "L\u0421\u0442\u0430\u043B\u044C")]
         [InlineData("ANSI_1252", "L\u0105")]
+        [InlineData("ANSI_1252", "LTh\u01B0")]
+        [InlineData("ANSI_1252", "LM\u01A1")]
+        [InlineData("ANSI_1252", "L\u01AFu")]
+        [InlineData("ANSI_1252", "L\u01B0 \u01A1")]
+        [InlineData("ANSI_1252", "L\u03A612")]
+        [InlineData("ANSI_1252", "L\u03BCm")]
+        [InlineData("ANSI_1252", "L\u03A9")]
+        [InlineData("ANSI_1252", "L\u0394")]
         public void ATextOfWindows1252InUtf8_IsStillReadAsUtf8_WhereTheBytesAreMoreThanAChance(
             string page,
             string layer

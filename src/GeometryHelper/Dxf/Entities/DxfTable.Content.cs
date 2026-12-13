@@ -803,7 +803,7 @@ namespace GeometryHelper.Dxf
                 {
                     CellView cell = layout.CellAt(r, c);
                     bool text = cell.Whole(171, 1) != (int)DxfTableCellType.BlockCell;
-                    cells.Add(new ContentGridCell(CellGroups(text ? Checksum(DxfReader.Decode(cell.Text())) : "0.0")));
+                    cells.Add(new ContentGridCell(CellGroups(text ? Checksum(cell.Words()) : "0.0")));
                     int wide = cell.Whole(175, 0);
                     int high = cell.Whole(176, 0);
 
