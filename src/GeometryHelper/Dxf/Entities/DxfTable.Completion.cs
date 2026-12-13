@@ -396,7 +396,7 @@ namespace GeometryHelper.Dxf
         {
             bool hidden = cell.Whole(173, 0) == 1;
             b.Bytes(blocks.Head);
-            b.Group(140, hidden ? "0.0" : Checksum(DxfReader.Decode(cell.Text())));
+            b.Group(140, hidden ? "0.0" : Checksum(cell.Words()));
             b.Bytes(blocks.Middle);
 
             if (hidden)

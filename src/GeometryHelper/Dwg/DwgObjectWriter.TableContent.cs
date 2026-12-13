@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
 {
@@ -514,7 +515,7 @@ namespace GeometryHelper.Dwg
                 }
 
                 value.Unit = table.Int(94);
-                value.Format = table.Text(300);
+                value.Format = table.Words(300);
                 value.Shown = ReadChunkedText(table, 303, 302);
                 table.SkipTo(304, 171);
                 table.Text(304);
@@ -878,7 +879,7 @@ namespace GeometryHelper.Dwg
                     }
 
                     found.Unit = item.Int(94);
-                    found.Format = item.Text(300);
+                    found.Format = item.Words(300);
                     found.Shown = ReadChunkedText(item, 303, 302);
                     cell.Add(new KeyValuePair<string, DwgCellValue>(name, found));
                 }
@@ -1004,7 +1005,7 @@ namespace GeometryHelper.Dwg
         {
             var style = new Cursor(_record.Of("AcDbTableStyle"));
             style.Int(280);
-            T(style.Text(3));
+            T(style.Words(3));
             _data.BitShort(style.Int(70));
             _data.BitShort(style.Int(71));
             _data.BitDouble(style.Double(40, 0.06));
@@ -1024,7 +1025,7 @@ namespace GeometryHelper.Dwg
                 _data.Bit(style.Int(283) != 0);
                 int dataType = style.Int(90, 512);
                 int unitType = style.Int(91);
-                string format = style.Text(1);
+                string format = style.Words(1);
 
                 for (int i = 0; i < 6; i++)
                 {
@@ -1077,7 +1078,7 @@ namespace GeometryHelper.Dwg
         {
             var style = new Cursor(_record.Of("AcDbTableStyle"));
             int version = style.Int(280);
-            string description = style.Text(3);
+            string description = style.Words(3);
             int flow = style.Int(70);
             int flags = style.Int(71);
             double horizontal = style.Double(40, 0.06);
@@ -1270,7 +1271,7 @@ namespace GeometryHelper.Dwg
             bool filled = style.Int(283) != 0;
             format.DataType = style.Int(90, 512);
             format.UnitType = style.Int(91);
-            format.FormatString = style.Text(1);
+            format.FormatString = style.Words(1);
             var row = new DwgCellStyle
             {
                 Type = 5,
@@ -1343,7 +1344,7 @@ namespace GeometryHelper.Dwg
                 var g = new Cursor(record.Body);
                 g.SkipTo(100);
                 Need(g, 100);
-                var content = new DwgTableContent { Name = g.Text(1), Description = g.Text(300) };
+                var content = new DwgTableContent { Name = g.Text(1), Description = g.Words(300) };
                 g.SkipTo(100);
                 Need(g, 100);
                 int columns = g.Count(90);
@@ -1423,7 +1424,7 @@ namespace GeometryHelper.Dwg
             var cell = new DwgTableCell
             {
                 State = g.Int(90),
-                Tooltip = g.Text(300),
+                Tooltip = g.Words(300),
                 Custom = g.Int(91),
             };
             CustomDataOf(g, cell.Items, old);
@@ -1531,7 +1532,7 @@ namespace GeometryHelper.Dwg
             }
 
             value.Unit = g.Int(94);
-            value.Format = g.Text(300);
+            value.Format = g.Words(300);
             value.Shown = ReadChunkedText(g, 303, 302);
             Need(g, 304);
             return value;
@@ -1573,7 +1574,8 @@ namespace GeometryHelper.Dwg
                 words.Append(g.Text(pieceCode));
             }
 
-            return words.Append(g.Text(lastCode)).ToString();
+            // The pieces are cut where they are, a caret from the character it escapes: read them joined.
+            return DxfReader.Carets(words.Append(g.Text(lastCode)).ToString());
         }
 
         /// <summary>
@@ -1677,7 +1679,7 @@ namespace GeometryHelper.Dwg
                 Flags = g.Int(91),
                 DataType = g.Int(92),
                 UnitType = g.Int(93),
-                FormatString = g.Text(300),
+                FormatString = g.Words(300),
                 Rotation = g.Double(40),
                 Scale = g.Double(140, 1.0),
                 Alignment = g.Int(94),

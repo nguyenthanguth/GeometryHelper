@@ -183,7 +183,7 @@ namespace GeometryHelper.Dxf
             int index = row * layout.Columns + column;
             string text =
                 index < layout.CellStart.Count && IsTextCell(layout.Groups.List, layout.CellStart[index])
-                    ? DxfReader.Decode(layout.CellAt(row, column).Text())
+                    ? layout.CellAt(row, column).Words()
                     : string.Empty;
             return Numbers.TryRead(checksum, out double read) && read == ChecksumOf(text);
         }

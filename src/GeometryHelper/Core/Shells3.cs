@@ -71,9 +71,15 @@ namespace GeometryHelper.Core
         /// One body per piece of material, in no particular order; the body itself, alone, when it is all one
         /// piece.
         /// </returns>
+        /// <remarks>
+        /// The faces are read wound outwards (<see cref="GeoSolid3.TurnOutwards"/>), as the booleans read them: a shell
+        /// wound inwards is taken for the wall of a cavity. A box 10 across with a cavity 4 across, mirrored in a plane so
+        /// that every face is turned over, gave two bodies: the cavity, of a volume of +64, and the box, of -1000.
+        /// </remarks>
         internal static List<GeoSolid3> Split(GeoSolid3 solid, Tolerance tolerance)
         {
-            IReadOnlyList<GeoFace3> faces = solid.Faces;
+            GeoSolid3 outwards = solid.TurnOutwards();
+            IReadOnlyList<GeoFace3> faces = outwards.Faces;
 
             if (faces.Count < 8)
             {
@@ -112,7 +118,7 @@ namespace GeometryHelper.Core
                 return new List<GeoSolid3> { solid };
             }
 
-            return Assemble(new List<List<GeoFace3>>(components.Values), solid.Openings, tolerance);
+            return Assemble(new List<List<GeoFace3>>(components.Values), outwards.Openings, tolerance);
         }
 
         #region Matching edges

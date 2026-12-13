@@ -322,13 +322,14 @@ namespace GeometryHelper.Dxf
         /// Gets the text of a cell, as AutoCAD's <c>TextString</c>: from R2007 on the text of its value, its pieces (303) and its
         /// last (302) one after another, before R2007 its groups 3 or 2 and 1, each escape of four digits read as the letter it
         /// stands for, as AutoCAD 2021 reads it, <c>B\U+0110</c> giving BĐ, and each multibyte code of a letter of two bytes
-        /// (<c>\M+</c>) that letter; empty for a cell of no text, as a block cell.
+        /// (<c>\M+</c>) that letter, and each caret form of a control character as the character, as a TEXT's (<c>^I</c> a tab,
+        /// <c>^ </c> a caret); empty for a cell of no text, as a block cell.
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="col">The column, from nought.</param>
         /// <returns>The text, with its codes, as <c>\P</c> for a new line.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
-        public string TextString(int row, int col) => DxfReader.Decode(Cell(row, col).Text());
+        public string TextString(int row, int col) => Cell(row, col).Words();
 
         /// <summary>
         /// Gets the text of a cell as the editor opens it, as AutoCAD 2021's <c>GetTextString(FormatOption.ForEditing)</c>: a
@@ -426,7 +427,7 @@ namespace GeometryHelper.Dxf
             }
 
             object value = cell.Value();
-            return value is string text ? DxfReader.Decode(text) : value;
+            return value is string text ? DxfReader.Decode(DxfReader.Carets(text)) : value;
         }
 
         /// <summary>Gets the value of a content of a cell, as AutoCAD's <c>GetValue(row, column, contentIndex)</c>: of its one content, nought.</summary>
@@ -992,7 +993,8 @@ namespace GeometryHelper.Dxf
         /// B-12, 1.5 or the empty text of the title's hidden cell given an empty text are of no value. A pointer to a
         /// field (344) is taken out, the text being the cell's own now, and the field erased with its children where the table
         /// owns it and nothing else of the file points at it, a copy of the table among them. The words the cell has, as they
-        /// are written or as they read, change nothing. The block AutoCAD drew the table with is not drawn anew.
+        /// are written or as they read, change nothing. A caret and a control character are written in their caret form, as
+        /// AutoCAD writes them: <c>x^2 a</c> and a tab as <c>x^ 2 a^I</c>. The block AutoCAD drew the table with is not drawn anew.
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="col">The column, from nought.</param>
@@ -1041,7 +1043,7 @@ namespace GeometryHelper.Dxf
             CheckEditable();
             string field = cell.Head(344);
             Typed(cell);
-            cell.SetText(value);
+            cell.SetText(DxfReader.InCaretForm(value));
             cell.Groups.Write(Order);
             EraseFields(new[] { field });
         }
@@ -2528,12 +2530,20 @@ namespace GeometryHelper.Dxf
                 return Joined(From, To);
             }
 
+            /// <summary>
+            /// The cell's text as AutoCAD holds it, the letters of its characters: the caret forms of control characters and the
+            /// escapes of four digits read, as <see cref="DxfTable.TextString(int, int)"/> gives it, and as the checksum of a cell is
+            /// worked out of it.
+            /// </summary>
+            internal string Words() => DxfReader.Decode(DxfReader.Carets(Text()));
+
             /// <summary>Whether the cell's text is the one given, as the file writes it or as it reads, its escapes as letters.</summary>
             internal bool Holds(string text)
             {
                 string now = Text();
                 return string.Equals(text, now, StringComparison.Ordinal)
-                    || string.Equals(text, DxfReader.Decode(now), StringComparison.Ordinal);
+                    || string.Equals(text, DxfReader.Decode(now), StringComparison.Ordinal)
+                    || string.Equals(text, DxfReader.Decode(DxfReader.Carets(now)), StringComparison.Ordinal);
             }
 
             /// <summary>The cell's value: of the kind its value says from R2007 on, else its text.</summary>
@@ -3088,7 +3098,8 @@ namespace GeometryHelper.Dxf
             /// of the other for that; 3 and 1 for a cell before R2007, 2 and 1 for the data of a value, 303 and 302 for its text.
             /// An escape (<c>\U+0110</c>) or a multibyte code (<c>\M+182A0</c>) counts as the one letter it stands for and is
             /// never cut, as AutoCAD cuts the letters before it writes their escapes and reads the escapes of each piece of a cell
-            /// alone: 250 escapes given are one 1 of 1 750 characters, as AutoCAD writes 250 letters its code page lacks.
+            /// alone: 250 escapes given are one 1 of 1 750 characters, as AutoCAD writes 250 letters its code page lacks. A caret is not cut
+            /// from the character it goes with (<c>^ </c>, <c>^I</c>): a piece ends one letter short of it.
             /// </summary>
             internal static List<KeyValuePair<int, string>> Pieces(string text, int code, int last)
             {
@@ -3109,6 +3120,15 @@ namespace GeometryHelper.Dxf
                         break;
                     }
 
+                    // A piece does not end between a caret and the character it goes with, as the DXF writer cuts an MTEXT.
+                    int carets = 0;
+
+                    while (carets < end - at && text[end - 1 - carets] == '^')
+                    {
+                        carets++;
+                    }
+
+                    end -= carets & 1;
                     pieces.Add(new KeyValuePair<int, string>(code, text.Substring(at, end - at)));
                     at = end;
                 }

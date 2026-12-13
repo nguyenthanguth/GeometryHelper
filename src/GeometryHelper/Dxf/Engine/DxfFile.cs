@@ -327,9 +327,12 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets the code page the text of the file is read in: <c>UTF-8</c> for a file of R2007 or later, one with the mark of
-        /// UTF-8, and one before R2007 whose bytes are UTF-8; else the page the header names (<c>$DWGCODEPAGE</c>) as
-        /// <c>ANSI_</c> and its number, <c>ANSI_1252</c> where it names none; <c>ISO-8859-1</c> where the runtime has not the
-        /// page it names, and a warning says so. A file all ASCII reads the same in any: its page is the one its letters
+        /// UTF-8, and one before R2007 of Windows-1252 or of no page whose bytes are UTF-8 beyond a chance (a
+        /// letter of three or four bytes, or of two bytes but not alone of the lead D7 or D8, the Ø and × of Windows-1252, as
+        /// the ü of Grün, the ư of Thư and the Φ of Φ12 are); else the page the header names (<c>$DWGCODEPAGE</c>) as <c>ANSI_</c> and its number,
+        /// <c>ANSI_1252</c> where it names none, whatever its bytes are as UTF-8: a header that names GBK, Shift-JIS or another
+        /// page than Windows-1252 is the file's word; <c>ISO-8859-1</c> where the runtime has not the page it names (read as
+        /// UTF-8 there where its bytes are UTF-8), and a warning says so. A file all ASCII reads the same in any: its page is the one its letters
         /// beyond ASCII would be read in. The header's own words are in <see cref="Header"/>.
         /// </summary>
         public string CodePage { get; private set; }

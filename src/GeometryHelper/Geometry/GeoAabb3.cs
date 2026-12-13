@@ -108,8 +108,8 @@ namespace GeometryHelper.Geometry
         /// Moves the box by a vector.
         /// </summary>
         /// <param name="vector">How far to move it, and which way.</param>
-        /// <returns>The box in its new place.</returns>
-        public GeoAabb3 Translate(GeoVector3 vector) => new GeoAabb3(Min.Add(vector), Max.Add(vector));
+        /// <returns>The box in its new place; an empty box, which has no place, stays empty.</returns>
+        public GeoAabb3 Translate(GeoVector3 vector) => IsEmpty ? this : new GeoAabb3(Min.Add(vector), Max.Add(vector));
 
         /// <summary>
         /// Applies a transformation to this box.

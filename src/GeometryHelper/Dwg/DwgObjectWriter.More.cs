@@ -464,6 +464,14 @@ namespace GeometryHelper.Dwg
                 return At(code) ? _groups[_at++].Value : otherwise;
             }
 
+            /// <summary>
+            /// The value of the code, a text that is shown, with the caret form of a control character read as the character as a
+            /// DWG holds it; <paramref name="otherwise"/> where the next group is not of the code. A name or a handle is taken by
+            /// <see cref="Text"/>, as it stands.
+            /// </summary>
+            public string Words(int code, string otherwise = "") =>
+                At(code) ? DxfReader.Carets(_groups[_at++].Value) : otherwise;
+
             public int Int(int code, int otherwise = 0) => At(code) ? DwgRecord.Int(_groups[_at++].Value) : otherwise;
 
             /// <summary>Reads a non-negative count under <paramref name="code"/>, clamped to the unread groups remaining.</summary>
