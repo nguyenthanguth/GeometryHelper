@@ -393,6 +393,7 @@ namespace GeometryHelper.Dxf
                 record.SetShapeRotationDegreesAt(i, dash.RotationDegrees);
                 record.SetShapeOffsetAt(i, new GeoVector2(dash.X, dash.Y));
                 record.SetShapeIsUcsOrientedAt(i, dash.Absolute);
+                record.SetShapeIsUprightAt(i, dash.Upright);
             }
 
             LinetypeTable.Add(record);

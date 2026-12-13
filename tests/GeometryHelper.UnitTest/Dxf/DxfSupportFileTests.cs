@@ -88,7 +88,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 DxfLinetypeTableRecord gas = db.LinetypeTable["GAS_LINE"];
                 Assert.EndsWith(
                     "  2\nGAS_LINE\n 70\n0\n  3\nGas line ----GAS----GAS----GAS----GAS----GAS----GAS--\n 72\n65\n 73\n3\n 40\n0.95\n"
-                        + " 49\n0.5\n 74\n0\n 49\n-0.2\n 74\n2\n 75\n0\n340\n"
+                        + " 49\n0.5\n 74\n0\n 49\n-0.2\n 74\n10\n 75\n0\n340\n"
                         + standard
                         + "\n 46\n0.1\n 50\n0\n 44\n-0.1\n 45\n-0.05\n  9\nGAS\n 49\n-0.25\n 74\n0\n",
                     Records(saved).Single(r => HandleOf(r) == gas.Handle),
@@ -104,6 +104,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Equal(0.1, read.ShapeScaleAt(1));
                 Assert.Equal(new GeoVector2(-0.1, -0.05), read.ShapeOffsetAt(1));
                 Assert.False(read.ShapeIsUcsOrientedAt(1));
+                Assert.True(read.ShapeIsUprightAt(1));
                 DxfLinetypeTableRecord dashed = DxfDatabase.Parse(saved).LinetypeTable["DASHED"];
                 Assert.Equal("Dashed __ __ __ __ __ __ __ __ __ __ __ __ __ _", dashed.AsciiDescription);
                 Assert.Equal(new[] { 0.5, -0.25 }, Enumerable.Range(0, dashed.NumDashes).Select(dashed.DashLengthAt));
