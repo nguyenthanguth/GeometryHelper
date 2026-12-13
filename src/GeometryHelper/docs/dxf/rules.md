@@ -106,7 +106,9 @@ model does not do](#what-the-model-does-not-do), among them a HATCH filled solid
 drawing has no block of the name it is drawn by, and an MLINE whose drawing has no MLINESTYLE of its handle or name, throw
 `InvalidOperationException`.
 
-An INSERT inside the block that cannot hold the placing is exploded in its turn; one of a block already being exploded further
+An INSERT inside the block that cannot hold the placing is exploded in its turn, a MINSERT in each of its cells (a circle in 3
+columns by 2 rows turned 30 degrees, in a block inserted at twice its width, comes out as six ellipses, and AutoCAD 2021 refuses
+to explode that insert at all); one of a block already being exploded further
 out is refused with an `ArgumentException`; and what exploding an INSERT or a MINSERT makes is counted first and held to the
 reader's 2 000 000 (`DxfReadOptions.MaxPlacedEntities`), past which an `InvalidOperationException` is thrown and nothing is
 given: a block of 100 INSERTs turned by 20 degrees, of a block of 100 INSERTs turned by 10 degrees, of a block of 100 lines,

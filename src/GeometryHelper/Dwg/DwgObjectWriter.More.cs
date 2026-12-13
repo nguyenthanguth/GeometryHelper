@@ -453,6 +453,9 @@ namespace GeometryHelper.Dwg
 
             public bool At(int code) => _at < _groups.Count && _groups[_at].Key == code;
 
+            /// <summary>The code of the group after the next, -1 where there is none.</summary>
+            public int CodeAfterNext => _at + 1 < _groups.Count ? _groups[_at + 1].Key : -1;
+
             /// <summary>The code of the next group, -1 at the end.</summary>
             public int Code => _at < _groups.Count ? _groups[_at].Key : -1;
 
@@ -705,7 +708,9 @@ namespace GeometryHelper.Dwg
                         }
                     }
 
-                    int fits = hatch.Count(97);
+                    // A drawing before R2010 has no fit points on a spline edge: its 97 here is the path's count of boundary
+                    // objects, which is followed by their handles (330), never by fit points (11).
+                    int fits = hatch.At(97) && hatch.CodeAfterNext == 330 ? 0 : hatch.Count(97);
                     var fitPoints = new List<double[]>(Math.Min(fits, 1024));
 
                     for (int i = 0; i < fits; i++)

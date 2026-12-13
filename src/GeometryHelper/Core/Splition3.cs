@@ -3287,7 +3287,10 @@ namespace GeometryHelper.Core
         /// </para>
         /// <para>
         /// A chain that wanders back out of the region and in again would cut it into more than two, which
-        /// needs the crossings paired up the way a plane cut pairs them; that is not attempted here.
+        /// needs the crossings paired up the way a plane cut pairs them; that is not attempted here. A segment that
+        /// crosses the outline and runs out of the region is refused though its middle stands inside: across a slot 2
+        /// wide in a plate 17 across, the segment from one side to the other is 17 long with its middle on the plate,
+        /// and 2 of it, from 9 to 11, off it.
         /// </para>
         /// </remarks>
         public static bool TrySplitBy(
@@ -3339,9 +3342,12 @@ namespace GeometryHelper.Core
                 }
             }
 
+            // The same for each segment: where the outline crosses it, the stretches between the crossings have to stay in
+            // the region too, or the segment runs out across a notch and back in, which the middle of the whole segment
+            // does not show.
             for (int i = 0; i < cutLine.EdgeCount; i++)
             {
-                if (!Containment3.Contains(subject, cutLine.GetEdgeAt(i).MidPoint, tolerance))
+                if (!StaysInside(subject, cutLine.GetEdgeAt(i), tolerance))
                 {
                     return false;
                 }
@@ -3383,6 +3389,59 @@ namespace GeometryHelper.Core
             }
 
             pieces = new[] { firstPiece, secondPiece };
+            return true;
+        }
+
+        /// <summary>
+        /// Asks whether a segment stays in a polygon from end to end: the middle of each stretch of it between the places the
+        /// outline crosses it is held by the polygon, on its surface or along its edge. A stretch between two crossings within
+        /// the tolerance of each other is too short to leave the polygon and is not asked.
+        /// </summary>
+        /// <remarks>
+        /// A segment 17 long across a polygon with a slot 2 wide in it has its middle in the polygon but the stretch
+        /// across the slot, from 9 to 11, is out of it: the segment crosses the outline twice and is refused.
+        /// </remarks>
+        private static bool StaysInside(GeoPolygon3 polygon, GeoLine3 edge, Tolerance tolerance)
+        {
+            double length = edge.Length;
+            var along = new List<double> { 0.0, length };
+
+            // Only a crossing between the ends splits the segment: one at an end is the chain meeting the outline.
+            for (int i = 0; i < polygon.EdgeCount; i++)
+            {
+                GeoPoint3? crossing = Intersection3.GetIntersection(edge, polygon.GetEdgeAt(i), tolerance);
+
+                if (crossing.HasValue)
+                {
+                    double at = edge.StartPoint.DistanceTo(crossing.Value);
+
+                    if (at > tolerance.EqualPoint && at < length - tolerance.EqualPoint)
+                    {
+                        along.Add(at);
+                    }
+                }
+            }
+
+            along.Sort();
+
+            for (int i = 0; i + 1 < along.Count; i++)
+            {
+                if (along.Count > 2 && along[i + 1] - along[i] <= tolerance.EqualPoint)
+                {
+                    continue;
+                }
+
+                GeoPoint3 middle =
+                    along.Count == 2
+                        ? edge.MidPoint
+                        : Parametrization3.GetPointAtDistance(edge, (along[i] + along[i + 1]) / 2.0);
+
+                if (!Containment3.Contains(polygon, middle, tolerance))
+                {
+                    return false;
+                }
+            }
+
             return true;
         }
 
