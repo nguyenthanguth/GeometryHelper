@@ -552,6 +552,23 @@ namespace GeometryHelper.Dxf
         public void SetShapeIsUcsOrientedAt(int index, bool isOriented) => Change(index, d => d.Absolute = isOriented);
 
         /// <summary>
+        /// Gets whether a dash's text is kept upright (flag 8 of group 74, the <c>U</c> of <c>["GAS",STANDARD,S=2.54,U=0.0,X=-2.54,Y=-1.27]</c>
+        /// in AutoCAD 2021's acadiso.lin): it is turned to read from left to right along a line that runs to the left, and is
+        /// not turned to follow one that runs up or down. AutoCAD writes GAS_LINE's dash as <c>74 10</c>, a text (2) kept upright (8).
+        /// </summary>
+        /// <param name="index">The dash, from nought.</param>
+        /// <returns>Whether it is.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
+        public bool ShapeIsUprightAt(int index) => ReadValues(index, DashAt(index)).Upright;
+
+        /// <summary>Sets whether a dash's text is kept upright (flag 8 of group 74), which <see cref="SetShapeIsUcsOrientedAt"/> leaves as it is.</summary>
+        /// <param name="index">The dash, from nought.</param>
+        /// <param name="isUpright">Whether it is.</param>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the index is out of the pattern.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the linetype is erased, or of a file of R12.</exception>
+        public void SetShapeIsUprightAt(int index, bool isUpright) => Change(index, d => d.Upright = isUpright);
+
+        /// <summary>
         /// Erases the linetype from its table, as AutoCAD's <c>Erase</c> of a linetype nothing draws with: its LTYPE record taken
         /// out, the table's count lowered by one, its handle not given again.
         /// </summary>
@@ -924,6 +941,8 @@ namespace GeometryHelper.Dxf
 
             internal bool Absolute => (Whole(74, 0) & 1) != 0;
 
+            internal bool Upright => (Whole(74, 0) & 8) != 0;
+
             internal int Shape => Whole(75, 0);
 
             internal string Style
@@ -961,6 +980,7 @@ namespace GeometryHelper.Dxf
                 {
                     Length = Length,
                     Absolute = Absolute,
+                    Upright = Upright,
                     Shape = Shape,
                     Style = Style,
                     Scale = Scale,
@@ -980,7 +1000,7 @@ namespace GeometryHelper.Dxf
 
                 if (markers || Text(74) != null)
                 {
-                    int flags = !complex ? 0 : (values.Absolute ? 1 : 0) | (text ? 2 : 4);
+                    int flags = !complex ? 0 : (values.Absolute ? 1 : 0) | (values.Upright ? 8 : 0) | (text ? 2 : 4);
                     dash.Whole(this, 74, flags);
                 }
 
@@ -1095,6 +1115,8 @@ namespace GeometryHelper.Dxf
 
                 internal bool Absolute { get; set; }
 
+                internal bool Upright { get; set; }
+
                 internal int Shape { get; set; }
 
                 internal string Style { get; set; }
@@ -1114,6 +1136,7 @@ namespace GeometryHelper.Dxf
                     {
                         Length = Length,
                         Absolute = Absolute,
+                        Upright = Upright,
                         Shape = Shape,
                         Style = Style,
                         Scale = Scale,
@@ -1126,6 +1149,7 @@ namespace GeometryHelper.Dxf
                 internal bool Same(Values other) =>
                     DxfLinetypeTableRecord.Same(Length, other.Length)
                     && Absolute == other.Absolute
+                    && Upright == other.Upright
                     && Shape == other.Shape
                     && string.Equals(Style, other.Style, StringComparison.OrdinalIgnoreCase)
                     && DxfLinetypeTableRecord.Same(Scale, other.Scale)

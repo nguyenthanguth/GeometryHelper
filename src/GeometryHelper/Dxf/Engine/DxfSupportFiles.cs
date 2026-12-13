@@ -69,6 +69,8 @@ namespace GeometryHelper.Dxf
 
             internal bool Absolute { get; set; }
 
+            internal bool Upright { get; set; }
+
             internal double X { get; set; }
 
             internal double Y { get; set; }
@@ -295,6 +297,7 @@ namespace GeometryHelper.Dxf
                     case "A":
                         dash.RotationDegrees = Degrees(value, line);
                         dash.Absolute = key == "A";
+                        dash.Upright = key == "U";
                         break;
                     default:
                         throw new FormatException(
