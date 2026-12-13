@@ -1482,8 +1482,9 @@ namespace GeometryHelper.Dxf
         /// circle scaled unlike along its two axes, is made of the shapes <see cref="DxfReader"/> places of it alone, written as
         /// <see cref="DxfWriter"/> writes them, an ELLIPSE for that circle, with its look; nothing nested is placed for it. An
         /// INSERT in the block that cannot hold the placing, one turned in its block under a scale unlike along the world's
-        /// axes, is exploded in its turn and its parts placed, so that what is drawn stays where it was. A type the library
-        /// neither moves nor reads, as a REGION or an OLE2FRAME, is left out, and so are a MULTILEADER and an ACAD_TABLE under a
+        /// axes, is exploded in its turn and its parts placed, so that what is drawn stays where it was; a MINSERT so exploded
+        /// comes out in every one of its cells (a circle in 3 columns by 2 rows, six ellipses), not the first alone. A type the
+        /// library neither moves nor reads, as a REGION or an OLE2FRAME, is left out, and so are a MULTILEADER and an ACAD_TABLE under a
         /// placing that scales them unlike along their axes or shears them, which they do not hold.
         /// </para>
         /// <para>
@@ -3201,7 +3202,8 @@ namespace GeometryHelper.Dxf
         /// reflects the whole placing and not an inner uniform mirror or turn alone. Every other entity, a nested INSERT
         /// included, is placed by the INSERT's own placing first and by this one's after, as before, so each placing
         /// is applied: a circle two levels down, in a block turned 30 degrees inside a block turned 30 degrees, stays
-        /// with the line beside it.
+        /// with the line beside it. A MINSERT is placed in each of its cells, as the cells of an array stand, and not in
+        /// the first alone: one 3 columns by 2 rows of a circle comes out as 6.
         /// </summary>
         private void PlaceShearedNested(
             DxfBlockReference nested,
@@ -3214,43 +3216,60 @@ namespace GeometryHelper.Dxf
         {
             DxfBlockTableRecord innerBlock = nested.BlockToExplode(file);
             DxfFile innerFile = file ?? innerBlock.File;
-            GeoTransform3 combined = outerPlacing.Multiply(nested.PlacedFrom(innerBlock.Origin));
-            var others = new List<DxfEntity>();
+            GeoTransform3 placed = nested.PlacedFrom(innerBlock.Origin);
 
-            void FlushOthers()
+            // Each cell of a MINSERT is placed in its turn, as the cells of an array are, the first alone for an INSERT.
+            foreach (GeoVector3 shift in nested.CellShifts(false))
             {
-                if (others.Count == 0)
+                bool moved = shift.X != 0.0 || shift.Y != 0.0 || shift.Z != 0.0;
+                GeoTransform3 move = moved ? GeoTransform3.Translation(shift) : null;
+                GeoTransform3 combined = outerPlacing.Multiply(moved ? move.Multiply(placed) : placed);
+                var others = new List<DxfEntity>();
+
+                void FlushOthers()
                 {
-                    return;
+                    if (others.Count == 0)
+                    {
+                        return;
+                    }
+
+                    var innerParts = new List<DxfEntity>();
+                    nested.PlaceParts(others, innerBlock.Origin, innerFile, depth, innerParts);
+
+                    if (moved)
+                    {
+                        for (int i = 0; i < innerParts.Count; i++)
+                        {
+                            innerParts[i] = innerParts[i].TransformedCopy(move, false);
+                        }
+                    }
+
+                    PlaceParts(innerParts, outerOrigin, file, depth, into);
+                    others.Clear();
                 }
 
-                var innerParts = new List<DxfEntity>();
-                nested.PlaceParts(others, innerBlock.Origin, innerFile, depth, innerParts);
-                PlaceParts(innerParts, outerOrigin, file, depth, into);
-                others.Clear();
-            }
-
-            foreach (DxfEntity inner in innerBlock)
-            {
-                if (inner is DxfDimension)
+                foreach (DxfEntity inner in innerBlock)
                 {
-                    try
+                    if (inner is DxfDimension)
                     {
-                        DxfEntity copy = TransformExploded(inner, combined);
-                        FlushOthers();
-                        into.Add(copy);
-                        continue;
+                        try
+                        {
+                            DxfEntity copy = TransformExploded(inner, combined);
+                            FlushOthers();
+                            into.Add(copy);
+                            continue;
+                        }
+                        catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
+                        {
+                            // Fall through to the two-step path when the composed transform cannot be applied directly.
+                        }
                     }
-                    catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
-                    {
-                        // Fall through to the two-step path when the composed transform cannot be applied directly.
-                    }
+
+                    others.Add(inner);
                 }
 
-                others.Add(inner);
+                FlushOthers();
             }
-
-            FlushOthers();
         }
 
         /// <summary>The block the INSERT explodes: its block found in a file where the INSERT is a copy in none; null where none exists.</summary>
@@ -3347,8 +3366,13 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            walk.Spend(1);
-            CountPlaced(nested.Counted(block, file, walk), origin, file, walk, inserts);
+            // Each cell of a MINSERT is placed in its turn, as PlaceShearedNested places them, and counted so.
+            for (long cell = 0; cell < nested.SafeCellCount; cell++)
+            {
+                walk.Spend(1);
+                CountPlaced(nested.Counted(block, file, walk), origin, file, walk, inserts);
+            }
+
             walk.Path.Remove(block.Name);
         }
 

@@ -226,7 +226,7 @@ namespace GeometryHelper.Core
             {
                 if (!line.IsDegenerate(tolerance))
                 {
-                    pieces.Add(new GeoPolyline3(line.StartPoint, line.EndPoint));
+                    pieces.Add(new GeoPolyline3(new[] { line.StartPoint, line.EndPoint }, Building(tolerance)));
                 }
             }
 
@@ -249,7 +249,9 @@ namespace GeometryHelper.Core
         /// its end and then backwards from its start, reversing pieces as needed, until nothing more
         /// attaches; then the next unused piece starts a new chain. Where three or more pieces meet at a
         /// point the walk takes the first one it finds, since there is no ground for preferring another,
-        /// so a branching set comes back as several chains rather than one.
+        /// so a branching set comes back as several chains rather than one. At a tolerance finer than
+        /// <see cref="Tolerance.Global"/> the chains are built at that tolerance: a segment 0.0005 long is a chain of its own
+        /// at a millionth, and not a segment too short to be one.
         /// </remarks>
         public static GeoPolyline3[] Join(IEnumerable<GeoPolyline3> polylines, Tolerance tolerance)
         {
@@ -291,11 +293,18 @@ namespace GeometryHelper.Core
                 ExtendForwards(pieces, used, chain, tolerance);
                 chain.Reverse();
 
-                results.Add(new GeoPolyline3(chain));
+                results.Add(new GeoPolyline3(chain, Building(tolerance)));
             }
 
             return results.ToArray();
         }
+
+        /// <summary>
+        /// The tolerance a chain is built at: the caller's where it is finer than the global one, so that a leg of half a
+        /// thousandth is a leg at a tolerance of a millionth, and the global one otherwise, as it always was.
+        /// </summary>
+        private static Tolerance Building(Tolerance tolerance) =>
+            tolerance.EqualPoint < Tolerance.Global.EqualPoint ? tolerance : Tolerance.Global;
 
         /// <summary>
         /// Keeps attaching unused pieces to the end of a chain for as long as any of them fits.

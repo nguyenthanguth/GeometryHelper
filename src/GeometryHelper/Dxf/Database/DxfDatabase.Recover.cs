@@ -102,6 +102,10 @@ namespace GeometryHelper.Dxf
         /// number of a vertex or an attribute that is no number, which <see cref="Recover(string, out DxfRepairReport)"/> fixes
         /// as it reads the saved drawing again.
         /// </para>
+        /// <para>
+        /// A record given a new handle is found by it afterwards, by <see cref="GetObject"/> and
+        /// <see cref="TryGetObject"/>, in the drawing the audit was run on.
+        /// </para>
         /// </remarks>
         public DxfRepairReport Audit(bool fix)
         {
@@ -124,12 +128,27 @@ namespace GeometryHelper.Dxf
             {
                 File.ApplyAuditRepairs(recovery.RecordEdits, recovery.NewHandseed, recovery.MaxHandle);
                 RefreshTableHeaders();
+                ForgetHandles();
             }
 
             AuditObjects(fix, repairs);
             var report = new DxfRepairReport(repairs);
             Said("audited" + (fix ? " and fixed" : string.Empty), report);
             return report;
+        }
+
+        /// <summary>
+        /// Forgets the entities and the blocks found by handle, to be found again when next asked for: an audit that fixes has
+        /// given records other handles, which a lookup made before it would not find.
+        /// </summary>
+        private void ForgetHandles()
+        {
+            lock (_entitiesMade)
+            {
+                _entities = null;
+            }
+
+            _blockTable.HandlesChanged();
         }
 
         private void RefreshTableHeaders()

@@ -279,8 +279,9 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// The classes AutoCAD requires in CLASSES when a drawing holds records of their type and DXF omits them (as for
-        /// drawings built in code): DXF name, C++ name, application name, proxy flags, entity flag ("1" or "0"), and minimum
-        /// DWG version number (0 for all versions).
+        /// drawings built in code, or a DXF with no CLASSES section at all, whose tables, pictures and wipeouts would be left
+        /// out of the DWG with no class to give them a type): DXF name, C++ name, application name, proxy flags, entity flag
+        /// ("1" or "0"), and minimum DWG version number (0 for all versions).
         /// </summary>
         private static readonly string[][] ClassesOfExtensions =
         {
@@ -430,6 +431,42 @@ namespace GeometryHelper.Dwg
             new[] { "ACDBASSOCVERTEXACTIONPARAM", "AcDbAssocVertexActionParam", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "ACDBASSOCEDGEACTIONPARAM", "AcDbAssocEdgeActionParam", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "VISUALSTYLE", "AcDbVisualStyle", "ObjectDBX Classes", "4095", "0", "0" },
+            new[] { "ACAD_TABLE", "AcDbTable", "ObjectDBX Classes", "1025", "1", "0" },
+            new[] { "TABLESTYLE", "AcDbTableStyle", "ObjectDBX Classes", "4095", "0", "0" },
+            new[] { "MLEADERSTYLE", "AcDbMLeaderStyle", "ACDB_MLEADERSTYLE_CLASS", "4095", "0", "0" },
+            new[] { "IMAGE", "AcDbRasterImage", "ISM", "2175", "1", "0" },
+            new[] { "IMAGEDEF", "AcDbRasterImageDef", "ISM", "0", "0", "0" },
+            new[] { "IMAGEDEF_REACTOR", "AcDbRasterImageDefReactor", "ISM", "1", "0", "0" },
+            new[] { "RASTERVARIABLES", "AcDbRasterVariables", "ISM", "0", "0", "0" },
+            new[]
+            {
+                "WIPEOUT",
+                "AcDbWipeout",
+                "WipeOut|Product Desc: Object Enabler for WipeOut entity | Company: Autodesk, Inc. | WEB Address: www.autodesk.com",
+                "2175",
+                "1",
+                "0",
+            },
+            new[]
+            {
+                "WIPEOUTVARIABLES",
+                "AcDbWipeoutVariables",
+                "\"WipeOut|Product Desc:     WipeOut Dbx Application|Company:          Autodesk, Inc.|WEB Address:      www.autodesk.com\"",
+                "0",
+                "0",
+                "0",
+            },
+            new[] { "PDFUNDERLAY", "AcDbPdfReference", "ObjectDBX Classes", "4095", "1", "0" },
+            new[] { "PDFDEFINITION", "AcDbPdfDefinition", "ObjectDBX Classes", "1153", "0", "0" },
+            new[] { "SPATIAL_FILTER", "AcDbSpatialFilter", "ObjectDBX Classes", "0", "0", "0" },
+            new[] { "MATERIAL", "AcDbMaterial", "ObjectDBX Classes", "1153", "0", "0" },
+            new[] { "DBCOLOR", "AcDbColor", "ObjectDBX Classes", "0", "0", "0" },
+            new[] { "SCALE", "AcDbScale", "ObjectDBX Classes", "1153", "0", "0" },
+            new[] { "PLOTSETTINGS", "AcDbPlotSettings", "ObjectDBX Classes", "0", "0", "0" },
+            new[] { "ACDBDICTIONARYWDFLT", "AcDbDictionaryWithDefault", "ObjectDBX Classes", "0", "0", "0" },
+            new[] { "DICTIONARYVAR", "AcDbDictionaryVar", "ObjectDBX Classes", "0", "0", "0" },
+            new[] { "DATATABLE", "AcDbDataTable", "ObjectDBX Classes", "0", "0", "0" },
+            new[] { "ACDBDATATABLE", "AcDbDataTable", "ObjectDBX Classes", "0", "0", "0" },
         };
 
         /// <summary>

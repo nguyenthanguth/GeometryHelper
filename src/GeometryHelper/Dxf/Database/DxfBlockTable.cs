@@ -225,6 +225,9 @@ namespace GeometryHelper.Dxf
             _byHandle = null;
         }
 
+        /// <summary>The blocks by handle forgotten, to be made again when next looked up, once an audit has given records other handles.</summary>
+        internal void HandlesChanged() => _byHandle = null;
+
         /// <summary>A block erased, no longer of the table.</summary>
         internal void Forget(DxfBlockTableRecord block)
         {

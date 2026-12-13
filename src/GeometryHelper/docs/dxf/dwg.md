@@ -494,7 +494,13 @@ DwgWriter.Write(shapes, "shapes.dwg");                   // the shapes alone, ea
 The drawing is written as its DXF, and each record of that DXF is put into the object of the DWG that says the same,
 with the handles of the drawing: the header variables, the classes, the tables, the blocks, the entities and the
 objects, in the container of pages a DWG of AutoCAD 2004 and later has, compressed, with every check sum. The same
-drawing gives the same bytes every time.
+drawing gives the same bytes every time. A DXF with no CLASSES section, as another program may write one, is given the
+classes its records need: a table, a picture, a wipeout, an underlay, the styles of tables and multileaders, a scale, a
+material and the rest of the types that take a class are written as they are in a drawing that lists them, and not left
+out; AutoCAD 2021 opened the DWG of such a drawing (a line, a table, a picture and a wipeout) as AC1015, AC1018 and AC1032
+with no error in AUDIT and the table, the picture and the wipeout in it, where it found none of the three before. A HATCH of
+a drawing before R2010 whose last boundary edge is a spline keeps its associativity: the count of boundary objects after
+the spline is not taken for fit points.
 
 A DWG keeps an angle in radians and a DXF in degrees, so the writer turns one into the other, and the reader back. AutoCAD
 2021 makes the radians of a degree text as the degrees divided by 57.29577951308232: of 1 400 angles typed into a DXF of ARC
