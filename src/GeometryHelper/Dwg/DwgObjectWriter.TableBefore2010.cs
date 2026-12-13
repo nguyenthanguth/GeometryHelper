@@ -376,10 +376,12 @@ namespace GeometryHelper.Dwg
             }
 
             held.Unit = DwgRecord.Int(FirstOf(value, 94, "0"));
-            held.Format = FirstOf(value, 300);
+            held.Format = DxfReader.Carets(FirstOf(value, 300));
 
             // The text it shows is cut into chunks of 250 characters in 303 before its last part in 302.
-            held.Shown = string.Concat(value.FindAll(g => g.Key == 303).ConvertAll(g => g.Value)) + FirstOf(value, 302);
+            held.Shown = DxfReader.Carets(
+                string.Concat(value.FindAll(g => g.Key == 303).ConvertAll(g => g.Value)) + FirstOf(value, 302)
+            );
             WriteFieldValue(held);
         }
 

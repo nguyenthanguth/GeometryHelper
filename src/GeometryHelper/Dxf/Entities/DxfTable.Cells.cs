@@ -1290,7 +1290,8 @@ namespace GeometryHelper.Dxf
                         );
                     }
 
-                    return new Written(DxfDataType.String, text, CellView.Pieces(text, 2, 1), text);
+                    string words = DxfReader.InCaretForm(text);
+                    return new Written(DxfDataType.String, words, CellView.Pieces(words, 2, 1), words);
                 case int whole:
                     return Whole(whole);
                 case short whole:

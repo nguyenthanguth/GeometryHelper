@@ -314,8 +314,17 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
+                byte[] written = bytes.ToArray();
+
+                // Letters of a code page whose bytes the next reader would take for UTF-8 are written as their escapes instead, as
+                // DxfFile writes a letter it adds.
+                if (beyond && ReadsAsUtf8(written, 0, written.Length, CodePageNumber(codePage)))
+                {
+                    return DxfFile.Escaped(text);
+                }
+
                 decoding = page.CodePage != null && beyond ? page : null;
-                return bytes.ToArray();
+                return written;
             }
 
             /// <summary>
@@ -453,10 +462,12 @@ namespace GeometryHelper.Dxf
                     );
 
             /// <summary>
-            /// The decoding of a file, the same on either runtime: UTF-8 where it has the mark or is of R2007 or later; else
-            /// UTF-8 where its bytes are UTF-8, which a text in a code page with a letter beyond ASCII in it almost never is,
-            /// said in a warning; else the code page of its header, Windows-1252 by a table of its own, since .NET 10 does not
-            /// have it, and any other where the runtime has it, Latin-1 where it does not, said in a warning.
+            /// The decoding of a file, the same on either runtime: UTF-8 where it has the mark or is of R2007 or later; else the
+            /// code page of its header where that names one other than Windows-1252 and the runtime has it, a Chinese, Japanese or
+            /// Korean file whose two-byte letters read as UTF-8 by chance (the 全 and 图 of GBK, C8 AB and CD BC) still read in its
+            /// page; else, of Windows-1252 or no page named, UTF-8 where its bytes are UTF-8 (see
+            /// <see cref="ReadsAsUtf8(byte[], int, int, int)"/>), said in a warning, else Windows-1252 by a table of its own, since
+            /// .NET 10 does not have it. A page the runtime has not gives UTF-8 where the bytes are UTF-8, else Latin-1, said in a warning.
             /// </summary>
             internal static TextDecoding Of(byte[] bytes, int length, List<string> warnings)
             {
@@ -492,18 +503,16 @@ namespace GeometryHelper.Dxf
                     return new TextDecoding(start, Encoding.UTF8, false, "UTF-8");
                 }
 
-                if (IsUtf8(bytes, start, length))
-                {
-                    warnings.Add(
-                        "The file is of a version before R2007, whose text is in a code page, but its text is UTF-8 and was read as such."
-                    );
-                    return new TextDecoding(start, StrictUtf8, false, "UTF-8");
-                }
-
                 int number = CodePageNumber(codePage);
 
                 if (number == 1252)
                 {
+                    if (ReadsAsUtf8(bytes, start, length, number))
+                    {
+                        warnings.Add(UtfWarning);
+                        return new TextDecoding(start, StrictUtf8, false, "UTF-8");
+                    }
+
                     return new TextDecoding(start, Latin1, true, "ANSI_1252");
                 }
 
@@ -515,6 +524,12 @@ namespace GeometryHelper.Dxf
                 }
                 catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
                 {
+                    if (IsUtf8(bytes, start, length))
+                    {
+                        warnings.Add(UtfWarning);
+                        return new TextDecoding(start, StrictUtf8, false, "UTF-8");
+                    }
+
                     warnings.Add(
                         "The file is in the code page "
                             + (codePage ?? "ANSI_1252")
@@ -614,6 +629,48 @@ namespace GeometryHelper.Dxf
                 }
 
                 return true;
+            }
+
+            private const string UtfWarning =
+                "The file is of a version before R2007, whose text is in a code page, but its text is UTF-8 and was read as such.";
+
+            /// <summary>
+            /// Whether a file before R2007 that names the code page <paramref name="number"/> (1252 where it names none) is read as
+            /// UTF-8: its bytes beyond ASCII are UTF-8 and the page is Windows-1252, since any other page is the file's word and
+            /// two letters of GBK, Shift-JIS or Big5 are UTF-8 by chance. Of Windows-1252 the bytes have to be UTF-8 beyond a
+            /// chance too: a letter of three or four bytes, a Latin letter of two (U+0080 to U+017F, the bytes C2 to C5 and a
+            /// byte after them, as the ü of Grün, C3 BC), or two letters of two bytes one after the other. One other letter
+            /// of two bytes, the Arabic ر as D8 B1, is as likely the Ø± of Windows-1252, and is read as that.
+            /// </summary>
+            internal static bool ReadsAsUtf8(byte[] bytes, int start, int length, int number)
+            {
+                if (number != 1252 || !IsUtf8(bytes, start, length))
+                {
+                    return false;
+                }
+
+                bool pair = false;
+
+                for (int i = start; i < length; i++)
+                {
+                    byte b = bytes[i];
+
+                    if (b < 0x80)
+                    {
+                        pair = false;
+                        continue;
+                    }
+
+                    if (b >= 0xE0 || b <= 0xC5 || pair)
+                    {
+                        return true;
+                    }
+
+                    pair = true;
+                    i++;
+                }
+
+                return false;
             }
 
             private static bool IsUtf8(byte[] bytes, int start, int length)

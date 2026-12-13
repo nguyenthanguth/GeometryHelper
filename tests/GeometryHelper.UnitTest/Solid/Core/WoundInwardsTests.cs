@@ -211,5 +211,43 @@ namespace GeometryHelper.UnitTest.Solid.Core
             GeoSolid3 shared = Assert.Single(prepared.Intersect(new GeoPreparedSolid3(b, Tolerance), Tolerance));
             Assert.Equal(8000.0, shared.GetVolume(Tolerance), 6);
         }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AHollowBoxMirroredInAPlane_SplitsIntoTheOneBodyItIs(bool turnedInside)
+        {
+            // A box 10 across with a cavity 4 across: 1000 less 64. Mirrored in x = 0 every face is turned over, and the cavity,
+            // taken for a body of its own, came out of the split as +64 and the box as -1000.
+            GeoSolid3 hollow = new GeoSolid3(
+                Box(0, 0, 0, 10, 10, 10).Faces.Concat(Box(3, 3, 3, 7, 7, 7).Faces.Select(f => f.Flip()))
+            );
+            GeoSolid3 body = turnedInside
+                ? hollow.TransformBy(GeoTransform3.Mirror(new GeoPlane3(P(0, 0, 0), new GeoVector3(1, 0, 0))))
+                : hollow;
+
+            GeoSolid3 piece = Assert.Single(Boolean3.SplitShells(body, Tolerance));
+
+            Assert.Equal(936.0, piece.GetVolume(), 6);
+            Assert.Equal(12, piece.Faces.Count);
+        }
+
+        [Fact]
+        public void TwoHollowBoxesMirroredInAPlane_SplitIntoTwoBodiesOfTheirOwn()
+        {
+            GeoSolid3 first = new GeoSolid3(
+                Box(0, 0, 0, 10, 10, 10).Faces.Concat(Box(3, 3, 3, 7, 7, 7).Faces.Select(f => f.Flip()))
+            );
+            GeoSolid3 second = first.TransformBy(GeoTransform3.Translation(new GeoVector3(50, 0, 0)));
+            var both = new GeoSolid3(first.Faces.Concat(second.Faces));
+            GeoSolid3 mirrored = both.TransformBy(
+                GeoTransform3.Mirror(new GeoPlane3(P(0, 0, 0), new GeoVector3(1, 0, 0)))
+            );
+
+            GeoSolid3[] pieces = Boolean3.SplitShells(mirrored, Tolerance);
+
+            Assert.Equal(2, pieces.Length);
+            Assert.All(pieces, piece => Assert.Equal(936.0, piece.GetVolume(), 6));
+        }
     }
 }

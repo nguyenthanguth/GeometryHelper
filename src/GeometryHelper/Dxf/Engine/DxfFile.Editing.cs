@@ -486,7 +486,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>A text in ASCII, each letter beyond it its escape, as <c>\U+00E9</c> for é.</summary>
-        private static byte[] Escaped(string text)
+        internal static byte[] Escaped(string text)
         {
             var escaped = new StringBuilder(text.Length + 16);
 

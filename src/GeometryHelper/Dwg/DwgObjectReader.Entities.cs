@@ -246,7 +246,14 @@ namespace GeometryHelper.Dwg
                 var end = new GeoVector3(endTangent[0], endTangent[1], endTangent[2]);
                 startGiven = start.IsValid && start.Length > 0.0;
                 endGiven = end.IsValid && end.Length > 0.0;
-                flags |= 1024 | 32;
+                // 32 fits by the chord, 64 by its square root, 128 one step each: the kind a DWG of R2013 or later names.
+                flags |=
+                    1024
+                    | (
+                        parameterization == DxfKnotParameterizationEnum.Uniform ? 128
+                        : parameterization == DxfKnotParameterizationEnum.SqrtChord ? 64
+                        : 32
+                    );
 
                 if (fitPoints.Count >= 3 && Finite(fitPoints))
                 {
