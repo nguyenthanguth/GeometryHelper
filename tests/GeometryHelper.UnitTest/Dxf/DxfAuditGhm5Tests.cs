@@ -149,32 +149,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(handle, block.Handle);
         }
 
-        // G1-15
-
-        [Fact]
-        public void AHeavyPolylineWhoseHeaderHasNoGroup30_KeepsTheHeightOfItsVerticesWhenMoved()
-        {
-            string dxf =
-                "0\nSECTION\n2\nENTITIES\n"
-                + "0\nPOLYLINE\n8\n0\n66\n1\n10\n0.0\n20\n0.0\n70\n0\n"
-                + "0\nVERTEX\n8\n0\n10\n0.0\n20\n0.0\n30\n25.0\n"
-                + "0\nVERTEX\n8\n0\n10\n100.0\n20\n0.0\n30\n25.0\n"
-                + "0\nSEQEND\n8\n0\n"
-                + "0\nENDSEC\n0\nEOF\n";
-            DxfDatabase db = DxfDatabase.Parse(dxf);
-            DxfPolyline2d polyline = Assert.Single(db.ModelSpace.OfType<DxfPolyline2d>());
-            Assert.Equal(25.0, polyline.Elevation, 6);
-
-            polyline.TransformBy(GeoTransform3.Translation(new GeoVector3(10, 0, 0)));
-
-            Assert.Equal(25.0, polyline.Elevation, 6);
-            DxfPolyline2d again = Assert.Single(DxfDatabase.Parse(db.ToText()).ModelSpace.OfType<DxfPolyline2d>());
-            Assert.Equal(25.0, again.Elevation, 6);
-            GeoAabb3 extents = again.GeometricExtents;
-            Assert.Equal(25.0, extents.Min.Z, 6);
-            Assert.Equal(10.0, extents.Min.X, 6);
-            Assert.Equal(110.0, extents.Max.X, 6);
-        }
+        // G1-15 is DxfAuditGhm6Tests: a heavy polyline without a group 30 is at elevation 0, as AutoCAD 2021 reads it.
 
         // G1-19
 

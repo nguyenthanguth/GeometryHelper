@@ -649,18 +649,11 @@ namespace GeometryHelper.Dxf
         {
             int at = PartIndex(Marker, 331);
 
-            if (
-                at >= 0
-                && !IsErased
-                && string.Equals(PartValue(Marker, 331)?.Trim(), handle, StringComparison.OrdinalIgnoreCase)
-            )
+            if (at >= 0 && !IsErased && DxfDatabase.SameHandle(PartValue(Marker, 331), handle))
             {
                 DxfViewport sheet = GetViewports()
                     .FirstOrDefault(v =>
-                        v.Id == 1
-                        && !v.IsErased
-                        && v.Handle != null
-                        && !string.Equals(v.Handle, handle, StringComparison.OrdinalIgnoreCase)
+                        v.Id == 1 && !v.IsErased && v.Handle != null && !DxfDatabase.SameHandle(v.Handle, handle)
                     );
 
                 if (sheet != null)

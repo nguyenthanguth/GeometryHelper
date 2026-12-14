@@ -122,9 +122,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 ) < 1E-5
             );
 
-            // Where the POLYLINE gives no elevation the first vertex's height is it.
-            Assert.All(Assert.IsType<GeoPolyline3>(Assert.Single(Plan(noElevation).Shapes).Shape).Vertices, v =>
-                Assert.Equal(7.0, v.Z)
+            // Where the POLYLINE gives no elevation it is 0, whatever the heights of its vertices, as AutoCAD 2021 reads it.
+            Assert.All(Assert.IsType<GeoPolyline3>(Assert.Single(Space(noElevation).Shapes).Shape).Vertices, v =>
+                Assert.Equal(0.0, v.Z)
             );
         }
 

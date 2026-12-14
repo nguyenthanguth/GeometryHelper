@@ -525,6 +525,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Whether two handles are the same handle as <see cref="HandleKey"/> reads them: <c>001F</c> and <c>1f</c> are the
+        /// same; a null is the same as none.
+        /// </summary>
+        internal static bool SameHandle(string a, string b) =>
+            a != null && b != null && string.Equals(HandleKey(a), HandleKey(b), StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
         /// The entity of a handle among those of model space, paper space and every block, letters of either case the same; null
         /// where the drawing has none of that handle, or it is erased. The entities are found by handle in one walk of the
         /// drawing, and those appended since are taken in as they are asked for: an entity appended between two questions costs

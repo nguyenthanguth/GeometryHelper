@@ -1137,7 +1137,7 @@ namespace GeometryHelper.Dxf
                 {
                     foreach (DxfBlockTableRecord block in database.BlockTable)
                     {
-                        if (string.Equals(block.Handle, value, StringComparison.OrdinalIgnoreCase))
+                        if (DxfDatabase.SameHandle(block.Handle, value))
                         {
                             return block;
                         }
@@ -1156,7 +1156,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfItem item in file.TableItems(table))
             {
-                if (string.Equals(item.Handle, value, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(item.Handle, value))
                 {
                     return table == "LTYPE"
                         ? (DxfDBObject)DxfLinetypeTableRecord.Of(item)

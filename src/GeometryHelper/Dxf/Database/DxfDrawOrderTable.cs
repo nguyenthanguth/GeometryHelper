@@ -145,7 +145,7 @@ namespace GeometryHelper.Dxf
                     {
                         if (TryHex(group.Value, out ulong key))
                         {
-                            sorts[entity] = key;
+                            sorts[DxfDatabase.HandleKey(entity)] = key;
                         }
 
                         entity = null;
@@ -160,7 +160,11 @@ namespace GeometryHelper.Dxf
             {
                 entities.Add(entity);
                 ulong own = TryHex(entity.Handle, out ulong value) ? value : 0UL;
-                found.Add(entity.Handle != null && sorts.TryGetValue(entity.Handle, out ulong sort) ? sort : own);
+                found.Add(
+                    entity.Handle != null && sorts.TryGetValue(DxfDatabase.HandleKey(entity.Handle), out ulong sort)
+                        ? sort
+                        : own
+                );
             }
 
             keys = found.ToArray();
@@ -185,7 +189,7 @@ namespace GeometryHelper.Dxf
             {
                 if (entity.Handle != null)
                 {
-                    mine.Add(entity.Handle);
+                    mine.Add(DxfDatabase.HandleKey(entity.Handle));
                 }
             }
 
@@ -197,7 +201,7 @@ namespace GeometryHelper.Dxf
                     || entity.IsErased
                     || entity.Item.File != Item.File
                     || entity.Handle == null
-                    || !mine.Contains(entity.Handle)
+                    || !mine.Contains(DxfDatabase.HandleKey(entity.Handle))
                 )
                 {
                     throw new ArgumentException(
@@ -206,7 +210,7 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                moving.Add(entity.Handle);
+                moving.Add(DxfDatabase.HandleKey(entity.Handle));
             }
 
             if (
@@ -216,8 +220,8 @@ namespace GeometryHelper.Dxf
                     || target.IsErased
                     || target.Item.File != Item.File
                     || target.Handle == null
-                    || !mine.Contains(target.Handle)
-                    || moving.Contains(target.Handle)
+                    || !mine.Contains(DxfDatabase.HandleKey(target.Handle))
+                    || moving.Contains(DxfDatabase.HandleKey(target.Handle))
                 )
             )
             {
@@ -239,7 +243,9 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfEntity entity in order)
             {
-                (moving.Contains(entity.Handle) ? moved : rest).Add(entity);
+                (entity.Handle != null && moving.Contains(DxfDatabase.HandleKey(entity.Handle)) ? moved : rest).Add(
+                    entity
+                );
             }
 
             int at;
@@ -250,9 +256,7 @@ namespace GeometryHelper.Dxf
             }
             else
             {
-                at =
-                    rest.FindIndex(e => string.Equals(e.Handle, target.Handle, StringComparison.OrdinalIgnoreCase))
-                    + (over ? 1 : 0);
+                at = rest.FindIndex(e => DxfDatabase.SameHandle(e.Handle, target.Handle)) + (over ? 1 : 0);
             }
 
             rest.InsertRange(at, moved);
@@ -284,7 +288,7 @@ namespace GeometryHelper.Dxf
             {
                 if (entity.Handle != null)
                 {
-                    mine.Add(entity.Handle);
+                    mine.Add(DxfDatabase.HandleKey(entity.Handle));
                 }
             }
 
@@ -296,8 +300,8 @@ namespace GeometryHelper.Dxf
                 if (
                     entity != null
                     && entity.Handle != null
-                    && mine.Contains(entity.Handle)
-                    && listed.Add(entity.Handle)
+                    && mine.Contains(DxfDatabase.HandleKey(entity.Handle))
+                    && listed.Add(DxfDatabase.HandleKey(entity.Handle))
                 )
                 {
                     ordered.Add(entity);
@@ -306,7 +310,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfEntity entity in current)
             {
-                if (entity.Handle == null || !listed.Contains(entity.Handle))
+                if (entity.Handle == null || !listed.Contains(DxfDatabase.HandleKey(entity.Handle)))
                 {
                     ordered.Add(entity);
                 }

@@ -1414,11 +1414,7 @@ namespace GeometryHelper.Dxf
                     throw new ArgumentNullException(nameof(entities), "An entity to stretch is null.");
                 }
 
-                if (
-                    entity.IsErased
-                    || entity.Handle == null
-                    || !string.Equals(entity.OwnerHandle, Handle, StringComparison.OrdinalIgnoreCase)
-                )
+                if (entity.IsErased || entity.Handle == null || !DxfDatabase.SameHandle(entity.OwnerHandle, Handle))
                 {
                     throw new ArgumentException(
                         "The entity "
@@ -1669,11 +1665,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfEntity entity in state.Entities)
                 {
-                    if (
-                        entity.IsErased
-                        || entity.Handle == null
-                        || !string.Equals(entity.OwnerHandle, Handle, StringComparison.OrdinalIgnoreCase)
-                    )
+                    if (entity.IsErased || entity.Handle == null || !DxfDatabase.SameHandle(entity.OwnerHandle, Handle))
                     {
                         throw new ArgumentException(
                             "The entity "
@@ -2324,11 +2316,7 @@ namespace GeometryHelper.Dxf
                     throw new ArgumentNullException(nameof(entities), "An entity to stretch is null.");
                 }
 
-                if (
-                    entity.IsErased
-                    || entity.Handle == null
-                    || !string.Equals(entity.OwnerHandle, Handle, StringComparison.OrdinalIgnoreCase)
-                )
+                if (entity.IsErased || entity.Handle == null || !DxfDatabase.SameHandle(entity.OwnerHandle, Handle))
                 {
                     throw new ArgumentException(
                         "The entity "
@@ -2408,11 +2396,7 @@ namespace GeometryHelper.Dxf
                     throw new ArgumentNullException(nameof(rotateOnly), "An entity to turn only is null.");
                 }
 
-                if (
-                    entity.IsErased
-                    || entity.Handle == null
-                    || !string.Equals(entity.OwnerHandle, Handle, StringComparison.OrdinalIgnoreCase)
-                )
+                if (entity.IsErased || entity.Handle == null || !DxfDatabase.SameHandle(entity.OwnerHandle, Handle))
                 {
                     throw new ArgumentException(
                         "The entity "
@@ -2776,7 +2760,7 @@ namespace GeometryHelper.Dxf
                     if (
                         definition.IsErased
                         || definition.Handle == null
-                        || !string.Equals(definition.OwnerHandle, Handle, StringComparison.OrdinalIgnoreCase)
+                        || !DxfDatabase.SameHandle(definition.OwnerHandle, Handle)
                     )
                     {
                         throw new ArgumentException(
@@ -3685,11 +3669,7 @@ namespace GeometryHelper.Dxf
                     throw new ArgumentNullException(nameof(entities), "An entity to " + what + " is null.");
                 }
 
-                if (
-                    entity.IsErased
-                    || entity.Handle == null
-                    || !string.Equals(entity.OwnerHandle, Handle, StringComparison.OrdinalIgnoreCase)
-                )
+                if (entity.IsErased || entity.Handle == null || !DxfDatabase.SameHandle(entity.OwnerHandle, Handle))
                 {
                     throw new ArgumentException(
                         "The entity "

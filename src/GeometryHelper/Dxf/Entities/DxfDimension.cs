@@ -3094,7 +3094,7 @@ namespace GeometryHelper.Dxf
                         );
                     }
 
-                    if (!now.Exists(h => string.Equals(h, tied.Handle, StringComparison.OrdinalIgnoreCase)))
+                    if (!now.Exists(h => DxfDatabase.SameHandle(h, tied.Handle)))
                     {
                         now.Add(tied.Handle);
                     }
@@ -3128,7 +3128,7 @@ namespace GeometryHelper.Dxf
 
             foreach (string handle in before)
             {
-                if (!now.Exists(h => string.Equals(h, handle, StringComparison.OrdinalIgnoreCase)))
+                if (!now.Exists(h => DxfDatabase.SameHandle(h, handle)))
                 {
                     React(file, handle, kept.Handle, false);
                 }
@@ -3190,7 +3190,7 @@ namespace GeometryHelper.Dxf
             {
                 foreach (string handle in ReferencedHandles(reference))
                 {
-                    if (!handles.Exists(h => string.Equals(h, handle, StringComparison.OrdinalIgnoreCase)))
+                    if (!handles.Exists(h => DxfDatabase.SameHandle(h, handle)))
                     {
                         handles.Add(handle);
                     }

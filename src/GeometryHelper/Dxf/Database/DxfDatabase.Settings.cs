@@ -856,7 +856,7 @@ namespace GeometryHelper.Dxf
 
             bool ours = value.IsResident && !value.IsErased && value.Item.File == File;
 
-            if (ours && now != null && string.Equals(value.Handle, now.Handle, StringComparison.OrdinalIgnoreCase))
+            if (ours && now != null && SameHandle(value.Handle, now.Handle))
             {
                 return false;
             }

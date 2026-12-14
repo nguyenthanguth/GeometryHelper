@@ -1649,8 +1649,8 @@ namespace GeometryHelper.Dxf
 
             /// <summary>
             /// Reads a POLYLINE of the plane or a 3D one with its vertices. A 2D one is in the plane of its extrusion at the
-            /// polyline's elevation (its group 30, or the first vertex's height where it has none, as ezdxf reads it), with the
-            /// bulge of the edge each vertex starts (42); a 3D one in world coordinates. Of a polyline fitted with a spline,
+            /// polyline's elevation (its group 30, or nought where it has none, whatever the heights of its vertices, as AutoCAD 2021
+            /// reads it), with the bulge of the edge each vertex starts (42); a 3D one in world coordinates. Of a polyline fitted with a spline,
             /// the frame the spline was fitted to (vertices flagged 16) is left out and the spline drawn (flagged 8) kept, as
             /// AutoCAD draws it.
             /// </summary>
@@ -1688,10 +1688,7 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                double elevation =
-                    r.Has(30) ? Scaled(r.Real(30, 0.0))
-                    : points.Count > 0 ? points[0].Z
-                    : 0.0;
+                double elevation = r.Has(30) ? Scaled(r.Real(30, 0.0)) : 0.0;
 
                 for (int i = 0; i < points.Count; i++)
                 {
