@@ -359,12 +359,14 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfSpace space in spaces)
             {
+                var placed = new PlacedBack();
                 space.Reinsert(perSpace[space], (old, before) =>
                 {
-                    DxfItem to = PutBack(old, space, before);
+                    DxfItem to = PutBack(old, space, before, placed);
                     result[slotOf[old]] = to;
                     return to;
                 });
+                Arrange(placed, space.Block?.Home == null);
             }
 
             // The pointers they were taken out of lists by, each put back into the record that held it: those at the entities
@@ -461,12 +463,128 @@ namespace GeometryHelper.Dxf
             return result;
         }
 
+        /// <summary>The pieces an unerase put among those added to a space, each with the piece of the entity that stood before it, to be put in order at once.</summary>
+        private sealed class PlacedBack
+        {
+            internal List<Piece> Zone;
+            internal readonly List<KeyValuePair<Piece, Piece>> Pieces = new List<KeyValuePair<Piece, Piece>>();
+        }
+
+        /// <summary>
+        /// Puts the pieces an unerase added to a space into their order in one walk of the list: each after the piece of the entity
+        /// that stood before it where there is one in the list, else first of those added (last, before the end of the block,
+        /// for a block made in code). One entity at a time it would walk the list for each of them: 80 000 of them took 7 s.
+        /// </summary>
+        private void Arrange(PlacedBack placed, bool toFront)
+        {
+            List<Piece> zone = placed.Zone;
+
+            if (zone == null)
+            {
+                return;
+            }
+
+            var moving = new HashSet<Piece>();
+
+            foreach (KeyValuePair<Piece, Piece> put in placed.Pieces)
+            {
+                moving.Add(put.Key);
+            }
+
+            var rest = new List<Piece>(zone.Count);
+            var restSet = new HashSet<Piece>();
+
+            foreach (Piece piece in zone)
+            {
+                if (!moving.Contains(piece))
+                {
+                    rest.Add(piece);
+                    restSet.Add(piece);
+                }
+            }
+
+            var follow = new Dictionary<Piece, List<Piece>>();
+            var front = new List<Piece>();
+            var tail = new List<Piece>();
+
+            foreach (KeyValuePair<Piece, Piece> put in placed.Pieces)
+            {
+                Piece anchor = put.Value;
+
+                if (anchor != null && (moving.Contains(anchor) || restSet.Contains(anchor)))
+                {
+                    if (!follow.TryGetValue(anchor, out List<Piece> list))
+                    {
+                        list = new List<Piece>();
+                        follow.Add(anchor, list);
+                    }
+
+                    list.Add(put.Key);
+                }
+                else if (toFront)
+                {
+                    front.Add(put.Key);
+                }
+                else
+                {
+                    tail.Add(put.Key);
+                }
+            }
+
+            var result = new List<Piece>(zone.Count);
+
+            void Emit(IEnumerable<Piece> roots)
+            {
+                var pending = new Stack<IEnumerator<Piece>>();
+                pending.Push(roots.GetEnumerator());
+
+                while (pending.Count > 0)
+                {
+                    IEnumerator<Piece> top = pending.Peek();
+
+                    if (!top.MoveNext())
+                    {
+                        pending.Pop();
+                        continue;
+                    }
+
+                    result.Add(top.Current);
+
+                    if (follow.TryGetValue(top.Current, out List<Piece> next))
+                    {
+                        pending.Push(next.GetEnumerator());
+                    }
+                }
+            }
+
+            Emit(front);
+
+            if (rest.Count == 0 && !toFront)
+            {
+                Emit(tail);
+            }
+
+            for (int i = 0; i < rest.Count; i++)
+            {
+                if (!toFront && i == rest.Count - 1)
+                {
+                    Emit(tail);
+                }
+
+                Emit(new[] { rest[i] });
+            }
+
+            zone.Clear();
+            zone.AddRange(result);
+            _editCount++;
+        }
+
         /// <summary>
         /// Writes the records of an entity that was removed back where it stood: an entity read from the file in the place of its
         /// first record, one added after the entity that stood before it among those added. The pointers of its own at what has
         /// gone since (a GROUP or an object erased) are left out.
         /// </summary>
-        private DxfItem PutBack(DxfItem old, DxfSpace space, DxfItem before)
+        private DxfItem PutBack(DxfItem old, DxfSpace space, DxfItem before, PlacedBack placed)
         {
             var records = new List<Rec>(old.Piece.Records);
 
@@ -497,22 +615,12 @@ namespace GeometryHelper.Dxf
             else
             {
                 home = Place(space, piece);
-
-                // Among the entities added, after the one that stood before it where that one is added too, else first of them;
-                // the entities of a block made in code are left last.
+                // Put in order by Arrange once the space has them all: after the entity that stood before it where that one is
+                // added too, else first of those added (a block made in code last).
+                placed.Zone = home;
                 bool afterAdded =
                     before != null && before.First < 0 && before.Piece != null && ReferenceEquals(before.Home, home);
-
-                if (afterAdded || space.Block?.Home == null)
-                {
-                    int at = afterAdded ? IndexOfPiece(home, before.Piece) + 1 : 0;
-
-                    if (at > 0 || !afterAdded)
-                    {
-                        home.Remove(piece);
-                        home.Insert(Math.Min(at, home.Count), piece);
-                    }
-                }
+                placed.Pieces.Add(new KeyValuePair<Piece, Piece>(piece, afterAdded ? before.Piece : null));
             }
 
             var to = new DxfItem(this, piece, old.Type)

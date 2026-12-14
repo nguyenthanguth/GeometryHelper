@@ -275,9 +275,21 @@ namespace GeometryHelper.Dxf
             {
                 DxfItem before = old.After;
 
-                while (before != null && before.IsRemoved && !coming.Contains(before))
+                // The nearest entity before it that is in the list: one brought back since is followed to the item it is now.
+                while (before != null && !coming.Contains(before))
                 {
-                    before = before.After;
+                    if (before.ReplacedBy != null)
+                    {
+                        before = before.ReplacedBy;
+                    }
+                    else if (before.IsRemoved)
+                    {
+                        before = before.After;
+                    }
+                    else
+                    {
+                        break;
+                    }
                 }
 
                 if (before == null)
@@ -316,6 +328,7 @@ namespace GeometryHelper.Dxf
 
                     DxfItem old = top.Key.Current;
                     DxfItem to = make(old, top.Value);
+                    old.ReplacedBy = to;
                     to.Space = this;
                     result.Add(to);
                     made.Add(to);

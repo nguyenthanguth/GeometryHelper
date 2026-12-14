@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
@@ -170,6 +171,36 @@ namespace GeometryHelper.Dxf
             else if (gone == null && !string.IsNullOrEmpty(dimStyle) && !DimStyleTable.Has(dimStyle))
             {
                 gone = "the dimension style " + dimStyle;
+            }
+
+            if (gone == null && entity is DxfTable table && !string.IsNullOrEmpty(table.TableStyleName))
+            {
+                gone =
+                    TableStyleDictionary != null && !TableStyleDictionary.Contains(table.TableStyleName)
+                        ? "the table style " + table.TableStyleName
+                        : null;
+            }
+
+            if (gone == null && entity is DxfMLeader leader && !string.IsNullOrEmpty(leader.MLeaderStyle))
+            {
+                gone =
+                    MLeaderStyleDictionary != null && !MLeaderStyleDictionary.Contains(leader.MLeaderStyle)
+                        ? "the multileader style " + leader.MLeaderStyle
+                        : null;
+            }
+
+            if (gone == null && entity is DxfBlockReference attributed)
+            {
+                foreach (
+                    DxfAttributeReference attribute in attributed.AttributeCollection.OfType<DxfAttributeReference>()
+                )
+                {
+                    if (!string.IsNullOrEmpty(attribute.TextStyleName) && !TextStyleTable.Has(attribute.TextStyleName))
+                    {
+                        gone = "the text style " + attribute.TextStyleName;
+                        break;
+                    }
+                }
             }
 
             return gone == null ? null : name + " names " + gone + ", which was purged since it was erased.";

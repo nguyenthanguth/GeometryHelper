@@ -613,6 +613,13 @@ namespace GeometryHelper.Dxf
             set => Extra().OriginPlusOne = value + 1;
         }
 
+        /// <summary>The item an entity erased was brought back as; null where it was not, or as long as the item is the entity's.</summary>
+        internal DxfItem ReplacedBy
+        {
+            get => _extras == null ? null : _extras.ReplacedBy;
+            set => Extra().ReplacedBy = value;
+        }
+
         /// <summary>Whether <see cref="After"/> was noted: the space has dropped the entity from its list.</summary>
         internal bool AfterKnown => _extras != null && _extras.AfterKnown;
 
@@ -764,6 +771,7 @@ namespace GeometryHelper.Dxf
             internal DxfItem After;
             internal bool AfterKnown;
             internal int OriginPlusOne;
+            internal DxfItem ReplacedBy;
         }
 
         /// <summary>

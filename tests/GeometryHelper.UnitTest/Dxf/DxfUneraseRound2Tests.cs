@@ -271,5 +271,99 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Equal(new[] { first.Handle, second.Handle, third.Handle }, Order(db));
         }
+
+        [Fact]
+        public void TwoEntitiesBroughtBackByTwoCalls_StandInTheirPlaces_InEitherOrder_MadeInCodeAndRead()
+        {
+            foreach (bool read in new[] { false, true })
+            {
+                foreach (bool aFirst in new[] { true, false })
+                {
+                    var made = new DxfDatabase("AC1027");
+
+                    for (int i = 0; i < 3; i++)
+                    {
+                        made.ModelSpace.AppendEntity(Line(i * 5));
+                    }
+
+                    DxfDatabase db = read ? DxfDatabase.Parse(made.ToText()) : made;
+                    List<DxfEntity> lines = db.ModelSpace.ToList();
+                    List<string> order = Order(db);
+                    string text = db.ToText();
+
+                    lines[0].Erase();
+                    lines[1].Erase();
+                    db.ToText();
+                    db.UneraseObjects(new[] { lines[aFirst ? 0 : 1] });
+                    db.ToText();
+                    db.UneraseObjects(new[] { lines[aFirst ? 1 : 0] });
+
+                    Assert.Equal(order, Order(db));
+                    Assert.Equal(OrderInText(text), OrderInText(db.ToText()));
+                }
+            }
+        }
+
+        [Fact]
+        public void AnInsertWhoseAttributeNamesATextStylePurgedSince_IsRefused()
+        {
+            var db = new DxfDatabase("AC1027");
+            db.TextStyleTable.Add(new DxfTextStyleTableRecord { Name = "GH_STYLE", FileName = "txt" });
+            var block = new DxfBlockTableRecord { Name = "GH_TAG" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(Line(0));
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+            var attribute = new DxfAttributeReference
+            {
+                Tag = "T1",
+                TextString = "x",
+                TextStyleName = "GH_STYLE",
+            };
+            insert.AttributeCollection.AppendAttribute(attribute);
+            db.ToText();
+
+            insert.Erase();
+            db.TextStyleTable["GH_STYLE"].Erase();
+
+            Assert.Contains("GH_STYLE", db.UneraseRefusal(insert));
+            Assert.Throws<ArgumentException>(() => db.UneraseObjects(new DxfEntity[] { insert }));
+        }
+
+        [Fact]
+        public void EightyThousandLinesAddedInCodeAndErased_ComeBackInLinearTime()
+        {
+            SpeedGuard.AssertWithin(
+                4.0,
+                () =>
+                {
+                    var db = new DxfDatabase("AC1027");
+                    var lines = new List<DxfEntity>();
+
+                    for (int i = 0; i < 80000; i++)
+                    {
+                        DxfLine line = Line(i);
+                        db.ModelSpace.AppendEntity(line);
+                        lines.Add(line);
+                    }
+
+                    db.ToText();
+
+                    foreach (DxfEntity line in lines)
+                    {
+                        line.Erase();
+                    }
+
+                    db.ToText();
+                    return new KeyValuePair<DxfDatabase, List<DxfEntity>>(db, lines);
+                },
+                state =>
+                {
+                    state.Key.UneraseObjects(state.Value);
+                    Assert.Equal(80000, state.Key.ModelSpace.Count());
+                },
+                attempts: 2
+            );
+        }
     }
 }
