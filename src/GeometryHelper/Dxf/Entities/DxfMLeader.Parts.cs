@@ -1421,7 +1421,7 @@ namespace GeometryHelper.Dxf
                     || (
                         defs[i].Handle != null
                         && attDefId.Handle != null
-                        && string.Equals(defs[i].Handle, attDefId.Handle, StringComparison.OrdinalIgnoreCase)
+                        && DxfDatabase.SameHandle(defs[i].Handle, attDefId.Handle)
                     )
                 )
                 {
@@ -1457,7 +1457,7 @@ namespace GeometryHelper.Dxf
                         if (
                             entries[i].HasIndex
                             && entries[i].Index == position
-                            && string.Equals(entries[i].Handle, handle, StringComparison.OrdinalIgnoreCase)
+                            && DxfDatabase.SameHandle(entries[i].Handle, handle)
                         )
                         {
                             return i;
@@ -1477,10 +1477,7 @@ namespace GeometryHelper.Dxf
                 {
                     for (int i = 0; i < entries.Count; i++)
                     {
-                        if (
-                            !entries[i].HasIndex
-                            && string.Equals(entries[i].Handle, handle, StringComparison.OrdinalIgnoreCase)
-                        )
+                        if (!entries[i].HasIndex && DxfDatabase.SameHandle(entries[i].Handle, handle))
                         {
                             return i;
                         }
@@ -1494,7 +1491,7 @@ namespace GeometryHelper.Dxf
             {
                 for (int i = 0; i < entries.Count; i++)
                 {
-                    if (string.Equals(entries[i].Handle, handle, StringComparison.OrdinalIgnoreCase))
+                    if (DxfDatabase.SameHandle(entries[i].Handle, handle))
                     {
                         return i;
                     }
@@ -1529,7 +1526,7 @@ namespace GeometryHelper.Dxf
                     defs[i].Handle == null
                     || !entries[i].HasIndex
                     || entries[i].Index != i + 1
-                    || !string.Equals(entries[i].Handle, defs[i].Handle, StringComparison.OrdinalIgnoreCase)
+                    || !DxfDatabase.SameHandle(entries[i].Handle, defs[i].Handle)
                 )
                 {
                     return false;
@@ -1554,7 +1551,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfBlockTableRecord block in database.BlockTable)
             {
-                if (string.Equals(block.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(block.Handle, handle))
                 {
                     return block;
                 }

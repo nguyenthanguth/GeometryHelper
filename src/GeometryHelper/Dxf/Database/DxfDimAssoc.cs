@@ -479,7 +479,7 @@ namespace GeometryHelper.Dxf
                 string viewport = first == 1 ? handles[0] : null;
                 IReadOnlyList<string> path =
                     handles.Count - 1 > first ? handles.GetRange(first, handles.Count - 1 - first).AsReadOnly() : null;
-                int otherFirst = transSpace && others.Count > 1 ? 1 : 0;
+                int otherFirst = viewport != null && others.Count > 1 ? 1 : 0;
                 IReadOnlyList<string> otherPath =
                     others.Count - 1 > otherFirst
                         ? others.GetRange(otherFirst, others.Count - 1 - otherFirst).AsReadOnly()

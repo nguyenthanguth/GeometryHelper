@@ -350,7 +350,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfItem style in Item.File.TableItems("STYLE"))
             {
-                if (handle != null && string.Equals(style.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                if (handle != null && DxfDatabase.SameHandle(style.Handle, handle))
                 {
                     return DxfTextStyleTableRecord.Of(style);
                 }

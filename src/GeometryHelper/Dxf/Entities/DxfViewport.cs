@@ -1458,7 +1458,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfItem record in Item.File.TableItems("UCS"))
                 {
-                    if (string.Equals(record.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                    if (DxfDatabase.SameHandle(record.Handle, handle))
                     {
                         return DxfReader.NameOf(Item.File.ValueOf(record, 2) ?? string.Empty);
                     }
@@ -1728,7 +1728,7 @@ namespace GeometryHelper.Dxf
 
             string handle = shadePlot?.Handle;
 
-            if (type == ShadePlot && string.Equals(handle, GetString(333)?.Trim(), StringComparison.OrdinalIgnoreCase))
+            if (type == ShadePlot && DxfDatabase.SameHandle(handle, GetString(333)?.Trim()))
             {
                 return;
             }
@@ -1958,11 +1958,7 @@ namespace GeometryHelper.Dxf
             sun.Bind(made);
             SetString(361, made.Handle);
 
-            if (
-                old != null
-                && old.Type == "SUN"
-                && string.Equals(file.OwnerOf(old), Handle, StringComparison.OrdinalIgnoreCase)
-            )
+            if (old != null && old.Type == "SUN" && DxfDatabase.SameHandle(file.OwnerOf(old), Handle))
             {
                 file.RemoveRecord(old);
             }
@@ -2032,11 +2028,7 @@ namespace GeometryHelper.Dxf
                 database.File.SetReactor(boundary.Item, handle, false);
             }
 
-            if (
-                sun != null
-                && sun.Type == "SUN"
-                && string.Equals(database.File.OwnerOf(sun), handle, StringComparison.OrdinalIgnoreCase)
-            )
+            if (sun != null && sun.Type == "SUN" && DxfDatabase.SameHandle(database.File.OwnerOf(sun), handle))
             {
                 database.File.RemoveRecord(sun);
             }

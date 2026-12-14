@@ -329,9 +329,7 @@ namespace GeometryHelper.Dxf
                     r.Groups.Count > 0
                     && r.Type == "ACDSRECORD"
                     && HasAsmData(r)
-                    && r.Groups.Exists(g =>
-                        g.Code == 320 && string.Equals(g.Value.Trim(), one.Key, StringComparison.OrdinalIgnoreCase)
-                    )
+                    && r.Groups.Exists(g => g.Code == 320 && DxfDatabase.SameHandle(g.Value.Trim(), one.Key))
                 );
 
                 if (old >= 0)

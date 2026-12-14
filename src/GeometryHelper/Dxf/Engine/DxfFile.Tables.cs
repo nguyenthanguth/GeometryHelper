@@ -1182,7 +1182,7 @@ namespace GeometryHelper.Dxf
 
             // Moved within its block, as a layout's viewports behind the viewport 1 put ahead of them, it keeps its place in the
             // block's sort table.
-            if (owner != null && !string.Equals(left, owner, StringComparison.OrdinalIgnoreCase))
+            if (owner != null && !DxfDatabase.SameHandle(left, owner))
             {
                 Resorted(handle, left, owner);
             }

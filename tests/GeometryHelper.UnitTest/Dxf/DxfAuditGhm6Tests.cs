@@ -74,7 +74,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AHeavyPolylineWhoseHeaderHasNoGroup30_GivenAnElevation_KeepsIt_AndGivenNoughtAgainHasNone()
+        public void AHeavyPolylineWhoseHeaderHasNoGroup30_GivenAnElevation_KeepsIt_AndGivenNoughtAgainIsFlat()
         {
             DxfDatabase db = DxfDatabase.Parse(HeavyPolyline(string.Empty));
             DxfPolyline2d polyline = Assert.Single(db.ModelSpace.OfType<DxfPolyline2d>());
@@ -451,7 +451,99 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(new[] { "40" }, written.Where(g => g.Key == 332).Select(g => g.Value));
         }
 
-        // ----- 4. What Audit(true) says it fixed ----------------------------------------------------------------------
+        [Fact]
+        public void AnIntersectionWithNestedBlocksInTransSpaceButNoViewport_KeepsTheFirstHandleOfItsPath()
+        {
+            List<DxfTypedValue> groups = Intersection(new[] { "20" }, new[] { "50", "60" });
+
+            DxfOsnapPointRef reference = Assert.Single(DxfOsnapPointRef.Read(groups, 0, 1, true));
+            var written = new List<KeyValuePair<int, string>>();
+            reference.Write(written);
+
+            Assert.Null(reference.ViewportHandle);
+            Assert.Equal("60", reference.IntersectionObjectHandle);
+            Assert.Equal(new[] { "50", "60" }, written.Where(g => g.Key == 332).Select(g => g.Value));
+        }
+
+        // ----- 4. More handles written with leading zeros ---------------------------------------------------------------
+
+        [Fact]
+        public void AFieldWhoseOwnerIsWrittenWithLeadingZeros_IsErasedWithItsOwner()
+        {
+            DxfDatabase made = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
+            DxfField top = ByHandle<DxfMText>(made, "73").SetField(new DxfField("x %<\\AcExpr (1)>% y", true));
+            DxfField child = top.GetChildren()[0];
+            string text = made.ToText().Replace("\r\n", "\n");
+            string record = Records(text).Single(r => HandleOf(r) == child.Handle);
+            string owner = "\n330\n" + top.Handle + "\n";
+            Assert.Contains(owner, record, StringComparison.Ordinal);
+            DxfDatabase again = DxfDatabase.Parse(
+                text.Replace(record, record.Replace(owner, "\n330\n000" + top.Handle + "\n"))
+            );
+            Assert.True(again.TryGetObject(child.Handle, out _));
+
+            ByHandle<DxfMText>(again, "73").RemoveField();
+
+            Assert.False(again.TryGetObject(child.Handle, out _));
+        }
+
+        [Fact]
+        public void AnImageWhoseDefinitionIsNamedWithLeadingZeros_IsErasedWithTheDefinition()
+        {
+            var db = new DxfDatabase("AC1032");
+            var definition = new DxfRasterImageDef(@"C:\pictures\px43.png", new GeoVector2(4, 3));
+            DxfRasterImageDef.CreateImageDictionary(db).SetAt("px43", definition);
+            var image = new DxfRasterImage(definition);
+            db.ModelSpace.AppendEntity(image);
+            string text = db.ToText().Replace("\r\n", "\n");
+            string record = Records(text).Single(r => HandleOf(r) == image.Handle);
+            string reference = "\n340\n" + definition.Handle + "\n";
+            Assert.Contains(reference, record, StringComparison.Ordinal);
+            DxfDatabase again = DxfDatabase.Parse(
+                text.Replace(record, record.Replace(reference, "\n340\n000" + definition.Handle + "\n"))
+            );
+            Assert.Single(again.ModelSpace.OfType<DxfRasterImage>());
+
+            ((DxfRasterImageDef)DxfRasterImageDef.GetImageDictionary(again).GetAt("px43")).Erase();
+
+            Assert.Empty(again.ModelSpace.OfType<DxfRasterImage>());
+        }
+
+        [Fact]
+        public void AnAnnotativeTextWhoseContextNamesItsScaleWithLeadingZeros_IsShownAtThatScale()
+        {
+            string scaleList = "  0\nDICTIONARY\n  5\n14\n330\nA\n100\nAcDbDictionary\n281\n1\n";
+            string text = DxfFileEzdxfDrawings.R2018;
+            Assert.Contains(scaleList, text, StringComparison.Ordinal);
+            string scale =
+                "  0\nSCALE\n  5\nF1\n102\n{ACAD_REACTORS\n330\n14\n102\n}\n330\n14\n100\nAcDbScale\n 70\n0\n300\n1:50\n140\n1\n141\n50\n290\n0\n";
+            int end = text.LastIndexOf("  0\nENDSEC\n", StringComparison.Ordinal);
+            text = (text.Substring(0, end) + scale + text.Substring(end)).Replace(
+                scaleList,
+                scaleList + "  3\nA1\n350\nF1\n"
+            );
+            DxfDatabase db = DxfDatabase.Parse(text);
+            db.Cannoscale = "1:50";
+            var shown = new DxfDBText
+            {
+                Position = new GeoPoint3(10, 10, 0),
+                TextString = "ABC",
+                Height = 2.5,
+            };
+            db.ModelSpace.AppendEntity(shown);
+            shown.Annotative = DxfAnnotativeStates.True;
+            string saved = db.ToText().Replace("\r\n", "\n");
+            string padded = saved.Replace("\n340\nF1\n", "\n340\n00F1\n");
+            Assert.NotEqual(saved, padded);
+
+            DxfDatabase again = DxfDatabase.Parse(padded);
+
+            DxfAnnotationScale at = (DxfAnnotationScale)
+                again.ObjectContextManager.GetContextCollection("ACDB_ANNOTATIONSCALES").GetContext("1:50");
+            Assert.True(ByHandle<DxfDBText>(again, shown.Handle).HasContext(at));
+        }
+
+        // ----- 5. What Audit(true) says it fixed ----------------------------------------------------------------------
 
         private const string NoTables =
             "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1015\n9\n$HANDSEED\n5\n100\n0\nENDSEC\n"

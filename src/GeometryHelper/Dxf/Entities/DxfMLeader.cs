@@ -1567,10 +1567,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfDBDictionaryEntry entry in Styles())
                 {
-                    if (
-                        handle != null
-                        && string.Equals(entry.Value?.Handle, handle, StringComparison.OrdinalIgnoreCase)
-                    )
+                    if (handle != null && DxfDatabase.SameHandle(entry.Value?.Handle, handle))
                     {
                         return entry.Key;
                     }

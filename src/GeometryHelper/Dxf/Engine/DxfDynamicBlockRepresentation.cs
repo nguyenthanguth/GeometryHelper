@@ -1027,11 +1027,7 @@ namespace GeometryHelper.Dxf
                             && !insert.IsErased
                             && placing.TryGetValue(insert.Name, out List<DxfBlockReference> found)
                             && insert.IsDynamicBlock
-                            && string.Equals(
-                                insert.DynamicBlockTableRecord?.Handle,
-                                dynamic.Handle,
-                                StringComparison.OrdinalIgnoreCase
-                            )
+                            && DxfDatabase.SameHandle(insert.DynamicBlockTableRecord?.Handle, dynamic.Handle)
                         )
                         {
                             found.Add(insert);
@@ -1133,7 +1129,7 @@ namespace GeometryHelper.Dxf
                         Holds(a, entity.Handle)
                         || (
                             a.Kind == ActionKind.PolarStretch
-                            && a.Turned.Exists(h => string.Equals(h, entity.Handle, StringComparison.OrdinalIgnoreCase))
+                            && a.Turned.Exists(h => DxfDatabase.SameHandle(h, entity.Handle))
                         )
                     )
                 )
@@ -1935,9 +1931,7 @@ namespace GeometryHelper.Dxf
                             a.Kind == ActionKind.PolarStretch
                             && (
                                 Holds(a, entity.Handle)
-                                || a.Turned.Exists(h =>
-                                    string.Equals(h, entity.Handle, StringComparison.OrdinalIgnoreCase)
-                                )
+                                || a.Turned.Exists(h => DxfDatabase.SameHandle(h, entity.Handle))
                             )
                         )
                     )
@@ -2057,11 +2051,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Whether an action works on an entity of the block: among its entities, or, of a stretch, among those it holds.</summary>
         private static bool Holds(BlockAction action, string handle) =>
-            action.Entities.Exists(h => string.Equals(h, handle, StringComparison.OrdinalIgnoreCase))
-            || (
-                action.Kind == ActionKind.Stretch
-                && action.Held.Exists(h => string.Equals(h.Key, handle, StringComparison.OrdinalIgnoreCase))
-            );
+            action.Entities.Exists(h => DxfDatabase.SameHandle(h, handle))
+            || (action.Kind == ActionKind.Stretch && action.Held.Exists(h => DxfDatabase.SameHandle(h.Key, handle)));
 
         /// <summary>
         /// What the actions of the block give an entity of one point at the values given, in the order of the graph, as
@@ -2078,7 +2069,7 @@ namespace GeometryHelper.Dxf
                 bool turnedOnly =
                     action.Kind == ActionKind.PolarStretch
                     && !Holds(action, handle)
-                    && action.Turned.Exists(h => string.Equals(h, handle, StringComparison.OrdinalIgnoreCase));
+                    && action.Turned.Exists(h => DxfDatabase.SameHandle(h, handle));
 
                 if (!Holds(action, handle) && !turnedOnly)
                 {
@@ -2170,7 +2161,7 @@ namespace GeometryHelper.Dxf
             {
                 foreach (DxfBlockReference other in anonymous.GetBlockReferences(true))
                 {
-                    if (!string.Equals(other.Handle, insert.Handle, StringComparison.OrdinalIgnoreCase))
+                    if (!DxfDatabase.SameHandle(other.Handle, insert.Handle))
                     {
                         own = false;
                         break;
@@ -2901,11 +2892,7 @@ namespace GeometryHelper.Dxf
             if (
                 data?.Item == null
                 || data.Item.Type != "ACDB_BLOCKREPRESENTATION_DATA"
-                || !string.Equals(
-                    file.ValueOf(data.Item, 340)?.Trim(),
-                    dynamic.Handle,
-                    StringComparison.OrdinalIgnoreCase
-                )
+                || !DxfDatabase.SameHandle(file.ValueOf(data.Item, 340)?.Trim(), dynamic.Handle)
             )
             {
                 representation.Add("AcDbRepData", "ACDB_BLOCKREPRESENTATION_DATA", b =>
@@ -3339,9 +3326,7 @@ namespace GeometryHelper.Dxf
                         {
                             if (
                                 !(carried is Dimensional dimensional)
-                                || !action.Entities.Exists(h =>
-                                    string.Equals(h, carried.Handle, StringComparison.OrdinalIgnoreCase)
-                                )
+                                || !action.Entities.Exists(h => DxfDatabase.SameHandle(h, carried.Handle))
                             )
                             {
                                 throw new NotSupportedException(
@@ -3353,7 +3338,7 @@ namespace GeometryHelper.Dxf
 
                             dimensional.Flips.Add(action);
                             action.Entities.RemoveAll(h =>
-                                string.Equals(h, carried.Handle, StringComparison.OrdinalIgnoreCase)
+                                DxfDatabase.SameHandle(h, carried.Handle)
                                 || (grips.TryGetValue(h, out string grip) && carried.Grips.Contains(grip))
                             );
                             continue;
@@ -3363,9 +3348,7 @@ namespace GeometryHelper.Dxf
                             !(carried is Linear)
                             || carried.Id == action.Parameter
                             || carried.Chains
-                            || !action.Entities.Exists(h =>
-                                string.Equals(h, carried.Handle, StringComparison.OrdinalIgnoreCase)
-                            )
+                            || !action.Entities.Exists(h => DxfDatabase.SameHandle(h, carried.Handle))
                             || block.Actions.Exists(a =>
                                 a.Parameter == id && a.Kind != ActionKind.Stretch && a.Kind != ActionKind.Move
                             )
@@ -3379,7 +3362,7 @@ namespace GeometryHelper.Dxf
                         }
 
                         action.Entities.RemoveAll(h =>
-                            string.Equals(h, carried.Handle, StringComparison.OrdinalIgnoreCase)
+                            DxfDatabase.SameHandle(h, carried.Handle)
                             || (grips.TryGetValue(h, out string grip) && carried.Grips.Contains(grip))
                         );
                     }

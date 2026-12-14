@@ -140,7 +140,7 @@ namespace GeometryHelper.Dxf
                 {
                     foreach (DxfItem record in _layer.Item.File.TableItems("LTYPE"))
                     {
-                        if (string.Equals(record.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                        if (DxfDatabase.SameHandle(record.Handle, handle))
                         {
                             return DxfReader.NameOf(_layer.Item.File.ValueOf(record, 2) ?? string.Empty);
                         }
@@ -298,10 +298,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfDBDictionaryEntry entry in names)
                 {
-                    if (
-                        entry.Value != null
-                        && string.Equals(entry.Value.Handle, handle, StringComparison.OrdinalIgnoreCase)
-                    )
+                    if (entry.Value != null && DxfDatabase.SameHandle(entry.Value.Handle, handle))
                     {
                         return entry.Key;
                     }
@@ -369,10 +366,7 @@ namespace GeometryHelper.Dxf
         {
             foreach (KeyValuePair<string, string> value in Values(_layer, key, code))
             {
-                if (
-                    _viewport.Handle != null
-                    && string.Equals(value.Key, _viewport.Handle, StringComparison.OrdinalIgnoreCase)
-                )
+                if (_viewport.Handle != null && DxfDatabase.SameHandle(value.Key, _viewport.Handle))
                 {
                     return value.Value;
                 }

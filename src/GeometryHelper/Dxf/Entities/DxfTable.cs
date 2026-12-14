@@ -619,7 +619,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfBlockTableRecord block in database.BlockTable)
             {
-                if (string.Equals(block.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(block.Handle, handle))
                 {
                     return block;
                 }
@@ -681,7 +681,7 @@ namespace GeometryHelper.Dxf
             {
                 if (
                     cell.Groups.List[i].Key == 331
-                    && string.Equals(cell.Groups.List[i].Value.Trim(), handle, StringComparison.OrdinalIgnoreCase)
+                    && DxfDatabase.SameHandle(cell.Groups.List[i].Value.Trim(), handle)
                     && cell.Groups.List[i + 1].Key == 300
                 )
                 {
@@ -892,7 +892,7 @@ namespace GeometryHelper.Dxf
             {
                 if (
                     cell.Groups.List[i].Key == 331
-                    && string.Equals(cell.Groups.List[i].Value.Trim(), handle, StringComparison.OrdinalIgnoreCase)
+                    && DxfDatabase.SameHandle(cell.Groups.List[i].Value.Trim(), handle)
                     && cell.Groups.List[i + 1].Key == 300
                 )
                 {
@@ -2065,7 +2065,7 @@ namespace GeometryHelper.Dxf
         {
             foreach (KeyValuePair<string, string> entry in Entries(file, dictionary))
             {
-                if (string.Equals(entry.Value, handle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(entry.Value, handle))
                 {
                     return entry.Key;
                 }

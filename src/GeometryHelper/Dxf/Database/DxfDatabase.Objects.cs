@@ -526,10 +526,12 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Whether two handles are the same handle as <see cref="HandleKey"/> reads them: <c>001F</c> and <c>1f</c> are the
-        /// same; a null is the same as none.
+        /// same; a null is the same only as a null, as <c>string.Equals</c> has it.
         /// </summary>
         internal static bool SameHandle(string a, string b) =>
-            a != null && b != null && string.Equals(HandleKey(a), HandleKey(b), StringComparison.OrdinalIgnoreCase);
+            a == null || b == null
+                ? a == b
+                : string.Equals(HandleKey(a), HandleKey(b), StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
         /// The entity of a handle among those of model space, paper space and every block, letters of either case the same; null

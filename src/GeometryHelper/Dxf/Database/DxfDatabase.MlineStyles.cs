@@ -141,8 +141,7 @@ namespace GeometryHelper.Dxf
             }
             string was = style.Name;
             DxfDBObject current = CmlstyleID;
-            bool isCurrent =
-                current != null && string.Equals(current.Handle, style.Handle, StringComparison.OrdinalIgnoreCase);
+            bool isCurrent = current != null && DxfDatabase.SameHandle(current.Handle, style.Handle);
             styles.SetName(styles.NameAt(style), newName);
             style.Rename(newName.ToUpperInvariant());
 
@@ -155,7 +154,7 @@ namespace GeometryHelper.Dxf
                         DxfMline record = DxfMline.Read(mline.MlineGroups());
 
                         if (
-                            string.Equals(record.StyleHandle, style.Handle, StringComparison.OrdinalIgnoreCase)
+                            DxfDatabase.SameHandle(record.StyleHandle, style.Handle)
                             || string.Equals(record.StyleName, was, StringComparison.OrdinalIgnoreCase)
                         )
                         {

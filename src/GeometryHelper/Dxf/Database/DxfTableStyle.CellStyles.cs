@@ -357,7 +357,7 @@ namespace GeometryHelper.Dxf
 
                         foreach (DxfTextStyleTableRecord style in database.TextStyleTable)
                         {
-                            if (string.Equals(style.Handle, value, StringComparison.OrdinalIgnoreCase))
+                            if (DxfDatabase.SameHandle(style.Handle, value))
                             {
                                 look.TextStyleName = style.Name;
                             }

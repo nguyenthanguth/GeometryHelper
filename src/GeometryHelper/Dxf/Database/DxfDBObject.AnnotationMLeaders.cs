@@ -301,7 +301,7 @@ namespace GeometryHelper.Dxf
 
             foreach (ScaleContext held in ScaleContexts())
             {
-                if (string.Equals(held.Scale, at.Handle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(held.Scale, at.Handle))
                 {
                     if (!held.IsDefault)
                     {

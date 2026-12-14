@@ -652,10 +652,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfDBDictionaryEntry entry in names)
                 {
-                    if (
-                        entry.Value != null
-                        && string.Equals(entry.Value.Handle, handle, StringComparison.OrdinalIgnoreCase)
-                    )
+                    if (entry.Value != null && DxfDatabase.SameHandle(entry.Value.Handle, handle))
                     {
                         return entry.Key;
                     }
@@ -695,13 +692,7 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                if (
-                    !string.Equals(
-                        Item.File.ValueOf(Item, 390)?.Trim(),
-                        entry.Handle,
-                        StringComparison.OrdinalIgnoreCase
-                    )
-                )
+                if (!DxfDatabase.SameHandle(Item.File.ValueOf(Item, 390)?.Trim(), entry.Handle))
                 {
                     Set(390, entry.Handle);
                 }
@@ -738,7 +729,7 @@ namespace GeometryHelper.Dxf
             return viewport.Handle != null
                 && DxfLayerViewportProperties
                     .Overrides(this)
-                    .Exists(o => string.Equals(o.Key, viewport.Handle, StringComparison.OrdinalIgnoreCase));
+                    .Exists(o => DxfDatabase.SameHandle(o.Key, viewport.Handle));
         }
 
         /// <summary>

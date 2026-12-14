@@ -104,10 +104,7 @@ namespace GeometryHelper.Dxf
             {
                 for (int i = groups.List.Count - 1; i > count; i--)
                 {
-                    if (
-                        groups.List[i].Key == 340
-                        && string.Equals(groups.List[i].Value.Trim(), handle, StringComparison.OrdinalIgnoreCase)
-                    )
+                    if (groups.List[i].Key == 340 && DxfDatabase.SameHandle(groups.List[i].Value.Trim(), handle))
                     {
                         groups.RemoveAt(i);
                     }

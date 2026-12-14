@@ -469,7 +469,7 @@ namespace GeometryHelper.Dxf
                 if (
                     child != null
                     && child.Type == "FIELD"
-                    && string.Equals(file.OwnerOf(child), item.Handle, StringComparison.OrdinalIgnoreCase)
+                    && DxfDatabase.SameHandle(file.OwnerOf(child), item.Handle)
                     && reached.Add(child.Handle)
                 )
                 {
@@ -580,7 +580,7 @@ namespace GeometryHelper.Dxf
                     child != null
                     && !child.IsRemoved
                     && child.Type == "FIELD"
-                    && string.Equals(file.OwnerOf(child), item.Handle, StringComparison.OrdinalIgnoreCase)
+                    && DxfDatabase.SameHandle(file.OwnerOf(child), item.Handle)
                     && reached.Add(child.Handle)
                 )
                 {
@@ -602,7 +602,7 @@ namespace GeometryHelper.Dxf
                 at = file.ObjectItem(at) is DxfItem item ? file.OwnerOf(item) : null
             )
             {
-                if (string.Equals(at, field, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(at, field))
                 {
                     return true;
                 }
@@ -641,14 +641,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                if (
-                    code == 330
-                    && (
-                        braced
-                            ? string.Equals(groups[i].Value.Trim(), oldOwner, StringComparison.OrdinalIgnoreCase)
-                            : !owner
-                    )
-                )
+                if (code == 330 && (braced ? DxfDatabase.SameHandle(groups[i].Value.Trim(), oldOwner) : !owner))
                 {
                     owner |= !braced;
                     file.SetValueAt(item, i, newOwner);

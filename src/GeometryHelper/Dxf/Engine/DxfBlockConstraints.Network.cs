@@ -147,7 +147,7 @@ namespace GeometryHelper.Dxf
 
             for (int i = at + 3; i < at + 3 + count && i < groups.Count; i++)
             {
-                if (string.Equals(groups[i].Value.Trim(), network.Handle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(groups[i].Value.Trim(), network.Handle))
                 {
                     groups.RemoveAt(i);
                     groups[at + 2] = new KeyValuePair<int, string>(
@@ -548,9 +548,7 @@ namespace GeometryHelper.Dxf
                 case "ACDBASSOCVARIABLE":
                 {
                     int at = Start(item.Groups, "AcDbAssocVariable");
-                    Variable variable = _variables.Find(v =>
-                        string.Equals(v.Handle, item.Handle, StringComparison.OrdinalIgnoreCase)
-                    );
+                    Variable variable = _variables.Find(v => DxfDatabase.SameHandle(v.Handle, item.Handle));
 
                     if (at < 0 || variable == null || at + 5 >= groups.Count)
                     {
@@ -589,9 +587,7 @@ namespace GeometryHelper.Dxf
                     int at = Start(item.Groups, "AcDbAssocValueDependency");
                     int head = Start(item.Groups, "AcDbAssocDependency");
                     string on = head >= 0 && Dependency(item.Groups, head) ? item.Groups[head + 7].Value.Trim() : null;
-                    Variable variable = _variables.Find(v =>
-                        string.Equals(v.Handle, on, StringComparison.OrdinalIgnoreCase)
-                    );
+                    Variable variable = _variables.Find(v => DxfDatabase.SameHandle(v.Handle, on));
 
                     if (at < 0 || variable == null || at + 2 >= groups.Count)
                     {
@@ -620,11 +616,7 @@ namespace GeometryHelper.Dxf
                     Rule rule = _rules.Find(r =>
                         r.Variable != null
                         && r.Rest.FindAll(g => g.TypeCode == 340).Count > 1
-                        && string.Equals(
-                            r.Rest.FindAll(g => g.TypeCode == 340)[1].Value?.Trim(),
-                            owner,
-                            StringComparison.OrdinalIgnoreCase
-                        )
+                        && DxfDatabase.SameHandle(r.Rest.FindAll(g => g.TypeCode == 340)[1].Value?.Trim(), owner)
                     );
 
                     if (

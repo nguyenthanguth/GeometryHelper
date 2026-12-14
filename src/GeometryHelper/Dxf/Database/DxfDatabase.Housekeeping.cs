@@ -437,8 +437,8 @@ namespace GeometryHelper.Dxf
                 case DxfDBDictionary dictionary:
                     return root != null
                         && (
-                            string.Equals(dictionary.Handle, root, StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(dictionary.OwnerHandle, root, StringComparison.OrdinalIgnoreCase)
+                            DxfDatabase.SameHandle(dictionary.Handle, root)
+                            || DxfDatabase.SameHandle(dictionary.OwnerHandle, root)
                         );
                 case DxfEntity _:
                     return true;

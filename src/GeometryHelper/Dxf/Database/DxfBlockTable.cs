@@ -2799,8 +2799,7 @@ namespace GeometryHelper.Dxf
 
                 if (
                     given.Exists(c =>
-                        string.Equals(c.Handle, column.Handle, StringComparison.OrdinalIgnoreCase)
-                        && c.Connection == column.Connection
+                        DxfDatabase.SameHandle(c.Handle, column.Handle) && c.Connection == column.Connection
                     )
                 )
                 {
@@ -4240,10 +4239,7 @@ namespace GeometryHelper.Dxf
 
             for (int i = 1; tag != null && i < tag.Count; i++)
             {
-                if (
-                    tag[i].TypeCode == 1005
-                    && string.Equals(tag[i].Value.Trim(), handle, StringComparison.OrdinalIgnoreCase)
-                )
+                if (tag[i].TypeCode == 1005 && DxfDatabase.SameHandle(tag[i].Value.Trim(), handle))
                 {
                     return true;
                 }
@@ -4264,10 +4260,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfTypedValue group in _file.ObjectGroupsOf(data.Item))
             {
-                if (
-                    group.TypeCode == 340
-                    && string.Equals(group.Value.Trim(), handle, StringComparison.OrdinalIgnoreCase)
-                )
+                if (group.TypeCode == 340 && DxfDatabase.SameHandle(group.Value.Trim(), handle))
                 {
                     return true;
                 }
@@ -5286,7 +5279,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfItem item in space.Snapshot())
             {
-                if (!item.IsRemoved && string.Equals(item.Handle, handle.Trim(), StringComparison.OrdinalIgnoreCase))
+                if (!item.IsRemoved && DxfDatabase.SameHandle(item.Handle, handle.Trim()))
                 {
                     return DxfEntity.Of(item);
                 }
