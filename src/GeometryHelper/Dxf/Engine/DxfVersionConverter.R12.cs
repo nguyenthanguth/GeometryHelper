@@ -276,9 +276,11 @@ namespace GeometryHelper.Dxf
             "DIMSTYLE",
         };
 
-        // The groups that name a symbol in each record: R12 writes names in capitals.
+        // The groups that name a symbol in each record: R12 writes names in capitals. In a DIMSTYLE 5, 6 and 7 name the blocks of the
+        // arrowheads (group 5 is a handle in any other record).
         private static bool IsName(string type, int code) =>
             code == 8
+            || (code == 5 && type == "DIMSTYLE")
             || code == 6
             || code == 7
             || (code == 2 && type != "SHAPE" && type != "ATTDEF" && type != "ATTRIB")
@@ -412,11 +414,13 @@ namespace GeometryHelper.Dxf
                 ? unique
                 : CleanR12Name(name, kind == "APPID");
 
-        /// <summary>The kind of symbol a group names in a record: LAYER for 8, LTYPE for 6, STYLE for 7, and for 2 and 3 that of the record; null for none.</summary>
+        /// <summary>The kind of symbol a group names in a record: LAYER for 8, LTYPE for 6, STYLE for 7 (BLOCK for 5, 6 and 7 of a DIMSTYLE), and for 2 and 3 that of the record; null for none.</summary>
         private static string NameKind(string type, int code)
         {
             switch (code)
             {
+                case 5:
+                    return type == "DIMSTYLE" ? "BLOCK" : null;
                 case 8:
                     return "LAYER";
                 case 6:
