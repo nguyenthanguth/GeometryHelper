@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+
 namespace GeometryHelper.Dxf
 {
     /// <summary>
@@ -22,7 +24,8 @@ namespace GeometryHelper.Dxf
             string objectType = null,
             string entryName = null,
             string targetHandle = null,
-            string foundMessage = null
+            string foundMessage = null,
+            IReadOnlyList<string> blockPath = null
         )
         {
             _foundMessage = foundMessage;
@@ -36,6 +39,7 @@ namespace GeometryHelper.Dxf
             ObjectType = objectType;
             EntryName = entryName;
             TargetHandle = targetHandle;
+            BlockPath = blockPath;
         }
 
         /// <summary>Gets what was wrong.</summary>
@@ -69,6 +73,14 @@ namespace GeometryHelper.Dxf
         public string TargetHandle { get; }
 
         /// <summary>
+        /// Gets the names of the blocks of a <see cref="DxfRepairKind.SelfReferencingBlock"/>, in the order AUDIT lists them: the block
+        /// the walk began with, each block it inserts in turn, and last the block the closing INSERT places, which is one of
+        /// those before it. <c>A</c> and <c>B</c> inserting each other, found from <c>A</c>, are <c>A</c>, <c>B</c>, <c>A</c>; the
+        /// INSERT that closes the loop stands in the last but one (<see cref="Handle"/>). Null for the other kinds.
+        /// </summary>
+        public IReadOnlyList<string> BlockPath { get; }
+
+        /// <summary>
         /// Gives the finding as it stands where what was done about it could not be: not fixed, reported only, its message the
         /// finding alone, and no new handle given (the bad owner of a <see cref="DxfRepairKind.BadOwner"/> is the finding, and stays).
         /// </summary>
@@ -83,7 +95,9 @@ namespace GeometryHelper.Dxf
                 IsFixable,
                 ObjectType,
                 EntryName,
-                Kind == DxfRepairKind.BadOwner ? TargetHandle : null
+                Kind == DxfRepairKind.BadOwner ? TargetHandle : null,
+                null,
+                BlockPath
             );
 
         /// <summary>Gives the message.</summary>

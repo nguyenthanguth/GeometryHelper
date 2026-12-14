@@ -101,5 +101,13 @@ namespace GeometryHelper.Dxf
         /// fixed); or nothing of a DXF was found in the file, not one record (not fixed), the drawing empty.
         /// </summary>
         Unreadable,
+
+        /// <summary>
+        /// A block that inserts itself, directly or through other blocks (a damaged file can hold one; AutoCAD 2021 opens it and
+        /// tells of it in AUDIT as <c>Blocks are self referencing</c>): the INSERT that closes the loop replaced by a text, as
+        /// AUDIT deletes the reference. Listed after <see cref="Unreadable"/> so that the values of the kinds before it stay as
+        /// they were.
+        /// </summary>
+        SelfReferencingBlock,
     }
 }

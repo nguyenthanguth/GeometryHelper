@@ -1138,5 +1138,16 @@ namespace GeometryHelper.Dxf
 
             return b.Done(record.Type);
         }
+
+        /// <summary>
+        /// Writes an INSERT (with the attributes and end it holds) anew as a TEXT in its place, as AutoCAD's AUDIT puts a text where
+        /// it deletes the INSERT of a block that comes round to itself: the handle, owner, layer, colour, linetype, linetype scale
+        /// and lineweight kept, the text standing as the file reads it from then on.
+        /// </summary>
+        internal void WriteAsText(DxfItem item, DxfText text)
+        {
+            SetShape(item, null, Written(text, 0, 0.0, "value", out _));
+            item.ReplaceWrapper(null);
+        }
     }
 }

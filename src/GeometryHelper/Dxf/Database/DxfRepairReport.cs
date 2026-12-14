@@ -16,7 +16,7 @@ namespace GeometryHelper.Dxf
         internal DxfRepairReport(List<DxfRepair> repairs)
         {
             Repairs = repairs.AsReadOnly();
-            _byKind = new int[(int)DxfRepairKind.Unreadable + 1];
+            _byKind = new int[(int)DxfRepairKind.SelfReferencingBlock + 1];
 
             foreach (DxfRepair repair in repairs)
             {
