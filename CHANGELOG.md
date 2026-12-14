@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+## 13.22.0 (2026-12-14)
+
 **NEW.** `DxfOle2Frame.SetEmbeddedDocument(byte[])` puts a document an application edited back into an embedded OLE object, as AutoCAD 2021 does when Excel saves the workbook it opened. For an object of Office 2007 or later the stream `Package` becomes the bytes given: a sheet of 5 000 bytes replaced by one of 7 000 or 70 000 gives those bytes back from `GetEmbeddedDocument`, in the drawing, in its DXF text and in a DWG of AC1018 and AC1032 (AutoCAD 2021 opens them with the same AUDIT result as before the change). Every other stream of the object keeps its bytes, name, class, state bits and times, the picture (`GetPresentationData`) and the corners among them. For an older Office (.xls, .doc, .ppt) the compound file given replaces the object's, and every stream of the object's whose name begins with a character from 1 to 5 (`\1Ole`, `\1CompObj`, `\2OlePres000`, `\3ObjInfo` among them) that the file given lacks is kept. The compound file is written anew, its sectors laid out as the library lays them, with sub-storages read and written (the internal compound reader and writer now carry the whole tree of storages, not only the streams of the root); the length in the head, group 90 and the lines of group 310 follow. It throws for a static picture, a link, an object that carries no Office document and for bytes of another kind of file (a zip whose content type is another application's, a .docx given to an Excel object, among them; a zip that does not read, or names no application, is taken), and leaves the frame as it was.
 
 ## 13.21.0 (2026-12-14)
