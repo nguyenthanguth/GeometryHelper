@@ -147,6 +147,9 @@ namespace GeometryHelper.Dxf
 
             internal int RecordIndex { get; }
 
+            /// <summary>The places in the repairs of <see cref="RunAudit"/> of the findings this edit fixes: they are not fixed where it is not applied.</summary>
+            internal List<int> Repairs { get; } = new List<int>();
+
             internal int HandleCode { get; set; }
 
             internal string NewHandle { get; set; }
@@ -232,6 +235,21 @@ namespace GeometryHelper.Dxf
             }
 
             return recovery;
+        }
+
+        /// <summary>
+        /// Makes the findings of the edits that were not applied (<see cref="DxfFile.ApplyAuditRepairs"/> gives them) findings
+        /// only, in the repairs <see cref="RunAudit"/> was given: not fixed, and with no new handle said to be given.
+        /// </summary>
+        internal void NotFixed(IEnumerable<RecordEdit> skipped)
+        {
+            foreach (RecordEdit edit in skipped)
+            {
+                foreach (int at in edit.Repairs)
+                {
+                    _repairs[at] = _repairs[at].NotFixed();
+                }
+            }
         }
 
         private void IndexSectionRecords()
@@ -416,7 +434,8 @@ namespace GeometryHelper.Dxf
                     fixable,
                     objectType,
                     null,
-                    targetHandle
+                    targetHandle,
+                    problem + "."
                 )
             );
         }
@@ -1518,6 +1537,7 @@ namespace GeometryHelper.Dxf
                             RecordEdit edit = EditFor(record);
                             edit.HandleCode = record.Type == "DIMSTYLE" ? 105 : 5;
                             edit.NewHandle = assigned;
+                            edit.Repairs.Add(_repairs.Count);
                         }
                     }
 
@@ -1553,6 +1573,7 @@ namespace GeometryHelper.Dxf
                         RecordEdit edit = EditFor(record);
                         edit.HandleCode = record.Type == "DIMSTYLE" ? 105 : 5;
                         edit.NewHandle = givenHandle;
+                        edit.Repairs.Add(_repairs.Count);
                     }
                 }
                 Report(
@@ -1900,7 +1921,9 @@ namespace GeometryHelper.Dxf
 
                     if (_fix && _inPlace && record.SectionIndex >= 0)
                     {
-                        EditFor(record).NewOwner = Hex(place.Handle);
+                        RecordEdit edit = EditFor(record);
+                        edit.NewOwner = Hex(place.Handle);
+                        edit.Repairs.Add(_repairs.Count - 1);
                     }
                 }
 
@@ -1927,7 +1950,9 @@ namespace GeometryHelper.Dxf
 
                 if (_fix && _inPlace && record.SectionIndex >= 0)
                 {
-                    EditFor(record).NewOwner = Hex(place.Handle);
+                    RecordEdit edit = EditFor(record);
+                    edit.NewOwner = Hex(place.Handle);
+                    edit.Repairs.Add(_repairs.Count - 1);
                 }
             }
         }

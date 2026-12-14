@@ -85,7 +85,7 @@ namespace GeometryHelper.Dxf
                 DxfFile file = Resident();
                 DxfAnnotationScale other = DxfObjectContextCollection.Find(file.Database, value);
 
-                if (other != null && !string.Equals(other.Handle, Handle, StringComparison.OrdinalIgnoreCase))
+                if (other != null && !DxfDatabase.SameHandle(other.Handle, Handle))
                 {
                     throw new ArgumentException(
                         "The drawing's list of scales has a scale named "

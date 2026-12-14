@@ -137,38 +137,21 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets how far the plane of the polyline stands from the origin along its normal (group 30 of its point), as
-        /// AutoCAD's <c>Elevation</c>: the height of the first vertex where the record gives none, as the reader reads it.
+        /// AutoCAD's <c>Elevation</c>: nought where the record gives none, whatever height its vertices have, as AutoCAD 2021
+        /// reads one (a polyline whose point has no group 30 and whose vertices stand at 25 mm is at elevation 0).
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the elevation set is not a finite number.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set on a polyline that is erased.</exception>
         public double Elevation
         {
-            get
-            {
-                if (GetString(30) != null)
-                {
-                    return GetDouble(30, 0.0);
-                }
-
-                List<KeyValuePair<int, IReadOnlyList<DxfTypedValue>>> vertices = DxfFollowers.Vertices(Item);
-                return vertices.Count > 0 ? DxfFollowers.Point(vertices[0].Value, 10, Origin).Z : 0.0;
-            }
+            get => GetDouble(30, 0.0);
             set
             {
                 Guard.Finite(value, nameof(value), "An elevation has to be a finite number.");
 
                 if (!Same(value, Elevation))
                 {
-                    if (GetString(30) == null && Same(value, 0.0))
-                    {
-                        SetGroups(new KeyValuePair<int, string>(30, Numbers.Exact(0.0)));
-                    }
-                    else
-                    {
-                        SetGroups(
-                            PointGroups(10, new GeoPoint3(GetDouble(10, 0.0), GetDouble(20, 0.0), value), Origin)
-                        );
-                    }
+                    SetGroups(PointGroups(10, new GeoPoint3(GetDouble(10, 0.0), GetDouble(20, 0.0), value), Origin));
                 }
             }
         }
@@ -1054,7 +1037,6 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            bool elevated = GetString(10) != null || GetString(20) != null || GetString(30) != null;
             double elevation = Elevation;
             double first = 0.0;
             bool reflects = ocs.Reflects;
@@ -1064,7 +1046,7 @@ namespace GeometryHelper.Dxf
             {
                 IReadOnlyList<DxfTypedValue> vertex = vertices[i].Value;
                 GeoPoint3 at = DxfFollowers.Point(vertex, 10, Origin);
-                GeoPoint3 moved = ocs.Vertex(elevated ? new GeoPoint3(at.X, at.Y, elevation) : at);
+                GeoPoint3 moved = ocs.Vertex(new GeoPoint3(at.X, at.Y, elevation));
 
                 if (i == 0)
                 {

@@ -376,7 +376,7 @@ namespace GeometryHelper.Dxf
 
                 if (
                     link.Cell != null
-                    && string.Equals(link.Handle, dataLink.Handle, StringComparison.OrdinalIgnoreCase)
+                    && DxfDatabase.SameHandle(link.Handle, dataLink.Handle)
                     && link.Range.Equals(range)
                 )
                 {
@@ -515,7 +515,7 @@ namespace GeometryHelper.Dxf
         {
             foreach (LinkedRange link in CurrentLinks())
             {
-                if (string.Equals(link.Handle, handle?.Trim(), StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(link.Handle, handle?.Trim()))
                 {
                     return true;
                 }
@@ -829,7 +829,7 @@ namespace GeometryHelper.Dxf
 
             for (int depth = 0; depth < 16 && !string.IsNullOrEmpty(at); depth++)
             {
-                if (string.Equals(at, Handle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(at, Handle))
                 {
                     return true;
                 }
@@ -1180,11 +1180,7 @@ namespace GeometryHelper.Dxf
                 {
                     own = group.Value.Trim() == "AcDbXrecord";
                 }
-                else if (
-                    own
-                    && group.TypeCode == 330
-                    && string.Equals(group.Value.Trim(), Handle, StringComparison.OrdinalIgnoreCase)
-                )
+                else if (own && group.TypeCode == 330 && DxfDatabase.SameHandle(group.Value.Trim(), Handle))
                 {
                     return true;
                 }
@@ -1713,7 +1709,7 @@ namespace GeometryHelper.Dxf
                 && groups[at + 1].Key == 340
                 && groups[at + 2].Key == 93
                 && groups[at + 3].Key == 94
-                && string.Equals(groups[at + 1].Value.Trim(), link.Handle, StringComparison.OrdinalIgnoreCase)
+                && DxfDatabase.SameHandle(groups[at + 1].Value.Trim(), link.Handle)
                 && Count(groups[at + 2].Value) == link.BottomRow - link.TopRow + 1
                 && Count(groups[at + 3].Value) == link.RightColumn - link.LeftColumn + 1
             )

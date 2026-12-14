@@ -180,6 +180,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             DxfDatabase loaded = DxfDatabase.Parse(string.Join("\n", stripped));
             DxfPolyline2d p2dLoaded = loaded.ModelSpace.OfType<DxfPolyline2d>().Single();
+            // With no group 30 in the header the polyline is at elevation 0 whatever its vertices say, as AutoCAD 2021 reads it.
+            Assert.Equal(0.0, p2dLoaded.Elevation, 9);
+            p2dLoaded.Elevation = 10.0;
             Assert.Equal(10.0, p2dLoaded.Elevation, 9);
             p2dLoaded.Elevation = 0.0;
             Assert.Equal(0.0, p2dLoaded.Elevation, 9);

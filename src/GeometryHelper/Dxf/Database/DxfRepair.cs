@@ -8,6 +8,9 @@ namespace GeometryHelper.Dxf
     /// </summary>
     public sealed class DxfRepair
     {
+        // What the message says without what was done about it; null where the message says only that.
+        private readonly string _foundMessage;
+
         internal DxfRepair(
             DxfRepairKind kind,
             string message,
@@ -18,9 +21,11 @@ namespace GeometryHelper.Dxf
             bool isFixable,
             string objectType = null,
             string entryName = null,
-            string targetHandle = null
+            string targetHandle = null,
+            string foundMessage = null
         )
         {
+            _foundMessage = foundMessage;
             Kind = kind;
             Message = message;
             Line = line;
@@ -62,6 +67,24 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets the offending or assigned handle text associated with the finding (such as the missing handle <c>FACE</c> or <c>0</c> of a broken dictionary entry, the bad owner handle of <see cref="DxfRepairKind.BadOwner"/>, the new handle given for <see cref="DxfRepairKind.MissingHandle"/> or <see cref="DxfRepairKind.DuplicateHandle"/>, or the low <c>$HANDSEED</c> text); null where none applies.</summary>
         public string TargetHandle { get; }
+
+        /// <summary>
+        /// Gives the finding as it stands where what was done about it could not be: not fixed, reported only, its message the
+        /// finding alone, and no new handle given (the bad owner of a <see cref="DxfRepairKind.BadOwner"/> is the finding, and stays).
+        /// </summary>
+        internal DxfRepair NotFixed() =>
+            new DxfRepair(
+                Kind,
+                _foundMessage ?? Message,
+                Line,
+                Handle,
+                false,
+                DxfRepairAction.Reported,
+                IsFixable,
+                ObjectType,
+                EntryName,
+                Kind == DxfRepairKind.BadOwner ? TargetHandle : null
+            );
 
         /// <summary>Gives the message.</summary>
         /// <returns>The message.</returns>

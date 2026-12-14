@@ -1953,10 +1953,7 @@ namespace GeometryHelper.Dxf
 
             foreach (Record record in objects?.Records ?? new List<Record>())
             {
-                if (
-                    record.Type == "DICTIONARY"
-                    && string.Equals(HandleOf(record), handle, StringComparison.OrdinalIgnoreCase)
-                )
+                if (record.Type == "DICTIONARY" && DxfDatabase.SameHandle(HandleOf(record), handle))
                 {
                     dictionary = record;
                     break;

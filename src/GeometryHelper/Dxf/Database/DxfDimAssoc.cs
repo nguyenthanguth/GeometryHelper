@@ -134,7 +134,8 @@ namespace GeometryHelper.Dxf
             string viewportHandle,
             IReadOnlyList<string> xrefHandles = null,
             IReadOnlyList<string> intersectionXrefHandles = null,
-            IReadOnlyList<string> pathHandles = null
+            IReadOnlyList<string> pathHandles = null,
+            IReadOnlyList<string> intersectionPathHandles = null
         )
         {
             if (pointIndex < 0 || pointIndex > 3)
@@ -161,6 +162,7 @@ namespace GeometryHelper.Dxf
             XrefHandles = xrefHandles ?? Array.Empty<string>();
             IntersectionXrefHandles = intersectionXrefHandles ?? Array.Empty<string>();
             PathHandles = pathHandles ?? Array.Empty<string>();
+            IntersectionPathHandles = intersectionPathHandles ?? Array.Empty<string>();
         }
 
         /// <summary>Gets which point of the dimension the reference ties, 0 to 3.</summary>
@@ -203,6 +205,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The handles of the objects a snap through nested blocks goes through, each a group 331 before that of <see cref="ObjectHandle"/> (and after the viewport's); empty for an object in the space itself.</summary>
         internal IReadOnlyList<string> PathHandles { get; }
+
+        /// <summary>The handles of the nested blocks the second entity of an intersection is reached through, each a group 332 before that of <see cref="IntersectionObjectHandle"/> (and after the viewport's); empty for an object in the space itself.</summary>
+        internal IReadOnlyList<string> IntersectionPathHandles { get; }
 
         /// <summary>
         /// Gets the handle of the viewport the point was snapped through, for a dimension on a layout tied to objects of model
@@ -250,7 +255,8 @@ namespace GeometryHelper.Dxf
                 null,
                 lastPoint.XrefHandles,
                 lastPoint.IntersectionXrefHandles,
-                lastPoint.PathHandles
+                lastPoint.PathHandles,
+                lastPoint.IntersectionPathHandles
             );
             return new DxfOsnapPointRef(
                 PointIndex,
@@ -267,7 +273,8 @@ namespace GeometryHelper.Dxf
                 ViewportHandle,
                 XrefHandles,
                 IntersectionXrefHandles,
-                PathHandles
+                PathHandles,
+                IntersectionPathHandles
             );
         }
 
@@ -296,7 +303,8 @@ namespace GeometryHelper.Dxf
                 ViewportHandle,
                 XrefHandles,
                 IntersectionXrefHandles,
-                PathHandles
+                PathHandles,
+                IntersectionPathHandles
             );
         }
 
@@ -325,7 +333,8 @@ namespace GeometryHelper.Dxf
                 viewportHandle,
                 XrefHandles,
                 IntersectionXrefHandles,
-                PathHandles
+                PathHandles,
+                IntersectionPathHandles
             );
 
         /// <inheritdoc/>
@@ -463,13 +472,18 @@ namespace GeometryHelper.Dxf
                 }
 
                 // A trans-spatial reference (DIMASSOC 70 = 1) has the viewport's handle before each object's; the handles between
-                // it and the object's are those of the nested blocks the snap goes through.
+                // it and the object's are those of the nested blocks the snap goes through, and so are those of the 332 of an intersection.
                 string handle = handles.Count == 0 ? null : handles[handles.Count - 1];
                 string other = others.Count == 0 ? null : others[others.Count - 1];
                 int first = transSpace && handles.Count > 1 ? 1 : 0;
                 string viewport = first == 1 ? handles[0] : null;
                 IReadOnlyList<string> path =
                     handles.Count - 1 > first ? handles.GetRange(first, handles.Count - 1 - first).AsReadOnly() : null;
+                int otherFirst = viewport != null && others.Count > 1 ? 1 : 0;
+                IReadOnlyList<string> otherPath =
+                    others.Count - 1 > otherFirst
+                        ? others.GetRange(otherFirst, others.Count - 1 - otherFirst).AsReadOnly()
+                        : null;
                 IReadOnlyList<string> xrefHandles = xrefs.Count == 0 ? null : xrefs.AsReadOnly();
                 IReadOnlyList<string> otherXrefHandles = otherXrefs.Count == 0 ? null : otherXrefs.AsReadOnly();
                 builders.Add(last => new DxfOsnapPointRef(
@@ -487,7 +501,8 @@ namespace GeometryHelper.Dxf
                     viewport,
                     xrefHandles,
                     otherXrefHandles,
-                    path
+                    path,
+                    otherPath
                 ));
             } while (more);
 
@@ -555,6 +570,11 @@ namespace GeometryHelper.Dxf
                 if (ViewportHandle != null)
                 {
                     groups.Add(Pair(332, ViewportHandle));
+                }
+
+                foreach (string step in IntersectionPathHandles)
+                {
+                    groups.Add(Pair(332, step));
                 }
 
                 groups.Add(Pair(332, IntersectionObjectHandle));

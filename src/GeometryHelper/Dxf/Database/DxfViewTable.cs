@@ -486,7 +486,7 @@ namespace GeometryHelper.Dxf
 
                 CheckNotErased();
 
-                if (string.Equals(normalized, UcsHandle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(normalized, UcsHandle))
                 {
                     return;
                 }
@@ -537,7 +537,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfItem record in Item.File.TableItems("UCS"))
                 {
-                    if (!record.IsRemoved && string.Equals(record.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                    if (!record.IsRemoved && DxfDatabase.SameHandle(record.Handle, handle))
                     {
                         return DxfReader.NameOf(Item.File.ValueOf(record, 2) ?? string.Empty);
                     }
@@ -662,9 +662,7 @@ namespace GeometryHelper.Dxf
 
                 return string.IsNullOrWhiteSpace(handle)
                     ? null
-                    : Item.File.Database?.Layouts.FirstOrDefault(l =>
-                        string.Equals(l.Handle, handle.Trim(), StringComparison.OrdinalIgnoreCase)
-                    );
+                    : Item.File.Database?.Layouts.FirstOrDefault(l => DxfDatabase.SameHandle(l.Handle, handle.Trim()));
             }
             set
             {
@@ -686,7 +684,7 @@ namespace GeometryHelper.Dxf
                     throw new ArgumentException("The layout is not one of the drawing's.", nameof(value));
                 }
 
-                if (string.Equals(value?.Handle, Layout?.Handle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(value?.Handle, Layout?.Handle))
                 {
                     return;
                 }

@@ -963,7 +963,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static void EraseOwned(DxfFile file, DxfItem item, HashSet<string> reached)
         {
-            if (item.Handle != null && !reached.Add(item.Handle))
+            if (item.Handle != null && !reached.Add(DxfDatabase.HandleKey(item.Handle)))
             {
                 return;
             }
@@ -983,10 +983,7 @@ namespace GeometryHelper.Dxf
                     {
                         DxfItem child = file.ObjectItem(group.Value.Trim());
 
-                        if (
-                            child != null
-                            && string.Equals(file.OwnerOf(child), handle, StringComparison.OrdinalIgnoreCase)
-                        )
+                        if (child != null && DxfDatabase.SameHandle(file.OwnerOf(child), handle))
                         {
                             EraseOwned(file, child, reached);
                         }

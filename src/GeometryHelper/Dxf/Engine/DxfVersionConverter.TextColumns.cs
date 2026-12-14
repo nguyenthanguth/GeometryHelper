@@ -430,14 +430,10 @@ namespace GeometryHelper.Dxf
                 existingHandle == null
                     ? null
                     : objects.Records.Find(r =>
-                        !r.Dropped
-                        && r.Type == "XRECORD"
-                        && string.Equals(HandleOf(r), existingHandle, StringComparison.OrdinalIgnoreCase)
+                        !r.Dropped && r.Type == "XRECORD" && DxfDatabase.SameHandle(HandleOf(r), existingHandle)
                     )
                         ?? _added.Find(r =>
-                            !r.Dropped
-                            && r.Type == "XRECORD"
-                            && string.Equals(HandleOf(r), existingHandle, StringComparison.OrdinalIgnoreCase)
+                            !r.Dropped && r.Type == "XRECORD" && DxfDatabase.SameHandle(HandleOf(r), existingHandle)
                         );
 
             if (xrecord != null)

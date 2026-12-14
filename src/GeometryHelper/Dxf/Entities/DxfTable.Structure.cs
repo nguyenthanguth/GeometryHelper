@@ -2906,7 +2906,7 @@ namespace GeometryHelper.Dxf
                     item != null
                     && !item.IsRemoved
                     && item.Type == "FIELD"
-                    && string.Equals(file.OwnerOf(item), Handle, StringComparison.OrdinalIgnoreCase)
+                    && DxfDatabase.SameHandle(file.OwnerOf(item), Handle)
                 )
                 {
                     fields.Add(item);

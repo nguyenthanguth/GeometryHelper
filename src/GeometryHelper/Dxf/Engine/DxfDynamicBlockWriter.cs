@@ -2259,7 +2259,7 @@ namespace GeometryHelper.Dxf
 
                     added.ForEach(h =>
                     {
-                        if (!shown.Exists(s => string.Equals(s, h, StringComparison.OrdinalIgnoreCase)))
+                        if (!shown.Exists(s => DxfDatabase.SameHandle(s, h)))
                         {
                             shown.Add(h);
                         }

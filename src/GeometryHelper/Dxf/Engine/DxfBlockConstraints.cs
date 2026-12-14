@@ -576,7 +576,7 @@ namespace GeometryHelper.Dxf
                     : DxfDynamicProperties
                         .Text(DxfDynamicProperties.Section(value.Groups, "AcDbAssocDependency"), 330)
                         ?.Trim();
-            rule.Variable = _variables.Find(v => string.Equals(v.Handle, held, StringComparison.OrdinalIgnoreCase));
+            rule.Variable = _variables.Find(v => DxfDatabase.SameHandle(v.Handle, held));
 
             if (rule.Variable == null || !(rule.Variable.Value is double))
             {

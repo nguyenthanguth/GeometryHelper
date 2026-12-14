@@ -126,7 +126,9 @@ namespace GeometryHelper.Dxf
 
             if (fix && (recovery.RecordEdits.Count > 0 || recovery.NewHandseed != 0))
             {
-                File.ApplyAuditRepairs(recovery.RecordEdits, recovery.NewHandseed, recovery.MaxHandle);
+                recovery.NotFixed(
+                    File.ApplyAuditRepairs(recovery.RecordEdits, recovery.NewHandseed, recovery.MaxHandle)
+                );
                 RefreshTableHeaders();
                 ForgetHandles();
             }

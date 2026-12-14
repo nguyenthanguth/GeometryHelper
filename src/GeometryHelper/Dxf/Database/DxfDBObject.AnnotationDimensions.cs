@@ -285,7 +285,7 @@ namespace GeometryHelper.Dxf
 
             foreach (ScaleContext held in ScaleContexts())
             {
-                if (!string.Equals(held.Scale, at.Handle, StringComparison.OrdinalIgnoreCase))
+                if (!DxfDatabase.SameHandle(held.Scale, at.Handle))
                 {
                     continue;
                 }
@@ -347,7 +347,7 @@ namespace GeometryHelper.Dxf
                 {
                     foreach (DxfAnnotationScale each in DxfObjectContextCollection.Scales(own))
                     {
-                        if (string.Equals(each.Handle, held.Scale, StringComparison.OrdinalIgnoreCase))
+                        if (DxfDatabase.SameHandle(each.Handle, held.Scale))
                         {
                             scale = each;
                             break;

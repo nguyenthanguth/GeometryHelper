@@ -163,7 +163,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfBlockTableRecord block in database.BlockTable)
                 {
-                    if (string.Equals(block.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                    if (DxfDatabase.SameHandle(block.Handle, handle))
                     {
                         return block;
                     }

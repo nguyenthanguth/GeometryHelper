@@ -410,7 +410,7 @@ namespace GeometryHelper.Dxf
                     field != null
                     && !field.IsRemoved
                     && field.Type == "FIELD"
-                    && string.Equals(Item.File.OwnerOf(field), content.Handle, StringComparison.OrdinalIgnoreCase)
+                    && DxfDatabase.SameHandle(Item.File.OwnerOf(field), content.Handle)
                     && !owned.Contains(field)
                 )
                 {
@@ -1752,7 +1752,7 @@ namespace GeometryHelper.Dxf
                 {
                     foreach (ContentGridCell cell in row.Cells)
                     {
-                        if (string.Equals(LinkHandleOf(cell.Groups), handle, StringComparison.OrdinalIgnoreCase))
+                        if (DxfDatabase.SameHandle(LinkHandleOf(cell.Groups), handle))
                         {
                             return true;
                         }

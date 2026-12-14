@@ -248,7 +248,7 @@ namespace GeometryHelper.Dxf
                         if (
                             entity is DxfRasterImage image
                             && !(entity is DxfWipeout)
-                            && string.Equals(image.ImageDefHandle, Handle, StringComparison.OrdinalIgnoreCase)
+                            && DxfDatabase.SameHandle(image.ImageDefHandle, Handle)
                         )
                         {
                             showing.Add(entity);

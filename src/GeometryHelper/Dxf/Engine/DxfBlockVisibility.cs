@@ -177,7 +177,7 @@ namespace GeometryHelper.Dxf
         {
             foreach (string each in handles)
             {
-                if (string.Equals(each, handle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(each, handle))
                 {
                     return true;
                 }
@@ -187,7 +187,7 @@ namespace GeometryHelper.Dxf
         }
 
         private static void Take(List<string> handles, string handle) =>
-            handles.RemoveAll(h => string.Equals(h, handle, StringComparison.OrdinalIgnoreCase));
+            handles.RemoveAll(h => DxfDatabase.SameHandle(h, handle));
 
         /// <summary>The handles of the entities the block's visibility parameter governs, in its order; none where it has no such parameter.</summary>
         internal static IReadOnlyList<string> Governed(DxfBlockTableRecord block)

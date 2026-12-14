@@ -264,7 +264,7 @@ namespace GeometryHelper.Dxf
 
                     foreach (DxfEntity e in block)
                     {
-                        if (string.Equals(e.Handle, column.Handle, StringComparison.OrdinalIgnoreCase))
+                        if (DxfDatabase.SameHandle(e.Handle, column.Handle))
                         {
                             entity = e;
                             break;

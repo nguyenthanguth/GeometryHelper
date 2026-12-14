@@ -924,10 +924,16 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Applies the handle, owner and <c>$HANDSEED</c> repairs computed by <see cref="DxfRecovery.RunAudit"/> directly to
-        /// this open file in place, updating cached items and handle indexes.
+        /// this open file in place, updating cached items and handle indexes. Gives the edits it did not apply: those of a section
+        /// the file as read has not, or of a record it has no place for.
         /// </summary>
-        internal void ApplyAuditRepairs(List<DxfRecovery.RecordEdit> edits, ulong newHandseed, ulong maxHandle)
+        internal List<DxfRecovery.RecordEdit> ApplyAuditRepairs(
+            List<DxfRecovery.RecordEdit> edits,
+            ulong newHandseed,
+            ulong maxHandle
+        )
         {
+            var applied = new HashSet<DxfRecovery.RecordEdit>();
             bool touchedObjects = false;
             bool touchedTables = false;
             bool touchedEntities = false;
@@ -969,6 +975,7 @@ namespace GeometryHelper.Dxf
 
                         if (map.TryGetValue(current, out DxfRecovery.RecordEdit edit))
                         {
+                            applied.Add(edit);
                             now = RewriteAuditRecord(record, edit);
                             return true;
                         }
@@ -1047,6 +1054,8 @@ namespace GeometryHelper.Dxf
             {
                 Edited();
             }
+
+            return edits.FindAll(e => !applied.Contains(e));
         }
 
         private static void RefreshAuditItems(DxfSpace space)

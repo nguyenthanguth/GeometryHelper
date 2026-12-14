@@ -1033,7 +1033,7 @@ namespace GeometryHelper.Dxf
                 foreach (KeyValuePair<string, DxfItem> entry in entries)
                 {
                     IReadOnlyList<DxfTypedValue> groups = entry.Value.File.ObjectGroupsOf(entry.Value);
-                    shown |= string.Equals(ScaleHandleOf(groups), scale.Handle, StringComparison.OrdinalIgnoreCase);
+                    shown |= DxfDatabase.SameHandle(ScaleHandleOf(groups), scale.Handle);
 
                     if (source == null || IsDefaultContext(groups))
                     {

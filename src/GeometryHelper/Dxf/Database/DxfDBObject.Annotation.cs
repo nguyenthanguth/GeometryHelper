@@ -268,7 +268,7 @@ namespace GeometryHelper.Dxf
 
             foreach (ScaleContext held in contexts)
             {
-                if (string.Equals(held.Scale, scale.Handle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(held.Scale, scale.Handle))
                 {
                     return true;
                 }
@@ -325,7 +325,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            ScaleContext gone = held.Find(c => string.Equals(c.Scale, handle, StringComparison.OrdinalIgnoreCase));
+            ScaleContext gone = held.Find(c => DxfDatabase.SameHandle(c.Scale, handle));
 
             // The attributes of an INSERT lose the scale with it, those that are shown at it and at another.
             if (_item.Type == "INSERT")

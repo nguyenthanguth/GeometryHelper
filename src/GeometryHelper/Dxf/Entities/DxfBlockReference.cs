@@ -2614,7 +2614,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfItem item in block.File.TableItems("BLOCK_RECORD"))
             {
-                if (string.Equals(item.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                if (DxfDatabase.SameHandle(item.Handle, handle))
                 {
                     DxfBlockTableRecord dynamic = Resolve(
                         block.File,

@@ -85,8 +85,9 @@ seen from above, as AutoCAD draws a mirrored arc. On the floor that extrusion tu
 ARC of radius 10 about the origin from 0 to 90 degrees is the clockwise `GeoArc2` from (-10, 0) to (0, 10), from pi - a
 to pi - b, starting where the arc read in space starts; a polyline's bulges are negated and its vertices kept in their
 order; a part of an ELLIPSE and a SPLINE keep the direction of the file; and the points are those ezdxf works out. A 2D POLYLINE stands at its
-own elevation, its group 30, whatever heights its vertices give, or at the first vertex's where it gives none: ezdxf's
-polyline at the elevation 50 is at z = 50, its vertices written at 0. A part of an ELLIPSE is a spline of rational
+own elevation, its group 30, whatever heights its vertices give, and at 0 where it gives none, as AutoCAD 2021 reads it: a
+polyline at the elevation 50 is at z = 50, its vertices written at 0, and one whose header has no group 30, its vertices
+at 25, is at z = 0. A part of an ELLIPSE is a spline of rational
 quadratic pieces of at most a quarter turn of its eccentric angle, each the stretched image of the arc
 `GeoSpline2.FromArc` makes, so every point of it is on the ellipse to rounding: a quarter of the ellipse 60 by 30 is 3
 control points, three quarters 7. A SPLINE whose knots are not clamped, as AutoCAD writes a closed one, is clamped by

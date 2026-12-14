@@ -191,7 +191,7 @@ namespace GeometryHelper.Dxf
                     if (
                         entity is DxfPdfUnderlay underlay
                         && !entity.IsErased
-                        && string.Equals(underlay.DefinitionHandle, Handle, StringComparison.OrdinalIgnoreCase)
+                        && DxfDatabase.SameHandle(underlay.DefinitionHandle, Handle)
                     )
                     {
                         count++;
@@ -222,7 +222,7 @@ namespace GeometryHelper.Dxf
                     {
                         if (
                             entity is DxfPdfUnderlay underlay
-                            && string.Equals(underlay.DefinitionHandle, Handle, StringComparison.OrdinalIgnoreCase)
+                            && DxfDatabase.SameHandle(underlay.DefinitionHandle, Handle)
                         )
                         {
                             showing.Add(entity);
@@ -328,7 +328,7 @@ namespace GeometryHelper.Dxf
 
             if (
                 !(root.GetAt(DictionaryName) is DxfDBDictionary current)
-                || string.Equals(legacy.Handle, current.Handle, StringComparison.OrdinalIgnoreCase)
+                || DxfDatabase.SameHandle(legacy.Handle, current.Handle)
             )
             {
                 return;
