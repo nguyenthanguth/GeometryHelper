@@ -503,6 +503,7 @@ namespace GeometryHelper.Dxf
             bool embedded = false;
             bool anonymousBlock = false;
             bool own = false;
+            bool acadData = false;
             bool dimensionStyleData = false;
             var flags = new List<string>(2);
             string handleOf = HandleOf(record);
@@ -604,14 +605,20 @@ namespace GeometryHelper.Dxf
 
                     // The overrides of a dimension from R14 and before name an arrowhead's block by its name already (1070 of 5, 6 or 7, then
                     // a 1000): R12 names it as the block is, cleaned. Only a 1070 that is followed by a 1000 is such a variable: the value
-                    // of another one is followed by the next variable or by the "}".
+                    // of another one is followed by the next variable or by the "}". Only AutoCAD's own data (1001 ACAD) holds them, from
+                    // its "DSTYLE" to the "}" that closes it: another application's strings are its own.
                     if (group.Code == 1001)
                     {
+                        acadData = string.Equals(group.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase);
                         dimensionStyleData = false;
                     }
-                    else if (group.Code == 1000 && group.Value.Trim() == "DSTYLE")
+                    else if (acadData && group.Code == 1000 && group.Value.Trim() == "DSTYLE")
                     {
                         dimensionStyleData = true;
+                    }
+                    else if (group.Code == 1002 && group.Value.Trim() == "}")
+                    {
+                        dimensionStyleData = false;
                     }
 
                     if (

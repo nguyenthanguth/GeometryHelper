@@ -249,6 +249,27 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void AnotherApplicationsDataLikeTheOverrides_IsKeptAsItIs()
+        {
+            DxfDatabase database = DrawingOfADimensionOverridingThreeArrows();
+            DxfDimension dim = database.ModelSpace.OfType<DxfDimension>().Single();
+            dim.XData = new[]
+            {
+                new DxfTypedValue(1001, "MYAPP"),
+                new DxfTypedValue(1000, "DSTYLE"),
+                new DxfTypedValue(1002, "{"),
+                new DxfTypedValue(1070, "5"),
+                new DxfTypedValue(1000, "my value"),
+                new DxfTypedValue(1002, "}"),
+            };
+
+            string text = SaveR12(database).Replace("\r", string.Empty);
+
+            Assert.Contains("\nMYAPP\n", text);
+            Assert.Contains("\n1000\nmy value\n", text);
+        }
+
+        [Fact]
         public void ADimensionOverridingItsArrowsByName_NamesThemAsTheBlocksAre()
         {
             string[] lines = DrawingOfADimensionOverridingThreeArrows()
