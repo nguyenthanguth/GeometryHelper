@@ -95,7 +95,9 @@ namespace GeometryHelper.Dxf
                 IsFixable,
                 ObjectType,
                 EntryName,
-                Kind == DxfRepairKind.BadOwner ? TargetHandle : null
+                Kind == DxfRepairKind.BadOwner ? TargetHandle : null,
+                null,
+                BlockPath
             );
 
         /// <summary>Gives the message.</summary>

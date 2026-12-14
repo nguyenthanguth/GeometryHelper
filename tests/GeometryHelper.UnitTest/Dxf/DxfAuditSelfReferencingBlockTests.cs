@@ -482,5 +482,30 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Equal(0, db.Audit(true).Count);
         }
+
+        [Fact]
+        public void AFindingGivenAsItStands_KeepsItsBlockPath()
+        {
+            var fixedLoop = new DxfRepair(
+                DxfRepairKind.SelfReferencingBlock,
+                "Blocks are self referencing.",
+                0,
+                "B1",
+                true,
+                DxfRepairAction.Fixed,
+                true,
+                "INSERT",
+                null,
+                null,
+                null,
+                new[] { "A", "B", "A" }
+            );
+
+            DxfRepair asFound = fixedLoop.NotFixed();
+
+            Assert.False(asFound.IsFixed);
+            Assert.Equal(DxfRepairAction.Reported, asFound.Action);
+            Assert.Equal(new[] { "A", "B", "A" }, asFound.BlockPath.ToArray());
+        }
     }
 }
