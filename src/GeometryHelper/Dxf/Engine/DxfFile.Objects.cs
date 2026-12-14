@@ -950,7 +950,7 @@ namespace GeometryHelper.Dxf
         /// space (the item of a moved entity is a new one, though its handle is kept), so that what is kept of items read before
         /// is known to be out of date.
         /// </summary>
-        internal int RemovedCount => (_removed?.Count ?? 0) + _moved;
+        internal int RemovedCount => (_removed?.Count ?? 0) + _moved + _unerased;
 
         private int _moved;
 

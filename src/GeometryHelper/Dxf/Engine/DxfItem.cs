@@ -592,6 +592,44 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// The entity that stood before this one in its space when it was taken out of the list of the space (itself taken out or
+        /// not), kept so that an entity erased comes back to its place; null where it stood first or where <see cref="AfterKnown"/>
+        /// is false.
+        /// </summary>
+        internal DxfItem After
+        {
+            get => _extras == null ? null : _extras.After;
+            private set => Extra().After = value;
+        }
+
+        /// <summary>
+        /// The record of the file an entity brought back by <see cref="DxfDatabase.UneraseObjects"/> was read from, whose place it
+        /// was written in again; -1 for any other.
+        /// </summary>
+        internal int OriginSlot
+        {
+            get => _extras == null || _extras.OriginPlusOne == 0 ? -1 : _extras.OriginPlusOne - 1;
+            set => Extra().OriginPlusOne = value + 1;
+        }
+
+        /// <summary>The item an entity erased was brought back as; null where it was not, or as long as the item is the entity's.</summary>
+        internal DxfItem ReplacedBy
+        {
+            get => _extras == null ? null : _extras.ReplacedBy;
+            set => Extra().ReplacedBy = value;
+        }
+
+        /// <summary>Whether <see cref="After"/> was noted: the space has dropped the entity from its list.</summary>
+        internal bool AfterKnown => _extras != null && _extras.AfterKnown;
+
+        /// <summary>Notes the entity that stood before this one in the list of its space as it is dropped from it.</summary>
+        internal void NoteAfter(DxfItem before)
+        {
+            After = before;
+            Extra().AfterKnown = true;
+        }
+
         /// <summary>The space of the drawing the entity is in, to be removed from; null for one of paper space or a block.</summary>
         internal DxfSpace Space { get; set; }
 
@@ -730,6 +768,10 @@ namespace GeometryHelper.Dxf
             internal List<KeyValuePair<string, DxfItem>> CopiedContexts;
             internal string KeptImageDef;
             internal DxfFile.Piece Piece;
+            internal DxfItem After;
+            internal bool AfterKnown;
+            internal int OriginPlusOne;
+            internal DxfItem ReplacedBy;
         }
 
         /// <summary>

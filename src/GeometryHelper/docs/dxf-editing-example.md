@@ -167,6 +167,23 @@ of the picture `*D1` ezdxf drew for it: its 4 lines, its two arrows (INSERTs of 
 of definition, in no file until they are appended. The picture is the one drawn last: the text in it is still 2.5 high, the
 style's 3.5 not drawn into it.
 
+## Erase an entity, and bring it back
+
+```csharp
+string handle = copy.Handle;
+copy.Erase();
+sheet.UneraseObjects(new DxfEntity[] { copy });
+Console.WriteLine(copy.IsErased + " " + (copy.Handle == handle));
+```
+
+`UneraseObjects` is AutoCAD's OOPS: the entity comes back with its own handle where it stood in the block it was erased from,
+listed again by the GROUPs that listed it and held again by the reactor lists of what it was tied to (an associative
+hatch by its boundary), with the extension dictionary and the other objects that went with it written again, whether the
+drawing was saved in between or not. `copy` is the same object, not erased any more, and it prints `False True`. Give it
+every entity erased together in one call, which reads the drawing once. It refuses an entity whose layer, block or style was purged
+since (`UneraseRefusal` says which), and `ForgetUnerase` lets go of what the drawing keeps to bring entities back, for a program
+that never does.
+
 ## Save
 
 ```csharp

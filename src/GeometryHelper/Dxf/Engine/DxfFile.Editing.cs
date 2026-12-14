@@ -2595,6 +2595,8 @@ namespace GeometryHelper.Dxf
                 Retire(record);
             }
 
+            Rooted(records);
+
             if (item.First < 0)
             {
                 if (item.Home.Remove(item.Piece) && _usage != null)
@@ -3617,12 +3619,13 @@ namespace GeometryHelper.Dxf
                         {
                             now = null;
 
-                            if (!OwnedBy(record, gone, out ulong handle))
+                            if (!OwnedBy(record, gone, out ulong handle, out ulong ownedBy))
                             {
                                 return false;
                             }
 
                             ObjectGone(handle, record);
+                            TookObject(ownedBy, handle, record);
                             gone.Add(handle);
                             owned++;
                             more = true;
@@ -3676,9 +3679,10 @@ namespace GeometryHelper.Dxf
         private HashSet<string> _leftSaid;
 
         /// <summary>Whether a record is an object owned by something removed (its first 330 outside the groups of the applications), and its handle.</summary>
-        private bool OwnedBy(Rec record, HashSet<ulong> gone, out ulong handle)
+        private bool OwnedBy(Rec record, HashSet<ulong> gone, out ulong handle, out ulong ownedBy)
         {
             handle = 0;
+            ownedBy = 0;
             bool own = false;
             bool hasOwner = false;
             ulong owner = 0;
@@ -3726,6 +3730,7 @@ namespace GeometryHelper.Dxf
 
                 if (own && hasOwner)
                 {
+                    ownedBy = owner;
                     return gone.Contains(owner);
                 }
             }
@@ -3745,6 +3750,9 @@ namespace GeometryHelper.Dxf
             int open = -1;
             int kept = 0;
             int taken = 0;
+            int[] instances = null;
+            ulong holder = 0;
+            bool holderKnown = false;
 
             for (int i = 1; i < pairs.Count; i++)
             {
@@ -3783,6 +3791,15 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                TakenKind kind = KindAt(record, pair.Code, braced, reactors);
+                int ordinal = 0;
+
+                if (kind != TakenKind.None)
+                {
+                    instances = instances ?? new int[Kinds];
+                    ordinal = instances[(int)kind]++;
+                }
+
                 bool pointer =
                     (pair.Code >= 320 && pair.Code <= 369)
                     || (pair.Code >= 390 && pair.Code <= 399)
@@ -3804,10 +3821,12 @@ namespace GeometryHelper.Dxf
                 {
                     drop[i] = true;
                     taken++;
+                    Took(record, ref holder, ref holderKnown, kind, ordinal, handle, pair.Start, pair.End);
                 }
                 else if (!braced && record.Type == "GROUP" && pair.Code == 340)
                 {
                     drop[i] = true;
+                    Took(record, ref holder, ref holderKnown, kind, ordinal, handle, pair.Start, pair.End);
                 }
                 else if (!braced && record.Type == "SORTENTSTABLE" && pair.Code == 331)
                 {
@@ -3819,11 +3838,16 @@ namespace GeometryHelper.Dxf
                         next++;
                     }
 
+                    int taken331 = pair.End;
+
                     if (next < pairs.Count && pairs[next].Code == 5)
                     {
                         drop[next] = true;
+                        taken331 = pairs[next].End;
                         i = next;
                     }
+
+                    Took(record, ref holder, ref holderKnown, kind, ordinal, handle, pair.Start, taken331);
                 }
                 else if (
                     !braced
@@ -3839,10 +3863,15 @@ namespace GeometryHelper.Dxf
                         prev--;
                     }
 
+                    int takenFrom = pair.Start;
+
                     if (prev > 0 && pairs[prev].Code == 3)
                     {
                         drop[prev] = true;
+                        takenFrom = pairs[prev].Start;
                     }
+
+                    Took(record, ref holder, ref holderKnown, kind, ordinal, handle, takenFrom, pair.End);
                 }
                 else
                 {
