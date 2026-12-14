@@ -256,7 +256,7 @@ namespace GeometryHelper.Core
         /// A regular polygon of a radius about the origin, counter-clockwise, with enough sides that no side
         /// strays further than a chord tolerance from the circle.
         /// </summary>
-        internal static GeoPolygon2 Circle(double radius, double chordTolerance)
+        internal static GeoPolygon2 Circle(double radius, double chordTolerance, Tolerance tolerance)
         {
             Guard.Positive(radius, nameof(radius), "A radius has to be a positive number.");
 
@@ -269,7 +269,7 @@ namespace GeometryHelper.Core
                 corners[i] = new GeoPoint2(radius * Math.Cos(angle), radius * Math.Sin(angle));
             }
 
-            return new GeoPolygon2(corners);
+            return new GeoPolygon2(corners, Tolerance.ForBuilding(tolerance));
         }
 
         private static GeoPoint3[] Section(

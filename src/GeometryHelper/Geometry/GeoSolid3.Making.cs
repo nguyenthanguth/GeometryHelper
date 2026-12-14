@@ -261,7 +261,7 @@ namespace GeometryHelper.Geometry
             GeoPolylineArc3 path,
             double chordTolerance,
             Tolerance tolerance
-        ) => Sweep3.Sweep(profile, Vertices(path, chordTolerance), null, tolerance);
+        ) => Sweep3.Sweep(profile, Vertices(path, chordTolerance, tolerance), null, tolerance);
 
         /// <summary>
         /// Makes the body a profile sweeps out carried along a chain with bends, standing a given way up, using
@@ -294,7 +294,7 @@ namespace GeometryHelper.Geometry
             double chordTolerance,
             GeoVector3 up,
             Tolerance tolerance
-        ) => Sweep3.Sweep(profile, Vertices(path, chordTolerance), up, tolerance);
+        ) => Sweep3.Sweep(profile, Vertices(path, chordTolerance, tolerance), up, tolerance);
 
         /// <summary>
         /// Makes a round bar along a chain, using the default tolerance.
@@ -316,7 +316,7 @@ namespace GeometryHelper.Geometry
         /// <exception cref="ArgumentException">Thrown when the path has no length or turns back on itself, or the path has a coordinate that is not a finite number.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the chord tolerance would cut one curve into more than 1 048 576 pieces.</exception>
         public static GeoSolid3 Pipe(GeoPolyline3 path, double radius, double chordTolerance, Tolerance tolerance) =>
-            Sweep3.Sweep(Sweep3.Circle(radius, chordTolerance), Vertices(path), null, tolerance);
+            Sweep3.Sweep(Sweep3.Circle(radius, chordTolerance, tolerance), Vertices(path), null, tolerance);
 
         /// <summary>
         /// Makes a bent round bar along a chain with bends, using the default tolerance.
@@ -339,7 +339,12 @@ namespace GeometryHelper.Geometry
         /// <exception cref="ArgumentException">Thrown when the path has no length or turns back on itself, or the path has a coordinate that is not a finite number.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the chord tolerance would cut one curve into more than 1 048 576 pieces.</exception>
         public static GeoSolid3 Pipe(GeoPolylineArc3 path, double radius, double chordTolerance, Tolerance tolerance) =>
-            Sweep3.Sweep(Sweep3.Circle(radius, chordTolerance), Vertices(path, chordTolerance), null, tolerance);
+            Sweep3.Sweep(
+                Sweep3.Circle(radius, chordTolerance, tolerance),
+                Vertices(path, chordTolerance, tolerance),
+                null,
+                tolerance
+            );
 
         /// <summary>
         /// Makes the body a profile sweeps out turned round an axis, using the default tolerance.
@@ -388,7 +393,8 @@ namespace GeometryHelper.Geometry
 
         private static System.Collections.Generic.IReadOnlyList<GeoPoint3> Vertices(
             GeoPolylineArc3 path,
-            double chordTolerance
+            double chordTolerance,
+            Tolerance tolerance
         )
         {
             if (path == null)
@@ -396,7 +402,7 @@ namespace GeometryHelper.Geometry
                 throw new ArgumentNullException(nameof(path));
             }
 
-            return path.ToPolyline3(chordTolerance).Vertices;
+            return path.ToPolyline3(chordTolerance, Tolerance.ForBuilding(tolerance)).Vertices;
         }
 
         #endregion

@@ -884,7 +884,17 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="segmentCount">How many pieces the chain should have; at least one.</param>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when fewer than one piece is asked for.</exception>
-        public GeoPolyline3 ToPolyline(int segmentCount)
+        public GeoPolyline3 ToPolyline(int segmentCount) => ToPolyline(segmentCount, Tolerance.Global);
+
+        /// <summary>
+        /// Approximates the arc as a chain with a given number of pieces, a point going only where it lands further than a
+        /// tolerance from the one kept before it.
+        /// </summary>
+        /// <remarks>
+        /// For a body swept along a curve at a tolerance of its own: the public form merges within the global tolerance, so
+        /// that pieces shorter than it are not kept.
+        /// </remarks>
+        internal GeoPolyline3 ToPolyline(int segmentCount, Tolerance tolerance)
         {
             Internal.Tessellation.RequireSegmentCount(segmentCount, 1);
 
@@ -895,7 +905,7 @@ namespace GeometryHelper.Geometry
                 points[i] = GetPointAtParameter((double)i / segmentCount);
             }
 
-            return new GeoPolyline3(points);
+            return new GeoPolyline3(points, tolerance);
         }
 
         #endregion

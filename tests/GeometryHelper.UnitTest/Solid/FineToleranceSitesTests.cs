@@ -149,6 +149,11 @@ namespace GeometryHelper.UnitTest.Solid
                 0.95 * 2.5E-7 * 2.0 * Math.PI * 1.25E-3,
                 2.5E-7 * 2.0 * Math.PI * 1.25E-3
             );
+
+            // Four sides to every step of a whole turn, and none of them lost to the global tolerance.
+            int steps = Internal.Tessellation.SegmentsForArc(1.5E-3, 2.0 * Math.PI, 1E-5);
+            Assert.Equal(4 * steps, ring.Faces.Count);
+            Assert.True(ring.IsClosed(Fine));
         }
 
         [Fact]
@@ -299,6 +304,63 @@ namespace GeometryHelper.UnitTest.Solid
 
             Assert.Equal(3, chain.VertexCount);
             Assert.Equal(2.0, chain.Length, 12);
+        }
+
+        [Fact]
+        public void ABarOfARadiusOfThreeTenthsOfAThousandthAlongAStraightPath_PipedAtAMillionth_HasItsVolume()
+        {
+            GeoPolyline3 path = new GeoPolyline3(new[] { GeoPoint3.Origin, new GeoPoint3(0, 0, 2E-3) }, Fine);
+
+            GeoSolid3 bar = GeoSolid3.Pipe(path, 3E-4, 0.0, Fine);
+
+            // A polygon of about fifty sides in a circle: a little under pi r squared.
+            double circle = Math.PI * 3E-4 * 3E-4 * 2E-3;
+            Assert.InRange(bar.GetVolume(Fine), 0.98 * circle, circle);
+        }
+
+        [Fact]
+        public void ABarOfARadiusOfThreeTenthsOfAThousandthAlongAStraightChainOfArcs_PipedAtAMillionth_HasItsVolume()
+        {
+            GeoPolylineArc3 path = new GeoPolylineArc3(
+                new[] { GeoPoint3.Origin, new GeoPoint3(0, 0, 2E-3) },
+                null,
+                null,
+                Fine
+            );
+
+            GeoSolid3 bar = GeoSolid3.Pipe(path, 3E-4, 1E-5, Fine);
+
+            double circle = Math.PI * 3E-4 * 3E-4 * 2E-3;
+            // A polygon of 12 sides in the circle: about 0.95 of pi r squared.
+            Assert.InRange(bar.GetVolume(Fine), 0.9 * circle, circle);
+        }
+
+        [Fact]
+        public void ASquareHalfAThousandthWide_SweptAlongABendOfARadiusOfAThousandthAtAMillionth_HasItsVolume()
+        {
+            GeoPolygon2 profile = new GeoPolygon2(
+                new[]
+                {
+                    new GeoPoint2(-2.5E-4, -2.5E-4),
+                    new GeoPoint2(2.5E-4, -2.5E-4),
+                    new GeoPoint2(2.5E-4, 2.5E-4),
+                    new GeoPoint2(-2.5E-4, 2.5E-4),
+                },
+                Fine
+            );
+
+            // A half turn of a radius of a thousandth in the XY plane: 3.14E-3 long, cut into chords of under 0.0003.
+            GeoPolylineArc3 path = new GeoPolylineArc3(
+                new[] { GeoPoint3.Origin, new GeoPoint3(2E-3, 0, 0) },
+                new[] { 1.0, 0.0 },
+                new[] { GeoVector3.ZAxis, GeoVector3.ZAxis },
+                Fine
+            );
+
+            GeoSolid3 bar = GeoSolid3.Sweep(profile, path, 1E-5, Fine);
+
+            double reach = 2.5E-7 * Math.PI * 1E-3;
+            Assert.InRange(bar.GetVolume(Fine), 0.9 * reach, 1.01 * reach);
         }
     }
 }
