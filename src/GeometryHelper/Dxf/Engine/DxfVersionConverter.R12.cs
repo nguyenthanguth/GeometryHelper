@@ -276,9 +276,11 @@ namespace GeometryHelper.Dxf
             "DIMSTYLE",
         };
 
-        // The groups that name a symbol in each record: R12 writes names in capitals.
+        // The groups that name a symbol in each record: R12 writes names in capitals. In a DIMSTYLE 5, 6 and 7 name the blocks of the
+        // arrowheads (group 5 is a handle in any other record).
         private static bool IsName(string type, int code) =>
             code == 8
+            || (code == 5 && type == "DIMSTYLE")
             || code == 6
             || code == 7
             || (code == 2 && type != "SHAPE" && type != "ATTDEF" && type != "ATTRIB")
@@ -412,11 +414,13 @@ namespace GeometryHelper.Dxf
                 ? unique
                 : CleanR12Name(name, kind == "APPID");
 
-        /// <summary>The kind of symbol a group names in a record: LAYER for 8, LTYPE for 6, STYLE for 7, and for 2 and 3 that of the record; null for none.</summary>
+        /// <summary>The kind of symbol a group names in a record: LAYER for 8, LTYPE for 6, STYLE for 7 (BLOCK for 5, 6 and 7 of a DIMSTYLE), and for 2 and 3 that of the record; null for none.</summary>
         private static string NameKind(string type, int code)
         {
             switch (code)
             {
+                case 5:
+                    return type == "DIMSTYLE" ? "BLOCK" : null;
                 case 8:
                     return "LAYER";
                 case 6:
@@ -499,6 +503,8 @@ namespace GeometryHelper.Dxf
             bool embedded = false;
             bool anonymousBlock = false;
             bool own = false;
+            bool acadData = false;
+            bool dimensionStyleData = false;
             var flags = new List<string>(2);
             string handleOf = HandleOf(record);
 
@@ -593,6 +599,41 @@ namespace GeometryHelper.Dxf
                             made.Groups.Add(new Group(1000, block));
                         }
 
+                        i++;
+                        continue;
+                    }
+
+                    // The overrides of a dimension from R14 and before name an arrowhead's block by its name already (1070 of 5, 6 or 7, then
+                    // a 1000): R12 names it as the block is, cleaned. Only a 1070 that is followed by a 1000 is such a variable: the value
+                    // of another one is followed by the next variable or by the "}". Only AutoCAD's own data (1001 ACAD) holds them, from
+                    // its "DSTYLE" to the "}" that closes it: another application's strings are its own.
+                    if (group.Code == 1001)
+                    {
+                        acadData = string.Equals(group.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase);
+                        dimensionStyleData = false;
+                    }
+                    else if (acadData && group.Code == 1000 && group.Value.Trim() == "DSTYLE")
+                    {
+                        dimensionStyleData = true;
+                    }
+                    else if (group.Code == 1002 && group.Value.Trim() == "}")
+                    {
+                        dimensionStyleData = false;
+                    }
+
+                    if (
+                        type == "DIMENSION"
+                        && dimensionStyleData
+                        && group.Code == 1070
+                        && i + 1 < record.Groups.Count
+                        && record.Groups[i + 1].Code == 1000
+                        && Number(group.Value, out int arrowVariable)
+                        && arrowVariable >= 5
+                        && arrowVariable <= 7
+                    )
+                    {
+                        made.Groups.Add(group);
+                        made.Groups.Add(new Group(1000, R12Name(record.Groups[i + 1].Value, "BLOCK")));
                         i++;
                         continue;
                     }
