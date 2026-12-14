@@ -302,6 +302,19 @@ namespace GeometryHelper
         internal double EqualAngleSin { get; }
 
         /// <summary>
+        /// The tolerance a shape is built at where the work is done at another: the work's where its point tolerance is
+        /// finer than the global one, so that a leg or a side of half a thousandth is a leg or a side at a tolerance of a
+        /// millionth, and the global one otherwise, as the public constructors build.
+        /// </summary>
+        /// <param name="work">The tolerance the operation was asked to work at.</param>
+        internal static Tolerance ForBuilding(Tolerance work)
+        {
+            Tolerance global = Global;
+
+            return work.EqualPoint < global.EqualPoint ? work : global;
+        }
+
+        /// <summary>
         /// Compares two tolerance instances exactly.
         /// </summary>
         public bool Equals(Tolerance other)

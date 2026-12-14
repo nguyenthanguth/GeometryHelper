@@ -237,6 +237,10 @@ namespace GeometryHelper.Core
         /// <exception cref="ArgumentNullException">Thrown when the chain is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the distance is not a positive finite number.</exception>
         /// <exception cref="ArgumentException">Thrown when the end leg has no length to carry on along.</exception>
+        /// <remarks>
+        /// At a tolerance finer than <see cref="Tolerance.Global"/> the chain is built at that tolerance: a chain of two legs of
+        /// 0.0005, carried on by 0.0005 at a millionth, keeps its three vertices, where the global tolerance would merge them.
+        /// </remarks>
         public static GeoPolyline2 Extend(GeoPolyline2 chain, double distance, LineEnd end, Tolerance tolerance)
         {
             if (chain == null)
@@ -253,7 +257,7 @@ namespace GeometryHelper.Core
 
             vertices[tip] = Carried(vertices[inner], vertices[tip], distance, tolerance);
 
-            return new GeoPolyline2(vertices);
+            return new GeoPolyline2(vertices, Tolerance.ForBuilding(tolerance));
         }
 
         /// <summary>

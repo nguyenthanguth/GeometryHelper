@@ -658,7 +658,17 @@ namespace GeometryHelper.Geometry
         /// pieces. The chain merges points closer together than the point tolerance, so chords shorter than that are not kept,
         /// as for <see cref="GeoPolylineArc2.Flatten(double)"/>; the writers keep every chord.
         /// </remarks>
-        public GeoPolyline3 ToPolyline3(double chordTolerance)
+        public GeoPolyline3 ToPolyline3(double chordTolerance) => ToPolyline3(chordTolerance, Tolerance.Global);
+
+        /// <summary>
+        /// Samples the chain as a straight one, a point going only where it lands further than a tolerance from the one kept
+        /// before it.
+        /// </summary>
+        /// <remarks>
+        /// For a body swept along the chain at a tolerance of its own: the public form merges within the global tolerance, so
+        /// that chords shorter than it are not kept.
+        /// </remarks>
+        internal GeoPolyline3 ToPolyline3(double chordTolerance, Tolerance tolerance)
         {
             if (double.IsNaN(chordTolerance) || chordTolerance <= 0.0)
             {
@@ -680,7 +690,8 @@ namespace GeometryHelper.Geometry
                     continue;
                 }
 
-                GeoPolyline3 sampled = edge.ToArc().ToPolylineByChordTolerance(chordTolerance);
+                GeoArc3 arc = edge.ToArc();
+                GeoPolyline3 sampled = arc.ToPolylineByChordTolerance(chordTolerance, tolerance);
 
                 for (int j = 1; j < sampled.VertexCount; j++)
                 {
@@ -688,7 +699,7 @@ namespace GeometryHelper.Geometry
                 }
             }
 
-            return new GeoPolyline3(points);
+            return new GeoPolyline3(points, tolerance);
         }
 
         /// <summary>

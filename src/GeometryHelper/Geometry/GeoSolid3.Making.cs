@@ -18,7 +18,7 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="profile">The polygon; it is one end of the body.</param>
         /// <param name="direction">How far and which way the profile moves; any way out of its plane.</param>
-        /// <param name="tolerance">The tolerance deciding whether the direction leaves the plane.</param>
+        /// <param name="tolerance">The tolerance deciding whether the direction leaves the plane. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards whichever way round the profile was drawn.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the profile is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the direction lies in the plane of the profile.</exception>
@@ -44,7 +44,7 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="profile">The face; it is one end of the body.</param>
         /// <param name="direction">How far and which way the face moves; any way out of its plane.</param>
-        /// <param name="tolerance">The tolerance deciding whether the direction leaves the plane.</param>
+        /// <param name="tolerance">The tolerance deciding whether the direction leaves the plane. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the profile is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the direction lies in the plane of the face.</exception>
@@ -65,7 +65,7 @@ namespace GeometryHelper.Geometry
         /// <param name="profile">The profile, drawn in the XY plane of the placement.</param>
         /// <param name="placement">Where the profile stands; the body runs along its Z axis.</param>
         /// <param name="length">How far along Z; negative runs the other way.</param>
-        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="tolerance">The tolerance. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the profile is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the length is too short to sweep out any volume, or the profile or the placement has a coordinate that is not a finite number.</exception>
@@ -97,7 +97,7 @@ namespace GeometryHelper.Geometry
         /// <param name="profile">The face, drawn in the XY plane of the placement.</param>
         /// <param name="placement">Where the face stands; the body runs along its Z axis.</param>
         /// <param name="length">How far along Z; negative runs the other way.</param>
-        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="tolerance">The tolerance. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the profile is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the length is too short to sweep out any volume, or the profile or the placement has a coordinate that is not a finite number.</exception>
@@ -128,7 +128,7 @@ namespace GeometryHelper.Geometry
         /// <param name="placement">Where the loop stands; the body runs along its Z axis.</param>
         /// <param name="length">How far along Z; negative runs the other way.</param>
         /// <param name="chordTolerance">The largest gap allowed between a chord and its arc; nought picks one from the radius.</param>
-        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="tolerance">The tolerance. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the profile is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the length is too short to sweep out any volume, or the profile or the placement has a coordinate that is not a finite number.</exception>
@@ -179,7 +179,7 @@ namespace GeometryHelper.Geometry
         /// <param name="end">The centre of the other.</param>
         /// <param name="radius">The radius.</param>
         /// <param name="segments">How many sides the section has; three or more.</param>
-        /// <param name="tolerance">The tolerance deciding whether the two ends are one.</param>
+        /// <param name="tolerance">The tolerance deciding whether the two ends are one. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius is not positive or there are fewer than three sides.</exception>
         /// <exception cref="ArgumentException">Thrown when the two ends are the same point, or either is not a finite one.</exception>
@@ -204,7 +204,7 @@ namespace GeometryHelper.Geometry
         /// up — the world's up where the path allows it.
         /// </param>
         /// <param name="path">The chain the section is carried along.</param>
-        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="tolerance">The tolerance. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <remarks>
         /// The section stands square to the path at either end, and at each bend lies on the plane halving it,
@@ -230,7 +230,7 @@ namespace GeometryHelper.Geometry
         /// <param name="profile">The section, drawn about the origin; its Y stands along <paramref name="up"/>.</param>
         /// <param name="path">The chain the section is carried along.</param>
         /// <param name="up">Which way the section's Y points at the start; any way not along the path.</param>
-        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="tolerance">The tolerance. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the profile or the path is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the path has no length or turns back on itself, or the up direction runs along it, or the profile or the path has a coordinate that is not a finite number.</exception>
@@ -250,18 +250,18 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="profile">The section, drawn about the origin, its Y up where the path allows it.</param>
         /// <param name="path">The chain, such as the centre line of a bent bar.</param>
-        /// <param name="chordTolerance">The largest gap allowed between a chord and its bend; nought picks one from the radius.</param>
-        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="chordTolerance">The largest gap allowed between a chord and its bend; it must be above nought.</param>
+        /// <param name="tolerance">The tolerance. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the profile or the path is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the path has no length or turns back on itself, or the profile or the path has a coordinate that is not a finite number.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the chord tolerance would cut one curve into more than 1 048 576 pieces.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the chord tolerance is not above nought or would cut one curve into more than 1 048 576 pieces.</exception>
         public static GeoSolid3 Sweep(
             GeoPolygon2 profile,
             GeoPolylineArc3 path,
             double chordTolerance,
             Tolerance tolerance
-        ) => Sweep3.Sweep(profile, Vertices(path, chordTolerance), null, tolerance);
+        ) => Sweep3.Sweep(profile, Vertices(path, chordTolerance, tolerance), null, tolerance);
 
         /// <summary>
         /// Makes the body a profile sweeps out carried along a chain with bends, standing a given way up, using
@@ -281,20 +281,20 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="profile">The section, drawn about the origin; its Y stands along <paramref name="up"/>.</param>
         /// <param name="path">The chain.</param>
-        /// <param name="chordTolerance">The largest gap allowed between a chord and its bend; nought picks one from the radius.</param>
+        /// <param name="chordTolerance">The largest gap allowed between a chord and its bend; it must be above nought.</param>
         /// <param name="up">Which way the section's Y points at the start; any way not along the path.</param>
-        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="tolerance">The tolerance. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the profile or the path is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the path has no length or turns back on itself, or the up direction runs along it, or the profile or the path has a coordinate that is not a finite number.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the chord tolerance would cut one curve into more than 1 048 576 pieces.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the chord tolerance is not above nought or would cut one curve into more than 1 048 576 pieces.</exception>
         public static GeoSolid3 Sweep(
             GeoPolygon2 profile,
             GeoPolylineArc3 path,
             double chordTolerance,
             GeoVector3 up,
             Tolerance tolerance
-        ) => Sweep3.Sweep(profile, Vertices(path, chordTolerance), up, tolerance);
+        ) => Sweep3.Sweep(profile, Vertices(path, chordTolerance, tolerance), up, tolerance);
 
         /// <summary>
         /// Makes a round bar along a chain, using the default tolerance.
@@ -309,14 +309,14 @@ namespace GeometryHelper.Geometry
         /// <param name="path">The centre line.</param>
         /// <param name="radius">The radius of the bar.</param>
         /// <param name="chordTolerance">The largest gap allowed between the section and its circle; nought picks one from the radius.</param>
-        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="tolerance">The tolerance. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the path is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius is not positive.</exception>
         /// <exception cref="ArgumentException">Thrown when the path has no length or turns back on itself, or the path has a coordinate that is not a finite number.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the chord tolerance would cut one curve into more than 1 048 576 pieces.</exception>
         public static GeoSolid3 Pipe(GeoPolyline3 path, double radius, double chordTolerance, Tolerance tolerance) =>
-            Sweep3.Sweep(Sweep3.Circle(radius, chordTolerance), Vertices(path), null, tolerance);
+            Sweep3.Sweep(Sweep3.Circle(radius, chordTolerance, tolerance), Vertices(path), null, tolerance);
 
         /// <summary>
         /// Makes a bent round bar along a chain with bends, using the default tolerance.
@@ -331,15 +331,20 @@ namespace GeometryHelper.Geometry
         /// </summary>
         /// <param name="path">The centre line, bends and all.</param>
         /// <param name="radius">The radius of the bar.</param>
-        /// <param name="chordTolerance">The largest gap allowed between a chord and its curve; nought picks one from the radius.</param>
-        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="chordTolerance">The largest gap allowed between a chord and its curve; it must be above nought.</param>
+        /// <param name="tolerance">The tolerance. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the path is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius is not positive.</exception>
         /// <exception cref="ArgumentException">Thrown when the path has no length or turns back on itself, or the path has a coordinate that is not a finite number.</exception>
-        /// <exception cref="ArgumentOutOfRangeException">Thrown when the chord tolerance would cut one curve into more than 1 048 576 pieces.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the chord tolerance is not above nought or would cut one curve into more than 1 048 576 pieces.</exception>
         public static GeoSolid3 Pipe(GeoPolylineArc3 path, double radius, double chordTolerance, Tolerance tolerance) =>
-            Sweep3.Sweep(Sweep3.Circle(radius, chordTolerance), Vertices(path, chordTolerance), null, tolerance);
+            Sweep3.Sweep(
+                Sweep3.Circle(radius, chordTolerance, tolerance),
+                Vertices(path, chordTolerance, tolerance),
+                null,
+                tolerance
+            );
 
         /// <summary>
         /// Makes the body a profile sweeps out turned round an axis, using the default tolerance.
@@ -362,7 +367,7 @@ namespace GeometryHelper.Geometry
         /// <param name="placement">The axis is its Y axis, through its origin.</param>
         /// <param name="angleRad">How far the profile turns, positively about Y; a whole turn is two pi and leaves no ends.</param>
         /// <param name="chordTolerance">The largest gap allowed between a facet and the true surface; nought picks one from the radius.</param>
-        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="tolerance">The tolerance. Where it is finer than the global tolerance the sides and ends are built at it: a box 0.0005 across is a box at a millionth.</param>
         /// <returns>The body, wound outwards.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the profile is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the angle is not above nought or is more than a whole turn.</exception>
@@ -388,7 +393,8 @@ namespace GeometryHelper.Geometry
 
         private static System.Collections.Generic.IReadOnlyList<GeoPoint3> Vertices(
             GeoPolylineArc3 path,
-            double chordTolerance
+            double chordTolerance,
+            Tolerance tolerance
         )
         {
             if (path == null)
@@ -396,7 +402,7 @@ namespace GeometryHelper.Geometry
                 throw new ArgumentNullException(nameof(path));
             }
 
-            return path.ToPolyline3(chordTolerance).Vertices;
+            return path.ToPolyline3(chordTolerance, Tolerance.ForBuilding(tolerance)).Vertices;
         }
 
         #endregion
