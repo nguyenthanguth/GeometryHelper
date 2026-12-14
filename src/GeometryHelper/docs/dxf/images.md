@@ -1,3 +1,4 @@
+| `SetEmbeddedDocument(document)` | the library's own: puts a document an application edited back into an embedded object: the stream `Package` becomes the bytes given (a .xlsx of 21 000 bytes in place of one of 18 000) and every other stream and sub-storage of the object's compound file keeps its bytes, name, class and times; for an older Office (.xls, .doc, .ppt) the compound file given replaces it, the object's own `\1Ole`, `\1CompObj` and `\2OlePres000` kept beside it. The compound file is written anew (the head's length, group 90 and the lines of group 310 follow), the corners and the picture are not changed: AutoCAD draws a new picture when its OLE server updates the object. Throws for a static picture, a link, an object of no Office document and bytes of another kind of file |
 # Images, PDF underlays, wipeouts and OLE objects
 
 Pictures in a drawing: an IMAGE shows a picture file by its path, a PDFUNDERLAY shows a page of a PDF file by its path, a
@@ -193,6 +194,7 @@ foreach (DxfOle2Frame frame in db.ModelSpace.OfType<DxfOle2Frame>())
     if (format == DxfOlePictureFormat.Dib) File.WriteAllBytes(frame.Handle + ".bmp", picture);
     byte[] shown = frame.GetPresentationData(out format);                    // a sheet of Excel as AutoCAD shows it
     byte[] sheet = frame.GetEmbeddedDocument(out string extension);          // its .xlsx, to open in Excel
+    frame.SetEmbeddedDocument(File.ReadAllBytes(edited));                    // the .xlsx Excel saved, put back in the object
     GeoAabb3 box = frame.GeometricExtents;                                   // (10, 20, 0) to (40, 40, 0)
 }
 

@@ -458,6 +458,59 @@ namespace GeometryHelper.Dxf
             return document;
         }
 
+        /// <summary>
+        /// Replaces the document an embedded object carries, as an application that edited it hands it back: for an object of
+        /// Office 2007 or later, the stream <c>Package</c> becomes the bytes given (a .xlsx of 21 000 bytes in place of one of
+        /// 18 000), every other stream and every sub-storage of the object's compound file kept with the same bytes, name, class
+        /// and times; for one of an older Office (.xls, .doc, .ppt), the compound file of the document given, the streams of
+        /// the old object that begin with a character from 1 to 5 (<c>\1Ole</c>, <c>\1CompObj</c>, <c>\2OlePres000</c>) and that
+        /// it lacks kept beside them. The compound file is written anew, its sectors laid out as the library lays them, and the
+        /// binary of the record (its lines of group 310, their length group 90 and the length in the head) is written to match,
+        /// the rest of the head, the corners among it, as it was. The picture the object keeps (<see cref="GetPresentationData"/>)
+        /// is not changed: AutoCAD draws a new one when the application it runs updates the object. After it,
+        /// <see cref="GetEmbeddedDocument"/> gives the bytes of the Package given, or, for an older Office, the compound file
+        /// written.
+        /// </summary>
+        /// <param name="document">The bytes of the file, as <see cref="GetEmbeddedDocument"/> gives them: a zip for an object of
+        /// Office 2007 or later, a compound file holding the stream of a workbook, document or presentation for an older one.</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/> is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the bytes are not a file of the kind the object carries (no zip, or no
+        /// compound file with the stream of its kind).</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the frame is erased, is a static picture, is linked, or carries no
+        /// document of Excel, Word or PowerPoint (<see cref="GetEmbeddedDocument"/> gives none), or its binary cannot be written
+        /// back.</exception>
+        public void SetEmbeddedDocument(byte[] document)
+        {
+            if (document == null)
+            {
+                throw new ArgumentNullException(nameof(document));
+            }
+
+            byte[] binary = Binary();
+            DxfCompoundFile file = DxfOleData.Compound(binary, out string why);
+            string extension = string.Empty;
+            byte[] was = file == null ? null : DxfOleData.Document(file, binary, out extension, out why);
+
+            if (was == null)
+            {
+                throw new InvalidOperationException(
+                    TypeAndHandle + " carries no document to replace: " + (why ?? "it holds no compound file") + "."
+                );
+            }
+
+            byte[] written = DxfOleData.WithDocument(binary, file, extension, document, out why);
+
+            if (written == null)
+            {
+                throw new ArgumentException(
+                    "The bytes are not a document the object takes: " + why + ".",
+                    nameof(document)
+                );
+            }
+
+            WriteBinary(written);
+        }
+
         #endregion
 
         #region As an entity
@@ -638,6 +691,74 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The bytes of the binary (310), all of them.</summary>
         private byte[] Binary() => DxfOleData.Binary(GetOwnGroups(0), -1);
+
+        /// <summary>
+        /// Writes the binary of the record anew: its lines of group 310 (each as long as the first was, in the case of its letters)
+        /// and its group 90, the length of the binary, where the record has one.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">Thrown when the record has no binary, or its lines of binary are not
+        /// together or not pairs of hexadecimal digits.</exception>
+        private void WriteBinary(byte[] binary)
+        {
+            var places = new List<int>();
+            IReadOnlyList<DxfTypedValue> own = Item.File.OwnGroupsOf(Item, 0, places);
+            int first = -1;
+            int last = -1;
+
+            for (int i = 0; i < own.Count; i++)
+            {
+                if (own[i].TypeCode != 310)
+                {
+                    continue;
+                }
+
+                if (first >= 0 && last != i - 1)
+                {
+                    throw new InvalidOperationException(
+                        TypeAndHandle
+                            + " has lines of binary with other groups between them, which could not be written back."
+                    );
+                }
+
+                first = first < 0 ? i : first;
+                last = i;
+            }
+
+            string line = first < 0 ? string.Empty : own[first].Value ?? string.Empty;
+
+            if (first < 0 || line.Length % 2 != 0 || DxfOleData.Digits(line) != line.Length)
+            {
+                throw new InvalidOperationException(
+                    TypeAndHandle
+                        + " has no lines of binary that are pairs of hexadecimal digits to write the binary into."
+                );
+            }
+
+            int perLine = Math.Max(1, Math.Min(127, line.Length / 2));
+            bool lower = false;
+
+            foreach (char c in line)
+            {
+                lower |= c >= 'a' && c <= 'f';
+            }
+
+            var groups = new List<KeyValuePair<int, string>>();
+
+            for (int at = 0; at < binary.Length; at += perLine)
+            {
+                string hex = BitConverter
+                    .ToString(binary, at, Math.Min(perLine, binary.Length - at))
+                    .Replace("-", string.Empty);
+                groups.Add(new KeyValuePair<int, string>(310, lower ? hex.ToLowerInvariant() : hex));
+            }
+
+            Item.File.SpliceRecord(Item, 0, places[2 * first], places[2 * last + 1], groups, false);
+
+            if (GetString(90) != null)
+            {
+                SetGroups(new KeyValuePair<int, string>(90, binary.Length.ToString(CultureInfo.InvariantCulture)));
+            }
+        }
 
         /// <summary>
         /// The own groups of a static picture of a bitmap, as AutoCAD 2021 writes one pasted in model space: the user type, its

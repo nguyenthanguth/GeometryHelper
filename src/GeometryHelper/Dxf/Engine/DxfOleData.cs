@@ -937,6 +937,113 @@ namespace GeometryHelper.Dxf
             return null;
         }
 
+        /// <summary>
+        /// The binary of an embedded object with its document replaced: the head as it was but for the length of the compound file
+        /// (its u32 at 124), the compound file written anew from the whole tree of the old one, and whatever followed the old
+        /// compound file. For a document of Office 2007 or later (a zip), the stream <c>Package</c> is the only stream changed;
+        /// for one of an older Office, the compound file of the document, to which the streams of the old object whose names begin
+        /// with a character from 1 to 5 (<c>\1Ole</c>, <c>\1CompObj</c>, <c>\2OlePres000</c>, <c>\3ObjInfo</c>) that it lacks are
+        /// added, so that the object keeps its picture. Null, with the reason, where the document is not of the kind the object
+        /// carries or the old compound file cannot be read whole.
+        /// </summary>
+        internal static byte[] WithDocument(
+            byte[] binary,
+            DxfCompoundFile file,
+            string extension,
+            byte[] document,
+            out string why
+        )
+        {
+            DxfCompoundNode tree = file.ReadTree(out why);
+
+            if (tree == null)
+            {
+                why = "its compound file cannot be read whole: " + why;
+                return null;
+            }
+
+            bool older = false;
+
+            foreach (KeyValuePair<string, string> kind in OlderOffice)
+            {
+                older |= kind.Value == extension;
+            }
+
+            if (!older)
+            {
+                if (document.Length < 4 || document[0] != (byte)'P' || document[1] != (byte)'K')
+                {
+                    why = "the document is not a zip, as the document of a " + extension + " object is";
+                    return null;
+                }
+
+                foreach (DxfCompoundNode child in tree.Children)
+                {
+                    if (!child.IsStorage && string.Equals(child.Name, "Package", StringComparison.OrdinalIgnoreCase))
+                    {
+                        child.Data = document;
+                    }
+                }
+            }
+            else
+            {
+                DxfCompoundFile replacement = DxfCompoundFile.Read(document, 0, document.Length, out why);
+                DxfCompoundNode fresh = replacement?.ReadTree(out why);
+
+                if (fresh == null)
+                {
+                    why =
+                        "the document is not a compound file as the document of a " + extension + " object is: " + why;
+                    return null;
+                }
+
+                bool holds = false;
+
+                foreach (KeyValuePair<string, string> kind in OlderOffice)
+                {
+                    holds |= kind.Value == extension && replacement.HasStream(kind.Key);
+                }
+
+                if (!holds)
+                {
+                    why = "the document holds none of the streams of a " + extension + " file";
+                    return null;
+                }
+
+                foreach (DxfCompoundNode old in tree.Children)
+                {
+                    bool has = false;
+
+                    foreach (DxfCompoundNode child in fresh.Children)
+                    {
+                        has |= string.Equals(child.Name, old.Name, StringComparison.OrdinalIgnoreCase);
+                    }
+
+                    if (!has && old.Name.Length > 0 && old.Name[0] >= '\u0001' && old.Name[0] <= '\u0005')
+                    {
+                        fresh.Children.Add(old);
+                    }
+                }
+
+                if (fresh.ClassId == Guid.Empty)
+                {
+                    fresh.ClassId = tree.ClassId;
+                }
+
+                tree = fresh;
+            }
+
+            byte[] compound = DxfCompoundFileWriter.Write(tree);
+            int counted = (int)Math.Min(DxfCompoundFile.U32(binary, 124), (uint)(binary.Length - HeadSize));
+            int tail = binary.Length - HeadSize - counted;
+            var result = new byte[HeadSize + compound.Length + tail];
+            Array.Copy(binary, 0, result, 0, HeadSize);
+            Array.Copy(BitConverter.GetBytes((uint)compound.Length), 0, result, 124, 4);
+            Array.Copy(compound, 0, result, HeadSize, compound.Length);
+            Array.Copy(binary, HeadSize + counted, result, HeadSize + compound.Length, tail);
+            return result;
+        }
+
         /// <summary>The extension of a zip of Office as the object names it: by ProgID, by its class, then by the content types of the zip; null for none.</summary>
         private static string ExtensionOfPackage(DxfCompoundFile file, byte[] package)
         {
