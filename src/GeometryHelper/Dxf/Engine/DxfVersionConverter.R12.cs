@@ -503,6 +503,7 @@ namespace GeometryHelper.Dxf
             bool embedded = false;
             bool anonymousBlock = false;
             bool own = false;
+            bool dimensionStyleData = false;
             var flags = new List<string>(2);
             string handleOf = HandleOf(record);
 
@@ -597,6 +598,35 @@ namespace GeometryHelper.Dxf
                             made.Groups.Add(new Group(1000, block));
                         }
 
+                        i++;
+                        continue;
+                    }
+
+                    // The overrides of a dimension from R14 and before name an arrowhead's block by its name already (1070 of 5, 6 or 7, then
+                    // a 1000): R12 names it as the block is, cleaned. Only a 1070 that is followed by a 1000 is such a variable: the value
+                    // of another one is followed by the next variable or by the "}".
+                    if (group.Code == 1001)
+                    {
+                        dimensionStyleData = false;
+                    }
+                    else if (group.Code == 1000 && group.Value.Trim() == "DSTYLE")
+                    {
+                        dimensionStyleData = true;
+                    }
+
+                    if (
+                        type == "DIMENSION"
+                        && dimensionStyleData
+                        && group.Code == 1070
+                        && i + 1 < record.Groups.Count
+                        && record.Groups[i + 1].Code == 1000
+                        && Number(group.Value, out int arrowVariable)
+                        && arrowVariable >= 5
+                        && arrowVariable <= 7
+                    )
+                    {
+                        made.Groups.Add(group);
+                        made.Groups.Add(new Group(1000, R12Name(record.Groups[i + 1].Value, "BLOCK")));
                         i++;
                         continue;
                     }

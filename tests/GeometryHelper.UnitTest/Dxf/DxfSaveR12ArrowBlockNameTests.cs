@@ -184,5 +184,114 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("ARROW_ONE_WITH_SPACES_AND_", style.Dimblk1.Name);
             Assert.Equal("ARROW__2__X", style.Dimblk2.Name);
         }
+
+        private static DxfDatabase DrawingOfADimensionOverridingThreeArrows()
+        {
+            var database = new DxfDatabase("AC1018");
+            var dim = new DxfRotatedDimension(
+                0.0,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(100, 0, 0),
+                new GeoPoint3(50, 20, 0),
+                string.Empty,
+                null
+            );
+            var picture = new DxfBlockTableRecord { Name = "*D" };
+            database.BlockTable.Add(picture);
+            dim.DimBlock = picture;
+            database.ModelSpace.AppendEntity(dim);
+            dim.Dimsah = true;
+            dim.Dimblk = ArrowBlock(database, "Arrow three");
+            dim.Dimblk1 = ArrowBlock(database, LongName);
+            dim.Dimblk2 = ArrowBlock(database, "Arrow {2}.x");
+            return database;
+        }
+
+        /// <summary>The names the overrides of the DIMENSION of a drawing saved as R12 give the arrowheads: the 1000 after each 1070 of 5, 6 and 7.</summary>
+        private static List<KeyValuePair<int, string>> OverrideNames(string text)
+        {
+            string[] lines = text.Replace("\r", string.Empty).Split('\n');
+            var names = new List<KeyValuePair<int, string>>();
+            bool inDimension = false;
+
+            for (int i = 0; i + 3 < lines.Length; i += 2)
+            {
+                if (lines[i].Trim() == "0")
+                {
+                    inDimension = lines[i + 1] == "DIMENSION";
+                }
+
+                if (
+                    inDimension
+                    && lines[i].Trim() == "1070"
+                    && int.TryParse(lines[i + 1].Trim(), out int variable)
+                    && variable >= 5
+                    && variable <= 7
+                    && lines[i + 2].Trim() == "1000"
+                )
+                {
+                    names.Add(new KeyValuePair<int, string>(variable, lines[i + 3]));
+                }
+            }
+
+            return names;
+        }
+
+        [Fact]
+        public void ADimensionOverridingItsArrowsByHandle_NamesThemAsTheBlocksAre()
+        {
+            List<KeyValuePair<int, string>> names = OverrideNames(SaveR12(DrawingOfADimensionOverridingThreeArrows()));
+
+            Assert.Equal(
+                new[] { "5=ARROW_THREE", "6=ARROW_ONE_WITH_SPACES_AND_", "7=ARROW__2__X" },
+                names.Select(n => n.Key + "=" + n.Value).ToArray()
+            );
+        }
+
+        [Fact]
+        public void ADimensionOverridingItsArrowsByName_NamesThemAsTheBlocksAre()
+        {
+            string[] lines = DrawingOfADimensionOverridingThreeArrows()
+                .ToText()
+                .Replace("\r", string.Empty)
+                .Split('\n');
+            var names = new Dictionary<string, string>
+            {
+                ["342"] = "Arrow three",
+                ["343"] = LongName,
+                ["344"] = "Arrow {2}.x",
+            };
+            var made = new List<string>();
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (
+                    i + 2 < lines.Length
+                    && lines[i].Trim() == "1070"
+                    && names.TryGetValue(lines[i + 1].Trim(), out string name)
+                    && lines[i + 2].Trim() == "1005"
+                )
+                {
+                    made.Add(lines[i]);
+                    made.Add((int.Parse(lines[i + 1]) - 337).ToString());
+                    made.Add("1000");
+                    made.Add(name);
+                    i += 3;
+                    continue;
+                }
+
+                made.Add(lines[i]);
+            }
+
+            string text = string.Join("\n", made);
+            Assert.Contains("\n1000\nArrow three\n", text);
+
+            List<KeyValuePair<int, string>> result = OverrideNames(SaveR12(DxfDatabase.Parse(text)));
+
+            Assert.Equal(
+                new[] { "5=ARROW_THREE", "6=ARROW_ONE_WITH_SPACES_AND_", "7=ARROW__2__X" },
+                result.Select(n => n.Key + "=" + n.Value).ToArray()
+            );
+        }
     }
 }
