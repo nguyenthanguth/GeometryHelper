@@ -1011,6 +1011,13 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
+                // An edge runs along its ellipse by a turn at most: a span of more (or one that is no number) is no edge, and
+                // measured it would take a step for every sixteenth of a turn, billions of them for a crafted file.
+                if (!(t1 - t0 <= 2.0 * Math.PI + 1E-6))
+                {
+                    throw new InvalidOperationException();
+                }
+
                 read = AcisCurve.Ellipse(centre, edgeNormal, major, ratio, t0, t1);
             }
             else

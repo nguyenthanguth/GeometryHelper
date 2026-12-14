@@ -129,13 +129,21 @@ namespace GeometryHelper.Dxf
         /// <summary>An in-place handle and/or owner edit computed for one record of a section during <see cref="RunAudit"/>.</summary>
         internal sealed class RecordEdit
         {
-            internal RecordEdit(int sectionIndex, int recordIndex)
+            internal RecordEdit(string sectionName, int sectionOrdinal, int recordIndex)
             {
-                SectionIndex = sectionIndex;
+                SectionName = sectionName;
+                SectionOrdinal = sectionOrdinal;
                 RecordIndex = recordIndex;
             }
 
-            internal int SectionIndex { get; }
+            /// <summary>
+            /// The name of the section the record is in and which of the sections of that name it is (<see cref="SectionOrdinal"/>,
+            /// 0 for the first): the section is found by them, not by its place, which a section made in the file since it was
+            /// read would shift.
+            /// </summary>
+            internal string SectionName { get; }
+
+            internal int SectionOrdinal { get; }
 
             internal int RecordIndex { get; }
 
@@ -244,7 +252,15 @@ namespace GeometryHelper.Dxf
         {
             if (!_editsByRecord.TryGetValue(record, out RecordEdit edit))
             {
-                edit = new RecordEdit(record.SectionIndex, record.RecordIndex);
+                Section section = _sections[record.SectionIndex];
+                int ordinal = 0;
+
+                for (int s = 0; s < record.SectionIndex; s++)
+                {
+                    ordinal += _sections[s].Name == section.Name ? 1 : 0;
+                }
+
+                edit = new RecordEdit(section.Name, ordinal, record.RecordIndex);
                 _editsByRecord.Add(record, edit);
                 RecordEdits.Add(edit);
             }

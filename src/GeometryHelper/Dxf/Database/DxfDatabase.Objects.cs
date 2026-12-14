@@ -433,7 +433,7 @@ namespace GeometryHelper.Dxf
                     IndexOthers();
                 }
 
-                if (!_others.TryGetValue(handle, out found))
+                if (!_others.TryGetValue(HandleKey(handle), out found))
                 {
                     return null;
                 }
@@ -453,9 +453,14 @@ namespace GeometryHelper.Dxf
 
             void Keep(string own, object found)
             {
-                if (own != null && !others.ContainsKey(own))
+                if (own != null)
                 {
-                    others.Add(own, found);
+                    string key = HandleKey(own);
+
+                    if (!others.ContainsKey(key))
+                    {
+                        others.Add(key, found);
+                    }
                 }
             }
 
@@ -503,6 +508,23 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// A handle as it is found by: trimmed and with its leading zeros left off, as a handle is a hexadecimal number and
+        /// <c>001F</c> is <c>1F</c>; letters of either case are the same where it is compared as OrdinalIgnoreCase.
+        /// </summary>
+        internal static string HandleKey(string handle)
+        {
+            string text = handle.Trim();
+
+            if (text.Length < 2 || text[0] != '0')
+            {
+                return text;
+            }
+
+            text = text.TrimStart('0');
+            return text.Length == 0 ? "0" : text;
+        }
+
+        /// <summary>
         /// The entity of a handle among those of model space, paper space and every block, letters of either case the same; null
         /// where the drawing has none of that handle, or it is erased. The entities are found by handle in one walk of the
         /// drawing, and those appended since are taken in as they are asked for: an entity appended between two questions costs
@@ -527,7 +549,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            string key = handle.Trim();
+            string key = HandleKey(handle);
 
             lock (_entitiesMade)
             {
@@ -543,7 +565,7 @@ namespace GeometryHelper.Dxf
 
                         if (own != null)
                         {
-                            _entities[own] = joined;
+                            _entities[HandleKey(own)] = joined;
                         }
                     }
                 }
@@ -580,9 +602,14 @@ namespace GeometryHelper.Dxf
                 {
                     string own = entity.Handle;
 
-                    if (own != null && !entities.ContainsKey(own))
+                    if (own != null)
                     {
-                        entities.Add(own, entity);
+                        string key = HandleKey(own);
+
+                        if (!entities.ContainsKey(key))
+                        {
+                            entities.Add(key, entity);
+                        }
                     }
                 }
             }

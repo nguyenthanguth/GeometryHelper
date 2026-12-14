@@ -834,9 +834,18 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The field as a draft to be evaluated and written again: its evaluator, code, format, children and the handles of the
-        /// objects it reads, and when it is evaluated; none of the values it kept. A child that names no FIELD is left out.
+        /// objects it reads, and when it is evaluated; none of the values it kept. A child that names no FIELD is left out,
+        /// and so is one that is the field itself or a field it stands in (a ring of fields is cut where it closes).
         /// </summary>
-        internal DxfFieldDraft ToDraft()
+        internal DxfFieldDraft ToDraft() =>
+            ToDraft(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Handle ?? string.Empty });
+
+        /// <summary>
+        /// The draft of the field, its children read through <paramref name="inside"/>, the handles of the fields it stands in: a
+        /// child that is one of them, a field that names itself or one that stands inside it, is left out, so that a ring of
+        /// fields ends.
+        /// </summary>
+        private DxfFieldDraft ToDraft(HashSet<string> inside)
         {
             var draft = new DxfFieldDraft { Evaluator = EvaluatorId, Code = GetFieldCode() };
             bool counted = false;
@@ -869,9 +878,14 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfField child in GetChildren())
             {
-                if (child != null)
+                if (child != null && (child.Handle == null || inside.Add(child.Handle)))
                 {
-                    draft.Children.Add(child.ToDraft());
+                    draft.Children.Add(child.ToDraft(inside));
+
+                    if (child.Handle != null)
+                    {
+                        inside.Remove(child.Handle);
+                    }
                 }
             }
 

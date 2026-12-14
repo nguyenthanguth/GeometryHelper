@@ -257,7 +257,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                string handle = PartValue(Marker, 330)?.Trim();
+                string handle = PartValue(Marker, 330);
                 DxfDatabase database = Item?.File.Database;
 
                 if (handle == null || database == null)
@@ -265,9 +265,18 @@ namespace GeometryHelper.Dxf
                     return null;
                 }
 
+                handle = DxfDatabase.HandleKey(handle);
+
                 foreach (DxfBlockTableRecord block in database.BlockTable)
                 {
-                    if (string.Equals(block.Handle, handle, StringComparison.OrdinalIgnoreCase))
+                    if (
+                        block.Handle != null
+                        && string.Equals(
+                            DxfDatabase.HandleKey(block.Handle),
+                            handle,
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
                     {
                         return block;
                     }

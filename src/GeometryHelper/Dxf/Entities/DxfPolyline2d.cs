@@ -1055,7 +1055,7 @@ namespace GeometryHelper.Dxf
             }
 
             bool elevated = GetString(10) != null || GetString(20) != null || GetString(30) != null;
-            double elevation = GetDouble(30, 0.0);
+            double elevation = Elevation;
             double first = 0.0;
             bool reflects = ocs.Reflects;
             var records = new List<KeyValuePair<int, KeyValuePair<int, string>[]>>(vertices.Count);

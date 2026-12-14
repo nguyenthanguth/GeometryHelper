@@ -471,10 +471,16 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets the text of the drawing as it would be saved, read as <see cref="DxfReader"/> reads it from its bytes: UTF-8 from
-        /// R2007 on, the code page of its header before, the mark of UTF-8 at its start left out.
+        /// Gets the text of the drawing as it stands in the memory, read as <see cref="DxfReader"/> reads it from its bytes: UTF-8
+        /// from R2007 on, the code page of its header before, the mark of UTF-8 at its start left out.
         /// </summary>
         /// <returns>The text, its line ends as the file has them.</returns>
+        /// <remarks>
+        /// This is the drawing itself, not the file <see cref="Save(string)"/> writes of it: a save adds what AutoCAD 2021 wants
+        /// in a file and the drawing in the memory does not hold (the TABLECONTENT of a table made in code, a multiline attribute
+        /// split into its ACAD_MLATT form before R2018) and leaves out the pointers to the objects of a DWG that were not read.
+        /// The text read again with <see cref="Parse(string)"/> is the drawing as it is, which is what a copy of it wants.
+        /// </remarks>
         public string ToText() => File.ToText();
 
         #endregion

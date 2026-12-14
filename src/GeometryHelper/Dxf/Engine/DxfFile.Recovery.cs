@@ -905,6 +905,24 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The place in the sections of the file as it was read of the section of a name that is the <paramref name="ordinal"/>th
+        /// of that name (0 for the first); -1 where the file as read has none, as one made since (a TABLES for the active
+        /// viewport of a drawing that had none) is not among them.
+        /// </summary>
+        private int SectionOf(string name, int ordinal)
+        {
+            for (int s = 0; s < _sections.Length; s++)
+            {
+                if (_sections[s].Name == name && ordinal-- == 0)
+                {
+                    return s;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>
         /// Applies the handle, owner and <c>$HANDSEED</c> repairs computed by <see cref="DxfRecovery.RunAudit"/> directly to
         /// this open file in place, updating cached items and handle indexes.
         /// </summary>
@@ -921,15 +939,19 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfRecovery.RecordEdit edit in edits)
                 {
-                    if (edit.SectionIndex < 0 || edit.SectionIndex >= _sections.Length)
+                    // The section is found by its name, as the audit read it from the file saved, which may hold a section the
+                    // file as read does not (the TABLES made for an active viewport): a record of one it has not is left as it is.
+                    int at = SectionOf(edit.SectionName, edit.SectionOrdinal);
+
+                    if (at < 0)
                     {
                         continue;
                     }
 
-                    if (!bySection.TryGetValue(edit.SectionIndex, out Dictionary<int, DxfRecovery.RecordEdit> map))
+                    if (!bySection.TryGetValue(at, out Dictionary<int, DxfRecovery.RecordEdit> map))
                     {
                         map = new Dictionary<int, DxfRecovery.RecordEdit>();
-                        bySection.Add(edit.SectionIndex, map);
+                        bySection.Add(at, map);
                     }
 
                     map[edit.RecordIndex] = edit;
