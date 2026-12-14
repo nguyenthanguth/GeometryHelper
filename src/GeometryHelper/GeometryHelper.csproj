@@ -13,29 +13,26 @@
         <PackageIcon>icon.png</PackageIcon>
         <PackageTags>geometry 2d 3d polygon polyline solid offset trim extend boolean clipper label-placement bin-packing sheet-layout cad autocad tekla bim drawing</PackageTags>
         <PackageReleaseNotes>
-      NEW IN 13.20.0
+      NEW IN 13.21.0
 
-      A minor release of fixes: no public member added, removed or renamed. Two behaviours change where they were wrong,
-      marked CHANGED below. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they are released
-      with it.
+      A minor release of fixes and one addition. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not
+      change; they are released with it.
+
+      NEW
+      - DxfLinetypeTableRecord.ShapeIsUprightAt and SetShapeIsUprightAt read and set the upright flag of a dash's text
+        (flag 8 of group 74, the U= of a LIN file). The flag is kept when a dash is written again, and a LIN file's U=
+        sets it, where it was read as R.
 
       FIXED, DWG
-      - A DWG of R2013 or later keeps the knot parameterisation of a spline through fit points (SqrtChord, Uniform); it
-        was read as Chord, moving the curve by up to 20 mm.
-      - The DWG writer turns the caret form of a table's texts (^I, ^J, "^ ") back into the characters for every DWG
-        version; a long cell text read in pieces is joined before the carets are read.
+      - The DWG writer lists the classes the class-based types need (tables, pictures, wipeouts and the others) for a
+        DXF with no CLASSES section, so they are kept in the DWG; AutoCAD 2021 audits it with 0 errors.
+      - A HATCH of a drawing before R2010 whose last boundary edge is a spline keeps its associativity in a DWG.
 
-      CHANGED, text encodings and tables (read before you update)
-      - A DXF before R2007 is read in the code page its header names (GBK, Shift-JIS, Big5, ...) even where its bytes
-        are valid UTF-8, as AutoCAD reads it. A Windows-1252 file is read as UTF-8 only on clear evidence (a letter of
-        three or four bytes, or of two bytes whose lead is not D7 or D8, or two such letters side by side).
-      - DxfTable.TextString, Value, SetTextString and SetValue read and write the caret form as a TEXT's TextString
-        does; the table's picture and cell checksums are of the characters.
-
-      FIXED, geometry
-      - Boolean3.SplitShells turns a body wound inwards outwards first: a mirrored hollow box is one body of the right
-        volume, not two of opposite signs.
-      - GeoAabb3.Translate of an empty box is an empty box.
+      FIXED, DXF and geometry
+      - An INSERT at a scale unlike along its axes that holds a MINSERT explodes into every cell of the MINSERT.
+      - DxfDatabase.Audit(true) leaves the drawing finding its records by the handles the audit gave them.
+      - Merge3.Join at a tolerance finer than the global one builds its chains at that tolerance.
+      - Splition3.TrySplitBy refuses a chain whose segment crosses the outline and leaves the polygon.
 
       The full list is in CHANGELOG.md of the repository.
 
