@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
@@ -30,7 +31,8 @@ namespace GeometryHelper.Dxf
         /// polyline the record stands in; an ENDBLK, a SEQEND and <c>$HANDSEED</c> written where missing. The file so written
         /// is then opened, and audited as <see cref="Audit"/> audits it, fixing: layers, linetypes, text styles and dimension
         /// styles the entities name and the tables lack are added; a broken or dangling entry of a dictionary (including a
-        /// pointer to a handle no live record holds) is taken out. An INSERT of a block not defined, an entity of a type
+        /// pointer to a handle no live record holds) is taken out; the INSERT that closes a loop of blocks that insert themselves
+        /// is replaced by a text, as <see cref="Audit"/> does. An INSERT of a block not defined, an entity of a type
         /// unknown, a missing TABLES, BLOCKS or OBJECTS section are reported and left as they are.
         /// </para>
         /// <para>
@@ -94,6 +96,14 @@ namespace GeometryHelper.Dxf
         /// pointing at a handle no live record holds — while treating unread DWG object types left out by
         /// <see cref="Dwg.DwgReader"/> as live) is taken out. A drawing whose line 0 to 100 stands on the layer WALLS, which
         /// its layer table does not list, gives one error, and fixed, the layer WALLS of colour 7 and the linetype Continuous.
+        /// </para>
+        /// <para>
+        /// A block that inserts itself, directly or through other blocks (<see cref="DxfRepairKind.SelfReferencingBlock"/>), is
+        /// walked as AUDIT walks it: each block in the order of the table, along its INSERTs in the order they stand. Without
+        /// fixing, a walk stops at the first loop it meets, so each block that reaches a loop gives one finding; fixing, the
+        /// INSERT that closes the loop is replaced by a text <c>Circular block ref "A"</c> at the origin (handle, layer and look
+        /// kept) and the walk goes on. Blocks <c>A</c> and <c>B</c> inserting each other give two findings (<c>A, B, A</c> and
+        /// <c>B, A, B</c>) not fixed, and one (<c>A, B, A</c>, the INSERT in <c>B</c> replaced) fixed.
         /// </para>
         /// <para>
         /// Found and not fixed here: an INSERT of a block not defined, an entity of a type neither AutoCAD's own nor named in
@@ -307,9 +317,19 @@ namespace GeometryHelper.Dxf
             HashSet<string> blocks = Names(BlockTable);
             var missing = new List<MissingName>();
             var later = new List<Action>();
+            var holders = new List<DxfBlockTableRecord>();
+            var inserts = new List<Tuple<int, DxfBlockReference, string>>();
 
             foreach (DxfBlockTableRecord block in BlockTable)
             {
+                int holder = -1;
+
+                if (!block.IsLayout)
+                {
+                    holder = holders.Count;
+                    holders.Add(block);
+                }
+
                 foreach (DxfEntity entity in block)
                 {
                     DxfItem item = entity.Item;
@@ -319,6 +339,11 @@ namespace GeometryHelper.Dxf
                         + (block.IsLayout ? string.Empty : " in the block " + block.Name);
                     string name = "The " + named;
                     DxfFile.Audited audited = File.Audit(item);
+
+                    if (holder >= 0 && audited.Block != null && entity is DxfBlockReference reference)
+                    {
+                        inserts.Add(Tuple.Create(holder, reference, audited.Block));
+                    }
 
                     foreach (Tuple<int, int, int, string, DxfRepairKind, string> wrong in audited.Wrong)
                     {
@@ -494,6 +519,110 @@ namespace GeometryHelper.Dxf
                 {
                     File.RemoveGroupAt(entry.Item1, entry.Item2 + i);
                 }
+            }
+
+            AuditBlockLoops(holders, inserts, fix, repairs);
+        }
+
+        /// <summary>
+        /// Audits the blocks for one that inserts itself, directly or through others, as AUDIT's "Blocks are self referencing"
+        /// does: one finding for each loop, the path of blocks as it was walked from the block that found it; where fixing, the
+        /// INSERT that closes the loop (and the attributes it holds) is replaced by a text <c>Circular block ref "A"</c> at the
+        /// origin, as AUDIT does, which keeps the handle, the layer and the look, and the walk goes on.
+        /// </summary>
+        private void AuditBlockLoops(
+            List<DxfBlockTableRecord> blocks,
+            List<Tuple<int, DxfBlockReference, string>> inserts,
+            bool fix,
+            List<DxfRepair> repairs
+        )
+        {
+            var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < blocks.Count; i++)
+            {
+                if (!index.ContainsKey(blocks[i].Name))
+                {
+                    index.Add(blocks[i].Name, i);
+                }
+            }
+
+            var edges = new List<DxfBlockLoops.Edge>[blocks.Count];
+
+            for (int i = 0; i < edges.Length; i++)
+            {
+                edges[i] = new List<DxfBlockLoops.Edge>();
+            }
+
+            foreach (Tuple<int, DxfBlockReference, string> insert in inserts)
+            {
+                if (!insert.Item2.IsErased && index.TryGetValue(insert.Item3, out int to))
+                {
+                    edges[insert.Item1].Add(new DxfBlockLoops.Edge(to, insert.Item2));
+                }
+            }
+
+            List<DxfBlockLoops.Loop> loops = DxfBlockLoops.Find(edges, fix);
+
+            foreach (DxfBlockLoops.Loop loop in loops)
+            {
+                var path = new List<string>(loop.Path.Count);
+                var said = new List<string>(loop.Path.Count - 1);
+
+                foreach (int block in loop.Path)
+                {
+                    path.Add(blocks[block].Name);
+                }
+
+                for (int i = 0; i + 1 < path.Count; i++)
+                {
+                    said.Add("the block " + path[i] + " inserts the block " + path[i + 1]);
+                }
+
+                DxfItem item = loop.Closing.Reference.Item;
+                string closing = path[path.Count - 1];
+                string made = "Circular block ref \"" + DxfBlockLoops.Said(closing) + "\"";
+                repairs.Add(
+                    new DxfRepair(
+                        DxfRepairKind.SelfReferencingBlock,
+                        "Blocks are self referencing: "
+                            + string.Join(", ", said)
+                            + (
+                                fix
+                                    ? "; the INSERT"
+                                        + (item.Handle != null ? " " + item.Handle : string.Empty)
+                                        + " in the block "
+                                        + path[path.Count - 2]
+                                        + " was replaced by the text "
+                                        + made
+                                        + "."
+                                    : "."
+                            ),
+                        0,
+                        item.Handle,
+                        fix,
+                        fix ? DxfRepairAction.Fixed : DxfRepairAction.Reported,
+                        true,
+                        item.Type,
+                        null,
+                        null,
+                        null,
+                        path.AsReadOnly()
+                    )
+                );
+
+                if (fix)
+                {
+                    File.WriteAsText(
+                        item,
+                        new DxfText(new GeoPoint3(0.0, 0.0, 0.0), new GeoVector3(0.0, 0.0, 1.0), 2.5, 0.0, made)
+                    );
+                }
+            }
+
+            if (fix && loops.Count > 0)
+            {
+                ForgetHandles();
             }
         }
 
