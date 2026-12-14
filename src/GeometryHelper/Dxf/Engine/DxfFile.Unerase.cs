@@ -366,7 +366,7 @@ namespace GeometryHelper.Dxf
                     result[slotOf[old]] = to;
                     return to;
                 });
-                Arrange(placed, space.Block?.Home == null);
+                Arrange(placed, space);
             }
 
             // The pointers they were taken out of lists by, each put back into the record that held it: those at the entities
@@ -475,7 +475,7 @@ namespace GeometryHelper.Dxf
         /// that stood before it where there is one in the list, else first of those added (last, before the end of the block,
         /// for a block made in code). One entity at a time it would walk the list for each of them: 80 000 of them took 7 s.
         /// </summary>
-        private void Arrange(PlacedBack placed, bool toFront)
+        private void Arrange(PlacedBack placed, DxfSpace space)
         {
             List<Piece> zone = placed.Zone;
 
@@ -505,7 +505,6 @@ namespace GeometryHelper.Dxf
 
             var follow = new Dictionary<Piece, List<Piece>>();
             var front = new List<Piece>();
-            var tail = new List<Piece>();
 
             foreach (KeyValuePair<Piece, Piece> put in placed.Pieces)
             {
@@ -521,13 +520,9 @@ namespace GeometryHelper.Dxf
 
                     list.Add(put.Key);
                 }
-                else if (toFront)
-                {
-                    front.Add(put.Key);
-                }
                 else
                 {
-                    tail.Add(put.Key);
+                    front.Add(put.Key);
                 }
             }
 
@@ -557,23 +552,40 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            Emit(front);
+            // First of those added: at the start of the list where the zone is the end of a block of the file, else right after
+            // the BLOCK of a block made in code (its zone is the list of every block made in code, its ENDBLK among them).
+            bool slotZone = space.Block?.Home == null;
+            Piece head = slotZone ? null : space.Block.Head?.Piece;
+            Piece end = slotZone ? null : space.Block.EndPiece;
+            bool frontDone = false;
 
-            if (rest.Count == 0 && !toFront)
+            if (slotZone || head == null)
             {
-                Emit(tail);
+                Emit(front);
+                frontDone = true;
             }
 
             for (int i = 0; i < rest.Count; i++)
             {
-                if (!toFront && i == rest.Count - 1)
+                if (!frontDone && ReferenceEquals(rest[i], end))
                 {
-                    Emit(tail);
+                    Emit(front);
+                    frontDone = true;
                 }
 
                 Emit(new[] { rest[i] });
+
+                if (!frontDone && ReferenceEquals(rest[i], head))
+                {
+                    Emit(front);
+                    frontDone = true;
+                }
             }
 
+            if (!frontDone)
+            {
+                Emit(front);
+            }
             zone.Clear();
             zone.AddRange(result);
             _editCount++;

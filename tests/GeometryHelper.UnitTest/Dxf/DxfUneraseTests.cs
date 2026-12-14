@@ -181,6 +181,10 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(2, block.Count());
             Assert.Equal(handle, inside.Handle);
             Assert.Same(block, inside.Owner);
+            Assert.Equal(
+                block.Select(e => e.Handle),
+                DxfDatabase.Parse(db.ToText()).BlockTable["GH_B"].Select(e => e.Handle)
+            );
             Differ(before, db.ToText(), out List<string> gone, out List<string> come);
             Assert.Empty(gone);
             Assert.Empty(come);

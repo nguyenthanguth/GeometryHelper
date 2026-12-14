@@ -365,5 +365,45 @@ namespace GeometryHelper.UnitTest.Dxf
                 attempts: 2
             );
         }
+
+        [Fact]
+        public void TheFirstAndTheOnlyEntityOfABlockMadeInCode_ComeBackToIt_AndAreThereWhenTheDrawingIsRead()
+        {
+            foreach (int count in new[] { 1, 2, 3 })
+            {
+                var db = new DxfDatabase("AC1027");
+                var other = new DxfBlockTableRecord { Name = "GH_OTHER" };
+                db.BlockTable.Add(other);
+                other.AppendEntity(Line(99));
+                var block = new DxfBlockTableRecord { Name = "GH_B" };
+                db.BlockTable.Add(block);
+
+                for (int i = 0; i < count; i++)
+                {
+                    block.AppendEntity(Line(i * 5));
+                }
+
+                var after = new DxfBlockTableRecord { Name = "GH_AFTER" };
+                db.BlockTable.Add(after);
+                after.AppendEntity(Line(77));
+                List<string> handles = block.Select(e => e.Handle).ToList();
+                string before = db.ToText();
+                DxfEntity first = block.First();
+
+                first.Erase();
+                db.ToText();
+                db.UneraseObjects(new[] { first });
+
+                Assert.Equal(handles, block.Select(e => e.Handle).ToList());
+                string text = db.ToText();
+                DxfDatabase read = DxfDatabase.Parse(text);
+                Assert.Equal(handles, read.BlockTable["GH_B"].Select(e => e.Handle).ToList());
+                Assert.Single(read.BlockTable["GH_OTHER"]);
+                Assert.Single(read.BlockTable["GH_AFTER"]);
+                Differ(before, text, out List<string> gone, out List<string> come);
+                Assert.Empty(gone);
+                Assert.Empty(come);
+            }
+        }
     }
 }
