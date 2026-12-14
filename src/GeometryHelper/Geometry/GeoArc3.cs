@@ -864,10 +864,15 @@ namespace GeometryHelper.Geometry
         /// chain, so chords shorter than that are not kept, as for <see cref="GeoPolylineArc2.Flatten(double)"/>.
         /// </remarks>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the tolerance is negative or not a number, or needs more than 1 048 576 pieces.</exception>
-        public GeoPolyline3 ToPolylineByChordTolerance(double chordTolerance)
-        {
-            return ToPolyline(Internal.Tessellation.SegmentsForArc(Radius, Math.Abs(SweptAngle), chordTolerance));
-        }
+        public GeoPolyline3 ToPolylineByChordTolerance(double chordTolerance) =>
+            ToPolylineByChordTolerance(chordTolerance, Tolerance.Global);
+
+        /// <summary>
+        /// Approximates the arc as a chain that strays no further from it than a chord tolerance, a point going only where it
+        /// lands further than a tolerance from the one kept before it.
+        /// </summary>
+        internal GeoPolyline3 ToPolylineByChordTolerance(double chordTolerance, Tolerance tolerance) =>
+            ToPolyline(Internal.Tessellation.SegmentsForArc(Radius, Math.Abs(SweptAngle), chordTolerance), tolerance);
 
         /// <summary>
         /// Approximates the arc as a chain whose points are no further apart than a spacing.

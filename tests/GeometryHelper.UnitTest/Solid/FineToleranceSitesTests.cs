@@ -319,7 +319,7 @@ namespace GeometryHelper.UnitTest.Solid
         }
 
         [Fact]
-        public void ABarOfARadiusOfThreeTenthsOfAThousandthAlongAStraightChainOfArcs_PipedAtAMillionth_HasItsVolume()
+        public void ABarOfARadiusOfThreeTenthsOfAThousandthAlongAChainOfArcsWithNoBend_PipedAtAMillionth_HasItsVolume()
         {
             GeoPolylineArc3 path = new GeoPolylineArc3(
                 new[] { GeoPoint3.Origin, new GeoPoint3(0, 0, 2E-3) },

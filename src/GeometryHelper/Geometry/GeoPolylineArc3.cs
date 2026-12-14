@@ -691,10 +691,7 @@ namespace GeometryHelper.Geometry
                 }
 
                 GeoArc3 arc = edge.ToArc();
-                GeoPolyline3 sampled = arc.ToPolyline(
-                    Internal.Tessellation.SegmentsForArc(arc.Radius, Math.Abs(arc.SweptAngle), chordTolerance),
-                    tolerance
-                );
+                GeoPolyline3 sampled = arc.ToPolylineByChordTolerance(chordTolerance, tolerance);
 
                 for (int j = 1; j < sampled.VertexCount; j++)
                 {
