@@ -958,8 +958,9 @@ namespace GeometryHelper.Dxf
 
             if (tree == null)
             {
-                why = "its compound file cannot be read whole: " + why;
-                return null;
+                throw new InvalidOperationException(
+                    "The compound file of the object cannot be read whole: " + why + "."
+                );
             }
 
             bool older = false;
@@ -974,6 +975,14 @@ namespace GeometryHelper.Dxf
                 if (document.Length < 4 || document[0] != (byte)'P' || document[1] != (byte)'K')
                 {
                     why = "the document is not a zip, as the document of a " + extension + " object is";
+                    return null;
+                }
+
+                string kind = ExtensionOfZip(document);
+
+                if (kind != null && kind[1] != extension[1])
+                {
+                    why = "the document is a zip of " + kind + ", not of the " + extension + " object it is put into";
                     return null;
                 }
 
@@ -1080,6 +1089,12 @@ namespace GeometryHelper.Dxf
                 return ".pptx";
             }
 
+            return ExtensionOfZip(package);
+        }
+
+        /// <summary>The extension of a zip of Office as the content types inside it say (the macro-enabled and binary forms first); null where it does not read as a zip or names none.</summary>
+        private static string ExtensionOfZip(byte[] package)
+        {
             try
             {
                 using (var stream = new MemoryStream(package, false))

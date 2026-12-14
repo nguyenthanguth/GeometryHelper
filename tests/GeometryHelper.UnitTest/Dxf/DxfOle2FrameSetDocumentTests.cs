@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
@@ -427,7 +429,100 @@ namespace GeometryHelper.UnitTest.Dxf
                 )
             );
 
+            byte[] before = frame.GetCompoundDocument();
+
             Assert.Throws<ArgumentException>(() => frame.SetEmbeddedDocument(Zip(100, 1)));
+
+            Assert.Equal(before, frame.GetCompoundDocument());
+        }
+
+        /// <summary>A zip holding only the content types of a kind of file: the part names the main document, as Office writes it.</summary>
+        private static byte[] ZipOf(string contentType)
+        {
+            using (var stream = new MemoryStream())
+            {
+                using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
+                using (var writer = new StreamWriter(zip.CreateEntry("[Content_Types].xml").Open()))
+                {
+                    writer.Write(
+                        "<Types><Override PartName=\"/x\" ContentType=\"application/vnd."
+                            + contentType
+                            + "+xml\"/></Types>"
+                    );
+                }
+
+                return stream.ToArray();
+            }
+        }
+
+        [Fact]
+        public void AZipOfAnotherApplication_IsRefused_ButOfTheSameApplicationOrOfNoneIsTaken()
+        {
+            DxfOle2Frame frame = Embedded(Zip(5000, 1));
+            byte[] before = frame.GetCompoundDocument();
+
+            Assert.Throws<ArgumentException>(() =>
+                frame.SetEmbeddedDocument(ZipOf("openxmlformats-officedocument.wordprocessingml.document.main"))
+            );
+            Assert.Throws<ArgumentException>(() =>
+                frame.SetEmbeddedDocument(ZipOf("openxmlformats-officedocument.presentationml.presentation.main"))
+            );
+            Assert.Equal(before, frame.GetCompoundDocument());
+
+            byte[] macro = ZipOf("ms-excel.sheet.macroEnabled.main");
+            frame.SetEmbeddedDocument(macro);
+            Assert.Equal(macro, frame.GetEmbeddedDocument(out _));
+            byte[] plain = ZipOf("openxmlformats-officedocument.spreadsheetml.sheet.main");
+            frame.SetEmbeddedDocument(plain);
+            Assert.Equal(plain, frame.GetEmbeddedDocument(out _));
+        }
+
+        [Fact]
+        public void AnObjectWhoseCompoundFileCannotBeReadWhole_ThrowsInvalidOperation_AndIsLeftAlone()
+        {
+            byte[] compound = DxfOle2FrameDrawings.Compound(ExcelSheet12, 9, ExcelStreams(Zip(5000, 1)).ToArray());
+            byte[] name = Encoding.Unicode.GetBytes("\u0003ObjInfo");
+            int at = -1;
+
+            for (int i = 0; at < 0 && i + name.Length <= compound.Length; i++)
+            {
+                at = name.Where((b, k) => compound[i + k] == b).Count() == name.Length ? i : -1;
+            }
+
+            Assert.True(at >= 0);
+            BitConverter.GetBytes(100000u).CopyTo(compound, at + 120);
+            DxfOle2Frame frame = Frame(compound);
+            Assert.Equal(Zip(5000, 1), frame.GetEmbeddedDocument(out _));
+            byte[] before = frame.GetCompoundDocument();
+
+            Assert.Throws<InvalidOperationException>(() => frame.SetEmbeddedDocument(Zip(100, 2)));
+
+            Assert.Equal(before, frame.GetCompoundDocument());
+        }
+
+        [Fact]
+        public void TheWriterGivenOnlyStreams_WritesTheBytesItAlwaysWrote()
+        {
+            // Hashes taken of the writer at 5e308e24, before it carried a tree of storages.
+            var streams = new List<KeyValuePair<string, byte[]>>();
+
+            foreach (int length in new[] { 0, 10, 4095, 4096, 9000, 300000 })
+            {
+                streams.Add(
+                    new KeyValuePair<string, byte[]>(
+                        "S" + length,
+                        Enumerable.Range(0, length).Select(k => (byte)(k * 31 + length)).ToArray()
+                    )
+                );
+            }
+
+            byte[] written = DxfCompoundFileWriter.Write(ExcelSheet12, streams);
+
+            Assert.Equal(322560, written.Length);
+            Assert.Equal(
+                "C96B89687E6197E4AC5C97D576076E1A4A96EA004ADEE15B1296C7B674723B37",
+                BitConverter.ToString(SHA256.Create().ComputeHash(written)).Replace("-", string.Empty)
+            );
         }
 
         [Fact]

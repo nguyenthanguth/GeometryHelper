@@ -437,7 +437,7 @@ namespace GeometryHelper.Dxf
         /// a presentation. None for a static picture, which carries no document, for a linked object, whose document is the file
         /// <see cref="LinkPath"/> names, for a file packed (<c>OLE Package</c>), and for an object whose zip is none of
         /// Office's or whose compound file is damaged, said in the log at Debug. Changes made in the application are not in the
-        /// drawing's copy: the bytes are those the drawing holds.
+        /// drawing's copy until <see cref="SetEmbeddedDocument"/> puts them there: the bytes are those the drawing holds.
         /// </summary>
         /// <param name="extension">The extension with its dot (<c>.xlsx</c>); empty where there is no document.</param>
         /// <returns>The bytes, a new array on each call; null where there is no document.</returns>
@@ -460,11 +460,11 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Replaces the document an embedded object carries, as an application that edited it hands it back: for an object of
-        /// Office 2007 or later, the stream <c>Package</c> becomes the bytes given (a .xlsx of 21 000 bytes in place of one of
-        /// 18 000), every other stream and every sub-storage of the object's compound file kept with the same bytes, name, class
-        /// and times; for one of an older Office (.xls, .doc, .ppt), the compound file of the document given, the streams of
-        /// the old object that begin with a character from 1 to 5 (<c>\1Ole</c>, <c>\1CompObj</c>, <c>\2OlePres000</c>) and that
-        /// it lacks kept beside them. The compound file is written anew, its sectors laid out as the library lays them, and the
+        /// Office 2007 or later, the stream <c>Package</c> becomes the bytes given (a .xlsx of 7 000 bytes in place of one of
+        /// 5 000), every other stream and every sub-storage of the object's compound file kept with the same bytes, name, class
+        /// and times; for one of an older Office (.xls, .doc, .ppt), the compound file of the document given, every stream of
+        /// the old object whose name begins with a character from 1 to 5 (<c>\1Ole</c>, <c>\1CompObj</c>, <c>\2OlePres000</c>,
+        /// <c>\3ObjInfo</c> among them) that the document lacks kept beside them. The compound file is written anew, its sectors laid out as the library lays them, and the
         /// binary of the record (its lines of group 310, their length group 90 and the length in the head) is written to match,
         /// the rest of the head, the corners among it, as it was. The picture the object keeps (<see cref="GetPresentationData"/>)
         /// is not changed: AutoCAD draws a new one when the application it runs updates the object. After it,
@@ -475,10 +475,11 @@ namespace GeometryHelper.Dxf
         /// Office 2007 or later, a compound file holding the stream of a workbook, document or presentation for an older one.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="document"/> is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the bytes are not a file of the kind the object carries (no zip, or no
-        /// compound file with the stream of its kind).</exception>
+        /// compound file with the stream of its kind), or a zip whose content type is another application's (a .docx for an Excel
+        /// object); a zip that does not read, or names none, is taken.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the frame is erased, is a static picture, is linked, or carries no
-        /// document of Excel, Word or PowerPoint (<see cref="GetEmbeddedDocument"/> gives none), or its binary cannot be written
-        /// back.</exception>
+        /// document of Excel, Word or PowerPoint (<see cref="GetEmbeddedDocument"/> gives none), or its compound file cannot be read
+        /// whole, or its binary cannot be written back.</exception>
         public void SetEmbeddedDocument(byte[] document)
         {
             if (document == null)
