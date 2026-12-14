@@ -327,6 +327,20 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Null(AcisReader.FromSat(sat.Split('\n')));
         }
 
+        [Theory]
+        [InlineData("F 0 F 6.28319")]
+        [InlineData("F -3.1416 F 3.1416")]
+        public void AnEllipseEdgeOfAWholeTurnWrittenWithFewDigits_IsStillReadAsAWholeTurn(string bounds)
+        {
+            string sat = EllipseEdgeSat.Replace("F 0 F SPAN", bounds);
+
+            AcisBody body = AcisReader.FromSat(sat.Split('\n'));
+
+            Assert.NotNull(body);
+            DxfEllipse ellipse = Assert.IsType<DxfEllipse>(Assert.Single(new DxfRegionShape(body).Loops[0].Curves));
+            Assert.Equal(10.0, ellipse.MajorRadius, 6);
+        }
+
         [Fact]
         public void AnEllipseEdgeOfAWholeTurn_IsStillRead()
         {

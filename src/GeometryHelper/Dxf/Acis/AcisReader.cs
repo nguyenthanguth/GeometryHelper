@@ -1012,10 +1012,17 @@ namespace GeometryHelper.Dxf
                 }
 
                 // An edge runs along its ellipse by a turn at most: a span of more (or one that is no number) is no edge, and
-                // measured it would take a step for every sixteenth of a turn, billions of them for a crafted file.
-                if (!(t1 - t0 <= 2.0 * Math.PI + 1E-6))
+                // measured it would take a step for every sixteenth of a turn, billions of them for a crafted file. A writer that keeps
+                // five or six digits (0 to 6.28319, -3.1416 to 3.1416) overshoots a turn by up to 1E-5: within a thousandth it is a
+                // whole turn.
+                if (!(t1 - t0 <= 2.0 * Math.PI + 1E-3))
                 {
                     throw new InvalidOperationException();
+                }
+
+                if (t1 - t0 > 2.0 * Math.PI)
+                {
+                    t1 = t0 + 2.0 * Math.PI;
                 }
 
                 read = AcisCurve.Ellipse(centre, edgeNormal, major, ratio, t0, t1);
