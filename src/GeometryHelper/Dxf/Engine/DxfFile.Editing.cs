@@ -2595,6 +2595,8 @@ namespace GeometryHelper.Dxf
                 Retire(record);
             }
 
+            Rooted(records);
+
             if (item.First < 0)
             {
                 if (item.Home.Remove(item.Piece) && _usage != null)

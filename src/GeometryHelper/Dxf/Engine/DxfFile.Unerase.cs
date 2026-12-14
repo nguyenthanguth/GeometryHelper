@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 
 namespace GeometryHelper.Dxf
@@ -90,7 +91,7 @@ namespace GeometryHelper.Dxf
                 HandleOf(record, out holder);
             }
 
-            if (holder == 0 || kind == TakenKind.None)
+            if (holder == 0 || kind == TakenKind.None || _roots == null || !_roots.Contains(pointed))
             {
                 return;
             }
@@ -125,6 +126,13 @@ namespace GeometryHelper.Dxf
         /// <summary>Keeps an object a cleaning removed with what owned it, for <see cref="Unerase"/>.</summary>
         private void TookObject(ulong owner, ulong handle, Rec record)
         {
+            if (_roots == null || !_roots.Contains(owner))
+            {
+                return;
+            }
+
+            _roots.Add(handle);
+
             if (_takenObjects == null)
             {
                 _takenObjects = new Dictionary<ulong, List<TakenObject>>();
@@ -150,13 +158,103 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether an item was removed from its space with its records kept, as an entity erased is; false for one that never was in the file, or is not removed.</summary>
         internal bool CanUnerase(DxfItem item) => item.IsRemoved && item.Piece != null;
 
+        /// <summary>Adds the handles of the records of a removed entity to a set.</summary>
+        internal void NoteHandles(DxfItem item, HashSet<ulong> handles)
+        {
+            foreach (Rec record in item.Piece.Records)
+            {
+                if (HandleOf(record, out ulong handle) && handle != 0)
+                {
+                    handles.Add(handle);
+                }
+            }
+        }
+
+        /// <summary>The handles of the records of entities taken out of a space, whose cleaning is kept to be put back.</summary>
+        private HashSet<ulong> _roots;
+
+        /// <summary>Notes the handles of the records of an entity just removed: what its removal takes out of other records is kept.</summary>
+        private void Rooted(List<Rec> records)
+        {
+            foreach (Rec record in records)
+            {
+                if (HandleOf(record, out ulong handle) && handle != 0)
+                {
+                    if (_roots == null)
+                    {
+                        _roots = new HashSet<ulong>();
+                    }
+
+                    _roots.Add(handle);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Lets go of what the cleaning kept for entities to be put back, but for that of the entities given (their handles and
+        /// what went with them); none given lets go of all of it. An entity erased and not given comes back with no group, no
+        /// reactor and no object it had.
+        /// </summary>
+        internal void ForgetUnerase(HashSet<ulong> keep)
+        {
+            var wanted = new HashSet<ulong>(keep);
+            var queue = new List<ulong>(wanted);
+            queue.Sort();
+
+            for (int q = 0; q < queue.Count; q++)
+            {
+                if (_takenObjects != null && _takenObjects.TryGetValue(queue[q], out List<TakenObject> owned))
+                {
+                    foreach (TakenObject taken in owned)
+                    {
+                        if (wanted.Add(taken.Handle))
+                        {
+                            queue.Add(taken.Handle);
+                        }
+                    }
+                }
+            }
+
+            if (_takenObjects != null)
+            {
+                foreach (ulong owner in new List<ulong>(_takenObjects.Keys))
+                {
+                    if (!wanted.Contains(owner))
+                    {
+                        _takenObjects.Remove(owner);
+                    }
+                }
+            }
+
+            if (_taken != null)
+            {
+                foreach (ulong pointed in new List<ulong>(_taken.Keys))
+                {
+                    if (!wanted.Contains(pointed))
+                    {
+                        _taken.Remove(pointed);
+                    }
+                }
+            }
+
+            if (_roots != null)
+            {
+                _roots.IntersectWith(wanted);
+            }
+        }
+
+        /// <summary>How many pointers and objects are kept to put entities back, for the tests.</summary>
+        internal int UnerasePending =>
+            (_taken?.Values.Sum(list => list.Count) ?? 0) + (_takenObjects?.Values.Sum(list => list.Count) ?? 0);
+
         /// <summary>
         /// Puts entities that were removed back, each with the handles of its records, as <see cref="DxfDatabase.UneraseObjects"/>
-        /// says: at the end of the space it left, its handles given back, the objects the cleaning removed with it written again
-        /// at the end of the OBJECTS section and the pointers it took out of lists put back into them.
+        /// says: at the place it stood in its space, its handles given back, the objects the cleaning removed with it written
+        /// again at the end of the OBJECTS section and the pointers it took out of lists put back into them; a pointer of its
+        /// own at what has gone since is not written again.
         /// </summary>
         /// <param name="items">The entities removed, each once, of spaces the file still holds.</param>
-        /// <returns>The item of each, in the order given, a new one at the end of its space.</returns>
+        /// <returns>The item of each, in the order given.</returns>
         internal DxfItem[] Unerase(IReadOnlyList<DxfItem> items)
         {
             // What the cleaning has not yet taken out is taken out first, so that every pointer it takes is kept to be put back.
@@ -177,6 +275,8 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+
+            var entityHandles = new HashSet<ulong>(back);
 
             // The objects removed with them, and those removed with those.
             var objects = new List<TakenObject>();
@@ -220,19 +320,78 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            // The pointers they were taken out of lists by, each put back into the record that held it.
-            var byHolder = new Dictionary<ulong, List<Taken>>();
-            var causes = new List<ulong>(back);
-            causes.Sort();
+            // The handles are given back, and a reader that kept what it read by the count of what was removed reads again.
+            int given = 0;
 
-            foreach (ulong cause in causes)
+            foreach (ulong handle in back)
             {
-                if (_taken != null && _taken.TryGetValue(cause, out List<Taken> list))
+                if (_removed != null && _removed.Remove(handle))
                 {
-                    _taken.Remove(cause);
+                    given++;
+                }
+
+                _roots?.Remove(handle);
+            }
+
+            _cleaned = _removed?.Count ?? 0;
+            _unerased += 2 * given;
+
+            // Each entity back in its place in its space.
+            var result = new DxfItem[items.Count];
+            var spaces = new List<DxfSpace>();
+            var perSpace = new Dictionary<DxfSpace, List<DxfItem>>();
+            var slotOf = new Dictionary<DxfItem, int>();
+
+            for (int i = 0; i < items.Count; i++)
+            {
+                DxfSpace space = items[i].Space;
+                slotOf[items[i]] = i;
+
+                if (!perSpace.TryGetValue(space, out List<DxfItem> batch))
+                {
+                    batch = new List<DxfItem>();
+                    perSpace.Add(space, batch);
+                    spaces.Add(space);
+                }
+
+                batch.Add(items[i]);
+            }
+
+            foreach (DxfSpace space in spaces)
+            {
+                space.Reinsert(perSpace[space], (old, before) =>
+                {
+                    DxfItem to = PutBack(old, space, before);
+                    result[slotOf[old]] = to;
+                    return to;
+                });
+            }
+
+            // The pointers they were taken out of lists by, each put back into the record that held it: those at the entities
+            // now back, and those the entities now back held of what is in the drawing.
+            var byHolder = new Dictionary<ulong, List<Taken>>();
+
+            if (_taken != null)
+            {
+                var causes = new List<ulong>(_taken.Keys);
+                causes.Sort();
+
+                foreach (ulong cause in causes)
+                {
+                    List<Taken> list = _taken[cause];
+                    var kept = new List<Taken>();
 
                     foreach (Taken taken in list)
                     {
+                        bool at = back.Contains(taken.Pointed);
+                        bool by = entityHandles.Contains(taken.Holder) && !(_removed?.Contains(taken.Pointed) ?? false);
+
+                        if (!at && !by)
+                        {
+                            kept.Add(taken);
+                            continue;
+                        }
+
                         if (!byHolder.TryGetValue(taken.Holder, out List<Taken> held))
                         {
                             held = new List<Taken>();
@@ -241,11 +400,22 @@ namespace GeometryHelper.Dxf
 
                         held.Add(taken);
                     }
+
+                    if (kept.Count == 0)
+                    {
+                        _taken.Remove(cause);
+                    }
+                    else if (kept.Count != list.Count)
+                    {
+                        _taken[cause] = kept;
+                    }
                 }
             }
 
             if (byHolder.Count > 0)
             {
+                var found = new HashSet<ulong>();
+
                 foreach (Section section in _sections)
                 {
                     Visit(section.First, section.Last + 1, (Rec record, out Rec? now) =>
@@ -260,46 +430,105 @@ namespace GeometryHelper.Dxf
                             return false;
                         }
 
+                        found.Add(handle);
                         now = Putback(record, entries);
                         return now.HasValue;
                     });
                 }
-            }
 
-            // The handles are given back, and a reader that kept what it read by the count of what was removed reads again.
-            int given = 0;
-
-            foreach (ulong handle in back)
-            {
-                if (_removed != null && _removed.Remove(handle))
+                // A pointer whose record is erased itself stays kept: it is put back where the record comes back.
+                foreach (KeyValuePair<ulong, List<Taken>> holder in byHolder)
                 {
-                    given++;
+                    if (found.Contains(holder.Key))
+                    {
+                        continue;
+                    }
+
+                    foreach (Taken taken in holder.Value)
+                    {
+                        if (!_taken.TryGetValue(taken.Pointed, out List<Taken> list))
+                        {
+                            list = new List<Taken>();
+                            _taken.Add(taken.Pointed, list);
+                        }
+
+                        list.Add(taken);
+                    }
                 }
-            }
-
-            _cleaned = _removed?.Count ?? 0;
-            _unerased += 2 * given;
-
-            var result = new DxfItem[items.Count];
-
-            for (int i = 0; i < items.Count; i++)
-            {
-                DxfItem item = items[i];
-                DxfSpace space = item.Space;
-                var piece = new Piece(new List<Rec>(item.Piece.Records));
-                var to = new DxfItem(this, piece, item.Type)
-                {
-                    Home = Place(space, piece),
-                    IsPaper = space.Kind == DxfSpaceKind.Paper,
-                    Block = space.Block?.Name,
-                };
-                TakeFollowers(item, to);
-                space.Append(to);
-                result[i] = to;
             }
 
             Edited();
             return result;
+        }
+
+        /// <summary>
+        /// Writes the records of an entity that was removed back where it stood: an entity read from the file in the place of its
+        /// first record, one added after the entity that stood before it among those added. The pointers of its own at what has
+        /// gone since (a GROUP or an object erased) are left out.
+        /// </summary>
+        private DxfItem PutBack(DxfItem old, DxfSpace space, DxfItem before)
+        {
+            var records = new List<Rec>(old.Piece.Records);
+
+            if (_removed != null && _removed.Count > 0)
+            {
+                var left = new List<string>();
+                int unlisted = 0;
+
+                for (int r = 0; r < records.Count; r++)
+                {
+                    if (Unlisted(records[r], _removed, left, ref unlisted, out Rec? now) && now.HasValue)
+                    {
+                        records[r] = now.Value;
+                    }
+                }
+            }
+
+            var piece = new Piece(records);
+            List<Piece> home;
+
+            int origin = old.First >= 0 ? old.First : old.OriginSlot;
+
+            if (origin >= 0)
+            {
+                Put(origin, new List<Piece> { piece });
+                home = _slots[origin];
+            }
+            else
+            {
+                home = Place(space, piece);
+
+                // Among the entities added, after the one that stood before it where that one is added too, else first of them;
+                // the entities of a block made in code are left last.
+                bool afterAdded =
+                    before != null && before.First < 0 && before.Piece != null && ReferenceEquals(before.Home, home);
+
+                if (afterAdded || space.Block?.Home == null)
+                {
+                    int at = afterAdded ? IndexOfPiece(home, before.Piece) + 1 : 0;
+
+                    if (at > 0 || !afterAdded)
+                    {
+                        home.Remove(piece);
+                        home.Insert(Math.Min(at, home.Count), piece);
+                    }
+                }
+            }
+
+            var to = new DxfItem(this, piece, old.Type)
+            {
+                Home = home,
+                IsPaper = space.Kind == DxfSpaceKind.Paper,
+                Block = space.Block?.Name,
+            };
+            TakeFollowers(old, to);
+
+            if (origin >= 0)
+            {
+                to.OriginSlot = origin;
+            }
+
+            return to;
         }
 
         /// <summary>
