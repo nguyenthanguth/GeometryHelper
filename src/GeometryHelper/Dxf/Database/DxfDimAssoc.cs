@@ -133,7 +133,8 @@ namespace GeometryHelper.Dxf
             DxfOsnapPointRef lastPointReference,
             string viewportHandle,
             IReadOnlyList<string> xrefHandles = null,
-            IReadOnlyList<string> intersectionXrefHandles = null
+            IReadOnlyList<string> intersectionXrefHandles = null,
+            IReadOnlyList<string> pathHandles = null
         )
         {
             if (pointIndex < 0 || pointIndex > 3)
@@ -159,6 +160,7 @@ namespace GeometryHelper.Dxf
             ViewportHandle = viewportHandle;
             XrefHandles = xrefHandles ?? Array.Empty<string>();
             IntersectionXrefHandles = intersectionXrefHandles ?? Array.Empty<string>();
+            PathHandles = pathHandles ?? Array.Empty<string>();
         }
 
         /// <summary>Gets which point of the dimension the reference ties, 0 to 3.</summary>
@@ -198,6 +200,9 @@ namespace GeometryHelper.Dxf
         internal IReadOnlyList<string> XrefHandles { get; }
 
         internal IReadOnlyList<string> IntersectionXrefHandles { get; }
+
+        /// <summary>The handles of the objects a snap through nested blocks goes through, each a group 331 before that of <see cref="ObjectHandle"/> (and after the viewport's); empty for an object in the space itself.</summary>
+        internal IReadOnlyList<string> PathHandles { get; }
 
         /// <summary>
         /// Gets the handle of the viewport the point was snapped through, for a dimension on a layout tied to objects of model
@@ -244,7 +249,8 @@ namespace GeometryHelper.Dxf
                 null,
                 null,
                 lastPoint.XrefHandles,
-                lastPoint.IntersectionXrefHandles
+                lastPoint.IntersectionXrefHandles,
+                lastPoint.PathHandles
             );
             return new DxfOsnapPointRef(
                 PointIndex,
@@ -260,7 +266,8 @@ namespace GeometryHelper.Dxf
                 last,
                 ViewportHandle,
                 XrefHandles,
-                IntersectionXrefHandles
+                IntersectionXrefHandles,
+                PathHandles
             );
         }
 
@@ -288,7 +295,8 @@ namespace GeometryHelper.Dxf
                 new DxfOsnapPointRef(PointIndex, DxfOsnapType.None, null, 0, 0, 0.0, point, null, 0, 0, null, null),
                 ViewportHandle,
                 XrefHandles,
-                IntersectionXrefHandles
+                IntersectionXrefHandles,
+                PathHandles
             );
         }
 
@@ -316,7 +324,8 @@ namespace GeometryHelper.Dxf
                 LastPointReference,
                 viewportHandle,
                 XrefHandles,
-                IntersectionXrefHandles
+                IntersectionXrefHandles,
+                PathHandles
             );
 
         /// <inheritdoc/>
@@ -371,102 +380,125 @@ namespace GeometryHelper.Dxf
             bool transSpace
         )
         {
-            int type = 0;
-            var handles = new List<string>();
-            var xrefs = new List<string>();
-            var others = new List<string>();
-            var otherXrefs = new List<string>();
-            int subent = 0;
-            int marker = 0;
-            double parameter = 0.0;
-            double x = 0.0;
-            double y = 0.0;
-            double z = 0.0;
-            int otherSubent = 0;
-            int otherMarker = 0;
-            bool hasLast = false;
-            int j = i + 1;
+            // The references of last points follow one another however many there are: they are read in a loop, each built
+            // once the one after it is, so that a file with thousands of them does not run the stack out.
+            var builders = new List<Func<DxfOsnapPointRef, DxfOsnapPointRef>>();
+            bool more;
 
-            for (; j < groups.Count && groups[j].TypeCode != 1; j++)
+            do
             {
-                string value = (groups[j].Value ?? string.Empty).Trim();
+                int type = 0;
+                var handles = new List<string>();
+                var xrefs = new List<string>();
+                var others = new List<string>();
+                var otherXrefs = new List<string>();
+                int subent = 0;
+                int marker = 0;
+                double parameter = 0.0;
+                double x = 0.0;
+                double y = 0.0;
+                double z = 0.0;
+                int otherSubent = 0;
+                int otherMarker = 0;
+                bool hasLast = false;
+                int j = i + 1;
 
-                switch (groups[j].TypeCode)
+                for (; j < groups.Count && groups[j].TypeCode != 1; j++)
                 {
-                    case 72:
-                        type = Whole(value);
-                        break;
-                    case 331:
-                        handles.Add(value);
-                        break;
-                    case 73:
-                        subent = Whole(value);
-                        break;
-                    case 91:
-                        marker = Whole(value);
-                        break;
-                    case 301:
-                        xrefs.Add(value);
-                        break;
-                    case 40:
-                        parameter = Real(value);
-                        break;
-                    case 10:
-                        x = Real(value);
-                        break;
-                    case 20:
-                        y = Real(value);
-                        break;
-                    case 30:
-                        z = Real(value);
-                        break;
-                    case 332:
-                        others.Add(value);
-                        break;
-                    case 74:
-                        otherSubent = Whole(value);
-                        break;
-                    case 92:
-                        otherMarker = Whole(value);
-                        break;
-                    case 302:
-                        otherXrefs.Add(value);
-                        break;
-                    case 75:
-                        hasLast = Whole(value) == 1;
-                        break;
+                    string value = (groups[j].Value ?? string.Empty).Trim();
+
+                    switch (groups[j].TypeCode)
+                    {
+                        case 72:
+                            type = Whole(value);
+                            break;
+                        case 331:
+                            handles.Add(value);
+                            break;
+                        case 73:
+                            subent = Whole(value);
+                            break;
+                        case 91:
+                            marker = Whole(value);
+                            break;
+                        case 301:
+                            xrefs.Add(value);
+                            break;
+                        case 40:
+                            parameter = Real(value);
+                            break;
+                        case 10:
+                            x = Real(value);
+                            break;
+                        case 20:
+                            y = Real(value);
+                            break;
+                        case 30:
+                            z = Real(value);
+                            break;
+                        case 332:
+                            others.Add(value);
+                            break;
+                        case 74:
+                            otherSubent = Whole(value);
+                            break;
+                        case 92:
+                            otherMarker = Whole(value);
+                            break;
+                        case 302:
+                            otherXrefs.Add(value);
+                            break;
+                        case 75:
+                            hasLast = Whole(value) == 1;
+                            break;
+                    }
                 }
-            }
 
-            i = j - 1;
-            DxfOsnapPointRef last = null;
+                i = j - 1;
+                more = hasLast && j < groups.Count;
 
-            if (hasLast && j < groups.Count)
+                if (more)
+                {
+                    i = j;
+                }
+
+                // A trans-spatial reference (DIMASSOC 70 = 1) has the viewport's handle before each object's; the handles between
+                // it and the object's are those of the nested blocks the snap goes through.
+                string handle = handles.Count == 0 ? null : handles[handles.Count - 1];
+                string other = others.Count == 0 ? null : others[others.Count - 1];
+                int first = transSpace && handles.Count > 1 ? 1 : 0;
+                string viewport = first == 1 ? handles[0] : null;
+                IReadOnlyList<string> path =
+                    handles.Count - 1 > first ? handles.GetRange(first, handles.Count - 1 - first).AsReadOnly() : null;
+                IReadOnlyList<string> xrefHandles = xrefs.Count == 0 ? null : xrefs.AsReadOnly();
+                IReadOnlyList<string> otherXrefHandles = otherXrefs.Count == 0 ? null : otherXrefs.AsReadOnly();
+                builders.Add(last => new DxfOsnapPointRef(
+                    index,
+                    (DxfOsnapType)type,
+                    handle,
+                    subent,
+                    marker,
+                    parameter,
+                    new GeoPoint3(x, y, z),
+                    other,
+                    otherSubent,
+                    otherMarker,
+                    last,
+                    viewport,
+                    xrefHandles,
+                    otherXrefHandles,
+                    path
+                ));
+            } while (more);
+
+            DxfOsnapPointRef built = null;
+
+            for (int k = builders.Count - 1; k >= 0; k--)
             {
-                i = j;
-                last = ReadOne(groups, ref i, index, transSpace);
+                built = builders[k](built);
             }
 
-            // A trans-spatial reference (DIMASSOC 70 = 1) has the viewport's handle before each object's.
-            string handle = handles.Count == 0 ? null : handles[handles.Count - 1];
-            string other = others.Count == 0 ? null : others[others.Count - 1];
-            string viewport = transSpace && handles.Count > 1 ? handles[0] : null;
-            return new DxfOsnapPointRef(
-                index,
-                (DxfOsnapType)type,
-                handle,
-                subent,
-                marker,
-                parameter,
-                new GeoPoint3(x, y, z),
-                other,
-                otherSubent,
-                otherMarker,
-                last,
-                viewport,
-                xrefs.Count == 0 ? null : xrefs.AsReadOnly(),
-                otherXrefs.Count == 0 ? null : otherXrefs.AsReadOnly()
-            );
+            return built;
         }
 
         /// <summary>
@@ -474,6 +506,15 @@ namespace GeometryHelper.Dxf
         /// 75, then its last point's reference where it has one; a last point tied to nothing with no 331, 73 and 91.
         /// </summary>
         internal void Write(List<KeyValuePair<int, string>> groups)
+        {
+            // The references of last points are written in a loop, as they are read: a chain of thousands is no recursion.
+            for (DxfOsnapPointRef at = this; at != null; at = at.LastPointReference)
+            {
+                at.WriteOne(groups);
+            }
+        }
+
+        private void WriteOne(List<KeyValuePair<int, string>> groups)
         {
             groups.Add(Pair(1, "AcDbOsnapPointRef"));
             groups.Add(Pair(72, ((int)OsnapType).ToString(CultureInfo.InvariantCulture)));
@@ -483,6 +524,11 @@ namespace GeometryHelper.Dxf
                 if (ViewportHandle != null)
                 {
                     groups.Add(Pair(331, ViewportHandle));
+                }
+
+                foreach (string step in PathHandles)
+                {
+                    groups.Add(Pair(331, step));
                 }
 
                 groups.Add(Pair(331, ObjectHandle));
@@ -522,7 +568,6 @@ namespace GeometryHelper.Dxf
             }
 
             groups.Add(Pair(75, LastPointReference == null ? "0" : "1"));
-            LastPointReference?.Write(groups);
         }
 
         private static KeyValuePair<int, string> Pair(int code, string value) =>

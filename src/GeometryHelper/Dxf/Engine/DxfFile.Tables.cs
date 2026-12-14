@@ -1168,6 +1168,7 @@ namespace GeometryHelper.Dxf
             item.Piece = new Piece(records);
             item.IsRemoved = true;
             item.Space?.Removed();
+            _moved++;
 
             var piece = new Piece(moved);
             var to = new DxfItem(this, piece, moved[0].Type)

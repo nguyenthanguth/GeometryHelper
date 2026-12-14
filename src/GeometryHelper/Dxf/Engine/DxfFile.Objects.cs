@@ -945,8 +945,14 @@ namespace GeometryHelper.Dxf
             return joined;
         }
 
-        /// <summary>How many records have been taken out of the file since it was read.</summary>
-        internal int RemovedCount => _removed?.Count ?? 0;
+        /// <summary>
+        /// How many records have been taken out of the file since it was read, and how many entities have been moved to another
+        /// space (the item of a moved entity is a new one, though its handle is kept), so that what is kept of items read before
+        /// is known to be out of date.
+        /// </summary>
+        internal int RemovedCount => (_removed?.Count ?? 0) + _moved;
+
+        private int _moved;
 
         /// <summary>Whether a record of a handle has been taken out of the file since it was opened, an entity erased among them.</summary>
         internal bool WasRemoved(string handle) =>
