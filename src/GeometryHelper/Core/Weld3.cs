@@ -86,7 +86,7 @@ namespace GeometryHelper.Core
         /// </summary>
         internal static GeoSolid3 Sealed(GeoSolid3 solid, Tolerance work)
         {
-            Tolerance check = work.EqualPoint < Tolerance.Global.EqualPoint ? work : Tolerance.Global;
+            Tolerance check = Tolerance.ForBuilding(work);
 
             // What a boolean gives mostly closes, and is asked once.
             if (solid == null || solid.ClosesByCorners(check))

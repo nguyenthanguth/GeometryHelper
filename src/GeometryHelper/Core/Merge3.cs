@@ -97,7 +97,9 @@ namespace GeometryHelper.Core
         /// </exception>
         /// <remarks>
         /// This is the strict form: it will not reorder or reverse anything, and a gap is an error rather
-        /// than something to bridge. Use <c>Join</c> when the pieces arrive in no particular order.
+        /// than something to bridge. Use <c>Join</c> when the pieces arrive in no particular order. At a tolerance finer than
+        /// <see cref="Tolerance.Global"/> the chain is built at that tolerance: two chains of 0.0005 each, end to end, are one
+        /// chain of three vertices at a millionth, and not a chain with fewer than two.
         /// </remarks>
         public static GeoPolyline3 Polylines(IEnumerable<GeoPolyline3> polylines, Tolerance tolerance)
         {
@@ -140,7 +142,7 @@ namespace GeometryHelper.Core
                 throw new ArgumentException("There is nothing to merge.", nameof(polylines));
             }
 
-            return new GeoPolyline3(vertices);
+            return new GeoPolyline3(vertices, Tolerance.ForBuilding(tolerance));
         }
 
         /// <summary>
@@ -156,6 +158,10 @@ namespace GeometryHelper.Core
         /// One chain per unbroken run. A gap in the sequence starts a new chain rather than raising an
         /// error, which is the difference between this and <see cref="Polylines(IEnumerable{GeoPolyline3}, Tolerance)"/>.
         /// </returns>
+        /// <remarks>
+        /// At a tolerance finer than <see cref="Tolerance.Global"/> the chains are built at that tolerance, as
+        /// <see cref="Polylines(IEnumerable{GeoPolyline3}, Tolerance)"/> builds its chain.
+        /// </remarks>
         public static GeoPolyline3[] ConsecutivePolylines(IEnumerable<GeoPolyline3> polylines, Tolerance tolerance)
         {
             if (polylines == null)
@@ -188,14 +194,14 @@ namespace GeometryHelper.Core
                 }
                 else
                 {
-                    results.Add(new GeoPolyline3(current));
+                    results.Add(new GeoPolyline3(current, Tolerance.ForBuilding(tolerance)));
                     current = new List<GeoPoint3>(polyline.Vertices);
                 }
             }
 
             if (current.Count > 0)
             {
-                results.Add(new GeoPolyline3(current));
+                results.Add(new GeoPolyline3(current, Tolerance.ForBuilding(tolerance)));
             }
 
             return results.ToArray();
@@ -226,7 +232,9 @@ namespace GeometryHelper.Core
             {
                 if (!line.IsDegenerate(tolerance))
                 {
-                    pieces.Add(new GeoPolyline3(new[] { line.StartPoint, line.EndPoint }, Building(tolerance)));
+                    pieces.Add(
+                        new GeoPolyline3(new[] { line.StartPoint, line.EndPoint }, Tolerance.ForBuilding(tolerance))
+                    );
                 }
             }
 
@@ -293,18 +301,11 @@ namespace GeometryHelper.Core
                 ExtendForwards(pieces, used, chain, tolerance);
                 chain.Reverse();
 
-                results.Add(new GeoPolyline3(chain, Building(tolerance)));
+                results.Add(new GeoPolyline3(chain, Tolerance.ForBuilding(tolerance)));
             }
 
             return results.ToArray();
         }
-
-        /// <summary>
-        /// The tolerance a chain is built at: the caller's where it is finer than the global one, so that a leg of half a
-        /// thousandth is a leg at a tolerance of a millionth, and the global one otherwise, as it always was.
-        /// </summary>
-        private static Tolerance Building(Tolerance tolerance) =>
-            tolerance.EqualPoint < Tolerance.Global.EqualPoint ? tolerance : Tolerance.Global;
 
         /// <summary>
         /// Keeps attaching unused pieces to the end of a chain for as long as any of them fits.

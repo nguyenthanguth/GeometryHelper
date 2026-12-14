@@ -58,15 +58,16 @@ namespace GeometryHelper.Core
                 holes.Add(Ring(hole.Vertices, along));
             }
 
+            Tolerance build = Building(tolerance);
             var faces = new List<GeoFace3>();
 
-            faces.Add(Face(Reversed(outline), ReversedAll(holes)));
-            faces.Add(Face(Moved(outline, direction), MovedAll(holes, direction)));
-            AddSides(faces, outline, direction, false);
+            faces.Add(Face(Reversed(outline), ReversedAll(holes), build));
+            faces.Add(Face(Moved(outline, direction), MovedAll(holes, direction), build));
+            AddSides(faces, outline, direction, false, build);
 
             foreach (List<GeoPoint3> hole in holes)
             {
-                AddSides(faces, hole, direction, true);
+                AddSides(faces, hole, direction, true, build);
             }
 
             return Outwards(faces);
@@ -88,15 +89,16 @@ namespace GeometryHelper.Core
             Guard.Argument(PlanarMap.IsFinite(placement), nameof(placement), NotFinitePlacement);
             Guard.Argument(PlanarMap.IsFinite(profile), nameof(profile), NotFiniteProfile);
 
+            Tolerance build = Building(tolerance);
             var holes = new List<GeoPolygon3>();
 
             foreach (GeoPolygon2 hole in profile.Holes)
             {
-                holes.Add(Placed(hole, placement));
+                holes.Add(Placed(hole, placement, build));
             }
 
             return Extrude(
-                new GeoFace3(Placed(profile.Boundary, placement), holes),
+                new GeoFace3(Placed(profile.Boundary, placement, build), holes),
                 placement.ZAxis.Multiply(length),
                 tolerance
             );
@@ -132,7 +134,7 @@ namespace GeometryHelper.Core
                 circle[i] = start.Add(b1.Multiply(radius * Math.Cos(angle))).Add(b2.Multiply(radius * Math.Sin(angle)));
             }
 
-            return Extrude(new GeoFace3(new GeoPolygon3(circle)), axis, tolerance);
+            return Extrude(new GeoFace3(new GeoPolygon3(circle, Building(tolerance))), axis, tolerance);
         }
 
         #endregion
@@ -236,14 +238,15 @@ namespace GeometryHelper.Core
 
             sections.Add(Section(points[points.Count - 1], x, y, corners, null, directions[directions.Length - 1]));
 
+            Tolerance build = Building(tolerance);
             var faces = new List<GeoFace3>();
 
-            faces.Add(new GeoFace3(new GeoPolygon3(Reversed(new List<GeoPoint3>(sections[0])))));
-            faces.Add(new GeoFace3(new GeoPolygon3(sections[sections.Count - 1])));
+            faces.Add(new GeoFace3(new GeoPolygon3(Reversed(new List<GeoPoint3>(sections[0])), build)));
+            faces.Add(new GeoFace3(new GeoPolygon3(sections[sections.Count - 1], build)));
 
             for (int s = 0; s + 1 < sections.Count; s++)
             {
-                AddBetween(faces, sections[s], sections[s + 1]);
+                AddBetween(faces, sections[s], sections[s + 1], build);
             }
 
             return Outwards(faces);
@@ -411,19 +414,24 @@ namespace GeometryHelper.Core
                 }
             }
 
+            Tolerance build = Building(tolerance);
             var faces = new List<GeoFace3>();
 
             for (int j = 0; j < steps; j++)
             {
-                AddBetween(faces, sections[j], sections[(j + 1) % count]);
+                AddBetween(faces, sections[j], sections[(j + 1) % count], build);
             }
 
             if (!whole)
             {
                 faces.Add(
-                    new GeoFace3(new GeoPolygon3(Distinct(Reversed(new List<GeoPoint3>(sections[0])), tolerance)))
+                    new GeoFace3(
+                        new GeoPolygon3(Distinct(Reversed(new List<GeoPoint3>(sections[0])), tolerance), build)
+                    )
                 );
-                faces.Add(new GeoFace3(new GeoPolygon3(Distinct(new List<GeoPoint3>(sections[count - 1]), tolerance))));
+                faces.Add(
+                    new GeoFace3(new GeoPolygon3(Distinct(new List<GeoPoint3>(sections[count - 1]), tolerance), build))
+                );
             }
 
             return Outwards(faces);
@@ -488,23 +496,29 @@ namespace GeometryHelper.Core
             return all;
         }
 
-        private static GeoFace3 Face(List<GeoPoint3> outline, List<List<GeoPoint3>> holes)
+        private static GeoFace3 Face(List<GeoPoint3> outline, List<List<GeoPoint3>> holes, Tolerance build)
         {
             var polygons = new List<GeoPolygon3>(holes.Count);
 
             foreach (List<GeoPoint3> hole in holes)
             {
-                polygons.Add(new GeoPolygon3(hole));
+                polygons.Add(new GeoPolygon3(hole, build));
             }
 
-            return new GeoFace3(new GeoPolygon3(outline), polygons);
+            return new GeoFace3(new GeoPolygon3(outline, build), polygons);
         }
 
         /// <summary>
         /// The sides a ring sweeps moving by a vector: outward for an outline wound counter-clockwise about the
         /// way it moves, and turned round for a hole, whose outside is the hole.
         /// </summary>
-        private static void AddSides(List<GeoFace3> faces, List<GeoPoint3> ring, GeoVector3 by, bool hole)
+        private static void AddSides(
+            List<GeoFace3> faces,
+            List<GeoPoint3> ring,
+            GeoVector3 by,
+            bool hole,
+            Tolerance build
+        )
         {
             for (int i = 0; i < ring.Count; i++)
             {
@@ -513,7 +527,9 @@ namespace GeometryHelper.Core
 
                 faces.Add(
                     new GeoFace3(
-                        hole ? new GeoPolygon3(b, a, a.Add(by), b.Add(by)) : new GeoPolygon3(a, b, b.Add(by), a.Add(by))
+                        hole
+                            ? new GeoPolygon3(new[] { b, a, a.Add(by), b.Add(by) }, build)
+                            : new GeoPolygon3(new[] { a, b, b.Add(by), a.Add(by) }, build)
                     )
                 );
             }
@@ -524,19 +540,16 @@ namespace GeometryHelper.Core
         /// next; where two corners of a side meet — a profile corner on the axis of a revolution — the side is a
         /// triangle, and where it has no area left it is left out.
         /// </summary>
-        private static void AddBetween(List<GeoFace3> faces, GeoPoint3[] from, GeoPoint3[] to)
+        private static void AddBetween(List<GeoFace3> faces, GeoPoint3[] from, GeoPoint3[] to, Tolerance build)
         {
             for (int k = 0; k < from.Length; k++)
             {
                 int next = (k + 1) % from.Length;
-                List<GeoPoint3> side = Distinct(
-                    new List<GeoPoint3> { from[k], from[next], to[next], to[k] },
-                    Tolerance.Global
-                );
+                List<GeoPoint3> side = Distinct(new List<GeoPoint3> { from[k], from[next], to[next], to[k] }, build);
 
                 if (side.Count >= 3)
                 {
-                    faces.Add(new GeoFace3(new GeoPolygon3(side)));
+                    faces.Add(new GeoFace3(new GeoPolygon3(side, build)));
                 }
             }
         }
@@ -567,7 +580,21 @@ namespace GeometryHelper.Core
         /// </summary>
         private static GeoSolid3 Outwards(List<GeoFace3> faces) => new GeoSolid3(faces).TurnOutwards();
 
-        private static GeoPolygon3 Placed(GeoPolygon2 polygon, GeoCoordinateSystem3 placement)
+        /// <summary>
+        /// The tolerance the sides and ends of a body are built at: <see cref="Tolerance.ForBuilding"/>, with the planar
+        /// tolerance no finer than the global one. A side of four corners is flat to the rounding of its coordinates and
+        /// no better, and a planar tolerance of nought would refuse it.
+        /// </summary>
+        private static Tolerance Building(Tolerance work)
+        {
+            Tolerance build = Tolerance.ForBuilding(work);
+
+            return build.EqualPlanar >= Tolerance.Global.EqualPlanar
+                ? build
+                : new Tolerance(build.EqualPoint, build.EqualVector, build.EqualAngleRad, Tolerance.Global.EqualPlanar);
+        }
+
+        private static GeoPolygon3 Placed(GeoPolygon2 polygon, GeoCoordinateSystem3 placement, Tolerance build)
         {
             var corners = new GeoPoint3[polygon.VertexCount];
 
@@ -577,7 +604,7 @@ namespace GeometryHelper.Core
                 corners[i] = placement.ToGlobal(new GeoPoint3(corner.X, corner.Y, 0.0));
             }
 
-            return new GeoPolygon3(corners);
+            return new GeoPolygon3(corners, build);
         }
 
         private static GeoVector3 Rotate(GeoVector3 v, GeoVector3 axis, double angle)
