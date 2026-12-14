@@ -6,10 +6,11 @@ namespace GeometryHelper.Dxf
 {
     /// <summary>
     /// Writes a compound file of OLE's structured storage (MS-CFB, version 3: sectors of 512 bytes, mini sectors of 64), for
-    /// <see cref="DxfOle2Frame"/>: a root of a class, its streams side by side, as Windows' <c>OleSave</c> writes a static
-    /// picture. A stream under 4 096 bytes goes into the mini stream, a larger one into sectors of its own. The sectors are
-    /// laid out in one order, the FAT first, then the directory, the mini FAT, the mini stream and the streams; every time
-    /// is nought, so that the same streams give the same bytes.
+    /// <see cref="DxfOle2Frame"/>: a root of a class with its streams and any storages under it, each entry with the name, class,
+    /// state bits and times it is given, as Windows' <c>OleSave</c> writes a static picture. A stream under 4 096 bytes goes
+    /// into the mini stream, a larger one into sectors of its own. The sectors are laid out in one order, the FAT first, then
+    /// the directory, the mini FAT, the mini stream and the streams; a time not given is nought, so that the same streams give
+    /// the same bytes.
     /// </summary>
     internal static class DxfCompoundFileWriter
     {
@@ -25,19 +26,74 @@ namespace GeometryHelper.Dxf
         /// <summary>The compound file of a root of the class given and the streams given, in any order.</summary>
         internal static byte[] Write(Guid root, IReadOnlyList<KeyValuePair<string, byte[]>> streams)
         {
-            // The streams in the order of the directory's tree: by length of name, then by letters upper-cased.
-            var sorted = new List<KeyValuePair<string, byte[]>>(streams);
-            sorted.Sort((a, b) => Compare(a.Key, b.Key));
+            var tree = new DxfCompoundNode
+            {
+                Name = "Root Entry",
+                IsStorage = true,
+                ClassId = root,
+            };
+
+            foreach (KeyValuePair<string, byte[]> stream in streams)
+            {
+                tree.Children.Add(new DxfCompoundNode { Name = stream.Key, Data = stream.Value });
+            }
+
+            return Write(tree);
+        }
+
+        /// <summary>
+        /// The compound file of a tree of storages and streams, each kept with the name, class, state bits and times it holds, the
+        /// children of a storage in the order of the directory's tree and the entries numbered the root first, then the children of
+        /// each storage in turn, so that a root of streams only gives the bytes <see cref="Write(Guid, IReadOnlyList{KeyValuePair{string, byte[]}})"/> gives.
+        /// </summary>
+        internal static byte[] Write(DxfCompoundNode root)
+        {
+            // The entries: the root, then the children of each storage side by side in the order of the directory's tree (by
+            // length of name, then by letters upper-cased, the order they came in between names alike).
+            var entries = new List<DxfCompoundNode> { root };
+            var firstChild = new List<int>();
+            var parents = new List<int> { -1 };
+
+            for (int e = 0; e < entries.Count; e++)
+            {
+                firstChild.Add(entries.Count);
+                List<DxfCompoundNode> kids = entries[e].Children;
+                var order = new List<int>();
+
+                for (int k = 0; k < kids.Count; k++)
+                {
+                    order.Add(k);
+                }
+
+                order.Sort(
+                    (a, b) =>
+                    {
+                        int c = Compare(kids[a].Name, kids[b].Name);
+                        return c != 0 ? c : a.CompareTo(b);
+                    }
+                );
+
+                foreach (int k in order)
+                {
+                    entries.Add(kids[k]);
+                    parents.Add(e);
+                }
+            }
 
             // The mini stream and its FAT.
             var mini = new List<byte>();
             var miniFat = new List<uint>();
-            var starts = new uint[sorted.Count];
+            var starts = new uint[entries.Count];
             var big = new List<int>();
 
-            for (int i = 0; i < sorted.Count; i++)
+            for (int i = 1; i < entries.Count; i++)
             {
-                byte[] data = sorted[i].Value;
+                if (entries[i].IsStorage)
+                {
+                    continue;
+                }
+
+                byte[] data = entries[i].Data;
 
                 if (data.Length >= Cutoff)
                 {
@@ -57,14 +113,14 @@ namespace GeometryHelper.Dxf
                 mini.AddRange(new byte[count * Mini - data.Length]);
             }
 
-            int directorySectors = (sorted.Count + 1 + 3) / 4;
+            int directorySectors = (entries.Count + 3) / 4;
             int miniFatSectors = (miniFat.Count * 4 + Sector - 1) / Sector;
             int miniSectors = (mini.Count + Sector - 1) / Sector;
             int bigSectors = 0;
 
             foreach (int i in big)
             {
-                bigSectors += (sorted[i].Value.Length + Sector - 1) / Sector;
+                bigSectors += (entries[i].Data.Length + Sector - 1) / Sector;
             }
 
             // The FAT and DIFAT sectors needed to count every sector, themselves among them.
@@ -116,7 +172,7 @@ namespace GeometryHelper.Dxf
 
             foreach (int i in big)
             {
-                int count = (sorted[i].Value.Length + Sector - 1) / Sector;
+                int count = (entries[i].Data.Length + Sector - 1) / Sector;
                 starts[i] = (uint)at;
                 at = Chain(fat, at, count);
             }
@@ -153,39 +209,52 @@ namespace GeometryHelper.Dxf
                 PutU32(file, offset + 508, d + 1 < difatSectors ? (uint)(fatSectors + d + 1) : End);
             }
 
-            // The directory: the root, then the streams in their order, a tree of them balanced about the middle, all black.
+            // The directory: the root, then the children of each storage in turn, the children of a storage a tree balanced about
+            // the middle, all black.
             int directory = (directoryStart + 1) * Sector;
-            Entry(
-                file,
-                directory,
-                "Root Entry",
-                5,
-                NoStream,
-                NoStream,
-                sorted.Count == 0 ? NoStream : (uint)(Middle(0, sorted.Count) + 1),
-                root,
-                miniStart < 0 ? End : (uint)miniStart,
-                (ulong)(miniSectors == 0 ? 0 : mini.Count)
-            );
 
-            for (int i = 0; i < sorted.Count; i++)
+            for (int e = 0; e < entries.Count; e++)
             {
-                Tree(0, sorted.Count, i, out int left, out int right);
+                DxfCompoundNode node = entries[e];
+                int count = node.IsStorage ? node.Children.Count : 0;
+                uint child = count == 0 ? NoStream : (uint)(firstChild[e] + Middle(0, count));
+                uint left = NoStream;
+                uint right = NoStream;
+
+                if (e > 0)
+                {
+                    // The place of this entry among its brothers, the children of its storage.
+                    int parent = parents[e];
+                    int brothers = entries[parent].Children.Count;
+                    Tree(0, brothers, e - firstChild[parent], out int l, out int r);
+                    left = l < 0 ? NoStream : (uint)(firstChild[parent] + l);
+                    right = r < 0 ? NoStream : (uint)(firstChild[parent] + r);
+                }
+
                 Entry(
                     file,
-                    directory + 128 * (i + 1),
-                    sorted[i].Key,
-                    2,
-                    left < 0 ? NoStream : (uint)(left + 1),
-                    right < 0 ? NoStream : (uint)(right + 1),
-                    NoStream,
-                    Guid.Empty,
-                    starts[i],
-                    (ulong)sorted[i].Value.Length
+                    directory + 128 * e,
+                    e == 0 ? "Root Entry" : node.Name,
+                    (byte)(
+                        e == 0 ? 5
+                        : node.IsStorage ? 1
+                        : 2
+                    ),
+                    left,
+                    right,
+                    child,
+                    node.ClassId,
+                    e == 0 ? (miniStart < 0 ? End : (uint)miniStart) : starts[e],
+                    e == 0
+                        ? (ulong)(miniSectors == 0 ? 0 : mini.Count)
+                        : (ulong)(node.IsStorage ? 0 : node.Data.Length),
+                    node.StateBits,
+                    node.Created,
+                    node.Modified
                 );
             }
 
-            for (int i = sorted.Count + 1; i < directorySectors * 4; i++)
+            for (int i = entries.Count; i < directorySectors * 4; i++)
             {
                 Entry(file, directory + 128 * i, string.Empty, 0, NoStream, NoStream, NoStream, Guid.Empty, 0, 0);
             }
@@ -207,7 +276,7 @@ namespace GeometryHelper.Dxf
 
             foreach (int i in big)
             {
-                Array.Copy(sorted[i].Value, 0, file, ((int)starts[i] + 1) * Sector, sorted[i].Value.Length);
+                Array.Copy(entries[i].Data, 0, file, ((int)starts[i] + 1) * Sector, entries[i].Data.Length);
             }
 
             return file;
@@ -294,7 +363,10 @@ namespace GeometryHelper.Dxf
             uint child,
             Guid classId,
             uint start,
-            ulong size
+            ulong size,
+            uint state = 0,
+            ulong created = 0,
+            ulong modified = 0
         )
         {
             byte[] letters = Encoding.Unicode.GetBytes(name);
@@ -307,6 +379,11 @@ namespace GeometryHelper.Dxf
             PutU32(file, offset + 72, right);
             PutU32(file, offset + 76, child);
             classId.ToByteArray().CopyTo(file, offset + 80);
+            PutU32(file, offset + 96, state);
+            PutU32(file, offset + 100, (uint)created);
+            PutU32(file, offset + 104, (uint)(created >> 32));
+            PutU32(file, offset + 108, (uint)modified);
+            PutU32(file, offset + 112, (uint)(modified >> 32));
             PutU32(file, offset + 116, start);
             PutU32(file, offset + 120, (uint)size);
             PutU32(file, offset + 124, (uint)(size >> 32));

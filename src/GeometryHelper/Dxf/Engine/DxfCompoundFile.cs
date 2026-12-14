@@ -336,21 +336,132 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                int at = stream.Value * EntrySize;
-                long size = SizeOf(_directory, at);
-                uint start = U32(_directory, at + 116);
-                byte[] data =
-                    size < _miniCutoff ? ReadMiniChain(start, size, out why) : ReadChain(start, size, out why);
-
-                if (data == null)
-                {
-                    why = "its stream " + Shown(name) + " " + why;
-                }
-
-                return data;
+                return ReadEntry(stream.Value, name, out why);
             }
 
             return null;
+        }
+
+        /// <summary>The bytes of the stream of a directory entry, <paramref name="name"/> the name a reason gives it; null, with the reason, as <see cref="Stream"/> says.</summary>
+        private byte[] ReadEntry(int index, string name, out string why)
+        {
+            int at = index * EntrySize;
+            long size = SizeOf(_directory, at);
+            uint start = U32(_directory, at + 116);
+            byte[] data = size < _miniCutoff ? ReadMiniChain(start, size, out why) : ReadChain(start, size, out why);
+
+            if (data == null)
+            {
+                why = "its stream " + Shown(name) + " " + why;
+            }
+
+            return data;
+        }
+
+        /// <summary>The deepest storage inside storage <see cref="ReadTree"/> follows; a directory nested deeper is damage.</summary>
+        private const int MaxDepth = 32;
+
+        /// <summary>
+        /// The whole directory as a tree: the root with every storage and stream under it (the sub-storages the root's own streams
+        /// leave out of <see cref="Stream"/>), each stream with its bytes and each entry with its name, class, state bits and
+        /// times, the children of a storage in the order of their entries. Null, with the reason, where a stream cannot be read,
+        /// an entry comes twice (a loop in the directory) or storages are nested deeper than 32.
+        /// </summary>
+        /// <param name="why">The reason it is refused; null where it is read.</param>
+        internal DxfCompoundNode ReadTree(out string why)
+        {
+            DxfCompoundNode root = NodeOf(0, true);
+            var visited = new bool[_directory.Length / EntrySize];
+            visited[0] = true;
+            return Fill(root, U32(_directory, 76), 0, visited, out why) ? root : null;
+        }
+
+        /// <summary>Reads the entries of the sibling tree from <paramref name="first"/> into the children of <paramref name="parent"/>.</summary>
+        private bool Fill(DxfCompoundNode parent, uint first, int depth, bool[] visited, out string why)
+        {
+            why = null;
+
+            if (depth > MaxDepth)
+            {
+                why = "its storages are nested deeper than " + MaxDepth.ToString(CultureInfo.InvariantCulture);
+                return false;
+            }
+
+            var ids = new List<int>();
+            var stack = new Stack<uint>();
+            stack.Push(first);
+
+            while (stack.Count > 0)
+            {
+                uint id = stack.Pop();
+
+                if (id >= visited.Length)
+                {
+                    continue;
+                }
+
+                if (visited[id])
+                {
+                    why = "its directory comes back to the entry " + id.ToString(CultureInfo.InvariantCulture);
+                    return false;
+                }
+
+                visited[id] = true;
+                int at = (int)id * EntrySize;
+                stack.Push(U32(_directory, at + 72));
+                stack.Push(U32(_directory, at + 68));
+
+                if (_directory[at + 66] == 1 || _directory[at + 66] == 2)
+                {
+                    ids.Add((int)id);
+                }
+            }
+
+            ids.Sort();
+
+            foreach (int id in ids)
+            {
+                int at = id * EntrySize;
+                bool storage = _directory[at + 66] == 1;
+                DxfCompoundNode node = NodeOf(id, storage);
+                parent.Children.Add(node);
+
+                if (storage)
+                {
+                    if (!Fill(node, U32(_directory, at + 76), depth + 1, visited, out why))
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    node.Data = ReadEntry(id, node.Name, out why);
+
+                    if (node.Data == null)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>The node of a directory entry with its name, class, state bits and times, and no bytes or children yet.</summary>
+        private DxfCompoundNode NodeOf(int id, bool storage)
+        {
+            int at = id * EntrySize;
+            var classId = new byte[16];
+            Array.Copy(_directory, at + 80, classId, 0, 16);
+            return new DxfCompoundNode
+            {
+                Name = id == 0 ? "Root Entry" : NameOf(_directory, at),
+                IsStorage = storage,
+                ClassId = new Guid(classId),
+                StateBits = U32(_directory, at + 96),
+                Created = U32(_directory, at + 100) | ((ulong)U32(_directory, at + 104) << 32),
+                Modified = U32(_directory, at + 108) | ((ulong)U32(_directory, at + 112) << 32),
+            };
         }
 
         /// <summary>
