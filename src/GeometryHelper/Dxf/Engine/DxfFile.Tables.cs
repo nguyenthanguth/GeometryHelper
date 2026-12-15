@@ -170,6 +170,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void RemoveTableRecord(DxfItem item, string table)
         {
+            // A layer taken out of its table changes none of the entities, so the layers they are on stay as worked out.
+            bool drawnOnKept = table == "LAYER" && _layersDrawnOn != null && _layersDrawnOnAt == _editCount;
             RemoveRecord(item);
 
             if (TableBounds(table, out int head, out _))
@@ -205,6 +207,11 @@ namespace GeometryHelper.Dxf
             {
                 _layers = NewLayers();
                 _layerNames = null;
+
+                if (drawnOnKept)
+                {
+                    _layersDrawnOnAt = _editCount;
+                }
             }
             else if (table == "LTYPE")
             {
@@ -547,11 +554,58 @@ namespace GeometryHelper.Dxf
         /// Whether a record of the file points at a handle by a pointer (320 to 369, 390 to 399, 480, 481, or 1005 of extended
         /// data), its owner (the first 330) and the lists of reactors aside, which the removal of what they point at sees to.
         /// </summary>
-        internal bool PointedAt(string handle)
+        internal bool PointedAt(string handle) =>
+            handle != null
+            && TryHex(handle.Trim(), out ulong wanted)
+            && wanted != 0
+            && PointedAtAny(new HashSet<ulong> { wanted }).Count > 0;
+
+        /// <summary>
+        /// Which of the handles given a record of the file points at, as <see cref="PointedAt"/> finds each, in one reading of the
+        /// file for them all.
+        /// </summary>
+        /// <param name="handles">The handles; a null one, or one that is not hexadecimal or is 0, is not pointed at.</param>
+        /// <returns>The handles of those given that are pointed at, as they were given.</returns>
+        internal HashSet<string> PointedAtHandles(IEnumerable<string> handles)
         {
-            if (handle == null || !TryHex(handle.Trim(), out ulong wanted) || wanted == 0)
+            var wanted = new Dictionary<ulong, List<string>>();
+
+            foreach (string handle in handles)
             {
-                return false;
+                if (handle != null && TryHex(handle.Trim(), out ulong key) && key != 0)
+                {
+                    if (!wanted.TryGetValue(key, out List<string> given))
+                    {
+                        wanted.Add(key, given = new List<string>());
+                    }
+
+                    given.Add(handle);
+                }
+            }
+
+            var pointed = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (ulong key in PointedAtAny(new HashSet<ulong>(wanted.Keys)))
+            {
+                pointed.UnionWith(wanted[key]);
+            }
+
+            return pointed;
+        }
+
+        /// <summary>
+        /// Which of the handles given a record of the file points at, as <see cref="PointedAt"/> finds it, in one reading of the
+        /// file for them all; it stops as soon as every one is found.
+        /// </summary>
+        /// <param name="wanted">The handles, each a number above 0.</param>
+        /// <returns>The handles of those given that are pointed at.</returns>
+        internal HashSet<ulong> PointedAtAny(HashSet<ulong> wanted)
+        {
+            var found = new HashSet<ulong>();
+
+            if (wanted.Count == 0)
+            {
+                return found;
             }
 
             HashSet<ulong> layerStates = LayerStateRecords();
@@ -601,16 +655,18 @@ namespace GeometryHelper.Dxf
                         if (
                             pointer
                             && TryHex(record.Bytes, pair.ValueStart, pair.ValueEnd, out ulong value)
-                            && value == wanted
+                            && wanted.Contains(value)
+                            && found.Add(value)
+                            && found.Count == wanted.Count
                         )
                         {
-                            return true;
+                            return found;
                         }
                     }
                 }
             }
 
-            return false;
+            return found;
         }
 
         /// <summary>
