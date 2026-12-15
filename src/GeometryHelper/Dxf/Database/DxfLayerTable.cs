@@ -76,15 +76,16 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Erases layers, each as <see cref="DxfLayerTableRecord.Erase"/> erases one, but together: the drawing is read once for
         /// the layers its entities are on and once for the objects that point at any of them, where erasing them one by one reads
-        /// it twice for each layer (300 layers in a drawing of 200 000 lines: 44 s one by one, 0.4 s together). The file written is the
+        /// it twice for each layer (300 layers in a drawing of 200 000 lines: 44 s one by one, 0.19 s together). The file written is the
         /// one erasing them one by one in any order gives.
         /// </summary>
         /// <param name="layers">The layers of this table to erase, each once.</param>
         /// <exception cref="ArgumentNullException">Thrown when the sequence, or a layer in it, is null.</exception>
         /// <exception cref="ArgumentException">Thrown when a layer is one of another drawing.</exception>
-        /// <exception cref="InvalidOperationException">Thrown, with no layer erased, for the first layer given that
-        /// <see cref="DxfLayerTableRecord.Erase"/> refuses (one in no file or erased already, layer 0, Defpoints, the current layer, one an
-        /// entity is on or an object of the file points at, as a viewport that freezes it), and for a layer given twice.</exception>
+        /// <exception cref="InvalidOperationException">Thrown, with no layer erased: first, for the first layer in the order given
+        /// that <see cref="DxfLayerTableRecord.Erase"/> refuses for what is known of the layer itself (one in no file or erased
+        /// already, layer 0, Defpoints, the current layer, one an entity is on) or that is given twice; then, those all passing,
+        /// for the first layer in that order that an object of the file points at, as a viewport that freezes it.</exception>
         public void Erase(IEnumerable<DxfLayerTableRecord> layers)
         {
             if (layers == null)

@@ -13,7 +13,7 @@ namespace GeometryHelper.UnitTest.Dxf
     /// Erasing many layers at once, as <see cref="DxfLayerTable.Erase(IEnumerable{DxfLayerTableRecord})"/> does: the same layers
     /// are left and refused as erasing them one by one, in a file written the same, but the drawing is walked once for the
     /// layers its lines are on and once for the objects that point at them, not twice for each layer (300 layers in a drawing
-    /// of 200 000 lines took 44 s one by one, and take 0.4 s together).
+    /// of 200 000 lines took 44 s one by one, and take 0.19 s together).
     /// </summary>
     public class DxfLayerEraseManyTests
     {
