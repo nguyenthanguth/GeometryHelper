@@ -28,6 +28,13 @@ namespace GeometryHelper.Dxf
             return records;
         }
 
+        /// <summary>
+        /// A token that is another object each time the layer records change (a layer added, erased, renamed or given another
+        /// look) and the same until then: the file reads its layers again on exactly those changes, so a list made of the layer
+        /// table, as the layers by name, is good for as long as the token is the one it was made under.
+        /// </summary>
+        internal object LayersToken => _layers;
+
         private HashSet<string> _layersDrawnOn;
         private int _layersDrawnOnAt = -1;
 

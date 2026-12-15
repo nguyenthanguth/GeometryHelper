@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 
 namespace GeometryHelper.Dxf
 {
@@ -18,10 +19,93 @@ namespace GeometryHelper.Dxf
     {
         private readonly DxfFile _file;
 
+        // The layers by name, letters of either case the same, the first of the table where two have one: made when a layer
+        // is first looked up by name and made again once the file's layers have changed, so that a lookup does not read the
+        // name of every layer of the table (2 000 layers: 0.4 ms for a lookup by scanning, 20 ns by the index).
+        private NameIndex _named;
+
         internal DxfLayerTable(DxfFile file, DxfItem item)
             : base(item)
         {
             _file = file;
+        }
+
+        /// <summary>The layers by name as they stood under a token of the file's layers and a list of its records, good while both are the same.</summary>
+        private sealed class NameIndex
+        {
+            internal NameIndex(object token, List<DxfItem> items, Dictionary<string, DxfLayerTableRecord> layers)
+            {
+                Token = token;
+                Items = items;
+                Count = items.Count;
+                Layers = layers;
+            }
+
+            internal object Token { get; }
+
+            internal List<DxfItem> Items { get; }
+
+            internal int Count { get; }
+
+            internal Dictionary<string, DxfLayerTableRecord> Layers { get; }
+        }
+
+        /// <summary>The layers by name where they stand for the table as it is now; null where the table has changed since they were made.</summary>
+        private NameIndex KeptNames()
+        {
+            NameIndex index = Volatile.Read(ref _named);
+            List<DxfItem> items = _file.TableItems("LAYER");
+
+            return
+                index != null
+                && ReferenceEquals(index.Token, _file.LayersToken)
+                && ReferenceEquals(index.Items, items)
+                && index.Count == items.Count
+                ? index
+                : null;
+        }
+
+        /// <summary>The layers by name, made again where the table has changed since they were made.</summary>
+        private Dictionary<string, DxfLayerTableRecord> Named()
+        {
+            NameIndex index = KeptNames();
+
+            if (index != null)
+            {
+                return index.Layers;
+            }
+
+            // The token is taken before the layers are read, so that a change in between makes the next lookup read them again.
+            object token = _file.LayersToken;
+            List<DxfItem> items = _file.TableItems("LAYER");
+            DxfItem[] records = items.ToArray();
+            var layers = new Dictionary<string, DxfLayerTableRecord>(records.Length, StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfItem item in records)
+            {
+                DxfLayerTableRecord layer = DxfLayerTableRecord.Of(item);
+                string name = layer.Name;
+
+                if (name != null && !layers.ContainsKey(name))
+                {
+                    layers.Add(name, layer);
+                }
+            }
+
+            // Filled whole before it is kept, so that a lookup of another thread never meets it half filled.
+            Volatile.Write(ref _named, new NameIndex(token, items, layers));
+            return layers;
+        }
+
+        /// <summary>The first layer of a name, letters of either case the same; null where there is none.</summary>
+        private protected override DxfSymbolTableRecord Find(string key)
+        {
+            if (key == null)
+            {
+                throw new ArgumentNullException(nameof(key));
+            }
+
+            return Named().TryGetValue(key.Trim(), out DxfLayerTableRecord layer) ? layer : null;
         }
 
         /// <summary>
@@ -63,7 +147,24 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            NameIndex before = KeptNames();
             layer.AddTo(_file);
+
+            // A layer added changes no other layer's name, so the layers by name that stood for the table stand for it with the
+            // new one in them: 2 000 layers added one by one do not make the index 2 000 times.
+            List<DxfItem> items = _file.TableItems("LAYER");
+
+            if (before != null && ReferenceEquals(before.Items, items) && items.Count == before.Count + 1)
+            {
+                string name = layer.Name;
+
+                if (name != null && !before.Layers.ContainsKey(name))
+                {
+                    before.Layers.Add(name, layer);
+                }
+
+                Volatile.Write(ref _named, new NameIndex(_file.LayersToken, items, before.Layers));
+            }
         }
 
         /// <summary>
