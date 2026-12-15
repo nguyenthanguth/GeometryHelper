@@ -13,15 +13,28 @@
         <PackageIcon>icon.png</PackageIcon>
         <PackageTags>geometry 2d 3d polygon polyline solid offset trim extend boolean clipper label-placement bin-packing sheet-layout cad autocad tekla bim drawing</PackageTags>
         <PackageReleaseNotes>
-      NEW IN 13.22.0
+      NEW IN 14.0.0
 
-      A minor release with one addition. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they
-      are released with it.
+      A major release: one behaviour breaks (the elevation of a heavy 2D polyline), public members are added, none are
+      removed or renamed. GeometryHelper.IfcConvert and GeometryHelper.TeklaConvert do not change; they are released
+      with it.
+
+      BREAKING
+      - A heavy 2D polyline (DxfPolyline2d) is at the elevation of its header's group 30, or at 0 where the header gives
+        none, whatever the heights of its vertices, as AutoCAD 2021 reads it.
 
       NEW
-      - DxfOle2Frame.SetEmbeddedDocument puts an edited Office document back into an OLE2FRAME: the Package stream of an
-        Office 2007+ object, or the compound file of an older one, with every other stream and storage kept byte for
-        byte. Static pictures, links and objects of no Office document are refused, and the frame is left as it was.
+      - DxfDatabase.UneraseObjects brings erased entities back as AutoCAD's OOPS does: same handle, owner, place,
+        groups, reactors, extension dictionary and owned objects; UneraseRefusal and ForgetUnerase go with it.
+      - Audit and Recover find blocks that insert themselves (DxfRepairKind.SelfReferencingBlock, DxfRepair.BlockPath)
+        and, fixing, replace the closing INSERT by a text "Circular block ref", as AutoCAD 2021's AUDIT does.
+
+      FIXED
+      - R12 save cleans the arrowhead block names of dimension styles and dimension overrides as the blocks are cleaned.
+      - Merge3.Polylines, the solid makers, Pipe, the sweeps along arcs and Lengthen build at a tolerance finer than
+        the global one when given one.
+      - Handles written with leading zeros match everywhere; a moved group member is still found; Audit(true) of a
+        drawing with no TABLES section puts each repair in its own section.
 
       The full list is in CHANGELOG.md of the repository.
 
