@@ -397,28 +397,28 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void FiftyEditsOfALargeDrawingWithSkippedHandles_EachSaveTakesUnderTwoMilliseconds()
+        public void FiftyEditsOfALargeDrawingWithSkippedHandles_EachSaveTakesUnderOneMillisecond()
         {
-            // 300 000 lines of 25 MB, the first save (which finds the records a pointer is taken out of) apart: a line added and the
-            // file saved took 4.8 ms before and 0.13 ms now.
-            SpeedGuard.AssertWithin(
-                0.1,
-                () =>
+            // 300 000 lines, the first save (which finds the records a pointer is taken out of) apart. Only the saves are timed,
+            // not the lines added between them: a save walked every record twice and took about 2.7 ms, 0.14 s for the 50, and takes
+            // 0.13 ms now. The best of 3 rounds is taken, and the limit leaves room for a machine busy with other work.
+            DxfDatabase db = DxfDatabase.Parse(Drawing(300_000));
+            db.File.SetSkippedHandles(Skipped);
+            db.File.SaveWithoutSkipped(Stream.Null, Skipped);
+            double best = double.MaxValue;
+            for (int round = 0; round < 3; round++)
+            {
+                var watch = new System.Diagnostics.Stopwatch();
+                for (int i = 0; i < 50; i++)
                 {
-                    DxfDatabase db = DxfDatabase.Parse(Drawing(300_000));
-                    db.File.SetSkippedHandles(Skipped);
+                    db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(i, round, 0), new GeoPoint3(i, 5, 0)));
+                    watch.Start();
                     db.File.SaveWithoutSkipped(Stream.Null, Skipped);
-                    return db;
-                },
-                db =>
-                {
-                    for (int i = 0; i < 50; i++)
-                    {
-                        db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(i, 0, 0), new GeoPoint3(i, 5, 0)));
-                        db.File.SaveWithoutSkipped(Stream.Null, Skipped);
-                    }
+                    watch.Stop();
                 }
-            );
+                best = Math.Min(best, watch.Elapsed.TotalSeconds);
+            }
+            Assert.True(best < 0.05, $"50 saves took {best:0.000} s at the best of 3 rounds, the limit being 0.05 s.");
         }
     }
 }
