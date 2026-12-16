@@ -70,6 +70,14 @@ namespace GeometryHelper.Dxf
         /// A rectangle of four LINEs with a HATCH that follows them, copied together into another drawing, comes out as four
         /// LINEs and a HATCH that follows those four, each LINE listing the HATCH among its reactors.
         /// </para>
+        /// <para>
+        /// The extension dictionary of an entity is copied with it, as AutoCAD's deep clone copies the objects an entity owns: an
+        /// INSERT clipped by <see cref="DxfBlockReference.ClipTo"/> (a SPATIAL filter under ACAD_FILTER) comes out clipped, with a
+        /// filter of its own, and a record of an application (an XRECORD) comes with it; so too for the INSERTs of a drawing
+        /// <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/> inserts or <see cref="BindXref"/> binds. The
+        /// entries copied by other means (fields, annotation contexts, what stands for a dynamic block) are copied once, and the
+        /// association of a dimension (ACAD_DIMASSOC) is not copied: a copied dimension is tied to nothing.
+        /// </para>
         /// </remarks>
         /// <param name="source">The entities, of this drawing and not erased, each once.</param>
         /// <param name="owner">The block of model space, paper space or a block of a drawing the copies are added to.</param>
@@ -197,6 +205,9 @@ namespace GeometryHelper.Dxf
             // The blocks the copies bring, and the blocks their INSERTs place, walked together for a round before any is added.
             var brought = new List<DxfFileBlock>();
             var placed = new List<string>();
+            // The entities of the blocks the copies bring, with their copies: the extension dictionaries come with them too.
+            List<KeyValuePair<DxfItem, DxfItem>> inBlocks =
+                target != File ? new List<KeyValuePair<DxfItem, DxfItem>>() : null;
             // The records of the tables of the drawing copied into are kept by name for the copy, and what is read of this one
             // with them: this drawing is only read, as several threads may copy from it at once.
             target.HoldTableNames();
@@ -238,6 +249,8 @@ namespace GeometryHelper.Dxf
                     keeping = target.KeepAnonymousNames(File, brought);
                 }
 
+                target.BroughtEntities = inBlocks;
+
                 for (int i = 0; i < entities.Count; i++)
                 {
                     owner.AppendEntity(copies[i]);
@@ -246,6 +259,8 @@ namespace GeometryHelper.Dxf
             }
             finally
             {
+                target.BroughtEntities = null;
+
                 if (keeping)
                 {
                     target.ReleaseAnonymousNames();
@@ -295,6 +310,26 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+
+            var fromItems = new List<DxfItem>(entities.Count);
+            var toItems = new List<DxfItem>(entities.Count);
+
+            for (int i = 0; i < entities.Count; i++)
+            {
+                if (copies[i].IsResident)
+                {
+                    fromItems.Add(entities[i].Item);
+                    toItems.Add(copies[i].Item);
+                }
+            }
+
+            foreach (KeyValuePair<DxfItem, DxfItem> carried in inBlocks ?? new List<KeyValuePair<DxfItem, DxfItem>>())
+            {
+                fromItems.Add(carried.Key);
+                toItems.Add(carried.Value);
+            }
+
+            target.CopyExtensionEntries(File, fromItems, toItems, target.Copies);
 
             if (groups)
             {

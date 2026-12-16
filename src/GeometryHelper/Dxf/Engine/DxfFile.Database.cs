@@ -1069,6 +1069,11 @@ namespace GeometryHelper.Dxf
                     // A HATCH keeps the handles of its boundary, which comes with it in the block, to follow its copies.
                     DxfItem copy = Adopt(made.Items, origin.CopyOf(item, true));
 
+                    if (copy != null)
+                    {
+                        BroughtEntities?.Add(new KeyValuePair<DxfItem, DxfItem>(item, copy));
+                    }
+
                     // Its contexts come with it, on this drawing's scales of their names (check D35d).
                     List<KeyValuePair<int, List<KeyValuePair<string, DxfItem>>>> carried =
                         copy != null
