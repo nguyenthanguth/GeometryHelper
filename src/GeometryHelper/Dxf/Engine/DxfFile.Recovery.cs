@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace GeometryHelper.Dxf
 {
@@ -16,6 +17,7 @@ namespace GeometryHelper.Dxf
             if (handles != null && handles.Count > 0)
             {
                 _skippedHandles = handles;
+                _skippedOriginals = null;
             }
         }
 
@@ -363,7 +365,7 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            EachSliceWithoutSkipped(0, absent, stream.Write);
+            EachSliceWithoutSkipped(0, skipped, absent, stream.Write);
         }
 
         /// <summary>
@@ -382,14 +384,174 @@ namespace GeometryHelper.Dxf
 
             using (var saved = new MemoryStream(_length))
             {
-                EachSliceWithoutSkipped(_decoding.Start, absent, saved.Write);
+                EachSliceWithoutSkipped(_decoding.Start, skipped, absent, saved.Write);
                 return _decoding.GetString(saved.GetBuffer(), 0, (int)saved.Length);
             }
         }
 
         /// <summary>
+        /// What saving without the skipped handles reads of the records of the file as it was read, which no edit changes: where
+        /// the records are that can lose a pointer, and which of the skipped handles they hold themselves. Made once for a set
+        /// of handles (a drawing of 608 000 records took 60 ms to read them, at each save), so that a save looks at these and at
+        /// the records edited since, and not at every record of the file.
+        /// </summary>
+        private sealed class SkippedOriginals
+        {
+            internal SkippedOriginals(
+                HashSet<ulong> skipped,
+                HashSet<ulong> nonZero,
+                ulong[] heldHandles,
+                int[] heldSlots,
+                int[] dropSlots
+            )
+            {
+                Skipped = skipped;
+                Count = skipped.Count;
+                NonZero = nonZero;
+                HeldHandles = heldHandles;
+                HeldSlots = heldSlots;
+                DropSlots = dropSlots;
+            }
+
+            /// <summary>The set of handles these are made for, and how many it held then.</summary>
+            internal HashSet<ulong> Skipped { get; }
+
+            internal int Count { get; }
+
+            /// <summary>The handles of the set that are not 0; null where there are none.</summary>
+            internal HashSet<ulong> NonZero { get; }
+
+            /// <summary>The handles of the set that a record as read holds (of TABLES, BLOCKS, ENTITIES or OBJECTS, but an ENDTAB), and the record that holds each.</summary>
+            internal ulong[] HeldHandles { get; }
+
+            internal int[] HeldSlots { get; }
+
+            /// <summary>The records as read, in order, that a pointer to one of the set is taken out of.</summary>
+            internal int[] DropSlots { get; }
+        }
+
+        private SkippedOriginals _skippedOriginals;
+
+        /// <summary>
+        /// The records as read of the file that <paramref name="skipped"/> concerns, read once for the set and for as long as the
+        /// file is saved with the same set (the set is not changed once it is given to the file, as DwgReader leaves it).
+        /// </summary>
+        private SkippedOriginals OriginalsOf(HashSet<ulong> skipped)
+        {
+            SkippedOriginals found = Volatile.Read(ref _skippedOriginals);
+
+            if (found != null && ReferenceEquals(found.Skipped, skipped) && found.Count == skipped.Count)
+            {
+                return found;
+            }
+
+            HashSet<ulong> nonZero = null;
+
+            foreach (ulong h in skipped)
+            {
+                if (h != 0)
+                {
+                    (nonZero ?? (nonZero = new HashSet<ulong>())).Add(h);
+                }
+            }
+
+            var heldHandles = new List<ulong>();
+            var heldSlots = new List<int>();
+            var dropSlots = new List<int>();
+            List<ByteRange> drops = null;
+
+            foreach (Section section in _sections)
+            {
+                int kind = nonZero == null ? 0 : SectionKind(section.Name);
+
+                for (int i = section.First + 1; kind != 0 && i < section.Last; i++)
+                {
+                    Rec record = Original(i);
+
+                    if (_types[i] != "ENDTAB" && HandleOf(record, out ulong handle) && nonZero.Contains(handle))
+                    {
+                        heldHandles.Add(handle);
+                        heldSlots.Add(i);
+                    }
+
+                    if (CollectSkippedDrops(record, kind == 2, nonZero, ref drops))
+                    {
+                        dropSlots.Add(i);
+                    }
+                }
+            }
+
+            found = new SkippedOriginals(
+                skipped,
+                nonZero,
+                heldHandles.ToArray(),
+                heldSlots.ToArray(),
+                dropSlots.ToArray()
+            );
+            Volatile.Write(ref _skippedOriginals, found);
+            return found;
+        }
+
+        /// <summary>1 for a section whose records lose the pointers to skipped handles that are reactors (TABLES, BLOCKS, ENTITIES), 2 for OBJECTS, whose dictionaries lose their entries too, 0 for any other.</summary>
+        private static int SectionKind(string name) =>
+            name == "OBJECTS" ? 2
+            : name == "TABLES" || name == "BLOCKS" || name == "ENTITIES" ? 1
+            : 0;
+
+        /// <summary>
+        /// The kind (<see cref="SectionKind"/>) of the section the record is in, past its SECTION record; whether it is the
+        /// ENDSEC of it. 0 for a record outside the sections saving looks in.
+        /// </summary>
+        private int SectionKindOf(int record, out bool atSectionLast)
+        {
+            foreach (Section section in _sections)
+            {
+                if (record > section.First && record <= section.Last)
+                {
+                    atSectionLast = record == section.Last;
+                    return SectionKind(section.Name);
+                }
+            }
+
+            atSectionLast = false;
+            return 0;
+        }
+
+        /// <summary>The places of the file, in order, that hold records written since it was read.</summary>
+        private int[] EditedSlotsInOrder()
+        {
+            if (_editedSlots == null)
+            {
+                return new int[0];
+            }
+
+            var found = new List<int>(_editedSlots.Count);
+
+            foreach (int record in _editedSlots)
+            {
+                if (_slots[record] != null)
+                {
+                    found.Add(record);
+                }
+            }
+
+            found.Sort();
+
+            for (int i = found.Count - 1; i > 0; i--)
+            {
+                if (found[i] == found[i - 1])
+                {
+                    found.RemoveAt(i);
+                }
+            }
+
+            return found.ToArray();
+        }
+
+        /// <summary>
         /// The non-zero handles in <paramref name="skipped"/> that no live record across TABLES, BLOCKS, ENTITIES or
-        /// OBJECTS holds; null when none remain. Walks records in place without materialising section lists.
+        /// OBJECTS holds; null when none remain. A record as read holds what it held when read (<see cref="OriginalsOf"/>)
+        /// while no edit has written another in its place; only the records written since are read.
         /// </summary>
         private HashSet<ulong> AbsentSkippedHandles(HashSet<ulong> skipped)
         {
@@ -398,74 +560,41 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            HashSet<ulong> absent = null;
+            SkippedOriginals originals = OriginalsOf(skipped);
 
-            foreach (ulong h in skipped)
-            {
-                if (h != 0)
-                {
-                    (absent ?? (absent = new HashSet<ulong>())).Add(h);
-                }
-            }
-
-            if (absent == null)
+            if (originals.NonZero == null)
             {
                 return null;
             }
 
-            foreach (Section section in _sections)
+            var absent = new HashSet<ulong>(originals.NonZero);
+
+            for (int h = 0; h < originals.HeldHandles.Length; h++)
             {
                 if (
-                    section.Name != "TABLES"
-                    && section.Name != "BLOCKS"
-                    && section.Name != "ENTITIES"
-                    && section.Name != "OBJECTS"
+                    _slots?[originals.HeldSlots[h]] == null
+                    && absent.Remove(originals.HeldHandles[h])
+                    && absent.Count == 0
                 )
+                {
+                    return null;
+                }
+            }
+
+            foreach (int i in EditedSlotsInOrder())
+            {
+                int kind = SectionKindOf(i, out bool atSectionLast);
+
+                if (kind == 0)
                 {
                     continue;
                 }
 
-                for (int i = section.First + 1; i < section.Last; i++)
+                List<Piece> slot = _slots[i];
+
+                for (int p = 0; p < slot.Count - (atSectionLast ? 1 : 0); p++)
                 {
-                    List<Piece> slot = _slots?[i];
-
-                    if (slot == null)
-                    {
-                        if (
-                            _types[i] != "ENDTAB"
-                            && HandleOf(Original(i), out ulong handle)
-                            && absent.Remove(handle)
-                            && absent.Count == 0
-                        )
-                        {
-                            return null;
-                        }
-
-                        continue;
-                    }
-
-                    foreach (Piece piece in slot)
-                    {
-                        foreach (Rec record in piece.Records)
-                        {
-                            if (
-                                record.Type != "ENDTAB"
-                                && HandleOf(record, out ulong handle)
-                                && absent.Remove(handle)
-                                && absent.Count == 0
-                            )
-                            {
-                                return null;
-                            }
-                        }
-                    }
-                }
-
-                List<Piece> last = _slots?[section.Last];
-
-                for (int p = 0; last != null && p < last.Count - 1; p++)
-                {
-                    foreach (Rec record in last[p].Records)
+                    foreach (Rec record in slot[p].Records)
                     {
                         if (
                             record.Type != "ENDTAB"
@@ -486,40 +615,46 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Walks the byte slices of the file from <paramref name="from"/> as <see cref="EachSlice"/> does, omitting
         /// skipped dictionary entries (in OBJECTS) and skipped persistent reactors (<c>{ACAD_REACTORS</c>) as each
-        /// record is streamed, so untouched runs are emitted verbatim without copying the file.
+        /// record is streamed, so untouched runs are emitted verbatim without copying the file. Only the records as read that
+        /// hold such a pointer and the records written since are looked at (<see cref="OriginalsOf"/>): each run between
+        /// them is one slice.
         /// </summary>
-        private void EachSliceWithoutSkipped(int from, HashSet<ulong> absent, Action<byte[], int, int> take)
+        private void EachSliceWithoutSkipped(
+            int from,
+            HashSet<ulong> skipped,
+            HashSet<ulong> absent,
+            Action<byte[], int, int> take
+        )
         {
             int run = from;
-            int sec = 0;
             List<ByteRange> drops = null;
+            int[] dropSlots = OriginalsOf(skipped).DropSlots;
+            int[] edited = EditedSlotsInOrder();
+            int nextDrop = 0;
+            int nextEdited = 0;
 
-            for (int i = 0; i < _starts.Length; i++)
+            while (nextDrop < dropSlots.Length || nextEdited < edited.Length)
             {
-                while (sec < _sections.Length && i > _sections[sec].Last)
+                int i;
+
+                if (
+                    nextEdited >= edited.Length
+                    || (nextDrop < dropSlots.Length && dropSlots[nextDrop] < edited[nextEdited])
+                )
                 {
-                    sec++;
+                    i = dropSlots[nextDrop++];
+                }
+                else
+                {
+                    i = edited[nextEdited++];
+
+                    if (nextDrop < dropSlots.Length && dropSlots[nextDrop] == i)
+                    {
+                        nextDrop++;
+                    }
                 }
 
-                int sectionKind = 0;
-                bool atSectionLast = false;
-
-                if (sec < _sections.Length && i > _sections[sec].First && i <= _sections[sec].Last)
-                {
-                    string name = _sections[sec].Name;
-
-                    if (name == "OBJECTS")
-                    {
-                        sectionKind = 2;
-                    }
-                    else if (name == "TABLES" || name == "BLOCKS" || name == "ENTITIES")
-                    {
-                        sectionKind = 1;
-                    }
-
-                    atSectionLast = i == _sections[sec].Last;
-                }
-
+                int sectionKind = SectionKindOf(i, out bool atSectionLast);
                 List<Piece> slot = _slots?[i];
 
                 if (slot == null)

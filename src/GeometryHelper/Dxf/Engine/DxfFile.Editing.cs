@@ -59,6 +59,10 @@ namespace GeometryHelper.Dxf
 
         private List<Piece>[] _slots;
 
+        // The places of _slots that have held records written since the file was read, in the order they first did, so that saving
+        // without the skipped handles reads those and not every place. The one write to _slots is in Put.
+        private List<int> _editedSlots;
+
         // How many changes the records have had, so that what is worked out of them all, as the layers in use, is kept until the next.
         private int _editCount;
         private Writing _writing;
@@ -705,6 +709,11 @@ namespace GeometryHelper.Dxf
             {
                 UsageGone(Current(record, record + 1));
                 pieces.ForEach(piece => UsagePut(piece.Records));
+            }
+
+            if (_slots[record] == null)
+            {
+                (_editedSlots ?? (_editedSlots = new List<int>())).Add(record);
             }
 
             _slots[record] = pieces;
