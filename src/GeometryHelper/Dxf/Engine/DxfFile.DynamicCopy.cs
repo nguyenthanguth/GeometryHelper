@@ -34,6 +34,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal InsertCopies Copies { get; set; }
 
+        /// <summary>
+        /// While <c>DxfDatabase.WblockCloneObjects</c> copies entities into this drawing from another, the entities of the blocks the
+        /// copies bring (each of the other drawing, with its copy), for <see cref="CopyExtensionEntries"/>; null at any other time.
+        /// </summary>
+        internal List<KeyValuePair<DxfItem, DxfItem>> BroughtEntities { get; set; }
+
         /// <summary>Whether this drawing keeps a dynamic block copied into it dynamic: one of R2010 (AC1024) or later, with objects and handles.</summary>
         internal bool KeepsDynamicBlocks => Supports(1024) && HoldsObjects && UsesHandles();
 
@@ -425,13 +431,16 @@ namespace GeometryHelper.Dxf
         /// entity owns: each entry with every object it owns, given a handle of its own here, every handle among them naming
         /// the copy of what it named (see <see cref="Mapped"/>), or its own where the copy is in the same drawing. The entries
         /// that another copy makes (fields, annotation contexts, the representation of a dynamic block) are left to it, and so is
-        /// the association of a dimension (<see cref="DxfDimAssoc.Key"/>): a clipped INSERT (ACAD_FILTER, a SPATIAL filter) comes
-        /// out clipped. Nothing in a drawing that holds no objects.
+        /// the association of a dimension (<see cref="DxfDimAssoc.Key"/>), and the round trip of a table (ACAD_XREC_ROUNDTRIP, its
+        /// content and geometry), which a table without an extension dictionary is given anew when it is saved: a clipped INSERT
+        /// (ACAD_FILTER, a SPATIAL filter) comes out clipped. An object that two of the entities reach is copied once for the call.
+        /// A pointer of an owner (350 to 369) to an object that is not copied is null where the copy is in the same drawing, as
+        /// where it is in another: the copy does not own what the original owns. Nothing in a drawing that holds no objects.
         /// </summary>
         internal void CopyExtensionEntries(
             DxfFile origin,
-            IReadOnlyList<DxfEntity> from,
-            IReadOnlyList<DxfEntity> to,
+            IReadOnlyList<DxfItem> from,
+            IReadOnlyList<DxfItem> to,
             InsertCopies copies
         )
         {
@@ -441,16 +450,12 @@ namespace GeometryHelper.Dxf
             }
 
             var units = new List<Unit>();
+            var shared = new Dictionary<ulong, string>();
 
             for (int i = 0; i < from.Count; i++)
             {
-                if (!to[i].IsResident)
-                {
-                    continue;
-                }
-
-                DxfItem was = from[i].Item;
-                DxfItem now = to[i].Item;
+                DxfItem was = from[i];
+                DxfItem now = to[i];
                 string xdictionary = origin.Xdictionary(was);
                 DxfItem root = xdictionary == null ? null : origin.ObjectItem(xdictionary);
 
@@ -466,14 +471,18 @@ namespace GeometryHelper.Dxf
                 {
                     string name = pair.Code == 3 ? origin.Text(dictionary, pair).Trim() : null;
 
-                    if (name != null && Array.IndexOf(LeftOut, name) < 0)
+                    if (
+                        name != null
+                        && Array.IndexOf(LeftOut, name) < 0
+                        && !(was.Type == "ACAD_TABLE" && name == "ACAD_XREC_ROUNDTRIP")
+                    )
                     {
                         entries.Add(name);
                     }
                 }
 
                 int before = units.Count;
-                Plan(origin, xdictionary, now, entries.ToArray(), units);
+                Plan(origin, xdictionary, now, entries.ToArray(), units, shared);
 
                 // The extension dictionary names its owner (330), which is the entity copied.
                 if (units.Count > before && TryHex(was.Handle ?? string.Empty, out ulong handle))
@@ -493,7 +502,7 @@ namespace GeometryHelper.Dxf
 
                 for (int i = 0; i < from.Count; i++)
                 {
-                    copies.Entity(from[i].Item, to[i].Item);
+                    copies.Entity(from[i], to[i]);
                 }
             }
 
@@ -505,7 +514,14 @@ namespace GeometryHelper.Dxf
         /// dictionary with the entries of the names given, and every object they own, each given a handle here; nothing where
         /// it has none of them.
         /// </summary>
-        private void Plan(DxfFile origin, string xdictionary, DxfItem owner, string[] entries, List<Unit> units)
+        private void Plan(
+            DxfFile origin,
+            string xdictionary,
+            DxfItem owner,
+            string[] entries,
+            List<Unit> units,
+            Dictionary<ulong, string> shared = null
+        )
         {
             DxfItem root = origin.ObjectItem(xdictionary);
 
@@ -525,7 +541,7 @@ namespace GeometryHelper.Dxf
                 existing = null;
             }
 
-            var unit = new Unit(owner, root, entries, existing);
+            var unit = new Unit(owner, root, entries, existing, shared);
             Collect(origin, root, entries, unit);
             units.Add(unit);
         }
@@ -546,9 +562,15 @@ namespace GeometryHelper.Dxf
             {
                 unit.Made.Add(handle, unit.Existing.Handle);
             }
+            else if (unit.Shared != null && unit.Shared.TryGetValue(handle, out string again))
+            {
+                unit.Made.Add(handle, again);
+                return;
+            }
             else
             {
                 unit.Made.Add(handle, NewHandle());
+                unit.Shared?.Add(handle, unit.Made[handle]);
                 unit.Order.Add(item);
             }
             Rec record = origin.RecordAt(item, 0);
@@ -565,7 +587,7 @@ namespace GeometryHelper.Dxf
                     skipped = Array.IndexOf(kept, origin.Text(record, pairs[i]).Trim()) < 0;
                 }
                 else if (
-                    (code == 350 || code == 360)
+                    (code >= 350 && code <= 369)
                     && !skipped
                     && origin.ObjectItem(origin.Text(record, pairs[i])) is DxfItem owned
                 )
@@ -675,6 +697,13 @@ namespace GeometryHelper.Dxf
                 if ((i < data && IsPointer(code)) || code == 1005)
                 {
                     string now = Mapped(text, own, first, records, origin, copies);
+
+                    // The copy in the same drawing does not hard-own, or soft-own, what the original owns: an owner pointer that
+                    // names no copy is null there as it is in another drawing.
+                    if (ReferenceEquals(origin, this) && code >= 350 && code <= 369 && now == text.Trim())
+                    {
+                        now = "0";
+                    }
 
                     if (now == "0" && text.Trim() != "0")
                     {
@@ -940,8 +969,15 @@ namespace GeometryHelper.Dxf
         /// <summary>The objects of the other drawing to copy for one owner here: the owner, the extension dictionary copied for it and the entries kept of it, the objects in the order they are written, and the handle of each one's copy.</summary>
         private sealed class Unit
         {
-            internal Unit(DxfItem owner, DxfItem root, string[] kept, DxfItem existing = null)
+            internal Unit(
+                DxfItem owner,
+                DxfItem root,
+                string[] kept,
+                DxfItem existing = null,
+                Dictionary<ulong, string> shared = null
+            )
             {
+                Shared = shared;
                 Owner = owner;
                 Root = root;
                 Kept = kept;
@@ -955,6 +991,9 @@ namespace GeometryHelper.Dxf
             internal string[] Kept { get; }
 
             internal DxfItem Existing { get; }
+
+            /// <summary>The copies of the objects of every unit of one call, where an object that two owners reach is copied once; null where each owner has copies of its own.</summary>
+            internal Dictionary<ulong, string> Shared { get; }
 
             internal List<DxfItem> Order { get; } = new List<DxfItem>();
 

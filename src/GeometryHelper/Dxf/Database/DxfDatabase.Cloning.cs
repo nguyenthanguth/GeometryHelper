@@ -205,6 +205,9 @@ namespace GeometryHelper.Dxf
             // The blocks the copies bring, and the blocks their INSERTs place, walked together for a round before any is added.
             var brought = new List<DxfFileBlock>();
             var placed = new List<string>();
+            // The entities of the blocks the copies bring, with their copies: the extension dictionaries come with them too.
+            List<KeyValuePair<DxfItem, DxfItem>> inBlocks =
+                target != File ? new List<KeyValuePair<DxfItem, DxfItem>>() : null;
             // The records of the tables of the drawing copied into are kept by name for the copy, and what is read of this one
             // with them: this drawing is only read, as several threads may copy from it at once.
             target.HoldTableNames();
@@ -246,6 +249,8 @@ namespace GeometryHelper.Dxf
                     keeping = target.KeepAnonymousNames(File, brought);
                 }
 
+                target.BroughtEntities = inBlocks;
+
                 for (int i = 0; i < entities.Count; i++)
                 {
                     owner.AppendEntity(copies[i]);
@@ -254,6 +259,8 @@ namespace GeometryHelper.Dxf
             }
             finally
             {
+                target.BroughtEntities = null;
+
                 if (keeping)
                 {
                     target.ReleaseAnonymousNames();
@@ -304,7 +311,25 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            target.CopyExtensionEntries(File, entities, copies, target.Copies);
+            var fromItems = new List<DxfItem>(entities.Count);
+            var toItems = new List<DxfItem>(entities.Count);
+
+            for (int i = 0; i < entities.Count; i++)
+            {
+                if (copies[i].IsResident)
+                {
+                    fromItems.Add(entities[i].Item);
+                    toItems.Add(copies[i].Item);
+                }
+            }
+
+            foreach (KeyValuePair<DxfItem, DxfItem> carried in inBlocks ?? new List<KeyValuePair<DxfItem, DxfItem>>())
+            {
+                fromItems.Add(carried.Key);
+                toItems.Add(carried.Value);
+            }
+
+            target.CopyExtensionEntries(File, fromItems, toItems, target.Copies);
 
             if (groups)
             {

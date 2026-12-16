@@ -39,7 +39,7 @@ namespace GeometryHelper.UnitTest.Dxf
             return db.ToText();
         }
 
-        private static DxfBlockTableRecord Panel(DxfDatabase db, string name)
+        internal static DxfBlockTableRecord Panel(DxfDatabase db, string name)
         {
             var block = new DxfBlockTableRecord { Name = name, Origin = new GeoPoint3(0, 0, 0) };
             db.BlockTable.Add(block);
