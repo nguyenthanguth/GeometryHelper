@@ -2245,6 +2245,8 @@ namespace GeometryHelper.Dxf
         /// that the others are neither copied nor moved. The test is given each entity as the block holds it, in the block's
         /// coordinates, and the transformation that places the block (the first cell's, where a MINSERT has many: the other
         /// cells are not placed). What is kept is placed as <see cref="Explode"/> places it, and comes in the order it has there.
+        /// The count that refuses a nest of more than <see cref="DxfReadOptions.MaxPlacedEntities"/> entities counts the entities
+        /// of the block, the ones the test leaves out too, as <see cref="Explode"/> counts them.
         /// A block of 20 000 lines of which the test keeps 12 gives those 12 lines, each as
         /// <see cref="Explode"/> gives it among the 20 000.
         /// </summary>
@@ -3081,21 +3083,21 @@ namespace GeometryHelper.Dxf
             DxfBlockTableRecord block = BlockToExplode(file);
             var parts = new List<DxfEntity>();
             List<DxfEntity> entities = block.ToList();
+            int left = 0;
 
             if (keep != null)
             {
                 GeoTransform3 placing = PlacedFrom(block.Origin);
+                int all = entities.Count;
                 entities.RemoveAll(entity => !keep(entity, placing));
+                left = all - entities.Count;
             }
 
-            PlaceParts(
-                entities,
-                block.Origin,
-                file ?? block.File,
-                depth,
-                parts,
-                depth == 0 ? new Walk(Name, block.Name) : null
-            );
+            Walk walk = depth == 0 ? new Walk(Name, block.Name) : null;
+
+            // The entities a test left out count as the block holds them, so that a nest the bound refuses is refused as it is by Explode.
+            walk?.Spend(left);
+            PlaceParts(entities, block.Origin, file ?? block.File, depth, parts, walk);
             return parts;
         }
 
