@@ -4655,6 +4655,7 @@ namespace GeometryHelper.Dxf
         )
         {
             exactMask = 0;
+            PlacingCurrent(blockName);
 
             if (
                 _insertExtents != null

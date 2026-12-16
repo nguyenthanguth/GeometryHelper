@@ -1297,6 +1297,14 @@ namespace GeometryHelper.Dxf
             // A copy in no file places its block as the drawing it was copied from has it now, edits and all: by that
             // drawing's placing, not by one of the bytes it was read from.
             DxfFile placer = _detached && _origin != null && _origin != Template ? _origin : this;
+
+            // A block written to while no INSERT of that file named it is read again before it is placed (a copy in no file may name it).
+            if (placer._unplacedBlocks != null)
+            {
+                placer.PlacingCurrent(DxfReader.NameOf(ValueOf(insert, 2, true) ?? string.Empty));
+                placer.PlacingCurrent(insert.OriginBlock?.Name);
+            }
+
             DxfReader.Placing placing = placer._placer.Value.Place(
                 Record(InsertRecord(insert) ?? HeadOf(insert)),
                 insert.Block

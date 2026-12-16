@@ -200,6 +200,51 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void ACopyInNoFilePointedAtABlockWrittenSinceThePlacingWasRead_PlacesItAsItIsNow()
+        {
+            DxfDatabase db = Placed();
+            AddedPicture(db, "*D");
+            DxfBlockReference insert = db.ModelSpace.OfType<DxfBlockReference>().Single();
+            var spare = new DxfBlockTableRecord { Name = "SPARE" };
+            db.BlockTable.Add(spare);
+            spare.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(500, 300, 0)));
+
+            // A copy that is not in the drawing yet, its INSERT moved to (30, 3, 0) as the INSERT it was copied from is.
+            var copy = (DxfBlockReference)insert.Clone();
+            copy.BlockTableRecord = spare;
+
+            Assert.NotEmpty(copy.GetGeometry());
+            GeoAabb3 box = copy.GeometricExtents;
+            Assert.Equal(30.0, box.Min.X, 9);
+            Assert.Equal(3.0, box.Min.Y, 9);
+            Assert.Equal(530.0, box.Max.X, 9);
+            Assert.Equal(303.0, box.Max.Y, 9);
+        }
+
+        [Fact]
+        public void ACopyInNoFilePointedAtABlockWrittenToAfterThePlacingWasRead_PlacesItsContentsAsTheyAreNow()
+        {
+            DxfDatabase db = Placed();
+            AddedPicture(db, "*D");
+            var spare = new DxfBlockTableRecord { Name = "SPARE" };
+            db.BlockTable.Add(spare);
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(5, 5, 0));
+            spare.AppendEntity(line);
+
+            // The placing is read with SPARE as it is, by a copy that is placed, and SPARE is written to when no INSERT names it.
+            DxfBlockReference insert = db.ModelSpace.OfType<DxfBlockReference>().Single();
+            var first = (DxfBlockReference)insert.Clone();
+            first.BlockTableRecord = spare;
+            Assert.Equal(35.0, first.GeometricExtents.Max.X, 9);
+            line.EndPoint = new GeoPoint3(500, 300, 0);
+
+            var copy = (DxfBlockReference)insert.Clone();
+            copy.BlockTableRecord = spare;
+            Assert.Equal(530.0, copy.GeometricExtents.Max.X, 9);
+            Assert.Equal(303.0, copy.GeometricExtents.Max.Y, 9);
+        }
+
+        [Fact]
         public void ABlockAnInsertNamesInAnotherCase_WrittenTo_HasThePlacingRead()
         {
             DxfDatabase db = Placed();

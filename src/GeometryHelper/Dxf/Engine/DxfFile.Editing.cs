@@ -3277,6 +3277,20 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
+        /// <summary>
+        /// Reads the placing again where a block is placed that was written to while no INSERT of the file named it, as
+        /// <see cref="KeepPlacing"/> left it: an INSERT that names it now is one that is not a record of the file (a copy
+        /// in no file, given the block by name), or one the names the INSERTs give missed. The blocks the placing kept are
+        /// those it read before the write.
+        /// </summary>
+        private void PlacingCurrent(string block)
+        {
+            if (block != null && _unplacedBlocks != null && _unplacedBlocks.Contains(block))
+            {
+                Edited();
+            }
+        }
+
         /// <summary>An INSERT came to name a block: where the block was written to without one naming it, the caches of the placing are read again.</summary>
         private void InsertNamed(string name)
         {
