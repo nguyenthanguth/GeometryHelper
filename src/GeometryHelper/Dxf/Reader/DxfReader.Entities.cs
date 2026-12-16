@@ -759,15 +759,16 @@ namespace GeometryHelper.Dxf
 
             /// <summary>
             /// Whether an entity in the system of its extrusion's plane is read as a shape of the plane: asked for, its
-            /// extrusion (0, 0, 1) or (0, 0, -1) exactly, and every height in that system nought. Of (0, 0, -1) the plane is
-            /// the floor seen from below, its x the world's -x and its y the world's y, as AutoCAD writes a mirrored entity.
+            /// extrusion (0, 0, 1) or (0, 0, -1) exactly, and every height in that system within the point tolerance of
+            /// nought. Of (0, 0, -1) the plane is the floor seen from below, its x the world's -x and its y the world's y, as
+            /// AutoCAD writes a mirrored entity.
             /// </summary>
             private bool FlatInPlane(GeoVector3 normal, IReadOnlyList<GeoPoint3> points) =>
                 (IsUp(normal) || IsDown(normal)) && FlatInWorld(points);
 
             /// <summary>
-            /// Whether an entity in world coordinates is read as a shape of the plane: asked for, and every height nought,
-            /// whatever its extrusion, which for a POINT or a LINE says only which way its thickness stands.
+            /// Whether an entity in world coordinates is read as a shape of the plane: asked for, and every height within the point
+            /// tolerance of nought, whatever its extrusion, which for a POINT or a LINE says only which way its thickness stands.
             /// </summary>
             private bool FlatInWorld(IReadOnlyList<GeoPoint3> points)
             {
@@ -778,7 +779,7 @@ namespace GeometryHelper.Dxf
 
                 for (int i = 0; i < points.Count; i++)
                 {
-                    if (points[i].Z != 0.0)
+                    if (!AtFloor(points[i].Z))
                     {
                         return false;
                     }
@@ -786,6 +787,12 @@ namespace GeometryHelper.Dxf
 
                 return true;
             }
+
+            /// <summary>
+            /// Whether a height is on the floor as a plan is read: within the point tolerance of nought, as a drawing moved and
+            /// turned leaves a height of nought (2E-15 for 0), which AutoCAD takes as on the plane too.
+            /// </summary>
+            private bool AtFloor(double z) => Math.Abs(z) <= _tolerance.EqualPoint;
 
             private static GeoPoint2 Plan(GeoPoint3 p) => new GeoPoint2(p.X, p.Y);
 
@@ -874,7 +881,7 @@ namespace GeometryHelper.Dxf
                             : new GeoVector3(placed.X / placedLength, placed.Y / placedLength, placed.Z / placedLength);
                 }
 
-                if (_planAs2D && origin.Z == 0.0 && unit.Z == 0.0)
+                if (_planAs2D && AtFloor(origin.Z) && unit.Z == 0.0)
                 {
                     var flat = new GeoVector2(unit.X, unit.Y);
                     double flatLength = flat.Length;
@@ -2532,7 +2539,7 @@ namespace GeometryHelper.Dxf
                 {
                     var frame = new Frame(ocs, _place);
                     corners = corners.ConvertAll(frame.World);
-                    flat = _planAs2D && frame.OnFloor && corners.TrueForAll(p => p.Z == 0.0);
+                    flat = _planAs2D && frame.OnFloor && corners.TrueForAll(p => AtFloor(p.Z));
                 }
                 else
                 {

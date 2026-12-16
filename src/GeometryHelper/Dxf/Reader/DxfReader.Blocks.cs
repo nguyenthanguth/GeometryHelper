@@ -1599,7 +1599,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 GeoPoint3 c = frame.World(centre);
-                bool flat = _planAs2D && frame.OnFloor && c.Z == 0.0;
+                bool flat = _planAs2D && frame.OnFloor && AtFloor(c.Z);
 
                 if (frame.Round(radius, _tolerance))
                 {
@@ -1651,7 +1651,7 @@ namespace GeometryHelper.Dxf
 
                 double sweep = sweepDegrees * Math.PI / 180.0;
                 GeoPoint3 c = frame.World(centre);
-                bool flat = _planAs2D && frame.OnFloor && c.Z == 0.0;
+                bool flat = _planAs2D && frame.OnFloor && AtFloor(c.Z);
 
                 if (!frame.Round(radius, _tolerance))
                 {
@@ -1722,7 +1722,7 @@ namespace GeometryHelper.Dxf
                 GeoVector3 n = level
                     ? new GeoVector3(0.0, 0.0, cross.Z > 0.0 ? 1.0 : -1.0)
                     : new GeoVector3(cross.X / area, cross.Y / area, cross.Z / area);
-                bool flat = _planAs2D && level && c.Z == 0.0 && placedU.Z == 0.0 && placedW.Z == 0.0;
+                bool flat = _planAs2D && level && AtFloor(c.Z) && placedU.Z == 0.0 && placedW.Z == 0.0;
 
                 Add(
                     r,
@@ -1799,7 +1799,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 List<GeoPoint3> world = points.ConvertAll(frame.World);
-                bool flat = _planAs2D && frame.OnFloor && world.TrueForAll(p => p.Z == 0.0);
+                bool flat = _planAs2D && frame.OnFloor && world.TrueForAll(p => AtFloor(p.Z));
 
                 if (flat && frame.Normal.Z < 0.0)
                 {
@@ -1839,7 +1839,7 @@ namespace GeometryHelper.Dxf
 
                     if (b == 0.0)
                     {
-                        bool level = _planAs2D && frame.OnFloor && a.Z == 0.0 && e.Z == 0.0;
+                        bool level = _planAs2D && frame.OnFloor && AtFloor(a.Z) && AtFloor(e.Z);
                         Add(r, level ? (object)new GeoLine2(Plan(a), Plan(e)) : new GeoLine3(a, e));
                         made++;
                         continue;
@@ -1849,7 +1849,7 @@ namespace GeometryHelper.Dxf
                     // y axis turned over.
                     GeoArc2 arc = GeoArc2.FromBulge(new GeoPoint2(p.X, p.Y), new GeoPoint2(q.X, q.Y), b);
                     GeoPoint3 c = frame.World(new GeoPoint3(arc.Center.X, arc.Center.Y, p.Z));
-                    bool flat = _planAs2D && frame.OnFloor && c.Z == 0.0;
+                    bool flat = _planAs2D && frame.OnFloor && AtFloor(c.Z);
 
                     Add(
                         r,
