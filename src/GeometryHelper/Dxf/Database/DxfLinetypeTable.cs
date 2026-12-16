@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -66,6 +67,63 @@ namespace GeometryHelper.Dxf
 
             linetype.AddTo(_file);
         }
+
+        /// <summary>
+        /// Erases those of the linetypes given that <see cref="DxfLinetypeTableRecord.Erase"/> does not refuse, and leaves the
+        /// rest, together: the drawing is read once for the names its entities, layers and styles of multilines draw with and
+        /// once for the objects that point at any of them, not twice for each linetype (28 linetypes in a drawing of 608 000
+        /// records: 14.7 s one by one). The file written is the one erasing them one by one in any order gives.
+        /// </summary>
+        /// <param name="linetypes">The linetypes of this table to erase, those it keeps, erased already or given twice
+        /// left alone.</param>
+        /// <returns>How many were erased.</returns>
+        internal int EraseUnreferenced(IEnumerable<DxfLinetypeTableRecord> linetypes)
+        {
+            var given = new List<DxfLinetypeTableRecord>();
+            var seen = new HashSet<DxfItem>();
+            var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfLinetypeTableRecord linetype in linetypes)
+            {
+                if (
+                    linetype.Item != null
+                    && linetype.Item.File == _file
+                    && !linetype.IsErased
+                    && !DxfLinetypeTableRecord.IsKept(linetype.Name)
+                    && !DxfLinetypeTableRecord.NamedByHeader(_file, linetype.Name)
+                    && seen.Add(linetype.Item)
+                )
+                {
+                    given.Add(linetype);
+                    wanted.Add(linetype.Name);
+                }
+            }
+
+            HashSet<string> drawn = _file.NamesAmong(DxfLinetypeTableRecord.Naming, DxfDatabase.NamesLinetype, wanted);
+            var unused = new List<DxfLinetypeTableRecord>();
+
+            foreach (DxfLinetypeTableRecord linetype in given)
+            {
+                if (!drawn.Contains(linetype.Name))
+                {
+                    unused.Add(linetype);
+                }
+            }
+
+            HashSet<string> pointed = _file.PointedAtHandles(unused.Select(linetype => linetype.Handle));
+            int erased = 0;
+
+            foreach (DxfLinetypeTableRecord linetype in unused)
+            {
+                if (linetype.Handle == null || !pointed.Contains(linetype.Handle))
+                {
+                    _file.RemoveTableRecord(linetype.Item, "LTYPE");
+                    erased++;
+                }
+            }
+
+            return erased;
+        }
     }
 
     /// <summary>
@@ -102,7 +160,7 @@ namespace GeometryHelper.Dxf
         private static readonly int[] DashCodes = { 49, 74, 75, 340, 46, 50, 44, 45, 9 };
 
         // The sections whose records name a linetype by name (group 6): the layers, the entities, the styles of multilines.
-        private static readonly string[] Naming = { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" };
+        internal static readonly string[] Naming = { "TABLES", "ENTITIES", "BLOCKS", "OBJECTS" };
 
         private string _description = string.Empty;
         private double? _length;
@@ -578,6 +636,27 @@ namespace GeometryHelper.Dxf
         /// the file points at it, as a dimension style.</exception>
         public override void Erase()
         {
+            CheckErasable();
+            string name = Name;
+            DxfFile file = Item.File;
+
+            // The 6 of a dimension style names its first arrow, a block, not a linetype.
+            if (NamedByHeader(file, name) || file.Names(Naming, DxfDatabase.NamesLinetype, name))
+            {
+                throw Drawn();
+            }
+
+            if (file.PointedAt(Handle))
+            {
+                throw Pointed();
+            }
+
+            file.RemoveTableRecord(Item, "LTYPE");
+        }
+
+        /// <summary>The refusals of <see cref="Erase"/> that need no reading of the records of the file: a linetype in no file or erased already, one AutoCAD keeps.</summary>
+        internal void CheckErasable()
+        {
             if (Item == null)
             {
                 throw new InvalidOperationException("The linetype " + Name + " is in no file to be erased from.");
@@ -588,18 +667,21 @@ namespace GeometryHelper.Dxf
                 throw new InvalidOperationException("The linetype " + Name + " is erased already.");
             }
 
-            string name = Name;
-
-            if (
-                string.Equals(name, "ByLayer", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "ByBlock", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "Continuous", StringComparison.OrdinalIgnoreCase)
-            )
+            if (IsKept(Name))
             {
-                throw new InvalidOperationException("The linetype " + name + " is one AutoCAD keeps.");
+                throw new InvalidOperationException("The linetype " + Name + " is one AutoCAD keeps.");
             }
+        }
 
-            DxfFile file = Item.File;
+        /// <summary>Whether a name is that of a linetype AutoCAD keeps: ByLayer, ByBlock or Continuous.</summary>
+        internal static bool IsKept(string name) =>
+            string.Equals(name, "ByLayer", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "ByBlock", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "Continuous", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Whether the header names a linetype: <c>$CELTYPE</c>, <c>$DIMLTYPE</c>, <c>$DIMLTEX1</c> or <c>$DIMLTEX2</c>.</summary>
+        internal static bool NamedByHeader(DxfFile file, string name)
+        {
             bool named = false;
 
             foreach (string variable in new[] { "$CELTYPE", "$DIMLTYPE", "$DIMLTEX1", "$DIMLTEX2" })
@@ -611,34 +693,24 @@ namespace GeometryHelper.Dxf
                     && string.Equals(DxfReader.NameOf(groups[0].Value), name, StringComparison.OrdinalIgnoreCase);
             }
 
-            // The 6 of a dimension style names its first arrow, a block, not a linetype.
-            if (
-                named
-                || file.Names(
-                    Naming,
-                    (type, code) => code == 6 && type != "XRECORD" && type != "LTYPE" && type != "DIMSTYLE",
-                    name
-                )
-            )
-            {
-                throw new InvalidOperationException(
-                    "The linetype "
-                        + name
-                        + " is drawn with, by an entity, a layer or the header, and is not erased, as AutoCAD erases a linetype only when nothing uses it."
-                );
-            }
-
-            if (file.PointedAt(Handle))
-            {
-                throw new InvalidOperationException(
-                    "The linetype "
-                        + name
-                        + " is pointed at by an object of the file, as a dimension style, and is not erased."
-                );
-            }
-
-            file.RemoveTableRecord(Item, "LTYPE");
+            return named;
         }
+
+        /// <summary>The refusal of <see cref="Erase"/> for a linetype drawn with, by an entity, a layer, a style of multilines or the header.</summary>
+        internal InvalidOperationException Drawn() =>
+            new InvalidOperationException(
+                "The linetype "
+                    + Name
+                    + " is drawn with, by an entity, a layer or the header, and is not erased, as AutoCAD erases a linetype only when nothing uses it."
+            );
+
+        /// <summary>The refusal of <see cref="Erase"/> for a linetype an object of the file points at.</summary>
+        internal InvalidOperationException Pointed() =>
+            new InvalidOperationException(
+                "The linetype "
+                    + Name
+                    + " is pointed at by an object of the file, as a dimension style, and is not erased."
+            );
 
         /// <summary>
         /// Renames the linetype with every reference to it by name: its LTYPE record's 2; each group 6 of the entities of model

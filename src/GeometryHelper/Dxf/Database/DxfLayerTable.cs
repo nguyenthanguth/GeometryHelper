@@ -237,6 +237,49 @@ namespace GeometryHelper.Dxf
                 _file.RemoveTableRecord(layer.Item, "LAYER");
             }
         }
+
+        /// <summary>
+        /// Erases those of the layers given that <see cref="DxfLayerTableRecord.Erase"/> does not refuse, and leaves the rest,
+        /// together, as <see cref="Erase(IEnumerable{DxfLayerTableRecord})"/> erases them but without refusing all for one: the
+        /// drawing is read once for the layers its entities are on and once for the objects that point at any of them. The file
+        /// written is the one erasing them one by one in any order gives.
+        /// </summary>
+        /// <param name="layers">The layers of this table to erase, those it keeps, erased already or given twice left alone.</param>
+        /// <returns>How many were erased.</returns>
+        internal int EraseUnreferenced(IEnumerable<DxfLayerTableRecord> layers)
+        {
+            var given = new List<DxfLayerTableRecord>();
+            var seen = new HashSet<DxfItem>();
+
+            foreach (DxfLayerTableRecord layer in layers)
+            {
+                if (layer.Item == null || layer.Item.File != _file || !seen.Add(layer.Item))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    layer.CheckErasable();
+                    given.Add(layer);
+                }
+                catch (InvalidOperationException) { }
+            }
+
+            HashSet<string> pointed = _file.PointedAtHandles(given.Select(layer => layer.Handle));
+            int erased = 0;
+
+            foreach (DxfLayerTableRecord layer in given)
+            {
+                if ((layer.Handle == null || !pointed.Contains(layer.Handle)) && !layer.FrozenByName())
+                {
+                    _file.RemoveTableRecord(layer.Item, "LAYER");
+                    erased++;
+                }
+            }
+
+            return erased;
+        }
     }
 
     /// <summary>
