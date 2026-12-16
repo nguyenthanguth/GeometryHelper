@@ -1067,6 +1067,7 @@ namespace GeometryHelper.Dxf
             }
 
             _anonymousFrom?.Clear();
+            _blocksFreed++;
             block.Name = name;
 
             foreach (DxfItem item in block.Items.Snapshot())
@@ -1162,6 +1163,7 @@ namespace GeometryHelper.Dxf
             }
 
             _anonymousFrom?.Clear();
+            _blocksFreed++;
             Edited();
         }
 

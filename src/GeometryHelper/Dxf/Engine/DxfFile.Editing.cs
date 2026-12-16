@@ -450,6 +450,7 @@ namespace GeometryHelper.Dxf
                         _tableNames?.Clear();
                         _objects = null;
                         _insertNames = null;
+                        ForgetInserted();
                         _usage = null;
                         break;
                     }
@@ -1121,17 +1122,31 @@ namespace GeometryHelper.Dxf
             _blockVersion++;
             _blockBounds = null;
             _insertExtents = null;
+            _unplacedBlocks = null;
         }
 
         /// <summary>
         /// What the change of an entity leaves to be read again, as <see cref="Edited()"/>, but for the blocks of the placing,
         /// which an entity of model or paper space does not write to: they are kept, and only the layers are read again. An
-        /// entity of a block, or one that is in no space (a table's record, an object, the BLOCK of a block), leaves the whole
-        /// placing to be read again.
+        /// entity of a block, or one that is in no space (a table's record, the BLOCK of a block), leaves the whole placing to
+        /// be read again, but for an entity of a block no INSERT names (a dimension's picture), which leaves it as it is
+        /// (<see cref="KeepPlacing"/>), and an object of the OBJECTS section: the placing reads the layers, the blocks and the
+        /// INSERTs, none of which an object holds.
         /// </summary>
         private void EntityEdited(DxfItem item)
         {
             DxfSpace space = (item.Parent ?? item).Space;
+
+            if (space == null && IsObject(item))
+            {
+                ObjectEdited();
+                return;
+            }
+
+            if (space != null && space.Kind == DxfSpaceKind.Block && KeepPlacing((item.Parent ?? item).Block))
+            {
+                return;
+            }
 
             if (space == null || space.Kind == DxfSpaceKind.Block)
             {
@@ -2991,6 +3006,13 @@ namespace GeometryHelper.Dxf
         // is sought from there. Cleared where a block is renamed or erased.
         private Dictionary<string, int> _anonymousFrom;
 
+        // How many times a name was freed: a block of the file erased or renamed, or the names the INSERTs give forgotten. The
+        // table of blocks keeps the number its next *D is sought from only while this count is the one it kept it at.
+        private int _blocksFreed;
+
+        /// <summary>How many times a block name was given back or an INSERT's name forgotten, for the block table's memory of the next name AutoCAD gives a block.</summary>
+        internal int BlocksFreed => _blocksFreed;
+
         // While a call holds the records of the tables by name, what is read of each drawing copied from, kept here rather than
         // in that drawing, which is only read.
         private Dictionary<DxfFile, CopiedDrawing> _copiedFrom;
@@ -3228,6 +3250,54 @@ namespace GeometryHelper.Dxf
         // taken out too. Null until then, and again once the code page changes.
         private HashSet<string> _insertNames;
 
+        // Of those names, the ones an INSERT gives (a dimension or a table gives a name too, but the reader places no block for
+        // it): kept and reset with them, so that the placing is left as it is by a block no INSERT names.
+        private HashSet<string> _insertedNames;
+
+        // The blocks written to, or added, while no INSERT named them, with the caches of the placing left as they were: the
+        // placing holds none of what they hold now, which the first INSERT that names one must not find. Null where none is.
+        private HashSet<string> _unplacedBlocks;
+
+        /// <summary>
+        /// Leaves the caches of the placing as they are for a write into a block no INSERT of the file names, where the names
+        /// the INSERTs give are kept: the placing places the blocks INSERTs name, so that a block they do not name is read by
+        /// none of it, a dimension's picture and a block just added among them. It is written down, so that the INSERT that
+        /// names it later makes them be read again (<see cref="InsertNamed"/>).
+        /// </summary>
+        /// <returns>Whether the caches are left; false where an INSERT names the block or the names are not kept.</returns>
+        private bool KeepPlacing(string block)
+        {
+            if (block == null || _insertedNames == null || _insertedNames.Contains(block))
+            {
+                return false;
+            }
+
+            (_unplacedBlocks ?? (_unplacedBlocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase))).Add(block);
+            _editCount++;
+            return true;
+        }
+
+        /// <summary>An INSERT came to name a block: where the block was written to without one naming it, the caches of the placing are read again.</summary>
+        private void InsertNamed(string name)
+        {
+            if (_insertedNames.Add(name) && _unplacedBlocks != null && _unplacedBlocks.Contains(name))
+            {
+                Edited();
+            }
+        }
+
+        /// <summary>The names the INSERTs give are not kept any more: the blocks left out of the placing are read again with it.</summary>
+        private void ForgetInserted()
+        {
+            _insertedNames = null;
+            _blocksFreed++;
+
+            if (_unplacedBlocks != null)
+            {
+                Edited();
+            }
+        }
+
         /// <summary>
         /// Whether no INSERT of the file, in model space, paper space or a block, names a block, letters of either case the same,
         /// as the names the INSERTs give, where they are kept, say: so that a block nothing inserts is known at once to be
@@ -3308,6 +3378,7 @@ namespace GeometryHelper.Dxf
             if (_insertNames == null)
             {
                 _insertNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                _insertedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 InsertsWritten(Current(0, _starts.Length));
             }
         }
@@ -3340,20 +3411,32 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            bool inserts = record.Type == "INSERT";
             bool named = false;
 
             foreach (Pair pair in PairsOf(record))
             {
                 if (pair.Code == 2)
                 {
-                    _insertNames.Add(DxfReader.NameOf(Text(record, pair)));
+                    string name = DxfReader.NameOf(Text(record, pair));
+                    _insertNames.Add(name);
                     named = true;
+
+                    if (inserts)
+                    {
+                        InsertNamed(name);
+                    }
                 }
             }
 
             if (!named)
             {
                 _insertNames.Add(string.Empty);
+
+                if (inserts)
+                {
+                    InsertNamed(string.Empty);
+                }
             }
         }
 

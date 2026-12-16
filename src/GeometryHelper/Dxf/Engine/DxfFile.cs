@@ -531,6 +531,7 @@ namespace GeometryHelper.Dxf
             private readonly int _end;
             private int _at;
             private bool _opened;
+            private int _groupStart;
 
             internal GroupWalk(Rec record)
             {
@@ -538,7 +539,14 @@ namespace GeometryHelper.Dxf
                 _end = record.End;
                 _at = record.Start;
                 _opened = false;
+                _groupStart = record.Start;
             }
+
+            /// <summary>Where the group last read begins, its code line, in the bytes of the record; the next begins where <see cref="Next"/> left off.</summary>
+            internal int GroupStart => _groupStart;
+
+            /// <summary>Where the group last read ends, the next one begins.</summary>
+            internal int GroupEnd => _at;
 
             internal bool Next(out int code, out int valueStart, out int valueEnd)
             {
@@ -548,6 +556,7 @@ namespace GeometryHelper.Dxf
 
                 while (at < end)
                 {
+                    int groupStart = at;
                     int codeEnd = LineEnd(bytes, at, end, out valueStart);
                     TryCode(bytes, at, codeEnd, out code);
                     valueEnd = LineEnd(bytes, valueStart, end, out at);
@@ -561,6 +570,7 @@ namespace GeometryHelper.Dxf
                     if (code != 999)
                     {
                         _at = at;
+                        _groupStart = groupStart;
                         return true;
                     }
                 }

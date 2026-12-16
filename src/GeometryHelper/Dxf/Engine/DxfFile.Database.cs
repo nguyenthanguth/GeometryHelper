@@ -5728,6 +5728,175 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Sets groups of the type's own part as <see cref="SetValues"/> sets them, and the record of an entity that has a group
+        /// of each of them already is written once from one reading of its groups, not once for each: the six numbers of an
+        /// OLE2FRAME's corners take one reading and one writing of a record of 900 000 bytes, where they took five of each.
+        /// Where a group is not in the record, is taken out (null), or a code is given twice, they are set one at a time.
+        /// </summary>
+        internal void SetValuesOnce(
+            DxfItem item,
+            IList<KeyValuePair<int, string>> values,
+            IReadOnlyList<int> order,
+            bool geometry
+        )
+        {
+            Editable(item);
+
+            if (item.OriginBlock == null)
+            {
+                List<Rec> records = item.Parent == null && item.Piece != null ? item.Piece.Records : RecordsOf(item);
+
+                if (WithOwnGroupsInPlace(records[0], values, out Rec next, out bool changed))
+                {
+                    if (changed)
+                    {
+                        records[0] = next;
+                        Rewritten(item, records, geometry);
+                    }
+
+                    return;
+                }
+            }
+
+            SetValues(item, values, order, geometry);
+        }
+
+        /// <summary>
+        /// A record with the first group of each code given a value in its place, as <see cref="WithOwnGroup"/> gives one each,
+        /// the bytes between them copied as they are in one writing; false where a code has no group in the own part, is given
+        /// null or twice.
+        /// </summary>
+        /// <param name="record">The record.</param>
+        /// <param name="values">The codes and values.</param>
+        /// <param name="changed">The record written, the one given where no value changes.</param>
+        /// <param name="written">Whether a value changes.</param>
+        private bool WithOwnGroupsInPlace(
+            Rec record,
+            IList<KeyValuePair<int, string>> values,
+            out Rec changed,
+            out bool written
+        )
+        {
+            changed = record;
+            written = false;
+
+            // Where the first group of each code stands in the type's own part, found by walking the groups from the start of the
+            // record until every one is found, not by finding all of them: the head of an OLE2FRAME is read, not its 14 000 lines.
+            var from = new int[values.Count];
+            var to = new int[values.Count];
+            int found = 0;
+
+            for (int i = 0; i < values.Count; i++)
+            {
+                from[i] = -1;
+
+                if (values[i].Value == null || values[i].Key == 102)
+                {
+                    return false;
+                }
+
+                for (int j = 0; j < i; j++)
+                {
+                    if (values[j].Key == values[i].Key)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            var walk = new GroupWalk(record);
+            bool braced = false;
+            bool own = false;
+
+            while (found < values.Count && walk.Next(out int code, out int start, out int end) && code != 1001)
+            {
+                if (code == 102)
+                {
+                    braced = StartsWithBrace(record, start, end);
+                }
+                else if (braced)
+                {
+                    continue;
+                }
+                else if (!own)
+                {
+                    own = code == 100 && Text(record, start, end).Trim() != "AcDbEntity";
+                }
+                else
+                {
+                    for (int i = 0; i < values.Count; i++)
+                    {
+                        if (from[i] < 0 && values[i].Key == code)
+                        {
+                            from[i] = start;
+                            to[i] = end;
+                            found++;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (found < values.Count)
+            {
+                return false;
+            }
+
+            var edits = new SortedDictionary<int, KeyValuePair<int, byte[]>>();
+
+            for (int i = 0; i < values.Count; i++)
+            {
+                string was = Text(record, from[i], to[i]);
+                string put = values[i].Value;
+
+                if (string.Equals(was, put, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                // A whole number right-aligned, as AutoCAD writes its flags, stays so.
+                if (IsWhole(values[i].Key) && was.Length > put.Length && was.StartsWith(" ", StringComparison.Ordinal))
+                {
+                    put = put.PadLeft(was.Length);
+                }
+
+                var b = new Builder(this);
+                b.Value(put);
+                edits.Add(from[i], new KeyValuePair<int, byte[]>(to[i], b.ToArray()));
+            }
+
+            if (edits.Count == 0)
+            {
+                return true;
+            }
+
+            int length = record.End - record.Start;
+
+            foreach (KeyValuePair<int, KeyValuePair<int, byte[]>> edit in edits)
+            {
+                length += edit.Value.Value.Length - (edit.Value.Key - edit.Key);
+            }
+
+            var bytes = new byte[length];
+            int read = record.Start;
+            int placed = 0;
+
+            foreach (KeyValuePair<int, KeyValuePair<int, byte[]>> edit in edits)
+            {
+                Buffer.BlockCopy(record.Bytes, read, bytes, placed, edit.Key - read);
+                placed += edit.Key - read;
+                Buffer.BlockCopy(edit.Value.Value, 0, bytes, placed, edit.Value.Value.Length);
+                placed += edit.Value.Value.Length;
+                read = edit.Value.Key;
+            }
+
+            Buffer.BlockCopy(record.Bytes, read, bytes, placed, record.End - read);
+            changed = new Rec(bytes, 0, bytes.Length, record.Type);
+            written = true;
+            return true;
+        }
+
+        /// <summary>
         /// An entity's records written anew: its look and shapes read again, the extents grown where asked, the names its first
         /// record gives to the INSERTs taken in unless <paramref name="namesKept"/> says they are kept already.
         /// </summary>
@@ -5776,7 +5945,14 @@ namespace GeometryHelper.Dxf
         /// and with the group <paramref name="last"/> says is the last wanted: the head of an OLE2FRAME's binary from its first
         /// lines of 310, the thousands of lines after them not read.
         /// </summary>
-        internal List<DxfTypedValue> OwnGroupsUpTo(DxfItem item, Func<DxfTypedValue, bool> last)
+        internal List<DxfTypedValue> OwnGroupsUpTo(DxfItem item, Func<DxfTypedValue, bool> last) =>
+            OwnGroupsUpTo(item, last, null);
+
+        /// <summary>
+        /// The first groups of the own part of an entity's record as <see cref="OwnGroupsUpTo(DxfItem, Func{DxfTypedValue, bool})"/>
+        /// reads them, and where each stands in the record where asked, as <see cref="OwnGroupsOf(DxfItem, int, List{int})"/> places them.
+        /// </summary>
+        internal List<DxfTypedValue> OwnGroupsUpTo(DxfItem item, Func<DxfTypedValue, bool> last, List<int> places)
         {
             Rec record = HeadOf(item);
             var walk = new GroupWalk(record);
@@ -5804,9 +5980,12 @@ namespace GeometryHelper.Dxf
                 {
                     own = true;
                     groups.Clear();
+                    places?.Clear();
                 }
 
                 groups.Add(group);
+                places?.Add(walk.GroupStart - record.Start);
+                places?.Add(walk.GroupEnd - record.Start);
 
                 if (own && last(group))
                 {
@@ -7025,7 +7204,15 @@ namespace GeometryHelper.Dxf
 
             if (names != null)
             {
-                names.ForEach(name => _insertNames.Add(name));
+                foreach (string name in names)
+                {
+                    _insertNames.Add(name);
+
+                    if (record.Type == "INSERT")
+                    {
+                        InsertNamed(name);
+                    }
+                }
             }
 
             return true;
@@ -8337,7 +8524,11 @@ namespace GeometryHelper.Dxf
                 _blockIndex.Add(name, block);
             }
 
-            Edited();
+            if (!KeepPlacing(name))
+            {
+                Edited();
+            }
+
             GeometryHelperLog.Info("DxfFile: the block " + name + " was added.");
             return block;
         }

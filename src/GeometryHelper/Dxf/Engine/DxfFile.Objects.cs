@@ -246,7 +246,7 @@ namespace GeometryHelper.Dxf
             var item = new DxfItem(this, piece, type) { Home = PutBefore(end, piece) };
             TryHex(handle, out ulong key);
             index[key] = item;
-            Edited();
+            ObjectEdited();
             return item;
         }
 
@@ -259,12 +259,36 @@ namespace GeometryHelper.Dxf
             HandleOf(HeadOf(item), out ulong handle) ? handle.ToString("X", CultureInfo.InvariantCulture) : null;
 
         /// <summary>
+        /// Whether an item is an object of the OBJECTS section, the very item the objects by handle hold for its handle: false
+        /// where they are not made yet (a record of a table is then asked of no reading of the section), and for a record of a
+        /// table, an entity, or a record the file holds twice.
+        /// </summary>
+        private bool IsObject(DxfItem item)
+        {
+            Dictionary<ulong, DxfItem> made = Volatile.Read(ref _objectItems);
+            string handle = made == null || item.Parent != null ? null : HandleOfObject(item);
+
+            return handle != null
+                && TryHex(handle, out ulong key)
+                && made.TryGetValue(key, out DxfItem found)
+                && ReferenceEquals(found, item);
+        }
+
+        /// <summary>
+        /// What an object written into the OBJECTS section leaves to be read again: nothing of the placing, which reads the
+        /// layers, the blocks and the INSERTs of the file and no object, so that the blocks it has read, the sizes of them and
+        /// the extents of each INSERT are kept (<see cref="Edited()"/> forgets them).
+        /// </summary>
+        private void ObjectEdited() => _editCount++;
+
+        /// <summary>
         /// Takes a record out of the file, an object or a record of a table: its handle not given again and what points at it
         /// seen to on saving, the objects it owns going with it; the item reads as it was, removed.
         /// </summary>
         internal void RemoveRecord(DxfItem item)
         {
             Editable(item);
+            bool isObject = IsObject(item);
             List<Rec> records = RecordsOf(item);
 
             foreach (Rec record in records)
@@ -295,7 +319,15 @@ namespace GeometryHelper.Dxf
 
             item.Piece = new Piece(records);
             item.IsRemoved = true;
-            Edited();
+
+            if (isObject)
+            {
+                ObjectEdited();
+            }
+            else
+            {
+                Edited();
+            }
         }
 
         /// <summary>
