@@ -306,6 +306,40 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            int written = WriteUnits(origin, copies, records, units, out int nulled);
+
+            GeometryHelperLog.Info(
+                "DxfFile: "
+                    + dynamic.Count.ToString(CultureInfo.InvariantCulture)
+                    + " dynamic blocks of the drawing inserted stay dynamic, with "
+                    + written.ToString(CultureInfo.InvariantCulture)
+                    + " objects copied."
+            );
+
+            if (nulled > 0)
+            {
+                GeometryHelperLog.Debug(
+                    "DxfFile: "
+                        + nulled.ToString(CultureInfo.InvariantCulture)
+                        + " handles of the dynamic blocks' objects copied named nothing copied nor of a name here, and are null."
+                );
+            }
+        }
+
+        /// <summary>
+        /// Writes the objects planned for the owners here (<see cref="Plan"/>) and joins each root to its owner, as
+        /// <see cref="CopyDynamicBlocks(DxfFile, InsertCopies)"/> and <see cref="CopyExtensionEntries"/> copy them; the
+        /// applications of their extended data are registered and their classes listed. Gives how many objects were written,
+        /// and in <paramref name="nulled"/> how many handles among them named nothing copied nor of a name here.
+        /// </summary>
+        private int WriteUnits(
+            DxfFile origin,
+            InsertCopies copies,
+            Dictionary<ulong, string> records,
+            List<Unit> units,
+            out int nulled
+        )
+        {
             // The first copy of each object, what a handle of another owner's objects names.
             var first = new Dictionary<ulong, string>();
 
@@ -322,7 +356,7 @@ namespace GeometryHelper.Dxf
 
             var applications = new List<string>();
             var classes = new List<string>();
-            int nulled = 0;
+            nulled = 0;
             int written = 0;
 
             foreach (Unit unit in units)
@@ -371,22 +405,99 @@ namespace GeometryHelper.Dxf
                 origin.CopyClass(this, type);
             }
 
-            GeometryHelperLog.Info(
-                "DxfFile: "
-                    + dynamic.Count.ToString(CultureInfo.InvariantCulture)
-                    + " dynamic blocks of the drawing inserted stay dynamic, with "
-                    + written.ToString(CultureInfo.InvariantCulture)
-                    + " objects copied."
-            );
+            return written;
+        }
 
-            if (nulled > 0)
+        // The entries of the extension dictionary of an entity that this copy leaves out: those another copy makes (its fields,
+        // CopyFields; its annotation contexts; what stands for a dynamic block, CopyDynamicBlocks), and the association of a
+        // dimension, which is a persistent reactor of the dimension and of every object it is tied to, not an object to copy.
+        private static readonly string[] LeftOut =
+        {
+            "ACAD_FIELD",
+            DxfDimAssoc.Key,
+            "AcDbContextDataManager",
+            "AcDbBlockRepresentation",
+        };
+
+        /// <summary>
+        /// Copies the extension dictionary of each entity of <paramref name="origin"/> that <c>DxfDatabase.WblockCloneObjects</c>
+        /// copied (<paramref name="from"/>, whose copies are <paramref name="to"/>), as AutoCAD's deep clone copies the objects an
+        /// entity owns: each entry with every object it owns, given a handle of its own here, every handle among them naming
+        /// the copy of what it named (see <see cref="Mapped"/>), or its own where the copy is in the same drawing. The entries
+        /// that another copy makes (fields, annotation contexts, the representation of a dynamic block) are left to it, and so is
+        /// the association of a dimension (<see cref="DxfDimAssoc.Key"/>): a clipped INSERT (ACAD_FILTER, a SPATIAL filter) comes
+        /// out clipped. Nothing in a drawing that holds no objects.
+        /// </summary>
+        internal void CopyExtensionEntries(
+            DxfFile origin,
+            IReadOnlyList<DxfEntity> from,
+            IReadOnlyList<DxfEntity> to,
+            InsertCopies copies
+        )
+        {
+            if (!HoldsObjects || !UsesHandles())
             {
-                GeometryHelperLog.Debug(
-                    "DxfFile: "
-                        + nulled.ToString(CultureInfo.InvariantCulture)
-                        + " handles of the dynamic blocks' objects copied named nothing copied nor of a name here, and are null."
-                );
+                return;
             }
+
+            var units = new List<Unit>();
+
+            for (int i = 0; i < from.Count; i++)
+            {
+                if (!to[i].IsResident)
+                {
+                    continue;
+                }
+
+                DxfItem was = from[i].Item;
+                DxfItem now = to[i].Item;
+                string xdictionary = origin.Xdictionary(was);
+                DxfItem root = xdictionary == null ? null : origin.ObjectItem(xdictionary);
+
+                if (root == null || root.Type != "DICTIONARY")
+                {
+                    continue;
+                }
+
+                Rec dictionary = origin.RecordAt(root, 0);
+                var entries = new List<string>();
+
+                foreach (Pair pair in PairsOf(dictionary))
+                {
+                    string name = pair.Code == 3 ? origin.Text(dictionary, pair).Trim() : null;
+
+                    if (name != null && Array.IndexOf(LeftOut, name) < 0)
+                    {
+                        entries.Add(name);
+                    }
+                }
+
+                int before = units.Count;
+                Plan(origin, xdictionary, now, entries.ToArray(), units);
+
+                // The extension dictionary names its owner (330), which is the entity copied.
+                if (units.Count > before && TryHex(was.Handle ?? string.Empty, out ulong handle))
+                {
+                    units[units.Count - 1].Made[handle] = now.Handle;
+                }
+            }
+
+            if (units.Count == 0)
+            {
+                return;
+            }
+
+            if (copies == null)
+            {
+                copies = new InsertCopies();
+
+                for (int i = 0; i < from.Count; i++)
+                {
+                    copies.Entity(from[i].Item, to[i].Item);
+                }
+            }
+
+            WriteUnits(origin, copies, new Dictionary<ulong, string>(), units, out _);
         }
 
         /// <summary>
@@ -619,7 +730,7 @@ namespace GeometryHelper.Dxf
                 return copy;
             }
 
-            return Equivalent(origin, pointer) ?? "0";
+            return ReferenceEquals(origin, this) ? pointer.Trim() : Equivalent(origin, pointer) ?? "0";
         }
 
         /// <summary>Adds the record of an object copied at the end of the OBJECTS section, under its handle, as <see cref="AddObject"/> adds one.</summary>

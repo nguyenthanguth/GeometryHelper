@@ -70,6 +70,14 @@ namespace GeometryHelper.Dxf
         /// A rectangle of four LINEs with a HATCH that follows them, copied together into another drawing, comes out as four
         /// LINEs and a HATCH that follows those four, each LINE listing the HATCH among its reactors.
         /// </para>
+        /// <para>
+        /// The extension dictionary of an entity is copied with it, as AutoCAD's deep clone copies the objects an entity owns: an
+        /// INSERT clipped by <see cref="DxfBlockReference.ClipTo"/> (a SPATIAL filter under ACAD_FILTER) comes out clipped, with a
+        /// filter of its own, and a record of an application (an XRECORD) comes with it; so too for the INSERTs of a drawing
+        /// <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/> inserts or <see cref="BindXref"/> binds. The
+        /// entries copied by other means (fields, annotation contexts, what stands for a dynamic block) are copied once, and the
+        /// association of a dimension (ACAD_DIMASSOC) is not copied: a copied dimension is tied to nothing.
+        /// </para>
         /// </remarks>
         /// <param name="source">The entities, of this drawing and not erased, each once.</param>
         /// <param name="owner">The block of model space, paper space or a block of a drawing the copies are added to.</param>
@@ -295,6 +303,8 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+
+            target.CopyExtensionEntries(File, entities, copies, target.Copies);
 
             if (groups)
             {
