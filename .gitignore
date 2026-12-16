@@ -112,6 +112,6 @@ docfx/api/
 # Báo cáo của bộ benchmark (benchmarks/), viết lại mỗi lần chạy
 # ---------------------------------------------------------------------------
 artifacts/
-# Added by code-review-graph
-.code-review-graph/
+# graphify knowledge graph (built locally, not committed)
+graphify-out/
 __pycache__/
