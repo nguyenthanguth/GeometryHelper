@@ -210,52 +210,92 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AnObjectTwoEntitiesPointAtCopiedWithinTheDrawing_IsCopiedOnceForTheCall()
+        public void AnObjectTheCopiedRecordOwns_IsCopiedWithItAndOwnedByItsCopy()
         {
             var db = new DxfDatabase("AC1032");
-            var shared = Record(new DxfTypedValue(1, "shared"));
-            db.NamedObjectsDictionary.SetAt("GH_SHARED", shared);
-            var list = new List<DxfEntity>();
-
-            for (int i = 0; i < 2; i++)
-            {
-                var line = new DxfLine(new GeoPoint3(i, 0, 0), new GeoPoint3(i, 1, 0));
-                db.ModelSpace.AppendEntity(line);
-                line.CreateExtensionDictionary();
-                line.ExtensionDictionary.SetAt("GH_LINK", Record(new DxfTypedValue(350, shared.Handle)));
-                list.Add(line);
-            }
-
-            IReadOnlyList<DxfEntity> copies = db.WblockCloneObjects(list, db.ModelSpace);
-
-            string[] pointed = copies
-                .Select(c => ((DxfXrecord)c.ExtensionDictionary.GetAt("GH_LINK")).Data.Single().Value)
-                .ToArray();
-            Assert.Equal(pointed[0], pointed[1]);
-            Assert.NotEqual(shared.Handle, pointed[0]);
-            Assert.Equal(2, Records(db.ToText()).Count(r => r.Type == "XRECORD" && r.Of(1).Contains("shared")));
-        }
-
-        [Fact]
-        public void AnObjectAHardOwnerPointerNamesCopiedWithinTheDrawing_IsCopiedWithIt()
-        {
-            var db = new DxfDatabase("AC1032");
-            var shared = Record(new DxfTypedValue(1, "shared"));
-            db.NamedObjectsDictionary.SetAt("GH_SHARED", shared);
             var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0));
             db.ModelSpace.AppendEntity(line);
             line.CreateExtensionDictionary();
-            line.ExtensionDictionary.SetAt("GH_LINK", Record(new DxfTypedValue(361, shared.Handle)));
+            var parent = Record(new DxfTypedValue(1, "parent"));
+            line.ExtensionDictionary.SetAt("GH_PARENT", parent);
+            DxfItem child = db.File.AddObject("XRECORD", parent.Handle, b =>
+            {
+                b.Group(100, "AcDbXrecord");
+                b.Group(280, "1");
+                b.Group(1, "child");
+            });
+            parent.Append(new[] { new DxfTypedValue(361, child.Handle) });
 
             DxfEntity copy = db.WblockCloneObjects(new DxfEntity[] { line }, db.ModelSpace).Single();
 
-            string pointed = ((DxfXrecord)copy.ExtensionDictionary.GetAt("GH_LINK")).Data.Single().Value;
-            Assert.NotEqual(shared.Handle, pointed);
-            Assert.Equal(2, Records(db.ToText()).Count(r => r.Type == "XRECORD" && r.Of(1).Contains("shared")));
+            var copiedParent = (DxfXrecord)copy.ExtensionDictionary.GetAt("GH_PARENT");
+            string copiedChild = copiedParent.Data.Single(d => d.TypeCode == 361).Value;
+            Assert.NotEqual(child.Handle, copiedChild);
+            List<Rec> records = Records(db.ToText());
+            Assert.Equal(copiedParent.Handle, records.Single(r => r.Handle == copiedChild).Of(330).First());
+            Assert.Equal(2, records.Count(r => r.Type == "XRECORD" && r.Of(1).Contains("child")));
+        }
+
+        /// <summary>A line with a record that points at objects other than its own: a line outside the copy, an object of the named object dictionary and a GROUP.</summary>
+        private static DxfLine PointingAtObjectsOfOthers(DxfDatabase db, out string[] pointed)
+        {
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0));
+            var other = new DxfLine(new GeoPoint3(0, 1, 0), new GeoPoint3(1, 1, 0));
+            db.ModelSpace.AppendEntity(line);
+            db.ModelSpace.AppendEntity(other);
+            var group = new DxfGroup("grp", true);
+            db.GroupDictionary.SetAt("G1", group);
+            group.Append(other);
+            var named = Record(new DxfTypedValue(1, "named"));
+            db.NamedObjectsDictionary.SetAt("GH_NAMED", named);
+            line.CreateExtensionDictionary();
+            line.ExtensionDictionary.SetAt(
+                "GH_LINK",
+                Record(
+                    new DxfTypedValue(360, other.Handle),
+                    new DxfTypedValue(350, named.Handle),
+                    new DxfTypedValue(350, group.Handle),
+                    new DxfTypedValue(340, other.Handle)
+                )
+            );
+            pointed = new[] { other.Handle, named.Handle, group.Handle, other.Handle };
+            return line;
         }
 
         [Fact]
-        public void AnOwnerPointerThatNamesNothingToCopy_IsNullInTheCopyWithinTheDrawing()
+        public void APointerAtObjectsOthersOwn_IsKeptAsItWasInTheCopyWithinTheDrawing_AndCopiesNoGroupOrRecord()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfLine line = PointingAtObjectsOfOthers(db, out string[] pointed);
+
+            DxfEntity copy = db.WblockCloneObjects(new DxfEntity[] { line }, db.ModelSpace).Single();
+
+            var link = (DxfXrecord)copy.ExtensionDictionary.GetAt("GH_LINK");
+            Assert.Equal(pointed, link.Data.Select(d => d.Value).ToArray());
+            List<Rec> records = Records(db.ToText());
+            Assert.Equal(1, records.Count(r => r.Type == "GROUP"));
+            Assert.Equal(1, records.Count(r => r.Type == "XRECORD" && r.Of(1).Contains("named")));
+            Assert.Single(records.Single(r => r.Type == "GROUP").Of(340));
+        }
+
+        [Fact]
+        public void APointerAtObjectsOthersOwn_IsNullInTheCopyIntoAnotherDrawing_AndCopiesNoGroupOrRecord()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfLine line = PointingAtObjectsOfOthers(db, out _);
+            var other = new DxfDatabase("AC1032");
+
+            DxfEntity copy = db.WblockCloneObjects(new DxfEntity[] { line }, other.ModelSpace).Single();
+
+            var link = (DxfXrecord)copy.ExtensionDictionary.GetAt("GH_LINK");
+            Assert.All(link.Data, d => Assert.Equal("0", d.Value));
+            List<Rec> records = Records(other.ToText());
+            Assert.DoesNotContain(records, r => r.Type == "GROUP");
+            Assert.DoesNotContain(records, r => r.Type == "XRECORD" && r.Of(1).Contains("named"));
+        }
+
+        [Fact]
+        public void APointerAtNothingThatIsThere_IsKeptAsItWasInTheCopyWithinTheDrawing()
         {
             var db = new DxfDatabase("AC1032");
             var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0));
@@ -269,7 +309,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfEntity copy = db.WblockCloneObjects(new DxfEntity[] { line }, db.ModelSpace).Single();
 
             var link = (DxfXrecord)copy.ExtensionDictionary.GetAt("GH_LINK");
-            Assert.Equal(new[] { "0", "FFFF1" }, link.Data.Select(d => d.Value).ToArray());
+            Assert.Equal(new[] { "FFFF0", "FFFF1" }, link.Data.Select(d => d.Value).ToArray());
         }
 
         #endregion
