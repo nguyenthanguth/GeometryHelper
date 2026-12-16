@@ -2240,6 +2240,26 @@ namespace GeometryHelper.Dxf
         /// <summary>The entities of the block placed where the INSERT puts its first cell, as <see cref="Explode"/> gives those of an INSERT.</summary>
         private protected IReadOnlyList<DxfEntity> FirstCell() => Parts(Item.File, 0).AsReadOnly();
 
+        /// <summary>
+        /// The entities <see cref="Explode"/> gives of an INSERT, but only of those entities of its block that a test keeps, so
+        /// that the others are neither copied nor moved. The test is given each entity as the block holds it, in the block's
+        /// coordinates, and the transformation that places the block (the first cell's, where a MINSERT has many: the other
+        /// cells are not placed). What is kept is placed as <see cref="Explode"/> places it, and comes in the order it has there.
+        /// The count that refuses a nest of more than <see cref="DxfReadOptions.MaxPlacedEntities"/> entities counts the entities
+        /// of the block, the ones the test leaves out too, as <see cref="Explode"/> counts them.
+        /// A block of 20 000 lines of which the test keeps 12 gives those 12 lines, each as
+        /// <see cref="Explode"/> gives it among the 20 000.
+        /// </summary>
+        internal IReadOnlyList<DxfEntity> ExplodeKeeping(Func<DxfEntity, GeoTransform3, bool> keep)
+        {
+            if (keep == null)
+            {
+                throw new ArgumentNullException(nameof(keep));
+            }
+
+            return Parts(Item.File, 0, keep).AsReadOnly();
+        }
+
         /// <summary>The entities of the block placed in every cell the INSERT has, as a box is measured round them: those of its one cell, a MINSERT's of each.</summary>
         private protected virtual IReadOnlyList<DxfEntity> EveryCell() => FirstCell();
 
@@ -3058,18 +3078,26 @@ namespace GeometryHelper.Dxf
         /// The entities of the INSERT's block placed where it puts them, its ATTDEFs among them, as <see cref="Explode"/> gives
         /// them: its block found in a file where the INSERT is a copy in none.
         /// </summary>
-        private List<DxfEntity> Parts(DxfFile file, int depth)
+        private List<DxfEntity> Parts(DxfFile file, int depth, Func<DxfEntity, GeoTransform3, bool> keep = null)
         {
             DxfBlockTableRecord block = BlockToExplode(file);
             var parts = new List<DxfEntity>();
-            PlaceParts(
-                block.ToList(),
-                block.Origin,
-                file ?? block.File,
-                depth,
-                parts,
-                depth == 0 ? new Walk(Name, block.Name) : null
-            );
+            List<DxfEntity> entities = block.ToList();
+            int left = 0;
+
+            if (keep != null)
+            {
+                GeoTransform3 placing = PlacedFrom(block.Origin);
+                int all = entities.Count;
+                entities.RemoveAll(entity => !keep(entity, placing));
+                left = all - entities.Count;
+            }
+
+            Walk walk = depth == 0 ? new Walk(Name, block.Name) : null;
+
+            // The entities a test left out count as the block holds them, so that a nest the bound refuses is refused as it is by Explode.
+            walk?.Spend(left);
+            PlaceParts(entities, block.Origin, file ?? block.File, depth, parts, walk);
             return parts;
         }
 
