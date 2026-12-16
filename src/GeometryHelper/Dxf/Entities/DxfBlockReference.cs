@@ -2244,9 +2244,8 @@ namespace GeometryHelper.Dxf
         /// The entities <see cref="Explode"/> gives of an INSERT, but only of those entities of its block that a test keeps, so
         /// that the others are neither copied nor moved. The test is given each entity as the block holds it, in the block's
         /// coordinates, and the transformation that places the block (the first cell's, where a MINSERT has many: the other
-        /// cells are not placed). What is kept is placed as <see cref="Explode"/> places it, and comes in the order it has there;
-        /// the count that refuses a nest of more than <see cref="DxfReadOptions.MaxPlacedEntities"/> entities counts the kept
-        /// entities alone. A block of 20 000 lines of which the test keeps 12 gives those 12 lines, each as
+        /// cells are not placed). What is kept is placed as <see cref="Explode"/> places it, and comes in the order it has there.
+        /// A block of 20 000 lines of which the test keeps 12 gives those 12 lines, each as
         /// <see cref="Explode"/> gives it among the 20 000.
         /// </summary>
         internal IReadOnlyList<DxfEntity> ExplodeKeeping(Func<DxfEntity, GeoTransform3, bool> keep)
