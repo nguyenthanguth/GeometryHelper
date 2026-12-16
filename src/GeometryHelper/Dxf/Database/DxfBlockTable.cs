@@ -42,6 +42,14 @@ namespace GeometryHelper.Dxf
         // a block erased that alone had its name is taken out of them, not all of them made again.
         private HashSet<string> _twice;
 
+        // The number each first name AutoCAD gives a block itself (*D, *U) is sought from: every smaller one was taken when it was
+        // found, and none has been freed since, as the count of the file's blocks freed says (_anonymousAt), and this table's
+        // erase and rename say; so that 1 000 blocks named *D are not 1 000 walks over every name from *D1 up. The smaller ones
+        // an INSERT or a dimension named, and no block had, are kept too (_anonymousNamed): erasing that INSERT frees one.
+        private Dictionary<string, int> _anonymousFrom;
+        private Dictionary<string, List<int>> _anonymousNamed;
+        private int _anonymousAt;
+
         // The blocks by the handle of their record, letters of either case the same: made when a block is first looked up by
         // handle, and again after a block is added or erased.
         private Dictionary<string, DxfBlockTableRecord> _byHandle;
@@ -232,6 +240,7 @@ namespace GeometryHelper.Dxf
         internal void Forget(DxfBlockTableRecord block)
         {
             Read().Remove(block);
+            _anonymousFrom = null;
             _byHandle = null;
             Dictionary<string, DxfBlockTableRecord> named = _named;
             HashSet<string> twice = _twice;
@@ -257,7 +266,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>A block renamed: the blocks by name are made again when next looked up.</summary>
-        internal void Renamed() => _named = null;
+        internal void Renamed()
+        {
+            _named = null;
+            _anonymousFrom = null;
+        }
 
         /// <summary>Adds a block made in code under a name AutoCAD gives itself, as <c>*U4</c>, which <see cref="DxfSymbolTable.Add"/> refuses.</summary>
         internal void AddAnonymous(DxfBlockTableRecord block) => AddRecord(block);
@@ -265,20 +278,56 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The first name of a letter of AutoCAD's anonymous blocks and a number, from 1 up, the table has no block of and no
         /// INSERT of the drawing gives: <c>*U1</c>, <c>*U2</c> and on. An INSERT of *U1, a block the drawing has not, would place
-        /// a new *U1, which may insert that INSERT's block.
+        /// a new *U1, which may insert that INSERT's block. It is sought from the number last found while no block has been
+        /// erased or renamed since: a table with *D1 to *D16 000 and 1 000 blocks added is not read 16 million times, and a
+        /// number a block erased gives back is the first again. A smaller number only an INSERT or a dimension named is looked
+        /// at each time, as erasing that INSERT gives it back too.
         /// </summary>
         internal string FreeAnonymousName(string prefix)
         {
             HashSet<string> now = null;
+            DxfFile file = _database.File;
 
-            for (int n = 1; ; n++)
+            if (_anonymousFrom == null || _anonymousAt != file.BlocksFreed)
+            {
+                _anonymousFrom = new Dictionary<string, int>(StringComparer.Ordinal);
+                _anonymousNamed = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+                _anonymousAt = file.BlocksFreed;
+            }
+
+            if (!_anonymousNamed.TryGetValue(prefix, out List<int> named))
+            {
+                named = new List<int>();
+                _anonymousNamed.Add(prefix, named);
+            }
+
+            // The numbers below it taken by a name alone, the smallest first: one the INSERTs do not give now is free.
+            foreach (int number in named)
+            {
+                string kept = prefix + number.ToString(CultureInfo.InvariantCulture);
+
+                if (!Has(kept) && !file.InsertNames(kept, ref now))
+                {
+                    return kept;
+                }
+            }
+
+            for (int n = _anonymousFrom.TryGetValue(prefix, out int from) ? from : 1; ; n++)
             {
                 string name = prefix + n.ToString(CultureInfo.InvariantCulture);
 
-                if (!Has(name) && !_database.File.InsertNames(name, ref now))
+                if (Has(name))
                 {
+                    continue;
+                }
+
+                if (!file.InsertNames(name, ref now))
+                {
+                    _anonymousFrom[prefix] = n;
                     return name;
                 }
+
+                named.Add(n);
             }
         }
 

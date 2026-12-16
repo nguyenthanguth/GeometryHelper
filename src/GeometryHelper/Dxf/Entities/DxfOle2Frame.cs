@@ -894,21 +894,23 @@ namespace GeometryHelper.Dxf
                 }
             });
 
+            // AutoCAD writes 10 and 11 before the binary: looked for there first, so that the lines after it are not read for them.
+            List<DxfTypedValue> before = Item.File.OwnGroupsUpTo(Item, g => g.TypeCode == 310);
             var groups = new List<KeyValuePair<int, string>>();
 
-            if (GetString(10) != null)
+            if (before.Exists(g => g.TypeCode == 10) || GetString(10) != null)
             {
                 groups.AddRange(PointGroups(10, corners[0], Origin));
             }
 
-            if (GetString(11) != null)
+            if (before.Exists(g => g.TypeCode == 11) || GetString(11) != null)
             {
                 groups.AddRange(PointGroups(11, corners[2], Origin));
             }
 
             if (groups.Count > 0)
             {
-                SetGroups(groups.ToArray());
+                Item.File.SetValuesOnce(Item, groups, GroupOrder, true);
             }
         }
 
@@ -932,7 +934,13 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            SetGroups(new KeyValuePair<int, string>(72, paper ? "1" : "0"));
+            // Read and written from the head of the record: a frame marked already costs no reading of the lines after it.
+            Item.File.SetValuesOnce(
+                Item,
+                new[] { new KeyValuePair<int, string>(72, paper ? "1" : "0") },
+                GroupOrder,
+                true
+            );
         }
 
         /// <summary>
@@ -945,7 +953,14 @@ namespace GeometryHelper.Dxf
         private void RewriteHead(Action<byte[]> edit)
         {
             var places = new List<int>();
-            IReadOnlyList<DxfTypedValue> own = Item.File.OwnGroupsOf(Item, 0, places);
+            int read = 0;
+
+            // The groups up to the line of the binary that gives the head its last byte, not the thousands of lines after it.
+            IReadOnlyList<DxfTypedValue> own = Item.File.OwnGroupsUpTo(
+                Item,
+                g => g.TypeCode == 310 && (read += DxfOleData.Digits(g.Value) / 2) >= DxfOleData.HeadSize,
+                places
+            );
             var lines = new List<string>();
             int first = -1;
             int last = -1;
