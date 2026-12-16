@@ -3285,7 +3285,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void PlacingCurrent(string block)
         {
-            if (block != null && _unplacedBlocks != null && _unplacedBlocks.Contains(block))
+            // The field is read once: a placing on another thread may clear it (Edited sets it to null) in between.
+            HashSet<string> unplaced = _unplacedBlocks;
+            if (block != null && unplaced != null && unplaced.Contains(block))
             {
                 Edited();
             }
