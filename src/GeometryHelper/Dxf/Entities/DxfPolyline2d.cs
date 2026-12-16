@@ -1338,7 +1338,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the polyline as a chain of straight segments of the plane, as <see cref="ToGeoPolyline3"/> reads it, where it
         /// lies on the floor as <see cref="DxfReader"/> reads one with <see cref="DxfReadOptions.PlanAs2D"/>: its normal
-        /// (0, 0, 1) and its elevation nought; or its normal (0, 0, -1), as AutoCAD writes a mirrored polyline, its x turned over
+        /// (0, 0, 1) and its elevation within the point tolerance of nought; or its normal (0, 0, -1), as AutoCAD writes a mirrored polyline, its x turned over
         /// and its bulges negated, the vertices in their order. One at an elevation, or on a tilted normal, is refused rather
         /// than flattened.
         /// </summary>

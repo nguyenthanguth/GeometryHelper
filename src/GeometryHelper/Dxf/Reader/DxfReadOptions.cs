@@ -20,9 +20,12 @@ namespace GeometryHelper.Dxf
         /// <remarks>
         /// <para>
         /// An entity in world coordinates (POINT, LINE, RAY, XLINE, SPLINE, 3D POLYLINE) lies on the floor where every height
-        /// of it is nought, whatever its extrusion, which for a POINT or a LINE says only which way its thickness stands. One
-        /// in the coordinates of its extrusion's plane (CIRCLE, ARC, LWPOLYLINE, 2D POLYLINE, SOLID, TRACE) and an ELLIPSE lie
-        /// on it where the extrusion is (0, 0, 1) or (0, 0, -1) exactly, or not given, and every height is nought. On
+        /// of it is within the point tolerance of nought (<see cref="Tolerance"/>, 0.001 by default, so that a height of
+        /// 2E-15, as a drawing moved and turned leaves nought, is on it and one of 0.01 is not), whatever its extrusion, which
+        /// for a POINT or a LINE says only which way its thickness stands. One in the coordinates of its extrusion's plane
+        /// (CIRCLE, ARC, LWPOLYLINE, 2D POLYLINE, SOLID, TRACE) and an ELLIPSE lie on it where the extrusion is (0, 0, 1) or
+        /// (0, 0, -1) exactly, or not given, and every height is within that tolerance of nought. A direction is not a height:
+        /// that of a RAY or an XLINE, and the end of the major axis of an ELLIPSE, must be level exactly. On
         /// (0, 0, -1), as AutoCAD writes a mirrored entity, x is turned over and a bulge negated, the vertices kept in their
         /// order, and an ARC from a to b runs clockwise from pi - a to pi - b, from the start the file gives as the arc read in
         /// space does: the ARC of radius 10 about the origin from 0 to 90 degrees on it is the clockwise

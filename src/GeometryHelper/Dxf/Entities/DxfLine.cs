@@ -415,7 +415,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <returns>The segment in the plane.</returns>
         /// <exception cref="InvalidOperationException">Thrown when the line does not lie on the floor (a z of an end is not
-        /// nought), has no length within the default point tolerance, a number of its record is not finite, or it is erased.</exception>
+        /// within the point tolerance of nought), has no length within the default point tolerance, a number of its record is not finite, or it is erased.</exception>
         public GeoLine2 ToGeoLine2() => ToGeoLine2(Tolerance.Default);
 
         /// <summary>
