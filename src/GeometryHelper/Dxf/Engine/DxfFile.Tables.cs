@@ -517,8 +517,30 @@ namespace GeometryHelper.Dxf
         /// Whether a group of the records of the sections given names something by a name, letters of either case the same, as
         /// <see cref="Rename(ICollection{string}, Func{string, int, bool}, int, string, string, bool)"/> finds one.
         /// </summary>
-        internal bool Names(ICollection<string> sections, Func<string, int, bool> names, string name)
+        internal bool Names(ICollection<string> sections, Func<string, int, bool> names, string name) =>
+            NamesAmong(sections, names, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name }).Count > 0;
+
+        /// <summary>
+        /// Which of the names given a group of the records of the sections given names, as <see cref="Names"/> finds one, in one
+        /// walk of the file for them all; it stops as soon as every one is found.
+        /// </summary>
+        /// <param name="sections">The sections whose records are read.</param>
+        /// <param name="names">Whether a group of a record of a type names something by its name.</param>
+        /// <param name="wanted">The names, letters of either case the same.</param>
+        /// <returns>The names found, letters of either case the same, as the file spells them.</returns>
+        internal HashSet<string> NamesAmong(
+            ICollection<string> sections,
+            Func<string, int, bool> names,
+            HashSet<string> wanted
+        )
         {
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (wanted.Count == 0)
+            {
+                return found;
+            }
+
             foreach (Section section in _sections)
             {
                 if (!sections.Contains(section.Name))
@@ -538,23 +560,20 @@ namespace GeometryHelper.Dxf
                         {
                             braced = Text(record, pairs[i]).Trim().StartsWith("{", StringComparison.Ordinal);
                         }
-                        else if (
-                            !braced
-                            && names(record.Type, pairs[i].Code)
-                            && string.Equals(
-                                DxfReader.NameOf(Text(record, pairs[i])),
-                                name,
-                                StringComparison.OrdinalIgnoreCase
-                            )
-                        )
+                        else if (!braced && names(record.Type, pairs[i].Code))
                         {
-                            return true;
+                            string read = DxfReader.NameOf(Text(record, pairs[i]));
+
+                            if (wanted.Contains(read) && found.Add(read) && found.Count == wanted.Count)
+                            {
+                                return found;
+                            }
                         }
                     }
                 }
             }
 
-            return false;
+            return found;
         }
 
         /// <summary>
