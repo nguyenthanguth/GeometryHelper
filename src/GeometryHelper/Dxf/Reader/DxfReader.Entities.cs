@@ -1058,7 +1058,8 @@ namespace GeometryHelper.Dxf
 
                 bool whole = span <= 1E-12 || span >= Math.PI * 2.0 - 1E-9;
                 GeoVector3 normal = Extrusion(r);
-                bool flat = FlatInPlane(normal, new[] { centre, end });
+                // The end of the major axis is a direction from the centre, kept exact as a RAY's is: only the height of the centre is read within the tolerance.
+                bool flat = FlatInPlane(normal, new[] { centre }) && end.Z == 0.0;
 
                 try
                 {

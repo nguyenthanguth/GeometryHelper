@@ -785,7 +785,7 @@ namespace GeometryHelper.Dxf
             {
                 throw new InvalidOperationException(
                     TypeAndHandle
-                        + " does not lie on the floor, the XY plane at height nought, as "
+                        + " does not lie on the floor, the XY plane at a height within the point tolerance of nought, as "
                         + method
                         + " asks: "
                         + method.Substring(0, method.Length - 1)

@@ -740,7 +740,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets the polyline as a chain of the plane, as <see cref="ToGeoPolyline3"/> reads it, where it lies on the floor as
-        /// <see cref="DxfReader"/> reads one with <see cref="DxfReadOptions.PlanAs2D"/>: every vertex at a height of nought. The
+        /// <see cref="DxfReader"/> reads one with <see cref="DxfReadOptions.PlanAs2D"/>: every vertex at a height within the point tolerance of nought. The
         /// polyline (0, 0, 0), (3, 4, 0) is the <see cref="GeoPolyline2"/> (0, 0), (3, 4); with (3, 4, 12) after them it is
         /// refused rather than flattened.
         /// </summary>

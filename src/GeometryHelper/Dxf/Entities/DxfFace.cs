@@ -161,12 +161,12 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets the face as a polygon of the plane: the polygon of <see cref="ToGeoPolygon3"/> where every corner of it is at a
-        /// height of nought, as <see cref="DxfReader"/> takes a shape in world coordinates to lie on the floor, and refused
+        /// height within the point tolerance of nought, as <see cref="DxfReader"/> takes a shape in world coordinates to lie on the floor, and refused
         /// otherwise, the reader reading a 3DFACE in space whatever <see cref="DxfReadOptions.PlanAs2D"/> says. The face above is
         /// the <see cref="GeoPolygon2"/> (0, 0), (10, 0), (10, 8), (0, 8).
         /// </summary>
         /// <returns>The polygon in the plane.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when a corner is not at a height of nought, or as
+        /// <exception cref="InvalidOperationException">Thrown when a corner is not within the point tolerance of nought, or as
         /// <see cref="ToGeoPolygon3"/> refuses the face.</exception>
         public GeoPolygon2 ToGeoPolygon2() => ToGeoPolygon2(Tolerance.Default);
 
@@ -176,7 +176,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="tolerance">The tolerance, as <see cref="DxfReadOptions.Tolerance"/> reads it.</param>
         /// <returns>The polygon in the plane.</returns>
-        /// <exception cref="InvalidOperationException">Thrown when a corner is not at a height of nought, or as
+        /// <exception cref="InvalidOperationException">Thrown when a corner is not within the point tolerance of nought, or as
         /// <see cref="ToGeoPolygon3"/> refuses the face within the tolerance.</exception>
         public GeoPolygon2 ToGeoPolygon2(Tolerance tolerance)
         {
@@ -187,11 +187,11 @@ namespace GeometryHelper.Dxf
             {
                 GeoPoint3 corner = polygon.Vertices[i];
 
-                if (corner.Z != 0.0)
+                if (Math.Abs(corner.Z) > tolerance.EqualPoint)
                 {
                     throw new InvalidOperationException(
                         TypeAndHandle
-                            + " does not lie on the floor, the XY plane at height nought, as ToGeoPolygon2 asks: ToGeoPolygon3 gives it in space."
+                            + " does not lie on the floor, the XY plane at a height within the point tolerance of nought, as ToGeoPolygon2 asks: ToGeoPolygon3 gives it in space."
                     );
                 }
 
