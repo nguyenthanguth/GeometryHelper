@@ -37,6 +37,26 @@ namespace GeometryHelper.Dxf
         // A path of letters beyond ASCII is read a byte a letter: the code page of the machine that wrote it is not known.
         private static readonly Encoding Latin1 = Encoding.GetEncoding("iso-8859-1");
 
+        /// <summary>The value of a hexadecimal digit, 0 to 15 for 0-9, A-F and a-f by the character, -1 for any other of the first 256.</summary>
+        private static readonly sbyte[] HexValue = MakeHexValue();
+
+        private static sbyte[] MakeHexValue()
+        {
+            var table = new sbyte[256];
+
+            for (int c = 0; c < 256; c++)
+            {
+                table[c] = (sbyte)(
+                    c >= '0' && c <= '9' ? c - '0'
+                    : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                    : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                    : -1
+                );
+            }
+
+            return table;
+        }
+
         /// <summary>How many times the calling thread decoded the binary groups of a record with <see cref="Binary"/>; internal for tests.</summary>
         [ThreadStatic]
         internal static int BinaryReads;
@@ -70,29 +90,48 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                int high = -1;
+                string line = group.Value ?? string.Empty;
+                int n = line.Length;
+                int i = 0;
 
-                foreach (char c in group.Value ?? string.Empty)
+                // The line as pairs of digits, the common case: two table reads and one byte a pair, with no state kept between them.
+                while (i + 1 < n && at < bytes.Length)
                 {
-                    int digit =
-                        c >= '0' && c <= '9' ? c - '0'
-                        : c >= 'A' && c <= 'F' ? c - 'A' + 10
-                        : c >= 'a' && c <= 'f' ? c - 'a' + 10
-                        : -1;
+                    char first = line[i];
+                    char second = line[i + 1];
+                    int high = first < 256 ? HexValue[first] : -1;
+                    int low = second < 256 ? HexValue[second] : -1;
+
+                    if ((high | low) < 0)
+                    {
+                        break;
+                    }
+
+                    bytes[at++] = (byte)((high << 4) | low);
+                    i += 2;
+                }
+
+                // From a stray character on, one character at a time, a digit waiting for its pair; an odd last digit is dropped.
+                int waiting = -1;
+
+                for (; i < n && at < bytes.Length; i++)
+                {
+                    char c = line[i];
+                    int digit = c < 256 ? HexValue[c] : -1;
 
                     if (digit < 0)
                     {
                         continue;
                     }
 
-                    if (high < 0)
+                    if (waiting < 0)
                     {
-                        high = digit;
+                        waiting = digit;
                     }
-                    else if (at < bytes.Length)
+                    else
                     {
-                        bytes[at++] = (byte)((high << 4) | digit);
-                        high = -1;
+                        bytes[at++] = (byte)((waiting << 4) | digit);
+                        waiting = -1;
                     }
                 }
             }
