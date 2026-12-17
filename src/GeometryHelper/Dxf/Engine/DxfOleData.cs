@@ -37,12 +37,17 @@ namespace GeometryHelper.Dxf
         // A path of letters beyond ASCII is read a byte a letter: the code page of the machine that wrote it is not known.
         private static readonly Encoding Latin1 = Encoding.GetEncoding("iso-8859-1");
 
+        /// <summary>How many times the calling thread decoded the binary groups of a record with <see cref="Binary"/>; internal for tests.</summary>
+        [ThreadStatic]
+        internal static int BinaryReads;
+
         /// <summary>
         /// The bytes of the binary groups (310) of a record, in their order, as <see cref="DxfBinary.Bytes"/> reads each line; no
         /// more than <paramref name="limit"/> where it is not -1, as many lines read as give them.
         /// </summary>
         internal static byte[] Binary(IReadOnlyList<DxfTypedValue> groups, int limit)
         {
+            BinaryReads++;
             long letters = 0;
 
             foreach (DxfTypedValue group in groups)
