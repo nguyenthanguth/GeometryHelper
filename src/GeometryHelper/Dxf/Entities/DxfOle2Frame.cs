@@ -382,8 +382,14 @@ namespace GeometryHelper.Dxf
         /// <returns>The bytes, a new array on each call; null where there is no picture.</returns>
         public byte[] GetPictureData(out DxfOlePictureFormat format)
         {
-            format = DxfOlePictureFormat.None;
             DxfCompoundFile file = DxfOleData.Compound(Binary(), out string why);
+            return PictureOf(file, why, out format);
+        }
+
+        /// <summary>The picture of a compound file read, as <see cref="GetPictureData"/> gives it; the reason it gives none is said in the log at Debug.</summary>
+        private byte[] PictureOf(DxfCompoundFile file, string why, out DxfOlePictureFormat format)
+        {
+            format = DxfOlePictureFormat.None;
             byte[] picture = file == null ? null : DxfOleData.Picture(file, out format, out why);
 
             if (picture == null && why != null)
@@ -414,8 +420,29 @@ namespace GeometryHelper.Dxf
         /// <returns>The bytes, a new array on each call; null where there is no picture.</returns>
         public byte[] GetPresentationData(out DxfOlePictureFormat format)
         {
-            format = DxfOlePictureFormat.None;
             DxfCompoundFile file = DxfOleData.Compound(Binary(), out string why);
+            return PresentationOf(file, why, out format);
+        }
+
+        /// <summary>
+        /// Gives the picture the frame is drawn as, as <see cref="GetPictureData"/> gives it and, where that gives none, as
+        /// <see cref="GetPresentationData"/> does, in one pass: the binary of the record is decoded from its hex lines once and
+        /// its compound file parsed once, where the two together do each twice (the binary of 910 sheets of Excel is 800 MB of
+        /// text). The bytes and the kind are those the two give. Internal: OpenCAD2D draws a frame through it.
+        /// </summary>
+        /// <param name="format">The kind of file given; <see cref="DxfOlePictureFormat.None"/> where none is.</param>
+        /// <returns>The bytes, a new array on each call; null where there is no picture.</returns>
+        internal byte[] GetPictureOrPresentationData(out DxfOlePictureFormat format)
+        {
+            DxfCompoundFile file = DxfOleData.Compound(Binary(), out string why);
+            byte[] picture = PictureOf(file, why, out format);
+            return picture ?? PresentationOf(file, why, out format);
+        }
+
+        /// <summary>The presentation of a compound file read, as <see cref="GetPresentationData"/> gives it; the reason it gives none is said in the log at Debug.</summary>
+        private byte[] PresentationOf(DxfCompoundFile file, string why, out DxfOlePictureFormat format)
+        {
+            format = DxfOlePictureFormat.None;
             byte[] picture = file == null ? null : DxfOleData.Presentation(file, out format, out why);
 
             if (picture == null && why != null)
