@@ -218,11 +218,11 @@ namespace GeometryHelper.Dxf
             set => SetPoint2("$LIMMIN", value, Limmin);
         }
 
-        /// <summary>Gets or sets the greatest corner of the drawing's limits in model space (<c>$LIMMAX</c>): (420, 297) where the header gives none.</summary>
+        /// <summary>Gets or sets the greatest corner of the drawing's limits in model space (<c>$LIMMAX</c>): (12, 9) where the header gives none, as AutoCAD reads a file without it.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
         public GeoPoint2 Limmax
         {
-            get => Point2("$LIMMAX", new GeoPoint2(420.0, 297.0));
+            get => Point2("$LIMMAX", new GeoPoint2(12.0, 9.0));
             set => SetPoint2("$LIMMAX", value, Limmax);
         }
 
