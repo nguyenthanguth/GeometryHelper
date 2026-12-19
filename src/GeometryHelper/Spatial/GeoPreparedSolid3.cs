@@ -57,6 +57,9 @@ namespace GeometryHelper.Spatial
         // far out; made the first time it is asked so, whole or not at all. See TryFramed.
         private volatile GeoPreparedSolid3 _framed;
 
+        // A corner of each lump of the surface, found the first time a lump is asked whether it stands inside another body.
+        private volatile GeoPoint3[] _lumps;
+
         /// <summary>
         /// Prepares a body, using the default tolerance.
         /// </summary>
@@ -496,7 +499,7 @@ namespace GeometryHelper.Spatial
         /// </summary>
         /// <remarks>
         /// Two surfaces that meet settle it through the two indexes; two that do not can still be one body inside
-        /// the other, which a corner of the inner one settles.
+        /// the other, which a corner of the inner one settles; of a body in several pieces, a corner of each.
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the other body is null.</exception>
         public bool CollidesWith(GeoPreparedSolid3 other, Tolerance tolerance)
@@ -517,7 +520,38 @@ namespace GeometryHelper.Spatial
             }
 
             return (_surface.Length > 0 && other.LocateHere(_surface[0].A, tolerance) == PointLocation.Inside)
-                || (other._surface.Length > 0 && LocateHere(other._surface[0].A, tolerance) == PointLocation.Inside);
+                || (other._surface.Length > 0 && LocateHere(other._surface[0].A, tolerance) == PointLocation.Inside)
+                || HoldsAnotherLump(other, tolerance)
+                || other.HoldsAnotherLump(this, tolerance);
+        }
+
+        /// <summary>
+        /// Whether a lump of this body other than its first stands inside another body, as the first corner of the first
+        /// lump is asked by <see cref="CollidesWith(GeoPreparedSolid3, Tolerance)"/>.
+        /// </summary>
+        /// <remarks>
+        /// A body cut in two by a through opening is two lumps, and the one its first triangle is in can be clear of a body
+        /// that holds the other. The lumps are found the first time they are asked for, and kept.
+        /// </remarks>
+        private bool HoldsAnotherLump(GeoPreparedSolid3 other, Tolerance tolerance)
+        {
+            GeoPoint3[] lumps = _lumps;
+
+            if (lumps == null)
+            {
+                lumps = MeshLumps.Points(_surface);
+                _lumps = lumps;
+            }
+
+            for (int i = 1; i < lumps.Length; i++)
+            {
+                if (other.LocateHere(lumps[i], tolerance) == PointLocation.Inside)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

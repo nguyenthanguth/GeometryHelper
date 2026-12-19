@@ -264,6 +264,11 @@ namespace GeometryHelper.Dxf
             int start = own.FindIndex(g => g.TypeCode == 7 && g.Value.Trim() == "ACFD_FIELD_VALUE");
             string text = null;
 
+            // A value over 250 characters is written by AutoCAD in pieces: the text in 2 before its last part in 1, and the
+            // text it shows in 303 before its last part in 302.
+            var textPieces = new StringBuilder();
+            var shownPieces = new StringBuilder();
+
             for (int i = start + 1; start >= 0 && i < own.Count; i++)
             {
                 int code = own[i].TypeCode;
@@ -275,12 +280,20 @@ namespace GeometryHelper.Dxf
 
                 if (code == 302)
                 {
-                    return own[i].Value;
+                    return shownPieces.Append(own[i].Value).ToString();
                 }
 
-                if (code == 1 && text == null)
+                if (code == 303)
                 {
-                    text = own[i].Value;
+                    shownPieces.Append(own[i].Value);
+                }
+                else if (code == 2 && text == null)
+                {
+                    textPieces.Append(own[i].Value);
+                }
+                else if (code == 1 && text == null)
+                {
+                    text = textPieces.Append(own[i].Value).ToString();
                 }
             }
 

@@ -457,6 +457,79 @@ namespace GeometryHelper.UnitTest.Dwg
             );
         }
 
+        /// <summary>A text in pieces of 250 characters under one code and the rest under another, as AutoCAD writes a long one.</summary>
+        private static string Pieces(int pieceCode, int lastCode, string text)
+        {
+            var groups = new StringBuilder();
+            int at = 0;
+
+            for (; text.Length - at > 250; at += 250)
+            {
+                groups.Append(G(pieceCode, text.Substring(at, 250)));
+            }
+
+            return groups.Append(G(lastCode, text.Substring(at))).ToString();
+        }
+
+        // A drawing under a folder whose path is 254 characters long: AutoCAD 2021 wrote the value of the Filename field as 2
+        // (250) and 1 (4), the text it shows as 303 and 302, and the text kept at the end of the field as 9 and 301.
+        private static readonly string LongPath = "D:\\" + new string('d', 255) + "\\plan.dxf";
+        private static readonly string LongShown = "S" + new string('s', 599);
+        private static readonly string LongCache = "C" + new string('c', 299);
+
+        private static string LongValueField() =>
+            Drawing(
+                (model, line, circle) =>
+                    Header("FIELD", "F001", "C")
+                    + G(100, "AcDbField")
+                    + G(1, "AcVar")
+                    + G(2, "\\AcVar Filename")
+                    + G(90, 0)
+                    + G(97, 0)
+                    + G(91, 63)
+                    + G(92, 0)
+                    + G(94, 59)
+                    + G(95, 2)
+                    + G(96, 0)
+                    + G(300, "")
+                    + G(93, 1)
+                    + G(6, "Variable")
+                    + Value(2, 4, "Filename")
+                    + G(7, "ACFD_FIELD_VALUE")
+                    + G(93, 4)
+                    + G(90, 4)
+                    + Pieces(2, 1, LongPath)
+                    + G(94, 0)
+                    + G(300, "")
+                    + Pieces(303, 302, LongShown)
+                    + G(304, "ACVALUE_END")
+                    + Pieces(9, 301, LongCache)
+                    + G(98, 300),
+                out _,
+                out _
+            );
+
+        [Fact]
+        public void ALongValueOfAFieldInPiecesOf250_IsWrittenAsDwgWhole_AsAutoCADWritesIt()
+        {
+            string dxf = RoundTrip(LongValueField(), out _);
+
+            string field = Assert.Single(RecordsOf(dxf, "FIELD"));
+            Assert.Contains(
+                " 1=" + LongPath + " 94=0 300= 302=" + LongShown + " 304=ACVALUE_END 301=" + LongCache + " 98=300",
+                field
+            );
+        }
+
+        [Fact]
+        public void ALongValueOfAFieldInPiecesOf250_IsReadByGetStringValueAsTheTextItShows()
+        {
+            DxfDatabase database = DxfDatabase.Parse(LongValueField());
+            var field = (DxfField)DxfDBObject.OfObject(database.File.ObjectItem("F001"));
+
+            Assert.Equal(LongShown, field.GetStringValue());
+        }
+
         private static string Link(string first, string second, int options, bool withData) =>
             Header("DATALINK", "F005", "C")
             + G(100, "AcDbDataLink")

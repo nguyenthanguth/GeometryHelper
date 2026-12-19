@@ -5157,6 +5157,11 @@ namespace GeometryHelper.Core
         /// other. The faces are filed by the low corner of their box, and each is compared only with the later
         /// faces filed near its own — in the order, and by the test, that comparing it with every later face would
         /// use, so the same pairs are dropped without comparing every face with every other.
+        /// <para>
+        /// A face with a hole is the turned-over copy of another only when its holes match too: a square 10 by 10 with a
+        /// slot cut in it is not the other side of a plain square 10 by 10, and dropping the pair would take the ceiling of
+        /// the slot with it. Such a pair is left to <see cref="CancelBackToBack(List{GeoFace3}, Tolerance)"/>.
+        /// </para>
         /// </remarks>
         internal static List<GeoFace3> DropMatchedPairs(List<GeoFace3> faces, Tolerance tolerance) =>
             DropMatchedPairs(faces, null, tolerance, out _);
@@ -5201,7 +5206,13 @@ namespace GeometryHelper.Core
                         continue;
                     }
 
-                    if (faces[i].Boundary.IsEqualTo(faces[j].Boundary.Flip(), tolerance))
+                    if (
+                        faces[i].Boundary.IsEqualTo(faces[j].Boundary.Flip(), tolerance)
+                        && (
+                            (faces[i].Holes.Count == 0 && faces[j].Holes.Count == 0)
+                            || faces[i].IsEqualTo(faces[j].Flip(), tolerance)
+                        )
+                    )
                     {
                         dropped[i] = true;
                         dropped[j] = true;

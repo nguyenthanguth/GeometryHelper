@@ -134,7 +134,10 @@ under group 3, the rest under 2), the fields it holds (360) and the objects it n
 (its bytes under 92 and 310), a point (its doubles in bytes, under 11, 21 and 31) or an object (a handle, under 330, which
 the field of an object's property keeps its object by), with from AutoCAD 2007 its flags, unit, format and text; before then the format of the
 field is its group 4. AutoCAD's DXF gives the values by name in the order of their names, whichever order the file keeps
-them in, and the reader does the same: a field of a sheet set with its five values (`SheetSetCompId`,
+them in, and the reader does the same. A text of a value or of its text over 250 characters is cut by AutoCAD into pieces of 250
+(the text of a value in 2 before its last part in 1, the text it shows in 303 before 302, the text at the end of the field in 9
+before 301; a drawing in a folder whose path was 254 characters long gave a Filename field cut so), and the writer joins the
+pieces; the reader gives such a text whole in one group, which the writer takes as well. A field of a sheet set with its five values (`SheetSetCompId`,
 `SheetSetCompName`, `SheetSetFile`, `SheetSetId`, `SheetSetPropertyName`) comes out as AutoCAD's DXF of it. A file that
 AutoCAD 2005 saved holds no `ACFD_FIELDTEXT_CHECKSUM` that AutoCAD's DXF of it adds, and the reader does not make one. A
 field with a value of a kind not read (a buffer) is left out; the fields of an object's property, its area, its centre, its

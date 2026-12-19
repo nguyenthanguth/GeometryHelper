@@ -472,6 +472,121 @@ namespace GeometryHelper.Core
                 onAnOpeningWall |= inOpening == PointLocation.OnSide;
             }
 
+            // On the wall of an opening, the point is where the material ends only if material stands across that wall. The
+            // mouth of an opening flush with a face, and the wall two abutting openings share, have none across them.
+            if (onAnOpeningWall && TryMaterialAcrossAnOpeningWall(solid, point, tolerance, out bool across))
+            {
+                return across ? PointLocation.OnSide : PointLocation.OutSide;
+            }
+
+            if (OnAFace(solid, point, tolerance))
+            {
+                return PointLocation.OnSide;
+            }
+
+            bool inBody = IsInsideByRayCast(solid, point, tolerance);
+
+            // The wall of an opening is where the material ends only where it runs through the body; a hole
+            // drawn overshooting a face has walls standing out in empty space as well.
+            if (onAnOpeningWall)
+            {
+                return inBody ? PointLocation.OnSide : PointLocation.OutSide;
+            }
+
+            return inBody ? PointLocation.Inside : PointLocation.OutSide;
+        }
+
+        /// <summary>
+        /// Asks whether material stands across a wall of an opening from a point of that wall.
+        /// </summary>
+        /// <param name="solid">The body, whose opening the point is on the wall of.</param>
+        /// <param name="point">The point, on the wall of an opening and inside none.</param>
+        /// <param name="tolerance">The tolerance.</param>
+        /// <param name="across">Whether there is material on either side of a face of an opening that holds the point.</param>
+        /// <returns>false when no face of any opening holds the point, which leaves the question to the faces of the body.</returns>
+        /// <remarks>
+        /// Material is looked for three point tolerances off the face on each side, where it is a point of the body that
+        /// stands in no opening. Of the two sides of a face of an opening one is the opening, so material there is on the
+        /// other: a point in the mouth of a pocket flush with the top has the pocket under it and the air over it, and a
+        /// point on the wall of two openings that abut has an opening on each side. The foot of the point on the face is
+        /// moved three point tolerances into the face first, so that a point on the rim of a face is looked past from the
+        /// face and not from its edge, where the seam of the opening beside it would lie across the way.
+        /// </remarks>
+        private static bool TryMaterialAcrossAnOpeningWall(
+            GeoSolid3 solid,
+            GeoPoint3 point,
+            Tolerance tolerance,
+            out bool across
+        )
+        {
+            across = false;
+            bool held = false;
+            double step = tolerance.EqualPoint * 3.0;
+
+            foreach (GeoSolid3 opening in solid.Openings)
+            {
+                foreach (GeoFace3 face in opening.Faces)
+                {
+                    if (face.GetAabb().DistanceTo(point) > tolerance.EqualPoint)
+                    {
+                        continue;
+                    }
+
+                    GeoPoint3 foot = Projection3.ProjectToFace(face, point, tolerance, tolerance);
+
+                    if (Distance3.DistanceTo(foot, point) > tolerance.EqualPoint)
+                    {
+                        continue;
+                    }
+
+                    held = true;
+
+                    // The foot is moved a step into the face, so that a point on its rim is looked past from the face and not
+                    // from its edge, where the seam of the opening beside it would lie across the way.
+                    GeoVector3 inwards = foot.GetVectorTo(face.Centroid);
+                    GeoPoint3 from = inwards.Length > step ? foot.Add(inwards.Multiply(step / inwards.Length)) : foot;
+                    GeoVector3 normal = face.Normal;
+
+                    if (
+                        IsMaterial(solid, from.Add(normal.Multiply(step)), tolerance)
+                        || IsMaterial(solid, from.Add(normal.Multiply(-step)), tolerance)
+                    )
+                    {
+                        across = true;
+                        return true;
+                    }
+                }
+            }
+
+            return held;
+        }
+
+        /// <summary>
+        /// Whether a point is in the material of a body: in its skin, and in none of its openings.
+        /// </summary>
+        private static bool IsMaterial(GeoSolid3 solid, GeoPoint3 point, Tolerance tolerance)
+        {
+            if (solid.GetAabb().DistanceTo(point) > tolerance.EqualPoint)
+            {
+                return false;
+            }
+
+            foreach (GeoSolid3 opening in solid.Openings)
+            {
+                if (Locate(opening, point, tolerance) == PointLocation.Inside)
+                {
+                    return false;
+                }
+            }
+
+            return OnAFace(solid, point, tolerance) || IsInsideByRayCast(solid, point, tolerance);
+        }
+
+        /// <summary>
+        /// Whether a point is on a face of a body, openings left out of it.
+        /// </summary>
+        private static bool OnAFace(GeoSolid3 solid, GeoPoint3 point, Tolerance tolerance)
+        {
             foreach (GeoFace3 face in solid.Faces)
             {
                 // The box of a face is a handful of comparisons; projecting a point onto the face itself is
@@ -489,20 +604,11 @@ namespace GeometryHelper.Core
                     <= tolerance.EqualPoint
                 )
                 {
-                    return PointLocation.OnSide;
+                    return true;
                 }
             }
 
-            bool inBody = IsInsideByRayCast(solid, point, tolerance);
-
-            // The wall of an opening is where the material ends only where it runs through the body; a hole
-            // drawn overshooting a face has walls standing out in empty space as well.
-            if (onAnOpeningWall)
-            {
-                return inBody ? PointLocation.OnSide : PointLocation.OutSide;
-            }
-
-            return inBody ? PointLocation.Inside : PointLocation.OutSide;
+            return false;
         }
 
         /// <summary>

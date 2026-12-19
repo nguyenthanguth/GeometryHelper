@@ -514,7 +514,8 @@ namespace GeometryHelper.Geometry
         /// <remarks>
         /// A box stays a box only under a transformation that keeps right angles right. A shear turns it
         /// into a parallelepiped, which this type cannot represent, and what comes back then is the box
-        /// spanned by the transformed axes rather than the true sheared shape.
+        /// spanned by the transformed axes rather than the true sheared shape. A box with no size along an
+        /// axis, the box of a segment or of a plate, is turned by that axis as it is, so it can be moved and turned.
         /// </remarks>
         public GeoObb3 TransformBy(GeoTransform3 transform)
         {
@@ -527,7 +528,11 @@ namespace GeometryHelper.Geometry
             GeoVector3 newY = transform.Transform(AxisY.Multiply(ExtentY));
             GeoVector3 newZ = transform.Transform(AxisZ.Multiply(ExtentZ));
 
-            GeoCoordinateSystem3 system = new GeoCoordinateSystem3(transform.Transform(Center), newX, newY);
+            // A side of no size (the box of a segment, a plate) has no half-axis to turn, so the frame is turned by the unit axis.
+            GeoVector3 frameX = ExtentX > 0.0 ? newX : transform.Transform(AxisX);
+            GeoVector3 frameY = ExtentY > 0.0 ? newY : transform.Transform(AxisY);
+
+            GeoCoordinateSystem3 system = new GeoCoordinateSystem3(transform.Transform(Center), frameX, frameY);
 
             return new GeoObb3(system, newX.Length * 2.0, newY.Length * 2.0, newZ.Length * 2.0);
         }

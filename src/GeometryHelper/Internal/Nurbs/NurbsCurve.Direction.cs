@@ -12,7 +12,8 @@ namespace GeometryHelper.Internal.Nurbs
 
         /// <summary>
         /// Gets the unit direction the curve runs in at a parameter: its derivative, or where that is nought, as at a
-        /// cusp or where the first control points coincide, the first of its higher derivatives that is not.
+        /// cusp or where the first control points coincide, the first of its higher derivatives that is not (at the end of
+        /// the domain, where the curve arrives, that derivative signed for the way in).
         /// </summary>
         /// <param name="t">The parameter, put inside the domain.</param>
         /// <param name="tangent">Dim numbers to write the direction to.</param>
@@ -22,6 +23,10 @@ namespace GeometryHelper.Internal.Nurbs
             double[][] derivatives = Derivatives(t, Degree);
             double rate = Degree / (End - Start);
             double still = 1E-12 * Extent;
+
+            // At the end only the way in is there: a curve that comes to rest there arrives along minus its second derivative,
+            // along its third, and so on; the sign of an order is -1 to the power of the order plus one.
+            bool atEnd = Clamp(t) >= End;
 
             for (int order = 1; order <= Degree; order++)
             {
@@ -37,9 +42,11 @@ namespace GeometryHelper.Internal.Nurbs
 
                 if (length > still)
                 {
+                    double sign = atEnd && order % 2 == 0 ? -1.0 : 1.0;
+
                     for (int k = 0; k < Dim; k++)
                     {
-                        tangent[k] = derivatives[order][k] / length;
+                        tangent[k] = sign * derivatives[order][k] / length;
                     }
 
                     return true;
