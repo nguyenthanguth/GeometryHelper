@@ -37,7 +37,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Of("$CHAMFERC", 40, 1015, db => db.Chamferc, (db, v) => db.Chamferc = v, 0.0, 12.5),
             Of("$CHAMFERD", 40, 1015, db => db.Chamferd, (db, v) => db.Chamferd = v, 0.0, 0.5),
             Of("$CMLJUST", 70, 1015, db => db.Cmljust, (db, v) => db.Cmljust = v, 0, 1),
-            Of("$CMLSCALE", 40, 1015, db => db.Cmlscale, (db, v) => db.Cmlscale = v, 1.0, -10.0, false),
+            Of("$CMLSCALE", 40, 1015, db => db.Cmlscale, (db, v) => db.Cmlscale = v, 1.0, -10.0, inFiles: 20.0),
             Of("$DISPSILH", 70, 1015, db => db.DispSilh, (db, v) => db.DispSilh = v, false, true),
             Of("$ELEVATION", 40, 1009, db => db.Elevation, (db, v) => db.Elevation = v, 0.0, 300.0),
             Of("$PELEVATION", 40, 1009, db => db.Pelevation, (db, v) => db.Pelevation = v, 0.0, -5.0),
@@ -52,7 +52,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 DxfJoinStyle.StyleNone,
                 DxfJoinStyle.StyleFlat
             ),
-            Of("$FILLETRAD", 40, 1009, db => db.Filletrad, (db, v) => db.Filletrad = v, 0.0, 2.5, false),
+            Of("$FILLETRAD", 40, 1009, db => db.Filletrad, (db, v) => db.Filletrad = v, 0.0, 2.5, inFiles: 10.0),
             Of(
                 "$FINGERPRINTGUID",
                 2,
@@ -151,11 +151,11 @@ namespace GeometryHelper.UnitTest.Dxf
             ),
             Of("$PLINEGEN", 70, 1009, db => db.Plinegen, (db, v) => db.Plinegen = v, false, true),
             Of("$PLINEWID", 40, 1009, db => db.Plinewid, (db, v) => db.Plinewid = v, 0.0, 0.7),
-            Of("$TRACEWID", 40, 1009, db => db.Tracewid, (db, v) => db.Tracewid = v, 0.05, 0.5, false),
+            Of("$TRACEWID", 40, 1009, db => db.Tracewid, (db, v) => db.Tracewid = v, 0.05, 0.5, inFiles: 1.0),
             Of("$PSLTSCALE", 70, 1009, db => db.Psltscale, (db, v) => db.Psltscale = v, true, false),
             Of("$QTEXTMODE", 70, 1009, db => db.Qtextmode, (db, v) => db.Qtextmode = v, false, true),
             Of("$REGENMODE", 70, 1009, db => db.Regenmode, (db, v) => db.Regenmode = v, true, false),
-            Of("$SKETCHINC", 40, 1009, db => db.Sketchinc, (db, v) => db.Sketchinc = v, 0.1, 0.25, false),
+            Of("$SKETCHINC", 40, 1009, db => db.Sketchinc, (db, v) => db.Sketchinc = v, 0.1, 0.25, inFiles: 1.0),
             Of("$SKPOLY", 70, 1009, db => db.Skpoly, (db, v) => db.Skpoly = v, false, true),
             Of("$SPLFRAME", 70, 1009, db => db.Splframe, (db, v) => db.Splframe = v, false, true),
             Of("$SURFTAB1", 70, 1009, db => db.Surftab1, (db, v) => db.Surftab1 = v, 6, 24),
@@ -300,7 +300,11 @@ namespace GeometryHelper.UnitTest.Dxf
                         db.Version + " " + row.Variable + " is not in the drawing."
                     );
                     Assert.Equal(
-                        db.Version + " " + row.Variable + " " + Show(row.Fallback),
+                        db.Version
+                            + " "
+                            + row.Variable
+                            + " "
+                            + Show(db.GetHeader(row.Variable) != null ? row.InFiles : row.Fallback),
                         db.Version + " " + row.Variable + " " + Show(row.Get(db))
                     );
                 }
@@ -308,7 +312,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AVariableTheHeaderGivesNone_IsTheValueOfANewDrawingOfEzdxf()
+        public void AVariableTheHeaderGivesNone_ReadsAsAutoCadReadsIt_WhichIsEzdxfsValueExceptFourOfThem()
         {
             foreach (string text in Drawings)
             {
@@ -1040,7 +1044,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Action<DxfDatabase, T> set,
             T fallback,
             T changed,
-            bool written = true
+            bool written = true,
+            object inFiles = null
         ) =>
             new Row
             {
@@ -1051,6 +1056,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 Set = db => set(db, changed),
                 Again = db => set(db, get(db)),
                 Fallback = fallback,
+                InFiles = inFiles ?? fallback,
                 Changed = changed,
                 Written = written,
             };
@@ -1070,7 +1076,11 @@ namespace GeometryHelper.UnitTest.Dxf
 
             public Action<DxfDatabase> Again { get; set; }
 
+            // What a header with none reads as, and what the drawings of ezdxf hold: the same, but for the four variables where
+            // AutoCAD 2021 reads another value from a header with none than ezdxf's template writes.
             public object Fallback { get; set; }
+
+            public object InFiles { get; set; }
 
             public object Changed { get; set; }
 
