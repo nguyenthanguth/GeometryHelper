@@ -779,7 +779,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// While <c>DxfDatabase.Insert</c> merges the named blocks of another drawing into this one, the blocks found, by the walk
         /// of an INSERT appended to a block merged, to insert none merged at any depth and to change no more while the merge
-        /// lasts, which the next walks pass over; null at any other time.
+        /// lasts, which the next walks pass over; the same while a copy of entities is added to one block of this drawing, the
+        /// blocks found to insert nothing of that block's name; null at any other time.
         /// </summary>
         internal HashSet<DxfBlockTableRecord> Roundless { get; set; }
 
@@ -4292,6 +4293,66 @@ namespace GeometryHelper.Dxf
             return false;
         }
 
+        // The block whose entities are being put in together, and the pieces of those not yet in its list: see BeginBulkPlace.
+        private DxfFileBlock _bulkBlock;
+        private List<Piece> _bulkPieces;
+
+        /// <summary>
+        /// Begins putting many entities at the end of a block added in code: their pieces are held and go into the shared list
+        /// of pieces together, by <see cref="EndBulkPlace"/>, in the order they came, as one at a time they would stand. 150 000
+        /// entities put before the end of the first of 200 blocks added in code move the 100 000 pieces after it 150 000 times
+        /// one at a time, and once together. Nothing is held for a block read from a file.
+        /// </summary>
+        /// <param name="block">The block the entities are put into.</param>
+        /// <returns>Whether pieces are held now, for <see cref="EndBulkPlace"/> to put in: not for a block read from a file, nor
+        /// where another call holds some already.</returns>
+        internal bool BeginBulkPlace(DxfFileBlock block)
+        {
+            if (block?.Home == null || _bulkBlock != null)
+            {
+                return false;
+            }
+
+            _bulkBlock = block;
+            _bulkPieces = new List<Piece>();
+            return true;
+        }
+
+        /// <summary>Puts the pieces held since <see cref="BeginBulkPlace"/> into the list of their block, before its end.</summary>
+        internal void EndBulkPlace()
+        {
+            DxfFileBlock block = _bulkBlock;
+
+            if (block == null)
+            {
+                return;
+            }
+
+            List<Piece> pieces = _bulkPieces;
+            _bulkBlock = null;
+            _bulkPieces = null;
+            block.Home.InsertRange(EndOf(block), pieces);
+            block.EndIndex += pieces.Count;
+        }
+
+        /// <summary>
+        /// Where the end of a block added in code stands in its list of pieces. Where the last entity went in, the end stands
+        /// one place on, which is looked at before the list is searched: 150 000 entities put into the first of 200 blocks find
+        /// it at once, not after a search of 100 000 pieces each.
+        /// </summary>
+        private static int EndOf(DxfFileBlock block)
+        {
+            int end = block.EndIndex;
+
+            if (end < 0 || end >= block.Home.Count || !ReferenceEquals(block.Home[end], block.EndPiece))
+            {
+                end = IndexOfPiece(block.Home, block.EndPiece);
+                block.EndIndex = end;
+            }
+
+            return end;
+        }
+
         /// <summary>Puts the records of an entity at the end of a space: the ENTITIES section for model and paper space, before its ENDBLK for a block.</summary>
         private List<Piece> Place(DxfSpace space, Piece piece)
         {
@@ -4304,7 +4365,15 @@ namespace GeometryHelper.Dxf
 
             if (block.Home != null)
             {
-                block.Home.Insert(IndexOfPiece(block.Home, block.EndPiece), piece);
+                if (ReferenceEquals(_bulkBlock, block))
+                {
+                    _bulkPieces.Add(piece);
+                }
+                else
+                {
+                    block.Home.Insert(EndOf(block), piece);
+                    block.EndIndex++;
+                }
 
                 if (_insertNames != null)
                 {

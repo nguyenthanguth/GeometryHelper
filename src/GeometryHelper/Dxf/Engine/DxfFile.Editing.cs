@@ -846,6 +846,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void EachSlice(int from, Action<byte[], int, int> take)
         {
+            EndBulkPlace();
             if (_slots == null)
             {
                 if (_length > from)
@@ -2670,6 +2671,7 @@ namespace GeometryHelper.Dxf
         /// <param name="second">The second kind, such as TABLESTYLE.</param>
         internal List<string> WrittenHandles(string first, string second)
         {
+            EndBulkPlace();
             var handles = new List<string>();
 
             if (_slots == null)
@@ -3624,6 +3626,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Goes through the records from one to the one before another as they stand, rewriting or taking out each as asked.</summary>
         private void Visit(int first, int end, Rewrite rewrite)
         {
+            EndBulkPlace();
             for (int i = first; i < end; i++)
             {
                 List<Piece> slot = _slots?[i];

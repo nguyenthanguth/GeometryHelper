@@ -212,6 +212,16 @@ namespace GeometryHelper.Dxf
             // with them: this drawing is only read, as several threads may copy from it at once.
             target.HoldTableNames();
             bool keeping = false;
+            bool bulk = false;
+
+            // The blocks the walks of the INSERTs find to insert nothing of the owner are kept for the call, as Insert keeps them
+            // while it merges blocks, so that a block of 400 lines is walked once for the 2 000 INSERTs of it, not once for each.
+            bool keepsRoundless = !owner.IsLayout && target.Roundless == null;
+
+            if (keepsRoundless)
+            {
+                target.Roundless = new HashSet<DxfBlockTableRecord>();
+            }
 
             try
             {
@@ -251,6 +261,10 @@ namespace GeometryHelper.Dxf
 
                 target.BroughtEntities = inBlocks;
 
+                // The pieces of the copies go into the list of the block's pieces together, so that the pieces after the end of
+                // the block are moved once and not once for each copy.
+                bulk = target.BeginBulkPlace(owner.EntitySpace?.Block);
+
                 for (int i = 0; i < entities.Count; i++)
                 {
                     owner.AppendEntity(copies[i]);
@@ -259,14 +273,30 @@ namespace GeometryHelper.Dxf
             }
             finally
             {
-                target.BroughtEntities = null;
-
-                if (keeping)
+                // The resets run even when putting the held pieces in throws, so no stale Roundless set is left behind.
+                try
                 {
-                    target.ReleaseAnonymousNames();
+                    if (bulk)
+                    {
+                        target.EndBulkPlace();
+                    }
                 }
+                finally
+                {
+                    if (keepsRoundless)
+                    {
+                        target.Roundless = null;
+                    }
 
-                target.ReleaseTableNames();
+                    target.BroughtEntities = null;
+
+                    if (keeping)
+                    {
+                        target.ReleaseAnonymousNames();
+                    }
+
+                    target.ReleaseTableNames();
+                }
             }
 
             for (int i = 0; i < entities.Count; i++)
