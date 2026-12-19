@@ -102,7 +102,14 @@ namespace GeometryHelper.Dxf
         /// passes through every point: a fit tolerance above 1E-10, within which AutoCAD fits a curve that passes near the points
         /// (1.5 times the tolerance off at most in its D32 run), is written but not fitted to. A spline closed, or set periodic data, is closed through its first point again, its curve bent no
         /// more at the seam where no tangents are given, and stays closed, as AutoCAD 2021 kept its closed cubic of 70 1035
-        /// given fit data not periodic, saving it 70 1067 or, of no tangents, 70 1065 (its 17-l).
+        /// given fit data not periodic, saving it 70 1067 or, of no tangents, 70 1065 (its 17-l). AutoCAD's own commands give a
+        /// closed spline a tangent at the seam of their own where the user gives none, the same at both ends, of length 1:
+        /// SPLINE with Close the derivative at the start of the cubic through the first four points (the first again as the
+        /// fourth of a ring of three) by the square roots of the chords, whatever the parameters of the knots, and SPLINEDIT
+        /// Close the vector from the last point to the second. This takes no such tangent, and gives the bent no more seam
+        /// above: through (30, 30), (70, 30), (70, 70) and (30, 70) closed its second control point is (45.71, 25.71), where
+        /// AutoCAD's SPLINE Close, of the tangent (0.7894, -0.6139), gave (40.52, 21.81) and its SPLINEDIT Close, of
+        /// (0.7071, -0.7071), (39.43, 20.57). Given those as the start and end tangent the fit is AutoCAD's to 1E-6.
         /// The flags 32 and 1024 of fit data are set, and the flags 1 and 2 as <see cref="SetNurbsData"/> gives them. Periodic
         /// data give AutoCAD's periodic cubic through the points taken round, of whatever degree they ask, each point on the
         /// curve at its knot, the knots the lengths of the chords, clamped into 3 and the count of the points as control points,
