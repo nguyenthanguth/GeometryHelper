@@ -807,6 +807,20 @@ AutoCAD gives it from its own DWG of the drawing (the box 6 000 and 2 200, the s
 versions in the index of this guide), as the box and the region of AutoCAD's own R2000 are; the solids whose splines are another
 curve in ACIS 4.00 (a loft through circles of different shapes, an extrusion of a closed spline) are left out.
 
+A vertex where a solid touches itself at a point (two spheres of radius 50 whose centres are 100 apart, united; a sphere
+resting on a box) carries the attribute `vertedge-sys-attrib`: the vertex, the count of its edges (4), and one pointer for
+each edge, and from R2007 a whole number after each pointer, the end of that edge the vertex stands at (0 where the edge opens
+there, 1 where it closes there, 2 where there is no edge, and 2 for every edge when the data comes from ACIS 4.00, which does
+not tell it). The grammars did not place it, so a solid of R2000 that held one was left out of a DWG of R2004 to R2018 and of a DXF of R2013 or R2018
+(and a SAB of R2004 to R2018 that held one was not read). AutoCAD 2021 keeps the attribute in every version, as measured on the two spheres, a
+cylinder with a sphere on its top, a box with a sphere on its top, two boxes touching at a corner and two cones touching at
+their apexes, saved from the drawing and from R2000 as R2004, R2007 and R2010: the grammars place it now, and the two spheres
+of R2000 are written as the SAB AutoCAD writes of them, byte for byte but the date. The DWG of each version (R2000, R2004, R2010,
+R2013, R2018) opens with `AUDIT` finding 0 errors and `MASSPROP` gives the volume 1 047 197.5512, twice a sphere of radius 50.
+A vertex that names no edge, which is what a point of contact is, has the number 2 where a SAT is raised from R2004 to R2007 or later,
+as AutoCAD 2021 writes it (the two spheres, a sphere on a box, two boxes at a corner, two cones at their apexes, saved as R2004 and R2007).
+The end the attribute gives a closed edge that starts and ends at the vertex has not been measured; it is 0.
+
 A REGION, 3DSOLID or BODY of a DWG of R2004, R2007 or R2010 is written the same SAB into the entity itself, as those versions keep it
 (no data store, which only R2013 and later have): the flag that says the data is not empty and another of 0, the version 2, the SAB
 byte by byte as bits, the wireframe of a new solid (no wires, no silhouettes), from R2007 the count of materials of faces, 0, and of

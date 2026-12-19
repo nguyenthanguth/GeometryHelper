@@ -1101,6 +1101,13 @@ namespace GeometryHelper.Dwg
                         record.Insert(v + 9, new Token { Kind = 'i', Whole = 0 });
                     }
                 }
+                else if (name == "vertedge-sys-attrib" && hadVertex != to.VertexNumber)
+                {
+                    if (!EdgeEnds(records, record, hadVertex, fromAcis4))
+                    {
+                        return false;
+                    }
+                }
                 else if ((name == "vertex" || name == "tvertex-vertex") && hadVertex != to.VertexNumber)
                 {
                     // r i r r [i] r: the number stands after the edge.
@@ -1569,12 +1576,70 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// Gives the attribute that a vertex touching other edges carries (<c>vertedge-sys-attrib</c>) the form of the other
+        /// version, or takes it out: r i r r r i, the vertex and the count of its edges, then each edge by a pointer, and from
+        /// R2007 a whole number after each pointer, the end of the edge the vertex stands at (2 where there is no edge, and
+        /// where ACIS 4.00 gave the edges, which does not tell it). False where the record is not of that form.
+        /// </summary>
+        private static bool EdgeEnds(List<List<Token>> records, List<Token> record, bool remove, bool fromAcis4)
+        {
+            int v = FirstValue(record);
+            int step = remove ? 2 : 1;
+
+            if (record.Count <= v + 5 || record[v + 4].Kind != 'r' || record[v + 5].Kind != 'i')
+            {
+                return false;
+            }
+
+            long count = record[v + 5].Whole;
+
+            if (count < 0 || count > record.Count || record.Count != v + 6 + count * step)
+            {
+                return false;
+            }
+
+            for (int edge = (int)count - 1; edge >= 0; edge--)
+            {
+                int at = v + 6 + edge * step;
+
+                if (record[at].Kind != 'r')
+                {
+                    return false;
+                }
+
+                if (remove)
+                {
+                    if (record[at + 1].Kind != 'i')
+                    {
+                        return false;
+                    }
+
+                    record.RemoveAt(at + 1);
+                }
+                else
+                {
+                    long pointer = record[at].Whole;
+                    long end = fromAcis4 || pointer < 0 ? 2 : EndOf(records, (int)record[v + 4].Whole, pointer, false);
+                    record.Insert(at + 1, new Token { Kind = 'i', Whole = end });
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// The number of a vertex: 0 where it opens the edge its record names, 1 where it closes it; where the edge is closed 0, and 2
-        /// where another edge ends there too (the seam of a surface swept along a curve, which the closed edge of its profile meets). Only a plain vertex has it: a tolerant one has 0.
+        /// where another edge ends there too (the seam of a surface swept along a curve, which the closed edge of its profile meets). Only a plain vertex has it: a tolerant one has 0. A plain vertex that names no edge has 2.
         /// </summary>
         private static long EndOf(List<List<Token>> records, int vertex, long edge, bool plain)
         {
-            if (edge < 0 || edge >= records.Count)
+            if (edge < 0)
+            {
+                // A vertex no edge names (the point where a solid touches itself): AutoCAD writes 2, as for the seam.
+                return plain ? 2 : 0;
+            }
+
+            if (edge >= records.Count)
             {
                 return 0;
             }

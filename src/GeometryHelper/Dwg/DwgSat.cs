@@ -57,6 +57,7 @@ namespace GeometryHelper.Dwg
             ["point"] = "*",
             ["tvertex-vertex"] = "*",
             ["persubent-acadSolidHistory-attrib"] = "*",
+            ["vertedge-sys-attrib"] = "*",
             ["color-adesk-attrib"] = "*",
             ["truecolor-adesk-attrib"] = "*",
         };
