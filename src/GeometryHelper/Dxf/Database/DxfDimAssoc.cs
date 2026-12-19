@@ -337,6 +337,143 @@ namespace GeometryHelper.Dxf
                 IntersectionPathHandles
             );
 
+        /// <summary>
+        /// Gives a copy of the reference with its point (and those of its last points) moved by the transformation, as the copy
+        /// of a dimension moved after it was made is tied to the places the objects now stand; a point snapped through a
+        /// viewport, or the 2E50 AutoCAD writes for a point it keeps none of, is left as it is.
+        /// </summary>
+        internal DxfOsnapPointRef Transformed(GeoTransform3 transform)
+        {
+            var chain = new List<DxfOsnapPointRef>();
+
+            for (DxfOsnapPointRef at = this; at != null; at = at.LastPointReference)
+            {
+                chain.Add(at);
+            }
+
+            DxfOsnapPointRef built = null;
+
+            for (int i = chain.Count - 1; i >= 0; i--)
+            {
+                DxfOsnapPointRef at = chain[i];
+                bool kept = at.ViewportHandle != null || Math.Abs(at.Point.Z) > 1E40;
+                built = new DxfOsnapPointRef(
+                    at.PointIndex,
+                    at.OsnapType,
+                    at.ObjectHandle,
+                    at.SubentType,
+                    at.GsMarker,
+                    at.NearParameter,
+                    kept ? at.Point : transform.Transform(at.Point),
+                    at.IntersectionObjectHandle,
+                    at.IntersectionSubentType,
+                    at.IntersectionGsMarker,
+                    built,
+                    at.ViewportHandle,
+                    at.XrefHandles,
+                    at.IntersectionXrefHandles,
+                    at.PathHandles,
+                    at.IntersectionPathHandles
+                );
+            }
+
+            return built;
+        }
+
+        /// <summary>
+        /// Gives a copy of the reference that names what <paramref name="map"/> gives for each handle it names (the object, the
+        /// second object of an intersection, the viewport), and the same for the references of its last points; null where the
+        /// object it ties, or its second object or viewport, has none, and for a reference that goes through nested blocks or
+        /// external references, which a copy cannot name. A last point whose object has none is kept as a point of no object,
+        /// as <see cref="WithLastPoint(GeoPoint3)"/> makes one.
+        /// </summary>
+        internal DxfOsnapPointRef Mapped(Func<string, string> map)
+        {
+            // The last points are walked in a loop, as they are read and written: a chain of thousands is no recursion.
+            var chain = new List<DxfOsnapPointRef>();
+
+            for (DxfOsnapPointRef at = this; at != null; at = at.LastPointReference)
+            {
+                chain.Add(at);
+            }
+
+            DxfOsnapPointRef built = null;
+
+            for (int i = chain.Count - 1; i >= 0; i--)
+            {
+                DxfOsnapPointRef at = chain[i];
+                DxfOsnapPointRef made = at.MappedOne(map, built);
+
+                if (made == null)
+                {
+                    if (i == 0)
+                    {
+                        return null;
+                    }
+
+                    made = new DxfOsnapPointRef(
+                        at.PointIndex,
+                        DxfOsnapType.None,
+                        null,
+                        0,
+                        0,
+                        0.0,
+                        at.Point,
+                        null,
+                        0,
+                        0,
+                        null,
+                        null
+                    );
+                }
+
+                built = made;
+            }
+
+            return built;
+        }
+
+        private DxfOsnapPointRef MappedOne(Func<string, string> map, DxfOsnapPointRef last)
+        {
+            if (
+                XrefHandles.Count > 0
+                || IntersectionXrefHandles.Count > 0
+                || PathHandles.Count > 0
+                || IntersectionPathHandles.Count > 0
+            )
+            {
+                return null;
+            }
+
+            string handle = ObjectHandle == null ? null : map(ObjectHandle);
+            string other = IntersectionObjectHandle == null ? null : map(IntersectionObjectHandle);
+            string viewport = ViewportHandle == null ? null : map(ViewportHandle);
+
+            if (
+                (ObjectHandle != null && handle == null)
+                || (IntersectionObjectHandle != null && other == null)
+                || (ViewportHandle != null && viewport == null)
+            )
+            {
+                return null;
+            }
+
+            return new DxfOsnapPointRef(
+                PointIndex,
+                OsnapType,
+                handle,
+                SubentType,
+                GsMarker,
+                NearParameter,
+                Point,
+                other,
+                IntersectionSubentType,
+                IntersectionGsMarker,
+                last,
+                viewport
+            );
+        }
+
         /// <inheritdoc/>
         public override string ToString() =>
             PointIndex.ToString(CultureInfo.InvariantCulture) + " " + OsnapType + " " + ObjectHandle;

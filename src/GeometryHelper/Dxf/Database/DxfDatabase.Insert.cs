@@ -133,6 +133,11 @@ namespace GeometryHelper.Dxf
                 foreach (DxfEntity copy in copies)
                 {
                     copy.TransformBy(transform);
+
+                    if (copy is DxfDimension dimension)
+                    {
+                        dimension.TransformDimAssoc(transform);
+                    }
                 }
 
                 // The extents hold the copies where they were moved to, not where they were first written.
