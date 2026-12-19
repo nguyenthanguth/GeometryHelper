@@ -10,8 +10,10 @@ namespace GeometryHelper.Core
     /// <remarks>
     /// A body is not always one piece: a beam cut in two by a through opening is two lumps, and a lump standing wholly
     /// inside another body, touching nothing of it, is in it, which the other lump of the first body says nothing about.
-    /// Triangles that share a corner exactly are one lump. Corners a hair apart do not join, so a lump may come in
-    /// more than one piece here, never fewer than it is; each piece is one more point asked, not a wrong answer.
+    /// Triangles that share a corner exactly are one lump, so two pieces that touch at one exactly shared corner or edge
+    /// are one lump here. Corners a hair apart do not join, so a lump may come in more than one piece, and each piece is one
+    /// more point asked, not a wrong answer. A point of a piece is as good as any: where surfaces do not touch, a piece
+    /// stands wholly inside another body or wholly outside it.
     /// </remarks>
     internal static class MeshLumps
     {

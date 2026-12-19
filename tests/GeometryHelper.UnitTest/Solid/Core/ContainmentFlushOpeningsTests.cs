@@ -51,6 +51,32 @@ namespace GeometryHelper.UnitTest.Solid
         }
 
         [Fact]
+        public void TheFloorAndTheWallsOfAPocketOnlyOneAndAHalfPointTolerancesThick_AreOnTheSurface()
+        {
+            // A cube 10 on a side with a pocket flush with the top, its floor and its four walls 0.0015 thick at a point
+            // tolerance of 0.001: the material behind a wall is thinner than two tolerances, and is there.
+            GeoSolid3 cube = Box(0, 0, 0, 10, 10, 10)
+                .WithOpenings(new[] { Box(0.0015, 0.0015, 0.0015, 9.9985, 9.9985, 10) });
+
+            Assert.Equal(PointLocation.OnSide, cube.Locate(new GeoPoint3(5, 5, 0.0015), Tol));
+            Assert.Equal(PointLocation.OnSide, cube.Locate(new GeoPoint3(0.0015, 5, 5), Tol));
+            Assert.Equal(PointLocation.OnSide, cube.Locate(new GeoPoint3(5, 9.9985, 5), Tol));
+            Assert.Equal(PointLocation.OutSide, cube.Locate(new GeoPoint3(5, 5, 10), Tol));
+            Assert.Equal(PointLocation.OutSide, cube.Locate(new GeoPoint3(5, 5, 5), Tol));
+        }
+
+        [Fact]
+        public void TheFloorOfAPocketTwoCoarseTolerancesThick_IsOnTheSurface()
+        {
+            var coarse = new Tolerance(0.1, 0.1);
+            GeoSolid3 cube = Box(0, 0, 0, 10, 10, 10).WithOpenings(new[] { Box(2, 2, 0.2, 8, 8, 10) });
+
+            Assert.Equal(PointLocation.OnSide, cube.Locate(new GeoPoint3(5, 5, 0.2), coarse));
+            Assert.Equal(PointLocation.OnSide, cube.Locate(new GeoPoint3(2, 5, 5), coarse));
+            Assert.Equal(PointLocation.OutSide, cube.Locate(new GeoPoint3(5, 5, 10), coarse));
+        }
+
+        [Fact]
         public void TheInsideOfThePocketIsOutsideAndTheMaterialAroundItIsInside()
         {
             GeoSolid3 cube = CubeWithPocket();

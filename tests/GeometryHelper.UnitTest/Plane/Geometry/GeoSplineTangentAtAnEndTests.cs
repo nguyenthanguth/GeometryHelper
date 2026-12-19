@@ -30,6 +30,33 @@ namespace GeometryHelper.UnitTest.Plane
         }
 
         [Fact]
+        public void OfDegreeTwo_WhereTheLastTwoControlPointsCoincide_TheCurveArrivesAlongTheLastLeg()
+        {
+            var spline = new GeoSpline2(
+                2,
+                new[] { new GeoPoint2(0, 100), new GeoPoint2(100, 100), new GeoPoint2(100, 0), new GeoPoint2(100, 0) },
+                new double[] { 0, 0, 0, 0.5, 1, 1, 1 }
+            );
+
+            Assert.True(spline.GetDerivativeAtKnot(1.0, 1).IsEqualTo(GeoVector2.Zero, Tol));
+            Assert.True(spline.GetTangentAtKnot(1.0).IsEqualTo(new GeoVector2(0, -1), Tol));
+        }
+
+        [Fact]
+        public void Rational_WhereTheLastTwoControlPointsCoincide_TheCurveArrivesAlongTheLastLeg()
+        {
+            var spline = new GeoSpline2(
+                3,
+                new[] { new GeoPoint2(0, 100), new GeoPoint2(100, 100), new GeoPoint2(100, 0), new GeoPoint2(100, 0) },
+                BezierKnots,
+                new double[] { 1, 2, 1, 1 }
+            );
+
+            Assert.True(spline.GetDerivativeAtKnot(1.0, 1).IsEqualTo(GeoVector2.Zero, Tol));
+            Assert.True(spline.GetTangentAtKnot(1.0).IsEqualTo(new GeoVector2(0, -1), Tol));
+        }
+
+        [Fact]
         public void WhereTheFirstTwoControlPointsCoincide_TheCurveLeavesAlongTheFirstLeg()
         {
             var spline = new GeoSpline2(

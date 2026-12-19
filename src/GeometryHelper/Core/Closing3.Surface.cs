@@ -1162,7 +1162,7 @@ namespace GeometryHelper.Core
         /// <param name="la">The length of that vector.</param>
         /// <param name="b">The vector to the second corner.</param>
         /// <param name="c">The vector to the third.</param>
-        private static double TriangleAngle(GeoVector3 a, double la, GeoVector3 b, GeoVector3 c)
+        internal static double TriangleAngle(GeoVector3 a, double la, GeoVector3 b, GeoVector3 c)
         {
             double lb = b.Length;
             double lc = c.Length;

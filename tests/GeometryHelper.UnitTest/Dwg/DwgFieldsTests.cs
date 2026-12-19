@@ -530,6 +530,45 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(LongShown, field.GetStringValue());
         }
 
+        [Fact]
+        public void ACaretEscapeCutBetweenTwoPiecesOf250_IsReadAsOneEscape()
+        {
+            // The ^ is the last character of the first piece and the J the first of the second: a line feed once joined.
+            string value = new string('v', 249) + "^Jtail";
+            string text = Drawing(
+                (model, line, circle) =>
+                    Header("FIELD", "F001", "C")
+                    + G(100, "AcDbField")
+                    + G(1, "AcVar")
+                    + G(2, "\\AcVar Filename")
+                    + G(90, 0)
+                    + G(97, 0)
+                    + G(91, 63)
+                    + G(92, 0)
+                    + G(94, 59)
+                    + G(95, 2)
+                    + G(96, 0)
+                    + G(300, "")
+                    + G(93, 0)
+                    + G(7, "ACFD_FIELD_VALUE")
+                    + G(93, 4)
+                    + G(90, 4)
+                    + Pieces(2, 1, value)
+                    + G(94, 0)
+                    + G(300, "")
+                    + G(302, "shown")
+                    + G(304, "ACVALUE_END")
+                    + G(301, "shown")
+                    + G(98, 5),
+                out _,
+                out _
+            );
+
+            string field = Assert.Single(RecordsOf(RoundTrip(text, out _), "FIELD"));
+
+            Assert.Contains(" 1=" + new string('v', 249) + "^Jtail 94=0", field);
+        }
+
         private static string Link(string first, string second, int options, bool withData) =>
             Header("DATALINK", "F005", "C")
             + G(100, "AcDbDataLink")

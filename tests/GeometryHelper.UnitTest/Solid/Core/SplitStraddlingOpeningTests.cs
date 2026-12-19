@@ -1,6 +1,7 @@
 using System.Linq;
 using GeometryHelper;
 using GeometryHelper.Core;
+using GeometryHelper.Enums;
 using GeometryHelper.Geometry;
 using Xunit;
 
@@ -37,6 +38,13 @@ namespace GeometryHelper.UnitTest.Solid
 
             Assert.Single(above.Openings);
             Assert.Single(below.Openings);
+
+            // The hollow is in each half: a point of it 2 under the plane and one 2 over it are not material of either, and a
+            // point of the block clear of the hollow is.
+            Assert.Equal(PointLocation.OutSide, below.Locate(new GeoPoint3(10, 10, 8), Tol));
+            Assert.Equal(PointLocation.OutSide, above.Locate(new GeoPoint3(10, 10, 12), Tol));
+            Assert.Equal(PointLocation.Inside, below.Locate(new GeoPoint3(2, 2, 8), Tol));
+            Assert.Equal(PointLocation.Inside, above.Locate(new GeoPoint3(2, 2, 12), Tol));
         }
     }
 }

@@ -398,7 +398,8 @@ namespace GeometryHelper.Core
         /// <param name="tolerance">The tolerance.</param>
         /// <returns>
         /// <see cref="PointLocation.OnSide"/> when the point lies where the material ends — on a face of the
-        /// solid outside every opening, or on the wall of an opening where that wall runs through the body —
+        /// solid outside every opening, or on the wall of an opening where material stands across that wall (not in
+        /// the mouth of an opening flush with a face, nor on the wall two abutting openings share) —
         /// <see cref="PointLocation.Inside"/> when it lies in the material, and
         /// <see cref="PointLocation.OutSide"/> otherwise, openings included.
         /// </returns>
@@ -505,11 +506,11 @@ namespace GeometryHelper.Core
         /// <param name="across">Whether there is material on either side of a face of an opening that holds the point.</param>
         /// <returns>false when no face of any opening holds the point, which leaves the question to the faces of the body.</returns>
         /// <remarks>
-        /// Material is looked for three point tolerances off the face on each side, where it is a point of the body that
+        /// Material is looked for a point tolerance and a half off the face on each side, where it is a point of the body that
         /// stands in no opening. Of the two sides of a face of an opening one is the opening, so material there is on the
         /// other: a point in the mouth of a pocket flush with the top has the pocket under it and the air over it, and a
         /// point on the wall of two openings that abut has an opening on each side. The foot of the point on the face is
-        /// moved three point tolerances into the face first, so that a point on the rim of a face is looked past from the
+        /// moved as far into the face first, so that a point on the rim of a face is looked past from the
         /// face and not from its edge, where the seam of the opening beside it would lie across the way.
         /// </remarks>
         private static bool TryMaterialAcrossAnOpeningWall(
@@ -521,7 +522,7 @@ namespace GeometryHelper.Core
         {
             across = false;
             bool held = false;
-            double step = tolerance.EqualPoint * 3.0;
+            double step = tolerance.EqualPoint * 1.5;
 
             foreach (GeoSolid3 opening in solid.Openings)
             {
@@ -710,15 +711,13 @@ namespace GeometryHelper.Core
                     // Van Oosterom and Strackee: the solid angle of a triangle seen from a point, positive where the point
                     // stands behind it, as a point of the material stands behind the faces round it.
                     GeoVector3 a = point.GetVectorTo(triangle.A);
-                    GeoVector3 b = point.GetVectorTo(triangle.B);
-                    GeoVector3 c = point.GetVectorTo(triangle.C);
-                    double la = a.Length,
-                        lb = b.Length,
-                        lc = c.Length;
-                    double across = a.DotProduct(b.CrossProduct(c));
-                    double along = la * lb * lc + a.DotProduct(b) * lc + a.DotProduct(c) * lb + b.DotProduct(c) * la;
 
-                    total += 2.0 * Math.Atan2(across, along);
+                    total += Closing3.TriangleAngle(
+                        a,
+                        a.Length,
+                        point.GetVectorTo(triangle.B),
+                        point.GetVectorTo(triangle.C)
+                    );
                 }
             }
 
