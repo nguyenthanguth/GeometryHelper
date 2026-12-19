@@ -3546,6 +3546,8 @@ namespace GeometryHelper.Dxf
                 _text.Append(code.ToString(Invariant).PadLeft(3)).Append('\n').Append(value).Append('\n');
             }
 
+            // Int, Real and Hex test Discard themselves, not only through Str, so that a measured shape skips the
+            // formatting too: that is the speed of ExtentsOf.
             public void Int(int code, int value)
             {
                 if (!Discard)

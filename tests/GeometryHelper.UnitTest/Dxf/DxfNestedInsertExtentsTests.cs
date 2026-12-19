@@ -153,7 +153,8 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void TheBoxesOfTheDrawing_AreThoseTheBuildBeforeGave()
         {
-            // Taken from the build before the extents of a shape were measured without its records, to 17 digits.
+            // Taken from the build before the extents of a shape were measured without its records, to 17 digits;
+            // pinned within 1e-9 here (the tests above pin the boxes bit for bit).
             double[][] plain =
             {
                 new[] { -81.524051788136958, -40, 0, 245.460964043403, 111.94556746868012, 0 },
