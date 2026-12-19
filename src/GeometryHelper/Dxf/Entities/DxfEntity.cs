@@ -623,7 +623,7 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    DxfWriter.RecordsOf(shape, 0, 0.0, true, true, out double[] extents);
+                    double[] extents = DxfWriter.ExtentsOf(shape);
 
                     if (extents == null)
                     {

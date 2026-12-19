@@ -1181,7 +1181,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                DxfWriter.RecordsOf(shape, 0, 0.0, true, true, out double[] part);
+                double[] part = DxfWriter.ExtentsOf(shape);
 
                 if (part == null)
                 {

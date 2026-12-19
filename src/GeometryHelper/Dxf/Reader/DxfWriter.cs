@@ -1549,11 +1549,36 @@ namespace GeometryHelper.Dxf
             writer._style = thickness != 0.0 ? new Style(null, null, null, null, thickness) : null;
             writer.Write(shape, null, hiddenEdges, Tolerance.Default);
 
-            extents = double.IsInfinity(writer._minX)
-                ? null
-                : new[] { writer._minX, writer._minY, writer._minZ, writer._maxX, writer._maxY, writer._maxZ };
+            extents = writer.Extents();
             return writer._sunk;
         }
+
+        /// <summary>
+        /// The extents of a shape as <see cref="RecordsOf"/> gives them, the same to the bit and refusing the same shapes, with
+        /// the groups of its records left unwritten: the least and greatest x, y and z the shape reaches, null where it reaches
+        /// none. A shape of a thousand placed entities is measured without the thousand records, whose numbers each cost their
+        /// digits to print and are never read.
+        /// </summary>
+        internal static double[] ExtentsOf(object shape)
+        {
+            if (!Writes(shape))
+            {
+                throw new ArgumentException(
+                    "A "
+                        + (shape == null ? "null shape" : shape.GetType().Name)
+                        + " is not a shape a DXF entity is written from.",
+                    nameof(shape)
+                );
+            }
+
+            var writer = new DxfWriter { _sunk = new List<KeyValuePair<string, List<DxfTypedValue>>>() };
+            writer._entities.Discard = true;
+            writer.Write(shape, null, 0, Tolerance.Default);
+            return writer.Extents();
+        }
+
+        private double[] Extents() =>
+            double.IsInfinity(_minX) ? null : new[] { _minX, _minY, _minZ, _maxX, _maxY, _maxZ };
 
         /// <summary>Whether a shape is one the writer writes an entity from without a tolerance, as <see cref="RecordsOf"/> writes it.</summary>
         internal static bool CanWrite(object shape) => Writes(shape);
@@ -2322,8 +2347,11 @@ namespace GeometryHelper.Dxf
             // A record for DxfFile, which writes the head itself: its groups from the subclass on.
             if (_sunk != null)
             {
-                _entities.Into = new List<DxfTypedValue>();
-                _sunk.Add(new KeyValuePair<string, List<DxfTypedValue>>(type, _entities.Into));
+                if (!_entities.Discard)
+                {
+                    _entities.Into = new List<DxfTypedValue>();
+                    _sunk.Add(new KeyValuePair<string, List<DxfTypedValue>>(type, _entities.Into));
+                }
 
                 if (subclass != null)
                 {
@@ -3495,8 +3523,16 @@ namespace GeometryHelper.Dxf
             /// <summary>Whether the subclass markers (100) are left out, as a file of R12 has none.</summary>
             public bool NoMarkers { get; set; }
 
+            /// <summary>Whether nothing is written, for <see cref="ExtentsOf"/>, which wants the extents the writing reaches and no record.</summary>
+            public bool Discard { get; set; }
+
             public void Str(int code, string value)
             {
+                if (Discard)
+                {
+                    return;
+                }
+
                 if (Into != null)
                 {
                     if (code != 100 || !NoMarkers)
@@ -3510,14 +3546,32 @@ namespace GeometryHelper.Dxf
                 _text.Append(code.ToString(Invariant).PadLeft(3)).Append('\n').Append(value).Append('\n');
             }
 
-            public void Int(int code, int value) => Str(code, value.ToString(Invariant));
+            public void Int(int code, int value)
+            {
+                if (!Discard)
+                {
+                    Str(code, value.ToString(Invariant));
+                }
+            }
 
             /// <summary>
             /// Writes a number as <see cref="Exact"/> prints it. Plus nought turns a negative nought into a plain one.
             /// </summary>
-            public void Real(int code, double value) => Str(code, Exact(value + 0.0));
+            public void Real(int code, double value)
+            {
+                if (!Discard)
+                {
+                    Str(code, Exact(value + 0.0));
+                }
+            }
 
-            public void Hex(int code, int handle) => Str(code, handle.ToString("X", Invariant));
+            public void Hex(int code, int handle)
+            {
+                if (!Discard)
+                {
+                    Str(code, handle.ToString("X", Invariant));
+                }
+            }
 
             /// <summary>
             /// Writes a point in the groups of its number: 0 for 10, 20, 30, 1 for 11, 21, 31, and so on.
