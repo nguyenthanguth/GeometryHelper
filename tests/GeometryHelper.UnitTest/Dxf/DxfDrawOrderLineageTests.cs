@@ -80,7 +80,8 @@ namespace GeometryHelper.UnitTest.Dxf
             object reordered = Lineage(table);
             Assert.NotSame(before, reordered);
 
-            lines[3].Erase();
+            Assert.Contains("331\n" + lines[0].Handle + "\n", db.ToText().Replace("\r\n", "\n"));
+            lines[0].Erase();
             db.ToText();
 
             Assert.Same(reordered, Lineage(db.ModelSpace.DrawOrderTable));

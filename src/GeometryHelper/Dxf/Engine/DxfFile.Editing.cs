@@ -3829,6 +3829,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="item">The SORTENTSTABLE.</param>
         /// <returns>The token, kept by the file; null where the record has no handle.</returns>
+        // It writes a Dictionary, so it is not safe off the UI thread (no caller does so today).
         internal object OrderLineageOf(DxfItem item)
         {
             Rec record = RecordAt(item, 0);
