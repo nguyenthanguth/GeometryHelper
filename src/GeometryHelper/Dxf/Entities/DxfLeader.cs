@@ -905,6 +905,12 @@ namespace GeometryHelper.Dxf
 
                 if (style == null && IsResident)
                 {
+                    DxfDatabase database = NamingDrawing()?.Database;
+                    style = database != null && database.Resolved(database.DimStyleTable, name) ? Style(name) : null;
+                }
+
+                if (style == null && IsResident)
+                {
                     throw new ArgumentException(
                         "The drawing has no dimension style named " + name + ".",
                         nameof(value)

@@ -1244,7 +1244,11 @@ namespace GeometryHelper.Dxf
 
             Editable(item);
 
-            if (value != null && !HasLinetype(value))
+            if (
+                value != null
+                && !HasLinetype(value)
+                && !(Database != null && Database.Resolved(Database.LinetypeTable, value) && HasLinetype(value))
+            )
             {
                 throw new ArgumentException(
                     "The linetype "
