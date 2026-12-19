@@ -128,8 +128,8 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("AC1024", 215)]
         public void TwoSpheresTouching_OfR2004_GoingUp_AreTheSatAutoCadWritesOfThem(string version, int answer)
         {
-            // AutoCAD's own R2004, R2007 and R2010 of the same drawing (not read from R2000): the vertex that names no edge is 2,
-            // and each end of the attribute is that of the edge, 0 where it opens at the vertex.
+            // The keys equal AutoCAD's native R2004, R2007 and R2010 files of the drawing once the attribute's ends are edited
+            // to 0: the vertex that names no edge is 2, and each end of the attribute is that of the edge, 0 where it opens.
             string[] key = answer == 212 ? TwoSpheres212 : TwoSpheres215;
             string native = Joined(key).Replace("$16 2 $15 2 $-1 2 $-1 2", "$16 0 $15 0 $-1 2 $-1 2");
 
