@@ -420,8 +420,9 @@ namespace GeometryHelper.Core
         /// <remarks>
         /// Two closed bodies overlap in one of exactly two ways: their surfaces cross, or one sits wholly
         /// inside the other with no surface contact at all. The first is found by testing the surface
-        /// triangles against each other, the second by testing a single vertex of each body against the
-        /// other, which settles it because a body that is inside without touching is entirely inside.
+        /// triangles against each other, the second by testing a vertex of each body against the
+        /// other, which settles it because a piece of a body that is inside without touching is entirely inside;
+        /// a body in several pieces is asked a vertex of each.
         /// Bounding boxes are checked first, since that rejects most pairs before any triangle is touched.
         /// </remarks>
         public static bool CollidesWith(GeoSolid3 solid1, GeoSolid3 solid2, Tolerance tolerance)
@@ -462,6 +463,28 @@ namespace GeometryHelper.Core
             if (mesh2.Length > 0 && Containment3.Locate(solid1, mesh2[0].A, tolerance) == PointLocation.Inside)
             {
                 return true;
+            }
+
+            return HoldsAnotherLump(solid2, mesh1, tolerance) || HoldsAnotherLump(solid1, mesh2, tolerance);
+        }
+
+        /// <summary>
+        /// Whether a lump of a body other than its first stands inside another body, the surfaces of the two not touching.
+        /// </summary>
+        /// <remarks>
+        /// A body in more than one piece, a beam cut in two by a through opening, has a piece inside the other body when
+        /// the piece its first corner belongs to is not: a point of each piece settles it.
+        /// </remarks>
+        private static bool HoldsAnotherLump(GeoSolid3 other, GeoTriangle3[] mesh, Tolerance tolerance)
+        {
+            GeoPoint3[] lumps = MeshLumps.Points(mesh);
+
+            for (int i = 1; i < lumps.Length; i++)
+            {
+                if (Containment3.Locate(other, lumps[i], tolerance) == PointLocation.Inside)
+                {
+                    return true;
+                }
             }
 
             return false;

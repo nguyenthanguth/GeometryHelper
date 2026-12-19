@@ -248,9 +248,10 @@ namespace GeometryHelper.Dxf
         /// where the field has no value kept, as one made in code.
         /// </summary>
         /// <remarks>
-        /// Which group holds the value is the library's reading of the DXF reference and of libredwg, not yet checked on a drawing
-        /// AutoCAD saved: an empty 302 is taken before a 1 that has words, and the 301 after the cache, which the reference calls
-        /// the format and libredwg the value as text, is not read.
+        /// The value stands in 1 and the text it shows in 302, as AutoCAD 2021 writes a Filename field (measured): an empty 302
+        /// is taken before a 1 that has words, and the 301 after the cache, which the reference calls the format and libredwg
+        /// the value as text, is not read. A text of more than 250 characters is written in pieces, the text of the value in 2
+        /// before its last part in 1 and the text it shows in 303 before 302; the pieces are joined.
         /// </remarks>
         /// <returns>The value, as a text.</returns>
         public string GetStringValue()
@@ -264,6 +265,11 @@ namespace GeometryHelper.Dxf
             int start = own.FindIndex(g => g.TypeCode == 7 && g.Value.Trim() == "ACFD_FIELD_VALUE");
             string text = null;
 
+            // A value over 250 characters is written by AutoCAD in pieces: the text in 2 before its last part in 1, and the
+            // text it shows in 303 before its last part in 302.
+            var textPieces = new StringBuilder();
+            var shownPieces = new StringBuilder();
+
             for (int i = start + 1; start >= 0 && i < own.Count; i++)
             {
                 int code = own[i].TypeCode;
@@ -275,12 +281,20 @@ namespace GeometryHelper.Dxf
 
                 if (code == 302)
                 {
-                    return own[i].Value;
+                    return shownPieces.Append(own[i].Value).ToString();
                 }
 
-                if (code == 1 && text == null)
+                if (code == 303)
                 {
-                    text = own[i].Value;
+                    shownPieces.Append(own[i].Value);
+                }
+                else if (code == 2 && text == null)
+                {
+                    textPieces.Append(own[i].Value);
+                }
+                else if (code == 1 && text == null)
+                {
+                    text = textPieces.Append(own[i].Value).ToString();
                 }
             }
 

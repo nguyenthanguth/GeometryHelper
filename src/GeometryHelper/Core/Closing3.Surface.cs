@@ -1036,7 +1036,7 @@ namespace GeometryHelper.Core
                     continue;
                 }
 
-                double share = Math.Abs(Winding(container, point));
+                double share = Math.Abs(Winding(container, point, tolerance));
 
                 if (share >= 0.75)
                 {
@@ -1089,12 +1089,39 @@ namespace GeometryHelper.Core
         /// </summary>
         /// <param name="faces">The faces.</param>
         /// <param name="point">The point.</param>
-        private static double Winding(List<GeoFace3> faces, GeoPoint3 point)
+        /// <param name="tolerance">The tolerance; a face whose plane the point is within the planar tolerance of is summed by the
+        /// triangles lying in it.</param>
+        /// <remarks>
+        /// The fan of a concave face from its first corner reaches over the notches, and seen from a point in the face's plane
+        /// two fan triangles that cross the notch with the point in it each give half a turn, wound opposite ways, whose signs
+        /// are those of a triple product of nought, so that they can add to a whole turn instead of taking each other away. A
+        /// C-shaped floor with a box standing in its notch, its own floor in the plane of the C's, was wound round by one, and
+        /// taken for a cavity. Such a face is summed by the triangles lying in it, which no notch is crossed by.
+        /// </remarks>
+        private static double Winding(List<GeoFace3> faces, GeoPoint3 point, Tolerance tolerance)
         {
             double total = 0.0;
 
             foreach (GeoFace3 face in faces)
             {
+                double off = face.Boundary.Normal.DotProduct(face.Boundary.Vertices[0].GetVectorTo(point));
+
+                if (Math.Abs(off) <= tolerance.EqualPlanar)
+                {
+                    foreach (GeoTriangle3 triangle in face.TriangulateSurface(tolerance))
+                    {
+                        GeoVector3 a = point.GetVectorTo(triangle.A);
+                        total += TriangleAngle(
+                            a,
+                            a.Length,
+                            point.GetVectorTo(triangle.B),
+                            point.GetVectorTo(triangle.C)
+                        );
+                    }
+
+                    continue;
+                }
+
                 total += SolidAngle(face.Boundary, point);
 
                 // A hole is wound as the boundary is, so what it covers is taken away.
@@ -1122,17 +1149,27 @@ namespace GeometryHelper.Core
 
             for (int i = 1; i + 1 < corners.Count; i++)
             {
-                GeoVector3 b = point.GetVectorTo(corners[i]);
-                GeoVector3 c = point.GetVectorTo(corners[i + 1]);
-                double lb = b.Length;
-                double lc = c.Length;
-                double above = a.TripleProduct(b, c);
-                double across = la * lb * lc + a.DotProduct(b) * lc + a.DotProduct(c) * lb + b.DotProduct(c) * la;
-
-                total += 2.0 * Math.Atan2(above, across);
+                total += TriangleAngle(a, la, point.GetVectorTo(corners[i]), point.GetVectorTo(corners[i + 1]));
             }
 
             return total;
+        }
+
+        /// <summary>
+        /// The solid angle a triangle covers seen from a point, by Van Oosterom and Strackee's formula.
+        /// </summary>
+        /// <param name="a">The vector from the point to the first corner.</param>
+        /// <param name="la">The length of that vector.</param>
+        /// <param name="b">The vector to the second corner.</param>
+        /// <param name="c">The vector to the third.</param>
+        internal static double TriangleAngle(GeoVector3 a, double la, GeoVector3 b, GeoVector3 c)
+        {
+            double lb = b.Length;
+            double lc = c.Length;
+            double above = a.TripleProduct(b, c);
+            double across = la * lb * lc + a.DotProduct(b) * lc + a.DotProduct(c) * lb + b.DotProduct(c) * la;
+
+            return 2.0 * Math.Atan2(above, across);
         }
 
         /// <summary>

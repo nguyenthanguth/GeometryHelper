@@ -123,7 +123,7 @@ namespace GeometryHelper.Dwg
 
             Take(groups, ref at, 7);
             DwgCellValue own = TakeFieldValue(groups, ref at, true);
-            string shown = Take(groups, ref at, 301);
+            string shown = TakeChunked(groups, ref at, 9, 301);
             int length = Whole(groups, ref at, 98, shown.Length);
 
             if (own.Old)
@@ -273,6 +273,33 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// A text that DXF holds in pieces of 250 characters, as AutoCAD writes one over 250: the pieces under one code, then
+        /// the rest under another. A text that is whole under the last code, as this library writes it, is read the same way.
+        /// </summary>
+        private static string TakeChunked(
+            List<KeyValuePair<int, string>> groups,
+            ref int at,
+            int pieceCode,
+            int lastCode
+        )
+        {
+            var words = new StringBuilder();
+
+            while (at < groups.Count && groups[at].Key == pieceCode)
+            {
+                words.Append(groups[at++].Value);
+            }
+
+            if (at < groups.Count && groups[at].Key == lastCode)
+            {
+                words.Append(groups[at++].Value);
+            }
+
+            // A piece is cut where it is, a caret from the character it escapes: the pieces are read joined.
+            return DxfReader.Carets(words.ToString());
+        }
+
+        /// <summary>
         /// A value of a field from its groups: from R2007 its flags (93), its type (90), the value, its unit (94), format (300),
         /// text (302) and 304; before R2007 the type and the value. A value of the old form is given flags as AutoCAD gives
         /// one it brings up to R2007: 2 for a value kept by name, 3 for an own value that holds nothing and 4 for one that
@@ -315,7 +342,7 @@ namespace GeometryHelper.Dwg
                     value.Handle = DwgRecord.Hex(Take(groups, ref at, 330, "0"));
                     break;
                 default:
-                    value.Text = Take(groups, ref at, 1);
+                    value.Text = TakeChunked(groups, ref at, 2, 1);
                     break;
             }
 
@@ -330,7 +357,7 @@ namespace GeometryHelper.Dwg
             {
                 value.Unit = DwgRecord.Int(Take(groups, ref at, 94, "0"));
                 value.Format = Take(groups, ref at, 300);
-                value.Shown = Take(groups, ref at, 302);
+                value.Shown = TakeChunked(groups, ref at, 303, 302);
                 Take(groups, ref at, 304);
             }
 

@@ -923,11 +923,13 @@ namespace GeometryHelper.Geometry
         /// <summary>
         /// Locates a point relative to this solid, using the default tolerance.
         /// </summary>
+        /// <remarks>A point on the wall of an opening is <see cref="PointLocation.OnSide"/> only where material stands across the wall; see <see cref="Containment3.Locate(GeoSolid3, GeoPoint3, Tolerance)"/>.</remarks>
         public PointLocation Locate(GeoPoint3 point) => Containment3.Locate(this, point);
 
         /// <summary>
         /// Locates a point relative to this solid, within a tolerance.
         /// </summary>
+        /// <remarks>A point on the wall of an opening is <see cref="PointLocation.OnSide"/> only where material stands across the wall; see <see cref="Containment3.Locate(GeoSolid3, GeoPoint3, Tolerance)"/>.</remarks>
         public PointLocation Locate(GeoPoint3 point, Tolerance tolerance) =>
             Containment3.Locate(this, point, tolerance);
 

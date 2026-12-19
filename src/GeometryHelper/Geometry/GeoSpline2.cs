@@ -638,7 +638,7 @@ namespace GeometryHelper.Geometry
         /// Gets the direction the spline runs in at a value of its knots.
         /// </summary>
         /// <param name="knot">A value of the domain; one outside is taken as the nearer end.</param>
-        /// <returns>The unit vector along the first derivative; where that is nought, as at a cusp or at an end whose first two control points coincide, along the first higher derivative that is not.</returns>
+        /// <returns>The unit vector along the first derivative; where that is nought, as at a cusp or at an end whose first two control points coincide, along the first higher derivative that is not. At the end of the domain the spline is arriving, so it is minus the second derivative, plus the third and so on: a curve that comes to rest at its end runs the way it was going.</returns>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the knot value is not a finite number.</exception>
         /// <exception cref="InvalidOperationException">Thrown when every derivative to the degree vanishes there. That is a spline that stands still at that place, as one does along a span whose control points all coincide, a stretch that a spline made from other splines can have; the spline as a whole always moves, since its control points are not all one point.</exception>
         public GeoVector2 GetTangentAtKnot(double knot)

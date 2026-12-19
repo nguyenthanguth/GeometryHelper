@@ -1917,7 +1917,8 @@ namespace GeometryHelper.Core
         /// An opening is a body in its own right, so one straddling the plane is cut by the same method
         /// and each half keeps its piece. One the plane misses belongs whole to the side it sits on, which
         /// its centroid settles: the plane does not pass through it, so every point of it is on one side
-        /// and the centroid is as good as any.
+        /// and the centroid is as good as any. One the plane crosses and the cut cannot part stays whole with both halves:
+        /// what stands outside a half is air there, as the part of an opening overshooting a face is.
         /// <para>
         /// Without this the openings would be dropped and each half would come back as solid material
         /// where the body had a duct or a recess — a loss with nothing to report it, since the halves are
@@ -1944,7 +1945,15 @@ namespace GeometryHelper.Core
                     continue;
                 }
 
-                if (cutter.SignedDistanceTo(opening.GrossCentroid) >= 0.0)
+                // An opening the plane crosses and the cut cannot part stays whole with both halves: what stands outside a half
+                // is air there, as the part of an opening overshooting a face is, and a half that did not have it would be
+                // solid where the body had a hollow.
+                if (Straddles(opening, cutter, tolerance))
+                {
+                    upper.Add(opening);
+                    lower.Add(opening);
+                }
+                else if (cutter.SignedDistanceTo(opening.GrossCentroid) >= 0.0)
                 {
                     upper.Add(opening);
                 }
@@ -1953,6 +1962,27 @@ namespace GeometryHelper.Core
                     lower.Add(opening);
                 }
             }
+        }
+
+        /// <summary>
+        /// Whether a body has a corner of a face further than the tolerance on each side of a plane.
+        /// </summary>
+        private static bool Straddles(GeoSolid3 solid, GeoPlane3 cutter, Tolerance tolerance)
+        {
+            bool above = false,
+                below = false;
+
+            foreach (GeoFace3 face in solid.Faces)
+            {
+                foreach (GeoPoint3 vertex in face.Boundary.Vertices)
+                {
+                    double distance = cutter.SignedDistanceTo(vertex);
+                    above |= distance > tolerance.EqualPlanar;
+                    below |= distance < -tolerance.EqualPlanar;
+                }
+            }
+
+            return above && below;
         }
 
         /// <summary>
