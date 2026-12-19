@@ -444,6 +444,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private List<Rec> Current(int first, int end)
         {
+            EndBulkPlace();
             var records = new List<Rec>(end - first);
 
             for (int i = first; i < end; i++)
@@ -458,7 +459,12 @@ namespace GeometryHelper.Dxf
 
                 foreach (Piece piece in slot)
                 {
-                    records.AddRange(piece.Records);
+                    List<Rec> written = piece.Records;
+
+                    for (int r = 0; r < written.Count; r++)
+                    {
+                        records.Add(written[r]);
+                    }
                 }
             }
 

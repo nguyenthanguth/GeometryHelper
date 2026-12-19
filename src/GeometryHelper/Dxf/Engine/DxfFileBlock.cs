@@ -52,6 +52,12 @@ namespace GeometryHelper.Dxf
         internal List<DxfFile.Piece> Home { get; set; }
 
         /// <summary>
+        /// Where <see cref="EndPiece"/> stood in <see cref="Home"/> when the last entity was put before it: a guess for the next
+        /// one, which is looked at before the list is searched.
+        /// </summary>
+        internal int EndIndex { get; set; }
+
+        /// <summary>
         /// Gets the name of the block (group 2, or 3 where it has no 2), its escapes (<c>\U+00E9</c>) read as letters, such as
         /// <c>BOLT_M20</c>, <c>*U12</c> for a block AutoCAD names itself or <c>*Paper_Space0</c> for the block of a layout.
         /// </summary>
