@@ -1101,6 +1101,13 @@ namespace GeometryHelper.Dwg
                         record.Insert(v + 9, new Token { Kind = 'i', Whole = 0 });
                     }
                 }
+                else if (name == "vertedge-sys-attrib" && hadVertex != to.VertexNumber)
+                {
+                    if (!EdgeEnds(records, record, hadVertex, fromAcis4))
+                    {
+                        return false;
+                    }
+                }
                 else if ((name == "vertex" || name == "tvertex-vertex") && hadVertex != to.VertexNumber)
                 {
                     // r i r r [i] r: the number stands after the edge.
@@ -1562,6 +1569,58 @@ namespace GeometryHelper.Dwg
                         record.RemoveAt(close - 1);
                         close--;
                     }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Gives the attribute that a vertex touching other edges carries (<c>vertedge-sys-attrib</c>) the form of the other
+        /// version, or takes it out: r i r r r i, the vertex and the count of its edges, then each edge by a pointer, and from
+        /// R2007 a whole number after each pointer, the end of the edge the vertex stands at (2 where there is no edge, and
+        /// where ACIS 4.00 gave the edges, which does not tell it). False where the record is not of that form.
+        /// </summary>
+        private static bool EdgeEnds(List<List<Token>> records, List<Token> record, bool remove, bool fromAcis4)
+        {
+            int v = FirstValue(record);
+            int step = remove ? 2 : 1;
+
+            if (record.Count <= v + 5 || record[v + 4].Kind != 'r' || record[v + 5].Kind != 'i')
+            {
+                return false;
+            }
+
+            long count = record[v + 5].Whole;
+
+            if (count < 0 || count > record.Count || record.Count != v + 6 + count * step)
+            {
+                return false;
+            }
+
+            for (int edge = (int)count - 1; edge >= 0; edge--)
+            {
+                int at = v + 6 + edge * step;
+
+                if (record[at].Kind != 'r')
+                {
+                    return false;
+                }
+
+                if (remove)
+                {
+                    if (record[at + 1].Kind != 'i')
+                    {
+                        return false;
+                    }
+
+                    record.RemoveAt(at + 1);
+                }
+                else
+                {
+                    long pointer = record[at].Whole;
+                    long end = fromAcis4 || pointer < 0 ? 2 : EndOf(records, (int)record[v + 4].Whole, pointer, false);
+                    record.Insert(at + 1, new Token { Kind = 'i', Whole = end });
                 }
             }
 
