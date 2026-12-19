@@ -3143,6 +3143,30 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Moves the points the DIMASSOC keeps (the places its objects were snapped at) by a transformation the dimension itself
+        /// was moved by after it was copied; the DIMASSOC, its handle and its reactors stay as they are. Nothing for a dimension
+        /// tied to nothing.
+        /// </summary>
+        internal void TransformDimAssoc(GeoTransform3 transform)
+        {
+            DxfDimAssoc assoc = DimAssoc;
+
+            if (assoc == null)
+            {
+                return;
+            }
+
+            var moved = new List<DxfOsnapPointRef>();
+
+            foreach (DxfOsnapPointRef reference in assoc.PointReferences)
+            {
+                moved.Add(reference.Transformed(transform));
+            }
+
+            assoc.Rewrite(DxfDimAssoc.Body(Handle, moved));
+        }
+
+        /// <summary>
         /// Unties the dimension from the objects its points were tied to, as AutoCAD disassociates it (DIMDISASSOCIATE, or the
         /// last object it was tied to erased): the DIMASSOC taken out of the reactors of each object and of the dimension and
         /// erased, and the extension dictionary released where it is left empty, as AutoCAD leaves a dimension with none. The

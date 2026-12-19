@@ -79,12 +79,17 @@ namespace GeometryHelper.Dxf
         /// </para>
         /// <para>
         /// The association of a dimension (ACAD_DIMASSOC) is not copied as an object but made anew, as AutoCAD's deep clone keeps
-        /// a dimension tied to what is copied with it (measured in AutoCAD 2021 for -XREF Bind, BLOCK, WBLOCK and INSERT): the copy
-        /// of a DIMLINEAR tied to both ends of a LINE, copied with that LINE, is tied to both ends of the LINE's copy, each of the
-        /// two listing the new DIMASSOC among its reactors, and the original stays as it was. A dimension copied without an object
-        /// it was tied to is tied to the others only, and one copied with none of them is tied to nothing; a point tied through a
-        /// nested block or an external reference is left out. This holds for the entities given and not for those of the
-        /// anonymous blocks they bring.
+        /// a dimension tied to what is copied with it (measured in AutoCAD 2021 for -XREF Bind with BINDTYPE 0 and 1, BLOCK, an
+        /// INSERT of a drawing, an exploded INSERT and WBLOCK): the copy of a DIMLINEAR tied to both ends of a LINE, copied with
+        /// that LINE, is tied to both ends of the LINE's copy, each of the two listing the new DIMASSOC among its reactors, and
+        /// the original stays as it was. An object the dimension was tied to that is not copied with it stays the one the copy
+        /// is tied to where the copy is in this drawing (BLOCK of a dimension and the first of two lines: the first point on
+        /// the copy of that line, the second still on the second line, which lists the new DIMASSOC too; BLOCK of the dimension
+        /// alone ties it to the lines it was tied to), and is left out in another drawing (WBLOCK of the same two: one point
+        /// tied, to the copy of the first line; the dimension alone, copied into another drawing, is tied to nothing). A point
+        /// tied through a nested block or an external reference is left out. This holds for the entities given and not for those
+        /// of the anonymous blocks they bring. <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/>
+        /// moves the points the DIMASSOC keeps with the copies it moves.
         /// </para>
         /// </remarks>
         /// <param name="source">The entities, of this drawing and not erased, each once.</param>
@@ -416,8 +421,15 @@ namespace GeometryHelper.Dxf
                     DxfOsnapPointRef mapped = reference.Mapped(handle =>
                     {
                         DxfItem named = ItemByHandle(handle.Trim());
-                        return named != null && copyOf.TryGetValue(named, out DxfEntity made) && made.IsResident
-                            ? made.Handle
+                        if (named == null)
+                        {
+                            return null;
+                        }
+
+                        // An object left out stays the one the copy is tied to in this drawing, as AutoCAD's BLOCK leaves it, and
+                        // is no object of another drawing.
+                        return copyOf.TryGetValue(named, out DxfEntity made) && made.IsResident ? made.Handle
+                            : copy.Item.File == File ? named.Handle
                             : null;
                     });
 

@@ -338,6 +338,49 @@ namespace GeometryHelper.Dxf
             );
 
         /// <summary>
+        /// Gives a copy of the reference with its point (and those of its last points) moved by the transformation, as the copy
+        /// of a dimension moved after it was made is tied to the places the objects now stand; a point snapped through a
+        /// viewport, or the 2E50 AutoCAD writes for a point it keeps none of, is left as it is.
+        /// </summary>
+        internal DxfOsnapPointRef Transformed(GeoTransform3 transform)
+        {
+            var chain = new List<DxfOsnapPointRef>();
+
+            for (DxfOsnapPointRef at = this; at != null; at = at.LastPointReference)
+            {
+                chain.Add(at);
+            }
+
+            DxfOsnapPointRef built = null;
+
+            for (int i = chain.Count - 1; i >= 0; i--)
+            {
+                DxfOsnapPointRef at = chain[i];
+                bool kept = at.ViewportHandle != null || Math.Abs(at.Point.Z) > 1E40;
+                built = new DxfOsnapPointRef(
+                    at.PointIndex,
+                    at.OsnapType,
+                    at.ObjectHandle,
+                    at.SubentType,
+                    at.GsMarker,
+                    at.NearParameter,
+                    kept ? at.Point : transform.Transform(at.Point),
+                    at.IntersectionObjectHandle,
+                    at.IntersectionSubentType,
+                    at.IntersectionGsMarker,
+                    built,
+                    at.ViewportHandle,
+                    at.XrefHandles,
+                    at.IntersectionXrefHandles,
+                    at.PathHandles,
+                    at.IntersectionPathHandles
+                );
+            }
+
+            return built;
+        }
+
+        /// <summary>
         /// Gives a copy of the reference that names what <paramref name="map"/> gives for each handle it names (the object, the
         /// second object of an intersection, the viewport), and the same for the references of its last points; null where the
         /// object it ties, or its second object or viewport, has none, and for a reference that goes through nested blocks or
