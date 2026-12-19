@@ -2626,9 +2626,18 @@ namespace GeometryHelper.Dxf
                 return name;
             }
 
-            DxfTextStyleTableRecord style = TextStyleNamed(name)
-                ?? throw new ArgumentException("The drawing has no text style named " + name + ".", parameter);
-            return style.Name;
+            DxfTextStyleTableRecord style = TextStyleNamed(name);
+
+            if (style == null)
+            {
+                DxfDatabase database = Item.File.Database;
+                style =
+                    database != null && database.Resolved(database.TextStyleTable, name) ? TextStyleNamed(name) : null;
+            }
+
+            return (
+                style ?? throw new ArgumentException("The drawing has no text style named " + name + ".", parameter)
+            ).Name;
         }
 
         /// <summary>The name of a text style set as its record: one of a drawing, not erased, of the entity's own where it is in one.</summary>

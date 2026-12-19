@@ -313,6 +313,17 @@ variable its file's version has, its handle in group 105 as AutoCAD writes a DIM
 dimensions, leaders and tolerances drawn in it, the styles AutoCAD keeps for its kinds of dimension (GH_25$0) and
 `$DIMSTYLE` follow; `Erase()` takes out one nothing is drawn in that is not Standard or the current style.
 
+### Names a small drawing does not hold
+
+A drawing refuses a linetype, text style or dimension style set by name that its table has no record of
+(`line.Linetype = "DASHED"`, `text.TextStyleName = "NOTE"`, `dimension.DimensionStyleName = "Plan"`). A small drawing made from a
+larger one holds only the records its objects use, and a program that fills it with every record of the larger drawing pays for
+each of them (1 000 linetypes take the library 14 ms to merge into a drawing, each time). `db.MissingNameResolver` is a function the
+drawing asks instead, once, with the table and the name, when one of those setters finds the name missing: it adds the record to the
+table (`table.Add(new DxfLinetypeTableRecord { Name = name })`) and returns true, and the name is looked up again; a drawing with
+none set refuses at once, as before, and a function that returns false leaves the refusal as it was. It is not asked for a name the
+table has, by a getter, by `Has`, by a copy or by a file written, nor again while it runs.
+
 ## Dictionaries, records of data and groups
 
 ### Dictionaries

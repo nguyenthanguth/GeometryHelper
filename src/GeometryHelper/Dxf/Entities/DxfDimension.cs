@@ -734,7 +734,10 @@ namespace GeometryHelper.Dxf
 
                 if (database != null)
                 {
-                    if (!database.DimStyleTable.Has(value))
+                    if (
+                        !database.DimStyleTable.Has(value)
+                        && !(database.Resolved(database.DimStyleTable, value) && database.DimStyleTable.Has(value))
+                    )
                     {
                         throw new ArgumentException(
                             "The drawing has no dimension style named " + value + ".",
