@@ -55,8 +55,10 @@ Every other variable of the header AutoCAD's `Database` has as a member is read 
 way: `db.Chamfera = 10`, `db.Filletrad`, `db.TileMode`, `db.Plimmax`, `db.Useri1`, `db.Latitude`, `db.LoftAng1` and the rest,
 as the API reference of [`DxfDatabase`](xref:GeometryHelper.Dxf.DxfDatabase) lists them, each giving its variable (`$CHAMFERA`) and its default. Where the header
 gives none, a variable reads as a new drawing of ezdxf 1.4.5 has it, but for `MaintenanceReleaseVersion` (nought),
-`Pextmin` and `Pextmax` (the origin, as `Extmin`), the variables that name an object (null), and `PsolHeight` and
-`PsolWidth` (80 and 5, as AutoCAD's metric drawing has them, where ezdxf writes 0.08 and 0.005 in metres). R2004 and R2007
+`Pextmin` and `Pextmax` (the origin, as `Extmin`), the variables that name an object (null), `PsolHeight` and
+`PsolWidth` (80 and 5, as AutoCAD's metric drawing has them, where ezdxf writes 0.08 and 0.005 in metres), and
+`Filletrad` (0), `Cmlscale` (1), `Sketchinc` (0.1), `Tracewid` (0.05) and `Limmax` ((12, 9)), which read as AutoCAD 2021 reads a
+DXF whose header has none (measured in accoreconsole), not as ezdxf's template and acadiso.dwt have them. R2004 and R2007
 brought some, which are refused in a file of an older version as those of R2000 are. A text (`HyperlinkBase`,
 `ProjectName`) is read as written, its spaces kept, and a GUID set is written in braces and capitals, as AutoCAD writes it.
 A few read differently from the file:

@@ -7,7 +7,9 @@ namespace GeometryHelper.Dxf
 {
     // The variables of the header AutoCAD's Database has as properties, each read from its variable of the HEADER
     // section and set in it, every other byte of the header kept; where the header gives none, the value a new drawing of
-    // ezdxf 1.4.5 is given. Set to the value it has, a variable changes nothing; one the header has not is added at its end.
+    // ezdxf 1.4.5 is given, but for LIMMAX (12, 9), which is what AutoCAD 2021 reads from a DXF whose header has none
+    // (DxfDatabase.Settings.cs names four more). Set to the value it has, a variable changes nothing; one the header has not
+    // is added at its end.
     public sealed partial class DxfDatabase
     {
         /// <summary>Gets or sets the linetype new entities are drawn with (<c>$CELTYPE</c>), by name: <c>ByLayer</c> where the header gives none.</summary>
@@ -218,11 +220,11 @@ namespace GeometryHelper.Dxf
             set => SetPoint2("$LIMMIN", value, Limmin);
         }
 
-        /// <summary>Gets or sets the greatest corner of the drawing's limits in model space (<c>$LIMMAX</c>): (420, 297) where the header gives none.</summary>
+        /// <summary>Gets or sets the greatest corner of the drawing's limits in model space (<c>$LIMMAX</c>): (12, 9) where the header gives none, as AutoCAD reads a file without it.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
         public GeoPoint2 Limmax
         {
-            get => Point2("$LIMMAX", new GeoPoint2(420.0, 297.0));
+            get => Point2("$LIMMAX", new GeoPoint2(12.0, 9.0));
             set => SetPoint2("$LIMMAX", value, Limmax);
         }
 

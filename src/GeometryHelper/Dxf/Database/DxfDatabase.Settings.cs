@@ -9,7 +9,8 @@ namespace GeometryHelper.Dxf
     // as Ltscale is: chamfers and fillets, elevation and thickness, multilines, the limits and extents of paper
     // space, the user's own variables, the modes of the drawing and what it says of itself. Where the header gives none, the
     // value a new drawing of ezdxf 1.4.5 is given, but for the extents of paper space, the origin as for model space, the
-    // maintenance release, nought, and the multiline style, null where the drawing has none of the name. A variable R2000
+    // maintenance release, nought, the multiline style, null where the drawing has none of the name, and FILLETRAD (0),
+    // CMLSCALE (1), SKETCHINC (0.1) and TRACEWID (0.05), which are what AutoCAD 2021 reads from a DXF whose header has none. A variable R2000
     // (AC1015) or R2004 (AC1018) brought is refused in a file of an older version, as AutoCAD writes none there; it reads as
     // where the header gives none. A text is read as the header writes it, its spaces kept.
     public sealed partial class DxfDatabase
@@ -163,13 +164,13 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets the scale of new multilines (<c>$CMLSCALE</c>), as AutoCAD's <c>Cmlscale</c>: a style 1 wide drawn 20 wide
-        /// at 20, the other way round below nought; 20 where the header gives none.
+        /// at 20, the other way round below nought; 1 where the header gives none, as AutoCAD reads a file without it.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the scale set is not a finite number.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file older than R2000 (AC1015), which has no such variable.</exception>
         public double Cmlscale
         {
-            get => Real("$CMLSCALE", 40, 20.0);
+            get => Real("$CMLSCALE", 40, 1.0);
             set => PutReal("$CMLSCALE", 40, value, Cmlscale, Bound.Finite, 1015);
         }
 
@@ -252,11 +253,11 @@ namespace GeometryHelper.Dxf
             set => PutWhole("$JOINSTYLE", 280, (int)value, (int)JoinStyle, 0, 3, 1015);
         }
 
-        /// <summary>Gets or sets the radius of a fillet (<c>$FILLETRAD</c>), as AutoCAD's <c>Filletrad</c>, in drawing units; 10 where the header gives none.</summary>
+        /// <summary>Gets or sets the radius of a fillet (<c>$FILLETRAD</c>), as AutoCAD's <c>Filletrad</c>, in drawing units; 0 where the header gives none, as AutoCAD reads a file without it (a sharp corner).</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the radius set is not a finite number of nought or more.</exception>
         public double Filletrad
         {
-            get => Real("$FILLETRAD", 40, 10.0);
+            get => Real("$FILLETRAD", 40, 0.0);
             set => PutReal("$FILLETRAD", 40, value, Filletrad, Bound.NonNegative, 1009);
         }
 
@@ -404,11 +405,11 @@ namespace GeometryHelper.Dxf
             set => PutReal("$PLINEWID", 40, value, Plinewid, Bound.NonNegative, 1009);
         }
 
-        /// <summary>Gets or sets the width new traces are given (<c>$TRACEWID</c>), as AutoCAD's <c>Tracewid</c>, in drawing units; 1 where the header gives none.</summary>
+        /// <summary>Gets or sets the width new traces are given (<c>$TRACEWID</c>), as AutoCAD's <c>Tracewid</c>, in drawing units; 0.05 where the header gives none, as AutoCAD reads a file without it.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the width set is not a finite number of nought or more.</exception>
         public double Tracewid
         {
-            get => Real("$TRACEWID", 40, 1.0);
+            get => Real("$TRACEWID", 40, 0.05);
             set => PutReal("$TRACEWID", 40, value, Tracewid, Bound.NonNegative, 1009);
         }
 
@@ -437,11 +438,11 @@ namespace GeometryHelper.Dxf
             set => PutBool("$REGENMODE", 70, value, Regenmode, 1009);
         }
 
-        /// <summary>Gets or sets the length of each piece a sketch is drawn with (<c>$SKETCHINC</c>), as AutoCAD's <c>Sketchinc</c>, in drawing units; 1 where the header gives none.</summary>
+        /// <summary>Gets or sets the length of each piece a sketch is drawn with (<c>$SKETCHINC</c>), as AutoCAD's <c>Sketchinc</c>, in drawing units; 0.1 where the header gives none, as AutoCAD reads a file without it.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the length set is not a finite number above nought.</exception>
         public double Sketchinc
         {
-            get => Real("$SKETCHINC", 40, 1.0);
+            get => Real("$SKETCHINC", 40, 0.1);
             set => PutReal("$SKETCHINC", 40, value, Sketchinc, Bound.Positive, 1009);
         }
 
