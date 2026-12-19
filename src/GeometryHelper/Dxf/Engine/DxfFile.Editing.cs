@@ -3749,8 +3749,16 @@ namespace GeometryHelper.Dxf
                 foreach (Section section in _sections)
                 {
                     Visit(section.First, section.Last + 1, (Rec record, out Rec? now) =>
-                        Unlisted(record, gone, left, ref unlisted, out now)
-                    );
+                    {
+                        bool changed = Unlisted(record, gone, left, ref unlisted, out now);
+
+                        if (changed && now.HasValue && record.Type == "SORTENTSTABLE")
+                        {
+                            FollowOrderLineage(record, now.Value);
+                        }
+
+                        return changed;
+                    });
                 }
             } while (gone.Count > listed);
 
@@ -3785,6 +3793,75 @@ namespace GeometryHelper.Dxf
 
         // The pointers at what was removed that the log has named, each as "TYPE handle (code) at handle".
         private HashSet<string> _leftSaid;
+
+        /// <summary>
+        /// Where a draw order table (SORTENTSTABLE) stands in the file, by its handle, and the token that stands for the order it
+        /// gives: see <see cref="OrderLineageOf"/>.
+        /// </summary>
+        private sealed class OrderLineage
+        {
+            internal readonly object Token = new object();
+            internal byte[] Bytes;
+            internal int Start;
+            internal int End;
+
+            internal OrderLineage(Rec record) => Follow(record);
+
+            internal bool Stands(Rec record) =>
+                ReferenceEquals(Bytes, record.Bytes) && Start == record.Start && End == record.End;
+
+            internal void Follow(Rec record)
+            {
+                Bytes = record.Bytes;
+                Start = record.Start;
+                End = record.End;
+            }
+        }
+
+        private Dictionary<ulong, OrderLineage> _orderLineages;
+
+        /// <summary>
+        /// Gets a token that is the same for as long as the draw order table of an entity is changed by nothing but the
+        /// cleaning that takes the entities removed out of it: erasing an entity takes its two groups out of the table and leaves
+        /// the order of the others as it was, so that a drawing made in that order is still in it, which the bytes of the record
+        /// no longer say. Any other change of the record, such as the table reordered or entities brought back by OOPS, gives
+        /// the next call a new token.
+        /// </summary>
+        /// <param name="item">The SORTENTSTABLE.</param>
+        /// <returns>The token, kept by the file; null where the record has no handle.</returns>
+        internal object OrderLineageOf(DxfItem item)
+        {
+            Rec record = RecordAt(item, 0);
+
+            if (record.Bytes == null || !HandleOf(record, out ulong handle))
+            {
+                return null;
+            }
+
+            _orderLineages = _orderLineages ?? new Dictionary<ulong, OrderLineage>();
+
+            if (!_orderLineages.TryGetValue(handle, out OrderLineage lineage) || !lineage.Stands(record))
+            {
+                lineage = new OrderLineage(record);
+                _orderLineages[handle] = lineage;
+            }
+
+            return lineage.Token;
+        }
+
+        /// <summary>A draw order table that the cleaning wrote again, with the entities removed taken out of it, goes on under its token.</summary>
+        private void FollowOrderLineage(Rec before, Rec after)
+        {
+            if (
+                _orderLineages != null
+                && HandleOf(before, out ulong handle)
+                && _orderLineages.TryGetValue(handle, out OrderLineage lineage)
+                && lineage.Stands(before)
+            )
+            {
+                lineage.Follow(after);
+            }
+        }
 
         /// <summary>Whether a record is an object owned by something removed (its first 330 outside the groups of the applications), and its handle.</summary>
         private bool OwnedBy(Rec record, HashSet<ulong> gone, out ulong handle, out ulong ownedBy)
