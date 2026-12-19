@@ -430,6 +430,11 @@ written again, it keeps its handle. `ReleaseDimAssoc` unties it, the extension d
 as AutoCAD leaves a dimension it has disassociated. The library keeps the ties but does not move a dimension when its
 objects move: the presenter does that after each edit.
 
+A dimension copied together with the objects it is tied to (`WblockCloneObjects`, `Insert`, `BindXref`, as AutoCAD 2021's
+BLOCK, WBLOCK, INSERT and -XREF Bind copy it) is tied to their copies by a DIMASSOC of its own: bound with the line 2A it was
+tied to both ends of, it is tied to both ends of the bound copy of 2A. One copied without an object it was tied to is tied to
+the others only, and a point tied through a nested block or an external reference is left out.
+
 ## See also
 
 - [Tables of cells](tables.md).

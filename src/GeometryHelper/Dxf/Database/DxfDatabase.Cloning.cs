@@ -75,8 +75,16 @@ namespace GeometryHelper.Dxf
         /// INSERT clipped by <see cref="DxfBlockReference.ClipTo"/> (a SPATIAL filter under ACAD_FILTER) comes out clipped, with a
         /// filter of its own, and a record of an application (an XRECORD) comes with it; so too for the INSERTs of a drawing
         /// <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/> inserts or <see cref="BindXref"/> binds. The
-        /// entries copied by other means (fields, annotation contexts, what stands for a dynamic block) are copied once, and the
-        /// association of a dimension (ACAD_DIMASSOC) is not copied: a copied dimension is tied to nothing.
+        /// entries copied by other means (fields, annotation contexts, what stands for a dynamic block) are copied once.
+        /// </para>
+        /// <para>
+        /// The association of a dimension (ACAD_DIMASSOC) is not copied as an object but made anew, as AutoCAD's deep clone keeps
+        /// a dimension tied to what is copied with it (measured in AutoCAD 2021 for -XREF Bind, BLOCK, WBLOCK and INSERT): the copy
+        /// of a DIMLINEAR tied to both ends of a LINE, copied with that LINE, is tied to both ends of the LINE's copy, each of the
+        /// two listing the new DIMASSOC among its reactors, and the original stays as it was. A dimension copied without an object
+        /// it was tied to is tied to the others only, and one copied with none of them is tied to nothing; a point tied through a
+        /// nested block or an external reference is left out. This holds for the entities given and not for those of the
+        /// anonymous blocks they bring.
         /// </para>
         /// </remarks>
         /// <param name="source">The entities, of this drawing and not erased, each once.</param>
@@ -360,6 +368,7 @@ namespace GeometryHelper.Dxf
             }
 
             target.CopyExtensionEntries(File, fromItems, toItems, target.Copies);
+            TieCopiedDimensions(entities, copies, copyOf);
 
             if (groups)
             {
@@ -374,6 +383,55 @@ namespace GeometryHelper.Dxf
                     + "."
             );
             return copies.GetRange(0, count).AsReadOnly();
+        }
+
+        /// <summary>
+        /// Ties the copy of each associative dimension to the copies of the objects its DIMASSOC names, as AutoCAD's deep clone
+        /// keeps a dimension tied to what is copied with it: a reference to an object not copied with it is left out, and a
+        /// copy whose objects were none of them copied is tied to nothing.
+        /// </summary>
+        private void TieCopiedDimensions(
+            List<DxfEntity> entities,
+            List<DxfEntity> copies,
+            Dictionary<DxfItem, DxfEntity> copyOf
+        )
+        {
+            for (int i = 0; i < entities.Count; i++)
+            {
+                if (
+                    !(entities[i] is DxfDimension dimension)
+                    || !(copies[i] is DxfDimension copy)
+                    || !copy.IsResident
+                    || !copy.Item.File.HoldsObjects
+                    || dimension.DimAssoc == null
+                )
+                {
+                    continue;
+                }
+
+                var references = new List<DxfOsnapPointRef>();
+
+                foreach (DxfOsnapPointRef reference in dimension.DimAssoc.PointReferences)
+                {
+                    DxfOsnapPointRef mapped = reference.Mapped(handle =>
+                    {
+                        DxfItem named = ItemByHandle(handle.Trim());
+                        return named != null && copyOf.TryGetValue(named, out DxfEntity made) && made.IsResident
+                            ? made.Handle
+                            : null;
+                    });
+
+                    if (mapped != null)
+                    {
+                        references.Add(mapped);
+                    }
+                }
+
+                if (references.Count > 0)
+                {
+                    copy.SetDimAssoc(references);
+                }
+            }
         }
 
         /// <summary>
