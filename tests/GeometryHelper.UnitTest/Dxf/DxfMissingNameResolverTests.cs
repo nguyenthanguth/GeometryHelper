@@ -150,6 +150,29 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void AResolverThatThrowsAnArgumentException_IsARefusal_WithTheWordsOfTheLibrary()
+        {
+            DxfDatabase db = Drawing(Line(), Text());
+            int calls = 0;
+            db.MissingNameResolver = (table, name) =>
+            {
+                calls++;
+                throw new ArgumentException("the resolver's own words");
+            };
+
+            ArgumentException linetype = Assert.Throws<ArgumentException>(() =>
+                db.ModelSpace.OfType<DxfLine>().Single().Linetype = "DASHED"
+            );
+            ArgumentException style = Assert.Throws<ArgumentException>(() =>
+                db.ModelSpace.OfType<DxfDBText>().Single().TextStyleName = "NOTE"
+            );
+
+            Assert.Contains("The linetype DASHED is not in the file's linetype table", linetype.Message);
+            Assert.Contains("The drawing has no text style named NOTE.", style.Message);
+            Assert.Equal(2, calls);
+        }
+
+        [Fact]
         public void AResolverThatSaysYesAndAddsNothing_IsAskedOnce_AndTheNameIsRefused()
         {
             DxfDatabase db = Drawing(Line());
