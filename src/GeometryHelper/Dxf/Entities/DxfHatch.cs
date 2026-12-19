@@ -194,7 +194,7 @@ namespace GeometryHelper.Dxf
 
                     foreach (object shape in shapes)
                     {
-                        DxfWriter.RecordsOf(shape, 0, 0.0, true, true, out double[] extents);
+                        double[] extents = DxfWriter.ExtentsOf(shape);
 
                         if (extents == null)
                         {

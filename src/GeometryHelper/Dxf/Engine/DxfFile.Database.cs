@@ -4502,7 +4502,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            DxfWriter.RecordsOf(shape, 0, 0.0, true, true, out double[] extents);
+            double[] extents = DxfWriter.ExtentsOf(shape);
             Grow(extents, paper);
             return extents;
         }
@@ -4946,7 +4946,7 @@ namespace GeometryHelper.Dxf
                 {
                     if (DxfWriter.CanWrite(shapes[s]))
                     {
-                        DxfWriter.RecordsOf(shapes[s], 0, 0.0, true, true, out double[] extents);
+                        double[] extents = DxfWriter.ExtentsOf(shapes[s]);
 
                         if (extents != null)
                         {
