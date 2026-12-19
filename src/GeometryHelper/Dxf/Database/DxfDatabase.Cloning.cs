@@ -273,24 +273,30 @@ namespace GeometryHelper.Dxf
             }
             finally
             {
-                if (bulk)
+                // The resets run even when putting the held pieces in throws, so no stale Roundless set is left behind.
+                try
                 {
-                    target.EndBulkPlace();
+                    if (bulk)
+                    {
+                        target.EndBulkPlace();
+                    }
                 }
-
-                if (keepsRoundless)
+                finally
                 {
-                    target.Roundless = null;
+                    if (keepsRoundless)
+                    {
+                        target.Roundless = null;
+                    }
+
+                    target.BroughtEntities = null;
+
+                    if (keeping)
+                    {
+                        target.ReleaseAnonymousNames();
+                    }
+
+                    target.ReleaseTableNames();
                 }
-
-                target.BroughtEntities = null;
-
-                if (keeping)
-                {
-                    target.ReleaseAnonymousNames();
-                }
-
-                target.ReleaseTableNames();
             }
 
             for (int i = 0; i < entities.Count; i++)

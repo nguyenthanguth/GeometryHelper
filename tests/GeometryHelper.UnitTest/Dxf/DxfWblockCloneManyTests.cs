@@ -206,7 +206,6 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        [Trait("Category", "Timing")]
         public void ThreeThousandInsertsOfABlockOfThirtyThousandLinesCopiedTogether_WalkTheBlockOnce()
         {
             var db = new DxfDatabase("AC1027");
@@ -235,7 +234,6 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        [Trait("Category", "Timing")]
         public void EightyThousandLinesCopiedIntoABlockBeforeOneOfOneHundredAndSixtyThousandLines_AreCopiedInUnderTwoSeconds()
         {
             var source = new DxfDatabase("AC1027");
