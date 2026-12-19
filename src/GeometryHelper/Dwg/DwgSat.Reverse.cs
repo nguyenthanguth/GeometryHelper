@@ -1629,11 +1629,17 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// The number of a vertex: 0 where it opens the edge its record names, 1 where it closes it; where the edge is closed 0, and 2
-        /// where another edge ends there too (the seam of a surface swept along a curve, which the closed edge of its profile meets). Only a plain vertex has it: a tolerant one has 0.
+        /// where another edge ends there too (the seam of a surface swept along a curve, which the closed edge of its profile meets). Only a plain vertex has it: a tolerant one has 0. A plain vertex that names no edge has 2.
         /// </summary>
         private static long EndOf(List<List<Token>> records, int vertex, long edge, bool plain)
         {
-            if (edge < 0 || edge >= records.Count)
+            if (edge < 0)
+            {
+                // A vertex no edge names (the point where a solid touches itself): AutoCAD writes 2, as for the seam.
+                return plain ? 2 : 0;
+            }
+
+            if (edge >= records.Count)
             {
                 return 0;
             }

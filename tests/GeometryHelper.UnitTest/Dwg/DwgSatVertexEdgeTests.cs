@@ -123,6 +123,20 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Contains("vertex $-1 -1 $-1 $-1 2 $18 #", made);
         }
 
+        [Theory]
+        [InlineData("AC1021", 212)]
+        [InlineData("AC1024", 215)]
+        public void TwoSpheresTouching_OfR2004_GoingUp_AreTheSatAutoCadWritesOfThem(string version, int answer)
+        {
+            // AutoCAD's own R2004, R2007 and R2010 of the same drawing (not read from R2000): the vertex that names no edge is 2,
+            // and each end of the attribute is that of the edge, 0 where it opens at the vertex.
+            string[] key = answer == 212 ? TwoSpheres212 : TwoSpheres215;
+            string native = Joined(key).Replace("$16 2 $15 2 $-1 2 $-1 2", "$16 0 $15 0 $-1 2 $-1 2");
+
+            Assert.Contains("$16 0 $15 0", native);
+            Assert.Equal(native, DwgSat.ToSat(TwoSpheres208, AcisFormat.For(version)));
+        }
+
         [Fact]
         public void TheEndsOfTheEdgesAtAVertex_GoingUpToR2007_AreTheEndTheVertexStandsAt()
         {
@@ -162,6 +176,7 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("vertedge-sys-attrib $-1 $-1 $-1 $16 4 $15 $14 $-1 $-1 $-1 #")]
         [InlineData("vertedge-sys-attrib $-1 $-1 $-1 $16 -1 #")]
         [InlineData("vertedge-sys-attrib $-1 $-1 $-1 16 4 $15 $14 $-1 $-1 #")]
+        [InlineData("vertedge-sys-attrib $-1 $-1 $-1 $16 4 $15 7 $-1 $-1 #")]
         public void TheAttributeWhoseCountOfEdgesIsNotThePointersItHolds_RefusesTheData(string attribute)
         {
             string[] lines = TwoSpheres400.Select(line => line == Attribute400 ? attribute : line).ToArray();
