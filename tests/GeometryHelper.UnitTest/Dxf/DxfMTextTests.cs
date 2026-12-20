@@ -37,7 +37,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.StartsWith("{\\f", mtext.Contents, StringComparison.Ordinal);
                 Assert.Equal(0.0, mtext.Rotation);
                 Assert.Equal(Bits(new GeoVector3(1, 0, 0)), Bits(mtext.Direction));
-                Assert.Equal(DxfFlowDirection.LeftToRight, mtext.FlowDirection);
+                // The record has no group 72: ezdxf defaults it to 1, AutoCAD 2021 reads it as 5, by the style (ghsp2, entget).
+                Assert.Equal(DxfFlowDirection.ByStyle, mtext.FlowDirection);
                 Assert.Equal(DxfLineSpacingStyle.AtLeast, mtext.LineSpacingStyle);
                 Assert.Equal(1.0, mtext.LineSpacingFactor);
                 Assert.Equal("Standard", mtext.TextStyleName);

@@ -120,11 +120,13 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(expectedSha256, PinnedSha256(database, targetVersion, true));
         }
 
+        // The MTEXT of the edit has no group 72, which the DWG writer now gives the 5 AutoCAD reads it as, where it gave 1: with
+        // FlowDirection set to LeftToRight in the edit the old hashes came out.
         [Theory]
-        [InlineData("AC1032", "E6962792A6BAC2C654FD928BD4EB35B8C501898DC3CCAF8BD04E437E5F8052A9")]
-        [InlineData("AC1024", "A9949B36375A14B1F901FAF4B71736DDE9C1FBCFBD16DE67BC53D4DF7D57B3B7")]
-        [InlineData("AC1018", "2BEFE7E98FC7C0FA10E9FBEF2FA2BE323EE9BE3FB8FA1C546ED70559263D8F22")]
-        [InlineData("AC1015", "7C3A0DEEE33EAAAB687201C28B32D6F57FA0346F6A612963A91B59B976A37455")]
+        [InlineData("AC1032", "B274D1347F35D7C8A92C31BC064B9696436561738F5238B01B3D28AC2D80F905")]
+        [InlineData("AC1024", "9BBB6D514A16224969221F4E22E934C0278136557AFCADC53EF561CC1C44012B")]
+        [InlineData("AC1018", "7BB1A0514978F45786B847694349F7F87A42CF9CD7D518ABF8ACF55D1B5D660F")]
+        [InlineData("AC1015", "94A20FB2EC8D9E8A7A5A19B28EA020156332319A6EA9634765E63E61ED40A7F2")]
         public void EditedCurvesGoldenSha256_MatchesIdentically(string targetVersion, string expectedSha256)
         {
             DxfDatabase database = EditedCurves();

@@ -46,6 +46,14 @@ namespace GeometryHelper.Dxf
         // The flags of how fit points are given their parameters, which go with the fit data.
         private const int FitKinds = FitMade | FitBySquareRoot | FitByStep | FitAtKnots;
 
+        // The flags of group 70 AutoCAD 2021 gives a spline whose points lie in one plane (8), and on one line (16 with it).
+        private const int PlanarFlag = 8;
+        private const int LinearFlag = 16;
+
+        // How far from a plane or a line AutoCAD 2021 took the points of a spline to lie in it: its SPLINE through (0, 0), (10, 10),
+        // (20, 0) and (30, 10, z) was saved 70 1064 for a z of 1E-10 and 70 1056 for 2E-10, its control vertices the same (70 8 and 0).
+        private const double FlatSlack = DxfCurveTools.AutoCadSlack;
+
         // The points of Tolerance.Default and the angle within which a seam runs on in one direction: AutoCAD 2021 wrote the
         // flag 2 on its closed splines whose seams turn by 4E-16 of a radian at most, and not on one turned by a hundred-millionth
         // of a degree, 1.75E-10 (its 17-x).
@@ -93,11 +101,15 @@ namespace GeometryHelper.Dxf
 
         private static readonly IReadOnlyCollection<int> FitCodes = Array.AsReadOnly(new[] { 11, 21, 31 });
 
+        private static readonly IReadOnlyCollection<int> NormalCodes = Array.AsReadOnly(new[] { 210, 220, 230 });
+
         private static readonly IReadOnlyCollection<int> KnotCodes = Array.AsReadOnly(new[] { 40 });
 
         private static readonly IReadOnlyCollection<int> WeightCodes = Array.AsReadOnly(new[] { 41 });
 
         private static readonly GeoVector3 None = new GeoVector3(0.0, 0.0, 0.0);
+
+        private static readonly DxfTypedValue[] NoGroups = new DxfTypedValue[0];
 
         /// <summary>
         /// Initializes a spline of degree 3 with no points, as AutoCAD's <c>new Spline()</c>, on layer 0 in no file; give it its
@@ -413,6 +425,7 @@ namespace GeometryHelper.Dxf
 
                 WritePoints(10, ControlCodes, written, 73);
                 TakeFitOut();
+                SettlePlane(value);
             }
         }
 
@@ -591,7 +604,8 @@ namespace GeometryHelper.Dxf
                 | (closed || meet ? 1 : 0)
                 | (periodic || smooth ? 2 : 0)
                 | (rational ? 4 : 0);
-            SetInt(70, flags, 0);
+            var normal = new List<KeyValuePair<int, string>>();
+            WritePlane(PlaneGroups(points, flags, normal), normal);
             SetInt(71, degree, 3);
             WriteNumbers(40, KnotCodes, knotList, 72);
             WriteNumbers(41, WeightCodes, weightList, -1);
@@ -768,6 +782,56 @@ namespace GeometryHelper.Dxf
             points[index] = Point(10, point, points[index], nameof(point));
             WritePoints(10, ControlCodes, points, 73);
             TakeFitOut();
+
+            if (!KeepsItsPlane(points, index, point))
+            {
+                SettlePlane(Read(points));
+            }
+        }
+
+        /// <summary>
+        /// Whether a spline the record says lies in a plane (flag 8, not 16) by the normal it gives is still flagged as a settling
+        /// of all its points would flag it with a control point moved to <paramref name="point"/>. The flags were set with every
+        /// point within <see cref="FlatSlack"/> of the plane through the first point square to that normal, so a point other than
+        /// the first moved to within the slack of that plane leaves them so; and it leaves the spline not straight where the point
+        /// is off the line through the first point and another that stays, so that only the first point and one other are read.
+        /// A move of the first point, or one that leaves the plane or may make the points one line, is settled from all of them.
+        /// </summary>
+        private bool KeepsItsPlane(List<List<KeyValuePair<int, string>>> points, int index, GeoPoint3 point)
+        {
+            GeoVector3 normal = Direction(210);
+            double length = normal.Length;
+
+            if (
+                (GetInt(70, 0) & (PlanarFlag | LinearFlag)) != PlanarFlag
+                || index == 0
+                || points.Count < 3
+                || !(length > 0.0)
+                || double.IsInfinity(length)
+            )
+            {
+                return false;
+            }
+
+            GeoPoint3 first = Read(new List<List<KeyValuePair<int, string>>> { points[0] })[0];
+            GeoVector3 moved = first.GetVectorTo(point);
+
+            if (!(Math.Abs(moved.DotProduct(normal)) <= FlatSlack * length))
+            {
+                return false;
+            }
+
+            GeoPoint3 other = Read(new List<List<KeyValuePair<int, string>>> { points[index == 1 ? 2 : 1] })[0];
+            GeoVector3 along = first.GetVectorTo(other);
+            double reach = along.Length;
+
+            if (!(reach > FlatSlack) || double.IsInfinity(reach))
+            {
+                return false;
+            }
+
+            GeoVector3 off = moved.Subtract(along.Multiply(moved.DotProduct(along) / (reach * reach)));
+            return off.Length > FlatSlack;
         }
 
         /// <summary>
@@ -1030,6 +1094,103 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The flags 8 and 16 of group 70 and the normal (210, 220, 230) AutoCAD 2021 writes of the plane the points of a spline lie
+        /// in, as it writes them each time the points are given: the flag 8 and the normal where they all lie in one plane, within
+        /// 1E-10, and the flag 16 as well where they lie on one line; neither where they do not, the normal taken out. Its SPLINE
+        /// through (0, -20), (10, -10), (20, -20) and (30, -10) was saved 70 1064 with the normal (0, 0, 1), where the library
+        /// saved 1056. A normal the record has that the points still lie square to is kept. The flags go in <paramref name="flags"/>,
+        /// which is returned; the three groups of the normal, or of their going, are added to <paramref name="groups"/> where they
+        /// differ from the record's.
+        /// </summary>
+        private int PlaneGroups(IReadOnlyList<GeoPoint3> points, int flags, List<KeyValuePair<int, string>> groups)
+        {
+            // The groups 210, 220 and 230 as the record has them, found in one pass over it; a record not flagged planar is
+            // taken to have none, and gives a spline of new points its normal without the pass.
+            var held = new string[3];
+            var number = new double[3];
+
+            foreach (DxfTypedValue group in (GetInt(70, 0) & PlanarFlag) != 0 ? GetOwnGroups(0) : NoGroups)
+            {
+                int axis =
+                    group.TypeCode == 210 ? 0
+                    : group.TypeCode == 220 ? 1
+                    : group.TypeCode == 230 ? 2
+                    : -1;
+
+                if (axis >= 0 && held[axis] == null)
+                {
+                    held[axis] = group.Value;
+                    Numbers.TryRead(group.Value, out number[axis]);
+                }
+            }
+
+            bool planar = DxfCurveTools.TryPlane(
+                points,
+                new GeoVector3(number[0], number[1], number[2]),
+                FlatSlack,
+                true,
+                out GeoVector3 normal,
+                out bool linear
+            );
+            double[] axes = { normal.X + 0.0, normal.Y + 0.0, normal.Z + 0.0 };
+
+            bool differs = false;
+
+            for (int i = 0; i < axes.Length; i++)
+            {
+                differs |= planar ? held[i] == null || !Same(axes[i], number[i]) : held[i] != null;
+            }
+
+            if (differs)
+            {
+                for (int i = 0; i < axes.Length; i++)
+                {
+                    groups.Add(new KeyValuePair<int, string>(210 + 10 * i, planar ? Numbers.Exact(axes[i]) : null));
+                }
+            }
+
+            return (flags & ~(PlanarFlag | LinearFlag)) | (planar ? PlanarFlag : 0) | (linear ? LinearFlag : 0);
+        }
+
+        /// <summary>Writes the flags of group 70 where they differ from the record's and the groups of the normal as <see cref="PlaneGroups"/> gives them, the normal in one writing.</summary>
+        private void WritePlane(int flags, List<KeyValuePair<int, string>> normal)
+        {
+            if (flags != GetInt(70, 0))
+            {
+                SetInt(70, flags, 0);
+            }
+
+            if (normal.Count > 0 && normal[0].Value != null)
+            {
+                ReplaceGroups(0, NormalCodes, normal.ToArray());
+            }
+            else
+            {
+                SetGroups(normal.ToArray());
+            }
+        }
+
+        /// <summary>Settles the flags and the normal of a spline whose control points were given, as <see cref="PlaneGroups"/> says.</summary>
+        private void SettlePlane(IReadOnlyList<GeoPoint3> points)
+        {
+            var normal = new List<KeyValuePair<int, string>>();
+            WritePlane(PlaneGroups(points, GetInt(70, 0), normal), normal);
+        }
+
+        /// <summary>
+        /// Whether the control points lie in a plane, and its normal, for the offsets, the area and the flattening of the spline:
+        /// its own normal (210) where they lie square to it, else that of the plane they lie in, as
+        /// <see cref="DxfCurveTools.TryPlane(IReadOnlyList{GeoPoint3}, GeoVector3, out GeoVector3)"/> gives it. A straight spline
+        /// (flag 16) is given the plane through it nearest the floor, as before the library wrote AutoCAD's vertical one in 210.
+        /// </summary>
+        private bool TryPlane(IReadOnlyList<GeoPoint3> points, out GeoVector3 normal) =>
+            DxfCurveTools.TryPlane(
+                points,
+                (GetInt(70, 0) & LinearFlag) != 0 ? default(GeoVector3) : Direction(210),
+                out normal
+            );
+
+        /// <summary>
         /// The points of the curve of the control points at each of its knots from its start to its end, a knot standing more
         /// than once taken once, as <see cref="UpdateFitData"/> writes them; none where the spline has no control points, or its
         /// data make no spline.
@@ -1230,7 +1391,7 @@ namespace GeometryHelper.Dxf
                     return 0.0;
                 }
 
-                if (!DxfCurveTools.TryPlane(nurbs.ControlPoints, Direction(210), out GeoVector3 normal))
+                if (!TryPlane(nurbs.ControlPoints, out GeoVector3 normal))
                 {
                     return 0.0;
                 }
