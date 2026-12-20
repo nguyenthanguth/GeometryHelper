@@ -117,8 +117,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 1009,
                 db => db.Plimmax,
                 (db, v) => db.Plimmax = v,
-                new GeoPoint2(420.0, 297.0),
-                new GeoPoint2(841.0, 594.0)
+                new GeoPoint2(12.0, 9.0),
+                new GeoPoint2(841.0, 594.0),
+                inFiles: new GeoPoint2(420.0, 297.0)
             ),
             Of(
                 "$PEXTMIN",
@@ -312,7 +313,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AVariableTheHeaderGivesNone_ReadsAsAutoCadReadsIt_WhichIsEzdxfsValueExceptFourOfThem()
+        public void AVariableTheHeaderGivesNone_ReadsAsAutoCadReadsIt_WhichIsEzdxfsValueExceptWhereAutoCadDiffers()
         {
             foreach (string text in Drawings)
             {
@@ -346,6 +347,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(0.1, db.Sketchinc);
             Assert.Equal(0.05, db.Tracewid);
             Assert.Equal(new GeoPoint2(12.0, 9.0), db.Limmax);
+            Assert.Equal(new GeoPoint2(0.0, 0.0), db.Plimmin);
+            Assert.Equal(new GeoPoint2(12.0, 9.0), db.Plimmax);
         }
 
         [Fact]

@@ -1029,6 +1029,7 @@ namespace GeometryHelper.Dxf
 
             WriteNumbers(40, KnotCodes, u, 72);
             WritePoints(10, ControlCodes, Rewritten(newPoints), 73);
+            SettlePlane(newPoints);
 
             if (rational)
             {
@@ -1726,6 +1727,20 @@ namespace GeometryHelper.Dxf
             }
 
             SetGroups(directions.ToArray());
+
+            // A transformation that does not scale alike can take points into a plane (a scale of no height flattens them onto the
+            // floor) or onto a line, and turns the plane of the rest to a normal of its own; AutoCAD settles the flags and the
+            // normal when it writes, so they are settled here as for the points of a spline given. A turn, a move, a mirror or a
+            // scale alike keeps the record's flags as it has them.
+            if (!DxfOcsTransform.IsUniform3D(transform))
+            {
+                List<List<KeyValuePair<int, string>>> control = Points(10);
+
+                if (control.Count > 0)
+                {
+                    SettlePlane(Read(control));
+                }
+            }
         }
 
         #endregion
