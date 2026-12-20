@@ -103,9 +103,10 @@ namespace GeometryHelper.Dxf
 
             if (preferred.IsValid && Unit(preferred, out GeoVector3 given) && Within(points, given, slack))
             {
-                // A normal of unit length to the last digits is given back as it is, so that one written of a plane's own is
-                // not turned by a bit on its way back.
-                normal = Math.Abs(preferred.Length - 1.0) <= 1E-14 ? preferred : given;
+                // Where the plane is settled for a spline's flags a normal of unit length to the last digits is given back as it
+                // is, so that one written of a plane's own is not turned by a bit; otherwise it is divided by its length, as a
+                // normal of a file always was.
+                normal = asAutoCad && Math.Abs(preferred.Length - 1.0) <= 1E-14 ? preferred : given;
                 return true;
             }
 

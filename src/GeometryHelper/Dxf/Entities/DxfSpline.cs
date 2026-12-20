@@ -790,10 +790,12 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Whether a spline the record says lies in a plane (flag 8, not 16) with the normal it gives still lies in it, within
-        /// <see cref="FlatSlack"/>, with a control point moved to <paramref name="point"/>: that point is on the plane through
-        /// another control point, which is read of all of them for nothing else. A move that leaves the plane, or a record of
-        /// none, is settled from all the points.
+        /// Whether a spline the record says lies in a plane (flag 8, not 16) by the normal it gives is still flagged as a settling
+        /// of all its points would flag it with a control point moved to <paramref name="point"/>. The flags were set with every
+        /// point within <see cref="FlatSlack"/> of the plane through the first point square to that normal, so a point other than
+        /// the first moved to within the slack of that plane leaves them so; and it leaves the spline not straight where the point
+        /// is off the line through the first point and another that stays, so that only the first point and one other are read.
+        /// A move of the first point, or one that leaves the plane or may make the points one line, is settled from all of them.
         /// </summary>
         private bool KeepsItsPlane(List<List<KeyValuePair<int, string>>> points, int index, GeoPoint3 point)
         {
@@ -802,7 +804,8 @@ namespace GeometryHelper.Dxf
 
             if (
                 (GetInt(70, 0) & (PlanarFlag | LinearFlag)) != PlanarFlag
-                || points.Count < 2
+                || index == 0
+                || points.Count < 3
                 || !(length > 0.0)
                 || double.IsInfinity(length)
             )
@@ -810,8 +813,25 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            GeoPoint3 other = Read(new List<List<KeyValuePair<int, string>>> { points[index == 0 ? 1 : 0] })[0];
-            return Math.Abs(other.GetVectorTo(point).DotProduct(normal)) <= FlatSlack * length;
+            GeoPoint3 first = Read(new List<List<KeyValuePair<int, string>>> { points[0] })[0];
+            GeoVector3 moved = first.GetVectorTo(point);
+
+            if (!(Math.Abs(moved.DotProduct(normal)) <= FlatSlack * length))
+            {
+                return false;
+            }
+
+            GeoPoint3 other = Read(new List<List<KeyValuePair<int, string>>> { points[index == 1 ? 2 : 1] })[0];
+            GeoVector3 along = first.GetVectorTo(other);
+            double reach = along.Length;
+
+            if (!(reach > FlatSlack) || double.IsInfinity(reach))
+            {
+                return false;
+            }
+
+            GeoVector3 off = moved.Subtract(along.Multiply(moved.DotProduct(along) / (reach * reach)));
+            return off.Length > FlatSlack;
         }
 
         /// <summary>

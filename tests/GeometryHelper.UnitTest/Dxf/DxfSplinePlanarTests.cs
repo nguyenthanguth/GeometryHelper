@@ -242,17 +242,82 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AOffsetOfASplineThatNowCarriesANormal_IsTheOffsetItWasToTheBit()
+        public void ASplineWhoseNormalIsUnitOnlyToTheLastDigits_IsOffsetByTheNormalDividedByItsLength_AsAFilesWasAlways()
         {
-            // The offset of this tilted plane started at (0.73367398206677781, -4.8911598804451852, 0.73367398206677781) before
-            // the spline carried a normal of its own; the normal it carries is the one the offset found, not one divided again.
-            DxfSpline spline = Controlled(P3(0, 0, 0), P3(10, 3, 10), P3(20, 5, 20), P3(7, 10, 7));
+            // The normal of this tilted plane, (-0.7071067811865475, 0, 0.7071067811865475), is 1 less 2E-16 long: read back from
+            // a file (here its own text), its offset divides it by its length, and starts at Y -4.8911598804451843, where the
+            // normal undivided gave ...852. The offset of a spline of no normal at all started at ...852.
+            DxfSpline made = Controlled(P3(0, 0, 0), P3(10, 3, 10), P3(20, 5, 20), P3(7, 10, 7));
+            var db = new DxfDatabase("AC1032");
+            db.ModelSpace.AppendEntity(made);
+            var read = db.ModelSpace.OfType<DxfSpline>().Single();
+            DxfSpline file = DxfDatabase.Parse(db.ToText()).ModelSpace.OfType<DxfSpline>().Single();
 
-            GeoPoint3 start = OffsetStart(spline);
+            foreach (DxfSpline spline in new[] { read, file })
+            {
+                GeoPoint3 start = OffsetStart(spline);
 
-            Assert.Equal(0.73367398206677781, start.X);
-            Assert.Equal(-4.8911598804451852, start.Y);
-            Assert.Equal(0.73367398206677781, start.Z);
+                Assert.Equal(0.73367398206677781, start.X);
+                Assert.Equal(-4.8911598804451843, start.Y);
+                Assert.Equal(0.73367398206677781, start.Z);
+            }
+        }
+
+        [Fact]
+        public void AZigzagOfNoNetArea_InAWallOrATiltedPlane_IsOffsetInItsPlane_WhereItThrewBeforeItCarriedANormal()
+        {
+            // The sum round (0, 0, 0), (10, 0, 10), (20, 0, 0), (30, 0, 10) has no area, so no plane was told and the offset
+            // threw "does not lie in one plane"; so did the z = x / 2 zigzag. They carry their plane's normal now and offset in it.
+            DxfSpline wall = Controlled(P3(0, 0, 0), P3(10, 0, 10), P3(20, 0, 0), P3(30, 0, 10));
+            DxfSpline tilted = Controlled(P3(0, 0, 0), P3(10, 10, 5), P3(20, 0, 10), P3(30, 10, 15));
+
+            GeoPoint3 inWall = OffsetStart(wall);
+            Assert.Equal(-3.5355339059327378, inWall.X, 9);
+            Assert.Equal(0.0, inWall.Y, 9);
+            Assert.Equal(3.5355339059327378, inWall.Z, 9);
+
+            GeoPoint3 inTilt = OffsetStart(tilted);
+            Assert.Equal(2.98142396999972, inTilt.X, 9);
+            Assert.Equal(-3.72677996249965, inTilt.Y, 9);
+            Assert.Equal(1.49071198499986, inTilt.Z, 9);
+        }
+
+        [Fact]
+        public void AControlPointMovedOntoTheLineOfTheOthers_MakesTheSplineStraight_AsAFreshOneIs()
+        {
+            // (0, 0), (10, 0), (20, 5), (30, 0) with the third moved to (20, 0): all four on a line, 70 24 as a spline made of
+            // them is, not the 8 it had.
+            DxfSpline spline = Controlled(P3(0, 0, 0), P3(10, 0, 0), P3(20, 5, 0), P3(30, 0, 0));
+            Assert.Equal(8, Flags(spline));
+
+            spline.SetControlPointAt(2, P3(20, 0, 0));
+
+            Assert.Equal(Flags(Controlled(P3(0, 0, 0), P3(10, 0, 0), P3(20, 0, 0), P3(30, 0, 0))), Flags(spline));
+            Assert.Equal(24, Flags(spline));
+        }
+
+        [Fact]
+        public void ControlPointsMovedTwentyTimesByAFewTenthsOfTheSlack_EndWithTheFlagsAndNormalOfASplineMadeOfThem()
+        {
+            // The first two points move alternately, each time 0.9E-10 higher above the floor than the last, so that the plane
+            // through the first three tilts by a little each time. Settled from all the points at the last move, as a fresh
+            // spline is, the flags and the normal are those of one made of the points they end at, not the stale (0, 0, 1).
+            DxfSpline spline = Controlled(P3(0, 0, 0), P3(10, 10, 0), P3(20, 0, 0), P3(30, 10, 0));
+
+            for (int i = 1; i <= 20; i++)
+            {
+                spline.SetControlPointAt(i % 2, P3(i % 2 == 0 ? 0 : 10, i % 2 == 0 ? 0 : 10, i * 0.9E-10));
+            }
+
+            DxfSpline fresh = Controlled(spline.ControlPoints.ToArray());
+            Assert.Equal(Flags(fresh), Flags(spline));
+            double[] want = Normal(fresh);
+            double[] have = Normal(spline);
+
+            for (int axis = 0; axis < 3; axis++)
+            {
+                Assert.Equal(want[axis], have[axis], 14);
+            }
         }
 
         [Fact]
