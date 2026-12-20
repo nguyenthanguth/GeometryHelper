@@ -297,9 +297,19 @@ namespace GeometryHelper.Dwg
             _object.Add(100, "AcDbSpline");
             List<GeoPoint3> shape = controlPoints.Count > 0 ? controlPoints : fitPoints;
 
-            if (Finite(shape) && DxfCurveTools.TryPlane(shape, default(GeoVector3), out GeoVector3 normal))
+            if (
+                Finite(shape)
+                && DxfCurveTools.TryPlane(
+                    shape,
+                    default(GeoVector3),
+                    DxfCurveTools.AutoCadSlack,
+                    true,
+                    out GeoVector3 normal,
+                    out bool straight
+                )
+            )
             {
-                flags |= 8;
+                flags |= straight ? 8 | 16 : 8;
                 _object.AddPoint(210, new[] { normal.X, normal.Y, normal.Z });
             }
             else if (Finite(shape) && FarApart(shape))

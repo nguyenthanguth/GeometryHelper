@@ -182,7 +182,6 @@ namespace GeometryHelper.Dxf
                     value.KnotParam,
                     nameof(value)
                 );
-                SettlePlane();
             }
         }
 
@@ -956,7 +955,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the spline does not lie in one plane, or has no data that make a spline.</exception>
         public override IReadOnlyList<DxfCurve> GetOffsetCurves(double offsetDist)
         {
-            if (!DxfCurveTools.TryPlane(NurbsData.GetControlPoints(), Direction(210), out GeoVector3 normal))
+            if (!TryPlane(NurbsData.GetControlPoints(), out GeoVector3 normal))
             {
                 throw new InvalidOperationException(
                     "A spline that does not lie in one plane has no side to be offset to: give the plane's normal."
@@ -1371,7 +1370,6 @@ namespace GeometryHelper.Dxf
                 parameters,
                 parameter
             );
-            SettlePlane();
         }
 
         /// <summary>
@@ -2064,7 +2062,7 @@ namespace GeometryHelper.Dxf
             }
 
             bool closed = Closed && world[0].IsEqualTo(world[world.Count - 1], Tolerance.Default) && world.Count > 2;
-            bool flat = DxfCurveTools.TryPlane(NurbsData.GetControlPoints(), Direction(210), out GeoVector3 normal);
+            bool flat = TryPlane(NurbsData.GetControlPoints(), out GeoVector3 normal);
             int count = closed && !keepLast ? world.Count - 1 : world.Count;
             DxfCurve result;
 

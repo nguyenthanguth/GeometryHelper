@@ -52,7 +52,7 @@ namespace GeometryHelper.Dxf
 
         // How far from a plane or a line AutoCAD 2021 took the points of a spline to lie in it: its SPLINE through (0, 0), (10, 10),
         // (20, 0) and (30, 10, z) was saved 70 1064 for a z of 1E-10 and 70 1056 for 2E-10, its control vertices the same (70 8 and 0).
-        private const double FlatSlack = 1E-10;
+        private const double FlatSlack = DxfCurveTools.AutoCadSlack;
 
         // The points of Tolerance.Default and the angle within which a seam runs on in one direction: AutoCAD 2021 wrote the
         // flag 2 on its closed splines whose seams turn by 4E-16 of a radian at most, and not on one turned by a hundred-millionth
@@ -101,11 +101,15 @@ namespace GeometryHelper.Dxf
 
         private static readonly IReadOnlyCollection<int> FitCodes = Array.AsReadOnly(new[] { 11, 21, 31 });
 
+        private static readonly IReadOnlyCollection<int> NormalCodes = Array.AsReadOnly(new[] { 210, 220, 230 });
+
         private static readonly IReadOnlyCollection<int> KnotCodes = Array.AsReadOnly(new[] { 40 });
 
         private static readonly IReadOnlyCollection<int> WeightCodes = Array.AsReadOnly(new[] { 41 });
 
         private static readonly GeoVector3 None = new GeoVector3(0.0, 0.0, 0.0);
+
+        private static readonly DxfTypedValue[] NoGroups = new DxfTypedValue[0];
 
         /// <summary>
         /// Initializes a spline of degree 3 with no points, as AutoCAD's <c>new Spline()</c>, on layer 0 in no file; give it its
@@ -421,7 +425,7 @@ namespace GeometryHelper.Dxf
 
                 WritePoints(10, ControlCodes, written, 73);
                 TakeFitOut();
-                SettlePlane();
+                SettlePlane(value);
             }
         }
 
@@ -600,13 +604,13 @@ namespace GeometryHelper.Dxf
                 | (closed || meet ? 1 : 0)
                 | (periodic || smooth ? 2 : 0)
                 | (rational ? 4 : 0);
-            SetInt(70, flags, 0);
+            var normal = new List<KeyValuePair<int, string>>();
+            WritePlane(PlaneGroups(points, flags, normal), normal);
             SetInt(71, degree, 3);
             WriteNumbers(40, KnotCodes, knotList, 72);
             WriteNumbers(41, WeightCodes, weightList, -1);
             WritePoints(10, ControlCodes, written, 73);
             RemoveFitData();
-            SettlePlane();
         }
 
         /// <summary>
@@ -778,7 +782,36 @@ namespace GeometryHelper.Dxf
             points[index] = Point(10, point, points[index], nameof(point));
             WritePoints(10, ControlCodes, points, 73);
             TakeFitOut();
-            SettlePlane();
+
+            if (!KeepsItsPlane(points, index, point))
+            {
+                SettlePlane(Read(points));
+            }
+        }
+
+        /// <summary>
+        /// Whether a spline the record says lies in a plane (flag 8, not 16) with the normal it gives still lies in it, within
+        /// <see cref="FlatSlack"/>, with a control point moved to <paramref name="point"/>: that point is on the plane through
+        /// another control point, which is read of all of them for nothing else. A move that leaves the plane, or a record of
+        /// none, is settled from all the points.
+        /// </summary>
+        private bool KeepsItsPlane(List<List<KeyValuePair<int, string>>> points, int index, GeoPoint3 point)
+        {
+            GeoVector3 normal = Direction(210);
+            double length = normal.Length;
+
+            if (
+                (GetInt(70, 0) & (PlanarFlag | LinearFlag)) != PlanarFlag
+                || points.Count < 2
+                || !(length > 0.0)
+                || double.IsInfinity(length)
+            )
+            {
+                return false;
+            }
+
+            GeoPoint3 other = Read(new List<List<KeyValuePair<int, string>>> { points[index == 0 ? 1 : 0] })[0];
+            return Math.Abs(other.GetVectorTo(point).DotProduct(normal)) <= FlatSlack * length;
         }
 
         /// <summary>
@@ -1041,185 +1074,101 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives the record what AutoCAD 2021 writes of the plane its points lie in, as it writes it each time they are given: the
-        /// flag 8 of group 70 and the normal (210) where the control points and the fit points all lie in one plane, within 1E-10,
-        /// and the flag 16 as well where they lie on one line; neither where they do not, the normal taken out. Its SPLINE through
-        /// (0, -20), (10, -10), (20, -20) and (30, -10) was saved 70 1064 with the normal (0, 0, 1), where the library saved 1056.
-        /// A normal the record has that the points still lie square to is kept, to the bit.
+        /// The flags 8 and 16 of group 70 and the normal (210, 220, 230) AutoCAD 2021 writes of the plane the points of a spline lie
+        /// in, as it writes them each time the points are given: the flag 8 and the normal where they all lie in one plane, within
+        /// 1E-10, and the flag 16 as well where they lie on one line; neither where they do not, the normal taken out. Its SPLINE
+        /// through (0, -20), (10, -10), (20, -20) and (30, -10) was saved 70 1064 with the normal (0, 0, 1), where the library
+        /// saved 1056. A normal the record has that the points still lie square to is kept. The flags go in <paramref name="flags"/>,
+        /// which is returned; the three groups of the normal, or of their going, are added to <paramref name="groups"/> where they
+        /// differ from the record's.
         /// </summary>
-        private void SettlePlane()
+        private int PlaneGroups(IReadOnlyList<GeoPoint3> points, int flags, List<KeyValuePair<int, string>> groups)
         {
-            var points = new List<GeoPoint3>(RecordPoints);
-            points.AddRange(Read(Points(11)));
-            GeoVector3 normal;
-            bool planar = TryFlat(points, Direction(210), out normal, out bool linear);
-            int flags = GetInt(70, 0);
-            int settled = (flags & ~(PlanarFlag | LinearFlag)) | (planar ? PlanarFlag : 0) | (linear ? LinearFlag : 0);
-            var groups = new List<KeyValuePair<int, string>>();
+            // The groups 210, 220 and 230 as the record has them, found in one pass over it; a record not flagged planar is
+            // taken to have none, and gives a spline of new points its normal without the pass.
+            var held = new string[3];
+            var number = new double[3];
 
-            if (settled != flags)
+            foreach (DxfTypedValue group in (GetInt(70, 0) & PlanarFlag) != 0 ? GetOwnGroups(0) : NoGroups)
             {
-                groups.Add(new KeyValuePair<int, string>(70, settled.ToString(CultureInfo.InvariantCulture)));
+                int axis =
+                    group.TypeCode == 210 ? 0
+                    : group.TypeCode == 220 ? 1
+                    : group.TypeCode == 230 ? 2
+                    : -1;
+
+                if (axis >= 0 && held[axis] == null)
+                {
+                    held[axis] = group.Value;
+                    Numbers.TryRead(group.Value, out number[axis]);
+                }
             }
 
+            bool planar = DxfCurveTools.TryPlane(
+                points,
+                new GeoVector3(number[0], number[1], number[2]),
+                FlatSlack,
+                true,
+                out GeoVector3 normal,
+                out bool linear
+            );
             double[] axes = { normal.X + 0.0, normal.Y + 0.0, normal.Z + 0.0 };
+
+            bool differs = false;
 
             for (int i = 0; i < axes.Length; i++)
             {
-                int code = 210 + 10 * i;
+                differs |= planar ? held[i] == null || !Same(axes[i], number[i]) : held[i] != null;
+            }
 
-                if (!planar)
+            if (differs)
+            {
+                for (int i = 0; i < axes.Length; i++)
                 {
-                    if (GetString(code) != null)
-                    {
-                        groups.Add(new KeyValuePair<int, string>(code, null));
-                    }
-                }
-                else if (GetString(code) == null || !Same(axes[i], GetDouble(code, 0.0)))
-                {
-                    groups.Add(new KeyValuePair<int, string>(code, Numbers.Exact(axes[i])));
+                    groups.Add(new KeyValuePair<int, string>(210 + 10 * i, planar ? Numbers.Exact(axes[i]) : null));
                 }
             }
 
-            SetGroups(groups.ToArray());
+            return (flags & ~(PlanarFlag | LinearFlag)) | (planar ? PlanarFlag : 0) | (linear ? LinearFlag : 0);
+        }
+
+        /// <summary>Writes the flags of group 70 where they differ from the record's and the groups of the normal as <see cref="PlaneGroups"/> gives them, the normal in one writing.</summary>
+        private void WritePlane(int flags, List<KeyValuePair<int, string>> normal)
+        {
+            if (flags != GetInt(70, 0))
+            {
+                SetInt(70, flags, 0);
+            }
+
+            if (normal.Count > 0 && normal[0].Value != null)
+            {
+                ReplaceGroups(0, NormalCodes, normal.ToArray());
+            }
+            else
+            {
+                SetGroups(normal.ToArray());
+            }
+        }
+
+        /// <summary>Settles the flags and the normal of a spline whose control points were given, as <see cref="PlaneGroups"/> says.</summary>
+        private void SettlePlane(IReadOnlyList<GeoPoint3> points)
+        {
+            var normal = new List<KeyValuePair<int, string>>();
+            WritePlane(PlaneGroups(points, GetInt(70, 0), normal), normal);
         }
 
         /// <summary>
-        /// Whether points lie in one plane within <see cref="FlatSlack"/> of it, and so the normal of that plane, as AutoCAD 2021
-        /// gives it: the one given where the points lie square to it, otherwise that of the plane through the first point, the
-        /// point farthest from it and the point farthest from their line, turned to the side its largest part is above nought
-        /// on (0, 0, 1 for a plane of the floor, (0, 1, 0) and (1, 0, 0) for the walls). Points on one line lie in a plane
-        /// too, <paramref name="linear"/> set: the floor's (0, 0, 1) for a level line, (1, 0, 0) for a plumb one and the
-        /// vertical plane through it for another, its normal the line's direction turned a quarter turn about Z. False, and
-        /// (0, 0, 1), for none, one, all within <see cref="FlatSlack"/> of one point, or any not finite.
+        /// Whether the control points lie in a plane, and its normal, for the offsets, the area and the flattening of the spline:
+        /// its own normal (210) where they lie square to it, else that of the plane they lie in, as
+        /// <see cref="DxfCurveTools.TryPlane(IReadOnlyList{GeoPoint3}, GeoVector3, out GeoVector3)"/> gives it. A straight spline
+        /// (flag 16) is given the plane through it nearest the floor, as before the library wrote AutoCAD's vertical one in 210.
         /// </summary>
-        private static bool TryFlat(
-            IReadOnlyList<GeoPoint3> points,
-            GeoVector3 given,
-            out GeoVector3 normal,
-            out bool linear
-        )
-        {
-            normal = new GeoVector3(0.0, 0.0, 1.0);
-            linear = false;
-
-            if (points.Count == 0)
-            {
-                return false;
-            }
-
-            foreach (GeoPoint3 point in points)
-            {
-                if (!point.IsValid)
-                {
-                    return false;
-                }
-            }
-
-            GeoPoint3 first = points[0];
-            GeoVector3 along = default(GeoVector3);
-            double reach = 0.0;
-
-            foreach (GeoPoint3 point in points)
-            {
-                GeoVector3 d = first.GetVectorTo(point);
-
-                if (d.Length > reach)
-                {
-                    reach = d.Length;
-                    along = d;
-                }
-            }
-
-            if (!(reach > FlatSlack) || double.IsInfinity(reach))
-            {
-                return false;
-            }
-
-            GeoVector3 direction = along.Divide(reach);
-            GeoVector3 side = default(GeoVector3);
-            double wide = 0.0;
-
-            foreach (GeoPoint3 point in points)
-            {
-                GeoVector3 d = first.GetVectorTo(point);
-                GeoVector3 off = d.Subtract(direction.Multiply(d.DotProduct(direction)));
-
-                if (off.Length > wide)
-                {
-                    wide = off.Length;
-                    side = off;
-                }
-            }
-
-            if (wide <= FlatSlack)
-            {
-                linear = true;
-
-                if (
-                    given.Length > 0.0
-                    && Math.Abs(given.Divide(given.Length).DotProduct(direction)) * reach <= FlatSlack
-                )
-                {
-                    normal = given.Divide(given.Length);
-                }
-                else if (Math.Abs(along.Z) <= FlatSlack)
-                {
-                    normal = new GeoVector3(0.0, 0.0, 1.0);
-                }
-                else if (Math.Sqrt(along.X * along.X + along.Y * along.Y) <= FlatSlack)
-                {
-                    normal = new GeoVector3(1.0, 0.0, 0.0);
-                }
-                else
-                {
-                    normal = new GeoVector3(-along.Y, along.X, 0.0).Normalize();
-                }
-
-                return true;
-            }
-
-            GeoVector3 across = direction.CrossProduct(side);
-
-            if (!(across.Length > 0.0) || double.IsInfinity(across.Length))
-            {
-                return false;
-            }
-
-            across = across.Divide(across.Length);
-
-            if (given.Length > 0.0 && Lies(points, first, given.Divide(given.Length)))
-            {
-                normal = given.Divide(given.Length);
-                return true;
-            }
-
-            if (!Lies(points, first, across))
-            {
-                return false;
-            }
-
-            double lead =
-                Math.Abs(across.X) >= Math.Abs(across.Y) && Math.Abs(across.X) >= Math.Abs(across.Z) ? across.X
-                : Math.Abs(across.Y) >= Math.Abs(across.Z) ? across.Y
-                : across.Z;
-            normal = lead < 0.0 ? across.Multiply(-1.0) : across;
-            return true;
-        }
-
-        /// <summary>Whether every point is within <see cref="FlatSlack"/> of the plane through a point and square to a unit normal.</summary>
-        private static bool Lies(IReadOnlyList<GeoPoint3> points, GeoPoint3 through, GeoVector3 normal)
-        {
-            foreach (GeoPoint3 point in points)
-            {
-                if (!(Math.Abs(through.GetVectorTo(point).DotProduct(normal)) <= FlatSlack))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
+        private bool TryPlane(IReadOnlyList<GeoPoint3> points, out GeoVector3 normal) =>
+            DxfCurveTools.TryPlane(
+                points,
+                (GetInt(70, 0) & LinearFlag) != 0 ? default(GeoVector3) : Direction(210),
+                out normal
+            );
 
         /// <summary>
         /// The points of the curve of the control points at each of its knots from its start to its end, a knot standing more
@@ -1422,7 +1371,7 @@ namespace GeometryHelper.Dxf
                     return 0.0;
                 }
 
-                if (!DxfCurveTools.TryPlane(nurbs.ControlPoints, Direction(210), out GeoVector3 normal))
+                if (!TryPlane(nurbs.ControlPoints, out GeoVector3 normal))
                 {
                     return 0.0;
                 }

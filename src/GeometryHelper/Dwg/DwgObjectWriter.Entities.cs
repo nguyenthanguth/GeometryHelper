@@ -655,7 +655,7 @@ namespace GeometryHelper.Dwg
 
             _data.BitDouble(text.Double(40));
             _data.BitShort(text.Int(71, 1));
-            _data.BitShort(text.Int(72, 1));
+            _data.BitShort(text.Int(72, 5));
 
             // The extents of the text: a DXF of AutoCAD gives them for a leader's annotation as the leader's box (40, 41).
             double extentsHeight = text.Double(43);

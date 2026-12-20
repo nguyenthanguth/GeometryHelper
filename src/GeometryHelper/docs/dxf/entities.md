@@ -173,7 +173,10 @@ are settled each time the points are given (the constructor, `SetNurbsData`, `Nu
 `SetControlPointAt` and the fit-point edits), as AutoCAD's SPLINEDIT settles them: a vertex moved within the plane keeps
 them, moved out of it takes the flag and the normal out. A spline read from a file keeps its flags until its points are
 edited, and a normal it has is kept while the points lie square to it. The normal of a plane off the floor and the walls
-is turned to the side its largest part is above nought on, where AutoCAD's turns with the order of the points.
+is turned to the side its largest part is above nought on (`z` before `y` before `x` where they are equal), where AutoCAD's
+turns with the order of the points. Offsets, area and flattening take the plane as they always did, so the flags change
+none of them; a straight spline (flag 16) is offset in the plane through it nearest the floor, not in the vertical plane
+its normal names. A spline read from a DWG is flagged by the same rule.
 
 ### Fit data
 

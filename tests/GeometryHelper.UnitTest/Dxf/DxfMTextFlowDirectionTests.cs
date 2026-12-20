@@ -1,4 +1,7 @@
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using Xunit;
 
@@ -71,6 +74,36 @@ namespace GeometryHelper.UnitTest.Dxf
             mtext.FlowDirection = DxfFlowDirection.ByStyle;
 
             Assert.Equal(new[] { "5" }, Values72(mtext));
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        [InlineData("AC1021")]
+        [InlineData("AC1024")]
+        [InlineData("AC1027")]
+        [InlineData("AC1032")]
+        public void TheDirectionOfAnMTextWithoutTheGroup_AndOfOneWithLeftToRight_SurvivesADwg(string version)
+        {
+            // The DWG writer gave a missing group 72 the value 1 where AutoCAD reads it as 5: an MTEXT set to ByStyle, which
+            // writes no group, came back left to right.
+            var db = new DxfDatabase(version);
+            var byStyle = new DxfMText { Contents = "by style", TextHeight = 2.5 };
+            var leftToRight = new DxfMText { Contents = "left to right", TextHeight = 2.5 };
+            db.ModelSpace.AppendEntity(byStyle);
+            db.ModelSpace.AppendEntity(leftToRight);
+            byStyle.FlowDirection = DxfFlowDirection.ByStyle;
+            leftToRight.FlowDirection = DxfFlowDirection.LeftToRight;
+            Assert.Empty(Values72(byStyle));
+
+            var stream = new MemoryStream();
+            DwgWriter.Write(db, stream, version);
+            stream.Position = 0;
+            DxfDatabase after = DwgReader.Open(stream);
+
+            Dictionary<string, DxfMText> read = after.ModelSpace.OfType<DxfMText>().ToDictionary(m => m.Text);
+            Assert.Equal(DxfFlowDirection.ByStyle, read["by style"].FlowDirection);
+            Assert.Equal(DxfFlowDirection.LeftToRight, read["left to right"].FlowDirection);
         }
 
         [Fact]

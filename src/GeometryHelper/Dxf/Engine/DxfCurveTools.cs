@@ -18,9 +18,32 @@ namespace GeometryHelper.Dxf
         /// to tell: none, one, all within the point tolerance of the first, or any not finite; and for points so far apart
         /// that their sums run past the largest double. On false the normal is (0, 0, 1).
         /// </summary>
-        internal static bool TryPlane(IReadOnlyList<GeoPoint3> points, GeoVector3 preferred, out GeoVector3 normal)
+        internal static bool TryPlane(IReadOnlyList<GeoPoint3> points, GeoVector3 preferred, out GeoVector3 normal) =>
+            TryPlane(points, preferred, Tolerance.Default.EqualPoint, false, out normal, out _);
+
+        /// <summary>The distance from a plane or a line within which AutoCAD 2021 took the points of a spline to lie in it.</summary>
+        internal const double AutoCadSlack = 1E-10;
+
+        /// <summary>
+        /// As <see cref="TryPlane(IReadOnlyList{GeoPoint3}, GeoVector3, out GeoVector3)"/>, of a slack of its own and, where
+        /// <paramref name="asAutoCad"/> is set, the way AutoCAD 2021 flags a spline: points on one line within the slack are
+        /// <paramref name="linear"/> and lie in the plane AutoCAD gives them (the normal preferred where it is square to the
+        /// line; else (0, 0, 1) for a level line, (1, 0, 0) for a plumb one, and for a sloped one the vertical plane through it,
+        /// its normal the line's direction turned a quarter turn about Z), and where the sum round the points gives no plane
+        /// (a zigzag of no net area, as (0, 0), (10, 10), (20, 0), (30, 10) is, in a wall) the plane is taken through the first
+        /// point, the farthest from it and the farthest from their line. Not set, the points are never <paramref name="linear"/>
+        /// and the result is that of the three-argument form, to the bit.
+        /// </summary>
+        internal static bool TryPlane(
+            IReadOnlyList<GeoPoint3> points,
+            GeoVector3 preferred,
+            double slack,
+            bool asAutoCad,
+            out GeoVector3 normal,
+            out bool linear
+        )
         {
-            double slack = Tolerance.Default.EqualPoint;
+            linear = false;
             normal = new GeoVector3(0.0, 0.0, 1.0);
 
             if (points.Count == 0)
@@ -56,9 +79,39 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            // The point farthest from the line through the first and the farthest: on the line, within the slack, or the third
+            // point of the plane.
+            GeoVector3 side = default(GeoVector3);
+            double wide = 0.0;
+
+            if (asAutoCad)
+            {
+                foreach (GeoPoint3 p in points)
+                {
+                    GeoVector3 d = o.GetVectorTo(p);
+                    GeoVector3 off = d.Subtract(u.Multiply(d.DotProduct(u)));
+
+                    if (off.Length > wide)
+                    {
+                        wide = off.Length;
+                        side = off;
+                    }
+                }
+
+                linear = wide <= slack;
+            }
+
             if (preferred.IsValid && Unit(preferred, out GeoVector3 given) && Within(points, given, slack))
             {
-                normal = given;
+                // A normal of unit length to the last digits is given back as it is, so that one written of a plane's own is
+                // not turned by a bit on its way back.
+                normal = Math.Abs(preferred.Length - 1.0) <= 1E-14 ? preferred : given;
+                return true;
+            }
+
+            if (linear)
+            {
+                normal = AutoCadLineNormal(along, slack);
                 return true;
             }
 
@@ -112,7 +165,34 @@ namespace GeometryHelper.Dxf
                 return true;
             }
 
+            if (asAutoCad && Unit(u.CrossProduct(side), out GeoVector3 through) && Within(points, through, slack))
+            {
+                normal = Upward(through);
+                return true;
+            }
+
             return false;
+        }
+
+        /// <summary>
+        /// The normal AutoCAD 2021 gave points on a line, as measured: (0, 0, 1) for a line level within the slack, (1, 0, 0) for
+        /// one plumb within it, and for another the line's direction turned a quarter turn about Z, the vertical plane through it.
+        /// </summary>
+        private static GeoVector3 AutoCadLineNormal(GeoVector3 along, double slack)
+        {
+            if (Math.Abs(along.Z) <= slack)
+            {
+                return new GeoVector3(0.0, 0.0, 1.0);
+            }
+
+            double run = Math.Sqrt(along.X * along.X + along.Y * along.Y);
+
+            if (run <= slack)
+            {
+                return new GeoVector3(1.0, 0.0, 0.0);
+            }
+
+            return new GeoVector3(-along.Y / run, along.X / run, 0.0);
         }
 
         /// <summary>

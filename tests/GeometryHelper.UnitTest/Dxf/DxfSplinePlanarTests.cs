@@ -223,6 +223,103 @@ namespace GeometryHelper.UnitTest.Dxf
             AssertNormal(0, 0, -1, spline);
         }
 
+        private static GeoPoint3 OffsetStart(DxfSpline spline) =>
+            ((DxfSpline)spline.GetOffsetCurves(5.0)[0]).NurbsData.GetControlPoints()[0];
+
+        [Fact]
+        public void ASplineInAPlaneOf45Degrees_IsOffsetToTheSideItWasBeforeItCarriedANormal()
+        {
+            // The plane x = z, its normal along (1, 0, -1): the two parts of it are equal and the library turns it to the side
+            // z is above nought on, as it does for the offset of a spline of no flag. Offset 5 starts at (0, -5, 0).
+            DxfSpline spline = Controlled(P3(0, 0, 0), P3(10, 0, 10), P3(20, 5, 20), P3(0, 10, 0));
+
+            Assert.Equal(8, Flags(spline));
+            AssertNormal(-Math.Sqrt(0.5), 0, Math.Sqrt(0.5), spline);
+            GeoPoint3 start = OffsetStart(spline);
+            Assert.Equal(0.0, start.X, 9);
+            Assert.Equal(-5.0, start.Y, 9);
+            Assert.Equal(0.0, start.Z, 9);
+        }
+
+        [Fact]
+        public void AOffsetOfASplineThatNowCarriesANormal_IsTheOffsetItWasToTheBit()
+        {
+            // The offset of this tilted plane started at (0.73367398206677781, -4.8911598804451852, 0.73367398206677781) before
+            // the spline carried a normal of its own; the normal it carries is the one the offset found, not one divided again.
+            DxfSpline spline = Controlled(P3(0, 0, 0), P3(10, 3, 10), P3(20, 5, 20), P3(7, 10, 7));
+
+            GeoPoint3 start = OffsetStart(spline);
+
+            Assert.Equal(0.73367398206677781, start.X);
+            Assert.Equal(-4.8911598804451852, start.Y);
+            Assert.Equal(0.73367398206677781, start.Z);
+        }
+
+        [Fact]
+        public void APlaneAMillionFromTheOrigin_IsTakenWithinTheSameTenthOfANanometre()
+        {
+            // AutoCAD (ghsp2, the tilted z = x / 2 and the floor, each shifted by 1E6 in X, Y and Z): flat for exact points,
+            // not for a fourth point 1E-9 off the plane, so the slack is not relative to the size of the coordinates.
+            DxfSpline flat = Controlled(
+                P3(1E6, 1E6, 1E6),
+                P3(1E6 + 10, 1E6 + 10, 1E6 + 5),
+                P3(1E6 + 20, 1E6, 1E6 + 10),
+                P3(1E6 + 30, 1E6 + 10, 1E6 + 15)
+            );
+            DxfSpline off = Controlled(
+                P3(1E6, 1E6, 1E6),
+                P3(1E6 + 10, 1E6 + 10, 1E6 + 5),
+                P3(1E6 + 20, 1E6, 1E6 + 10),
+                P3(1E6 + 30, 1E6 + 10, 1E6 + 15 + 1E-8)
+            );
+
+            Assert.Equal(8, Flags(flat));
+            Assert.Equal(0, Flags(off));
+            Assert.False(HasNormal(off));
+        }
+
+        [Fact]
+        public void AStraightSplineOnASlope_IsOffsetInThePlaneNearestTheFloor_ThoughItsNormalIsAutoCADsVerticalOne()
+        {
+            // From (0, 0, 0) to (30, 0, 15): the flags 8 and 16, the normal AutoCAD wrote for such a line, (0, 1, 0); offset 5
+            // starts at (0, -5, 0), the plane through the line nearest the floor, as before the normal was written.
+            var line = new DxfSpline(
+                1,
+                false,
+                false,
+                false,
+                new[] { P3(0, 0, 0), P3(30, 0, 15) },
+                new[] { 0.0, 0, 1, 1 },
+                null,
+                1E-10,
+                1E-10
+            );
+            DxfSpline fitted = Fitted(P3(0, 0, 0), P3(10, 0, 5), P3(20, 0, 10), P3(30, 0, 15));
+
+            Assert.Equal(24, Flags(line));
+            AssertNormal(0, 1, 0, line);
+            Assert.Equal(1080, Flags(fitted));
+
+            foreach (DxfSpline spline in new[] { line, fitted })
+            {
+                GeoPoint3 start = OffsetStart(spline);
+                Assert.Equal(0.0, start.X, 9);
+                Assert.Equal(-5.0, start.Y, 9);
+                Assert.Equal(0.0, start.Z, 9);
+            }
+        }
+
+        [Fact]
+        public void AZigzagInAWall_IsFlatByTheThreePointsOfItsPlane_WhereTheSumRoundItIsNought()
+        {
+            // The sum round (0, 0), (10, 10), (20, 0), (30, 10) has no area, so no normal: the plane is taken through the first
+            // point, the farthest from it and the farthest from their line, here in the wall of X and Z.
+            DxfSpline spline = Controlled(P3(0, 0, 0), P3(10, 0, 10), P3(20, 0, 0), P3(30, 0, 10));
+
+            Assert.Equal(8, Flags(spline));
+            AssertNormal(0, 1, 0, spline);
+        }
+
         /// <summary>The R2018 file of ezdxf holding a spline F00 of fit points alone, the zigzag, of the flags, its normal flipped where asked.</summary>
         private static string FileWith(int flags, bool flipped)
         {
