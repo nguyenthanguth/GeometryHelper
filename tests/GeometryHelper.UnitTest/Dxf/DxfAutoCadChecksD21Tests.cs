@@ -321,7 +321,9 @@ namespace GeometryHelper.UnitTest.Dxf
         public void ASplineGivenNurbsData_IsWrittenClosedOnlyWhereItsEndsMeet_AndWithTheFlag2OnlyWhereItsSeamIsSmooth()
         {
             // AutoCAD writes the flag 2 on a closed spline whose seam runs on smoothly (11, 1067) and not on one with a corner there
-            // (its 1065 of 17l, turning by 114 degrees): an open cubic stays open, a cubic closed round a corner is written 1.
+            // (its 1065 of 17l, turning by 114 degrees): an open cubic stays open, a cubic closed round a corner is written 1. The
+            // points lie in the floor, so the flag 8 of a planar spline is with them, as AutoCAD 2021 wrote it for such a spline
+            // in the ghsp2 run (its DXFOUT of an entmade spline of 70 0: 8).
             var open = new DxfSpline(
                 3,
                 false,
@@ -333,7 +335,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 1E-10,
                 1E-9
             );
-            Assert.Equal("0", Flags(open));
+            Assert.Equal("8", Flags(open));
 
             var corner = new DxfSpline(
                 3,
@@ -346,7 +348,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 1E-10,
                 1E-9
             );
-            Assert.Equal("1", Flags(corner));
+            Assert.Equal("9", Flags(corner));
             Assert.True(corner.Closed);
         }
 

@@ -1046,13 +1046,16 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets which way the lines follow one another (group 72), as AutoCAD's <c>FlowDirection</c>;
-        /// <see cref="DxfFlowDirection.LeftToRight"/> where the record gives none.
+        /// <see cref="DxfFlowDirection.ByStyle"/> where the record gives none, as AutoCAD 2021 reads an MTEXT with no group 72
+        /// (its entget of one from a file or <c>entmake</c> gives 72 5). Setting the direction the record is read as writes
+        /// nothing; <see cref="DxfFlowDirection.LeftToRight"/> set on a record with no group 72 writes <c>72 1</c>, as AutoCAD
+        /// writes it on the MTEXT of a LEADER.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the direction set is not one of AutoCAD's, 0 to 5.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased.</exception>
         public DxfFlowDirection FlowDirection
         {
-            get => (DxfFlowDirection)WholeNumber(72, 1);
+            get => (DxfFlowDirection)WholeNumber(72, 5);
             set
             {
                 if (value == FlowDirection)
@@ -1069,7 +1072,7 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                SetWhole(72, (int)value, 1);
+                SetWhole(72, (int)value, 5);
             }
         }
 

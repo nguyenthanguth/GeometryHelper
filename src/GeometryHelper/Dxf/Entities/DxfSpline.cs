@@ -46,6 +46,14 @@ namespace GeometryHelper.Dxf
         // The flags of how fit points are given their parameters, which go with the fit data.
         private const int FitKinds = FitMade | FitBySquareRoot | FitByStep | FitAtKnots;
 
+        // The flags of group 70 AutoCAD 2021 gives a spline whose points lie in one plane (8), and on one line (16 with it).
+        private const int PlanarFlag = 8;
+        private const int LinearFlag = 16;
+
+        // How far from a plane or a line AutoCAD 2021 took the points of a spline to lie in it: its SPLINE through (0, 0), (10, 10),
+        // (20, 0) and (30, 10, z) was saved 70 1064 for a z of 1E-10 and 70 1056 for 2E-10, its control vertices the same (70 8 and 0).
+        private const double FlatSlack = 1E-10;
+
         // The points of Tolerance.Default and the angle within which a seam runs on in one direction: AutoCAD 2021 wrote the
         // flag 2 on its closed splines whose seams turn by 4E-16 of a radian at most, and not on one turned by a hundred-millionth
         // of a degree, 1.75E-10 (its 17-x).
@@ -413,6 +421,7 @@ namespace GeometryHelper.Dxf
 
                 WritePoints(10, ControlCodes, written, 73);
                 TakeFitOut();
+                SettlePlane();
             }
         }
 
@@ -597,6 +606,7 @@ namespace GeometryHelper.Dxf
             WriteNumbers(41, WeightCodes, weightList, -1);
             WritePoints(10, ControlCodes, written, 73);
             RemoveFitData();
+            SettlePlane();
         }
 
         /// <summary>
@@ -768,6 +778,7 @@ namespace GeometryHelper.Dxf
             points[index] = Point(10, point, points[index], nameof(point));
             WritePoints(10, ControlCodes, points, 73);
             TakeFitOut();
+            SettlePlane();
         }
 
         /// <summary>
@@ -1027,6 +1038,187 @@ namespace GeometryHelper.Dxf
                 new KeyValuePair<int, string>(23, null),
                 new KeyValuePair<int, string>(33, null)
             );
+        }
+
+        /// <summary>
+        /// Gives the record what AutoCAD 2021 writes of the plane its points lie in, as it writes it each time they are given: the
+        /// flag 8 of group 70 and the normal (210) where the control points and the fit points all lie in one plane, within 1E-10,
+        /// and the flag 16 as well where they lie on one line; neither where they do not, the normal taken out. Its SPLINE through
+        /// (0, -20), (10, -10), (20, -20) and (30, -10) was saved 70 1064 with the normal (0, 0, 1), where the library saved 1056.
+        /// A normal the record has that the points still lie square to is kept, to the bit.
+        /// </summary>
+        private void SettlePlane()
+        {
+            var points = new List<GeoPoint3>(RecordPoints);
+            points.AddRange(Read(Points(11)));
+            GeoVector3 normal;
+            bool planar = TryFlat(points, Direction(210), out normal, out bool linear);
+            int flags = GetInt(70, 0);
+            int settled = (flags & ~(PlanarFlag | LinearFlag)) | (planar ? PlanarFlag : 0) | (linear ? LinearFlag : 0);
+            var groups = new List<KeyValuePair<int, string>>();
+
+            if (settled != flags)
+            {
+                groups.Add(new KeyValuePair<int, string>(70, settled.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            double[] axes = { normal.X + 0.0, normal.Y + 0.0, normal.Z + 0.0 };
+
+            for (int i = 0; i < axes.Length; i++)
+            {
+                int code = 210 + 10 * i;
+
+                if (!planar)
+                {
+                    if (GetString(code) != null)
+                    {
+                        groups.Add(new KeyValuePair<int, string>(code, null));
+                    }
+                }
+                else if (GetString(code) == null || !Same(axes[i], GetDouble(code, 0.0)))
+                {
+                    groups.Add(new KeyValuePair<int, string>(code, Numbers.Exact(axes[i])));
+                }
+            }
+
+            SetGroups(groups.ToArray());
+        }
+
+        /// <summary>
+        /// Whether points lie in one plane within <see cref="FlatSlack"/> of it, and so the normal of that plane, as AutoCAD 2021
+        /// gives it: the one given where the points lie square to it, otherwise that of the plane through the first point, the
+        /// point farthest from it and the point farthest from their line, turned to the side its largest part is above nought
+        /// on (0, 0, 1 for a plane of the floor, (0, 1, 0) and (1, 0, 0) for the walls). Points on one line lie in a plane
+        /// too, <paramref name="linear"/> set: the floor's (0, 0, 1) for a level line, (1, 0, 0) for a plumb one and the
+        /// vertical plane through it for another, its normal the line's direction turned a quarter turn about Z. False, and
+        /// (0, 0, 1), for none, one, all within <see cref="FlatSlack"/> of one point, or any not finite.
+        /// </summary>
+        private static bool TryFlat(
+            IReadOnlyList<GeoPoint3> points,
+            GeoVector3 given,
+            out GeoVector3 normal,
+            out bool linear
+        )
+        {
+            normal = new GeoVector3(0.0, 0.0, 1.0);
+            linear = false;
+
+            if (points.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (GeoPoint3 point in points)
+            {
+                if (!point.IsValid)
+                {
+                    return false;
+                }
+            }
+
+            GeoPoint3 first = points[0];
+            GeoVector3 along = default(GeoVector3);
+            double reach = 0.0;
+
+            foreach (GeoPoint3 point in points)
+            {
+                GeoVector3 d = first.GetVectorTo(point);
+
+                if (d.Length > reach)
+                {
+                    reach = d.Length;
+                    along = d;
+                }
+            }
+
+            if (!(reach > FlatSlack) || double.IsInfinity(reach))
+            {
+                return false;
+            }
+
+            GeoVector3 direction = along.Divide(reach);
+            GeoVector3 side = default(GeoVector3);
+            double wide = 0.0;
+
+            foreach (GeoPoint3 point in points)
+            {
+                GeoVector3 d = first.GetVectorTo(point);
+                GeoVector3 off = d.Subtract(direction.Multiply(d.DotProduct(direction)));
+
+                if (off.Length > wide)
+                {
+                    wide = off.Length;
+                    side = off;
+                }
+            }
+
+            if (wide <= FlatSlack)
+            {
+                linear = true;
+
+                if (
+                    given.Length > 0.0
+                    && Math.Abs(given.Divide(given.Length).DotProduct(direction)) * reach <= FlatSlack
+                )
+                {
+                    normal = given.Divide(given.Length);
+                }
+                else if (Math.Abs(along.Z) <= FlatSlack)
+                {
+                    normal = new GeoVector3(0.0, 0.0, 1.0);
+                }
+                else if (Math.Sqrt(along.X * along.X + along.Y * along.Y) <= FlatSlack)
+                {
+                    normal = new GeoVector3(1.0, 0.0, 0.0);
+                }
+                else
+                {
+                    normal = new GeoVector3(-along.Y, along.X, 0.0).Normalize();
+                }
+
+                return true;
+            }
+
+            GeoVector3 across = direction.CrossProduct(side);
+
+            if (!(across.Length > 0.0) || double.IsInfinity(across.Length))
+            {
+                return false;
+            }
+
+            across = across.Divide(across.Length);
+
+            if (given.Length > 0.0 && Lies(points, first, given.Divide(given.Length)))
+            {
+                normal = given.Divide(given.Length);
+                return true;
+            }
+
+            if (!Lies(points, first, across))
+            {
+                return false;
+            }
+
+            double lead =
+                Math.Abs(across.X) >= Math.Abs(across.Y) && Math.Abs(across.X) >= Math.Abs(across.Z) ? across.X
+                : Math.Abs(across.Y) >= Math.Abs(across.Z) ? across.Y
+                : across.Z;
+            normal = lead < 0.0 ? across.Multiply(-1.0) : across;
+            return true;
+        }
+
+        /// <summary>Whether every point is within <see cref="FlatSlack"/> of the plane through a point and square to a unit normal.</summary>
+        private static bool Lies(IReadOnlyList<GeoPoint3> points, GeoPoint3 through, GeoVector3 normal)
+        {
+            foreach (GeoPoint3 point in points)
+            {
+                if (!(Math.Abs(through.GetVectorTo(point).DotProduct(normal)) <= FlatSlack))
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>

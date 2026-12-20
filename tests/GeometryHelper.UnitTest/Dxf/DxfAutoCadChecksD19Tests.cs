@@ -421,7 +421,7 @@ namespace GeometryHelper.UnitTest.Dxf
         public void ASplineTheLibraryMakesPeriodic_IsWrittenWithTheFlag2_WhichAutoCadReadsAsNotPeriodic()
         {
             // Plugin v8, 17f: AutoCAD 2021 read the library's 17-f, its 70 of 3, as not periodic. The flag 2 is written as before,
-            // and its NURBS data carry it.
+            // and its NURBS data carry it. The points lie in the floor: the 8 of a planar spline is with them, 11 not 3.
             var points = new[] { P3(0, 0, 0), P3(10, 0, 0), P3(10, 10, 0), P3(0, 0, 0) };
             var spline = new DxfSpline(
                 3,
@@ -435,7 +435,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 0.000000001
             );
 
-            Assert.Equal("3", Flags(spline));
+            Assert.Equal("11", Flags(spline));
             Assert.False(spline.IsPeriodic);
             Assert.True(spline.NurbsData.Periodic);
             Assert.True(spline.Spline.NurbsData.Periodic);

@@ -182,6 +182,7 @@ namespace GeometryHelper.Dxf
                     value.KnotParam,
                     nameof(value)
                 );
+                SettlePlane();
             }
         }
 
@@ -1370,6 +1371,7 @@ namespace GeometryHelper.Dxf
                 parameters,
                 parameter
             );
+            SettlePlane();
         }
 
         /// <summary>

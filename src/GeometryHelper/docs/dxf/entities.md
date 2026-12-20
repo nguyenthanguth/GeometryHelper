@@ -165,6 +165,16 @@ to its end, as AutoCAD gives them: (0, 0), (30, 0), (30, 15), (20, 15) and (0, 0
 and 80; its fit data taken out (`SetNurbsData`, `PurgeFitData`) take the flag 1024 off, and `SetNurbsData` the flag 32
 of fit data set as well, as AutoCAD saved its 3115 given its own data back 2059.
 
+A spline whose points, control and fit, lie in one plane within 1E-10 is written with the flag 8 of group 70 (`IsPlanar`) and
+the normal of the plane (210, 220, 230), and one whose points lie on a line with the flag 16 too, as AutoCAD 2021 writes
+them: a cubic through (0, -20), (10, -10), (20, -20) and (30, -10) is 70 1064 with the normal (0, 0, 1), its four control
+vertices 70 8, four on a line along X 70 24 (1080 as fit points), and a spline of no plane 1056 or 0 with no normal. They
+are settled each time the points are given (the constructor, `SetNurbsData`, `NurbsData`, `FitData`, `ControlPoints`,
+`SetControlPointAt` and the fit-point edits), as AutoCAD's SPLINEDIT settles them: a vertex moved within the plane keeps
+them, moved out of it takes the flag and the normal out. A spline read from a file keeps its flags until its points are
+edited, and a normal it has is kept while the points lie square to it. The normal of a plane off the floor and the walls
+is turned to the side its largest part is above nought on, where AutoCAD's turns with the order of the points.
+
 ### Fit data
 
 Fit data set (`FitData`) keep a closed spline closed and give it the flags 32 and 1024 of fit data, as AutoCAD 2021 saved
