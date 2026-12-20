@@ -170,8 +170,10 @@ the normal of the plane (210, 220, 230), and one whose points lie on a line with
 them: a cubic through (0, -20), (10, -10), (20, -20) and (30, -10) is 70 1064 with the normal (0, 0, 1), its four control
 vertices 70 8, four on a line along X 70 24 (1080 as fit points), and a spline of no plane 1056 or 0 with no normal. They
 are settled each time the points are given (the constructor, `SetNurbsData`, `NurbsData`, `FitData`, `ControlPoints`,
-`SetControlPointAt` and the fit-point edits), as AutoCAD's SPLINEDIT settles them: a vertex moved within the plane keeps
-them, moved out of it takes the flag and the normal out. A spline read from a file keeps its flags until its points are
+`SetControlPointAt`, `InsertKnot` and the fit-point edits), as AutoCAD's SPLINEDIT settles them: a vertex moved within the plane keeps
+them, moved out of it takes the flag and the normal out. `TransformBy` settles them again after a transformation that does not
+scale alike in all three directions (a stretch, a shear, a flattening onto a plane or a line); a move, a turn, a mirror or a scale
+alike keeps the flags the record has. A spline read from a file keeps its flags until its points are
 edited, and a normal it has is kept while the points lie square to it. The normal of a plane off the floor and the walls
 is turned to the side its largest part is above nought on (`z` before `y` before `x` where they are equal), where AutoCAD's
 turns with the order of the points. Offsets, area and flattening take the plane and the side they always did (a normal

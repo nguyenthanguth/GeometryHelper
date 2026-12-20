@@ -10,7 +10,7 @@ namespace GeometryHelper.Dxf
     // space, the user's own variables, the modes of the drawing and what it says of itself. Where the header gives none, the
     // value a new drawing of ezdxf 1.4.5 is given, but for the extents of paper space, the origin as for model space, the
     // maintenance release, nought, the multiline style, null where the drawing has none of the name, and FILLETRAD (0),
-    // CMLSCALE (1), SKETCHINC (0.1) and TRACEWID (0.05), which are what AutoCAD 2021 reads from a DXF whose header has none. A variable R2000
+    // CMLSCALE (1), SKETCHINC (0.1), TRACEWID (0.05) and PLIMMAX (12, 9), which are what AutoCAD 2021 reads from a DXF whose header has none. A variable R2000
     // (AC1015) or R2004 (AC1018) brought is refused in a file of an older version, as AutoCAD writes none there; it reads as
     // where the header gives none. A text is read as the header writes it, its spaces kept.
     public sealed partial class DxfDatabase
@@ -344,11 +344,11 @@ namespace GeometryHelper.Dxf
             set => SetPoint2("$PLIMMIN", value, Plimmin);
         }
 
-        /// <summary>Gets or sets the greatest corner of the drawing's limits in paper space (<c>$PLIMMAX</c>), as AutoCAD's <c>Plimmax</c>: (420, 297), a sheet of A3, where the header gives none.</summary>
+        /// <summary>Gets or sets the greatest corner of the drawing's limits in paper space (<c>$PLIMMAX</c>), as AutoCAD's <c>Plimmax</c>: (12, 9) where the header gives none, as AutoCAD reads a file without it.</summary>
         /// <exception cref="ArgumentException">Thrown when a coordinate set is not a finite number.</exception>
         public GeoPoint2 Plimmax
         {
-            get => Point2("$PLIMMAX", new GeoPoint2(420.0, 297.0));
+            get => Point2("$PLIMMAX", new GeoPoint2(12.0, 9.0));
             set => SetPoint2("$PLIMMAX", value, Plimmax);
         }
 

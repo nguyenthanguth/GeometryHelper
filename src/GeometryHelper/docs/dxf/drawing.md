@@ -57,7 +57,7 @@ as the API reference of [`DxfDatabase`](xref:GeometryHelper.Dxf.DxfDatabase) lis
 gives none, a variable reads as a new drawing of ezdxf 1.4.5 has it, but for `MaintenanceReleaseVersion` (nought),
 `Pextmin` and `Pextmax` (the origin, as `Extmin`), the variables that name an object (null), `PsolHeight` and
 `PsolWidth` (80 and 5, as AutoCAD's metric drawing has them, where ezdxf writes 0.08 and 0.005 in metres), and
-`Filletrad` (0), `Cmlscale` (1), `Sketchinc` (0.1), `Tracewid` (0.05) and `Limmax` ((12, 9)), which read as AutoCAD 2021 reads a
+`Filletrad` (0), `Cmlscale` (1), `Sketchinc` (0.1), `Tracewid` (0.05), `Limmax` and `Plimmax` ((12, 9) each), which read as AutoCAD 2021 reads a
 DXF whose header has none (measured in accoreconsole), not as ezdxf's template and acadiso.dwt have them. R2004 and R2007
 brought some, which are refused in a file of an older version as those of R2000 are. A text (`HyperlinkBase`,
 `ProjectName`) is read as written, its spaces kept, and a GUID set is written in braces and capitals, as AutoCAD writes it.

@@ -385,6 +385,122 @@ namespace GeometryHelper.UnitTest.Dxf
             AssertNormal(0, 1, 0, spline);
         }
 
+        [Fact]
+        public void ASplineOfNoPlane_FlattenedByAScaleOfNoHeight_IsFlaggedPlanarWithTheNormalOfTheFloor()
+        {
+            // AutoCAD settles the flags when it writes: control points scaled (1, 1, 0) lie on the floor and are saved 70 8 with
+            // the normal (0, 0, 1), where the library kept the 0 of the points they were.
+            DxfSpline bent = Controlled(P3(0, 0, 0), P3(10, 10, 5), P3(20, 0, 0), P3(30, 10, 10));
+            DxfSpline fitted = Fitted(P3(0, 0, 0), P3(10, 10, 5), P3(20, 0, 0), P3(30, 10, 10));
+
+            Assert.Equal(0, Flags(bent));
+            Assert.Equal(1056, Flags(fitted));
+
+            bent.TransformBy(GeoTransform3.Scaling(1, 1, 0));
+            fitted.TransformBy(GeoTransform3.Scaling(1, 1, 0));
+
+            Assert.Equal(8, Flags(bent));
+            Assert.True(bent.IsPlanar);
+            AssertNormal(0, 0, 1, bent);
+            Assert.Equal(1064, Flags(fitted));
+            AssertNormal(0, 0, 1, fitted);
+        }
+
+        [Fact]
+        public void ASplineFlattenedOntoALine_IsFlaggedPlanarAndLinear_WithAutoCADsNormal()
+        {
+            // The same points scaled (1, 0, 0) lie on the X axis: 70 24 as four control vertices on a line are saved, the
+            // normal (0, 0, 1) of a level line.
+            DxfSpline bent = Controlled(P3(0, 0, 0), P3(10, 10, 5), P3(20, 0, 0), P3(30, 10, 10));
+
+            bent.TransformBy(GeoTransform3.Scaling(1, 0, 0));
+
+            Assert.Equal(24, Flags(bent));
+            AssertNormal(0, 0, 1, bent);
+        }
+
+        [Fact]
+        public void APlanarSplineStretchedAlongOneAxis_KeepsItsFlagAndLeavesItsNormalSquareToItsPlane()
+        {
+            // The plane z = x / 2 stretched 3 times along X is z = x / 6, its normal along (1, 0, -6) and not the turned old one.
+            DxfSpline spline = Controlled(P3(0, 0, 0), P3(10, 10, 5), P3(20, 0, 10), P3(30, 10, 15));
+
+            spline.TransformBy(GeoTransform3.Scaling(3, 1, 1));
+
+            Assert.Equal(8, Flags(spline));
+            double[] n = Normal(spline);
+            Assert.Equal(1.0, Math.Sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 9);
+            Assert.Equal(0.0, n[0] * 6.0 + n[2] * 1.0, 9);
+            Assert.Equal(0.0, n[1], 9);
+        }
+
+        [Fact]
+        public void ASplineFlattenedToAPoint_LosesItsPlane_WithoutAThrow()
+        {
+            DxfSpline spline = Controlled(P3(0, 0, 0), P3(10, 10, 0), P3(20, 0, 0), P3(30, 10, 0));
+
+            spline.TransformBy(GeoTransform3.Scaling(0, 0, 0));
+
+            Assert.Equal(0, Flags(spline));
+            Assert.False(HasNormal(spline));
+        }
+
+        [Fact]
+        public void ASplineTurnedOrScaledAlike_KeepsTheFlagsItsRecordHad()
+        {
+            // A rigid or uniform transformation leaves the flags as the record has them, as before: a file spline of flat points
+            // saved 1056 stays 1056 and gets no normal, until a non-uniform one settles it.
+            DxfDatabase db = DxfDatabase.Parse(FileWith(1056, false));
+            DxfSpline spline = ByHandle<DxfSpline>(db, "F00");
+
+            spline.TransformBy(GeoTransform3.RotationZ(Math.PI / 6));
+            spline.TransformBy(GeoTransform3.Scaling(2));
+
+            Assert.Equal(1056, Flags(spline));
+            Assert.False(HasNormal(spline));
+        }
+
+        [Fact]
+        public void AKnotInsertedInASplineOfFlatPointsSaved0_SettlesItsFlagAndNormal()
+        {
+            // The points are flat and the record says 70 0, as a spline of another program may: its new control points are
+            // settled as AutoCAD settles them at write time, so the knot makes it 70 8 with the normal (0, 0, 1).
+            DxfDatabase db = DxfDatabase.Parse(ControlFileWith(0));
+            DxfSpline spline = ByHandle<DxfSpline>(db, "F00");
+
+            Assert.Equal(0, Flags(spline));
+
+            spline.InsertKnot(0.5);
+
+            Assert.Equal(5, spline.NumControlPoints);
+            Assert.Equal(8, Flags(spline));
+            AssertNormal(0, 0, 1, spline);
+        }
+
+        [Fact]
+        public void ADegreeRaisedInASplineOfFlatPointsSaved0_SettlesItsFlagAndNormal()
+        {
+            DxfDatabase db = DxfDatabase.Parse(ControlFileWith(0));
+            DxfSpline spline = ByHandle<DxfSpline>(db, "F00");
+
+            spline.ElevateDegree(4);
+
+            Assert.Equal(8, Flags(spline));
+            AssertNormal(0, 0, 1, spline);
+        }
+
+        [Fact]
+        public void AKnotInsertedInASplineSaved8WithItsNormal_KeepsThemToTheBit()
+        {
+            DxfDatabase db = DxfDatabase.Parse(ControlFileWith(8));
+            DxfSpline spline = ByHandle<DxfSpline>(db, "F00");
+
+            spline.InsertKnot(0.5);
+
+            Assert.Equal(8, Flags(spline));
+            AssertNormal(0, 0, 1, spline);
+        }
+
         /// <summary>The R2018 file of ezdxf holding a spline F00 of fit points alone, the zigzag, of the flags, its normal flipped where asked.</summary>
         private static string FileWith(int flags, bool flipped)
         {
@@ -410,6 +526,45 @@ namespace GeometryHelper.UnitTest.Dxf
                         G(11, p.X.ToString("R", CultureInfo.InvariantCulture))
                         + G(21, p.Y.ToString("R", CultureInfo.InvariantCulture))
                         + G(31, p.Z.ToString("R", CultureInfo.InvariantCulture))
+                    )
+                );
+
+            return DxfFileEzdxfDrawings
+                .R2018.Replace("\r\n", "\n")
+                .Replace("$HANDSEED\n  5\nA1\n", "$HANDSEED\n  5\nF01\n")
+                .Replace(
+                    "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n",
+                    record + "  0\nENDSEC\n  0\nSECTION\n  2\nOBJECTS\n"
+                );
+        }
+
+        /// <summary>The R2018 file of ezdxf holding a spline F00 of four control points of the floor (the zigzag) and no fit points, of the flags, the normal given where flag 8 is.</summary>
+        private static string ControlFileWith(int flags)
+        {
+            string G(int code, string value) =>
+                code.ToString(CultureInfo.InvariantCulture).PadLeft(3) + "\n" + value + "\n";
+
+            string record =
+                G(0, "SPLINE")
+                + G(5, "F00")
+                + G(330, "17")
+                + G(100, "AcDbEntity")
+                + G(8, "0")
+                + G(100, "AcDbSpline")
+                + ((flags & 8) != 0 ? G(210, "0.0") + G(220, "0.0") + G(230, "1.0") : string.Empty)
+                + G(70, flags.ToString(CultureInfo.InvariantCulture))
+                + G(71, "3")
+                + G(72, Clamped.Length.ToString(CultureInfo.InvariantCulture))
+                + G(73, Zigzag.Length.ToString(CultureInfo.InvariantCulture))
+                + G(74, "0")
+                + G(42, "0.0000000001")
+                + G(43, "0.0000000001")
+                + string.Concat(Clamped.Select(k => G(40, k.ToString("R", CultureInfo.InvariantCulture))))
+                + string.Concat(
+                    Zigzag.Select(p =>
+                        G(10, p.X.ToString("R", CultureInfo.InvariantCulture))
+                        + G(20, p.Y.ToString("R", CultureInfo.InvariantCulture))
+                        + G(30, p.Z.ToString("R", CultureInfo.InvariantCulture))
                     )
                 );
 
