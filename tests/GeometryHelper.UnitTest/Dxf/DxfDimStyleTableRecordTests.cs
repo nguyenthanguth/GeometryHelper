@@ -336,7 +336,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AStyleRenamed_TakesItsDimensionsAndItsKindsWithIt()
+        public void AStyleRenamed_TakesItsDimensionsWithIt_AndLeavesTheStylesOfItsKinds()
         {
             string text = DxfDimensionDrawings.R2018.Replace("  2\nGH_EMPTY\n", "  2\nGH_DIM$0\n");
             DxfDatabase db = DxfDatabase.Parse(text);
@@ -344,8 +344,8 @@ namespace GeometryHelper.UnitTest.Dxf
             db.DimStyleTable["GH_DIM"].Name = "GH_25";
 
             string saved = db.ToText();
-            Assert.DoesNotContain("GH_DIM", saved, StringComparison.Ordinal);
-            Assert.Contains("\n  2\nGH_25$0\n", saved, StringComparison.Ordinal);
+            Assert.Contains("\n  2\nGH_DIM$0\n", saved, StringComparison.Ordinal);
+            Assert.DoesNotContain("GH_25$0", saved, StringComparison.Ordinal);
             DxfDatabase read = DxfDatabase.Parse(saved);
             Assert.Equal(
                 "GH_25",

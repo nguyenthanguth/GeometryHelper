@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**BREAKING.** Renaming a dimension style (`DxfDimStyleTableRecord.Name`) no longer renames the styles AutoCAD keeps for its kinds of dimension: renaming `GH` to `NEW` leaves `GH$0` and `GH$2` as they are, with the dimensions drawn in them, as AutoCAD 2021's RENAME and entmod leave them (measured in accoreconsole). It was `NEW$0` and `NEW$2`. A rename is no longer refused because a `NEW$0` is in the table. `DxfDatabase.BindXref` gives each such style its own bound name.
+
 ## 14.1.0 (2026-12-21)
 
 **CHANGED.** A DXF whose header leaves out `$PLIMMAX` reads `DxfDatabase.Plimmax` as (12, 9), as AutoCAD 2021 reads it, where it read (420, 297), a sheet of A3; `Plimmin` stays (0, 0). Measured in accoreconsole (ghpl1) on a DXF with no `$PLIMMIN` and `$PLIMMAX`, saved back with DXFOUT: `$PLIMMIN` (0, 0) and `$PLIMMAX` (12, 9), whatever limits its layouts carry (layouts of (3, 4) to (100, 200) gave the same), and a header with `$PLIMMIN` (5, 6) and `$PLIMMAX` (100, 200) kept them. This brings the DXF reader to agree with the DWG writer, which has written (12, 9) for a missing `$PLIMMAX`: a drawing with no header read (420, 297) and came back from a DWG as (12, 9). A side effect that was a fault: setting `Plimmax` to (420, 297) on such a drawing wrote nothing, the getter already saying so, and the DWG then held (12, 9); it is written now. A file that has `$PLIMMAX`, acadiso.dwt's and ezdxf's among them, is read as before. A caller that makes a new drawing and relies on (420, 297) writes it into the header.

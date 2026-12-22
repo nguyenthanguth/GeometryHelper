@@ -53,15 +53,16 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void Row61_DimStyleRename_RefusesChildNameCollision()
+        public void Row61_DimStyleRename_LeavesTheStylesOfKindsOfDimension()
         {
             var db = new DxfDatabase("AC1032");
             db.DimStyleTable.Add(new DxfDimStyleTableRecord { Name = "A" });
             db.DimStyleTable.Add(new DxfDimStyleTableRecord { Name = "A$0" });
             db.DimStyleTable.Add(new DxfDimStyleTableRecord { Name = "B$0" });
 
-            Assert.Throws<ArgumentException>(() => db.DimStyleTable["A"].Name = "B");
-            Assert.True(db.DimStyleTable.Has("A"));
+            // As AutoCAD 2021's RENAME: A$0 stays A$0, so B$0 is in no one's way.
+            db.DimStyleTable["A"].Name = "B";
+            Assert.True(db.DimStyleTable.Has("B"));
             Assert.True(db.DimStyleTable.Has("A$0"));
             Assert.True(db.DimStyleTable.Has("B$0"));
         }
