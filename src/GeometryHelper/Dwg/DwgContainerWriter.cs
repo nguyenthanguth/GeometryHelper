@@ -223,6 +223,15 @@ namespace GeometryHelper.Dwg
             Put32(bytes, 0x20, (uint)AddressOf("AcDb:SummaryInfo", pages));
             Put32(bytes, 0x28, 0x80);
             Put32(bytes, 0x2C, (uint)AddressOf("AcDb:AppInfo", pages));
+
+            if (_version == "AC1032")
+            {
+                // The maintenance release the file is written as, which AutoCAD 2021 writes here twice: it reads the frame of
+                // an MTEXT, its flag 16 alone, only where the first names it, and refuses the drawing (ErrorStatus 53) without.
+                Put32(bytes, 0x3C, SavedByMaintenance);
+                Put32(bytes, 0x40, SavedByMaintenance);
+            }
+
             return bytes;
         }
 

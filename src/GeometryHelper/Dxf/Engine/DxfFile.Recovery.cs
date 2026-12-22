@@ -351,7 +351,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(stream));
             }
 
-            Flush();
+            FlushToWrite();
             HashSet<ulong> absent = AbsentSkippedHandles(skipped);
 
             if (absent == null)

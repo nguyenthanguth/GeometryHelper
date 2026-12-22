@@ -2726,7 +2726,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            Flush();
+            FlushToWrite();
 
             using (var saved = new MemoryStream(_length))
             {

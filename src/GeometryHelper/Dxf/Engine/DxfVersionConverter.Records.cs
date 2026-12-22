@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 
 namespace GeometryHelper.Dxf
@@ -88,6 +89,11 @@ namespace GeometryHelper.Dxf
                     else if (_source < 1018)
                     {
                         NoMTextData(record);
+                    }
+
+                    if (_target >= 1018)
+                    {
+                        FrameGroups(record);
                     }
 
                     break;
@@ -765,37 +771,334 @@ namespace GeometryHelper.Dxf
                 new Group(1000, "MTEXTEND"),
             };
             data.AddRange(BackgroundData(groups, start, end));
+            int flag = groups.FindIndex(start, end - start, g => g.Code == 90);
+            int reach = groups.FindIndex(start, end - start, g => g.Code == 45);
+            string borders =
+                flag >= 0 && (WholeValue(groups[flag].Value) & 16) != 0
+                    ? reach < 0
+                        ? "1.5"
+                        : groups[reach].Value.Trim()
+                    : null;
+            AddAcadData(groups, data);
+
+            // The frame is a block of its own, after the background's, as AutoCAD 2021 writes them.
+            if (borders != null)
+            {
+                AddBorders(groups, borders);
+            }
+        }
+
+        /// <summary>
+        /// The extended data and own groups of an MTEXT (from its <c>100 AcDbMText</c>) with its background and frame as
+        /// AutoCAD 2021 keeps them in a drawing of <paramref name="target"/>, whatever version's form they come in; the rest as
+        /// it is.
+        /// </summary>
+        internal static List<DxfTypedValue> FillForm(IEnumerable<DxfTypedValue> groups, int target)
+        {
+            var record = new Record();
+            record.Groups.Add(new Group(0, "MTEXT"));
+            record.Groups.AddRange(groups.Select(g => new Group(g.TypeCode, g.Value)));
+            var converter = new DxfVersionConverter(target, false);
+
+            if (target >= 1018)
+            {
+                int background = record.Groups.FindIndex(g => g.Code == 1000 && g.Value == "ACAD_MTEXT_BBRT");
+
+                if (background >= 0)
+                {
+                    converter.BackgroundUp(record, background);
+                }
+
+                converter.FrameForm(record.Groups);
+            }
+            else
+            {
+                converter.FillData(record.Groups);
+            }
+
+            return record.Groups.Skip(1).Select(g => DxfTypedValue.Read(g.Code, g.Value)).ToList();
+        }
+
+        /// <summary>Moves the background and the frame of an MTEXT's own groups into the extended data R2000 keeps them in.</summary>
+        private void FillData(List<Group> groups)
+        {
+            if (!Subclass(groups, "AcDbMText", out int start, out int end))
+            {
+                return;
+            }
+
+            int embedded = groups.FindIndex(start, end - start, g => g.Code == 101);
+            end = embedded < 0 ? end : embedded;
+            int flags = groups.FindIndex(start, end - start, g => g.Code == 90);
+
+            if (flags < 0)
+            {
+                return;
+            }
+
+            int scale = groups.FindIndex(start, end - start, g => g.Code == 45);
+            string borders =
+                (WholeValue(groups[flags].Value) & 16) == 0 ? null
+                : scale < 0 ? "1.5"
+                : groups[scale].Value.Trim();
+            List<Group> data = BackgroundData(groups, start, end);
+
+            for (int i = end - 1; i > start; i--)
+            {
+                int code = groups[i].Code;
+
+                if (code == 90 || IsBackgroundCode(code))
+                {
+                    groups.RemoveAt(i);
+                }
+            }
+
+            if (data.Count > 0)
+            {
+                AddAcadData(groups, data);
+            }
+
+            if (borders != null)
+            {
+                AddBorders(groups, borders);
+            }
+        }
+
+        private static bool IsBackgroundCode(int code) =>
+            code == 63 || code == 45 || code == 441 || code == 421 || code == 431;
+
+        /// <summary>
+        /// Gives the frame of an MTEXT going to R2004 or later, held in flag 16 of group 90 or in the extended data
+        /// (<c>ACAD_MTEXT_TEXT_BORDERS</c>), the form AutoCAD 2021 saves it in, and discards or does not draw it otherwise: in
+        /// R2018 the flag, with a colour (63), scale (45) and transparency (441) even with no mask; in R2013 the flag and the
+        /// data; before, the data alone. A frame alone (no flag 1) has no 63, 45 or 441 before R2018, its scale in the data.
+        /// </summary>
+        /// <returns>The handle of the border polyline the data named where they were taken out; else null.</returns>
+        private string FrameForm(List<Group> groups)
+        {
+            int begin = groups.FindIndex(g => g.Code == 1000 && g.Value == "ACAD_MTEXT_TEXT_BORDERS_BEGIN");
+            int stop = begin < 0 ? -1 : groups.FindIndex(begin, g => g.Value == "ACAD_MTEXT_TEXT_BORDERS_END");
+
+            if (!Subclass(groups, "AcDbMText", out int start, out int end))
+            {
+                return null;
+            }
+
+            // The object embedded for the columns (101) has a 45 of its own.
+            int embedded = groups.FindIndex(start, end - start, g => g.Code == 101);
+            end = embedded < 0 ? end : embedded;
+            int Find(int code) => groups.FindIndex(start, end - start, g => g.Code == code);
+            int flags = Find(90);
+            int fill = flags < 0 ? 0 : WholeValue(groups[flags].Value);
+
+            if (stop < 0 && (fill & 16) == 0)
+            {
+                return null;
+            }
+
+            string scale = null;
+            string border = null;
+
+            for (int i = begin + 1; i > 0 && i < stop; i++)
+            {
+                if (groups[i].Code == 1070 && groups[i].Value.Trim() == "46" && groups[i + 1].Code == 1040)
+                {
+                    scale = groups[i + 1].Value.Trim();
+                }
+                else if (groups[i].Code == 1005)
+                {
+                    border = groups[i].Value.Trim();
+                }
+            }
+
+            int reach = Find(45);
+            scale = reach >= 0 ? groups[reach].Value.Trim() : scale ?? "1.5";
+
+            // The groups of the MTEXT's own stand before its data: taking those out or putting them in moves neither.
+            if (_target >= 1032)
+            {
+                _framed = true;
+
+                if (stop >= 0)
+                {
+                    groups.RemoveRange(begin, stop - begin + 1);
+
+                    if (groups[begin - 1].Code == 1001 && (begin == groups.Count || groups[begin].Code == 1001))
+                    {
+                        groups.RemoveAt(begin - 1);
+                    }
+                }
+
+                if (flags < 0)
+                {
+                    flags = end++;
+                    groups.Insert(flags, Whole(90, 16));
+                }
+                else
+                {
+                    groups[flags] = Whole(90, fill | 16);
+                }
+
+                int at = flags + 1;
+
+                if (Find(63) < 0)
+                {
+                    groups.Insert(at, Whole(63, 256));
+                    end++;
+                }
+
+                at = Find(63) + 1;
+
+                while (at < end && (groups[at].Code == 421 || groups[at].Code == 431))
+                {
+                    at++;
+                }
+
+                if (Find(45) < 0)
+                {
+                    groups.Insert(at, new Group(45, scale));
+                    end++;
+                }
+
+                if (Find(441) < 0)
+                {
+                    groups.Insert(Find(45) + 1, Whole(441, 0));
+                }
+
+                return stop >= 0 ? border : null;
+            }
+
+            if (stop < 0)
+            {
+                AddBorders(groups, scale);
+            }
+
+            // Before R2013 AutoCAD takes no flag 16 of a DWG of R2004 to R2010.
+            int written = _target >= 1027 ? fill | 16 : fill & ~16;
+
+            if ((fill & 1) == 0)
+            {
+                for (int i = end - 1; i > start; i--)
+                {
+                    if (IsBackgroundCode(groups[i].Code))
+                    {
+                        groups.RemoveAt(i);
+                        end--;
+                    }
+                }
+            }
+
+            flags = Find(90);
+
+            if (written == 0)
+            {
+                if (flags >= 0)
+                {
+                    groups.RemoveAt(flags);
+                }
+            }
+            else if (flags < 0)
+            {
+                groups.Insert(end, Whole(90, written));
+            }
+            else
+            {
+                groups[flags] = Whole(90, written);
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Gives an MTEXT record the form of its frame in the version written, and takes out the border polyline the data named,
+        /// which AutoCAD takes out as it reads them.
+        /// </summary>
+        private void FrameGroups(Record record)
+        {
+            string border = FrameForm(record.Groups);
+
+            if (border == null)
+            {
+                return;
+            }
+
+            // Indexed once: a drawing may have a frame and its polyline in the tens of thousands.
+            _borderLines = _borderLines ?? IndexEntitiesByHandle();
+
+            if (_borderLines.TryGetValue(border, out Record drawn) && drawn.Type == "LWPOLYLINE" && !drawn.Dropped)
+            {
+                Drop(drawn, _quiet);
+            }
+        }
+
+        /// <summary>
+        /// Adds the frame of an MTEXT to its extended data of ACAD (<c>ACAD_MTEXT_TEXT_BORDERS</c>) as AutoCAD 2021 writes it,
+        /// with the scale of its background, after the other data of the application; nothing where it has it.
+        /// </summary>
+        private void AddBorders(List<Group> groups, string scale)
+        {
+            if (groups.Exists(g => g.Value == "ACAD_MTEXT_TEXT_BORDERS_BEGIN"))
+            {
+                return;
+            }
+
+            var borders = new List<Group>
+            {
+                new Group(1000, "ACAD_MTEXT_TEXT_BORDERS_BEGIN"),
+                Whole(1070, 80),
+                Whole(1070, 16),
+                Whole(1070, 46),
+                new Group(1040, scale),
+                Whole(1070, 81),
+                Whole(1070, 1),
+                new Group(1000, "ACAD_MTEXT_TEXT_BORDERS_END"),
+            };
             int app = groups.FindIndex(g =>
                 g.Code == 1001 && string.Equals(g.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase)
             );
 
-            if (app >= 0)
+            if (app < 0)
             {
-                // After the data of the columns, which AutoCAD writes before it.
-                int at = app + 1;
-                int stop = groups.FindIndex(app + 1, g => g.Code == 1001);
-
-                for (int i = app + 1; i < (stop < 0 ? groups.Count : stop); i++)
-                {
-                    if (
-                        groups[i].Code == 1000
-                        && (
-                            groups[i].Value == "ACAD_MTEXT_COLUMN_INFO_END"
-                            || groups[i].Value == "ACAD_MTEXT_COLUMNS_END"
-                        )
-                    )
-                    {
-                        at = i + 1;
-                    }
-                }
-
-                groups.InsertRange(at, data);
+                borders.Insert(0, new Group(1001, "ACAD"));
+                int first = groups.FindIndex(g => g.Code == 1001);
+                groups.InsertRange(first < 0 ? groups.Count : first, borders);
                 return;
             }
 
-            data.Insert(0, new Group(1001, "ACAD"));
-            int first = groups.FindIndex(g => g.Code == 1001);
-            groups.InsertRange(first < 0 ? groups.Count : first, data);
+            int next = groups.FindIndex(app + 1, g => g.Code == 1001);
+            groups.InsertRange(next < 0 ? groups.Count : next, borders);
+        }
+
+        /// <summary>Puts data into the extended data of ACAD, after those of the columns, which AutoCAD writes before them.</summary>
+        private static void AddAcadData(List<Group> groups, List<Group> data)
+        {
+            int app = groups.FindIndex(g =>
+                g.Code == 1001 && string.Equals(g.Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase)
+            );
+
+            if (app < 0)
+            {
+                data.Insert(0, new Group(1001, "ACAD"));
+                int first = groups.FindIndex(g => g.Code == 1001);
+                groups.InsertRange(first < 0 ? groups.Count : first, data);
+                return;
+            }
+
+            int at = app + 1;
+            int stop = groups.FindIndex(app + 1, g => g.Code == 1001);
+
+            for (int i = app + 1; i < (stop < 0 ? groups.Count : stop); i++)
+            {
+                if (
+                    groups[i].Code == 1000
+                    && (groups[i].Value == "ACAD_MTEXT_COLUMN_INFO_END" || groups[i].Value == "ACAD_MTEXT_COLUMNS_END")
+                )
+                {
+                    at = i + 1;
+                }
+            }
+
+            groups.InsertRange(at, data);
         }
 
         /// <summary>
@@ -834,6 +1137,7 @@ namespace GeometryHelper.Dxf
                 return data;
             }
 
+            int fill = WholeValue(groups[flags].Value);
             int Find(int code) => groups.FindIndex(start, end - start, g => g.Code == code);
 
             int scale = Find(45);
@@ -855,13 +1159,21 @@ namespace GeometryHelper.Dxf
                     out int value
                 )
                     ? unchecked((int)(0xC2000000u | (uint)value))
-                    : unchecked((int)(0xC3000000u | (uint)aci));
+                : aci == 256 ? unchecked((int)0xC0000000u)
+                : aci == 0 ? unchecked((int)0xC1000000u)
+                : unchecked((int)(0xC3000000u | (uint)aci));
+            string factor = scale < 0 ? "1.5" : groups[scale].Value.Trim();
+
+            if ((fill & 1) == 0)
+            {
+                return data;
+            }
 
             data.Add(new Group(1000, "ACAD_MTEXT_BBRT"));
             data.Add(Whole(1070, 91));
-            data.Add(Whole(1071, WholeValue(groups[flags].Value)));
+            data.Add(Whole(1071, fill & ~16));
             data.Add(Whole(1070, 46));
-            data.Add(new Group(1040, scale < 0 ? "1.5" : groups[scale].Value.Trim()));
+            data.Add(new Group(1040, factor));
             data.Add(Whole(1070, 64));
             data.Add(Whole(1071, colour));
             data.Add(Whole(1070, 65));
@@ -957,7 +1269,14 @@ namespace GeometryHelper.Dxf
             }
             else
             {
-                made.Add(Whole(63, (int)(bits & 0xFFFF)));
+                made.Add(
+                    Whole(
+                        63,
+                        (bits >> 24) == 0xC0 ? 256
+                            : (bits >> 24) == 0xC1 ? 0
+                            : (int)(bits & 0xFFFF)
+                    )
+                );
             }
 
             made.Add(new Group(45, Of(46) ?? "1.5"));
@@ -969,7 +1288,9 @@ namespace GeometryHelper.Dxf
                 groups.RemoveAt(begin - 1);
             }
 
-            groups.InsertRange(stop, made);
+            // Before the object embedded for the columns (101), which ColumnsUp has put at the end of the MTEXT's own.
+            int embedded = groups.FindIndex(g => g.Code == 101);
+            groups.InsertRange(embedded >= 0 && embedded < stop ? embedded : stop, made);
         }
 
         /// <summary>Takes the group 280 R2010 and later write first in an attribute, before its tag (2), out.</summary>

@@ -104,6 +104,9 @@ namespace GeometryHelper.Dxf
             46,
         };
 
+        // The block of the extended data of ACAD a file older than R2018 keeps a text frame in.
+        private const string TextBorders = "ACAD_MTEXT_TEXT_BORDERS";
+
         // Single spacing of the lines against the height of the letters, as AutoCAD spaces them.
         private const double SingleSpacing = 5.0 / 3.0;
 
@@ -1262,7 +1265,8 @@ namespace GeometryHelper.Dxf
         /// <value>
         /// Set on, the colour (63) and the scale (45) written where the record has none, as BYLAYER and 1.5, and from R2007 the
         /// transparency (441) as by layer: the values AutoCAD reads where they are not written, and without which AutoCAD 2021
-        /// refuses the file.
+        /// refuses the file. Set off, the colour of the drawing is off with it and the groups of the background (63, 45, 441,
+        /// 421, 431) are taken out, which AutoCAD 2021 discards the drawing for; a frame alone in R2018 keeps them.
         /// </value>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018).</exception>
         public bool BackgroundFill
@@ -1272,7 +1276,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Gets or sets whether the background takes the colour of the drawing's background (flag 2 of group 90), as AutoCAD's <c>UseBackgroundColor</c>.</summary>
-        /// <value>Set on, the colour, scale and transparency written where the record has none, as <see cref="BackgroundFill"/> writes them.</value>
+        /// <value>Set on, <see cref="BackgroundFill"/> is set on with it (flags 1 and 2), and the colour, scale and
+        /// transparency are written where the record has none.</value>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018).</exception>
         public bool UseBackgroundColor
         {
@@ -1285,10 +1290,12 @@ namespace GeometryHelper.Dxf
         /// <c>BackgroundScaleFactor</c>; 1.5 where the record gives none, as AutoCAD gives it.
         /// </summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the factor set is outside 1 to 5, as AutoCAD takes it.</exception>
+        /// <remarks>Set to another value than the one read, <see cref="BackgroundFill"/> is turned on with it, as AutoCAD 2021
+        /// turns it on; the value read, set again, changes nothing.</remarks>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018).</exception>
         public double BackgroundScaleFactor
         {
-            get => Number(45, 1.5);
+            get => Number(45, BordersScale() ?? 1.5);
             set
             {
                 if (!Same(value, BackgroundScaleFactor))
@@ -1303,7 +1310,9 @@ namespace GeometryHelper.Dxf
                     }
 
                     Since(1018, "background of an MTEXT");
+                    MaskOn();
                     SetNumber(45, value, 1.5);
+                    ScaleBorders(value);
                 }
             }
         }
@@ -1314,7 +1323,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <value>Set, a colour of the index or a true colour: the index written, and the red, green and blue of a true colour
         /// with it, as <see cref="DxfEntity.Color"/> writes them; null takes them out, but for the index 256, BYLAYER, kept while
-        /// the background is on.</value>
+        /// the background is on. A colour set turns <see cref="BackgroundFill"/> on with it, as AutoCAD 2021 turns it on.</value>
         /// <exception cref="ArgumentException">Thrown when the colour set is by layer, by block or of no index or true colour.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018).</exception>
         public DxfColor BackgroundFillColor
@@ -1341,7 +1350,7 @@ namespace GeometryHelper.Dxf
                 if (value == null)
                 {
                     // A background on keeps its 63, BYLAYER, which AutoCAD refuses the file without.
-                    string index = (WholeNumber(90, 0) & 3) != 0 ? "256" : null;
+                    string index = HasBackgroundGroups(Fill()) ? "256" : null;
                     Set(
                         new KeyValuePair<int, string>(63, index),
                         new KeyValuePair<int, string>(421, null),
@@ -1361,6 +1370,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 Since(1018, "background of an MTEXT");
+                MaskOn();
                 Set(
                     new KeyValuePair<int, string>(63, value.ColorIndex.ToString(CultureInfo.InvariantCulture)),
                     new KeyValuePair<int, string>(
@@ -1737,12 +1747,14 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets whether a frame is drawn about the MTEXT (flag 16 of group 90), as AutoCAD's <c>ShowBorders</c>: the
-        /// text frame of AutoCAD 2016 on, drawn in the colour of the words, as ezdxf reads and writes it.
+        /// text frame of AutoCAD 2016 on, drawn in the colour of the words, as ezdxf reads and writes it. Also true where a
+        /// file older than R2018 keeps the frame in the extended data of ACAD (<c>ACAD_MTEXT_TEXT_BORDERS</c>), as AutoCAD 2021
+        /// saves it; set off, that data and the polyline it names as the border are taken out.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018).</exception>
         public bool ShowBorders
         {
-            get => (WholeNumber(90, 0) & 16) != 0;
+            get => (Fill() & 16) != 0;
             set => SetFill(16, value);
         }
 
@@ -1751,7 +1763,8 @@ namespace GeometryHelper.Dxf
         /// written as group 440 of an entity is, 0x02000000 and the alpha for an alpha, 0x01000000 for by block; by layer where
         /// the record gives none. AutoCAD and BricsCAD keep it but draw nothing by it, as ezdxf notes.
         /// </summary>
-        /// <value>Set, by layer taking the group out.</value>
+        /// <value>Set, by layer taking the group out; another turns <see cref="BackgroundFill"/> on with it, as AutoCAD 2021
+        /// turns it on.</value>
         /// <exception cref="ArgumentException">Thrown when the transparency set is of no method AutoCAD writes.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2007 (AC1021).</exception>
         public DxfTransparency BackgroundTransparency
@@ -1800,6 +1813,12 @@ namespace GeometryHelper.Dxf
                 }
 
                 Since(1021, "transparency of an MTEXT's background");
+
+                if (raw != null)
+                {
+                    MaskOn();
+                }
+
                 Set(new KeyValuePair<int, string>(441, raw));
             }
         }
@@ -2368,6 +2387,13 @@ namespace GeometryHelper.Dxf
         internal override void Appending(DxfBlockTableRecord owner)
         {
             CheckTextStyle(owner.File, Item.File.Origin, Value(7), "entity");
+
+            if ((Fill() & 16) != 0 && owner.File != null && owner.File.Supports(1032))
+            {
+                NameMaintenance(owner.File.Database);
+            }
+
+            TakeForm(owner.File, true);
             Unlink();
             ColumnSet columns = Columns();
 
@@ -2384,6 +2410,77 @@ namespace GeometryHelper.Dxf
 
             TrimToVersion(owner.File);
         }
+
+        /// <summary>
+        /// Gives an MTEXT going into a drawing, made in code or copied from one of any version, its frame and mask in the form of
+        /// that drawing (<see cref="DxfVersionConverter.FillForm"/>). <paramref name="forget"/> for a copy whose extended data
+        /// still name the original's border polyline, which is the original's to lose; not for one in a block brought, whose
+        /// handles are translated already.
+        /// </summary>
+        internal void TakeForm(DxfFile file, bool forget)
+        {
+            List<DxfTypedValue> data = (GetXDataForApplication("ACAD") ?? new DxfTypedValue[0]).ToList();
+
+            if (
+                file == null
+                || !file.HasMarkers
+                || ((Fill() & 17) == 0 && Find(data, TextBorders) < 0 && !data.Any(IsBackgroundData))
+            )
+            {
+                return;
+            }
+
+            // Null, the handle keeps its place: cloned with the polyline, the copy is named the copy of it.
+            int at = Find(data, TextBorders);
+            bool forgot = false;
+
+            for (int i = at + 1; forget && at >= 0 && i < End(data, at); i++)
+            {
+                if (data[i].TypeCode == 1005 && data[i].Value.Trim() != "0")
+                {
+                    data[i] = new DxfTypedValue(1005, "0");
+                    forgot = true;
+                }
+            }
+
+            var mine = new List<DxfTypedValue> { new DxfTypedValue(100, "AcDbMText") };
+            mine.AddRange(OwnOf(this));
+            mine.AddRange(data);
+            List<DxfTypedValue> made = DxfVersionConverter.FillForm(mine, DxfVersions.Number(file.Version));
+            var changed = new List<KeyValuePair<int, string>>();
+
+            foreach (int code in new[] { 90, 63, 421, 431, 45, 441 })
+            {
+                string value = made.TakeWhile(g => g.TypeCode != 1001 && g.TypeCode != 101)
+                    .Where(g => g.TypeCode == code)
+                    .Select(g => g.Value)
+                    .FirstOrDefault();
+
+                if (!string.Equals(value?.Trim(), Value(code)?.Trim(), StringComparison.Ordinal))
+                {
+                    changed.Add(new KeyValuePair<int, string>(code, value));
+                }
+            }
+
+            if (changed.Count > 0)
+            {
+                Set(changed.ToArray());
+            }
+
+            List<DxfTypedValue> now = made.SkipWhile(g => g.TypeCode != 1001).ToList();
+
+            if (
+                forgot
+                || now.Count != data.Count
+                || now.Where((g, i) => g.TypeCode != data[i].TypeCode || g.Value != data[i].Value).Any()
+            )
+            {
+                WriteXData(now.Count > 0 ? now : new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") }, false);
+            }
+        }
+
+        private static bool IsBackgroundData(DxfTypedValue group) =>
+            group.TypeCode == 1000 && group.Value.Trim() == "ACAD_MTEXT_BBRT";
 
         /// <summary>
         /// The TEXTs the MTEXT is written as in a drawing of R12 (<paramref name="target"/>), which has no MTEXT, each in no file
@@ -3007,7 +3104,14 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal static List<DxfTypedValue> EmbeddedOf(DxfMText mtext)
         {
-            List<DxfTypedValue> own = OwnOf(mtext);
+            var mine = new List<DxfTypedValue> { new DxfTypedValue(100, "AcDbMText") };
+            mine.AddRange(OwnOf(mtext));
+            mine.AddRange(mtext.GetXDataForApplication("ACAD") ?? new DxfTypedValue[0]);
+            List<DxfTypedValue> own = DxfVersionConverter
+                .FillForm(mine, 1032)
+                .Skip(1)
+                .TakeWhile(g => g.TypeCode != 1001 && g.TypeCode != 101)
+                .ToList();
             var defaults = new[]
             {
                 new KeyValuePair<int, string>(10, "0"),
@@ -4204,10 +4308,138 @@ namespace GeometryHelper.Dxf
             return groups.ToArray();
         }
 
+        /// <summary>The flags of the background (group 90), the frame (16) among them where the extended data hold it.</summary>
+        private int Fill() => WholeNumber(90, 0) | (HasBlock(TextBorders) ? 16 : 0);
+
+        /// <summary>
+        /// Whether an MTEXT of these flags holds the groups of a background (63, 45, 441): with a mask, and in R2018 with a frame
+        /// alone. AutoCAD 2021 discards a drawing that holds them otherwise, or lacks them then.
+        /// </summary>
+        private bool HasBackgroundGroups(int fill) => (fill & 1) != 0 || ((fill & 16) != 0 && Item.File.Supports(1032));
+
+        /// <summary>Turns the background on where a scale, colour or transparency of it is set, as AutoCAD 2021 does.</summary>
+        private void MaskOn()
+        {
+            if ((Fill() & 1) == 0)
+            {
+                SetFill(1, true);
+            }
+        }
+
+        /// <summary>
+        /// Writes the frame into the extended data of ACAD, as AutoCAD 2021 saves one before R2013: AutoCAD reads it there, and
+        /// takes no flag 16 of a DWG of R2004 to R2010.
+        /// </summary>
+        private void WriteBorders()
+        {
+            if (HasBlock(TextBorders))
+            {
+                return;
+            }
+
+            var data = new List<DxfTypedValue>(
+                GetXDataForApplication("ACAD") ?? new[] { new DxfTypedValue(1001, "ACAD") }
+            )
+            {
+                new DxfTypedValue(1000, TextBorders + "_BEGIN"),
+                new DxfTypedValue(1070, "80"),
+                new DxfTypedValue(1070, "16"),
+                new DxfTypedValue(1070, "46"),
+                new DxfTypedValue(1040, Numbers.Exact(BackgroundScaleFactor)),
+                new DxfTypedValue(1070, "81"),
+                new DxfTypedValue(1070, "1"),
+                new DxfTypedValue(1000, TextBorders + "_END"),
+            };
+            WriteXData(data, false);
+        }
+
+        /// <summary>The scale the frame of the extended data holds; null where there is no such frame.</summary>
+        private double? BordersScale()
+        {
+            if (!HasBlock(TextBorders))
+            {
+                return null;
+            }
+
+            List<DxfTypedValue> data = GetXDataForApplication("ACAD").ToList();
+            int at = Find(data, TextBorders);
+
+            for (int i = at + 1; at >= 0 && i < End(data, at) - 1; i++)
+            {
+                if (data[i].TypeCode == 1070 && data[i].Value.Trim() == "46" && data[i + 1].TypeCode == 1040)
+                {
+                    return Numbers.TryRead(data[i + 1].Value.Trim(), out double scale) ? scale : (double?)null;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Writes the scale into the frame of the extended data, which AutoCAD reads it from.</summary>
+        private void ScaleBorders(double scale)
+        {
+            List<DxfTypedValue> data = (GetXDataForApplication("ACAD") ?? new DxfTypedValue[0]).ToList();
+            int at = Find(data, TextBorders);
+
+            for (int i = at + 1; at >= 0 && i < End(data, at) - 1; i++)
+            {
+                if (data[i].TypeCode == 1070 && data[i].Value.Trim() == "46" && data[i + 1].TypeCode == 1040)
+                {
+                    data[i + 1] = new DxfTypedValue(1040, Numbers.Exact(scale));
+                    WriteXData(data, false);
+                    return;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Takes the frame of the extended data out, and the polyline it names as its border (1005), which AutoCAD draws for
+        /// the releases before the frame and takes out again as it reads the data.
+        /// </summary>
+        /// <summary>
+        /// The handle of the border polyline the frame's extended data names (R2000 to R2013), or null where it names none.
+        /// </summary>
+        internal string BorderHandle()
+        {
+            List<DxfTypedValue> data = (GetXDataForApplication("ACAD") ?? new DxfTypedValue[0]).ToList();
+            int at = Find(data, TextBorders);
+            return at < 0
+                ? null
+                : data.GetRange(at, End(data, at) - at + 1)
+                    .Where(g => g.TypeCode == 1005)
+                    .Select(g => g.Value.Trim())
+                    .FirstOrDefault(handle => handle != "0");
+        }
+
+        private void RemoveBorders()
+        {
+            List<DxfTypedValue> data = (GetXDataForApplication("ACAD") ?? new DxfTypedValue[0]).ToList();
+
+            if (Find(data, TextBorders) < 0)
+            {
+                return;
+            }
+
+            string border = BorderHandle();
+            Cut(data, TextBorders);
+            WriteXData(data, false);
+
+            if (border != null && IsResident && Item.File.Database?.EntityByHandle(border) is DxfPolyline drawn)
+            {
+                drawn.Erase();
+            }
+        }
+
         private void SetFill(int mask, bool on)
         {
-            int now = WholeNumber(90, 0);
+            int now = Fill();
             int next = on ? now | mask : now & ~mask;
+
+            // The colour of the drawing is a kind of mask: flag 2 goes with flag 1.
+            next =
+                mask == 2 && on ? next | 1
+                : mask == 1 && !on ? next & ~2
+                : next;
 
             if (next == now)
             {
@@ -4216,9 +4448,38 @@ namespace GeometryHelper.Dxf
 
             Since(1018, "background of an MTEXT");
 
-            if ((next & 3) == 0 && ((next & 16) == 0 || !Item.File.Supports(1032)))
+            if (mask == 16 && !on)
             {
-                SetWhole(90, next, 0);
+                RemoveBorders();
+            }
+
+            // Before R2018 the extended data hold the frame, and before R2013 group 90 none of it.
+            int written = next;
+
+            if (!Item.File.Supports(1032) && (next & 16) != 0)
+            {
+                WriteBorders();
+                written = Item.File.Supports(1027) ? next : next & ~16;
+            }
+
+            if ((next & 16) != 0 && Item.File.Supports(1032))
+            {
+                NameMaintenance(IsResident ? Item.File.Database : null);
+            }
+
+            if (!HasBackgroundGroups(next))
+            {
+                Set(
+                    new KeyValuePair<int, string>(
+                        90,
+                        written == 0 ? null : written.ToString(CultureInfo.InvariantCulture)
+                    ),
+                    new KeyValuePair<int, string>(63, null),
+                    new KeyValuePair<int, string>(45, null),
+                    new KeyValuePair<int, string>(441, null),
+                    new KeyValuePair<int, string>(421, null),
+                    new KeyValuePair<int, string>(431, null)
+                );
                 return;
             }
 
@@ -4228,7 +4489,7 @@ namespace GeometryHelper.Dxf
             // must not have them in an older one, which it discards with them.
             var groups = new List<KeyValuePair<int, string>>
             {
-                new KeyValuePair<int, string>(90, next.ToString(CultureInfo.InvariantCulture)),
+                new KeyValuePair<int, string>(90, written.ToString(CultureInfo.InvariantCulture)),
             };
 
             if (Value(63) == null)
@@ -4247,6 +4508,23 @@ namespace GeometryHelper.Dxf
             }
 
             Set(groups.ToArray());
+        }
+
+        /// <summary>
+        /// Names in the header the maintenance release AutoCAD 2021 writes of R2018, where it names an older one or none:
+        /// AutoCAD 2021 discards a DXF of R2018 with a framed text whose header names release 0.
+        /// </summary>
+        private static void NameMaintenance(DxfDatabase database)
+        {
+            int release = DxfVersions.Maintenance(1032);
+
+            if (database != null && database.LastSavedAsMaintenanceVersion < release)
+            {
+                database.SetHeader(
+                    "$ACADMAINTVER",
+                    new DxfTypedValue(90, release.ToString(CultureInfo.InvariantCulture))
+                );
+            }
         }
 
         private void Since(int version, string what)

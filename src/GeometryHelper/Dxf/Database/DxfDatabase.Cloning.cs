@@ -67,6 +67,13 @@ namespace GeometryHelper.Dxf
         /// entity, which does not list it, as AutoCAD 2021's <c>WblockCloneObjects</c> and <c>DeepCloneObjects</c> leave them.
         /// </para>
         /// <para>
+        /// A framed MTEXT of a drawing older than R2018 names in its extended data a border polyline kept beside it; brought
+        /// into a drawing of R2018, which keeps the frame in the text alone, that polyline is not brought. Its place in the
+        /// list given back holds a copy that is in no block (<see cref="DxfDBObject.OwnerHandle"/> null, not erased), so that
+        /// the list keeps its length and order. A polyline copied without its MTEXT, or one the MTEXT does not name, is
+        /// brought as any other.
+        /// </para>
+        /// <para>
         /// A rectangle of four LINEs with a HATCH that follows them, copied together into another drawing, comes out as four
         /// LINEs and a HATCH that follows those four, each LINE listing the HATCH among its reactors.
         /// </para>
@@ -214,6 +221,7 @@ namespace GeometryHelper.Dxf
             // Every copy is checked before any is added: a copy refused changes nothing.
             var copies = new List<DxfEntity>(entities.Count);
             var copyOf = new Dictionary<DxfItem, DxfEntity>();
+            HashSet<DxfItem> left = null;
 
             // The blocks the copies bring, and the blocks their INSERTs place, walked together for a round before any is added.
             var brought = new List<DxfFileBlock>();
@@ -278,8 +286,16 @@ namespace GeometryHelper.Dxf
                 // the block are moved once and not once for each copy.
                 bulk = target.BeginBulkPlace(owner.EntitySpace?.Block);
 
+                // A border polyline brought into R2018 is left out of the drawing: its copy stays in no block.
+                left = target != File ? BordersOf(entities, target) : null;
+
                 for (int i = 0; i < entities.Count; i++)
                 {
+                    if (left != null && left.Contains(entities[i].Item))
+                    {
+                        continue;
+                    }
+
                     owner.AppendEntity(copies[i]);
                     copyOf.Add(entities[i].Item, copies[i]);
                 }
@@ -377,7 +393,7 @@ namespace GeometryHelper.Dxf
 
             if (groups)
             {
-                CopyGroups(target, copyOf, owner.IsLayout);
+                CopyGroups(target, copyOf, left, owner.IsLayout);
             }
 
             GeometryHelperLog.Info(
@@ -388,6 +404,33 @@ namespace GeometryHelper.Dxf
                     + "."
             );
             return copies.GetRange(0, count).AsReadOnly();
+        }
+
+        /// <summary>
+        /// The border polylines that the framed MTEXTs among <paramref name="entities"/> name, where
+        /// <paramref name="target"/> is of R2018 or later and this drawing older: AutoCAD 2021 keeps such a polyline beside
+        /// the text before R2018 and draws the frame of R2018 by the text alone. Null where there is none.
+        /// </summary>
+        private HashSet<DxfItem> BordersOf(List<DxfEntity> entities, DxfFile target)
+        {
+            if (!target.Supports(1032) || File.Supports(1032))
+            {
+                return null;
+            }
+
+            HashSet<DxfItem> borders = null;
+
+            foreach (DxfEntity entity in entities)
+            {
+                string handle = (entity as DxfMText)?.BorderHandle();
+
+                if (handle != null && ItemByHandle(handle) is DxfItem drawn && drawn.Type == "LWPOLYLINE")
+                {
+                    (borders = borders ?? new HashSet<DxfItem>()).Add(drawn);
+                }
+            }
+
+            return borders;
         }
 
         /// <summary>
@@ -613,7 +656,12 @@ namespace GeometryHelper.Dxf
         /// <c>_2</c> and on, the first the dictionary has not, where it has a group of the name; an anonymous group as the next
         /// <c>*A1</c>, <c>*A2</c> and on.
         /// </summary>
-        private void CopyGroups(DxfFile target, Dictionary<DxfItem, DxfEntity> copyOf, bool layout)
+        private void CopyGroups(
+            DxfFile target,
+            Dictionary<DxfItem, DxfEntity> copyOf,
+            HashSet<DxfItem> left,
+            bool layout
+        )
         {
             DxfDBDictionary groups = GroupDictionary;
 
@@ -631,7 +679,14 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                // A border polyline left out is no longer a member to bring.
                 DxfEntity[] members = group.GetAllEntityIds();
+
+                if (left != null)
+                {
+                    members = members.Where(member => !left.Contains(member.Item)).ToArray();
+                }
+
                 var made = new List<DxfEntity>(members.Length);
 
                 foreach (DxfEntity member in members)

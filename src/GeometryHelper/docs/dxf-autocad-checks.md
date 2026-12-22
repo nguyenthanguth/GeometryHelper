@@ -103,6 +103,19 @@ and the 3D polyline of point 13 fitted at SPLINETYPE 5 its `Type mismatch`, as A
      In a drawing of R2018 it discards an MTEXT with the frame alone (90 of 16) and no 63 and 45 after it ("Missing DXF
      group code: 90"), and in a drawing of R2004 to R2013 one that has them: `ShowBorders` writes 63 256, 45 1.5 and 441 0
      in R2018 alone.
+   - AutoCAD 2021 (ghbg1, superseding the two above): it discards a DXF of R2018 whose header names maintenance
+     release 0 (`$ACADMAINTVER`) with a framed text in a block or in an attribute definition (one framed MTEXT in model
+     space alone it opened), and opens one that names none, 4, 20, 103 or 174; a DWG of R2018 wants
+     release 174 (bytes 0x3C and 0x40 of its header). In R2018 it shows the frame of extended data naming a border
+     polyline and removes the polyline. Before R2018 it saves a frame in the extended data of ACAD
+     (`ACAD_MTEXT_TEXT_BORDERS`, the scale
+     after 1070 46) with a border polyline, and reads it with no polyline named; R2013 has flag 16 too, with no 63, 45 or
+     441 where there is no mask; a DWG of R2004 to R2010 drops the flag. The XRECORD of a text of several lines of an
+     attribute keeps flag 16 alone for a frame, in every version. It discards a drawing with 63, 45 or 441 and no
+     background; a bare 90 of 2 it writes itself and opens. A scale, colour or transparency set with no mask turns the
+     mask on. It keeps a column count in 16 bits (100 000 read as -31 072).
+   - Now: a frame and a mask take the form of the drawing they go into; a border polyline brought with its MTEXT into
+     R2018 is left out, and a framed DXF of R2018 naming release 0 is saved naming 174.
 
 9. **An MTEXT set in columns.**
    - Try: open in AutoCAD the MTEXTs set by `SetStaticColumns`, `SetDynamicColumns` and `SetColumnHeight` in a drawing of R2018

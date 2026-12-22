@@ -120,6 +120,11 @@ namespace GeometryHelper.Dxf
             removeMlattEntry();
             stripRoundTripHeight();
             releaseDictionaryIfEmpty();
+
+            // Embedded as R2018 keeps it: AutoCAD 2021 discards the drawing with flag 16 of a frame alone and no 63 and 45.
+            mtextGroups = FillForm(new[] { new DxfTypedValue(100, "AcDbMText") }.Concat(mtextGroups), 1032)
+                .Skip(1)
+                .ToList();
             restoreOwner(attrType, reallyLocked, originalTag, mtextGroups);
             return true;
         }
@@ -477,8 +482,16 @@ namespace GeometryHelper.Dxf
             mlattData.Add(new Group(2, originalTag));
             mlattData.Add(new Group(1, "Embedded Object"));
 
+            // AutoCAD 2021 keeps of a frame alone the flag alone in the XRECORD, and not the colour and scale R2018 wants with it.
+            bool frameAlone = mtextRaw.Exists(g => g.Code == 90 && (WholeValue(g.Value) & 17) == 16);
+
             foreach (Group g in mtextRaw)
             {
+                if (frameAlone && IsBackgroundCode(g.Code))
+                {
+                    continue;
+                }
+
                 if (
                     _target < 1018
                     && (g.Code == 1 || g.Code == 3)

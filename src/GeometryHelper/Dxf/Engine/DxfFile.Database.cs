@@ -1047,10 +1047,11 @@ namespace GeometryHelper.Dxf
                 }
 
                 bool? scales = null;
+                HashSet<DxfItem> borders = Supports(1032) && !origin.Supports(1032) ? BordersIn(origin, block) : null;
 
                 foreach (DxfItem item in block.Items.Snapshot())
                 {
-                    if (item.IsRemoved)
+                    if (item.IsRemoved || (borders != null && borders.Contains(item)))
                     {
                         continue;
                     }
@@ -1069,6 +1070,12 @@ namespace GeometryHelper.Dxf
 
                     // A HATCH keeps the handles of its boundary, which comes with it in the block, to follow its copies.
                     DxfItem copy = Adopt(made.Items, origin.CopyOf(item, true));
+
+                    // Its frame and mask in the form of this drawing's version.
+                    if (copy != null && copy.Type == "MTEXT" && DxfEntity.Of(copy) is DxfMText words)
+                    {
+                        words.TakeForm(this, false);
+                    }
 
                     if (copy != null)
                     {
@@ -1105,6 +1112,36 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// The border polylines that the framed MTEXTs of <paramref name="block"/> name, which a drawing of R2018 does not
+        /// take, or null where there is none.
+        /// </summary>
+        private static HashSet<DxfItem> BordersIn(DxfFile origin, DxfFileBlock block)
+        {
+            HashSet<string> named = null;
+
+            foreach (DxfItem item in block.Items.Snapshot())
+            {
+                if (!item.IsRemoved && item.Type == "MTEXT" && DxfEntity.Of(item) is DxfMText words)
+                {
+                    string handle = words.BorderHandle();
+
+                    if (handle != null)
+                    {
+                        (named = named ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(handle);
+                    }
+                }
+            }
+
+            return named == null
+                ? null
+                : new HashSet<DxfItem>(
+                    block
+                        .Items.Snapshot()
+                        .Where(item => item.Type == "LWPOLYLINE" && named.Contains(item.Handle ?? string.Empty))
+                );
         }
 
         /// <summary>

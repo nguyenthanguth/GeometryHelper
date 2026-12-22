@@ -247,7 +247,14 @@ another of its points where it stands, by its width and the height of its words 
 its top centre stands at (40, 40, 0). `ShowBorders` draws its text frame, and `BackgroundTransparency` is a
 [`DxfTransparency`](xref:GeometryHelper.Dxf.DxfTransparency). `BackgroundFill` or `UseBackgroundColor` turned on writes the background's colour (63) and scale (45)
 where the MTEXT has none, BYLAYER and 1.5, and from R2007 its transparency (441) by layer: AutoCAD 2021 refuses the whole
-file over an MTEXT whose background is on without a 63 and a 45. A text's, an attribute's and an MTEXT's style is set by its name, `TextStyleName`, written as the
+file over an MTEXT whose background is on without a 63 and a 45. It discards it as well over those groups with the
+background off, so `BackgroundFill` set off takes them out; a colour, a scale or a transparency set on an MTEXT with no
+background turns `BackgroundFill` on, as AutoCAD does. The frame is held as each version holds it, flag 16 of group 90
+from R2013 on and the extended data of ACAD before R2018, and an MTEXT takes that form as it is saved, appended,
+cloned, inserted or bound into a drawing; `ShowBorders` reads and sets it in any. Releases of AutoCAD older than 2016
+draw no frame for one the library sets. A drawing before R2018 that AutoCAD saved also holds the frame as an LWPOLYLINE
+of its own, named by a 1005 of the frame's extended data: AutoCAD erases it as it reads the drawing and draws one frame,
+so a program that draws the frame itself leaves that polyline out. A text's, an attribute's and an MTEXT's style is set by its name, `TextStyleName`, written as the
 drawing's table names it, letters of either case the same, or as its record, `TextStyle` (AutoCAD's `TextStyleId`):
 `text.TextStyle = db.TextStyleTable["GH_TXT"]` writes `7 GH_TXT`. A style the drawing has not, or a record of another
 drawing, is refused. A text, an MTEXT or an attribute made in code takes any style name, and is refused when it is added to a

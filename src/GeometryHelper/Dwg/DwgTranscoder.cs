@@ -1455,7 +1455,12 @@ namespace GeometryHelper.Dwg
                         value = _container.Version;
                         break;
                     case "ACADMAINTVER":
-                        value = _container.MaintenanceVersion;
+                        // AutoCAD 2021 leaves the byte of the file header nought in R2018 and writes 174 in its DXF, without
+                        // which it reads the frame of no MTEXT.
+                        value =
+                            _version >= 1032
+                                ? GeometryHelper.Dxf.DxfVersions.Maintenance(_version)
+                                : _container.MaintenanceVersion;
                         break;
                     case "DWGCODEPAGE":
                         value = _container.CodePage;

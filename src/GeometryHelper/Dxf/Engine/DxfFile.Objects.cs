@@ -1153,6 +1153,102 @@ namespace GeometryHelper.Dxf
             return false;
         }
 
+        /// <summary>
+        /// Puts what was changed into the file before it is written. An R2018 file whose header names maintenance release 0
+        /// and which holds a framed text names 174 instead: AutoCAD 2021 discards such a drawing of release 0, and opens one
+        /// that names no release, 4, 20, 103 or 174. A file with no framed text keeps what it names.
+        /// </summary>
+        private void FlushToWrite()
+        {
+            Flush();
+
+            if (!Supports(1032))
+            {
+                return;
+            }
+
+            IReadOnlyList<DxfTypedValue> named = HeaderOf("$ACADMAINTVER");
+
+            if (named == null || named.Count != 1 || named[0].Value.Trim() != "0" || !HasFramedText())
+            {
+                return;
+            }
+
+            SetHeader("$ACADMAINTVER", new[] { new DxfTypedValue(named[0].TypeCode, "174") });
+            Flush();
+        }
+
+        /// <summary>Whether an <c>MTEXT</c>, or the text of an attribute, in BLOCKS or ENTITIES has a text frame (90, bit 16).</summary>
+        private bool HasFramedText()
+        {
+            foreach (Section section in _sections)
+            {
+                if (section.Name != "BLOCKS" && section.Name != "ENTITIES")
+                {
+                    continue;
+                }
+
+                for (int i = section.First; i <= section.Last; i++)
+                {
+                    List<Piece> slot = _slots?[i];
+
+                    if (slot == null)
+                    {
+                        if (MayBeFramed(_types[i]) && IsFramed(Original(i)))
+                        {
+                            return true;
+                        }
+
+                        continue;
+                    }
+
+                    for (int p = 0; p < slot.Count; p++)
+                    {
+                        List<Rec> records = slot[p].Records;
+
+                        for (int r = 0; r < records.Count; r++)
+                        {
+                            if (MayBeFramed(records[r].Type) && IsFramed(records[r]))
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool MayBeFramed(string type) =>
+            type == "MTEXT" || DxfVersionConverter.IsMTextAttributeEntity(type);
+
+        private bool IsFramed(Rec record)
+        {
+            // An MTEXT's own groups come before its 101, an attribute's text after it.
+            bool own = record.Type == "MTEXT";
+            var walk = new GroupWalk(record);
+
+            while (walk.Next(out int code, out int start, out int end))
+            {
+                if (code == 1001 || (own && code == DxfVersionConverter.EmbeddedMTextGroupCode))
+                {
+                    break;
+                }
+
+                if (code == DxfVersionConverter.EmbeddedMTextGroupCode)
+                {
+                    own = true;
+                }
+                else if (own && code == 90 && int.TryParse(Text(record, start, end), out int fill) && (fill & 16) != 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static bool HasGroupCode(Rec record, int targetCode)
         {
             var walk = new GroupWalk(record);
