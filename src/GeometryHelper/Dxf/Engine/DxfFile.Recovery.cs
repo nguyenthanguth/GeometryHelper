@@ -28,7 +28,10 @@ namespace GeometryHelper.Dxf
         internal HashSet<ulong> SkippedHandles => _skippedHandles;
 
         /// <summary>Whether the file has a TABLES section in which table records can be added.</summary>
-        internal bool HasTables => Array.Exists(_sections, s => s.Name == "TABLES");
+        internal bool HasTables => HasSection("TABLES");
+
+        /// <summary>Whether the file read has a section of the name, as <c>BLOCKS</c>.</summary>
+        internal bool HasSection(string name) => Array.Exists(_sections, s => s.Name == name);
 
         /// <summary>A file read from bytes <see cref="DxfRecovery"/> has repaired, said in the log as from where they came.</summary>
         internal static DxfFile Recovered(byte[] bytes, int length, string source) =>

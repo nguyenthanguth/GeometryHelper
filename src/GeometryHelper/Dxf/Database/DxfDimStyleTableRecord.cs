@@ -1333,6 +1333,14 @@ namespace GeometryHelper.Dxf
 
                 foreach (int code in DxfDimVariable.StyleOrder)
                 {
+                    // R12 names every arrow, 5, 6 and 7, each empty where there is none: AutoCAD 2021 refuses a DIMSTYLE of
+                    // R12 without its 5. Those given are set below.
+                    if (r12 && (code == 5 || code == 6 || code == 7))
+                    {
+                        b.Group(code, string.Empty);
+                        continue;
+                    }
+
                     DxfDimVariable variable = DxfDimVariable.OfCode(code, false);
 
                     if (

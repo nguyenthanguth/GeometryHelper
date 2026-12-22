@@ -172,6 +172,14 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Whether a table has its own ENDTAB, so that a record can be added to it: false where the file has no such table,
+        /// and where a damaged file leaves it open, up to the next table or the end of the section.
+        /// </summary>
+        internal bool IsTableClosed(string table) =>
+            TableBounds(table, out int head, out int end)
+            && Array.FindIndex(_types, head + 1, end - head - 1, type => type == "TABLE") < 0;
+
+        /// <summary>
         /// Takes a record of a table out, as AutoCAD erases one: its record put out, its handle not given again and what it owned
         /// removed with it on saving, the table's count lowered by one, and the table's list and what is read of it read again.
         /// </summary>

@@ -8328,7 +8328,7 @@ namespace GeometryHelper.Dxf
         internal DxfDatabase Database { get; set; }
 
         /// <summary>Whether the file has a HEADER section.</summary>
-        internal bool HasHeader => Array.Exists(_sections, s => s.Name == "HEADER");
+        internal bool HasHeader => HasSection("HEADER");
 
         /// <summary>
         /// Adds a LAYER record of a layer made in code: its name, flags, colour (below nought where it is off), true colour,
