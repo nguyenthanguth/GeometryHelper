@@ -1779,6 +1779,22 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void CopyRecords(DxfFile origin, List<string> names, string table)
         {
+            // The records of both drawings by name, read once rather than for every name: 2 000 styles copied in 15 s without.
+            HoldTableNames();
+
+            try
+            {
+                CopyRecordsByName(origin, names, table);
+            }
+            finally
+            {
+                ReleaseTableNames();
+            }
+        }
+
+        /// <summary>The work of <see cref="CopyRecords"/>, the records of the tables held by name meanwhile.</summary>
+        private void CopyRecordsByName(DxfFile origin, List<string> names, string table)
+        {
             foreach (string name in names)
             {
                 if (FindRecord(this, table, name) != null)
