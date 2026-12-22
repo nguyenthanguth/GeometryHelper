@@ -6,7 +6,7 @@ using System.Text;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>The sections and tables a drawing of R12 is drawn by, put into the bytes of a file that is without them.</summary>
+    // The sections and tables a drawing of R12 is drawn by, put into the bytes of a file that is without them.
     internal sealed partial class DxfFile
     {
         // The tables a dimension, a layer, a style or extended data needs, in AutoCAD's order, each with the record AutoCAD
