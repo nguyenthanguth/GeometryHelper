@@ -58,7 +58,7 @@ namespace GeometryHelper.UnitTest.Dxf
             return letters;
         }
 
-        /// <summary>The bytes of a .ttf of the letters given, its family named as given, bold and italic as said, its letters mapped by the subtable of symbols where said.</summary>
+        /// <summary>The bytes of a .ttf of the letters given, its family named as given, bold and italic as said, its letters mapped by the subtable of symbols where said, at the numbers they are given.</summary>
         internal static byte[] Font(
             IList<Letter> letters,
             string family = "GH Test",
@@ -140,8 +140,8 @@ namespace GeometryHelper.UnitTest.Dxf
                         U16(6),
                         U16(0),
                         U16(0),
-                        U16(letters.IndexOf(letters.First(l => l.Number == ('A' | (symbols ? 0xF000 : 0))))),
-                        U16(letters.IndexOf(letters.First(l => l.Number == ('V' | (symbols ? 0xF000 : 0))))),
+                        U16(letters.IndexOf(letters.First(l => (l.Number & ~0xF000) == 'A'))),
+                        U16(letters.IndexOf(letters.First(l => (l.Number & ~0xF000) == 'V'))),
                         U16(-100)
                     )
                 },
