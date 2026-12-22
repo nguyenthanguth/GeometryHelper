@@ -679,12 +679,6 @@ namespace GeometryHelper.Dxf
                 Reduce(part, extents, pieces, sampling);
             }
 
-            // The frame round the words of a multileader is the last of its pieces.
-            if (entity is DxfMLeader && ((DxfMLeader)entity).R12Frame(parts) is DxfEntity frame)
-            {
-                Reduce(frame, extents, pieces, sampling);
-            }
-
             // What the pieces of a table or a hatch drew by block or by layer is as AutoCAD writes it: asked of the entity once, not of
             // each piece.
             bool table = type == "ACAD_TABLE";

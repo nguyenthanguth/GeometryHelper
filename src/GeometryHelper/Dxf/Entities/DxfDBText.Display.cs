@@ -22,13 +22,16 @@ namespace GeometryHelper.Dxf
             internal string TextStyleName;
             internal double WidthFactor;
             internal double Oblique;
+
+            /// <summary>Its <see cref="DxfDBText.Normal"/>, which of (0, 0, -1) makes the text one seen from below.</summary>
+            internal GeoVector3 Normal;
         }
 
         /// <summary>
         /// Reads what the display draws a text by, as the properties <see cref="TextString"/>, <see cref="Height"/>,
         /// <see cref="IsDefaultAlignment"/>, <see cref="Position"/> or <see cref="AlignmentPoint"/>, <see cref="HorizontalMode"/>,
         /// <see cref="VerticalMode"/>, <see cref="Rotation"/>, <see cref="IsMirroredInX"/>, <see cref="IsMirroredInY"/>,
-        /// <see cref="TextStyleName"/>, <see cref="WidthFactor"/> and <see cref="Oblique"/> give it, to the bit: of a TEXT that
+        /// <see cref="TextStyleName"/>, <see cref="WidthFactor"/>, <see cref="Oblique"/> and <see cref="Normal"/> give it, to the bit: of a TEXT that
         /// has no contexts, from one pass over the groups of its record, where each property read alone found its own among
         /// them again; an attribute, a text with an extension dictionary and a copy that carries contexts read each property.
         /// Nothing is kept: the pass is read afresh each time, so that an edit of the text is seen by the next one.
@@ -66,6 +69,7 @@ namespace GeometryHelper.Dxf
                     : simple ? new GeoPoint3(g.X, g.Y, g.Z)
                     : new GeoPoint3(g.AlignedX, g.AlignedY, g.AlignedZ);
                 read.At = OcsToWorld(normal, point);
+                read.Normal = normal;
                 read.HorizontalMode = (DxfTextHorizontalMode)g.Horizontal;
                 read.VerticalMode = (DxfTextVerticalMode)g.Vertical;
                 read.Rotation = ((have & DxfFile.TextGroups.HasDegrees) != 0 ? g.Degrees : 0.0) * (Math.PI / 180.0);
@@ -90,6 +94,7 @@ namespace GeometryHelper.Dxf
             read.TextStyleName = TextStyleName;
             read.WidthFactor = WidthFactor;
             read.Oblique = Oblique;
+            read.Normal = Normal;
             return read;
         }
     }

@@ -212,7 +212,8 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                Ctx ctx = Read().Context;
+                Rec rec = Read();
+                Ctx ctx = rec.Context;
 
                 if (ctx == null)
                 {
@@ -274,8 +275,9 @@ namespace GeometryHelper.Dxf
                     mtext.TextStyleName = wordsTextStyle;
                 }
 
-                // Their colour, their MTEXT's (90), of the index or true, as AutoCAD 2021 reads it (check D38); else BYLAYER.
-                DxfColor colour = DxfMLeaderColors.Of(Text(m, 90) ?? ByBlock);
+                // Their colour, the text colour (92), of the index or true; else BYLAYER. AutoCAD 2021 does not read the colour
+                // of the context's MTEXT (90), and writes it anew.
+                DxfColor colour = DxfMLeaderColors.Of(Text(rec.After, 92) ?? ByBlock);
 
                 if (colour.ColorMethod == DxfColorMethod.ByAci || colour.ColorMethod == DxfColorMethod.ByColor)
                 {

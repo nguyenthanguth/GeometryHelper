@@ -1125,6 +1125,12 @@ and the 3D polyline of point 13 fitted at SPLINETYPE 5 its `Type mismatch`, as A
       AutoCAD read the library's 61-a made so as MARK=B7 and exploded it, by EXPLODE and by `Explode`, to the INSERT of
       the ATTRIB MARK=B7; of the 125 files of points 1 to 79 made anew, the five whose blocks hold attribute definitions
       (04-c, 04-d, 06-a, 61-a, 61-b) changed in that one group alone, and AUDIT found in them all what it found before.
+    - AutoCAD 2021 (accoreconsole, ghml1 frm to frm4): on a red multileader, a leader line colour (91), a block colour (93)
+      or a text colour (92) of BYLAYER gives red parts, as BYBLOCK does; the colour of the context data's MTEXT (90) is not
+      read. A multileader with a text frame gives it last, an LWPOLYLINE of five corners, the first written again, the
+      landing gap off the ink of the words, of the colour BYBLOCK whatever the multileader's, in the multileader's linetype
+      and linetype scale and the lineweight of its leader lines; the drawing's extents hold it.
+    - Now: so does the library, where a font measures the words; it gives the parts no linetype scale but the frame.
 
 62. **A leader exploded in the look of its dimension style.**
     - Try: EXPLODE in AutoCAD a leader of colour 3 whose style has DIMCLRD BYBLOCK, one with DIMCLRD 1 and DIMLWD 0.35 as

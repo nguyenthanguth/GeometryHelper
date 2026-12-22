@@ -2676,7 +2676,13 @@ namespace GeometryHelper.Dxf
         /// 21.16), so a gap of 0.09 gives the corners (29.91, 21.25), (39.26, 21.25), (39.26, 18.57) and (29.91, 18.57).
         /// </summary>
         /// <param name="gap">How far the frame stands off the ink.</param>
-        /// <returns>The corners; null where no font measures the words, or they leave no ink.</returns>
+        /// <returns>
+        /// The corners; null where the words leave no ink, or are not measured: with no fonts; where the style's font is not
+        /// found, is a shape font that is no unifont, or the style has a width factor other than 1 or an oblique angle; for
+        /// words in columns; for a stack, an inline font, <c>\\Q</c>, <c>\\p</c> or another code but <c>\\P</c>, <c>\\~</c>, <c>\\W</c>,
+        /// <c>\\H</c>, <c>\\T</c>, <c>\\A</c>, <c>\\C</c>, <c>\\c</c>, <c>\\L</c>, <c>\\O</c> and <c>\\K</c>; and in a TrueType font for
+        /// <c>\\T</c>, and for <c>\\W</c>, <c>\\H</c> or the braces of a group after a letter.
+        /// </returns>
         internal List<GeoPoint3> InkFrame(double gap)
         {
             DxfMTextLayout layout = Layout();

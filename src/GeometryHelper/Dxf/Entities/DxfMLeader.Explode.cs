@@ -22,7 +22,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the entities the multileader breaks into, as AutoCAD 2021's <c>Explode</c> gives them from its context data: its
         /// content first, an MTEXT of its words (<see cref="MText"/>, as wide as the context data says, which the scale has
-        /// scaled already, as AutoCAD 2021 writes it, in its text style and colour) or an INSERT of its block
+        /// scaled already, as AutoCAD 2021 writes it, in its text style and text colour) or an INSERT of its block
         /// (<see cref="BlockContent"/> at <see cref="BlockPosition"/>, scaled, turned and coloured so, its attributes given the
         /// values the multileader holds), either in the multileader's own linetype and lineweight, as AutoCAD 2021 gives them;
         /// then, leader by leader, its dogleg, a LINE from the last point of the leader along its direction, of no length where
@@ -39,8 +39,8 @@ namespace GeometryHelper.Dxf
         /// multileader's arrow block, turned to point away from the line, by an angle from nought to a whole turn, and scaled to
         /// the arrow's size, or AutoCAD's closed filled arrow as a SOLID a third as wide as long, its corners the one on the
         /// right of the line, the tip and the one on its left; the line then starts at the back of the arrow. Each part is on
-        /// the multileader's layer, and a colour of BYBLOCK, as the style Standard gives the words and the lines, is the
-        /// multileader's own colour, as AutoCAD 2021 gives it; the arrowhead has the multileader's own linetype, and the SOLID its
+        /// the multileader's layer, and a colour of BYBLOCK, as the style Standard gives the words and the lines, or of BYLAYER is
+        /// the multileader's own colour, as AutoCAD 2021 gives it; the arrowhead has the multileader's own linetype, and the SOLID its
         /// own lineweight, the INSERT the lineweight of its line, as AutoCAD 2021 gives them: a multileader of lineweight 0.30
         /// and linetype Continuous of its own, its leader lines 0.50, gives a SOLID of 0.30 or an INSERT of 0.50, both
         /// Continuous.
@@ -52,8 +52,13 @@ namespace GeometryHelper.Dxf
         /// its own is unscaled, as the multileader's own (42), and drawn times the scale of the context data, 4 at a scale of 2,
         /// where a line of none is drawn with the size of the context data (140). The words on the right of two leader lines
         /// with a dogleg of 8 give an MTEXT, the dogleg's LINE, and for each line an LWPOLYLINE and a SOLID. A multileader scaled
-        /// to nothing gives nothing. The lines AutoCAD draws under or over the words, as long as the words are wide, are
-        /// AutoCAD's to work out from its fonts, and are not among them. A copy in no file, made
+        /// to nothing gives nothing. A multileader with a text frame
+        /// (<see cref="EnableFrameText"/>) gives it last, where a font measures its words: an LWPOLYLINE of the colour BYBLOCK
+        /// round them, as AutoCAD 2021 gives it; BYBLOCK is what its EXPLODE gives, AutoCAD drawing the frame of a
+        /// multileader in the leader lines' colour, the multileader's own where that is BYBLOCK or BYLAYER. No frame is given
+        /// where the words are not measured (see <see cref="DxfMText.InkFrame"/>). Where <see cref="DxfDatabase.FontSearchPath"/>
+        /// is set, a framed multileader therefore gives one entity more, and its extents are larger by the frame. The lines AutoCAD draws under or over the words, as long as the words are
+        /// wide, are AutoCAD's to work out from its fonts, and are not among them. A copy in no file, made
         /// by <see cref="DxfEntity.Clone"/>, finds the blocks, the linetype and the text style its record names in the drawing it
         /// was copied from, as a dimension's copy finds its block, and gives what the original gives, the values of its attributes
         /// among it; where that drawing has erased a block it names since, it is refused, rather than drawn without it.
@@ -98,6 +103,7 @@ namespace GeometryHelper.Dxf
                 )
             )
             {
+                AddTextFrame(rec, ctx, parts);
                 return parts.AsReadOnly();
             }
 
@@ -268,53 +274,8 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            AddTextFrame(rec, ctx, parts);
             return parts.AsReadOnly();
-        }
-
-        /// <summary>
-        /// The frame AutoCAD draws round the words of the multileader where its style has one, as it writes it into an R12 with the
-        /// rest of what the multileader breaks into: an LWPOLYLINE of five corners, the first written again, round the ink of the
-        /// words and a landing gap off it (see <see cref="DxfMText.InkFrame"/>), of the colour BYBLOCK. Words of txt 2.5 high held
-        /// at the middle left at (30, 20), with a gap of 0.09, give a frame from (29.91, 18.57) to (39.26, 21.25).
-        /// </summary>
-        /// <param name="parts">What <see cref="Explode"/> gave, among them the words.</param>
-        /// <returns>The frame; null where the multileader has none, holds no words, or no font measures them.</returns>
-        internal DxfEntity R12Frame(IReadOnlyList<DxfEntity> parts)
-        {
-            if (!EnableFrameText)
-            {
-                return null;
-            }
-
-            DxfMText words = null;
-
-            foreach (DxfEntity part in parts)
-            {
-                if (part is DxfMText mtext)
-                {
-                    words = mtext;
-                    break;
-                }
-            }
-
-            if (words == null)
-            {
-                return null;
-            }
-
-            double gap = Num(Text(Context(Read()).Head, 145), 2.0);
-            List<GeoPoint3> corners = words.InkFrame(gap);
-            DxfPolyline frame =
-                corners == null ? null : DxfLeader.PlanePolyline(corners, Normal, Tolerance.Default.EqualPoint);
-
-            if (frame == null)
-            {
-                return null;
-            }
-
-            frame.SetPropertiesFrom(words);
-            frame.ColorIndex = 0;
-            return frame;
         }
 
         /// <summary>
@@ -362,6 +323,38 @@ namespace GeometryHelper.Dxf
             {
                 dogleg.EndPoint = dogleg.EndPoint.Add(along.Multiply(reach));
             }
+        }
+
+        /// <summary>
+        /// Adds after the parts of a multileader with a text frame that frame, as AutoCAD 2021's <c>EXPLODE</c> gives it, last:
+        /// an LWPOLYLINE of five corners, the first written again, round the ink of the words and the landing gap of the
+        /// context data off it (see <see cref="DxfMText.InkFrame"/>), of the colour BYBLOCK, the multileader's linetype and
+        /// linetype scale, and the lineweight of its leader lines. "Note" of txt 2.5 high held at the middle left at (30, 20),
+        /// with a gap of 0.09, gives a frame from (29.91, 18.57) to (39.26, 21.25). Nothing is added where the multileader
+        /// holds no words, or no font measures them (<see cref="DxfDatabase.FontSearchPath"/>).
+        /// </summary>
+        private void AddTextFrame(Rec rec, Ctx ctx, List<DxfEntity> parts)
+        {
+            // The words, where the multileader holds them, are the first of its parts.
+            if (Whole(Text(rec.After, 292), 0) == 0 || parts.Count == 0 || !(parts[0] is DxfMText words))
+            {
+                return;
+            }
+
+            List<GeoPoint3> corners = words.InkFrame(Num(Text(ctx.Head, 145), 2.0));
+            DxfPolyline frame =
+                corners == null ? null : DxfLeader.PlanePolyline(corners, Normal, Tolerance.Default.EqualPoint);
+
+            if (frame == null)
+            {
+                return;
+            }
+
+            frame.SetPropertiesFrom(words);
+            frame.Color = DxfColor.ByBlock;
+            frame.LineWeight = LeaderLineWeight;
+            frame.LinetypeScale = LinetypeScale;
+            parts.Add(frame);
         }
 
         /// <summary>How a leader line is drawn: its own type (170) where its flags (93) say it has one, else the multileader's.</summary>
@@ -601,7 +594,8 @@ namespace GeometryHelper.Dxf
                 // The multileader's own linetype and lineweight, as AutoCAD 2021 gives its words.
                 mtext.Linetype = Linetype;
                 mtext.LineWeight = LineWeight;
-                Colour(mtext, Text(m, 90) ?? ByBlock, ColorIndex, TrueColor);
+                // Their colour is the text colour (92): the context's MTEXT colour (90) AutoCAD 2021 does not read.
+                Colour(mtext, Text(rec.After, 92) ?? ByBlock, ColorIndex, TrueColor);
                 string style = Text(m, 340)?.Trim();
 
                 if (
@@ -758,24 +752,20 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives a part a colour as the multileader writes one (a raw colour): BYLAYER, of the index or true; BYBLOCK the
-        /// multileader's own colour (its index and true colour), as AutoCAD 2021's <c>Explode</c> gives it; one an entity cannot
-        /// hold left as it is.
+        /// Gives a part a colour as the multileader writes one (a raw colour): of the index or true; BYBLOCK and BYLAYER the
+        /// multileader's own colour (its index and true colour), as AutoCAD 2021's <c>Explode</c> gives them: a BYLAYER leader
+        /// line colour on a red multileader gives red lines. One an entity cannot hold is left as it is.
         /// </summary>
         private static void Colour(DxfEntity part, string raw, int ownIndex, int? ownTrue)
         {
             DxfColor colour = DxfMLeaderColors.Of(raw);
 
-            if (colour.ColorMethod == DxfColorMethod.ByBlock)
+            if (colour.ColorMethod == DxfColorMethod.ByBlock || colour.ColorMethod == DxfColorMethod.ByLayer)
             {
                 part.ColorIndex = ownIndex;
                 part.TrueColor = ownTrue;
             }
-            else if (
-                colour.ColorMethod == DxfColorMethod.ByLayer
-                || colour.ColorMethod == DxfColorMethod.ByAci
-                || colour.ColorMethod == DxfColorMethod.ByColor
-            )
+            else if (colour.ColorMethod == DxfColorMethod.ByAci || colour.ColorMethod == DxfColorMethod.ByColor)
             {
                 part.Color = colour;
             }
