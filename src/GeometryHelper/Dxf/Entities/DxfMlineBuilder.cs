@@ -32,7 +32,8 @@ namespace GeometryHelper.Dxf
     /// stop by turns, measured from where the element stands at the vertex: a start of nought and no stop is the whole
     /// segment, as a multiline is written, and the cuts of MLEDIT are the gaps between a stop and the next start. These are
     /// read from an existing multiline and written back with it, so that <see cref="Rebuild"/> after a point is moved leaves
-    /// the cuts of the segments that stay where they were.
+    /// the cuts of the segments that stay where they were, and so does one after the scale or the justification is changed
+    /// (<see cref="Scale"/>).
     /// </para>
     /// </remarks>
     public sealed class DxfMlineBuilder
@@ -52,6 +53,7 @@ namespace GeometryHelper.Dxf
         private double _startAngle = Math.PI / 2.0;
         private double _endAngle = Math.PI / 2.0;
         private double _scale = 1.0;
+        private DxfMlineJustification _justification;
         private GeoVector3 _normal = new GeoVector3(0.0, 0.0, 1.0);
 
         /// <summary>
@@ -161,7 +163,15 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets or sets the scale (group 40), as AutoCAD's <c>Scale</c>: the offsets of the style are multiplied by it, so that
         /// STANDARD, 1 wide, is 20 wide at 20. Nought and a negative scale are taken, as AutoCAD takes them (the elements stand
-        /// on the other side with a negative one).
+        /// on the other side with a negative one). The cuts of an MLINE read stay where they stand, as AutoCAD 2021 leaves
+        /// them: an element's start moves along a segment at a corner, and every stretch of its list after the first is shifted
+        /// by as much the other way. A multiline through (0, 0), (100, 0) and (100, 100) of elements 1, 0 and -0.5, justified
+        /// at its top at scale 2, its second segment cut from 30 to 60, holds 0, 33 and 63 there for its third element, and 0,
+        /// 37.5 and 67.5 at scale 5. The lists of the first segment are measured anew, as AutoCAD measures them, from where
+        /// the element on the justification line starts: a cut from the first vertex to 35 along a straight end, held as 35,
+        /// comes out as nought, and is gone. AutoCAD differs in three places: it leaves out the stop of a cut that runs into the
+        /// last but one vertex of an open multiline, where this keeps it; it draws elements turned inside out by a large scale
+        /// with fewer numbers; and on a closed multiline a number after the first of a list can differ, by more the larger the scale.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when the scale set is not a finite number.</exception>
         public double Scale
@@ -170,12 +180,29 @@ namespace GeometryHelper.Dxf
             set
             {
                 Guard.Argument(Guard.IsFinite(value), nameof(value), "The scale of a multiline is a finite number.");
-                _scale = value;
+
+                if (!value.Equals(_scale))
+                {
+                    Restyle(() => _scale = value);
+                }
             }
         }
 
-        /// <summary>Gets or sets which line of the multiline stands on the points (group 70), as AutoCAD's <c>Justification</c>; top for a new one.</summary>
-        public DxfMlineJustification Justification { get; set; }
+        /// <summary>
+        /// Gets or sets which line of the multiline stands on the points (group 70), as AutoCAD's <c>Justification</c>; top for
+        /// a new one. The cuts of an MLINE read stay where they stand, as <see cref="Scale"/> says.
+        /// </summary>
+        public DxfMlineJustification Justification
+        {
+            get => _justification;
+            set
+            {
+                if (value != _justification)
+                {
+                    Restyle(() => _justification = value);
+                }
+            }
+        }
 
         /// <summary>Gets or sets whether the multiline closes on its first point (flag 2 of group 71), as AutoCAD's <c>IsClosed</c>; it takes three points or more.</summary>
         public bool IsClosed { get; set; }
@@ -297,6 +324,48 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            Slide(
+                () =>
+                {
+                    foreach (KeyValuePair<int, GeoPoint3> move in moves)
+                    {
+                        _points[move.Key] = move.Value;
+                    }
+                },
+                false
+            );
+        }
+
+        /// <summary>
+        /// Changes the scale or the justification: where the multiline holds the stretches of its points, they are slid to
+        /// stand where they were; where it has none yet, or too few points to draw, the value is only set.
+        /// </summary>
+        private void Restyle(Action change)
+        {
+            if (_tails.Count != _points.Count || _points.Count < (IsClosed ? 3 : 2))
+            {
+                change();
+                return;
+            }
+
+            for (int i = 0; i < SegmentCount; i++)
+            {
+                if (_points[i].DistanceTo(_points[(i + 1) % _points.Count]) <= Tolerance.Default.EqualPoint)
+                {
+                    change();
+                    return;
+                }
+            }
+
+            Slide(change, true);
+        }
+
+        /// <summary>
+        /// Takes the stretches of the elements along with a change of the multiline, as AutoCAD 2021 does: a vertex moved, or
+        /// (<paramref name="restyled"/>) the scale or the justification changed.
+        /// </summary>
+        private void Slide(Action change, bool restyled)
+        {
             List<List<List<double>>> kept = Kept();
             int n = _points.Count;
             int segments = SegmentCount;
@@ -320,10 +389,19 @@ namespace GeometryHelper.Dxf
             }
 
             GeoPoint3[] oldPoints = _points.ToArray();
+            change();
 
-            foreach (KeyValuePair<int, GeoPoint3> move in moves)
+            // The elements whose list of the first segment starts below nought already, as a change before this one left it.
+            var wasBehind = new bool[count];
+
+            if (restyled)
             {
-                _points[move.Key] = move.Value;
+                for (int e = 0; e < count; e++)
+                {
+                    wasBehind[e] = kept[0][e].Count > 0 && kept[0][e][0] < 0.0;
+                }
+
+                MeasureFirstSegmentAnew(kept[0]);
             }
 
             // Whether each element is drawn at the end of each segment: a stretch list of an odd length leaves it drawn.
@@ -380,7 +458,9 @@ namespace GeometryHelper.Dxf
                     // empty list becomes a nought), and the end of an open multiline is left with nothing past its last vertex.
                     // A segment that turns is drawn whole again but for those, which it keeps as they were; one that keeps its
                     // way shifts a list that goes on by the way the vertex moved, not the element's start, and no stretch of an
-                    // open multiline goes below nought.
+                    // open multiline goes below nought. A new scale or justification leaves the first number of every list as it
+                    // is and shifts the others by the way the element's start moved, a list that goes on too; none of them goes
+                    // below nought unless the list starts there, and a stop at or past the end is left out, on an open one too.
                     bool goesOn = i < segments && (tail.Count == 0 || tail[0] > 0.0);
 
                     if (turned > Tolerance.Default.EqualVector)
@@ -394,27 +474,38 @@ namespace GeometryHelper.Dxf
                     else
                     {
                         GeoPoint3 now = ElementPoint(i, e);
-                        double shift = goesOn
-                            ? moved
-                            : (now.X - starts[i][e].X) * way.X
-                                + (now.Y - starts[i][e].Y) * way.Y
-                                + (now.Z - starts[i][e].Z) * way.Z;
+                        double shift =
+                            goesOn && !restyled
+                                ? moved
+                                : (now.X - starts[i][e].X) * way.X
+                                    + (now.Y - starts[i][e].Y) * way.Y
+                                    + (now.Z - starts[i][e].Z) * way.Z;
+
+                        // On a new scale or justification the numbers of a list that starts below nought go below it too: on the
+                        // first segment as far as they come, as AutoCAD writes them, unless the list started there before this
+                        // change; else no further than its start, so that no stretch runs backwards.
+                        double floor = 0.0;
+
+                        if (restyled && tail.Count > 0 && tail[0] < 0.0)
+                        {
+                            floor = i == 0 && !wasBehind[e] ? double.NegativeInfinity : tail[0];
+                        }
 
                         for (int k = 0; k < tail.Count; k++)
                         {
                             // A stretch that starts at the element's start, or before it, stays where it starts.
-                            if (k == 0 && tail[0] <= 0.0)
+                            if (k == 0 && (restyled || tail[0] <= 0.0))
                             {
                                 continue;
                             }
 
                             // The cut that goes on across the vertex, moved back past the start of the segment, is no cut
                             // of this segment: its list starts at nought.
-                            tail[k] =
-                                IsClosed && !(goesOn && k == 0) ? tail[k] - shift : Math.Max(0.0, tail[k] - shift);
+                            bool below = !restyled && IsClosed && !(goesOn && k == 0);
+                            tail[k] = below ? tail[k] - shift : Math.Max(floor, tail[k] - shift);
                         }
 
-                        if (IsClosed && i < segments)
+                        if (IsClosed && i < segments && !restyled)
                         {
                             SetRuns(i, e, RunsOf(i, e));
                             tail = kept[i][e];
@@ -447,7 +538,7 @@ namespace GeometryHelper.Dxf
                         i < segments
                         && tail.Count > 0
                         && tail[tail.Count - 1] > 0.0
-                        && (tail.Count % 2 == 1 || IsClosed)
+                        && (tail.Count % 2 == 1 || IsClosed || restyled)
                     )
                     {
                         double lengthOfElement = ElementPoint(i, e)
@@ -470,6 +561,51 @@ namespace GeometryHelper.Dxf
                 if (readAgain[e])
                 {
                     kept[places - 1][e] = new List<double>();
+                }
+            }
+        }
+
+        /// <summary>
+        /// AutoCAD 2021 measures the lists of the first segment anew when the scale or the justification changes: every number
+        /// below nought is taken as nought, then from every one is taken the first number of one element and how far that
+        /// element now starts along the segment from the first vertex: the element that then stands on the justification line,
+        /// or where none does (STANDARD justified at its middle) the one with the greatest first number, the style's first of
+        /// equals. So a list of -35 beside an element's 10 comes out -10, and beside an element's 0 comes out 0.
+        /// </summary>
+        private void MeasureFirstSegmentAnew(List<List<double>> first)
+        {
+            double At(int e) => first[e].Count == 0 ? 0.0 : Math.Max(0.0, first[e][0]);
+
+            int by = -1;
+            int greatest = 0;
+
+            for (int e = 0; e < first.Count; e++)
+            {
+                if (by < 0 && Math.Abs(ElementShift(e)) <= Tolerance.Default.EqualPoint)
+                {
+                    by = e;
+                }
+
+                if (At(e) > At(greatest))
+                {
+                    greatest = e;
+                }
+            }
+
+            by = by < 0 ? greatest : by;
+
+            if (first[by].Count == 0)
+            {
+                return;
+            }
+
+            double from = At(by) + _points[0].GetVectorTo(ElementPoint(0, by)).DotProduct(SegmentDirection(0));
+
+            foreach (List<double> tail in first)
+            {
+                for (int k = 0; k < tail.Count; k++)
+                {
+                    tail[k] = Math.Max(0.0, tail[k]) - from;
                 }
             }
         }
@@ -731,9 +867,14 @@ namespace GeometryHelper.Dxf
             internal double To { get; }
         }
 
-        /// <summary>Multiplies every stretch of every element by a factor, as a multiline's cuts follow it when it is scaled.</summary>
-        internal void ScaleStretches(double factor)
+        /// <summary>
+        /// Multiplies the scale and every stretch of every element by a factor, as a multiline and its cuts follow a
+        /// transformation that scales it, its points moved already.
+        /// </summary>
+        internal void ScaleBy(double factor)
         {
+            _scale *= factor;
+
             foreach (List<List<double>> vertex in Kept())
             {
                 foreach (List<double> tail in vertex)

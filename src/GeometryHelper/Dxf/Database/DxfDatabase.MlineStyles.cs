@@ -140,10 +140,54 @@ namespace GeometryHelper.Dxf
                 );
             }
             string was = style.Name;
+            GiveMlineStyleNames(styles, new[] { new KeyValuePair<DxfMlineStyle, string>(style, newName) });
+            GeometryHelperLog.Info("DxfDatabase: the multiline style " + was + " was renamed " + newName + ".");
+        }
+
+        /// <summary>
+        /// Gives styles of multilines their new names: each entry's, its own in capitals, and that of every MLINE that draws by
+        /// it, the current style kept; the entries written once and the entities walked once for all of them.
+        /// </summary>
+        private void GiveMlineStyleNames(
+            DxfDBDictionary styles,
+            IReadOnlyList<KeyValuePair<DxfMlineStyle, string>> renames
+        )
+        {
+            if (renames.Count == 0)
+            {
+                return;
+            }
+
             DxfDBObject current = CmlstyleID;
-            bool isCurrent = current != null && DxfDatabase.SameHandle(current.Handle, style.Handle);
-            styles.SetName(styles.NameAt(style), newName);
-            style.Rename(newName.ToUpperInvariant());
+            DxfMlineStyle isCurrent = null;
+            var entries = new List<KeyValuePair<string, string>>(renames.Count);
+            var byHandle = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var byName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (KeyValuePair<DxfMlineStyle, string> rename in renames)
+            {
+                DxfMlineStyle style = rename.Key;
+
+                if (current != null && SameHandle(current.Handle, style.Handle))
+                {
+                    isCurrent = style;
+                }
+
+                entries.Add(new KeyValuePair<string, string>(styles.NameAt(style), rename.Value));
+                byHandle[HandleKey(style.Handle ?? string.Empty)] = rename.Value.ToUpperInvariant();
+
+                if (!byName.ContainsKey(style.Name))
+                {
+                    byName.Add(style.Name, rename.Value.ToUpperInvariant());
+                }
+            }
+
+            styles.SetNames(entries);
+
+            foreach (KeyValuePair<DxfMlineStyle, string> rename in renames)
+            {
+                rename.Key.Rename(rename.Value.ToUpperInvariant());
+            }
 
             foreach (DxfBlockTableRecord block in BlockTable)
             {
@@ -154,22 +198,20 @@ namespace GeometryHelper.Dxf
                         DxfMline record = DxfMline.Read(mline.MlineGroups());
 
                         if (
-                            DxfDatabase.SameHandle(record.StyleHandle, style.Handle)
-                            || string.Equals(record.StyleName, was, StringComparison.OrdinalIgnoreCase)
+                            byHandle.TryGetValue(HandleKey(record.StyleHandle ?? string.Empty), out string name)
+                            || byName.TryGetValue(record.StyleName ?? string.Empty, out name)
                         )
                         {
-                            mline.SetMlineStyleName(newName.ToUpperInvariant());
+                            mline.SetMlineStyleName(name);
                         }
                     }
                 }
             }
 
-            if (isCurrent)
+            if (isCurrent != null)
             {
-                CmlstyleID = style;
+                CmlstyleID = isCurrent;
             }
-
-            GeometryHelperLog.Info("DxfDatabase: the multiline style " + was + " was renamed " + newName + ".");
         }
 
         /// <summary>

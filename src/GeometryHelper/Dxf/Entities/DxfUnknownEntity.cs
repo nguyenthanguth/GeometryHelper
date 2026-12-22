@@ -706,8 +706,7 @@ namespace GeometryHelper.Dxf
             }
 
             builder.Normal = transform.Transform(builder.Normal).Multiply(turns);
-            builder.Scale *= scale;
-            builder.ScaleStretches(scale);
+            builder.ScaleBy(scale);
             builder.Rebuild(this);
         }
 

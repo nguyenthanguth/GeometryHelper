@@ -1583,6 +1583,117 @@ namespace GeometryHelper.Dxf
                         }
 
                         break;
+                    case "MLINE":
+                    case "MULTILEADER":
+                    case "ACAD_TABLE":
+                        NeedsOfStyled(origin, record, needs, blocks);
+                        break;
+                }
+            }
+        }
+
+        // The dictionaries whose styles name records and blocks of the tables, which come with a style brought.
+        private static readonly string[] NamingStyles = { "ACAD_MLINESTYLE", "ACAD_MLEADERSTYLE", "ACAD_TABLESTYLE" };
+
+        /// <summary>
+        /// Notes what a multiline, a multileader or a table of the origin points at by a hard pointer (340 to 349): a text
+        /// style, a linetype or a block of its own, and what the style it is drawn by names where this drawing has no style of
+        /// that name and so takes a copy of it, as AutoCAD's deep clone brings them.
+        /// </summary>
+        private void NeedsOfStyled(DxfFile origin, Rec record, RecordsToCopy needs, List<DxfFileBlock> blocks)
+        {
+            List<Pair> pairs = PairsOf(record);
+            int data = DataAt(record, pairs);
+
+            for (int i = 1; i < data; i++)
+            {
+                if (pairs[i].Code < 340 || pairs[i].Code > 349)
+                {
+                    continue;
+                }
+
+                string pointer = origin.Text(record, pairs[i]).Trim();
+
+                if (
+                    TryHex(pointer, out ulong handle)
+                    && handle != 0
+                    && NamedPathIn(origin, handle, out string dictionary, out string entry)
+                    && Array.Exists(NamingStyles, d => string.Equals(d, dictionary, StringComparison.OrdinalIgnoreCase))
+                )
+                {
+                    DxfDBDictionary root = Database?.NamedObjectsDictionary;
+
+                    if (
+                        root != null
+                        && !(
+                            root.Contains(dictionary)
+                            && root.GetAt(dictionary) is DxfDBDictionary styles
+                            && styles.Contains(entry)
+                        )
+                        && origin.ObjectItem(pointer) is DxfItem style
+                    )
+                    {
+                        NeedsOfDefinition(origin, style, needs, blocks, new HashSet<DxfItem>());
+                    }
+                }
+                else
+                {
+                    NeedPointed(origin, pointer, needs, blocks);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Notes what a style of the origin and the objects it owns name: a multiline style's linetypes (group 6), a table
+        /// style's text styles (7), and every text style, linetype and block they point at (a multileader style's 340 to 343,
+        /// the maps of a table style's cell styles).
+        /// </summary>
+        private void NeedsOfDefinition(
+            DxfFile origin,
+            DxfItem item,
+            RecordsToCopy needs,
+            List<DxfFileBlock> blocks,
+            HashSet<DxfItem> met
+        )
+        {
+            if (!met.Add(item) || !TryHex(item.Handle ?? string.Empty, out ulong handle))
+            {
+                return;
+            }
+
+            Rec record = origin.RecordAt(item, 0);
+            List<Pair> pairs = PairsOf(record);
+            int data = DataAt(record, pairs);
+
+            for (int i = 1; i < data; i++)
+            {
+                int code = pairs[i].Code;
+
+                if (code == 6 && record.Type == "MLINESTYLE")
+                {
+                    Need(origin, "LTYPE", origin.Text(record, pairs[i]), needs, blocks);
+                }
+                else if (code == 7 && record.Type == "TABLESTYLE")
+                {
+                    Need(origin, "STYLE", origin.Text(record, pairs[i]), needs, blocks);
+                }
+                else if (IsPointer(code))
+                {
+                    string pointer = origin.Text(record, pairs[i]);
+
+                    if (
+                        code >= 350
+                        && code <= 369
+                        && origin.ObjectItem(pointer) is DxfItem owned
+                        && IsOwnedBy(origin, owned, handle)
+                    )
+                    {
+                        NeedsOfDefinition(origin, owned, needs, blocks, met);
+                    }
+                    else
+                    {
+                        NeedPointed(origin, pointer, needs, blocks);
+                    }
                 }
             }
         }
@@ -1964,6 +2075,12 @@ namespace GeometryHelper.Dxf
                     if (IsPointer(code))
                     {
                         string now = Equivalent(origin, text);
+
+                        // A layer's material comes with it.
+                        if (now == null && code == 347)
+                        {
+                            now = DefinitionBrought(origin, text);
+                        }
 
                         if (now != null)
                         {
@@ -2907,6 +3024,9 @@ namespace GeometryHelper.Dxf
                         now = target.ImageDefBrought(origin, was);
                     }
 
+                    // So does the definition of an underlay, a style or a material the entity draws by.
+                    now = now ?? target.DefinitionBrought(origin, was);
+
                     if (now != null)
                     {
                         b.Group(code, now);
@@ -3182,28 +3302,12 @@ namespace GeometryHelper.Dxf
             }
 
             DxfItem definition = origin.ObjectItem(handle);
-            DxfDBDictionary root = Database?.NamedObjectsDictionary;
-
-            if (definition == null || definition.Type != "IMAGEDEF" || root == null)
+            if (definition == null || definition.Type != "IMAGEDEF")
             {
                 return null;
             }
 
-            DxfDBDictionary images;
-
-            if (root.Contains("ACAD_IMAGE_DICT"))
-            {
-                images = root.GetAt("ACAD_IMAGE_DICT") as DxfDBDictionary;
-            }
-            else
-            {
-                // As AutoCAD 2021 writes its dictionary of images: owned by the named object dictionary, of entries kept (281 of 1).
-                images = (DxfDBDictionary)DxfDBObject.OfObject(root.Add("ACAD_IMAGE_DICT", "DICTIONARY", b =>
-                        {
-                            b.Group(100, "AcDbDictionary");
-                            b.Group(281, "1");
-                        }));
-            }
+            DxfDBDictionary images = NamedDictionary("ACAD_IMAGE_DICT");
 
             if (images == null)
             {
@@ -3227,6 +3331,32 @@ namespace GeometryHelper.Dxf
             ImageDefWritten();
             _objects = null;
             return copy.Handle;
+        }
+
+        /// <summary>
+        /// The dictionary of a name of the named object dictionary, made where there is none as AutoCAD 2021 writes its
+        /// dictionaries of definitions: owned by the named object dictionary, of entries kept (281 of 1). Null where this
+        /// drawing has no named object dictionary.
+        /// </summary>
+        private DxfDBDictionary NamedDictionary(string name)
+        {
+            DxfDBDictionary root = Database?.NamedObjectsDictionary;
+
+            if (root == null)
+            {
+                return null;
+            }
+
+            if (root.Contains(name))
+            {
+                return root.GetAt(name) as DxfDBDictionary;
+            }
+
+            return (DxfDBDictionary)DxfDBObject.OfObject(root.Add(name, "DICTIONARY", b =>
+                    {
+                        b.Group(100, "AcDbDictionary");
+                        b.Group(281, "1");
+                    }));
         }
 
         /// <summary>
@@ -3960,6 +4090,17 @@ namespace GeometryHelper.Dxf
             if (!NamedPathIn(origin, handle, out string dictionary, out string entry))
             {
                 return null;
+            }
+
+            // Found through the dictionaries' own indexes, which stay as entries are added: reading every record of the tables
+            // and objects anew after each definition brought took 6 s for 4 000 of them.
+            if (Database?.NamedObjectsDictionary is DxfDBDictionary root)
+            {
+                return
+                    ObjectItem(root.HandleOfWritten(dictionary)) is DxfItem held
+                    && DxfDBObject.OfObject(held) is DxfDBDictionary entries
+                    ? entries.HandleOfWritten(entry)
+                    : null;
             }
 
             Dictionary<ulong, KeyValuePair<Rec, bool>> ours = Objects();

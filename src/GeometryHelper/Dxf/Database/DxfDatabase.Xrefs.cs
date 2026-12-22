@@ -9,6 +9,26 @@ namespace GeometryHelper.Dxf
         // The tables whose records an external reference brings, named after it with a | between.
         private static readonly string[] DependentTables = { "LAYER", "LTYPE", "STYLE", "DIMSTYLE" };
 
+        // The dictionaries of the named object dictionary whose entries binding brings under the reference's name.
+        private static readonly string[] BoundDictionaries =
+        {
+            "ACAD_IMAGE_DICT",
+            "ACAD_PDFDEFINITIONS",
+            "ACAD_DWFDEFINITIONS",
+            "ACAD_DGNDEFINITIONS",
+            "ACAD_MLINESTYLE",
+            "ACAD_TABLESTYLE",
+            "ACAD_MLEADERSTYLE",
+        };
+
+        // Those whose entries binding brings whether anything draws by them or not.
+        private static readonly string[] BroughtDictionaries =
+        {
+            "ACAD_MLINESTYLE",
+            "ACAD_TABLESTYLE",
+            "ACAD_MATERIAL",
+        };
+
         /// <summary>
         /// Attaches another drawing as an external reference, as AutoCAD's <c>AttachXref</c>: a block of the name given whose
         /// BLOCK is flagged an external reference (70 of 4) and names the drawing's path (its 1), with its BLOCK_RECORD from R13
@@ -156,6 +176,15 @@ namespace GeometryHelper.Dxf
         /// that. Blocks named after the reference are taken out, and come again from its drawing.
         /// </para>
         /// <para>
+        /// The definitions of images and of PDF, DWF and DGN underlays, the styles of multilines, tables and multileaders and
+        /// the materials of the drawing come too, as AutoCAD 2021 brings them. Bound, an entry comes under the reference's name,
+        /// <c>GRID$0$plan - 1</c> beside a <c>plan - 1</c> of this drawing, so that each underlay and image shows its own file;
+        /// a multileader style under <c>Xref$0$</c> and its own, as AutoCAD names it, STANDARD kept as this drawing's; a
+        /// material by its own name. Inserted, each is merged by name, this drawing's own kept: an image of the drawing
+        /// referenced then shows this drawing's file of the name, as after AutoCAD's Insert. The styles of multilines and of
+        /// tables and the materials come whether anything draws by them or not. Groups do not come.
+        /// </para>
+        /// <para>
         /// A drawing of a line on WALL, its base point (100, 50, 0), bound as GRID gives the block GRID drawn about (100, 50, 0)
         /// with the line on <c>GRID$0$WALL</c>. Inserted (<paramref name="insertBind"/> true), if the drawing referenced holds a
         /// named block of the reference's own name (letters of either case the same), that inner block is ignored as a duplicate
@@ -222,6 +251,7 @@ namespace GeometryHelper.Dxf
             if (!insertBind)
             {
                 RenameBound(source, name, renamed);
+                RenameBoundDefinitions(source, name);
             }
 
             var entities = new List<DxfEntity>();
@@ -253,6 +283,7 @@ namespace GeometryHelper.Dxf
                 () => TakeDependents(name, insertBind, renamed),
                 () =>
                 {
+                    File.BringDefinitions(source.File, BroughtDictionaries);
                     xrefBlock.MakeBound();
                     xrefBlock.Origin = source.Insbase;
                     return xrefBlock;
@@ -550,6 +581,73 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Renames the definitions of a copy of a drawing referenced as binding names them (<c>GRID$0$XM</c>), the number raised
+        /// past a name either drawing's dictionary has; a multileader style <c>Xref$0$</c> and its own, STANDARD left.
+        /// </summary>
+        private void RenameBoundDefinitions(DxfDatabase source, string name)
+        {
+            DxfDBDictionary root = source.NamedObjectsDictionary;
+
+            foreach (string dictionary in BoundDictionaries)
+            {
+                if (root == null || !root.Contains(dictionary))
+                {
+                    continue;
+                }
+
+                if (!(root.GetAt(dictionary) is DxfDBDictionary entries))
+                {
+                    continue;
+                }
+
+                DxfDBDictionary mine =
+                    NamedObjectsDictionary?.Contains(dictionary) == true
+                        ? NamedObjectsDictionary.GetAt(dictionary) as DxfDBDictionary
+                        : null;
+                bool multileader = dictionary == "ACAD_MLEADERSTYLE";
+                var given = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var names = new List<string>();
+
+                foreach (DxfDBDictionaryEntry entry in entries)
+                {
+                    names.Add(entry.Key);
+                }
+
+                var renames = new List<KeyValuePair<string, string>>(names.Count);
+                var styles = new List<KeyValuePair<DxfMlineStyle, string>>();
+
+                foreach (string own in names)
+                {
+                    if (multileader && string.Equals(own, "Standard", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    // AutoCAD binds a style of multilines by the name it has itself, STANDARD in capitals.
+                    var style = entries.GetAt(own) as DxfMlineStyle;
+                    string bound = BoundName(
+                        multileader ? "Xref" : name,
+                        style?.Name ?? own,
+                        candidate => entries.Contains(candidate) || mine?.Contains(candidate) == true,
+                        given
+                    );
+
+                    if (style != null)
+                    {
+                        styles.Add(new KeyValuePair<DxfMlineStyle, string>(style, bound));
+                    }
+                    else
+                    {
+                        renames.Add(new KeyValuePair<string, string>(own, bound));
+                    }
+                }
+
+                entries.SetNames(renames);
+                source.GiveMlineStyleNames(entries, styles);
+            }
+        }
+
+        /// <summary>
         /// Gives each name of a table of the copy its bound name, <c>GRID$0$WALL</c>, the number raised past a name either
         /// drawing's table has or one given already.
         /// </summary>
@@ -576,13 +674,16 @@ namespace GeometryHelper.Dxf
             DxfSymbolTable ours,
             DxfSymbolTable theirs,
             HashSet<string> given
-        )
+        ) => BoundName(prefix, own, name => ours.Has(name) || (theirs != null && theirs.Has(name)), given);
+
+        /// <summary>The first of <c>GRID$0$WALL</c>, <c>GRID$1$WALL</c> and on that is not taken nor was given already.</summary>
+        private static string BoundName(string prefix, string own, Func<string, bool> taken, HashSet<string> given)
         {
             for (int i = 0; ; i++)
             {
                 string name = prefix + "$" + i.ToString(System.Globalization.CultureInfo.InvariantCulture) + "$" + own;
 
-                if (!ours.Has(name) && (theirs == null || !theirs.Has(name)) && given.Add(name))
+                if (!taken(name) && given.Add(name))
                 {
                     return name;
                 }

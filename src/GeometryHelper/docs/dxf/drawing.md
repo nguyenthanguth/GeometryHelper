@@ -470,6 +470,14 @@ records keep their own names and are merged by name, the drawing's own kept, as 
 `WALL`, or is taken out where the drawing has a WALL. An external reference the drawing places comes as one, to be bound in
 its turn; one it overlays is left out. The drawing given is left as it is.
 
+The definitions the entities draw by come too: the files of images, PDF, DWF and DGN underlays, the styles of multilines,
+tables and multileaders, and materials. Bound, each comes under the reference's name as the records do, `GRID$0$logo`
+beside the drawing's own `logo`, each showing its own file, a multileader style `Xref$0$XL` as AutoCAD names it, and
+materials merged by name. A style brought brings the text styles, linetypes and blocks it names that the drawing has none
+of. The DWG reader reads no DWF or DGN underlays, so those come from a DXF reference only. Given true they are merged by
+name, the drawing's own kept, so that an image of the reference named as one of the drawing's shows the drawing's file, as
+in AutoCAD. Groups do not come.
+
 ### Linetypes from a file
 
 `db.LoadLineTypeFile("GAS_LINE", "acad.lin")` adds a linetype of a file of linetypes as AutoCAD loads one: its description and
@@ -496,6 +504,12 @@ is AutoCAD's own: for STANDARD at scale 1 through (0, 0), (100, 0), (100, 100) t
 second element at -1.4142 (the offset from the top, -1, over the cosine of the half angle); at scale 20 and justified at the
 middle the first parameters are 10 and -10. The cuts MLEDIT makes stay with the points when a record is read and written
 back, and a multiline is moved by `TransformBy` (a transformation that scales alike; the style and handle of a copy kept).
+Setting `Scale` or `Justification` keeps the cuts where they stand, as AutoCAD does: the numbers after the first of an
+element's list shift by the way the element's start moved along the segment, so the third element of (0, 0), (100, 0),
+(100, 100), elements 1, 0 and -0.5 at scale 2, its second segment cut from 30 to 60, holds 0, 37.5 and 67.5 at scale 5
+where it held 0, 33 and 63. The first segment is measured anew, so a cut at the first vertex goes, as in AutoCAD. AutoCAD
+differs where a cut runs into the last but one vertex of an open multiline (it leaves the stop out), where a large scale
+turns elements inside out, and at some stops after the first number on a closed multiline (by more the larger the scale).
 `builder.MoveVertexAt(i, point)` moves a vertex as AutoCAD's `MoveVertexAt` does: a segment that keeps its way keeps its cuts
 where they were along it, one that turns is whole again (cut 30 to 60 on (100, 0)-(100, 100) at scale 20, the vertex moved to
 (100, -10), the cut is 40 to 70 from it). `db.RenameMlineStyle("WALLS", "Partitions")` renames a style, its record written
