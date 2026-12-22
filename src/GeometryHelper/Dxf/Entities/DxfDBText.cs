@@ -227,7 +227,8 @@ namespace GeometryHelper.Dxf
         /// Gets the words of the text with the codes of its fields in their places, as AutoCAD's <c>getTextWithFieldCodes</c>:
         /// the code of its field (<see cref="DxfDBObject.GetField()"/>), each field it holds standing as its code in its markers,
         /// at every depth. The TEXT that reads Drawn 27/10/2026, the date a field, gives
-        /// <c>Drawn %&lt;\AcVar Date \f "dd/MM/yyyy"&gt;%</c>; one with no field gives its <see cref="TextString"/>.
+        /// <c>Drawn %&lt;\AcVar Date \f "dd/MM/yyyy"&gt;%</c>; one with no field gives its <see cref="TextString"/>. Once the
+        /// words are 1 000 000 characters long, the placeholders that follow are kept as written.
         /// </summary>
         /// <returns>The words with the codes of their fields.</returns>
         public string GetTextWithFieldCodes()

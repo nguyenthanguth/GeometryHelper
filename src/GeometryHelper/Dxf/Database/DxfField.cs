@@ -34,6 +34,11 @@ namespace GeometryHelper.Dxf
         // The evaluator of a text with fields in it.
         private const string TextEvaluator = "_text";
 
+        // The most fields a draft takes, and the length the codes of a text grow to before the rest of its placeholders are
+        // kept as written: a file whose fields name one another twice at each of 40 levels would give 2 to the 40th of them.
+        private const int MostDrafted = 100000;
+        private const int MostCodes = 1000000;
+
         private readonly string _madeEvaluator;
         private readonly string _madeCode;
         private readonly List<DxfField> _madeChildren = new List<DxfField>();
@@ -309,7 +314,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The text with the codes of a field in place: the code of a text field, of one field that code in its markers, each
         /// child's placeholder <c>%&lt;\_FldIdx n&gt;%</c> standing as the child in its markers, at every depth; a placeholder of
-        /// no child kept as written, and one of a field among those it stands inside, as in a file whose fields own each other, too.
+        /// no child kept as written, and one of a field among those it stands inside, as in a file whose fields own each other,
+        /// too. Once the text is 1 000 000 characters long the placeholders that follow are kept as written.
         /// </summary>
         internal static string WithCodes(DxfField field)
         {
@@ -320,74 +326,99 @@ namespace GeometryHelper.Dxf
                 inside.Add(field.Handle);
             }
 
-            return WithCodes(field, inside, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), true);
+            var text = new StringBuilder();
+            // The code and the children of each field met, read once however many times it is named.
+            var read = new Dictionary<DxfField, KeyValuePair<string, DxfField[]>>();
+
+            // Writes one field into the text, stopping at each child for it to be written in its place.
+            IEnumerable<DxfField> Below(DxfField at)
+            {
+                if (!read.TryGetValue(at, out KeyValuePair<string, DxfField[]> own))
+                {
+                    own = new KeyValuePair<string, DxfField[]>(at.GetFieldCode(), at.GetChildren());
+                    read.Add(at, own);
+                }
+
+                string code = own.Key;
+                DxfField[] children = own.Value;
+                bool marked = at != field || !at.IsTextField;
+                int from = 0;
+
+                if (marked)
+                {
+                    text.Append("%<");
+                }
+
+                while (from < code.Length)
+                {
+                    int open = code.IndexOf(@"%<\_FldIdx ", from, StringComparison.Ordinal);
+                    int close = open < 0 ? -1 : code.IndexOf(">%", open, StringComparison.Ordinal);
+
+                    if (close < 0)
+                    {
+                        text.Append(code, from, code.Length - from);
+                        break;
+                    }
+
+                    text.Append(code, from, open - from);
+                    string index = code.Substring(open + 11, close - open - 11);
+
+                    if (
+                        text.Length < MostCodes
+                        && int.TryParse(index, NumberStyles.None, CultureInfo.InvariantCulture, out int n)
+                        && n < children.Length
+                        && children[n] != null
+                        && (children[n].Handle == null || inside.Add(children[n].Handle))
+                    )
+                    {
+                        yield return children[n];
+
+                        if (children[n].Handle != null)
+                        {
+                            inside.Remove(children[n].Handle);
+                        }
+                    }
+                    else
+                    {
+                        text.Append(code, open, close + 2 - open);
+                    }
+
+                    from = close + 2;
+                }
+
+                if (marked)
+                {
+                    text.Append(">%");
+                }
+            }
+
+            Down(field, Below);
+            return text.ToString();
         }
 
         /// <summary>
-        /// <see cref="WithCodes(DxfField)"/> with the handles of the fields it stands inside, and the text of each field of the
-        /// file worked out so far, so that a field two others name is worked out once.
+        /// Walks down from a field, or from what stands for one, without recursion, so that a chain of fields 10 000 deep
+        /// does not overflow the stack: <paramref name="below"/> is the work at one of them, giving back each one under it
+        /// where that is to be walked, and going on once it has been.
         /// </summary>
-        private static string WithCodes(
-            DxfField field,
-            HashSet<string> inside,
-            Dictionary<string, string> done,
-            bool top
-        )
+        private static void Down<T>(T top, Func<T, IEnumerable<T>> below)
         {
-            if (!top && field.Handle != null && done.TryGetValue(field.Handle, out string known))
+            var open = new Stack<IEnumerator<T>>();
+            open.Push(below(top).GetEnumerator());
+
+            while (open.Count > 0)
             {
-                return known;
-            }
+                IEnumerator<T> at = open.Peek();
 
-            string code = field.GetFieldCode();
-            DxfField[] children = field.GetChildren();
-            var text = new StringBuilder(code.Length);
-            int at = 0;
-
-            while (at < code.Length)
-            {
-                int open = code.IndexOf(@"%<\_FldIdx ", at, StringComparison.Ordinal);
-                int close = open < 0 ? -1 : code.IndexOf(">%", open, StringComparison.Ordinal);
-
-                if (close < 0)
+                if (at.MoveNext())
                 {
-                    text.Append(code, at, code.Length - at);
-                    break;
-                }
-
-                text.Append(code, at, open - at);
-                string index = code.Substring(open + 11, close - open - 11);
-
-                if (
-                    int.TryParse(index, NumberStyles.None, CultureInfo.InvariantCulture, out int n)
-                    && n < children.Length
-                    && children[n] != null
-                    && (children[n].Handle == null || inside.Add(children[n].Handle))
-                )
-                {
-                    text.Append(WithCodes(children[n], inside, done, false));
-
-                    if (children[n].Handle != null)
-                    {
-                        inside.Remove(children[n].Handle);
-                    }
+                    open.Push(below(at.Current).GetEnumerator());
                 }
                 else
                 {
-                    text.Append(code, open, close + 2 - open);
+                    open.Pop().Dispose();
                 }
-
-                at = close + 2;
             }
-
-            string result = top && field.IsTextField ? text.ToString() : "%<" + text + ">%";
-
-            if (!top && field.Handle != null)
-            {
-                done[field.Handle] = result;
-            }
-
-            return result;
         }
 
         /// <summary>
@@ -458,40 +489,25 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal static void EraseChildren(DxfField field)
         {
-            var erased = new List<string>();
-            EraseChildren(
-                field.Item.File,
+            DxfFile file = field.Item.File;
+            var tree = new List<DxfItem>();
+            Walk(
+                file,
                 field.Item,
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { field.Handle },
-                erased
+                tree,
+                new Dictionary<DxfItem, DxfItem>(),
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { field.Handle }
             );
-            erased.Add(field.Handle);
-            Unlist(field.Item.File, erased);
-        }
+            var erased = new List<string>(tree.Count + 1);
 
-        private static void EraseChildren(DxfFile file, DxfItem item, HashSet<string> reached, List<string> erased)
-        {
-            foreach (DxfTypedValue group in file.ObjectGroupsOf(item))
+            foreach (DxfItem item in tree)
             {
-                if (group.TypeCode != 360)
-                {
-                    continue;
-                }
-
-                DxfItem child = file.ObjectItem(group.Value);
-
-                if (
-                    child != null
-                    && child.Type == "FIELD"
-                    && DxfDatabase.SameHandle(file.OwnerOf(child), item.Handle)
-                    && reached.Add(child.Handle)
-                )
-                {
-                    EraseChildren(file, child, reached, erased);
-                    file.RemoveRecord(child);
-                    erased.Add(child.Handle);
-                }
+                file.RemoveRecord(item);
+                erased.Add(item.Handle);
             }
+
+            erased.Add(field.Handle);
+            Unlist(file, erased);
         }
 
         /// <summary>
@@ -575,34 +591,39 @@ namespace GeometryHelper.Dxf
         /// <summary>The fields a field owns, at every depth, each after those it owns, in the order of their 360s.</summary>
         private static void Walk(
             DxfFile file,
-            DxfItem item,
+            DxfItem top,
             List<DxfItem> tree,
             Dictionary<DxfItem, DxfItem> parents,
             HashSet<string> reached
         )
         {
-            foreach (DxfTypedValue group in file.ObjectGroupsOf(item))
+            IEnumerable<DxfItem> Below(DxfItem item)
             {
-                if (group.TypeCode != 360)
+                foreach (DxfTypedValue group in file.ObjectGroupsOf(item))
                 {
-                    continue;
-                }
+                    if (group.TypeCode != 360)
+                    {
+                        continue;
+                    }
 
-                DxfItem child = file.ObjectItem(group.Value);
+                    DxfItem child = file.ObjectItem(group.Value);
 
-                if (
-                    child != null
-                    && !child.IsRemoved
-                    && child.Type == "FIELD"
-                    && DxfDatabase.SameHandle(file.OwnerOf(child), item.Handle)
-                    && reached.Add(child.Handle)
-                )
-                {
-                    parents[child] = item;
-                    Walk(file, child, tree, parents, reached);
-                    tree.Add(child);
+                    if (
+                        child != null
+                        && !child.IsRemoved
+                        && child.Type == "FIELD"
+                        && DxfDatabase.SameHandle(file.OwnerOf(child), item.Handle)
+                        && reached.Add(child.Handle)
+                    )
+                    {
+                        parents[child] = item;
+                        yield return child;
+                        tree.Add(child);
+                    }
                 }
             }
+
+            Down(top, Below);
         }
 
         /// <summary>Whether a record stands below a field among the owners (330) of owners: the field one of them, at any height.</summary>
@@ -748,44 +769,55 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static DxfItem WriteTree(
             DxfFile file,
-            Node node,
+            Node top,
             Func<Action<DxfFile.Builder>, DxfItem> add,
             List<DxfItem> listed = null
         )
         {
-            DxfItem item = add(b =>
+            DxfItem Add(Node node, Func<Action<DxfFile.Builder>, DxfItem> way)
             {
-                b.Group(100, "AcDbField");
-
-                foreach (KeyValuePair<int, string> group in node.Groups)
+                DxfItem item = way(b =>
                 {
-                    b.Group(group.Key, group.Value);
-                }
-            });
+                    b.Group(100, "AcDbField");
 
-            node.Made?.Bind(item);
-            listed?.Add(item);
-            var handles = new List<string>(node.Children.Count);
+                    foreach (KeyValuePair<int, string> group in node.Groups)
+                    {
+                        b.Group(group.Key, group.Value);
+                    }
+                });
 
-            foreach (Node child in node.Children)
-            {
-                handles.Add(
-                    WriteTree(file, child, groups => file.AddObject("FIELD", item.Handle, groups), listed).Handle
-                );
+                node.Made?.Bind(item);
+                listed?.Add(item);
+                return item;
             }
 
-            IReadOnlyList<DxfTypedValue> written = file.GroupsOf(item);
-            int k = 0;
-
-            for (int i = 0; i < written.Count && k < handles.Count; i++)
+            IEnumerable<KeyValuePair<Node, DxfItem>> Below(KeyValuePair<Node, DxfItem> at)
             {
-                if (written[i].TypeCode == 360)
+                DxfItem item = at.Value;
+                var handles = new List<string>(at.Key.Children.Count);
+
+                foreach (Node child in at.Key.Children)
                 {
-                    file.SetValueAt(item, i, handles[k++]);
+                    DxfItem made = Add(child, groups => file.AddObject("FIELD", item.Handle, groups));
+                    handles.Add(made.Handle);
+                    yield return new KeyValuePair<Node, DxfItem>(child, made);
+                }
+
+                IReadOnlyList<DxfTypedValue> written = file.GroupsOf(item);
+                int k = 0;
+
+                for (int i = 0; i < written.Count && k < handles.Count; i++)
+                {
+                    if (written[i].TypeCode == 360)
+                    {
+                        file.SetValueAt(item, i, handles[k++]);
+                    }
                 }
             }
 
-            return item;
+            DxfItem root = Add(top, add);
+            Down(new KeyValuePair<Node, DxfItem>(top, root), Below);
+            return root;
         }
 
         /// <summary>
@@ -842,17 +874,70 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The field as a draft to be evaluated and written again: its evaluator, code, format, children and the handles of the
         /// objects it reads, and when it is evaluated; none of the values it kept. A child that names no FIELD is left out,
-        /// and so is one that is the field itself or a field it stands in (a ring of fields is cut where it closes).
+        /// and so is one that is the field itself or a field it stands in (a ring of fields is cut where it closes). A field two
+        /// others name is drafted under each; after 100 000 fields the rest are left out.
         /// </summary>
-        internal DxfFieldDraft ToDraft() =>
-            ToDraft(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Handle ?? string.Empty });
+        internal DxfFieldDraft ToDraft()
+        {
+            // The handles of the fields a child stands in: one of them is left out, so that a ring of fields ends.
+            var inside = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Handle ?? string.Empty };
+            int left = MostDrafted;
+            // What each field met holds, read once however many times it is named: the drafts of one field share its code, so
+            // that 100 000 drafts of a code of 60 000 characters hold it once.
+            var read = new Dictionary<DxfField, KeyValuePair<DxfFieldDraft, DxfField[]>>();
 
-        /// <summary>
-        /// The draft of the field, its children read through <paramref name="inside"/>, the handles of the fields it stands in: a
-        /// child that is one of them, a field that names itself or one that stands inside it, is left out, so that a ring of
-        /// fields ends.
-        /// </summary>
-        private DxfFieldDraft ToDraft(HashSet<string> inside)
+            KeyValuePair<DxfFieldDraft, DxfField[]> Read(DxfField field)
+            {
+                if (!read.TryGetValue(field, out KeyValuePair<DxfFieldDraft, DxfField[]> own))
+                {
+                    own = new KeyValuePair<DxfFieldDraft, DxfField[]>(field.OwnDraft(), field.GetChildren());
+                    read.Add(field, own);
+                }
+
+                return own;
+            }
+
+            // A draft of its own for each place a field stands in, which its caller may change.
+            DxfFieldDraft Drafted(DxfField field)
+            {
+                DxfFieldDraft own = Read(field).Key;
+                var made = new DxfFieldDraft
+                {
+                    Evaluator = own.Evaluator,
+                    Code = own.Code,
+                    Format = own.Format,
+                    Option = own.Option,
+                };
+                made.Objects.AddRange(own.Objects);
+                return made;
+            }
+
+            IEnumerable<KeyValuePair<DxfField, DxfFieldDraft>> Below(KeyValuePair<DxfField, DxfFieldDraft> at)
+            {
+                foreach (DxfField child in Read(at.Key).Value)
+                {
+                    if (left > 0 && child != null && (child.Handle == null || inside.Add(child.Handle)))
+                    {
+                        left--;
+                        DxfFieldDraft made = Drafted(child);
+                        at.Value.Children.Add(made);
+                        yield return new KeyValuePair<DxfField, DxfFieldDraft>(child, made);
+
+                        if (child.Handle != null)
+                        {
+                            inside.Remove(child.Handle);
+                        }
+                    }
+                }
+            }
+
+            DxfFieldDraft draft = Drafted(this);
+            Down(new KeyValuePair<DxfField, DxfFieldDraft>(this, draft), Below);
+            return draft;
+        }
+
+        /// <summary>The draft of the field alone, without its children.</summary>
+        private DxfFieldDraft OwnDraft()
         {
             var draft = new DxfFieldDraft { Evaluator = EvaluatorId, Code = GetFieldCode() };
             bool counted = false;
@@ -880,19 +965,6 @@ namespace GeometryHelper.Dxf
                     )
                         ? o
                         : DxfFieldDraft.Automatic;
-                }
-            }
-
-            foreach (DxfField child in GetChildren())
-            {
-                if (child != null && (child.Handle == null || inside.Add(child.Handle)))
-                {
-                    draft.Children.Add(child.ToDraft(inside));
-
-                    if (child.Handle != null)
-                    {
-                        inside.Remove(child.Handle);
-                    }
                 }
             }
 
@@ -1077,14 +1149,20 @@ namespace GeometryHelper.Dxf
         /// <summary>A draft as the groups of its FIELD (from <see cref="LayoutGroups"/>) and those of its children.</summary>
         private static Node Layout(DxfFieldDraft draft, bool r2007)
         {
-            var node = new Node(LayoutGroups(draft, r2007)) { Made = draft.Made };
+            var top = new Node(LayoutGroups(draft, r2007)) { Made = draft.Made };
 
-            foreach (DxfFieldDraft child in draft.Children)
+            IEnumerable<KeyValuePair<DxfFieldDraft, Node>> Below(KeyValuePair<DxfFieldDraft, Node> at)
             {
-                node.Children.Add(Layout(child, r2007));
+                foreach (DxfFieldDraft child in at.Key.Children)
+                {
+                    var node = new Node(LayoutGroups(child, r2007)) { Made = child.Made };
+                    at.Value.Children.Add(node);
+                    yield return new KeyValuePair<DxfFieldDraft, Node>(child, node);
+                }
             }
 
-            return node;
+            Down(new KeyValuePair<DxfFieldDraft, Node>(draft, top), Below);
+            return top;
         }
 
         private static void AddValue(List<KeyValuePair<int, string>> groups, DxfFieldValue value, bool r2007)
@@ -1291,7 +1369,18 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static Node Copied(DxfField source, HashSet<string> reached)
         {
-            var node = new Node();
+            var top = new Node();
+            Down(new KeyValuePair<DxfField, Node>(source, top), at => CopyOne(at.Key, at.Value, reached));
+            return top;
+        }
+
+        /// <summary><see cref="Copied"/> at one field: its groups into its node, stopping at each child for it to be copied.</summary>
+        private static IEnumerable<KeyValuePair<DxfField, Node>> CopyOne(
+            DxfField source,
+            Node node,
+            HashSet<string> reached
+        )
+        {
             DxfFile file = source.Item.File;
             var slots = new List<int>();
             int count = -1;
@@ -1311,7 +1400,9 @@ namespace GeometryHelper.Dxf
 
                     slots.Add(node.Children.Count);
                     node.Groups.Add(G(360, "0"));
-                    node.Children.Add(Copied((DxfField)OfObject(child), reached));
+                    var copy = new Node();
+                    node.Children.Add(copy);
+                    yield return new KeyValuePair<DxfField, Node>((DxfField)OfObject(child), copy);
                     continue;
                 }
 
@@ -1358,8 +1449,6 @@ namespace GeometryHelper.Dxf
                 node.Groups.Clear();
                 node.Groups.AddRange(groups);
             }
-
-            return node;
         }
 
         /// <summary>

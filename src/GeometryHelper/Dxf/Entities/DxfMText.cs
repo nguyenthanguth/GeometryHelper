@@ -307,7 +307,8 @@ namespace GeometryHelper.Dxf
         /// the code of its field (<see cref="DxfDBObject.GetField()"/>), its formatting codes with it, each field it holds standing
         /// as its code in its markers, at every depth. The MTEXT <c>{\H1.5x;Length} 2400 mm</c>, the length a field, gives
         /// <c>{\H1.5x;Length} %&lt;\AcObjProp Object(%&lt;\_ObjIdx 0&gt;%).Length \f "%lu2"&gt;% mm</c>, the object named by its index
-        /// among the field's objects (331) as the file holds it; one with no field gives its <see cref="Contents"/>.
+        /// among the field's objects (331) as the file holds it; one with no field gives its <see cref="Contents"/>. Once the
+        /// words are 1 000 000 characters long, the placeholders that follow are kept as written.
         /// </summary>
         /// <returns>The words with their formatting and the codes of their fields.</returns>
         public string GetMTextWithFieldCodes()
