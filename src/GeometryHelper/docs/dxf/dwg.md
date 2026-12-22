@@ -328,10 +328,17 @@ call.
   looks are its own, else those of its row and column, else those of a cell style of the table style's own where they
   differ from those of its kind of row, written 170, 7, 63, 64, 283, 140; its edges are its top and left (and its right
   and bottom in the last column and row), each its own border, else the one the cell beside it shares, else its row's,
-  each a lineweight, whether it is hidden (1 hidden, where that is overridden) and a colour. A merged range gives its
-  edges on its last cell alone, those of its first cell, without the edges inside it, and the cells it covers give no
-  flag of a content format and an empty value: a title over three columns has the edges (172) 0, 0 and 3, its top and
-  right on its third cell. The line under a title of 0.35 comes out on each cell of the header below as `279 35`,
+  each a lineweight, whether it is hidden (1 hidden, where that is overridden) and a colour. Each cell of a merged
+  range gives its own edges, as if nothing were merged; a range whose first cell has borders BYBLOCK of lineweight -2,
+  as a title's, gives them on its last cell alone, those of its first cell, without the edges inside it. The cells it
+  covers give no flag of a content format and an empty value: a title over three columns has the edges (172) 0, 0 and
+  3, its top and right on its third cell. A cell under a merge that holds words, one written before it was merged,
+  gives them and the flag of their format. A table can list a merged range that reaches outside its cells, which
+  AutoCAD keeps: one that starts outside them merges nothing, one that starts inside spans as far as it says, and a
+  warning names the table. A block of such borders that reaches outside gives them on the last cell of it the table
+  has, and the field of a covered cell is read. A title or a header left out is read from the cell styles of the rows
+  (a title is the first row, of style 1, a header the next, of style 2) and given as the table's own (93, 280, 281).
+  The line under a title of 0.35 comes out on each cell of the header below as `279 35`,
   `69 0`, as AutoCAD writes it. A table of 4 by 3 whose cells each override one look, one of all six and one of four
   edges comes out as AutoCAD's own DXF of it, group for group, and so does one whose header is red in GhMono, its title
   filled green and its data 0.3 high at the bottom right with blue lines inside. A table whose row, column and cell take

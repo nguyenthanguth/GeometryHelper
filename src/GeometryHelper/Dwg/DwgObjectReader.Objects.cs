@@ -1139,6 +1139,14 @@ namespace GeometryHelper.Dwg
             _object.AddPoint(13, _data.Point3());
         }
 
+        /// <summary>The place of a feature control frame at a scale: its point (10) and the way its text runs (11).</summary>
+        private void ReadFcfObjectContextData()
+        {
+            ReadAnnotScaleContextHeader();
+            _object.AddPoint(10, _data.Point3());
+            _object.AddPoint(11, _data.Point3());
+        }
+
         private void ReadDimensionObjectContextData(
             string beforeSubclass,
             int beforePoints,

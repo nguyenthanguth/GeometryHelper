@@ -1206,6 +1206,18 @@ namespace GeometryHelper.Dwg
             _data.Point3(leader.Point(13));
         }
 
+        /// <summary>
+        /// Writes an ACDB_FCFOBJECTCONTEXTDATA_CLASS object (R2010+): the context header, then the point of the frame (10) and
+        /// the way its text runs (11) at the scale.
+        /// </summary>
+        private void WriteFcfObjectContextData()
+        {
+            DwgGroups annot = _record.Of("AcDbAnnotScaleObjectContextData");
+            WriteAnnotScaleContextHeader(_record.Of("AcDbObjectContextData"), annot);
+            _data.Point3(annot.Point(10));
+            _data.Point3(annot.Point(11));
+        }
+
         private void WriteAlignedDimensionObjectContextData() =>
             WriteDimensionObjectContextData(null, 0, "AcDbAlignedDimensionObjectContextData", 1);
 

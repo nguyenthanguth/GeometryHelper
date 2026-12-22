@@ -409,9 +409,9 @@ namespace GeometryHelper.Dxf
                     int r0 = k / columns;
                     int c0 = k % columns;
 
-                    for (int r = r0; r < Math.Min(rows, r0 + height); r++)
+                    for (int r = r0; r <= LastOfSpan(r0, height, rows); r++)
                     {
-                        for (int c = c0; c < Math.Min(columns, c0 + width); c++)
+                        for (int c = c0; c <= LastOfSpan(c0, width, columns); c++)
                         {
                             owner[r * columns + c] = k;
                         }

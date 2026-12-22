@@ -28,6 +28,15 @@ namespace GeometryHelper.Dwg
         /// <summary>The merged ranges, each its top row, left column, bottom row and right column.</summary>
         public readonly List<int[]> Merged = new List<int[]>();
 
+        /// <summary>
+        /// The merged ranges read whose first cell is in the table: those that merge cells. The others are kept in
+        /// <see cref="Merged"/> and written back, and are not walked for each cell, as a file may list any number.
+        /// </summary>
+        public readonly List<int[]> Covering = new List<int[]>();
+
+        /// <summary>How many of the merged ranges read reach outside the table's cells.</summary>
+        public int Outside;
+
         /// <summary>The handle of the table style.</summary>
         public ulong TableStyle;
 

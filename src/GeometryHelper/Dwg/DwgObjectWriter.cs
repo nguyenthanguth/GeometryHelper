@@ -556,6 +556,8 @@ namespace GeometryHelper.Dwg
                     return R2010Plus ? WriteMLeaderObjectContextData : (Action)null;
                 case "ACDB_LEADEROBJECTCONTEXTDATA_CLASS":
                     return R2010Plus ? WriteLeaderObjectContextData : (Action)null;
+                case "ACDB_FCFOBJECTCONTEXTDATA_CLASS":
+                    return R2010Plus ? WriteFcfObjectContextData : (Action)null;
                 case "ACDB_ALDIMOBJECTCONTEXTDATA_CLASS":
                     return R2010Plus ? WriteAlignedDimensionObjectContextData : (Action)null;
                 case "ACDB_RADIMOBJECTCONTEXTDATA_CLASS":

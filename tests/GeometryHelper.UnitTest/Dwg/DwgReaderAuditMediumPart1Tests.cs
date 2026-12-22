@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
+using GeometryHelper.Enums;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dwg
@@ -301,6 +302,184 @@ namespace GeometryHelper.UnitTest.Dwg
             // Also 5000 x 5000 empty rows/columns (25M cells) -> must throw FormatException, not OOM.
             byte[] huge = BuildR2018TableWithMergedRange(rows: 5000, cols: 5000, merged: null);
             Assert.Throws<FormatException>(() => new DwgObjectReader(huge, classes, "AC1032").Read(0x100, 0));
+        }
+
+        /// <summary>
+        /// A table of four rows and three columns that lists a merged range reaching outside its cells opens, as AutoCAD 2021
+        /// opens it: one that starts outside merges nothing, one that starts inside spans as far as it says. The cells are
+        /// given as AutoCAD 2021's DXF of such a table gives them (173, then 175 by 176), and a warning names the table.
+        /// </summary>
+        [Theory]
+        [InlineData(new[] { 4, 3, 4, 5 }, "0:1x1 0:1x1 0:1x1|0:1x1 0:1x1 0:1x1|0:1x1 0:1x1 0:1x1")]
+        [InlineData(new[] { 2, 1, 2, 5 }, "0:1x1 0:1x1 0:1x1|0:1x1 0:5x1 1:1x1|0:1x1 0:1x1 0:1x1")]
+        [InlineData(new[] { 3, 0, 6, 0 }, "0:1x1 0:1x1 0:1x1|0:1x1 0:1x1 0:1x1|0:1x4 0:1x1 0:1x1")]
+        public void ATableWithAMergedRangeReachingOutsideItsCells_OpensWithItsCellsAndAWarning(
+            int[] outside,
+            string rowsBelowTheTitle
+        )
+        {
+            var classes = new List<DwgClass>
+            {
+                new DwgClass
+                {
+                    Number = 500,
+                    DxfName = Encoding.ASCII.GetBytes("ACAD_TABLE"),
+                    IsEntity = true,
+                },
+            };
+            byte[] bytes = BuildR2018TableWithMergedRange(rows: 4, cols: 3, outside, new[] { 0, 0, 0, 2 });
+            var warnings = new List<string>();
+            Action<GeometryHelperLogLevel, string, Exception> writer = GeometryHelperLog.Writer;
+            DwgObject read;
+
+            try
+            {
+                GeometryHelperLog.Writer = (level, message, exception) =>
+                {
+                    if (level == GeometryHelperLogLevel.Warn)
+                    {
+                        warnings.Add(message);
+                    }
+                };
+                read = new DwgObjectReader(bytes, classes, "AC1032").Read(0x100, 0);
+            }
+            finally
+            {
+                GeometryHelperLog.Writer = writer;
+            }
+
+            List<int> Values(int code) =>
+                read.Body.SkipWhile(g => g.Code != 171).Where(g => g.Code == code).Select(g => (int)g.Value).ToList();
+
+            List<int> covered = Values(173);
+            List<int> across = Values(175);
+            List<int> down = Values(176);
+            string[] cells = covered.Select((flag, i) => flag + ":" + across[i] + "x" + down[i]).ToArray();
+            string table = string.Join(
+                "|",
+                Enumerable.Range(0, 4).Select(r => string.Join(" ", cells.Skip(r * 3).Take(3)))
+            );
+
+            Assert.Equal("0:3x1 1:1x1 1:1x1|" + rowsBelowTheTitle, table);
+            string warning = Assert.Single(warnings);
+            Assert.Contains("the table 100 ", warning);
+            Assert.Contains("merged range", warning);
+        }
+
+        /// <summary>
+        /// AutoCAD 2021 gives each cell of a merged block its own edges, as if nothing were merged (13 tables it merged
+        /// itself). Each row's style draws its top, bottom and right borders, red.
+        /// </summary>
+        [Theory]
+        [InlineData(new[] { 2, 1, 2, 2 })]
+        [InlineData(new[] { 2, 1, 2, 5 })]
+        public void TheCellsOfAMergedBlock_GiveTheirOwnEdges(int[] merged)
+        {
+            int[] written = Edges(merged, byBlockCells: false);
+
+            Assert.Equal(1, written[2 * 3 + 1]);
+            Assert.Equal(3, written[2 * 3 + 2]);
+        }
+
+        /// <summary>
+        /// A block whose first cell overrides its borders as AutoCAD 2021 overrides a title's, BYBLOCK of lineweight -2,
+        /// gives them on its last cell alone, as in AutoCAD's DXF of such a table; of a block that reaches outside the
+        /// table, the last cell the table has.
+        /// </summary>
+        [Theory]
+        [InlineData(new[] { 2, 1, 2, 2 }, 2, 1, 2, 2, 3)]
+        [InlineData(new[] { 2, 1, 2, 5 }, 2, 1, 2, 2, 3)]
+        [InlineData(new[] { 3, 0, 6, 0 }, 3, 0, 3, 0, 5)]
+        public void ABlockOfByBlockBorders_GivesItsEdgesOnItsLastCellInTheTable(
+            int[] merged,
+            int firstRow,
+            int firstColumn,
+            int lastRow,
+            int lastColumn,
+            int edges
+        )
+        {
+            int[] written = Edges(merged, byBlockCells: true);
+
+            Assert.Equal(edges, written[lastRow * 3 + lastColumn]);
+
+            if (firstRow != lastRow || firstColumn != lastColumn)
+            {
+                Assert.Equal(0, written[firstRow * 3 + firstColumn]);
+            }
+        }
+
+        /// <summary>The 172 of each cell of a table of 4 rows and 3 columns with one merged range.</summary>
+        private static int[] Edges(int[] merged, bool byBlockCells)
+        {
+            var classes = new List<DwgClass>
+            {
+                new DwgClass
+                {
+                    Number = 500,
+                    DxfName = Encoding.ASCII.GetBytes("ACAD_TABLE"),
+                    IsEntity = true,
+                },
+            };
+            byte[] bytes = BuildR2018TableWithMergedRange(
+                4,
+                3,
+                merged,
+                rowHandles: new DwgBitWriter(),
+                byBlockCells: byBlockCells
+            );
+            DwgObject read = new DwgObjectReader(bytes, classes, "AC1032").Read(0x100, 0);
+            return read
+                .Body.SkipWhile(g => g.Code != 171)
+                .Where(g => g.Code == 172)
+                .Select(g => (int)g.Value)
+                .ToArray();
+        }
+
+        /// <summary>
+        /// The TABLECONTENT record holds the same merged ranges as its table, which warns of those that reach outside it:
+        /// the record itself says nothing, as a warning of its own would name it and not the table.
+        /// </summary>
+        [Fact]
+        public void ATableContentRecordWithAMergedRangeReachingOutsideItsCells_AddsNoWarningToItsTables()
+        {
+            var classes = new List<DwgClass>
+            {
+                new DwgClass { Number = 501, DxfName = Encoding.ASCII.GetBytes("TABLECONTENT") },
+            };
+            var data = new DwgBitWriter();
+            var handles = new DwgBitWriter();
+            data.ObjectType(501);
+            data.Handle(0, 0x101);
+            data.BitShort(0); // EED
+            data.BitLong(0); // reactors
+            data.Bit(true); // no xdic
+            data.Bit(false); // hasBinary
+            handles.Handle(4, 0x10); // owner
+            WriteTableContent(data, rows: 4, cols: 3, new[] { 2, 1, 2, 5 }, null);
+            handles.Handle(5, 0x30); // TableStyle
+            var warnings = new List<string>();
+            Action<GeometryHelperLogLevel, string, Exception> writer = GeometryHelperLog.Writer;
+            DwgObject read;
+
+            try
+            {
+                GeometryHelperLog.Writer = (level, message, exception) =>
+                {
+                    if (level == GeometryHelperLogLevel.Warn)
+                    {
+                        warnings.Add(message);
+                    }
+                };
+                read = new DwgObjectReader(BuildR2010Object(data, handles), classes, "AC1032").Read(0x101, 0);
+            }
+            finally
+            {
+                GeometryHelperLog.Writer = writer;
+            }
+
+            Assert.Equal(5, (int)read.Body.First(g => g.Code == 94).Value);
+            Assert.Empty(warnings);
         }
 
         [Fact]
@@ -608,7 +787,14 @@ namespace GeometryHelper.UnitTest.Dwg
             return BuildR2010Object(data, handles);
         }
 
-        private static byte[] BuildR2018TableWithMergedRange(int rows, int cols, int[] merged)
+        private static byte[] BuildR2018TableWithMergedRange(
+            int rows,
+            int cols,
+            int[] merged,
+            int[] second = null,
+            DwgBitWriter rowHandles = null,
+            bool byBlockCells = false
+        )
         {
             var data = new DwgBitWriter();
             var handles = new DwgBitWriter();
@@ -647,6 +833,32 @@ namespace GeometryHelper.UnitTest.Dwg
             data.BitLong(0);
             data.BitLong(0);
 
+            WriteTableContent(data, rows, cols, merged, second, rowHandles == null ? null : handles, byBlockCells);
+            handles.Handle(5, 0x30); // TableStyle
+
+            // Rest of ReadTable2010: BS, Point3 direction, break data
+            data.BitShort(0);
+            data.Point3(new[] { 1.0, 0.0, 0.0 });
+            data.BitLong(0); // break options
+            data.BitLong(0); // break flow
+            data.BitDouble(0.0); // break spacing
+            data.BitLong(0); // break heights
+            data.BitLong(0); // break ranges
+
+            return BuildR2010Object(data, handles);
+        }
+
+        /// <summary>The content of a table of no cells, its merged ranges last; its table style handle is the caller's.</summary>
+        private static void WriteTableContent(
+            DwgBitWriter data,
+            int rows,
+            int cols,
+            int[] merged,
+            int[] second,
+            DwgBitWriter borderHandles = null,
+            bool byBlockCells = false
+        )
+        {
             // ReadTableContent: Name, Desc (from string stream = empty)
             // Columns
             data.BitLong(cols);
@@ -663,41 +875,104 @@ namespace GeometryHelper.UnitTest.Dwg
             data.BitLong(rows);
             for (int r = 0; r < rows; r++)
             {
-                data.BitLong(0); // 0 cells
+                if (byBlockCells)
+                {
+                    data.BitLong(cols);
+
+                    for (int c = 0; c < cols; c++)
+                    {
+                        data.BitLong(0); // state
+                        data.BitLong(0); // custom
+                        data.BitLong(0); // custom items
+                        data.BitLong(0); // not linked
+                        data.BitLong(0); // contents
+                        WriteBorderedCellStyle(data, borderHandles, byBlock: true);
+                        data.BitLong(0); // style id
+                        data.BitLong(0); // no geometry
+                    }
+                }
+                else
+                {
+                    data.BitLong(0); // 0 cells
+                }
+
                 data.BitLong(0); // custom
                 data.BitLong(0); // custom items
-                WriteEmptyCellStyle(data);
+                if (borderHandles == null || byBlockCells)
+                {
+                    WriteEmptyCellStyle(data);
+                }
+                else
+                {
+                    WriteBorderedCellStyle(data, borderHandles);
+                }
+
                 data.BitLong(0); // styleId
                 data.BitDouble(5.0); // height
             }
 
             data.BitLong(0); // fields
             WriteEmptyCellStyle(data); // table style
-            if (merged != null)
+            int[][] ranges = new[] { merged, second }.Where(range => range != null).ToArray();
+            data.BitLong(ranges.Length);
+
+            foreach (int index in ranges.SelectMany(range => range))
             {
-                data.BitLong(1);
-                data.BitLong(merged[0]);
-                data.BitLong(merged[1]);
-                data.BitLong(merged[2]);
-                data.BitLong(merged[3]);
+                data.BitLong(index);
             }
-            else
+        }
+
+        /// <summary>A cell style that overrides its top, bottom and right borders, red or BYBLOCK, each of lineweight -2.</summary>
+        private static void WriteBorderedCellStyle(DwgBitWriter data, DwgBitWriter handles, bool byBlock = false)
+        {
+            void Colour(short index, int raw)
+            {
+                data.BitShort(index);
+                data.BitLong(raw);
+                data.RawChar(0); // no names
+            }
+
+            data.BitLong(0); // type
+            data.BitShort(1); // HasData
+            data.BitLong(0); // overrides
+            data.BitLong(0); // merge
+            Colour(256, unchecked((int)0xC0000000)); // background
+            data.BitLong(0); // layout
+
+            // The content's format: its overrides, flags, data type and unit type, then its looks.
+            for (int i = 0; i < 4; i++)
             {
                 data.BitLong(0);
             }
 
-            handles.Handle(5, 0x30); // TableStyle
+            data.BitDouble(0.0); // rotation
+            data.BitDouble(1.0); // scale
+            data.BitLong(0); // alignment
+            Colour(256, unchecked((int)0xC0000000));
+            handles.Handle(5, 0); // text style
+            data.BitDouble(0.2); // height
+            data.BitShort(0); // margins
+            data.BitLong(3); // borders
 
-            // Rest of ReadTable2010: BS, Point3 direction, break data
-            data.BitShort(0);
-            data.Point3(new[] { 1.0, 0.0, 0.0 });
-            data.BitLong(0); // break options
-            data.BitLong(0); // break flow
-            data.BitDouble(0.0); // break spacing
-            data.BitLong(0); // break heights
-            data.BitLong(0); // break ranges
+            foreach (int edge in new[] { 1, 4, 0x20 })
+            {
+                data.BitLong(edge);
+                data.BitLong(1); // overrides
+                data.BitLong(1); // type
+                if (byBlock)
+                {
+                    Colour(0, unchecked((int)0xC1000000));
+                }
+                else
+                {
+                    Colour(1, unchecked((int)0xC3000001));
+                }
 
-            return BuildR2010Object(data, handles);
+                data.BitLong(-2); // lineweight
+                handles.Handle(5, 0); // linetype
+                data.BitLong(0); // invisible
+                data.BitDouble(0.0); // spacing
+            }
         }
 
         private static void WriteEmptyCellStyle(DwgBitWriter data)

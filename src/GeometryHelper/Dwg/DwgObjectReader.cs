@@ -1355,6 +1355,9 @@ namespace GeometryHelper.Dwg
                 case "ACDB_LEADEROBJECTCONTEXTDATA_CLASS":
                     ReadLeaderObjectContextData();
                     return true;
+                case "ACDB_FCFOBJECTCONTEXTDATA_CLASS":
+                    ReadFcfObjectContextData();
+                    return true;
                 case "ACDB_ALDIMOBJECTCONTEXTDATA_CLASS":
                     ReadDimensionObjectContextData(null, 0, "AcDbAlignedDimensionObjectContextData", 1);
                     return true;

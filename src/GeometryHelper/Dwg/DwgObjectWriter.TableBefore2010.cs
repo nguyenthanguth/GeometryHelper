@@ -95,6 +95,20 @@ namespace GeometryHelper.Dwg
                 own.Add(new KeyValuePair<int, string>(code, head.Text(code)));
             }
 
+            // The header's bit names no value here: set, it leaves the header out, so a table that shows its header over a
+            // style that does not (281 0) sets no bit.
+            if (own.Exists(group => group.Key == 281 && DwgRecord.Int(group.Value) == 0))
+            {
+                overrideFlags[0] &= ~0x02;
+            }
+
+            // The title's bit names its value, which AutoCAD 2021 reads over the style's: a title the style leaves out takes
+            // no own 280 of 0.
+            if (LeftOutByStyle(style).Title && own.Exists(group => group.Key == 280 && DwgRecord.Int(group.Value) == 0))
+            {
+                overrideFlags[0] &= ~0x01;
+            }
+
             var heights = new List<double>();
             var widths = new List<double>();
 
