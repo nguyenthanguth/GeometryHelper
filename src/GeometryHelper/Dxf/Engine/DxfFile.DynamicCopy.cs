@@ -394,7 +394,7 @@ namespace GeometryHelper.Dxf
                 {
                     MergeDictionary(origin, unit.Root, unit.Kept, unit.Existing, unit.Made, first);
                 }
-                else
+                else if (unit.Owner != null)
                 {
                     TryHex(unit.Root.Handle, out ulong root);
                     SetExtensionDictionary(unit.Owner, unit.Made[root]);
@@ -412,6 +412,137 @@ namespace GeometryHelper.Dxf
             }
 
             return written;
+        }
+
+        // The dictionaries of the named object dictionary whose objects an entity or a layer draws by, brought with a copy that
+        // points at one. The IMAGEDEFs are brought by ImageDefBrought.
+        private static readonly string[] Definitions =
+        {
+            "ACAD_PDFDEFINITIONS",
+            "ACAD_DWFDEFINITIONS",
+            "ACAD_DGNDEFINITIONS",
+            "ACAD_MLINESTYLE",
+            "ACAD_MLEADERSTYLE",
+            "ACAD_TABLESTYLE",
+            "ACAD_MATERIAL",
+        };
+
+        /// <summary>
+        /// The handle here of the copy of the definition a pointer of another drawing names, brought as AutoCAD 2021's deep
+        /// clone brings it (see <see cref="BringDefinition"/>): an underlay's definition, a style of multilines, multileaders
+        /// or tables, a material. Null where the pointer names none of them.
+        /// </summary>
+        private string DefinitionBrought(DxfFile origin, string pointer)
+        {
+            string handle = pointer.Trim();
+
+            return
+                TryHex(handle, out ulong key)
+                && key != 0
+                && NamedPathIn(origin, key, out string dictionary, out string entry)
+                && Array.Exists(Definitions, d => string.Equals(d, dictionary, StringComparison.OrdinalIgnoreCase))
+                && origin.ObjectItem(handle) is DxfItem definition
+                ? BringDefinition(origin, dictionary, entry, definition)
+                : null;
+        }
+
+        /// <summary>
+        /// Copies every entry of some dictionaries of the named object dictionary of another drawing that this one has none of
+        /// the name of, used or not, as binding an external reference brings its styles and materials.
+        /// </summary>
+        internal void BringDefinitions(DxfFile origin, IEnumerable<string> dictionaries)
+        {
+            DxfDBDictionary theirs = origin.Database?.NamedObjectsDictionary;
+
+            foreach (string dictionary in dictionaries)
+            {
+                if (theirs == null || !theirs.Contains(dictionary))
+                {
+                    continue;
+                }
+
+                if (!(theirs.GetAt(dictionary) is DxfDBDictionary entries))
+                {
+                    continue;
+                }
+
+                foreach (DxfDBDictionaryEntry entry in entries)
+                {
+                    if (entry.Value?.Item != null)
+                    {
+                        BringDefinition(origin, dictionary, entry.Key, entry.Value.Item);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// The handle here of an entry of a dictionary of the named object dictionary: this drawing's of the name where there is
+        /// one, else a copy of the other drawing's object with what it owns, under the same names, the dictionary made where
+        /// there is none; its pointers taken to what has the same name here, and one at a block still to be copied held back
+        /// for it. Null where this drawing has no named object dictionary.
+        /// </summary>
+        private string BringDefinition(DxfFile origin, string dictionary, string name, DxfItem definition)
+        {
+            DxfDBDictionary to = NamedDictionary(dictionary);
+
+            if (to == null)
+            {
+                return null;
+            }
+
+            if (to.Contains(name))
+            {
+                return to.GetAt(name)?.Handle;
+            }
+
+            var unit = new Unit(null, definition, null);
+            Collect(origin, definition, null, unit);
+
+            if (TryHex(origin.OwnerOf(definition) ?? string.Empty, out ulong owner))
+            {
+                unit.Made[owner] = to.Handle;
+            }
+
+            var waiting = new List<string>();
+
+            foreach (DxfItem item in unit.Order)
+            {
+                Rec record = origin.RecordAt(item, 0);
+                List<Pair> pairs = PairsOf(record);
+                int data = DataAt(record, pairs);
+
+                for (int i = 1; i < data; i++)
+                {
+                    string pointer = IsPointer(pairs[i].Code) ? origin.Text(record, pairs[i]).Trim() : null;
+
+                    if (pointer != null && BlockToCome(origin, pointer) && TryHex(pointer, out ulong block))
+                    {
+                        unit.Made[block] = DeferredMark + pointer;
+                        TryHex(item.Handle, out ulong was);
+                        waiting.Add(unit.Made[was]);
+                    }
+                }
+            }
+
+            TryHex(definition.Handle, out ulong key);
+            string made = unit.Made[key];
+            WriteUnits(
+                origin,
+                Copies ?? new InsertCopies(),
+                new Dictionary<ulong, string>(),
+                new List<Unit> { unit },
+                out _
+            );
+            to.AddEntry(name, made);
+            _objects = null;
+
+            foreach (string handle in waiting)
+            {
+                _deferred.Add(ObjectItem(handle));
+            }
+
+            return made;
         }
 
         // The entries of the extension dictionary of an entity that this copy leaves out: those another copy makes (its fields,

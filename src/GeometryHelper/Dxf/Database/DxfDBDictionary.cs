@@ -538,6 +538,78 @@ namespace GeometryHelper.Dxf
         internal DxfItem Add(string searchKey, string type, Action<DxfFile.Builder> groups) =>
             Add(searchKey, type, groups, false);
 
+        /// <summary>Adds an entry under a name the dictionary has none of, last, for an object written already.</summary>
+        internal void AddEntry(string searchKey, string handle) => Append(Indexed(), searchKey.Trim(), handle);
+
+        // Writes a new entry last: its own bytes spliced in where the record allows, so that 2 000 entries added one after
+        // another are not each the writing of every one before; else every entry written anew.
+        private void Append(Index index, string key, string handle)
+        {
+            // A name of letters beyond ASCII is written in the file's code page, and read back as the record reads it.
+            if (Spliceable(index) && Ascii(key))
+            {
+                int code = index.Hard ? 360 : 350;
+                int end = index.Start + index.Length;
+                index.Add(key, handle, code, Splice(index, end, end, key, code, handle));
+                return;
+            }
+
+            List<Entry> entries = index.Entries();
+            entries.Add(new Entry(key, handle, 0));
+            Write(entries);
+        }
+
+        /// <summary>
+        /// The handle the first entry of a name as written names (its escapes unread, the spaces around it taken off, letters
+        /// of either case the same), as the file's records are compared; null where there is none.
+        /// </summary>
+        internal string HandleOfWritten(string written)
+        {
+            if (Item != null && Indexed().ByName.TryGetValue(DxfReader.NameOf(written).Trim(), out List<Node> named))
+            {
+                foreach (Node node in named)
+                {
+                    if (string.Equals(node.Key.Trim(), written, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return node.Handle;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Renames several entries at once, as <see cref="SetName"/> renames each, the record written once: each pair the name an
+        /// entry has and its new one, which no other entry has nor is given. Not for groups, whose 70 <see cref="SetName"/> sets.
+        /// </summary>
+        internal void SetNames(IReadOnlyList<KeyValuePair<string, string>> renames)
+        {
+            if (renames.Count == 0)
+            {
+                return;
+            }
+
+            Resident();
+            Index index = Indexed();
+            List<Entry> entries = index.Entries();
+            var places = new Dictionary<Node, int>(index.Nodes.Count);
+
+            for (int i = 0; i < index.Nodes.Count; i++)
+            {
+                places[index.Nodes[i]] = i;
+            }
+
+            foreach (KeyValuePair<string, string> rename in renames)
+            {
+                CheckKey(rename.Value, nameof(renames));
+                int at = places[Find(rename.Key)];
+                entries[at] = new Entry(rename.Value.Trim(), entries[at].Handle, entries[at].Code);
+            }
+
+            Write(entries);
+        }
+
         /// <summary>
         /// <c>Add</c> with a new entry put where AutoCAD 2021 keeps it, among
         /// the entries ordered by name (letters of either case the same, compared as the lower-case letters: "_a" before "a",
@@ -588,12 +660,9 @@ namespace GeometryHelper.Dxf
                 string key = searchKey.Trim();
                 int place = sorted ? PlaceOf(index, key) : index.Nodes.Count;
 
-                // A name of letters beyond ASCII is written in the file's code page, and read back as the record reads it.
-                if (place == index.Nodes.Count && Spliceable(index) && Ascii(key))
+                if (place == index.Nodes.Count)
                 {
-                    int code = index.Hard ? 360 : 350;
-                    int end = index.Start + index.Length;
-                    index.Add(key, made.Handle, code, Splice(index, end, end, key, code, made.Handle));
+                    Append(index, key, made.Handle);
                     return made;
                 }
 
