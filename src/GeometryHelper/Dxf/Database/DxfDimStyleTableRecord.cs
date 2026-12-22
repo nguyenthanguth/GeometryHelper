@@ -26,8 +26,9 @@ namespace GeometryHelper.Dxf
     /// <para>
     /// A style made in code holds AutoCAD's own values until it is given others, and is written whole, every variable its
     /// file's version has, when it is added to a <see cref="DxfDimStyleTable"/>; its handle written as group 105, as AutoCAD
-    /// writes a DIMSTYLE's. Renamed, the dimensions, leaders and tolerances drawn in it, the styles AutoCAD keeps for each kind
-    /// of dimension of it (<c>GH$0</c>, <c>GH$2</c> of GH) and the header's <c>$DIMSTYLE</c> follow.
+    /// writes a DIMSTYLE's. Renamed, the dimensions, leaders and tolerances drawn in it and the header's <c>$DIMSTYLE</c>
+    /// follow; the styles AutoCAD keeps for each kind of dimension of it (<c>GH$0</c>, <c>GH$2</c> of GH) keep their names and
+    /// their dimensions, as AutoCAD 2021 leaves them.
     /// </para>
     /// </remarks>
     public sealed class DxfDimStyleTableRecord : DxfSymbolTableRecord
@@ -787,9 +788,9 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Renames the style with every reference to it: its DIMSTYLE record's 2; the 2 of each style AutoCAD keeps for a kind of
-        /// dimension of it, <c>GH$0</c> becoming <c>NEW$0</c>; each group 3 of the dimensions, leaders and tolerances of model
-        /// space, paper space and the blocks drawn in any of them; and <c>$DIMSTYLE</c>.
+        /// Renames the style with every reference to it: its DIMSTYLE record's 2; each group 3 of the dimensions, leaders and
+        /// tolerances of model space, paper space and the blocks drawn in it; and <c>$DIMSTYLE</c>. A style AutoCAD keeps for a
+        /// kind of dimension of it (<c>GH$0</c> of GH) is a record of its own and stays as it is, as AutoCAD 2021's RENAME leaves it.
         /// </summary>
         private protected override void Rename(string name)
         {
@@ -811,9 +812,6 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFile file = Item.File;
-            var children = new List<KeyValuePair<DxfItem, string>>();
-            var existing = new List<KeyValuePair<DxfItem, string>>();
-
             foreach (DxfItem other in file.TableItems("DIMSTYLE"))
             {
                 string otherName = DxfReader.NameOf(file.ValueOf(other, 2) ?? string.Empty);
@@ -827,43 +825,11 @@ namespace GeometryHelper.Dxf
                         "value"
                     );
                 }
-
-                if (other != Item && IsChild(otherName, old))
-                {
-                    children.Add(new KeyValuePair<DxfItem, string>(other, name + otherName.Substring(old.Length)));
-                }
-                else if (other != Item)
-                {
-                    existing.Add(new KeyValuePair<DxfItem, string>(other, otherName));
-                }
-            }
-
-            foreach (KeyValuePair<DxfItem, string> child in children)
-            {
-                foreach (KeyValuePair<DxfItem, string> kept in existing)
-                {
-                    if (string.Equals(kept.Value, child.Value, StringComparison.OrdinalIgnoreCase))
-                    {
-                        throw new ArgumentException(
-                            "The dimension style table has a child style named "
-                                + child.Value
-                                + " already, letters of either case the same.",
-                            "value"
-                        );
-                    }
-                }
             }
 
             bool current = IsCurrent(file, old);
             SetName(Item, name);
             file.Rename(Naming, (type, code) => code == 3 && Users.Contains(type), -1, old, name);
-
-            foreach (KeyValuePair<DxfItem, string> child in children)
-            {
-                string was = DxfReader.NameOf(file.ValueOf(child.Key, 2) ?? string.Empty);
-                SetName(child.Key, child.Value);
-                file.Rename(Naming, (type, code) => code == 3 && Users.Contains(type), -1, was, child.Value);
-            }
 
             if (current)
             {
@@ -916,8 +882,7 @@ namespace GeometryHelper.Dxf
             string current = header != null && header.Count > 0 ? DxfReader.NameOf(header[0].Value) : null;
             bool setCurrent = false;
 
-            // The renamings as they follow one another: a style, then each style AutoCAD keeps for a kind of dimension of it, as
-            // they are named at that point, a style already renamed with another no longer one of them.
+            // The renamings as they follow one another.
             foreach (DxfDimStyleTableRecord style in styles)
             {
                 int at = index[style.Item];
@@ -932,18 +897,6 @@ namespace GeometryHelper.Dxf
                 {
                     together = false;
                     break;
-                }
-
-                for (int i = 0; i < items.Count; i++)
-                {
-                    if (i != at && IsChild(names[i], old))
-                    {
-                        string child = to + names[i].Substring(old.Length);
-                        together &= taken.Add(child);
-                        map[names[i]] = child;
-                        written.Add(new KeyValuePair<DxfItem, string>(items[i], child));
-                        names[i] = child;
-                    }
                 }
 
                 map[old] = to;
@@ -984,29 +937,6 @@ namespace GeometryHelper.Dxf
             {
                 file.SetHeader("$DIMSTYLE", new[] { new DxfTypedValue(2, current) });
             }
-        }
-
-        /// <summary>Whether a style's name is that of a style AutoCAD keeps for one kind of dimension of another: GH$0 of GH.</summary>
-        private static bool IsChild(string name, string parent)
-        {
-            if (
-                name.Length < parent.Length + 2
-                || !name.StartsWith(parent, StringComparison.OrdinalIgnoreCase)
-                || name[parent.Length] != '$'
-            )
-            {
-                return false;
-            }
-
-            for (int i = parent.Length + 1; i < name.Length; i++)
-            {
-                if (!char.IsDigit(name[i]))
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         private static bool IsCurrent(DxfFile file, string name)

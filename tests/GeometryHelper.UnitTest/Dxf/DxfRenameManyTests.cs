@@ -133,7 +133,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void DimensionStylesRenamedTogether_LeaveTheFileAsRenamedOneByOne_TheStylesOfKindsOfDimensionWithTheirs()
+        public void DimensionStylesRenamedTogether_LeaveTheFileAsRenamedOneByOne_WithTheStylesOfKindsOfDimension()
         {
             foreach (string source in Drawings)
             {
@@ -149,7 +149,7 @@ namespace GeometryHelper.UnitTest.Dxf
                             { "GH_DIM$0", "x$0$GH_DIM$0" },
                             { "GH_EMPTY", "x$2$GH_EMPTY" },
                         },
-                        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "GH_EMPTY", "x$0$E" } },
+                        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "GH_EMPTY$0", "x$0$E" } },
                     }
                 )
                 {
@@ -183,7 +183,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void DimensionStylesRenamed_WithTheStyleOfAKindOfDimensionBeforeItsStyle_AreRenamedAsOneByOneRenamesThem()
         {
-            // GH$0 comes first, so it is renamed by its own name before GH is, and GH, given another number, takes none with it.
+            // Each is renamed by its own name: GH, given another number than GH$0 and GH$2, takes neither with it.
             var built = new DxfDatabase("AC1027");
             built.DimStyleTable.Add(new DxfDimStyleTableRecord { Name = "GH$0" });
             built.DimStyleTable.Add(new DxfDimStyleTableRecord { Name = "GH" });
@@ -212,7 +212,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(one.ToText(), together.ToText());
             Assert.Equal("x$0$GH$0", together.Dimstyle);
             Assert.Equal(
-                new[] { "Standard", "ISO-25", "x$0$GH$0", "x$1$GH", "x$1$GH$2" },
+                new[] { "Standard", "ISO-25", "x$0$GH$0", "x$1$GH", "x$0$GH$2" },
                 together.DimStyleTable.Select(style => style.Name)
             );
         }

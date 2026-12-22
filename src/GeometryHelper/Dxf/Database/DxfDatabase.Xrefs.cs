@@ -525,7 +525,7 @@ namespace GeometryHelper.Dxf
             GiveBoundNames(blockNames, blocks.ConvertAll(r => r.Name), BlockTable, source.BlockTable, name);
 
             // Layers, linetypes, text styles, dimension styles and blocks each renamed in one walk of the copy, their records first;
-            // a dimension style with the styles AutoCAD keeps for its kinds of dimension (D1$0 with D1), and a block with every
+            // a style AutoCAD keeps for a kind of dimension (D1$0 of D1) by its own name, and a block with every
             // INSERT of it. One walk for each table, not one for each record: 182 blocks of a drawing of 43 MB took 14.7 s.
             DxfFile file = source.File;
             RenameRecords(file, "LAYER", renamed["LAYER"]);

@@ -312,8 +312,8 @@ _ARCHTICK; null for the closed filled one), `Dimtxsty` a [`DxfTextStyleTableReco
 linetypes. A variable the record gives no group for reads as AutoCAD's own, that of acad.dwt: arrowheads 0.18 long, four
 decimal places. A style made in code, `new DxfDimStyleTableRecord { Name = "GH_25", Dimasz = 2.5 }`, is added whole, every
 variable its file's version has, its handle in group 105 as AutoCAD writes a DIMSTYLE's; renamed by its `Name`, the
-dimensions, leaders and tolerances drawn in it, the styles AutoCAD keeps for its kinds of dimension (GH_25$0) and
-`$DIMSTYLE` follow; `Erase()` takes out one nothing is drawn in that is not Standard or the current style.
+dimensions, leaders and tolerances drawn in it and `$DIMSTYLE` follow, while a style AutoCAD keeps for one of its kinds of
+dimension (GH_25$0) keeps its name and its dimensions, as AutoCAD's RENAME leaves it; `Erase()` takes out one nothing is drawn in that is not Standard or the current style.
 
 ### Names a small drawing does not hold
 
