@@ -166,6 +166,17 @@ namespace GeometryHelper.Dwg
             }
 
             DwgTableContent content = ReadTableContent();
+
+            // Warned here, not where the content is read: the TABLECONTENT record holds the same ranges, and a warning
+            // of its own would name it, not the table.
+            if (content.Outside > 0)
+            {
+                GeometryHelperLog.Warn(
+                    $"DwgReader: the table {_object.Handle:X} of {content.Rows.Count} rows and {content.Columns.Count} "
+                        + $"columns lists {content.Outside} merged range(s) reaching outside its cells."
+                );
+            }
+
             _data.BitShort();
             double[] direction = _data.Point3();
 
@@ -245,6 +256,29 @@ namespace GeometryHelper.Dwg
             var flags = new int[4];
             var groups = new List<DwgGroup>();
             DwgCellStyle table = content.Style;
+
+            // Whether the title and the header are shown is in the rows' cell styles alone: the title is the first row, of
+            // style 1, and the header the next, of style 2. A table that leaves one out says so as its own (bits 1 and 2 of
+            // 93, then 280 and 281), as AutoCAD 2021 reads its DWG, whose table styles suppress nothing. A row of a style
+            // of its own says nothing.
+            bool Plain(int row, int kind) =>
+                content.Rows[row].StyleId >= 1 && content.Rows[row].StyleId <= 3 && content.Rows[row].StyleId != kind;
+            int rows = content.Rows.Count;
+            bool noTitle = rows > 0 && Plain(0, 1);
+            int header = rows > 0 && content.Rows[0].StyleId == 1 ? 1 : 0;
+            bool noHeader = header < rows ? Plain(header, 2) : rows > 0;
+
+            if (noTitle)
+            {
+                flags[0] |= 1;
+                groups.Add(new DwgGroup(280, 1));
+            }
+
+            if (noHeader)
+            {
+                flags[0] |= 2;
+                groups.Add(new DwgGroup(281, 1));
+            }
 
             if (table.HasData && (table.Overrides & 0x400) != 0)
             {
@@ -361,15 +395,21 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private static int[] MergeOf(DwgTableContent content, int r, int c)
         {
-            foreach (int[] range in content.Merged)
+            foreach (int[] range in content.Covering)
             {
                 if (r < range[0] || r > range[2] || c < range[1] || c > range[3])
                 {
                     continue;
                 }
 
+                // A span past what an int holds, of a broken file, stays the largest one.
                 return r == range[0] && c == range[1]
-                    ? new[] { 0, range[3] - range[1] + 1, range[2] - range[0] + 1 }
+                    ? new[]
+                    {
+                        0,
+                        (int)Math.Min(int.MaxValue, (long)range[3] - range[1] + 1),
+                        (int)Math.Min(int.MaxValue, (long)range[2] - range[0] + 1),
+                    }
                     : new[] { 1, 1, 1 };
             }
 
@@ -378,7 +418,20 @@ namespace GeometryHelper.Dwg
 
         /// <summary>The merged range (top row, left column, bottom row, right column) that holds a cell; null for none.</summary>
         private static int[] RangeOf(DwgTableContent content, int r, int c) =>
-            content.Merged.Find(range => r >= range[0] && r <= range[2] && c >= range[1] && c <= range[3]);
+            content.Covering.Find(range => r >= range[0] && r <= range[2] && c >= range[1] && c <= range[3]);
+
+        /// <summary>Whether a cell overrides borders, and each it overrides is BYBLOCK of lineweight -2.</summary>
+        private static bool BordersByBlock(DwgTableCell cell)
+        {
+            if (!cell.Style.HasData)
+            {
+                return false;
+            }
+
+            List<DwgCellBorder> own = cell.Style.Borders.FindAll(border => border.Overrides != 0);
+            return own.Count > 0
+                && own.TrueForAll(border => border.LineWeight == -2 && ((border.Colour >> 24) & 0xFF) == 0xC1);
+        }
 
         /// <summary>
         /// A cell in the groups of R2007: its kind, edges, merging, flags, rotation, block, the overrides AutoCAD 2021 writes
@@ -388,8 +441,11 @@ namespace GeometryHelper.Dwg
         /// last column and row: each its own border, else the one its neighbour shares, else its row's outer one where the
         /// edge is the row's, else, at the top of a row of another style than the cell above, the bottom border of that
         /// style; written right, bottom, left, top, each a lineweight, whether hidden where that is overridden (1 hidden)
-        /// and a colour. A merged range gives its edges on its last cell alone, the borders of its first cell, without the
-        /// edges inside the range: a title over three columns, its top and right on its third cell.
+        /// and a colour. A cell of a
+        /// merged range gives its own edges as if nothing were merged, as AutoCAD 2021 does; a range whose first cell has
+        /// borders BYBLOCK of lineweight -2, as a title's, gives them on its last cell alone, the borders of its first
+        /// cell, without the edges inside the range: a title over three columns, its top and right on its third cell. The
+        /// last cell of a range that reaches outside the table is the last one the table has.
         /// </summary>
         private void AddTableCell(DwgTableContent table, Dictionary<int, DwgCellStyle> styles, int r, int c)
         {
@@ -431,8 +487,11 @@ namespace GeometryHelper.Dwg
                 looks.TakeDiffering(custom, ofKind);
             }
 
-            // A cell a merged range covers gives no flag of its content's format.
-            int flags = content?.Format != null && merge[0] == 0 ? 0x40000 : 0;
+            // A cell a merged range covers gives its value, and the flag of its content's format, only where the value holds
+            // something: words kept under a merge are written, an empty value is not, and a field is kept, as AutoCAD 2021
+            // keeps one a cell is given after it was merged over.
+            bool shown = merge[0] == 0 || content?.Type == 2 || (content?.Type == 1 && (content.Value.Flags & 1) == 0);
+            int flags = content?.Format != null && shown ? 0x40000 : 0;
             var groups = new List<DwgGroup>();
 
             if (looks.Alignment != null)
@@ -474,10 +533,17 @@ namespace GeometryHelper.Dwg
             }
 
             // The edges right, bottom, left, top: their bit of 172, of the flags (colour; lineweight and showing on by 4
-            // and 8 places), and their groups. A merged range gives them on its last cell alone, from its first, without
-            // those inside it.
+            // and 8 places), and their groups. A cell of a merged range gives its own, as if nothing were merged; but a
+            // range whose first cell has borders BYBLOCK of lineweight -2, as AutoCAD 2021 overrides a title's, gives them
+            // on its last cell alone, from its first, without those inside it.
             int edges = 0;
             int[] range = RangeOf(table, r, c);
+
+            if (range != null && !BordersByBlock(CellAt(table, range[0], range[1])))
+            {
+                range = null;
+            }
+
             DwgTableCell edged = range == null ? cell : CellAt(table, range[0], range[1]);
             DwgCellBorder[] borders =
             {
@@ -495,7 +561,11 @@ namespace GeometryHelper.Dwg
                         ?? (r > 0 ? Boundary(table, styles, r, c, own) : null),
             };
 
-            if (range != null && (r != range[2] || c != range[3]))
+            // The last cell of a range that reaches outside the table is the last of it that the table has.
+            if (
+                range != null
+                && (r != Math.Min(range[2], table.Rows.Count - 1) || c != Math.Min(range[3], table.Columns.Count - 1))
+            )
             {
                 borders = new DwgCellBorder[4];
             }
@@ -535,7 +605,7 @@ namespace GeometryHelper.Dwg
             _object.Add(145, content?.Format?.Rotation ?? 0.0);
 
             // The field of a cell (344), which then holds no words of its own: an empty string, as AutoCAD writes it.
-            bool field = content != null && content.Type == 2 && merge[0] == 0;
+            bool field = content != null && content.Type == 2;
 
             if (block)
             {
@@ -550,7 +620,7 @@ namespace GeometryHelper.Dwg
             _object.Body.AddRange(groups);
             _object.Add(92, 0);
             DwgCellValue value =
-                content != null && content.Type == 1 && merge[0] == 0 ? content.Value
+                content != null && content.Type == 1 && shown ? content.Value
                 : field ? new DwgCellValue { Type = 4 }
                 : new DwgCellValue { Flags = 7 };
             _object.Add(301, "CELL_VALUE");
@@ -793,19 +863,25 @@ namespace GeometryHelper.Dwg
                 int bottom = _data.BitLong();
                 int right = _data.BitLong();
 
-                if (
-                    top < 0
-                    || left < 0
-                    || bottom < top
-                    || right < left
-                    || bottom >= content.Rows.Count
-                    || right >= content.Columns.Count
-                )
+                if (top < 0 || left < 0 || bottom < top || right < left)
                 {
                     throw new FormatException("The table has a merged range outside its cells.");
                 }
 
-                content.Merged.Add(new[] { top, left, bottom, right });
+                // AutoCAD 2021 keeps a range that reaches outside the cells, and a table of its own -TABLE can hold one:
+                // the range is kept as read, and merges the cells from its first where that one is in the table.
+                if (bottom >= content.Rows.Count || right >= content.Columns.Count)
+                {
+                    content.Outside++;
+                }
+
+                var range = new[] { top, left, bottom, right };
+                content.Merged.Add(range);
+
+                if (top < content.Rows.Count && left < content.Columns.Count)
+                {
+                    content.Covering.Add(range);
+                }
             }
 
             content.TableStyle = H();

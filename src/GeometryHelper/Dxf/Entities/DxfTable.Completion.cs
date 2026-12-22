@@ -200,15 +200,7 @@ namespace GeometryHelper.Dxf
 
                     if (wide > 1 || high > 1)
                     {
-                        merges.Add(
-                            new[]
-                            {
-                                r,
-                                c,
-                                Math.Min(rows - 1, r + Math.Max(1, high) - 1),
-                                Math.Min(columns - 1, c + Math.Max(1, wide) - 1),
-                            }
-                        );
+                        merges.Add(new[] { r, c, LastOfSpan(r, high, rows), LastOfSpan(c, wide, columns) });
                     }
                 }
 

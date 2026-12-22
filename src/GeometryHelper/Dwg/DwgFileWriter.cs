@@ -372,6 +372,15 @@ namespace GeometryHelper.Dwg
             },
             new[]
             {
+                "ACDB_FCFOBJECTCONTEXTDATA_CLASS",
+                "AcDbFcfObjectContextData",
+                "ObjectDBX Classes",
+                "1153",
+                "0",
+                "1024",
+            },
+            new[]
+            {
                 "ACDB_ALDIMOBJECTCONTEXTDATA_CLASS",
                 "AcDbAlignedDimensionObjectContextData",
                 "ObjectDBX Classes",

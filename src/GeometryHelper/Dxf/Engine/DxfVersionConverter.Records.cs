@@ -188,6 +188,9 @@ namespace GeometryHelper.Dxf
                     {
                         drop = DxfVersions.SinceOfGroup(subclass, group.Code) > _target;
 
+                        // Of a table, the version of its data is the 280 first in it: a later one says the title is left out.
+                        drop &= !(group.Code == 280 && subclass == "AcDbTable" && groups[i - 1].Code != 100);
+
                         // A DWG of R2000 holds the index of each colour of a view style in the object, which the DXF of R2000 has no group for.
                         drop &= !(
                             _forDwg && group.Code == 62 && subclass.EndsWith("ViewStyle", StringComparison.Ordinal)

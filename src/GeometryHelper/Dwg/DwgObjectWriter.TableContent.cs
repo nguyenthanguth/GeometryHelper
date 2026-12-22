@@ -72,6 +72,14 @@ namespace GeometryHelper.Dwg
             _data.BitLong(Math.Max(0, content.Rows.Count - 1));
         }
 
+        /// <summary>Whether a table style leaves the title (its second 280) and the header (281) out.</summary>
+        private (bool Title, bool Header) LeftOutByStyle(ulong style)
+        {
+            DwgGroups groups = (_drawing.Find(style) ?? _record).Of("AcDbTableStyle");
+            List<string> titles = groups.Each(280);
+            return (titles.Count > 0 && DwgRecord.Int(titles[titles.Count - 1]) != 0, groups.Int(281) != 0);
+        }
+
         /// <summary>
         /// The content of a table from its groups of R2007, at the row count (91): its sizes, then each cell, its merging
         /// (173, 175, 176) giving the merged ranges and its CELL_VALUE its content; rows by the cell style of their place,
@@ -103,10 +111,16 @@ namespace GeometryHelper.Dwg
                 own.Add(new KeyValuePair<int, string>(code, table.Text(code)));
             }
 
-            DwgGroups styleGroups = (_drawing.Find(style) ?? _record).Of("AcDbTableStyle");
-            List<string> suppressed = styleGroups.Each(280);
-            bool noTitle = suppressed.Count > 0 && DwgRecord.Int(suppressed[suppressed.Count - 1]) != 0;
-            bool noHeader = styleGroups.Int(281) != 0;
+            (bool noTitle, bool noHeader) = LeftOutByStyle(style);
+
+            // A row is left out where the table style or the table's own says so, an own 0 not bringing it back, as
+            // AutoCAD 2021 reads both; the rows' cell styles are where DWG says it.
+            foreach (KeyValuePair<int, string> group in own)
+            {
+                noTitle |= group.Key == 280 && DwgRecord.Int(group.Value) != 0;
+                noHeader |= group.Key == 281 && DwgRecord.Int(group.Value) != 0;
+            }
+
             var ids = new List<int>();
 
             if (!noTitle)

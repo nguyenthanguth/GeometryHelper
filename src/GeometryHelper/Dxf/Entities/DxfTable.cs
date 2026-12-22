@@ -495,15 +495,29 @@ namespace GeometryHelper.Dxf
                     int width = spans[2 * (r * layout.Columns + c)];
                     int height = spans[2 * (r * layout.Columns + c) + 1];
 
-                    if ((width > 1 || height > 1) && row < r + Math.Max(1, height) && column < c + Math.Max(1, width))
+                    if (width > 1 || height > 1)
                     {
-                        return new DxfCellRange(this, r, c, r + Math.Max(1, height) - 1, c + Math.Max(1, width) - 1);
+                        // A stale merge may reach past the table: the block ends at its last row and column.
+                        int bottom = LastOfSpan(r, height, layout.Rows);
+                        int right = LastOfSpan(c, width, layout.Columns);
+
+                        if (row <= bottom && column <= right)
+                        {
+                            return new DxfCellRange(this, r, c, bottom, right);
+                        }
                     }
                 }
             }
 
             return new DxfCellRange(this, row, column, row, column);
         }
+
+        /// <summary>
+        /// The last row or column of a span of cells (175, 176) from <paramref name="first"/>: cut at the last of the
+        /// <paramref name="count"/> the table has, a span below one being one.
+        /// </summary>
+        private static int LastOfSpan(int first, int span, int count) =>
+            (int)Math.Min(count - 1, first + (long)Math.Max(1, span) - 1);
 
         /// <summary>Gets where a cell's content stands, as AutoCAD's <c>Alignment</c>: the cell's own (170); null where it has none, its table style's then.</summary>
         /// <param name="row">The row, from nought.</param>

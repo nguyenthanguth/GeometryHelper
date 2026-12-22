@@ -2390,6 +2390,13 @@ namespace GeometryHelper.Dwg
         {
             int flags = _data.BitLong();
             ReadFlagged(groups, flags, 0x01, 280, 'B');
+
+            // The header's bit names no value: set, the header is left out, as AutoCAD 2021 reads it.
+            if ((flags & 0x02) != 0)
+            {
+                groups.Add(new DwgGroup(281, 1));
+            }
+
             ReadFlagged(groups, flags, 0x04, 70, 'S');
             ReadFlagged(groups, flags, 0x08, 40, 'D');
             ReadFlagged(groups, flags, 0x10, 41, 'D');

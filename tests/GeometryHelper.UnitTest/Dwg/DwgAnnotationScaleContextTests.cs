@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using GeometryHelper.Dwg;
@@ -159,6 +160,76 @@ namespace GeometryHelper.UnitTest.Dwg
             ulong h = Convert.ToUInt64(hexHandle, 16);
             long offset = container.ObjectMap.Single(e => e.Key == h).Value;
             return reader.Read(h, offset);
+        }
+
+        /// <summary>
+        /// The two records of an annotative feature control frame, as AutoCAD 2021 writes them: the point of the frame and
+        /// the way its text runs, at the drawing's own scale (290 = 1) and at 1:50 with the frame moved and turned.
+        /// </summary>
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1027")]
+        [InlineData("AC1032")]
+        public void TheContextRecordsOfAFeatureControlFrame_ComeBackFromDwg(string version)
+        {
+            DxfDatabase db = NewDrawingWithScales(out DxfAnnotationScale scale1, out DxfAnnotationScale scale50);
+            var frame = new DxfTolerance { Location = new GeoPoint3(450, 220, 0), Text = "A" };
+            db.ModelSpace.AppendEntity(frame);
+            frame.CreateExtensionDictionary();
+            var manager = new DxfDBDictionary();
+            frame.ExtensionDictionary.SetAt("AcDbContextDataManager", manager);
+            var scales = new DxfDBDictionary();
+            manager.SetAt("ACDB_ANNOTATIONSCALES", scales);
+            scales.SetAt("*A1", new DxfXrecord());
+            scales.SetAt("*A2", new DxfXrecord());
+            var names = (DxfDBDictionary)db.NamedObjectsDictionary.GetAt("ACAD_SCALELIST");
+            string before = db.ToText().Replace("\r\n", "\n");
+
+            // Each entry, an XRECORD so far, becomes a record of the frame's class, its handle kept.
+            string Record(string entry, DxfAnnotationScale scale, int isDefault, string place)
+            {
+                string handle = scales.GetAt(entry).Handle;
+                string of = names
+                    .Select(e => (DxfDBObject)e.Value)
+                    .Single(o => ScaleName(before, o.Handle) == scale.Name)
+                    .Handle;
+                int start = before.IndexOf("XRECORD\n  5\n" + handle + "\n", StringComparison.Ordinal);
+                Assert.True(start > 0);
+                int end = before.IndexOf("\n  0\n", start, StringComparison.Ordinal);
+                string record =
+                    "ACDB_FCFOBJECTCONTEXTDATA_CLASS\n  5\n"
+                    + handle
+                    + "\n330\n"
+                    + scales.Handle
+                    + "\n100\nAcDbObjectContextData\n 70\n4\n290\n"
+                    + isDefault
+                    + "\n100\nAcDbAnnotScaleObjectContextData\n340\n"
+                    + of
+                    + "\n"
+                    + place;
+                return before.Substring(0, start) + record + before.Substring(end);
+            }
+
+            before = Record("*A1", scale1, 1, " 10\n450.0\n 20\n220.0\n 30\n0.0\n 11\n1.0\n 21\n0.0\n 31\n0.0");
+            before = Record("*A2", scale50, 0, " 10\n455.5\n 20\n-12.25\n 30\n3.0\n 11\n0.0\n 21\n1.0\n 31\n0.0");
+
+            var stream = new MemoryStream();
+            DwgWriter.Write(DxfDatabase.Parse(before), stream, version);
+
+            AssertAllContextRecordsMatch(before, DwgReader.ToDxf(stream.ToArray()), Tol);
+            Assert.Equal(
+                2,
+                before.Split(new[] { "ACDB_FCFOBJECTCONTEXTDATA_CLASS" }, StringSplitOptions.None).Length - 1
+            );
+        }
+
+        /// <summary>The name (group 300) of the SCALE object of a handle in the text of a DXF.</summary>
+        private static string ScaleName(string dxf, string handle)
+        {
+            DwgAnswerKey.Record record = DwgAnswerKey
+                .Parse(Encoding.UTF8.GetBytes(dxf))
+                .Single(r => r.Type == "SCALE" && RecordHandle(r) == handle);
+            return record.Groups.First(g => g.Key == 300).Value.Trim();
         }
 
         private static DxfAnnotationScale ScaleOf(DxfDatabase db, string name) =>
