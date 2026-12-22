@@ -204,9 +204,10 @@ took 102 ms (.NET Framework 4.8; 4.9 ms against 87 ms on .NET 10).
 The results follow the fonts supplied, so they differ between machines and between versions of a font, as AutoCAD's drawings
 do. Fonts of shapes are not measured, nor the lines of `%%u`, `%%o` and `%%k` of an SHX font
 and of `%%k` of a TrueType one; nor TrueType fonts of CFF outlines or of symbols (Symbol, Wingdings, some of whose letters
-AutoCAD draws from other fonts), a style named by its typeface alone, a letter a TrueType font has not, which Windows may
-draw from another font, and in an MTEXT a change of width or height after its first letter; their entities stay as they are
-without fonts. Windows draws `%%c` of a font that has no U+2205 from the fonts it links that font to, where it links it
+AutoCAD draws from other fonts; but the TCVN fonts, .VnTimeH, whose subtable of symbols holds the codes themselves, are), a
+style named by its typeface alone, a letter a TrueType font has not (but U+00B7, drawn by the font's U+2219), which Windows
+may draw from another font, and in an MTEXT a change of width or height after its first letter; their entities stay as they
+are without fonts. Windows draws `%%c` of a font that has no U+2205 from the fonts it links that font to, where it links it
 (Tahoma, Segoe UI, Malgun Gothic, SimSun): the library, which reads no such link, draws the font's U+00D8. A font in none of
 the folders is said once at Debug in the log, and a file that is found but is no font, or cannot be read, once at Warn;
 nothing throws. No other folder is looked in, not the Fonts folder of Windows, and no font is put in for another as

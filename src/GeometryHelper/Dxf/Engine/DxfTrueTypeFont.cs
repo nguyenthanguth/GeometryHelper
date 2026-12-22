@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace GeometryHelper.Dxf
 {
     /// <summary>
-    /// A TrueType font, of a .ttf or .otf file of glyf outlines or the first face of a .ttc, read as AutoCAD 2021 measures it
+    /// A TrueType font, of a .ttf or .otf file of glyf outlines or a face of a .ttc, read as AutoCAD 2021 measures it
     /// (checks F1a and F2): its height the top of its letter A, its depth below the baseline its <c>usWinDescent</c>, each
     /// letter's advance that of its <c>hmtx</c> and its ink the box its <c>glyf</c> header gives, as AutoCAD boxes it
     /// (<see cref="Letter"/>), no pair of letters kerned. Arial's A reaches 1466 units up and is inked from -3 to 1369, so
@@ -12,13 +12,14 @@ namespace GeometryHelper.Dxf
     /// </summary>
     /// <remarks>
     /// The tables read are the offset table (of TrueType outlines, 0x00010000 or <c>true</c>, or a collection,
-    /// <c>ttcf</c>, of which the first face is taken), <c>head</c> (the form of <c>loca</c>), <c>hhea</c> (how many advances
-    /// <c>hmtx</c> holds), <c>maxp</c> (how many letters), <c>hmtx</c>, <c>cmap</c> (of Windows: the subtable of format 12 of
-    /// every Unicode number, else that of format 4 of the first 65 536, else the symbols' of format 4, a letter's byte read at
-    /// U+F000 on), <c>loca</c> and <c>glyf</c> (the header of each letter alone: a letter made of others is boxed by its
-    /// own), <c>OS/2</c> (its <c>usWinDescent</c>), and <c>name</c> and <c>head</c> for the face's typeface and whether it is
-    /// bold or italic. Every read is bounded by the file and its tables: a file of another form, of CFF outlines
-    /// (<c>OTTO</c>), cut short or of no A of ink is no font, and nothing throws.
+    /// <c>ttcf</c>, of which the face asked for is taken, the first where none is), <c>head</c> (the form of <c>loca</c>),
+    /// <c>hhea</c> (how many advances <c>hmtx</c> holds), <c>maxp</c> (how many letters), <c>hmtx</c>, <c>cmap</c> (of
+    /// Windows: the subtable of format 12 of every Unicode number, else that of format 4 of the first 65 536, else the
+    /// symbols' of format 4, a letter's byte read at U+F000 on, or at the number itself where the subtable maps no A at
+    /// U+F041, as in the TCVN fonts), <c>loca</c> and <c>glyf</c> (the header of each letter alone: a letter made of others
+    /// is boxed by its own), <c>OS/2</c> (its <c>usWinDescent</c>), and <c>name</c> and <c>head</c> for the face's typeface
+    /// and whether it is bold or italic. Every read is bounded by the file and its tables: a file of another form, of CFF
+    /// outlines (<c>OTTO</c>), cut short or of no A of ink is no font, and nothing throws.
     /// </remarks>
     internal sealed partial class DxfTrueTypeFont : DxfFont
     {
@@ -26,6 +27,10 @@ namespace GeometryHelper.Dxf
         private const uint OfTrue = 0x74727565;
         private const uint OfCollection = 0x74746366;
         private const uint OfCff = 0x4F54544F;
+
+        // The most letters of family names kept of a face: the strings of a name table lie within 64 KB of one another, and
+        // one that names the same bytes in thousands of records would otherwise take gigabytes.
+        private const int MostNameLetters = 65536;
 
         private readonly byte[] _bytes;
         private readonly int _metrics;
@@ -38,7 +43,7 @@ namespace GeometryHelper.Dxf
         private readonly int _map;
         private readonly int _mapEnd;
         private readonly bool _wide;
-        private readonly bool _symbol;
+        private bool _symbol;
         private readonly string[] _families;
         private readonly int _style;
         private readonly Dictionary<int, Glyph> _glyphs = new Dictionary<int, Glyph>();
@@ -70,10 +75,10 @@ namespace GeometryHelper.Dxf
         /// <summary>The font's <c>usWinDescent</c>, which a text held at its bottom stands on: 434 for Arial; NaN where the font has no <c>OS/2</c>.</summary>
         internal override double Below { get; }
 
-        /// <summary>Whether the font is the first face of a collection, a .ttc.</summary>
+        /// <summary>Whether the font is a face of a collection, a .ttc.</summary>
         internal bool IsCollection { get; }
 
-        /// <summary>Whether the font's letters are read from the subtable of symbols of its <c>cmap</c>, as Symbol's and Wingdings'.</summary>
+        /// <summary>Whether the font is one of symbols, its letters at U+F000 on in the subtable of symbols of its <c>cmap</c>, as Symbol's and Wingdings'.</summary>
         internal bool IsSymbols => _symbol;
 
         /// <summary>The names of the face's family, as Windows names it (<c>name</c> 1 of the platform 3), each language's: "Arial" for arial.ttf and arialbd.ttf.</summary>
@@ -105,7 +110,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether the bytes of a file are of an OpenType font of CFF outlines, or a collection whose first face is one, whose ink is not read.</summary>
         internal static bool IsCff(byte[] bytes)
         {
-            int at = Face(bytes);
+            int at = Face(bytes, 0);
             return at >= 0 && U32(bytes, at) == OfCff;
         }
 
@@ -113,9 +118,16 @@ namespace GeometryHelper.Dxf
         /// Reads a font from the bytes of its file; null where they are no TrueType font of glyf outlines, or a collection whose
         /// first face is none, one cut short, or one of no letter A that reaches above its baseline.
         /// </summary>
-        internal static DxfTrueTypeFont Read(byte[] bytes)
+        internal static DxfTrueTypeFont Read(byte[] bytes) => Read(bytes, 0);
+
+        /// <summary>
+        /// Reads a face of a font from the bytes of its file, counted from 0 in the order of a collection, a .ttc; a file of
+        /// one font has the face 0 alone. msgothic.ttc holds MS Gothic at 0 and MS PGothic at 2. Null where the file has no
+        /// such face, or it is no font as <see cref="Read(byte[])"/> says.
+        /// </summary>
+        internal static DxfTrueTypeFont Read(byte[] bytes, int face)
         {
-            int at = Face(bytes);
+            int at = Face(bytes, face);
 
             if (at < 0 || (U32(bytes, at) != OfTrueType && U32(bytes, at) != OfTrue) || !Within(bytes, at, 12))
             {
@@ -179,6 +191,14 @@ namespace GeometryHelper.Dxf
             var font = new DxfTrueTypeFont(bytes, tables);
             int a = font.IndexOf('A');
 
+            // The TCVN fonts (.VnTimeH) have the subtable of symbols with their codes as they are, 'A' at 0x41 and not at
+            // U+F041, and AutoCAD 2021 draws each code by it: such a font is one of letters, read at the numbers themselves.
+            if (a <= 0 && font._symbol)
+            {
+                font._symbol = false;
+                a = font.IndexOf('A');
+            }
+
             if (a <= 0 || !font.Header(a, out _, out _, out _, out int top) || top <= 0)
             {
                 return null;
@@ -209,10 +229,21 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>The index of the letter of a Unicode number, its byte at U+F000 on in a font of symbols; nought where the font maps it to none, or to a letter past its last.</summary>
+        /// <summary>
+        /// The index of the letter of a Unicode number, its byte at U+F000 on in a font of symbols, and U+00B7 by U+2219 where
+        /// the font maps no U+00B7; nought where the font maps it to none, or to a letter past its last.
+        /// </summary>
         private int IndexOf(int number)
         {
             int index = Index(_symbol && number < 0x100 ? 0xF000 + number : number);
+
+            // Many fonts map the letter of the byte 0xB7 at U+2219 alone (the ã of the TCVN fonts), and AutoCAD 2021 draws U+00B7
+            // by it.
+            if (index == 0 && number == 0xB7 && !_symbol)
+            {
+                index = Index(0x2219);
+            }
+
             return index < _letters ? index : 0;
         }
 
@@ -365,6 +396,7 @@ namespace GeometryHelper.Dxf
             var found = new List<string>();
             int count = U16(bytes, name + 2);
             long strings = name + (long)U16(bytes, name + 4);
+            int left = MostNameLetters;
 
             for (int i = 0; i < count && 6 + (12L * (i + 1)) <= length; i++)
             {
@@ -377,11 +409,13 @@ namespace GeometryHelper.Dxf
                     || U16(bytes, record + 6) != 1
                     || size % 2 != 0
                     || at + size > name + (long)length
+                    || size / 2 > left
                 )
                 {
                     continue;
                 }
 
+                left -= size / 2;
                 var letters = new char[size / 2];
 
                 for (int k = 0; k < letters.Length; k++)
@@ -449,8 +483,8 @@ namespace GeometryHelper.Dxf
             return at + 16 + (4L * U16(bytes, at + 6)) <= end;
         }
 
-        /// <summary>Where the offset table of the font's face starts: at 0, or the first face's of a collection; -1 where the file is too short to say.</summary>
-        private static int Face(byte[] bytes)
+        /// <summary>Where the offset table of a face starts: at 0, or the face's of a collection; -1 where the file has no such face or is too short to say.</summary>
+        private static int Face(byte[] bytes, int face)
         {
             if (bytes == null || bytes.Length < 12)
             {
@@ -459,11 +493,14 @@ namespace GeometryHelper.Dxf
 
             if (U32(bytes, 0) != OfCollection)
             {
-                return 0;
+                return face == 0 ? 0 : -1;
             }
 
-            long first = bytes.Length >= 16 && U32(bytes, 8) > 0 ? U32(bytes, 12) : -1;
-            return first >= 0 && first + 12 <= bytes.Length ? (int)first : -1;
+            long start =
+                face >= 0 && face < U32(bytes, 8) && 16 + (4L * face) <= bytes.Length
+                    ? U32(bytes, 12 + (4 * face))
+                    : -1;
+            return start >= 0 && start + 12 <= bytes.Length ? (int)start : -1;
         }
 
         /// <summary>The place and length of a table of the face, false where it has none, or it runs past the file or is shorter than it has to be.</summary>
