@@ -641,10 +641,7 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            if (R2018Plus)
-            {
-                ReadMTextColumns();
-            }
+            List<DwgGroup> columns = R2018Plus ? ReadMTextColumns() : null;
 
             _object.Add(100, "AcDbMText");
             _object.AddPoint(10, insertion);
@@ -681,54 +678,85 @@ namespace GeometryHelper.Dwg
                     _object.Add(441, fillTransparency);
                 }
             }
+
+            if (columns != null)
+            {
+                _object.Body.AddRange(columns);
+            }
         }
 
         /// <summary>
-        /// The columns of an MTEXT of R2018, read past: a bit, where it is set a version, a flag, the handle of an
-        /// application, the attachment, two points, four numbers and the kind of columns, with their sizes and heights.
+        /// The columns of an MTEXT of R2018: a bit, where it is set a version, a flag, the handle of an application, the
+        /// attachment, two points, four numbers and the kind of columns, with their sizes and heights. Returns the object DXF
+        /// embeds for them (101 on); null for an MTEXT of no columns.
         /// </summary>
-        private void ReadMTextColumns()
+        private List<DwgGroup> ReadMTextColumns()
         {
             bool notAnnotative = _data.Bit();
             _object.MTextNotAnnotative = notAnnotative;
 
             if (!notAnnotative)
             {
-                return;
+                return null;
             }
 
             _data.BitShort();
             _data.Bit();
             H();
-            _data.BitLong();
-            _data.Point3();
-            _data.Point3();
+            int attachment = _data.BitLong();
+            double[] direction = _data.Point3();
+            double[] insertion = _data.Point3();
+            var sizes = new double[4];
 
             for (int i = 0; i < 4; i++)
             {
-                _data.BitDouble();
+                sizes[i] = _data.BitDouble();
             }
 
             int kind = _data.BitShort();
 
             if (kind == 0)
             {
-                return;
+                return null;
             }
 
             int count = Count(_data.BitLong());
-            _data.BitDouble();
-            _data.BitDouble();
+            double width = _data.BitDouble();
+            double gutter = _data.BitDouble();
             bool autoHeight = _data.Bit();
-            _data.Bit();
+            bool reversed = _data.Bit();
+
+            var groups = new List<DwgGroup>
+            {
+                new DwgGroup(101, "Embedded Object"),
+                DwgGroup.Whole(70, attachment),
+                DwgGroup.Real(10, direction[0]),
+                DwgGroup.Real(20, direction[1]),
+                DwgGroup.Real(30, direction[2]),
+                DwgGroup.Real(11, insertion[0]),
+                DwgGroup.Real(21, insertion[1]),
+                DwgGroup.Real(31, insertion[2]),
+                DwgGroup.Real(40, sizes[0]),
+                DwgGroup.Real(41, sizes[1]),
+                DwgGroup.Real(42, sizes[2]),
+                DwgGroup.Real(43, sizes[3]),
+                DwgGroup.Whole(71, kind),
+                DwgGroup.Whole(72, count),
+                DwgGroup.Real(44, width),
+                DwgGroup.Real(45, gutter),
+                DwgGroup.Whole(73, autoHeight ? 1 : 0),
+                DwgGroup.Whole(74, reversed ? 1 : 0),
+            };
 
             if (!autoHeight && kind == 2)
             {
                 for (int i = 0; i < count; i++)
                 {
-                    _data.BitDouble();
+                    groups.Add(DwgGroup.Real(46, _data.BitDouble()));
                 }
             }
+
+            return groups;
         }
 
         [MethodImpl(DwgJit.Hot)]

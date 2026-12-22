@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using GeometryHelper.Dxf;
@@ -274,12 +275,20 @@ namespace GeometryHelper.Dwg
                 && r.Body.Exists(g => g.Key == 3 && g.Value.Trim() == DxfVersionConverter.MTextAttributeEntry)
             );
 
+        // R2000 keeps the background of an MTEXT in the extended data of ACAD, and every version before R2018 its frame and columns:
+        // R2018 keeps them in the MTEXT's own groups.
+        private static bool HasMTextData(DwgDrawing drawing, string block) =>
+            drawing.All.Any(r => r.Type == "MTEXT" && r.XData.Exists(g => g.Key == 1000 && g.Value.Trim() == block));
+
         private static bool NeedsPostParseConversion(DwgDrawing drawing, int source, int target) =>
             source >= DxfVersions.Number("AC1015")
             && (
                 (target < 1027 && HasListedVisualStyle(drawing))
                 || (target < 1032 && HasEmbeddedAttribute(drawing))
                 || (target >= 1032 && source < 1032 && HasAcadMlatt(drawing))
+                || (target >= 1032 && source < 1018 && HasMTextData(drawing, "ACAD_MTEXT_BBRT"))
+                || (target >= 1032 && source < 1032 && HasMTextData(drawing, "ACAD_MTEXT_TEXT_BORDERS_BEGIN"))
+                || (target >= 1032 && source < 1032 && HasMTextData(drawing, "ACAD_MTEXT_COLUMN_INFO_BEGIN"))
             );
 
         private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)

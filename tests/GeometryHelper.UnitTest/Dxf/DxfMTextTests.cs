@@ -701,11 +701,12 @@ namespace GeometryHelper.UnitTest.Dxf
             mtext.BackgroundTransparency = new DxfTransparency(128);
 
             string record = Records(db.ToText()).Single(r => HandleOf(r) == "73");
-            Assert.Contains(" 90\n16\n", record, StringComparison.Ordinal);
+            // The transparency turns the mask on, as AutoCAD 2021 turns it on (90 of 17).
+            Assert.Contains(" 90\n17\n", record, StringComparison.Ordinal);
             Assert.Contains("441\n33554560\n", record, StringComparison.Ordinal);
             DxfMText again = ByHandle<DxfMText>(DxfDatabase.Parse(db.ToText()), "73");
             Assert.True(again.ShowBorders);
-            Assert.False(again.BackgroundFill);
+            Assert.True(again.BackgroundFill);
             Assert.Equal(new DxfTransparency(128), again.BackgroundTransparency);
 
             mtext.BackgroundTransparency = new DxfTransparency(DxfTransparencyMethod.ByLayer);

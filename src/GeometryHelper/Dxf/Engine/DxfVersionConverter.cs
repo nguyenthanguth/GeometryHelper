@@ -105,6 +105,12 @@ namespace GeometryHelper.Dxf
         private bool _padded = true;
         private int _source;
 
+        // Whether an MTEXT of the text written for R2018 or later has a frame.
+        private bool _framed;
+
+        // The entities by their handles, indexed where a border polyline is first looked for.
+        private Dictionary<string, Record> _borderLines;
+
         // The short values of the text read, each kept once however often it stands (a file holds "0", "1" and "AcDbEntity" by
         // the hundred thousand), found by a hash of its letters; and the line of each code as the file is written.
         private readonly string[] _interned = new string[8192];
@@ -780,9 +786,28 @@ namespace GeometryHelper.Dxf
             // The objects made on the way (the round trip of a style going down) join the others.
             Find("OBJECTS")?.Records.AddRange(_added);
             Clean();
+            NameMaintenance(header);
             MLeadersVersion();
             Classes();
             Letters();
+        }
+
+        /// <summary>
+        /// Names in the header the maintenance release of the target where it names none and the drawing holds a text frame,
+        /// as AutoCAD 2021 writes it (it discards a framed DXF of R2018 naming release 0, and opens one naming none); one the
+        /// header names is converted with it.
+        /// </summary>
+        private void NameMaintenance(Section header)
+        {
+            if (!_framed || header == null || header.Records.Exists(r => r.Groups[0].Value == "$ACADMAINTVER"))
+            {
+                return;
+            }
+
+            var release = new Record();
+            release.Groups.Add(new Group(9, "$ACADMAINTVER"));
+            release.Groups.Add(Whole(90, DxfVersions.Maintenance(_target)));
+            header.Records.Insert(header.Records.FindIndex(r => r.Groups[0].Value == "$ACADVER") + 1, release);
         }
 
         private Section Find(string name)

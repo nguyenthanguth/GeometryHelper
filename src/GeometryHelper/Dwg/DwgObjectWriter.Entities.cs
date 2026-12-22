@@ -590,7 +590,16 @@ namespace GeometryHelper.Dwg
             _data.RawChar(LineWeightIndex(all.Int(370, -1)));
         }
 
-        private void WriteMText() => WriteMText(_record.Of("AcDbMText"), false);
+        private void WriteMText()
+        {
+            // The MTEXT's own groups end where the object embedded for its columns begins (101), whose 44, 72 and 73 are
+            // not the line spacing, the flow direction and the spacing style.
+            int columns = _record.Body.FindIndex(g => g.Key == 101);
+            WriteMText(
+                columns < 0 ? _record.Of("AcDbMText") : new DwgGroups(_record.Body.GetRange(0, columns), "AcDbMText"),
+                false
+            );
+        }
 
         /// <summary>
         /// The direction an MTEXT of an angle and no direction reads along, in world coordinates, as AutoCAD 2021 takes it:
@@ -698,18 +707,83 @@ namespace GeometryHelper.Dwg
                 }
                 else
                 {
+                    int columns = embedded ? -1 : _record.Body.FindIndex(g => g.Key == 101);
                     _data.Bit(true);
                     _data.BitShort(4);
                     _data.Bit(true);
                     H(5, 0);
-                    _data.BitLong(text.Int(71, 1));
-                    _data.Point3(direction);
-                    _data.Point3(insertion);
-                    _data.BitDouble(text.Double(41));
-                    _data.BitDouble(text.Double(46));
-                    _data.BitDouble(extentsWidth);
-                    _data.BitDouble(extentsHeight);
-                    _data.BitShort(0);
+
+                    if (columns < 0)
+                    {
+                        _data.BitLong(text.Int(71, 1));
+                        _data.Point3(direction);
+                        _data.Point3(insertion);
+                        _data.BitDouble(text.Double(41));
+                        _data.BitDouble(text.Double(46));
+                        _data.BitDouble(extentsWidth);
+                        _data.BitDouble(extentsHeight);
+                        _data.BitShort(0);
+                    }
+                    else
+                    {
+                        WriteMTextColumns(
+                            new DwgGroups(_record.Body.GetRange(columns + 1, _record.Body.Count - columns - 1), null)
+                        );
+                    }
+                }
+            }
+        }
+
+        // The most columns written: AutoCAD 2021 keeps the count in 16 bits, reading 100 000 as -31 072 (measured, ghbg1).
+        private const int MostColumns = short.MaxValue;
+
+        /// <summary>
+        /// The columns of an MTEXT of R2018, from the groups of the object its record embeds (101 on): the attachment (70),
+        /// direction (10) and location (11) again, the width, defined height and the size of all the columns (40 to 43), then
+        /// the type (71) and, for columns, their count (72), width (44), gutter (45), auto height (73), reversed flow (74) and
+        /// the heights of manual dynamic columns (46).
+        /// </summary>
+        private void WriteMTextColumns(DwgGroups columns)
+        {
+            _data.BitLong(columns.Int(70, 1));
+            _data.Point3(columns.Point(10));
+            _data.Point3(columns.Point(11));
+
+            for (int code = 40; code <= 43; code++)
+            {
+                _data.BitDouble(columns.Double(code));
+            }
+
+            int kind = columns.Int(71);
+            var heights = new List<string>(columns.Each(46));
+            bool autoHeight = columns.Int(73) != 0;
+            int count = columns.Int(72);
+            count = !autoHeight && kind == 2 ? heights.Count : count;
+
+            // No columns for data of none: AutoCAD 2021 refuses the drawing or does not come back from it.
+            if ((kind != 1 && kind != 2) || count < (kind == 1 ? 1 : 0) || count > MostColumns)
+            {
+                kind = 0;
+            }
+
+            _data.BitShort(kind);
+
+            if (kind == 0)
+            {
+                return;
+            }
+
+            _data.BitLong(count);
+            _data.BitDouble(columns.Double(44));
+            _data.BitDouble(columns.Double(45));
+            _data.Bit(autoHeight);
+            _data.Bit(columns.Int(74) != 0);
+
+            if (!autoHeight && kind == 2)
+            {
+                foreach (string height in heights)
+                {
+                    _data.BitDouble(DwgRecord.Double(height));
                 }
             }
         }

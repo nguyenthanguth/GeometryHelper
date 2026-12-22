@@ -282,7 +282,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(stream));
             }
 
-            Flush();
+            FlushToWrite();
 
             if (_slots == null)
             {
@@ -301,7 +301,7 @@ namespace GeometryHelper.Dxf
         /// <returns>The text of the file, its line ends as the file has them.</returns>
         public string ToText()
         {
-            Flush();
+            FlushToWrite();
 
             if (_slots == null)
             {
