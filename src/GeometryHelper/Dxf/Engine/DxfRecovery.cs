@@ -958,7 +958,8 @@ namespace GeometryHelper.Dxf
                             DxfRepairKind.MissingSection,
                             "The file has no "
                                 + name
-                                + " section, though its records are of R13 or later: what it held is lost",
+                                + " section, though its records are of R13 or later: what it held is lost, and a save puts the section "
+                                + "in with what AutoCAD needs of it",
                             null,
                             0,
                             null,

@@ -78,6 +78,13 @@ namespace GeometryHelper.Dxf
         // points to; the file's own, as it was read.
         private ulong _walkedHandle;
         private ulong _walkedPointed;
+
+        // Whether a record of the file as it was read lacks a handle or a subclass marker, and the names of table records its
+        // records give: what a save of a file of R13 or later looks at (LacksForAutoCad).
+        private bool _walkedBare;
+        private bool _walkedBareViewport;
+        private HashSet<(string Table, string Name)> _walkedNames;
+        private HashSet<(string Table, string Name)> _walkedSuspects;
         private HashSet<ulong> _removed;
         private int _cleaned;
         private double[] _modelGrown;
@@ -346,6 +353,9 @@ namespace GeometryHelper.Dxf
         }
 
         private Writing Style => _writing ?? (_writing = NewWriting());
+
+        /// <summary>The end the file gives its lines, the more common of the two.</summary>
+        internal string LineEndText => Style.LineEnd.Length == 2 ? "\r\n" : "\n";
 
         private Writing NewWriting()
         {
@@ -2922,7 +2932,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Whether what is written gets handles, as the file's own records have them: from R13 on where any record of the file
-        /// has one or the header has a <c>$HANDSEED</c>, and in a file of R12 where <c>$HANDLING</c> is 1. A file written with
+        /// has one or the header has a <c>$HANDSEED</c>, and in a file of R12 where <c>$HANDLING</c> is 1, or is not given and a
+        /// record has a handle. A file written with
         /// none, whose reader gives each entity a handle of its own, is given none, which would stand in the way of those.
         /// </summary>
         private bool UsesHandles()
@@ -2933,7 +2944,14 @@ namespace GeometryHelper.Dxf
             }
 
             KnowHandles();
-            return Style.Markers ? _mostHandle > 0 || _seed > 0 : HeaderWhole("$HANDLING") == 1;
+            if (Style.Markers)
+            {
+                return _mostHandle > 0 || _seed > 0;
+            }
+
+            // A file of R12 that does not say $HANDLING has handles where its records carry them. AutoCAD 2021 reads them by
+            // $HANDSEED alone, which a save of a changed drawing therefore writes (RepairR12).
+            return HeaderWhole("$HANDLING") is int handling ? handling == 1 : _mostHandle > 0;
         }
 
         /// <summary>Whether a record added to the file is given a handle, as <see cref="UsesHandles"/> says.</summary>
@@ -2967,7 +2985,9 @@ namespace GeometryHelper.Dxf
                 && TryHex(seed[0].Value, out ulong read)
                     ? read
                     : 0;
-            ulong highest = Math.Max(Math.Max(_seed > 0 ? _seed - 1 : 0, _mostHandle), mostPointed);
+            // A seed with no room after it, FFFFFFFFFFFFFFFF say, tells nothing of the handles there are.
+            ulong given = _seed > 0 && _seed <= LastSeed ? _seed - 1 : 0;
+            ulong highest = Math.Max(Math.Max(given, _mostHandle), mostPointed);
             _nextHandle = highest == ulong.MaxValue ? 0 : highest + 1;
             _handlesKnown = true;
         }

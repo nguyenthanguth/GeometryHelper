@@ -134,6 +134,24 @@ namespace GeometryHelper.UnitTest.Dxf
         private static string Value(List<KeyValuePair<int, string>> record, int code) =>
             record.First(g => g.Key == code).Value.Trim();
 
+        /// <summary>
+        /// The drawing given the form of the version by the converter a save uses: for a drawing of a few records that AutoCAD
+        /// 2021 does not open, and that a save would first make whole.
+        /// </summary>
+        private static string Converted(string text, string version)
+        {
+            byte[] bytes = DxfVersionConverter.ConvertToBytes(
+                text,
+                DxfVersions.Number(version),
+                new List<string>(),
+                null,
+                out int length,
+                out string kept,
+                out _
+            );
+            return bytes != null ? Encoding.UTF8.GetString(bytes, 0, length) : kept;
+        }
+
         /// <summary>The drawing saved as the version and read again as text; what was said of it comes out.</summary>
         private static string As(string text, string version, out IReadOnlyList<string> said)
         {
@@ -956,12 +974,12 @@ namespace GeometryHelper.UnitTest.Dxf
                 + G(1001, "AcDbXdata", 1000, "kept");
             string text = File("AC1032", entities: attribute);
 
-            List<KeyValuePair<int, string>> r2018 = Record(As(text, "AC1032"), "ENTITIES", "ATTRIB");
+            List<KeyValuePair<int, string>> r2018 = Record(Converted(text, "AC1032"), "ENTITIES", "ATTRIB");
             Assert.True(Has(r2018, 101));
 
             foreach (string version in new[] { "AC1027", "AC1024", "AC1021", "AC1018", "AC1015" })
             {
-                List<KeyValuePair<int, string>> record = Record(As(text, version), "ENTITIES", "ATTRIB");
+                List<KeyValuePair<int, string>> record = Record(Converted(text, version), "ENTITIES", "ATTRIB");
 
                 Assert.False(Has(record, 101));
                 Assert.False(Has(record, 71));
@@ -971,9 +989,57 @@ namespace GeometryHelper.UnitTest.Dxf
             }
 
             // The attribute's version (280) came with R2010 and its lock (280) with R2007.
-            Assert.Equal(2, Record(As(text, "AC1027"), "ENTITIES", "ATTRIB").Count(g => g.Key == 280));
-            Assert.Single(Record(As(text, "AC1021"), "ENTITIES", "ATTRIB"), g => g.Key == 280);
-            Assert.False(Has(Record(As(text, "AC1015"), "ENTITIES", "ATTRIB"), 280));
+            Assert.Equal(2, Record(Converted(text, "AC1027"), "ENTITIES", "ATTRIB").Count(g => g.Key == 280));
+            Assert.Single(Record(Converted(text, "AC1021"), "ENTITIES", "ATTRIB"), g => g.Key == 280);
+            Assert.False(Has(Record(Converted(text, "AC1015"), "ENTITIES", "ATTRIB"), 280));
+        }
+
+        [Theory]
+        [InlineData("AC1027")]
+        [InlineData("AC1024")]
+        [InlineData("AC1021")]
+        [InlineData("AC1018")]
+        [InlineData("AC1015")]
+        public void AnAttributeOfSeveralLinesOfAnInsert_IsSavedDownAsOnePerLine_AndOpensAsOne(string version)
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "B1" };
+            db.BlockTable.Add(block);
+            var insert = new DxfBlockReference(new GeoPoint3(20, 20, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+            var attribute = new DxfAttributeReference
+            {
+                Position = new GeoPoint3(20, 20, 0),
+                Height = 2.5,
+                Tag = "NOTE",
+                TextString = "two",
+            };
+            insert.AttributeCollection.AppendAttribute(attribute);
+            attribute.MTextAttribute = new DxfMText
+            {
+                Location = new GeoPoint3(20, 20, 0),
+                TextHeight = 2.5,
+                Contents = "two\\Plines",
+            };
+            var stream = new MemoryStream();
+
+            db.Save(stream, version);
+            string saved = Encoding.UTF8.GetString(stream.ToArray());
+
+            List<List<KeyValuePair<int, string>>> lines = Records(saved, "ENTITIES")
+                .Where(r => r[0].Value == "ATTRIB")
+                .ToList();
+            Assert.Equal(new[] { "two", "lines" }, lines.Select(line => Value(line, 1)));
+            Assert.Equal(new[] { "NOTE_001", "NOTE_002" }, lines.Select(line => Value(line, 2)));
+            Assert.All(lines, line => Assert.False(Has(line, 101)));
+
+            DxfDatabase again = DxfDatabase.Open(new MemoryStream(stream.ToArray()));
+            DxfAttributeReference read = Assert.Single(
+                Assert.Single(again.ModelSpace.OfType<DxfBlockReference>()).AttributeCollection
+            );
+            Assert.Equal("NOTE", read.Tag);
+            Assert.True(read.IsMTextAttribute);
+            Assert.Equal("two\\Plines", read.MTextAttribute.Contents);
         }
 
         [Fact]
@@ -1402,35 +1468,37 @@ namespace GeometryHelper.UnitTest.Dxf
                 350,
                 "H1"
             );
-            string text = File(
-                "AC1032",
-                entities: binary
-                    + G(
-                        0,
-                        "LINE",
-                        5,
-                        "F2",
-                        330,
-                        "1F",
-                        100,
-                        "AcDbEntity",
-                        8,
-                        "0",
-                        100,
-                        "AcDbLine",
-                        10,
-                        0.0,
-                        20,
-                        0.0,
-                        30,
-                        0.0,
-                        11,
-                        1.0,
-                        21,
-                        0.0,
-                        31,
-                        0.0
-                    )
+            string text = DxfSaveLackingFileTests.Whole(
+                File(
+                    "AC1032",
+                    entities: binary
+                        + G(
+                            0,
+                            "LINE",
+                            5,
+                            "F2",
+                            330,
+                            "1F",
+                            100,
+                            "AcDbEntity",
+                            8,
+                            "0",
+                            100,
+                            "AcDbLine",
+                            10,
+                            0.0,
+                            20,
+                            0.0,
+                            30,
+                            0.0,
+                            11,
+                            1.0,
+                            21,
+                            0.0,
+                            31,
+                            0.0
+                        )
+                )
             );
 
             string as2010 = As(text, "AC1024", out IReadOnlyList<string> said);
@@ -1567,13 +1635,38 @@ namespace GeometryHelper.UnitTest.Dxf
                 0,
                 "ENDTAB"
             );
+            // The root dictionary and its layouts, which AutoCAD 2021 opens no drawing without.
             string objects = G(
+                0,
+                "DICTIONARY",
+                5,
+                "A",
+                330,
+                0,
+                100,
+                "AcDbDictionary",
+                3,
+                "ACAD_LAYOUT",
+                350,
+                "B",
+                0,
+                "DICTIONARY",
+                5,
+                "B",
+                330,
+                "A",
+                100,
+                "AcDbDictionary",
+                3,
+                "Model",
+                350,
+                "22",
                 0,
                 "LAYOUT",
                 5,
                 "22",
                 330,
-                "A",
+                "B",
                 100,
                 "AcDbPlotSettings",
                 1,

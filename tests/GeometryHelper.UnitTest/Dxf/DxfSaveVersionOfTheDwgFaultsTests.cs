@@ -162,16 +162,22 @@ namespace GeometryHelper.UnitTest.Dxf
         private static List<List<KeyValuePair<int, string>>> Of(string text, string section, string type) =>
             Records(text, section).Where(r => r[0].Value == type).ToList();
 
-        /// <summary>The drawing saved as the version, its file as UTF-8 text.</summary>
+        /// <summary>
+        /// The drawing given the form of the version by the converter a save uses, as UTF-8 text: these drawings of a few records
+        /// are none AutoCAD 2021 opens, and a save would first put in what they lack.
+        /// </summary>
         private static string As(string text, string version)
         {
-            DxfDatabase db = DxfDatabase.Parse(text);
-
-            using (var stream = new MemoryStream())
-            {
-                db.Save(stream, version);
-                return new UTF8Encoding(false).GetString(stream.ToArray());
-            }
+            byte[] bytes = DxfVersionConverter.ConvertToBytes(
+                text,
+                DxfVersions.Number(version),
+                new List<string>(),
+                null,
+                out int length,
+                out string kept,
+                out _
+            );
+            return bytes != null ? new UTF8Encoding(false).GetString(bytes, 0, length) : kept;
         }
 
         private static string Show(IEnumerable<KeyValuePair<int, string>> groups) =>

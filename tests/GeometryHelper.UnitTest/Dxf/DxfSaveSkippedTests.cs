@@ -25,7 +25,9 @@ namespace GeometryHelper.UnitTest.Dxf
         /// live XRECORD, the 102 with none, the 103 with one on 0xF004, which is not skipped), a line of handle 0xF003 (live,
         /// and skipped), two dictionaries and two XRECORDs, one with a reactor on 0xF002.
         /// </summary>
-        private static string Drawing(int extraLines = 0)
+        private static string Drawing(int extraLines = 0) => DxfSaveLackingFileTests.Whole(DrawingRecords(extraLines));
+
+        private static string DrawingRecords(int extraLines)
         {
             var text = new StringBuilder();
             text.Append("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1021\n9\n$HANDSEED\n5\nFFFFF\n0\nENDSEC\n");

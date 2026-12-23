@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -234,16 +235,21 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void AddingEntityWhenHandseedOrPointerIsMaxHandle_ThrowsInsteadOfWrappingToZero()
         {
+            // A $HANDSEED with no room after it says nothing of the handles there are, and an edit finds its own
+            // (DxfSaveLackingFileTests): only a drawing with no handle left in truth has none to give.
             var seedDb = new DxfDatabase("AC1032");
-            string maxSeedDxf = seedDb
-                .ToText()
-                .Replace("$HANDSEED\n  5\n" + seedDb.Handseed, "$HANDSEED\n  5\nFFFFFFFFFFFFFFFF")
-                .Replace("$HANDSEED\r\n  5\r\n" + seedDb.Handseed, "$HANDSEED\r\n  5\r\nFFFFFFFFFFFFFFFF");
-            var reopenedSeed = DxfDatabase.Parse(maxSeedDxf);
-            Assert.Equal("FFFFFFFFFFFFFFFF", reopenedSeed.Handseed);
+            seedDb.ModelSpace.AppendEntity(new DxfLine(GeoPoint3.Origin, new GeoPoint3(10, 0, 0)));
+            var full = DxfDatabase.Parse(
+                Regex.Replace(
+                    seedDb.ToText(),
+                    "(\n  5\r?\n)" + seedDb.ModelSpace.First().Handle + "(?=\r?\n)",
+                    "${1}FFFFFFFFFFFFFFFF"
+                )
+            );
+            Assert.Equal("FFFFFFFFFFFFFFFF", full.ModelSpace.First().Handle);
 
             Assert.Throws<InvalidOperationException>(() =>
-                reopenedSeed.ModelSpace.AppendEntity(new DxfLine(GeoPoint3.Origin, new GeoPoint3(10, 0, 0)))
+                full.ModelSpace.AppendEntity(new DxfLine(GeoPoint3.Origin, new GeoPoint3(10, 0, 0)))
             );
 
             string maxPointerDxf =

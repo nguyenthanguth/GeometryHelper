@@ -107,6 +107,10 @@ namespace GeometryHelper.Dxf
             _sections = walk.Sections.ToArray();
             _walkedHandle = walk.MostHandle;
             _walkedPointed = walk.MostPointed;
+            _walkedBare = walk.Bare;
+            _walkedNames = walk.Named;
+            _walkedSuspects = walk.Suspects;
+            _walkedBareViewport = walk.BareViewport;
             ReadHeader();
             FixDefpointsPlotFlag();
 
@@ -1859,6 +1863,60 @@ namespace GeometryHelper.Dxf
             /// </summary>
             internal ulong MostPointed { get; private set; }
 
+            /// <summary>
+            /// Whether a record of TABLES, BLOCKS or ENTITIES lacks its handle, or has no subclass marker (group 100), or
+            /// the head of a table has no handle after its name: AutoCAD 2021 discards a file of R13 or later with one.
+            /// </summary>
+            internal bool Bare { get; private set; }
+
+            /// <summary>Whether a viewport lacks the view data of ACAD MVIEW: AutoCAD 2021 crashes on one of R12.</summary>
+            internal bool BareViewport { get; private set; }
+
+            /// <summary>
+            /// The names the records give of what a table holds, each with the table: the linetype of an entity or a layer,
+            /// the text style of a text, the dimension style of a dimension, the layer of extended data.
+            /// </summary>
+            internal HashSet<(string Table, string Name)> Named { get; } = new HashSet<(string Table, string Name)>();
+
+            private void Name(string table, int start, int end) => Named.Add((table, Word(start, end)));
+
+            /// <summary>
+            /// The names of records, each with its table, that hold what AutoCAD 2021 may not take in a name, as written:
+            /// those Named holds and the layers and applications of the records.
+            /// </summary>
+            internal HashSet<(string Table, string Name)> Suspects { get; } =
+                new HashSet<(string Table, string Name)>();
+
+            // Looked at in the bytes, so that the layer of every entity costs no string.
+            private void Suspect(byte[] bytes, string table, int start, int end)
+            {
+                bool suspect = end > start && (bytes[start] == (byte)' ' || bytes[end - 1] == (byte)' ');
+
+                for (int i = start; !suspect && i < end; i++)
+                {
+                    byte b = bytes[i];
+                    suspect =
+                        b < 0x20
+                        || b == 0x7F
+                        || (
+                            b < 0x80
+                            && (b == '<' || b == '>' || b == '/' || b == '\\' || b == '"' || b == ':' || b == ';')
+                        )
+                        || b == '?'
+                        || b == '*'
+                        || b == '|'
+                        || b == '='
+                        || b == ','
+                        || b == '`'
+                        || b == '^';
+                }
+
+                if (suspect)
+                {
+                    Suspects.Add((table, _file.Text(start, end)));
+                }
+            }
+
             private void Run()
             {
                 string section = null;
@@ -1872,6 +1930,12 @@ namespace GeometryHelper.Dxf
                 bool scanning = false;
                 bool handled = true;
                 bool sortents = false;
+                bool strict = false;
+                bool marked = false;
+                // Whether the head of a table has named itself: AutoCAD 2021 looks for its handle after the name.
+                bool headNamed = false;
+                bool viewed = false;
+                string kind = null;
                 int wanted = 5;
                 byte[] bytes = _file._bytes;
                 bool hatch = false;
@@ -1914,11 +1978,55 @@ namespace GeometryHelper.Dxf
                             if ((!handled || sortents) && (code == wanted || (wanted == 5 && code == 105)))
                             {
                                 handled = true;
+                                Bare |= kind == "TABLE" && !headNamed;
 
                                 if (TryHex(bytes, valueStart, valueEnd, out ulong handle) && handle > MostHandle)
                                 {
                                     MostHandle = handle;
                                 }
+                            }
+
+                            switch (code)
+                            {
+                                case 100:
+                                    marked = true;
+                                    break;
+                                case 2:
+                                    headNamed = true;
+                                    break;
+                                case 6 when section != "OBJECTS" && (section != "TABLES" || kind == "LAYER"):
+                                    Name("LTYPE", valueStart, valueEnd);
+                                    Suspect(bytes, "LTYPE", valueStart, valueEnd);
+                                    break;
+                                case 8 when kind != "VPORT" && section != "OBJECTS":
+                                    Suspect(bytes, "LAYER", valueStart, valueEnd);
+                                    break;
+                                case 1001:
+                                    Suspect(bytes, "APPID", valueStart, valueEnd);
+                                    break;
+                                case 7 when kind == "TEXT" || kind == "ATTRIB" || kind == "ATTDEF":
+                                    Name("STYLE", valueStart, valueEnd);
+                                    Suspect(bytes, "STYLE", valueStart, valueEnd);
+                                    break;
+                                case 7 when kind == "MTEXT":
+                                    Name("STYLE~", valueStart, valueEnd);
+                                    Suspect(bytes, "STYLE~", valueStart, valueEnd);
+                                    break;
+                                case 3 when kind == "DIMENSION":
+                                    Name("DIMSTYLE", valueStart, valueEnd);
+                                    Suspect(bytes, "DIMSTYLE", valueStart, valueEnd);
+                                    break;
+                                case 3 when kind == "LEADER" || kind == "TOLERANCE":
+                                    Name("DIMSTYLE~", valueStart, valueEnd);
+                                    Suspect(bytes, "DIMSTYLE~", valueStart, valueEnd);
+                                    break;
+                                case 1000 when kind == "VIEWPORT":
+                                    viewed |= Word(valueStart, valueEnd) == "MVIEW";
+                                    break;
+                                case 1003:
+                                    Name("LAYER", valueStart, valueEnd);
+                                    Suspect(bytes, "LAYER", valueStart, valueEnd);
+                                    break;
                             }
 
                             if (IsPointer(code) || code == 1005)
@@ -1953,6 +2061,17 @@ namespace GeometryHelper.Dxf
                     }
 
                     string word = Word(valueStart, valueEnd);
+                    Bare |= (strict && (!handled || !marked)) || (kind == "TABLE" && !handled);
+                    headNamed = false;
+                    BareViewport |= kind == "VIEWPORT" && !viewed;
+                    viewed = false;
+                    strict =
+                        (section == "ENTITIES" || section == "BLOCKS" || section == "TABLES")
+                        && word != "TABLE"
+                        && word != "ENDTAB"
+                        && word != "ENDSEC";
+                    marked = false;
+                    kind = word;
                     hatch = word == "HATCH";
                     applications.Clear();
                     vertex = word == "VERTEX";
