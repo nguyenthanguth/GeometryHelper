@@ -278,11 +278,20 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         // A drawing of a version with the only viewport's flag 0x800 of group 90 and its group 170 (none for null) as given,
-        // on or off (68 = 0 and flag 0x20000).
-        private static string WithViewport(string version, bool flag, int? shade, bool on)
+        // on or off (68 = 0 and flag 0x20000), the sheet current ($TILEMODE 0) or the model.
+        private static string WithViewport(string version, bool flag, int? shade, bool on, bool sheet)
         {
             byte[] up = Saved(Read(Viewport(0, 0, on: on ? 1 : 0)).ConvertR12(version, out _), version);
             List<string> lines = Encoding.UTF8.GetString(up).Replace("\r\n", "\n").Split('\n').ToList();
+            int mode = lines.IndexOf("$TILEMODE");
+
+            if (mode < 0)
+            {
+                mode = lines.IndexOf("HEADER") + 2;
+                lines.InsertRange(mode - 1, new[] { "9", "$TILEMODE", "70", "1" });
+            }
+
+            lines[mode + 2] = sheet ? "0" : "1";
             int at = lines.IndexOf("VIEWPORT") + 1;
 
             while (lines[at].Trim() != "90")
@@ -302,35 +311,91 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         // What AutoCAD 2021 writes into the MVIEW of R12 for each. A file of R2000 has no group 170: 0x800 says it. From
-        // R2004 on, a viewport that is on has its hidden lines left out where 0x800 is set and 170 is 2, one that is off where
-        // 0x800 is set.
+        // R2004 on, a viewport that is shown (it is on, and the sheet is current: $TILEMODE 0) has its hidden lines left out
+        // where 170 is 2, any other where 0x800 is set.
         [Theory]
-        [InlineData("AC1015", true, null, true, true)]
-        [InlineData("AC1015", false, null, true, false)]
-        [InlineData("AC1015", true, null, false, true)]
-        [InlineData("AC1018", true, 2, true, true)]
-        [InlineData("AC1018", true, null, true, false)]
-        [InlineData("AC1018", true, 0, true, false)]
-        [InlineData("AC1018", false, 2, true, false)]
-        [InlineData("AC1018", true, 0, false, true)]
-        [InlineData("AC1018", true, 1, false, true)]
-        [InlineData("AC1018", true, 3, false, true)]
-        [InlineData("AC1018", false, 2, false, false)]
-        [InlineData("AC1032", true, 2, true, true)]
-        [InlineData("AC1032", true, null, true, false)]
-        [InlineData("AC1032", true, 1, true, false)]
-        [InlineData("AC1032", true, 3, true, false)]
-        [InlineData("AC1032", false, 2, true, false)]
-        [InlineData("AC1032", true, null, false, true)]
+        [InlineData("AC1015", true, null, true, true, true)]
+        [InlineData("AC1015", false, null, true, true, false)]
+        [InlineData("AC1015", true, null, false, true, true)]
+        [InlineData("AC1015", false, null, false, true, false)]
+        [InlineData("AC1015", true, null, true, false, true)]
+        [InlineData("AC1015", false, null, true, false, false)]
+        [InlineData("AC1015", true, null, false, false, true)]
+        [InlineData("AC1015", false, null, false, false, false)]
+        [InlineData("AC1018", true, null, true, true, false)]
+        [InlineData("AC1018", false, null, true, true, false)]
+        [InlineData("AC1018", true, 0, true, true, false)]
+        [InlineData("AC1018", false, 0, true, true, false)]
+        [InlineData("AC1018", true, 1, true, true, false)]
+        [InlineData("AC1018", false, 1, true, true, false)]
+        [InlineData("AC1018", true, 2, true, true, true)]
+        [InlineData("AC1018", false, 2, true, true, true)]
+        [InlineData("AC1018", true, 3, true, true, false)]
+        [InlineData("AC1018", false, 3, true, true, false)]
+        [InlineData("AC1018", true, null, false, true, true)]
+        [InlineData("AC1018", false, null, false, true, false)]
+        [InlineData("AC1018", true, 0, false, true, true)]
+        [InlineData("AC1018", false, 0, false, true, false)]
+        [InlineData("AC1018", true, 1, false, true, true)]
+        [InlineData("AC1018", false, 1, false, true, false)]
+        [InlineData("AC1018", true, 2, false, true, true)]
+        [InlineData("AC1018", false, 2, false, true, false)]
+        [InlineData("AC1018", true, 3, false, true, true)]
+        [InlineData("AC1018", false, 3, false, true, false)]
+        [InlineData("AC1018", true, null, true, false, true)]
+        [InlineData("AC1018", false, null, true, false, false)]
+        [InlineData("AC1018", true, 0, true, false, true)]
+        [InlineData("AC1018", false, 0, true, false, false)]
+        [InlineData("AC1018", true, 1, true, false, true)]
+        [InlineData("AC1018", false, 1, true, false, false)]
+        [InlineData("AC1018", true, 2, true, false, true)]
+        [InlineData("AC1018", false, 2, true, false, false)]
+        [InlineData("AC1018", true, 3, true, false, true)]
+        [InlineData("AC1018", false, 3, true, false, false)]
+        [InlineData("AC1018", true, null, false, false, true)]
+        [InlineData("AC1018", false, null, false, false, false)]
+        [InlineData("AC1018", true, 0, false, false, true)]
+        [InlineData("AC1018", false, 0, false, false, false)]
+        [InlineData("AC1018", true, 1, false, false, true)]
+        [InlineData("AC1018", false, 1, false, false, false)]
+        [InlineData("AC1018", true, 2, false, false, true)]
+        [InlineData("AC1018", false, 2, false, false, false)]
+        [InlineData("AC1018", true, 3, false, false, true)]
+        [InlineData("AC1018", false, 3, false, false, false)]
+        [InlineData("AC1032", true, null, true, true, false)]
+        [InlineData("AC1032", false, null, true, true, false)]
+        [InlineData("AC1032", true, 1, true, true, false)]
+        [InlineData("AC1032", false, 1, true, true, false)]
+        [InlineData("AC1032", true, 2, true, true, true)]
+        [InlineData("AC1032", false, 2, true, true, true)]
+        [InlineData("AC1032", true, null, false, true, true)]
+        [InlineData("AC1032", false, null, false, true, false)]
+        [InlineData("AC1032", true, 1, false, true, true)]
+        [InlineData("AC1032", false, 1, false, true, false)]
+        [InlineData("AC1032", true, 2, false, true, true)]
+        [InlineData("AC1032", false, 2, false, true, false)]
+        [InlineData("AC1032", true, null, true, false, true)]
+        [InlineData("AC1032", false, null, true, false, false)]
+        [InlineData("AC1032", true, 1, true, false, true)]
+        [InlineData("AC1032", false, 1, true, false, false)]
+        [InlineData("AC1032", true, 2, true, false, true)]
+        [InlineData("AC1032", false, 2, true, false, false)]
+        [InlineData("AC1032", true, null, false, false, true)]
+        [InlineData("AC1032", false, null, false, false, false)]
+        [InlineData("AC1032", true, 1, false, false, true)]
+        [InlineData("AC1032", false, 1, false, false, false)]
+        [InlineData("AC1032", true, 2, false, false, true)]
+        [InlineData("AC1032", false, 2, false, false, false)]
         public void TheHiddenPlotOfAViewportGoesIntoR12AsAutoCadWritesIt(
             string version,
             bool flag,
             int? shade,
             bool on,
+            bool sheet,
             bool hidden
         )
         {
-            byte[] down = Saved(Read(WithViewport(version, flag, shade, on)), "AC1009");
+            byte[] down = Saved(Read(WithViewport(version, flag, shade, on, sheet)), "AC1009");
 
             Assert.Equal(hidden, OnlyViewport(Read(down)).HiddenLinesRemoved);
         }

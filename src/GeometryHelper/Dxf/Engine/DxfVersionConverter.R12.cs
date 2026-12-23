@@ -1917,11 +1917,11 @@ namespace GeometryHelper.Dxf
             Number(Value(72, "1000"), out int circle);
 
             // Whether the hidden lines are left out of a plot, as AutoCAD 2021 writes it: 0x800 of the status; from R2004 on, for
-            // a viewport that is on (68 not 0 and no 0x20000), only where the shade plot (170) is hidden as well.
+            // a viewport that is shown (68 above 0, no 0x20000, the sheet and not the model current), the shade plot (170) alone.
             Number(Value(170, "0"), out int shade);
             Number(Value(68, "1"), out int on);
-            bool off = on == 0 || (status & 0x20000) != 0;
-            int hidden = _source < 1018 || off || shade == 2 ? (status >> 11) & 1 : 0;
+            bool shown = on > 0 && (status & 0x20000) == 0 && HeaderValue("$TILEMODE", 70) == "0";
+            int hidden = _source >= 1018 && shown ? (shade == 2 ? 1 : 0) : (status >> 11) & 1;
             int icon = ((status >> 5) & 1) | (((status >> 6) & 1) << 1);
 
             made.Groups.Add(new Group(1001, "ACAD"));

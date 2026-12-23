@@ -75,8 +75,8 @@ left out with what it holds, as AutoCAD 2021 leaves it out, and an INSERT of it 
 and how many entities went with it where it held any. A second block that comes to the name is numbered
 (`$MODEL_SPACE0`) and kept.
 
-A viewport saved as R12 has its hidden lines left out of a plot where flag `0x800` is set, and, from R2004 on for a
-viewport that is on, its shade plot (170) is hidden too. `HiddenLinesRemoved` and `ShadePlot` of a viewport set the two
+A viewport saved as R12 has its hidden lines left out of a plot where flag `0x800` is set; from R2004 on, one that is
+shown (it is on, and `$TILEMODE` is 0) has them left out where its shade plot (170) is hidden, whatever the flag says. `HiddenLinesRemoved` and `ShadePlot` of a viewport set the two
 together.
 
 A drawing that AutoCAD 2021 would crash on or discard for what it lacks is saved with it put in: a file of a HEADER and one LINE in ENTITIES, which crashes AutoCAD, comes out with the six sections, the nine symbol tables, their records and the root dictionary, and opens there with the one LINE. The drawing in the memory is not changed, and a file AutoCAD opens is written byte for byte while nothing is changed, but for a `$HANDSEED` that is not past every handle, which is raised, and a file without version or HEADER, which is completed though AutoCAD may open it. A name AutoCAD does not take, such as `A/B`, gets no record: in the file saved what names it names layer `0`, `ByLayer` or `Standard`. `Save(path, version)` returns a sentence where something was put in. Only `Save` does this: `ToText` gives the drawing's own text, so a text written to a file by hand may lack what AutoCAD demands.

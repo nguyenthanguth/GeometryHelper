@@ -210,7 +210,7 @@ namespace GeometryHelper.Dwg
         private static bool NeedsConversion(int source, int target) =>
             target != DxfVersions.Number(DefaultVersion) && source != target && source >= DxfVersions.Number("AC1015");
 
-        private static void LogConversion(string named, List<string> told)
+        private static void LogConversion(string named, IReadOnlyCollection<string> told)
         {
             if (told.Count > 0)
             {
@@ -277,7 +277,8 @@ namespace GeometryHelper.Dwg
 
             try
             {
-                DxfDatabase converted = database.ConvertR12(named, out _);
+                DxfDatabase converted = database.ConvertR12(named, out IReadOnlyList<string> told);
+                LogConversion(named, told);
                 converted.File.CurrentTrueColor = database.File.CurrentTrueColor;
                 return converted;
             }

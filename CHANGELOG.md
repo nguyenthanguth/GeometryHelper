@@ -8,15 +8,15 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A drawing with a block named `$MODEL_SPACE` or `$PAPER_SPACE` beside its spaces, as AutoCAD 2021's R2018 of a drawing of R12 holds them, saves as R12: the block was written beside the space of that name, and AutoCAD discarded the file. It is left out with what it holds, as AutoCAD leaves it out, and the save logs how many entities went with it. `ConvertR12` keeps an empty block of the name for an INSERT that names a space, which AUDIT reported as "BTR Id invalid".
 
-**CHANGED.** `DxfViewport.HiddenLinesRemoved` and `ShadePlot` are set together from R2004: true makes the shade plot hidden, false makes a hidden one as displayed, a hidden shade plot sets flag `0x800`, and another clears it. AutoCAD 2021 goes by both, so a viewport hidden by one alone did not come out hidden in R12.
+**CHANGED.** `DxfViewport.HiddenLinesRemoved` and `ShadePlot` are set together from R2004: true makes the shade plot hidden, false makes a hidden one as displayed, a hidden shade plot sets flag `0x800`, and another clears it. AutoCAD 2021 goes by one or the other as the viewport is shown or not, so a viewport hidden by one alone could come out not hidden.
 
 **FIXED.** A drawing saved as R12 (AC1009) keeps the dimension style of each dimension (group 3), under the name its table has there (`My style` as `MY_STYLE`), where every dimension came back in `STANDARD`. AutoCAD 2021's own export leaves the name out of many dimensions and reads them as `STANDARD`.
 
-**FIXED.** A viewport of R12 brought to a later version (`ConvertR12`) keeps its view in its groups alone: the extended data of ACAD MVIEW is taken out, which AutoCAD 2021 wrote back into R12 in the place of a view changed since. Its isometric pair and its hidden-line plot go up into group 90 and down again, the hidden-line plot as shade plot hidden (170 = 2) too, which AutoCAD goes by. A viewport saved as R12 is hidden in a plot where AutoCAD 2021 makes it so: where `0x800` of group 90 is set and, from R2004 on for a viewport that is on, its shade plot is hidden.
+**FIXED.** A viewport of R12 brought to a later version (`ConvertR12`) keeps its view in its groups alone: the extended data of ACAD MVIEW is taken out, which AutoCAD 2021 wrote back into R12 in the place of a view changed since. Its isometric pair and its hidden-line plot go up into group 90 and down again, the hidden-line plot as shade plot hidden (170 = 2) too, which AutoCAD goes by. A viewport saved as R12 is hidden in a plot where AutoCAD 2021 makes it so: where `0x800` of group 90 is set, or, from R2004 on for a viewport that is shown (it is on, and `$TILEMODE` is 0), where its shade plot is hidden.
 
 **FIXED.** The twist and the snap angle of a viewport keep their size into R12 and out of it: ACAD MVIEW holds radians and groups 51 and 50 degrees, and the number was copied, so that a twist of 17.18873 degrees came back as 0.3 and one set in R12 as 0.3 radians became 0.3 degrees.
 
-**FIXED.** A viewport of R12 that is off stays off in a DWG (flag `0x20000` of group 90).
+**FIXED.** A viewport of R12 that is off stays off in a DWG (flag `0x20000` of group 90). A viewport that is off stays off in a DWG of R2000, where AutoCAD 2021 showed it.
 
 **FIXED.** A drawing that says it is of R12 (AC1009), saved as DWG, keeps the view of each viewport: it is converted first, as `ConvertR12` does, and the drawing itself stays of R12. Its 2D polylines that are neither fitted nor carry data on a vertex are lightweight polylines in the DWG. A drawing that says no version, or that `ConvertR12` refuses, is written as before.
 
