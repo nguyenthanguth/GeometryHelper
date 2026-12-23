@@ -615,6 +615,20 @@ namespace GeometryHelper.Dwg
             return units;
         }
 
+        /// <summary>Whether a dimension style holds a sub-unit other than AutoCAD's own: a factor not 100 or a suffix.</summary>
+        internal static bool HasSubUnits(DwgRecord style)
+        {
+            foreach (KeyValuePair<int, string> unit in SubUnitsOf(style.XData, out _))
+            {
+                if (unit.Key % 2 == 1 ? DwgRecord.Double(unit.Value) != 100.0 : unit.Value.Length > 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>The data of a dimension style without its sub-units, without the list DSTYLE and ACAD where nothing else is left.</summary>
         private static List<KeyValuePair<int, string>> WithoutSubUnits(List<KeyValuePair<int, string>> data)
         {

@@ -12,7 +12,7 @@ namespace GeometryHelper.Dxf
         /// Inserts another drawing into this one's model space, as AutoCAD's <c>Insert(transform, dataBase,
         /// preserveSourceDatabase)</c>: every entity of its model space copied into this model space and moved by the
         /// transformation, as <see cref="WblockCloneObjects"/> copies entities together, and its groups with them, each group
-        /// all of whose entities come under its name, or that name and <c>_1</c> where this drawing has it; and the records
+        /// all of whose entities come as an anonymous group (a named <c>G1</c> as <c>*A2</c>, its description kept); and the records
         /// of its tables and its named blocks that this drawing has none of the name of, merged by name, this drawing's own kept
         /// where it has one: its text styles, linetypes, layers, blocks and dimension styles. Its paper space is not inserted.
         /// </summary>

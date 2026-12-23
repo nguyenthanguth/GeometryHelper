@@ -956,6 +956,34 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The words of a stack as they read without its code, a slash between its halves: <c>+0.2~.-0.1</c>, stacked at the
+        /// decimal separator its <c>~</c> names, as <c>+0.2/-0.1</c>, and <c>1^2</c> and <c>1#2</c> as <c>1/2</c>.
+        /// </summary>
+        internal static string StackWordsRead(string argument)
+        {
+            for (int k = 0; k < argument.Length; k++)
+            {
+                char c = argument[k];
+
+                if (c == '\\')
+                {
+                    k++;
+                }
+                else if (c == '/' || c == '#' || c == '^')
+                {
+                    break;
+                }
+                else if (c == '~' && k + 1 < argument.Length)
+                {
+                    argument = argument.Substring(0, k) + "/" + argument.Substring(k + 2);
+                    break;
+                }
+            }
+
+            return argument.Replace('^', '/').Replace('#', '/');
+        }
+
+        /// <summary>
         /// The words of a stack read from a place up to its <c>;</c> (up to the end of the words where it has none): the words
         /// before the first sign (<c>/</c>, <c>#</c>, <c>^</c>, or <c>~</c> and the decimal separator after it) are the
         /// numerator and those after it the denominator, a backslash taking the letter after it as it is, so that <c>\S1\2;</c> is the numerator 12 and no denominator.

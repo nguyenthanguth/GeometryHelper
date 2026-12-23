@@ -392,9 +392,13 @@ below it and ezdxf's `format_text`, rounding that double, gives 2.67. The arc sy
 radius are not part of the text.
 
 A length under one is written in sub-units where `Dimmzs` names them and DIMZIN leaves out leading zeros: with `Dimmzf` 100
-and `Dimmzs` "cm", a length of 0.5 is "50.0000cm" (".5000" without the suffix), the suffix of DIMPOST given up for it and
+and `Dimmzs` "cm", a length of 0.5 is "50.0000cm" at DIMZIN 4 and "50cm" at DIMZIN 12 (".5000" without the suffix), the suffix of DIMPOST given up for it and
 the tolerances left as they are. An alternate length under one is multiplied by `Dimaltmzf` twice, as AutoCAD 2021 does.
-`Dimtaln` 1 writes tolerances as `\S+0.2~.-0.1;`, the points one over the other.
+A negative `Dimmzf` makes lengths below nought, which DIMRND rounds towards nought (-53 by 7 is -49), as AutoCAD 2021 does.
+`Dimtaln` 1 writes tolerances as `\S+0.2~.-0.1;`, the points one over the other; the `Text` of an MTEXT reads such a stack as
+`+0.2/-0.1`. An MTEXT with a stack of any kind is not measured: its `ActualWidth`, `ActualHeight` and `GeometricExtents` are
+nought where its record gives none. A DWG before R2010 has no field for the sub-units of the drawing or of a style, and
+`DwgWriter` says they are left out.
 
 ### The block that draws a dimension
 

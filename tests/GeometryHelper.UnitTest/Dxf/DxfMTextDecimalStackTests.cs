@@ -21,14 +21,18 @@ namespace GeometryHelper.UnitTest.Dxf
             byte[] capital = { 0, 1, 0x64, 0x40, 2, 0x6C, 0x20, 0 };
             var bytes = new List<byte>(Encoding.ASCII.GetBytes("AutoCAD-86 unifont 1.0\r\n\u001A"));
             byte[] header = Encoding.ASCII.GetBytes("GH TEST").Concat(new byte[] { 0, 6, 2, 2, 0, 0, 0 }).ToArray();
-            string letters = " .?ABCDEF";
+            string letters = " .?ABCDEFJ";
             bytes.AddRange(BitConverter.GetBytes((uint)(letters.Length + 1)));
             bytes.AddRange(BitConverter.GetBytes((ushort)header.Length));
             bytes.AddRange(header);
 
             foreach (char c in letters)
             {
-                byte[] record = c == ' ' ? new byte[] { 0, 2, 0x60, 0 } : capital;
+                // J is a capital whose ink begins a unit right of its pen.
+                byte[] record =
+                    c == ' ' ? new byte[] { 0, 2, 0x60, 0 }
+                    : c == 'J' ? new byte[] { 0, 2, 0x10, 1, 0x64, 0x30, 2, 0x6C, 0x20, 0 }
+                    : capital;
                 bytes.AddRange(BitConverter.GetBytes((ushort)c));
                 bytes.AddRange(BitConverter.GetBytes((ushort)record.Length));
                 bytes.AddRange(record);
@@ -72,6 +76,10 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("\\SD.E~.AB.C;F", "D.E", 12.5, "AB.C", 10.0)]
         // A half with no separator stays at the left.
         [InlineData("\\SAB~.D.E;F", "AB", 10.0, "D.E", 10.0)]
+        // The points stand one over the other where the two halves' ink begins apart from their pens by different amounts.
+        [InlineData("\\SJ.C~.DE.F;F", "J.C", 12.5, "DE.F", 10.0)]
+        // The spaces a half starts with are not measured to its point, as AutoCAD 2021 explodes it.
+        [InlineData("\\S AB.C~.D.E;F", " AB.C", 10.0, "D.E", 12.5)]
         public void AStackAtTheDecimalPoint_HasThePointsOneOverTheOther_AndNoBar(
             string contents,
             string above,
@@ -94,6 +102,21 @@ namespace GeometryHelper.UnitTest.Dxf
             IReadOnlyList<DxfEntity> pieces = Explode("\\SAB.C~.D.E;F");
 
             At(pieces[2], "F", 20.0, 4.1666666666666661);
+        }
+
+        [Theory]
+        // The separator a ~ names is no letter of the words: a slash, as for a stack of ^.
+        [InlineData("\\S+0.2~.-0.1;", "+0.2/-0.1")]
+        [InlineData("a\\S1,5~,22,125;b", "a1,5/22,125b")]
+        [InlineData("\\S+0.2^-0.1;", "+0.2/-0.1")]
+        // A ~ after another sign is a letter of the words.
+        [InlineData("\\S1/2~3;", "1/2~3")]
+        public void TheWordsOfAStack_HaveASlashBetweenItsHalves(string contents, string words)
+        {
+            var mtext = new DxfMText { Contents = contents };
+
+            Assert.Equal(words, mtext.Text);
+            Assert.Contains(words, mtext.ContentsRTF);
         }
     }
 }

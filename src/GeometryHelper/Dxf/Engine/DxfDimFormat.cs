@@ -147,7 +147,7 @@ namespace GeometryHelper.Dxf
                 // tolerances are not multiplied; limits are added to the length in sub-units.
                 if (InSubUnits(under, lunit, zin, rounded, (double)value("Dimmzf")))
                 {
-                    rounded = Round(length * (double)value("Dimmzf"), (double)value("Dimrnd"));
+                    rounded = RoundSubUnits(length * (double)value("Dimmzf"), (double)value("Dimrnd"));
                     suffixed = Suffixed(post, "<>", under);
                 }
 
@@ -462,6 +462,16 @@ namespace GeometryHelper.Dxf
             }
 
             return radians < 0.0 && HasValue(text) ? "-" + text : text;
+        }
+
+        /// <summary>
+        /// A length in sub-units rounded by DIMRND as AutoCAD 2021 rounds it: to the nearest multiple, and one a negative
+        /// DIMMZF makes to the multiple towards nought, -53 to -49 by 7.
+        /// </summary>
+        private static double RoundSubUnits(double value, double step)
+        {
+            double nearest = Round(value, step);
+            return value < 0.0 && nearest < value - (Math.Abs(value) * 1E-12) ? nearest + step : nearest;
         }
 
         /// <summary>A value rounded to the nearest whole multiple of a step, half to even as AutoCAD rounds DIMRND and DIMALTRND; the value itself for a step of nought or less.</summary>

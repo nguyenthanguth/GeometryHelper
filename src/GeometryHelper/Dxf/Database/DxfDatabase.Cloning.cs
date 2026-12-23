@@ -420,7 +420,7 @@ namespace GeometryHelper.Dxf
 
             if (groups)
             {
-                CopyGroups(target, copyOf, left, owner.IsLayout);
+                CopyGroups(target, copyOf, left, owner.IsLayout && target.MlineStyles?.Inserting != true);
             }
 
             GeometryHelperLog.Info(
@@ -681,14 +681,14 @@ namespace GeometryHelper.Dxf
         /// dictionary, as one of R12. Its entities' copies in its order, its description and selectability kept. Into model
         /// space or a layout it comes under its own name, or that name and <c>_1</c>, <c>_2</c> and on, the first the
         /// dictionary has not, where it has a group of the name; an anonymous group as the next <c>*A1</c>, <c>*A2</c> and on.
-        /// Into a block that is no layout, as INSERT and -XREF Bind copy a drawing, every group comes anonymous, as AutoCAD
-        /// 2021 brings them.
+        /// Where <paramref name="keepNames"/> is false, as when a drawing is inserted (<c>Insert</c>) or copied into a block
+        /// that is no layout (-XREF Bind), every group comes anonymous, as AutoCAD 2021 brings them.
         /// </summary>
         private void CopyGroups(
             DxfFile target,
             Dictionary<DxfItem, DxfEntity> copyOf,
             HashSet<DxfItem> left,
-            bool layout
+            bool keepNames
         )
         {
             DxfDBDictionary groups = GroupDictionary;
@@ -740,8 +740,8 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                // Into a block, as INSERT and -XREF Bind copy a drawing, AutoCAD 2021 brings every group as an anonymous one.
-                bool anonymous = group.IsAnonymous || !layout;
+                // As INSERT, Database.Insert and -XREF Bind copy a drawing, AutoCAD 2021 brings every group as an anonymous one.
+                bool anonymous = group.IsAnonymous || !keepNames;
                 var copied = new DxfGroup(group.Description, group.Selectable);
 
                 if (anonymous)

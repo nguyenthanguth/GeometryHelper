@@ -72,6 +72,35 @@ namespace GeometryHelper.Dxf
         /// <summary>How high the stack's ink reaches above its denominator's baseline, which is the baseline of the line it stands in.</summary>
         internal double Top { get; private set; }
 
+        // How far the separator of a half stands from where its ink begins, the spaces the half starts with left off; null
+        // where the half has no separator or is not measured.
+        private static double? SeparatorAt(
+            DxfFont font,
+            string half,
+            char separator,
+            DxfFonts.Letter letter,
+            DxfFonts.Big big
+        )
+        {
+            string words = half.TrimStart(' ');
+            int at = words.IndexOf(separator);
+
+            if (at < 0)
+            {
+                return null;
+            }
+
+            DxfTextLine whole = DxfFonts.StackLine(font, words, letter, big);
+            DxfTextLine before = DxfFonts.StackLine(font, words.Substring(0, at), letter, big);
+
+            if (whole == null || before == null)
+            {
+                return null;
+            }
+
+            return before.Advance - (font is DxfTrueTypeFont ? whole.InkLeft : whole.WordsStart);
+        }
+
         /// <summary>
         /// The shape of a stack in a font: the halves measured at the stack's own width factor, height and spread; null where a
         /// letter of them is not measured.
@@ -153,31 +182,21 @@ namespace GeometryHelper.Dxf
                 shape.Top = shape.NumeratorY + highUp;
                 shape.HasLine = centred;
 
-                // A stack of ~ (DIMTALN's) has no bar, and the half with less before the separator moves right until the two
-                // separators stand one over the other, as AutoCAD 2021 explodes it; a half with no separator stays at the left.
+                // A stack of ~ (DIMTALN's) has no bar, and the half whose separator stands further left moves right until the two
+                // stand one over the other, as AutoCAD 2021 explodes it; a half with no separator stays at the left. Where a
+                // separator stands is measured without the spaces its half starts with.
                 if (words.Kind == '~')
                 {
-                    int above = words.Numerator.IndexOf(words.Separator);
-                    int below = words.Denominator.IndexOf(words.Separator);
+                    double? above = SeparatorAt(font, words.Numerator, words.Separator, letter, big);
+                    double? below = SeparatorAt(font, words.Denominator, words.Separator, letter, big);
 
-                    if (above >= 0 && below >= 0)
+                    if (above != null && below != null)
                     {
-                        DxfTextLine before = DxfFonts.StackLine(font, words.Numerator.Substring(0, above), letter, big);
-                        DxfTextLine after = DxfFonts.StackLine(
-                            font,
-                            words.Denominator.Substring(0, below),
-                            letter,
-                            big
-                        );
-
-                        if (before != null && after != null)
-                        {
-                            double shift = after.Advance - before.Advance;
-                            shape.NumeratorX += Math.Max(shift, 0.0);
-                            shape.DenominatorX += Math.Max(-shift, 0.0);
-                            wide = Math.Max(wideUp + Math.Max(shift, 0.0), wideDown + Math.Max(-shift, 0.0));
-                            shape.Ink = wide;
-                        }
+                        double shift = below.Value - above.Value;
+                        shape.NumeratorX += Math.Max(shift, 0.0);
+                        shape.DenominatorX += Math.Max(-shift, 0.0);
+                        wide = Math.Max(wideUp + Math.Max(shift, 0.0), wideDown + Math.Max(-shift, 0.0));
+                        shape.Ink = wide;
                     }
                 }
 

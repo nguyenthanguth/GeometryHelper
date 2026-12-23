@@ -103,6 +103,13 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData(0.5, "298$cm;78i4", "50.0000cm")]
         [InlineData(0.5, "297=0;298$cm;78i4", ".5000")]
         [InlineData(0.5, "297=-100;298$cm;78i4", "-50.0000cm")]
+        // A negative factor's lengths are rounded towards nought by DIMRND.
+        [InlineData(0.53, "297=-100;298$cm;78i4;45=7", "-49.0000cm")]
+        [InlineData(0.59, "297=-100;298$cm;78i4;45=10", "-50.0000cm")]
+        [InlineData(0.55, "297=-100;298$cm;78i4;45=2", "-54.0000cm")]
+        [InlineData(0.569, "297=-100;298$cm;78i4;45=0.5", "-56.5000cm")]
+        [InlineData(0.53, "297=-100;298$cm;78i4;45=10", "-50.0000cm")]
+        [InlineData(0.53, "297=100;298$cm;78i4;45=7", "56.0000cm")]
         [InlineData(0.5, Cm + "78i4;3$ m", "50.0000cm")]
         [InlineData(1.5, Cm + "78i4;3$ m", "1.5000 m")]
         [InlineData(0.5, Cm + "78i4;3$A<>B", "A50.0000cm")]

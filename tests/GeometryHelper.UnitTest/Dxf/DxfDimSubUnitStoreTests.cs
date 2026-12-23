@@ -66,6 +66,29 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(1, style.Dimtaln);
         }
 
+        [Theory]
+        // A DWG before R2010 has no field for them: it says so.
+        [InlineData("AC1015")]
+        [InlineData("AC1024")]
+        public void ADwgBeforeR2010_SaysTheSubUnitsAreLeftOut(string version)
+        {
+            DxfDatabase database = Drawing(out _);
+            database.Dimmzs = "cm";
+
+            DwgWriter.ToDwg(database, version, out IDictionary<string, int> leftOut);
+
+            if (version == "AC1024")
+            {
+                Assert.False(leftOut.ContainsKey("DIMSTYLE SUB-UNITS"));
+                Assert.False(leftOut.ContainsKey("HEADER SUB-UNITS"));
+            }
+            else
+            {
+                Assert.Equal(1, leftOut["DIMSTYLE SUB-UNITS"]);
+                Assert.Equal(1, leftOut["HEADER SUB-UNITS"]);
+            }
+        }
+
         /// <summary>The group codes of the record of the style GH, from its name on, without its extended data.</summary>
         private static List<string> Groups(string text)
         {

@@ -225,7 +225,8 @@ namespace GeometryHelper.Dxf
         /// of elements 0, -2 and -3, its top element starting at 10 and the others at -35, is one from (10, 0) at scale 5,
         /// and the record's start point (group 10) stays where the first vertex stood before the change. The last vertex
         /// comes back where the measuring element is cut from a place to the end of the segment before it, and a closed
-        /// multiline keeps the direction of its closing segment.
+        /// multiline keeps the direction of its closing segment. Not every multiline comes out as AutoCAD's: of cut ones of six
+        /// styles restyled thirteen ways, 4 to 5 in a hundred draw differently, most of them closed or at a large scale.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when the scale set is not a finite number.</exception>
         public double Scale
@@ -449,14 +450,17 @@ namespace GeometryHelper.Dxf
             double from0 = 0.0;
             int by = -1;
 
-            // The elements whose list of the first segment starts below nought already, as a change before this one left it.
+            // The elements whose list of the first segment starts below nought already, as a change before this one left it, and
+            // those whose list starts at a cut.
             var wasBehind = new bool[count];
+            var startsAtCut = new bool[count];
 
             if (restyled)
             {
                 for (int e = 0; e < count; e++)
                 {
                     wasBehind[e] = kept[0][e].Count > 0 && kept[0][e][0] < 0.0;
+                    startsAtCut[e] = kept[0][e].Count > 0 && kept[0][e][0] > Tolerance.Default.EqualPoint;
                 }
 
                 from0 = MeasureFirstSegmentAnew(kept[0], out by);
@@ -593,11 +597,11 @@ namespace GeometryHelper.Dxf
                         readAgain[e] = true;
                     }
 
-                    // A last start that now lies at or past the end of the element draws nothing, and AutoCAD leaves it out; on a
-                    // closed multiline, a last stop or start (odd list or even) that now lies at or past the end is left out as well.
-                    // An element turned inside out, its end behind its start, is not drawn on the first segment measured anew.
+                    // An element cut at its start and then turned inside out, its end behind its start, is not drawn on the first
+                    // segment measured anew. One that is whole stays, as AutoCAD keeps it.
                     if (
                         restyled
+                        && startsAtCut[e]
                         && i == 0
                         && tail.Count == 1
                         && ElementPoint(0, e).GetVectorTo(ElementPoint(1 % n, e)).DotProduct(way)
@@ -608,6 +612,8 @@ namespace GeometryHelper.Dxf
                         readAgain[e] = true;
                     }
 
+                    // A last start that now lies at or past the end of the element draws nothing, and AutoCAD leaves it out; on a
+                    // closed multiline, a last stop or start (odd list or even) that now lies at or past the end is left out as well.
                     if (
                         i < segments
                         && tail.Count > 0
@@ -674,7 +680,8 @@ namespace GeometryHelper.Dxf
             int n = _points.Count;
             GeoPoint3 end = _points[n - 1];
 
-            if (by < 0)
+            // Only an element that stands on the justification line takes the last point with it.
+            if (by < 0 || Math.Abs(ElementShift(by)) > Tolerance.Default.EqualPoint)
             {
                 return end;
             }
@@ -766,13 +773,16 @@ namespace GeometryHelper.Dxf
         /// AutoCAD 2021 measures the lists of the first segment anew when the scale or the justification changes: every number
         /// below nought is taken as nought, then from every one is taken the first number of one element and how far that
         /// element now starts along the segment from the first vertex: the element that then stands on the justification line,
-        /// or where none does (STANDARD justified at its middle) the one with the greatest first number, the style's first of
-        /// equals. So a list of -35 beside an element's 10 comes out -10, and beside an element's 0 comes out 0. Returns what
+        /// or where none does (STANDARD justified at its middle) the one whose first number lies furthest along the segment, the
+        /// style's first of equals. So a list of -35 beside an element's 10 comes out -10, and beside an element's 0 comes out 0. Returns what
         /// was taken from the numbers, and that element in <paramref name="by"/>.
         /// </summary>
         private double MeasureFirstSegmentAnew(List<List<double>> first, out int by)
         {
             double At(int e) => first[e].Count == 0 ? 0.0 : Math.Max(0.0, first[e][0]);
+
+            // Where an element's first number lies along the segment, from the first vertex.
+            double From(int e) => At(e) + _points[0].GetVectorTo(ElementPoint(0, e)).DotProduct(SegmentDirection(0));
 
             int greatest = 0;
             by = -1;
@@ -784,7 +794,7 @@ namespace GeometryHelper.Dxf
                     by = e;
                 }
 
-                if (At(e) > At(greatest))
+                if (From(e) > From(greatest) + Tolerance.Default.EqualPoint)
                 {
                     greatest = e;
                 }
@@ -797,7 +807,7 @@ namespace GeometryHelper.Dxf
                 return 0.0;
             }
 
-            double from = At(by) + _points[0].GetVectorTo(ElementPoint(0, by)).DotProduct(SegmentDirection(0));
+            double from = From(by);
 
             foreach (List<double> tail in first)
             {

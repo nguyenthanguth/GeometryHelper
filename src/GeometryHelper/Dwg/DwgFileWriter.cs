@@ -1387,6 +1387,30 @@ namespace GeometryHelper.Dwg
             return copy;
         }
 
+        private void LeaveOutSubUnits(List<DwgRecord> records)
+        {
+            foreach (string name in new[] { "DIMMZF", "DIMALTMZF", "DIMMZS", "DIMALTMZS" })
+            {
+                List<KeyValuePair<int, string>> groups = _drawing.Header(name);
+
+                if (
+                    groups != null
+                    && groups.Count > 0
+                    && (groups[0].Key == 40 ? DwgRecord.Double(groups[0].Value) != 100.0 : groups[0].Value.Length > 0)
+                )
+                {
+                    _left["HEADER SUB-UNITS"] = 1;
+                }
+            }
+
+            int styles = records.FindAll(one => one.Type == "DIMSTYLE" && DwgObjectWriter.HasSubUnits(one)).Count;
+
+            if (styles > 0)
+            {
+                _left["DIMSTYLE SUB-UNITS"] = styles;
+            }
+        }
+
         private byte[] WriteBody(ProgressSteps progress)
         {
             ListClassesOfFields();
@@ -1438,6 +1462,12 @@ namespace GeometryHelper.Dwg
                 records.Add(record);
                 _written.Add(record.Handle);
                 _handseed = Math.Max(_handseed, record.Handle);
+            }
+
+            // A DWG before R2010 has no field for the sub-units of the header or of a dimension style.
+            if (_number < 1024)
+            {
+                LeaveOutSubUnits(records);
             }
 
             // Vertices, attributes and SEQENDs whose owner is left out go with it.

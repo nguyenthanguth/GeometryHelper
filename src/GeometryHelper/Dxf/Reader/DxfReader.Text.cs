@@ -503,7 +503,7 @@ namespace GeometryHelper.Dxf
                             break;
                         }
 
-                        plain.Append(text.Substring(i + 1, end - i - 1).Replace('^', '/').Replace('#', '/'));
+                        plain.Append(DxfFonts.StackWordsRead(text.Substring(i + 1, end - i - 1)));
                         i = end;
                         break;
                     }

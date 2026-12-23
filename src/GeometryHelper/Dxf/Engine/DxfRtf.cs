@@ -247,15 +247,7 @@ namespace GeometryHelper.Dxf
             switch (code)
             {
                 case 'S':
-                    // A stack of ~ names the separator after it (~.), which is no letter of the words.
-                    int tilde = argument.IndexOf('~');
-
-                    if (tilde >= 0 && tilde + 1 < argument.Length)
-                    {
-                        argument = argument.Remove(tilde + 1, 1).Replace('~', '/');
-                    }
-
-                    foreach (char c in argument.Replace('^', '/').Replace('#', '/'))
+                    foreach (char c in DxfFonts.StackWordsRead(argument))
                     {
                         Letter(body, c);
                     }

@@ -428,7 +428,8 @@ entity of its model space copied, as `WblockCloneObjects` copies entities togeth
 records of its tables and its named blocks merged by name, this drawing's own kept where it has one of the name (a style of
 multilines that differs comes under the name and a number, `ST1` as `ST11`, `STANDARD` excepted). A drawing
 of a line from (0, 0, 0) to (10, 0, 0) on the layer steel, inserted by `GeoTransform3.Translation(new GeoVector3(100, 0, 0))`,
-gives this one the line from (100, 0, 0) to (110, 0, 0) and the layer steel where it had none. `db.Insert("PLATE", other,
+gives this one the line from (100, 0, 0) to (110, 0, 0) and the layer steel where it had none. A group all of whose entities
+come is anonymous here (`G1` as `*A2`, its description kept). `db.Insert("PLATE", other,
 true)` makes the other drawing's model space the block PLATE instead, drawn about its base point (`$INSBASE`), and adds
 nothing to model space; a name the other drawing has a block of is refused, as its block would come under the same name.
 Every entity is checked before anything is written, so that a SPLINE into a drawing of R12, or an INSERT the transformation
@@ -550,7 +551,9 @@ element's list shift by the way the element's start moved along the segment, so 
 where it held 0, 33 and 63. The first segment is measured anew, so a cut at the first vertex goes, as in AutoCAD. As in
 AutoCAD the first vertex may move along the first segment (`Points[0]` answers the moved point, and the record's start point,
 group 10, keeps the one before the change), the last vertex comes back where the element measured from is cut from a place to
-the end of the segment before it, and a closed multiline keeps the direction of its closing segment.
+the end of the segment before it, and a closed multiline keeps the direction of its closing segment. Not every one comes out
+as AutoCAD's: of cut multilines of six styles, open and closed, restyled thirteen ways at scales from -1 to 100, 4 to 5 in a
+hundred draw differently, most of them closed ones or at a scale large against their size.
 `builder.MoveVertexAt(i, point)` moves a vertex as AutoCAD's `MoveVertexAt` does: a segment that keeps its way keeps its cuts
 where they were along it, one that turns is whole again (cut 30 to 60 on (100, 0)-(100, 100) at scale 20, the vertex moved to
 (100, -10), the cut is 40 to 70 from it). `db.RenameMlineStyle("WALLS", "Partitions")` renames a style, its record written
