@@ -1,0 +1,219 @@
+using System;
+using System.Linq;
+using GeometryHelper.Dwg;
+using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
+using Xunit;
+
+namespace GeometryHelper.UnitTest.Dxf
+{
+    /// <summary>
+    /// The block <see cref="DxfTable.RecomputeTableBlock"/> draws anew against the one AutoCAD 2021 draws of the same table,
+    /// each rule measured with its <c>RecomputeTableBlock(true)</c>.
+    /// </summary>
+    public class DxfTablePictureAsAutoCadTests
+    {
+        private static DxfDatabase Metric()
+        {
+            var db = new DxfDatabase("AC1027");
+            db.SetHeader("$MEASUREMENT", new DxfTypedValue(70, "1"));
+
+            if (db.TableStyleDictionary == null)
+            {
+                db.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary());
+            }
+
+            db.TableStyleDictionary.SetAt("Standard", new DxfTableStyle());
+            return db;
+        }
+
+        /// <summary>A table of rows 10 high and columns 30 wide at the origin of a metric drawing.</summary>
+        private static DxfTable Table(DxfDatabase db, int rows, int columns)
+        {
+            var table = new DxfTable(new GeoPoint3(0.0, 0.0, 0.0), rows, columns, 10.0, 30.0);
+            db.ModelSpace.AppendEntity(table);
+            return table;
+        }
+
+        private static DxfLine[] Lines(DxfTable table) => table.BlockTableRecord.OfType<DxfLine>().ToArray();
+
+        private static bool At(DxfLine line, double x0, double y0, double x1, double y1) =>
+            Math.Abs(line.StartPoint.X - x0) < 1E-9
+            && Math.Abs(line.StartPoint.Y - y0) < 1E-9
+            && Math.Abs(line.EndPoint.X - x1) < 1E-9
+            && Math.Abs(line.EndPoint.Y - y1) < 1E-9;
+
+        [Fact]
+        public void AHiddenEdge_IsALineOnDefpoints_GreyAndOfNoWidth()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 3, 2);
+            table.SetGridVisibility(2, 0, DxfGridLineType.HorizontalTop, false);
+            table.RecomputeTableBlock();
+
+            DxfLine hidden = Assert.Single(Lines(table), l => At(l, 0.0, -20.0, 30.0, -20.0));
+            Assert.Equal("Defpoints", hidden.Layer);
+            Assert.Equal(8, hidden.ColorIndex);
+            Assert.Equal(DxfLineWeight.LineWeight000, hidden.LineWeight);
+            Assert.Equal("ByBlock", hidden.Linetype);
+            DxfLine shown = Assert.Single(Lines(table), l => At(l, 30.0, -20.0, 60.0, -20.0));
+            Assert.Equal("0", shown.Layer);
+            Assert.True(db.LayerTable.Has("Defpoints"));
+        }
+
+        [Fact]
+        public void TheBlock_EndsInALineOfNoLengthOnDefpoints()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 3, 2);
+            table.RecomputeTableBlock();
+
+            var last = Assert.IsType<DxfLine>(table.BlockTableRecord.Cast<DxfEntity>().Last());
+            Assert.True(At(last, 0.0, 0.0, 0.0, 0.0));
+            Assert.Equal("Defpoints", last.Layer);
+            Assert.Equal(8, last.ColorIndex);
+        }
+
+        [Fact]
+        public void ThePartsOfTheBlock_AreOnTheTablesLayer_ItsLinesByBlockInLinetype()
+        {
+            DxfDatabase db = Metric();
+            db.LayerTable.Add(new DxfLayerTableRecord { Name = "SCHEDULE" });
+            DxfTable table = Table(db, 3, 2);
+            table.Layer = "SCHEDULE";
+            table.LineWeight = DxfLineWeight.LineWeight025;
+            table.SetTextString(2, 0, "B-12");
+            table.RecomputeTableBlock();
+
+            DxfMText words = Assert.Single(table.BlockTableRecord.OfType<DxfMText>());
+            Assert.Equal("SCHEDULE", words.Layer);
+            Assert.Equal(DxfLineWeight.LineWeight025, words.LineWeight);
+            DxfLine[] drawn = Lines(table).Where(l => l.Layer != "Defpoints").ToArray();
+            Assert.All(drawn, l => Assert.Equal("SCHEDULE", l.Layer));
+            Assert.All(drawn, l => Assert.Equal("ByBlock", l.Linetype));
+        }
+
+        [Fact]
+        public void ACellGivenABackgroundColour_IsFilledWithIt()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 3, 2);
+            table.SetBackgroundColor(2, 0, DxfColor.OfIndex(3));
+
+            // AutoCAD 2021 writes 63 and 283 0 with the flags 0x04 and 0x02.
+            Assert.False(table.IsBackgroundColorNone(2, 0));
+            Assert.Contains("\n 63\n3\n283\n0\n", db.ToText().Replace("\r\n", "\n"), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void TheFillOfACell_HasItsCornersDownItsLeftSideThenItsRight()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 3, 2);
+            table.SetBackgroundColor(2, 0, DxfColor.OfIndex(3));
+            table.RecomputeTableBlock();
+
+            DxfSolid fill = Assert.Single(table.BlockTableRecord.OfType<DxfSolid>());
+            Assert.Equal(0.0, fill.GetPointAt(1).X, 9);
+            Assert.Equal(-30.0, fill.GetPointAt(1).Y, 9);
+            Assert.Equal(30.0, fill.GetPointAt(2).X, 9);
+            Assert.Equal(-20.0, fill.GetPointAt(2).Y, 9);
+        }
+
+        [Fact]
+        public void WordsTurnedAQuarter_AreAsWideAsTheirCellIsHigh()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 3, 2);
+            table.SetTextString(2, 0, "UP");
+            table.SetTextRotation(2, 0, DxfRotationAngle.Degrees090);
+            table.RecomputeTableBlock();
+
+            DxfMText words = Assert.Single(table.BlockTableRecord.OfType<DxfMText>());
+            Assert.Equal(Math.PI / 2.0, words.Rotation, 9);
+            Assert.Equal(7.0, words.Width, 9);
+        }
+
+        [Fact]
+        public void ATableStyleOfBottomToTop_DrawsItsRowsUpwards()
+        {
+            DxfDatabase db = Metric();
+            var up = new DxfTableStyle { FlowDirection = DxfFlowDirection.BottomToTop };
+            db.TableStyleDictionary.SetAt("UP", up);
+            DxfTable table = Table(db, 3, 2);
+            table.TableStyle = up;
+            table.RecomputeTableBlock();
+
+            Assert.Equal(DxfFlowDirection.BottomToTop, table.FlowDirection);
+            Assert.Contains(Lines(table), l => At(l, 0.0, 30.0, 60.0, 30.0));
+            Assert.DoesNotContain(Lines(table), l => l.StartPoint.Y < -1E-9);
+        }
+
+        [Fact]
+        public void AStyleWhoseCellsNameNoTextStyle_GivesItsColoursAsItsOwn()
+        {
+            DxfDatabase db = Metric();
+            var red = new DxfTableStyle();
+            db.TableStyleDictionary.SetAt("RED", red);
+            red.SetGridColor(DxfColor.OfIndex(1), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+
+            // AutoCAD 2021 writes no 7 for a cell of a style whose text style has no name.
+            string text = db.ToText().Replace("\r\n", "\n").Replace("  7\nStandard\n140\n", "140\n");
+            DxfDatabase read = DxfDatabase.Parse(text);
+            var style = (DxfTableStyle)read.TableStyleDictionary["RED"];
+
+            Assert.Equal(1, style.GridColor(DxfGridLineType.HorizontalInside, DxfRowType.DataRow).ColorIndex);
+            Assert.Equal(4.5, style.TextHeight(DxfRowType.DataRow));
+        }
+
+        [Fact]
+        public void ACellOfAFileBeforeR2008_WithAnEmptyShownText_ShowsItsText()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 3, 2);
+            table.SetTextString(2, 0, "B-12");
+
+            string text = db.ToText().Replace("\r\n", "\n").Replace("302\nB-12\n", "302\n\n");
+            DxfDatabase read = DxfDatabase.Parse(text);
+            DxfTable back = read.ModelSpace.OfType<DxfTable>().Single();
+            back.RecomputeTableBlock();
+
+            Assert.Equal("B-12", back.TextString(2, 0));
+            Assert.Equal("B-12", Assert.Single(back.BlockTableRecord.OfType<DxfMText>()).Contents);
+        }
+
+        [Fact]
+        public void ACellOfAFieldWithNoTextOfItsOwn_ShowsWhatTheFieldLastShowed()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 3, 2);
+            table.SetTextString(2, 0, "B-12");
+            table.SetFieldCode(2, 0, 0, "%<\\AcVar Lastsavedby>%");
+
+            // AutoCAD 2021 writes such a cell with an empty text, and "----" after the value of a field it could not work out.
+            string text = db.ToText().Replace("\r\n", "\n");
+            text = text.Replace("  1\nB-12\n", "  1\n\n").Replace("302\nB-12\n", "302\n\n");
+            text = text.Replace("304\nACVALUE_END\n301\n\n", "304\nACVALUE_END\n301\n----\n");
+            DxfDatabase read = DxfDatabase.Parse(text);
+            DxfTable back = read.ModelSpace.OfType<DxfTable>().Single();
+            back.RecomputeTableBlock();
+
+            Assert.Equal("----", Assert.Single(back.BlockTableRecord.OfType<DxfMText>()).Contents);
+        }
+
+        [Fact]
+        public void ABlockFlatOneWay_IsNotFittedToItsCell()
+        {
+            DxfDatabase db = Metric();
+            var rule = new DxfBlockTableRecord { Name = "RULE" };
+            db.BlockTable.Add(rule);
+            rule.AppendEntity(new DxfLine(new GeoPoint3(0.0, 0.0, 0.0), new GeoPoint3(5.0, 0.0, 0.0)));
+            DxfTable table = Table(db, 3, 2);
+            table.SetBlockTableRecord(2, 0, rule, true);
+            table.RecomputeTableBlock();
+
+            DxfBlockReference insert = Assert.Single(table.BlockTableRecord.OfType<DxfBlockReference>());
+            Assert.Equal(1.0, insert.ScaleFactors.X, 9);
+        }
+    }
+}

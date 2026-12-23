@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using Xunit;
@@ -39,6 +40,64 @@ namespace GeometryHelper.UnitTest.Dwg
         private static DxfTable TableOf(byte[] dwg) =>
             DwgReader.Open(new MemoryStream(dwg, false)).ModelSpace.OfType<DxfTable>().Single();
 
+        /// <summary>
+        /// AutoCAD's DXF of a DWG with the showing of its cells' edges (285, 286, 288, 289) turned over. AutoCAD 2021's DXFOUT
+        /// writes the DWG's bit, 1 hidden, but its DXFIN reads 0 as hidden and 1 as drawn, so that its own round trip draws a
+        /// hidden border (measured); the reader writes what DXFIN reads, and every other group is compared as it is.
+        /// </summary>
+        private static byte[] AsAutoCadReadsBack(byte[] dxf)
+        {
+            // Latin 1 takes every byte to one letter and back.
+            Encoding bytes = Encoding.GetEncoding(28591);
+            string[] lines = bytes.GetString(dxf).Split('\n');
+            bool table = false;
+            bool cells = false;
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                string code = lines[i].Trim();
+
+                if (code == "0")
+                {
+                    table = lines[i + 1].Trim() == "ACAD_TABLE";
+                    cells = false;
+                }
+
+                cells |= table && code == "171";
+
+                if (cells && (code == "285" || code == "286" || code == "288" || code == "289"))
+                {
+                    string turned = lines[i + 1].Trim() == "0" ? "     1" : "     0";
+                    lines[i + 1] =
+                        turned + (lines[i + 1].EndsWith("\r", StringComparison.Ordinal) ? "\r" : string.Empty);
+                }
+            }
+
+            return bytes.GetBytes(string.Join("\n", lines));
+        }
+
+        [Fact]
+        public void AHiddenBorderOfAutoCadsDwg_IsHidden_AndStaysSoInTheDxfAndTheDwgSaved()
+        {
+            // The cell (1, 1) of the drawing has its left edge hidden in AutoCAD 2021, and its top drawn.
+            DxfDatabase db = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("tall_AC1032"), false));
+            var dxf = new MemoryStream();
+            db.Save(dxf);
+            DxfDatabase[] each =
+            {
+                db,
+                DxfDatabase.Open(new MemoryStream(dxf.ToArray(), false)),
+                DwgReader.Open(new MemoryStream(Written(db), false)),
+            };
+
+            foreach (DxfDatabase one in each)
+            {
+                DxfTable table = one.ModelSpace.OfType<DxfTable>().Single();
+                Assert.False(table.GetGridVisibility(1, 1, DxfGridLineType.VerticalLeft));
+                Assert.NotEqual(false, table.GetGridVisibility(1, 1, DxfGridLineType.HorizontalTop));
+            }
+        }
+
         [Theory]
         [InlineData("tcell_AC1032")]
         [InlineData("ttable_AC1032")]
@@ -48,7 +107,7 @@ namespace GeometryHelper.UnitTest.Dwg
         public void ATableOfOverrides_ReadFromAutoCadsDwg_IsTheDxfAutoCadWroteOfIt(string name)
         {
             DwgAnswerKey.Result result = DwgAnswerKey.Compare(
-                DwgAnswerKey.Key(name),
+                AsAutoCadReadsBack(DwgAnswerKey.Key(name)),
                 DwgReader.ToDxf(DwgAnswerKey.Dwg(name))
             );
 

@@ -50,7 +50,7 @@ R2000. `RecomputeTableBlock()` draws a table anew in its block from its cells, a
 cell, a LINE for each run of a grid line of one look, none inside merged cells, an MTEXT for each cell's text at its
 alignment, as wide as the cell less its margins, and an INSERT for each block cell, each look the cell's own, else the
 table's of its row's kind, else its style's. A table of rows 9 high and columns 30 wide, its title merged across three
-columns, is drawn with 9 lines; one of 100 rows of 20 columns, every cell written, in about 40 ms on .NET 8. Rows keep
+columns, is drawn with 10 lines, the last of no length; one of 100 rows of 20 columns, every cell written, in about 40 ms on .NET 8. Rows keep
 their heights: a text taller than its row is not made room for. The block of a table is placed at the table's point,
 its entities turned along the table's direction, as `TransformBy` carries them. The block of a block cell is placed by its
 extents (the box its entities fill, an attribute definition among them by the words the cell shows for it where the drawing's
@@ -61,6 +61,19 @@ its insertion point at (50, -42). A cell whose block is fitted (`SetAutoScale`) 
 the cell less its margins, 0.125 for that block (5 high within the margins over 40), and the 144 of the cell is left as it is.
 A block turned by exactly 90, 180 or 270 degrees stands where AutoCAD 2021 puts it, off the aligned box by the block's own
 width and height (0 and minus the width at 90).
+
+The block is drawn as AutoCAD 2021 draws it (measured with `RecomputeTableBlock(true)`). Every part is on the table's layer,
+the lines by block in colour, lineweight and linetype, the texts of the table's lineweight. An edge that is not drawn is a LINE
+all the same, on the layer Defpoints (made where the drawing has none), colour 8 and lineweight 0, and the block ends in a LINE of
+no length there, at the table's point. Words of a turned cell are turned with it and wrapped to the height of the cell less its
+margins. A cell of a field that holds no text of its own shows what the field last showed, "----" where AutoCAD could not work it
+out. A table style's flow (`BottomToTop`) holds for a table that gives none. A block flat one way, such as one line, keeps its
+scale when its cell is fitted.
+
+Not drawn, so that a table that has them looks other than AutoCAD draws it: double lines, the linetypes of grid lines and the
+margins of single cells, all kept by AutoCAD in the TABLECONTENT, which the block is not drawn from; in a DWG of R2018, the looks
+of a named cell style (`_TITLE`, `_HEADER`) on a single cell; and the place of turned words in an inline TrueType font (`\f`),
+which the library does not measure.
 
 The INSERT of a block cell is followed by an ATTRIB for each attribute definition of its block that is not constant, an
 invisible one too, in the order of the block, filled and placed by the INSERT's transformation as the INSERT command fills one
@@ -313,7 +326,7 @@ which keeps the cell's format. The library reads the words as AutoCAD's OLE pars
 culture given (`DxfTableDate.TryRead`): 12:30:45.5, a weekday, a zone, 2/30/2020, 24:00 and a year before 100 stay words, as does 12:30 p, which AutoCAD reads. `Value` of a date or a time is the `DateTime` AutoCAD 2021 gave (1/1/2020 12:30 the 1st of January 2020 at 12:30, 12:30 alone the 30th of December 1899), where it gave the words before. The look of a cell is set as its own
 override with its flag in the cell's 177 (91 from R2007 on), in the order the DXF reference lists them: `SetAlignment`,
 `SetTextHeight`, `SetTextStyle`, `SetContentColor`, `SetBackgroundColor` (a colour of the index, BYLAYER or BYBLOCK; a
-true colour refused) and `SetBackgroundColorNone`, a background filled written `283 0` with a colour of its own (`63 0`,
+true colour refused; it fills the background too, `283 0`, as AutoCAD 2021's does) and `SetBackgroundColorNone`, a background filled written `283 0` with a colour of its own (`63 0`,
 BYBLOCK, where the cell has none) and one unfilled `283 1`, or no override at all where its row's kind is unfilled, as
 AutoCAD 2021 writes and reads them; `SetTextRotation` and `SetRotation` write a cell's turn (145), `SetAutoScale` a
 block cell's fitting (174), and `SetCellType` makes a block cell a text cell of no value, its block and attribute values

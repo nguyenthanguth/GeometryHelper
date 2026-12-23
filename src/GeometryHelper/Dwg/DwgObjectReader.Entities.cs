@@ -2343,16 +2343,16 @@ namespace GeometryHelper.Dwg
                 ReadFlagged(groups, flags, 0x20, 140, 'D');
                 ReadFlagged(groups, flags, 0x40, 69, 'C');
                 ReadFlagged(groups, flags, 0x400, 279, 'S');
-                ReadFlagged(groups, flags, 0x4000, 289, 'S');
+                ReadFlagged(groups, flags, 0x4000, 289, 'V');
                 ReadFlagged(groups, flags, 0x80, 65, 'C');
                 ReadFlagged(groups, flags, 0x800, 275, 'S');
-                ReadFlagged(groups, flags, 0x8000, 285, 'S');
+                ReadFlagged(groups, flags, 0x8000, 285, 'V');
                 ReadFlagged(groups, flags, 0x100, 66, 'C');
                 ReadFlagged(groups, flags, 0x1000, 276, 'S');
-                ReadFlagged(groups, flags, 0x10000, 286, 'S');
+                ReadFlagged(groups, flags, 0x10000, 286, 'V');
                 ReadFlagged(groups, flags, 0x200, 68, 'C');
                 ReadFlagged(groups, flags, 0x2000, 278, 'S');
-                ReadFlagged(groups, flags, 0x20000, 288, 'S');
+                ReadFlagged(groups, flags, 0x20000, 288, 'V');
             }
             else
             {
@@ -2399,6 +2399,10 @@ namespace GeometryHelper.Dwg
                     break;
                 case 'B':
                     groups.Add(new DwgGroup(code, _data.Bit() ? 1 : 0));
+                    break;
+                case 'V':
+                    // Whether a line of a cell is drawn: DWG keeps 0 drawn and 1 hidden, DXF 1 drawn and 0 hidden.
+                    groups.Add(new DwgGroup(code, _data.BitShort() == 0 ? 1 : 0));
                     break;
                 case 'C':
                     groups.Add(new DwgGroup(code, ReadColour(true).Index));

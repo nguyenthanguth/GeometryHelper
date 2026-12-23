@@ -2063,8 +2063,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Sets the colour of a cell's background, as AutoCAD's <c>SetBackgroundColor(row, col, color)</c>: the cell's own (63, of
-        /// the index), its flag 0x04 set; whether the background is filled is <see cref="SetBackgroundColorNone(int, int, bool)"/>'s,
-        /// left as it is. The block AutoCAD drew the table with is not drawn anew.
+        /// the index, its flag 0x04) and the background filled (its own 283 of 0, its flag 0x02), as AutoCAD 2021 writes a cell
+        /// given a colour: <c>91 6</c>, <c>63 3</c>, <c>283 0</c>. The block AutoCAD drew the table with is not drawn anew.
         /// </summary>
         /// <param name="row">The row, from nought.</param>
         /// <param name="col">The column, from nought.</param>
@@ -2073,8 +2073,11 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the cell is not one of the table's.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour is a true colour or none.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the table is erased.</exception>
-        public void SetBackgroundColor(int row, int col, DxfColor color) =>
+        public void SetBackgroundColor(int row, int col, DxfColor color)
+        {
             SetColour(row, col, 63, color, nameof(color));
+            SetBackgroundColorNone(row, col, false);
+        }
 
         /// <summary>
         /// Sets whether a cell's background is left unfilled, as AutoCAD's <c>SetBackgroundColorNone(row, col, value)</c>, as

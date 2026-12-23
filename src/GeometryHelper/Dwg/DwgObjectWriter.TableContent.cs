@@ -627,10 +627,10 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// The overrides of a cell's own after its turn (and its block), as AutoCAD 2021 writes them in the order 170, 7, 63,
-        /// 64, 283, 140 and its edges right, bottom, left, top, each a lineweight, whether hidden (1 hidden) and a colour:
+        /// 64, 283, 140 and its edges right, bottom, left, top, each a lineweight, whether drawn (0 hidden) and a colour:
         /// its alignment, fill and borders into its cell style, its colour, text style and height into
         /// <paramref name="looks"/>, whose flags of R2010 it returns. An edge takes an override where its group is not the
-        /// default: a colour not by block, a lineweight not -2, and whether hidden where it is given at all.
+        /// default: a colour not by block, a lineweight not -2, and whether drawn where it is given at all.
         /// </summary>
         private int OwnOverrides(Cursor table, DwgTableCell cell, DwgContentFormat looks)
         {
@@ -681,6 +681,8 @@ namespace GeometryHelper.Dwg
 
                     if (kind == 2 || (kind == 0 && value != 0) || (kind == 1 && value != -2))
                     {
+                        // A cell's showing is 1 drawn and 0 hidden in DXF; the border keeps whether it is hidden.
+                        text = kind == 2 ? (value == 0 ? "1" : "0") : text;
                         SetBorder(BorderOf(KindOf(cell.Style), edges[edge % 4]), kind, text);
                     }
                 }

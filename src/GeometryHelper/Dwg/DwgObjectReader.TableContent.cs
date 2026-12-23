@@ -595,7 +595,7 @@ namespace GeometryHelper.Dwg
 
                 if ((border.Overrides & 0x10) != 0)
                 {
-                    groups.Add(new DwgGroup(280 + codes[i], border.Invisible));
+                    groups.Add(new DwgGroup(280 + codes[i], border.Invisible != 0 ? 0 : 1));
                 }
 
                 groups.Add(new DwgGroup(60 + codes[i], IndexOf(border.Colour)));

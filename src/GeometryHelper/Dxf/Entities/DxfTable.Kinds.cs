@@ -812,7 +812,8 @@ namespace GeometryHelper.Dxf
         /// cell's own (<see cref="KindLookCodes"/>): its alignment (170), text style (7), background (its 63, and a cell's 283 of
         /// 0 where the style's 283 turns it on, else 1), text colour (its 62, as a cell's 64) and text height (140, a real, as
         /// AutoCAD 2021 wrote the title's <c>140 6.0</c>, D33g); each kind of
-        /// cell of a TABLESTYLE opens with its 7, the data's, the title's and the header's in that order. AutoCAD's own
+        /// cell of a TABLESTYLE opens with its 7, or its 140 where it has none, the data's, the title's and the header's in that
+        /// order. AutoCAD's own
         /// Standard's where the drawing has no style or the style gives none: top centre for the data and middle centre for the
         /// rest, Standard, no background, by block, and the heights <see cref="StyleTextHeights"/> reads.
         /// </summary>
@@ -843,12 +844,21 @@ namespace GeometryHelper.Dxf
 
             bool inStyle = false;
             int block = -1;
+            bool sized = false;
             int[] kinds = { 2, 0, 1 };
 
             foreach (DxfTypedValue group in Item.File.ObjectGroupsOf(style))
             {
                 inStyle = group.TypeCode == 100 ? group.Value.Trim() == "AcDbTableStyle" : inStyle;
-                block += inStyle && group.TypeCode == 7 ? 1 : 0;
+
+                // A cell of a style opens with its 7, or with its height where AutoCAD 2021 wrote no 7 for it.
+                if (inStyle && (group.TypeCode == 7 || (group.TypeCode == 140 && (block < 0 || sized))))
+                {
+                    block++;
+                    sized = false;
+                }
+
+                sized |= inStyle && group.TypeCode == 140;
 
                 if (!inStyle || block < 0 || block > 2)
                 {

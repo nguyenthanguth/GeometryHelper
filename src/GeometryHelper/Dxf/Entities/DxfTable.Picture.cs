@@ -10,6 +10,9 @@ namespace GeometryHelper.Dxf
     // A table made in code, and the anonymous block it is drawn with drawn anew from its cells.
     public sealed partial class DxfTable
     {
+        /// <summary>The layer AutoCAD draws the lines of a table that are not drawn on.</summary>
+        private const string Defpoints = "Defpoints";
+
         /// <summary>
         /// Initializes a table in no file, as AutoCAD's <c>new Table()</c> given its <c>Position</c> and <c>SetSize</c>: rows of
         /// one height and columns of one width, every cell an empty text cell that takes its look from the table style, to be
@@ -32,17 +35,23 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Draws the table anew in the anonymous block it is drawn with, as AutoCAD's <c>RecomputeTableBlock</c>: the block's
         /// entities erased and, from its cells, the fill of each filled cell (a SOLID), the lines of its grid (a LINE for each
-        /// run of a line of one look along a row or column of cells, none inside a block of merged cells), the text of each cell
+        /// run of a line of one look along a row or column of cells, none inside a block of merged cells; an edge not drawn a
+        /// line all the same, on the layer Defpoints, colour 8 and lineweight 0), the text of each cell
         /// (an MTEXT at the cell's attachment point, as wide as the cell less its margins) and the block of each block cell (an
         /// INSERT, its extents, turned and scaled, aligned in the cell by its alignment, in from the cell's sides by the margins;
         /// the scale of a cell fitted to its block, <see cref="SetAutoScale(int, int, bool)"/>, the one that fits those extents
         /// into the cell less its margins: a block 10 by 40 in a cell 30 wide and 8 high is drawn at 0.125; an ATTRIB follows the
         /// INSERT for each attribute definition of the block that is not constant, with the value the cell gives it or its own words;
         /// a block whose definitions the drawing's fonts measure is aligned by the box of their words in Arial and fitted by the wider
-        /// of that and the box of the words in the definitions' own fonts), all on layer 0. Each look is the cell's own, else the table's own of its kind of row, else its table
+        /// of that and the box of the words in the definitions' own fonts), all on the table's layer but the lines on Defpoints,
+        /// the lines by block in linetype, the texts of the table's lineweight, and last a line of no length on Defpoints, as
+        /// AutoCAD 2021 draws them. Words of a turned cell are turned and as wide as the cell is high less its margins; a cell
+        /// with a field and no text of its own shows what the field last showed. A block flat one way is not fitted. Double lines,
+        /// the linetypes and the margins of single cells, which AutoCAD 2021 keeps in the table's TABLECONTENT, are not drawn:
+        /// every grid line is one line by block, and every cell has the table's margins. Each look is the cell's own, else the table's own of its kind of row, else its table
         /// style's (<see cref="DxfTableStyle"/>), else AutoCAD's Standard's. A table that names no block of the drawing, or one
         /// another entity names too, is given a block of its own. The table of rows 10, 8 and 8 high and columns 40 and 30 wide,
-        /// its title merged across, is drawn with 6 lines and 4 texts.
+        /// its title merged across, is drawn with 7 lines, the last of no length, and 4 texts.
         /// </summary>
         /// <remarks>
         /// Rows keep their heights: a text taller than its row is not made room for, as AutoCAD would make its row taller. A
@@ -90,7 +99,14 @@ namespace GeometryHelper.Dxf
                 old.Erase();
             }
 
-            foreach (DxfEntity part in Picture())
+            List<DxfEntity> parts = Picture();
+
+            if (!database.LayerTable.Has(Defpoints))
+            {
+                database.LayerTable.Add(new DxfLayerTableRecord { Name = Defpoints });
+            }
+
+            foreach (DxfEntity part in parts)
             {
                 picture.AppendEntity(part);
             }
@@ -494,7 +510,7 @@ namespace GeometryHelper.Dxf
 
                 if ((Look(283, 0x02, 3) ?? "1").Trim() == "0")
                 {
-                    var fill = new DxfSolid(At(left, top), At(right, top), At(left, bottom), At(right, bottom));
+                    var fill = new DxfSolid(At(left, top), At(left, bottom), At(right, top), At(right, bottom));
                     fill.Color = DxfColor.OfIndex(WholeOf(Look(63, 0x04, 2), 7));
                     fills.Add(fill);
                 }
@@ -582,6 +598,7 @@ namespace GeometryHelper.Dxf
                             {
                                 Rotation = turn + angle,
                                 ScaleFactors = new GeoVector3(scale, scale, scale),
+                                Color = DxfColor.OfIndex(WholeOf(Look(64, 0x08, 4), 0)),
                             };
                             AddAttributes(insert, block, r0, c0);
                             texts.Add(insert);
@@ -593,11 +610,24 @@ namespace GeometryHelper.Dxf
 
                 string words = cell.Words();
 
+                // A cell of a field may hold no text of its own: AutoCAD 2021 writes the words the field last showed.
+                if (words.Length == 0 && cell.Head(344) != null)
+                {
+                    words = FieldWords(cell.Head(344));
+                }
+
                 if (words.Length == 0 || (r0 == skipRow && c0 == skipColumn))
                 {
                     continue;
                 }
 
+                // Words turned a quarter run up or down their cell, and are as wide as it is high less its margins.
+                double spin = BlockRotation(r0, c0);
+                DxfRotationAngle quarters = Quarters(spin);
+                double room =
+                    quarters == DxfRotationAngle.Degrees090 || quarters == DxfRotationAngle.Degrees270
+                        ? bottom - top - 2.0 * vMargin
+                        : right - left - 2.0 * hMargin;
                 double height =
                     Numbers.TryRead(Look(140, 0x20, 5), out double h) && Guard.IsFinite(h) && h > 0.0 ? h : 4.5;
                 string styleName = DxfReader.NameOf(Look(7, 0x10, 1) ?? "Standard").Trim();
@@ -609,7 +639,7 @@ namespace GeometryHelper.Dxf
                     new DxfTypedValue(20, Numbers.Exact(at.Y + 0.0)),
                     new DxfTypedValue(30, "0"),
                     new DxfTypedValue(40, Numbers.Exact(height)),
-                    new DxfTypedValue(41, Numbers.Exact(Math.Max(0.0, right - left - 2.0 * hMargin) + 0.0)),
+                    new DxfTypedValue(41, Numbers.Exact(Math.Max(0.0, room) + 0.0)),
                     new DxfTypedValue(71, alignment.ToString(CultureInfo.InvariantCulture)),
                 };
 
@@ -634,19 +664,134 @@ namespace GeometryHelper.Dxf
                     mtext.Contents = words;
                 }
 
-                if (turn != 0.0)
+                // Words turned in their cell stand in from its sides by the box they fill turned, as AutoCAD 2021 lays them:
+                // "Hg" 2 high turned a quarter in a cell of top left alignment has its box's left and top at the margins.
+                mtext.MeasuredIn = database;
+
+                if (spin != 0.0)
                 {
-                    mtext.Rotation = turn;
+                    double[] turned = TurnedWords(mtext, spin);
+                    double aside =
+                        across == 0 ? turned[0]
+                        : across == 1 ? (turned[0] + turned[2]) / 2.0
+                        : turned[2];
+                    double rise =
+                        upDown == 0 ? turned[3]
+                        : upDown == 1 ? (turned[1] + turned[3]) / 2.0
+                        : turned[1];
+                    mtext.Location = At(x - aside, y + sign * rise);
+                }
+
+                if (turn + spin != 0.0)
+                {
+                    mtext.Rotation = turn + spin;
                 }
 
                 texts.Add(mtext);
             }
 
-            var parts = new List<DxfEntity>(fills.Count + texts.Count + rows + columns + 2);
+            // All on the table's layer, as AutoCAD 2021 draws them, the words of its lineweight; the lines not drawn on
+            // Defpoints. AutoCAD ends every table's lines with one of no length there, at the table's point.
+            string layer = Layer;
+            DxfLineWeight weight = LineWeight;
+
+            foreach (DxfEntity text in texts)
+            {
+                if (text is DxfMText)
+                {
+                    text.LineWeight = weight;
+                }
+            }
+
+            var parts = new List<DxfEntity>(fills.Count + texts.Count + rows + columns + 3);
             parts.AddRange(fills);
-            parts.AddRange(GridLines(layout, rows, columns, xs, ys, owner, kinds, lines, At));
+
+            foreach (DxfLine line in GridLines(layout, rows, columns, xs, ys, owner, kinds, lines, At))
+            {
+                parts.Add(line);
+            }
+
             parts.AddRange(texts);
+
+            foreach (DxfEntity part in parts)
+            {
+                // The lines not drawn are on Defpoints already.
+                part.Layer = part is DxfLine && part.Layer == Defpoints ? Defpoints : layer;
+            }
+
+            parts.Add(
+                new DxfLine(At(0.0, 0.0), At(0.0, 0.0))
+                {
+                    Color = DxfColor.OfIndex(8),
+                    LineWeight = DxfLineWeight.LineWeight000,
+                    Layer = Defpoints,
+                }
+            );
             return parts;
+        }
+
+        /// <summary>
+        /// The words the field of a handle last showed (<see cref="DxfField.ShownValue"/>), or for a text with fields in it
+        /// that keeps none, its code with each field's place taken by that field's words. Empty where the handle names no field.
+        /// </summary>
+        private string FieldWords(string handle)
+        {
+            DxfItem item = Item.File.ObjectItem(handle);
+
+            if (item?.Type != "FIELD")
+            {
+                return string.Empty;
+            }
+
+            var field = (DxfField)OfObject(item);
+            string words = field.ShownValue();
+
+            if (words.Length == 0 && field.IsTextField)
+            {
+                words = field.GetFieldCode();
+                DxfField[] children = field.GetChildren();
+
+                for (int i = 0; i < children.Length; i++)
+                {
+                    words = words.Replace(
+                        "%<\\_FldIdx " + i.ToString(CultureInfo.InvariantCulture) + ">%",
+                        children[i]?.ShownValue() ?? string.Empty
+                    );
+                }
+            }
+
+            return DxfReader.Decode(DxfReader.Carets(words));
+        }
+
+        /// <summary>
+        /// The box the words of a text not turned, standing at a point, fill once turned about that point, from the point: its
+        /// least x and y and its greatest x and y. The words are wrapped in the text's width; those the drawing's fonts do not
+        /// measure are taken as one line of their height and no length.
+        /// </summary>
+        private static double[] TurnedWords(DxfMText mtext, double angle)
+        {
+            double height = mtext.TextHeight;
+            int held = (int)mtext.Attachment - 1;
+            double length = mtext.ActualWidth;
+            double high = mtext.ActualHeight;
+
+            if (!(length > Tolerance.Default.EqualPoint && high > Tolerance.Default.EqualPoint))
+            {
+                length = 0.0;
+                high = height;
+            }
+            else
+            {
+                // AutoCAD 2021 gives the words 0.1 more than they measure along their line: "Hg" 2 high in txt.shx, 3.333
+                // wide, is laid in its cell as 3.433, and "r2c1" 0.18 high, 0.6 wide, as 0.7.
+                length += 0.1;
+            }
+
+            double left = -(held % 3) * length / 2.0;
+            double top = (held / 3) * high / 2.0;
+            var words = new[] { left, top - high, left + length, top };
+
+            return TurnedBox(words, 1.0, angle);
         }
 
         /// <summary>
@@ -796,7 +941,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The scale that fits a block's extents, turned, into a cell less its margins, as AutoCAD fits a block cell: the least of
         /// the cell's width less its two margins over the box's width and its height less its two over the box's height;
-        /// null where the box has no size or the cell holds none within its margins.
+        /// null where the box has no width or no height, or the cell holds none within its margins.
         /// </summary>
         private static double? FittedScale(
             double[] box,
@@ -811,20 +956,15 @@ namespace GeometryHelper.Dxf
             double wide = unit[2] - unit[0];
             double high = unit[3] - unit[1];
             double slack = Tolerance.Default.EqualPoint;
-            double? fit = null;
 
-            if (wide > slack)
+            // A block flat one way, a single line, is not fitted: it keeps its scale, as AutoCAD 2021 draws it.
+            if (!(wide > slack && high > slack))
             {
-                fit = (width - 2.0 * hMargin) / wide;
+                return null;
             }
 
-            if (high > slack)
-            {
-                double other = (height - 2.0 * vMargin) / high;
-                fit = fit.HasValue ? Math.Min(fit.Value, other) : other;
-            }
-
-            return fit.HasValue && fit.Value > 0.0 && Guard.IsFinite(fit.Value) ? fit : null;
+            double fit = Math.Min((width - 2.0 * hMargin) / wide, (height - 2.0 * vMargin) / high);
+            return fit > 0.0 && Guard.IsFinite(fit) ? fit : (double?)null;
         }
 
         /// <summary>
@@ -965,7 +1105,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The lines of the grid: along each line across between rows (and down between columns), the run of cells' edges of one
         /// look drawn as one LINE, an edge inside a block of merged cells not drawn. The edge between two cells is the lower (or
-        /// right) cell's top (or left) where that is drawn, else the other's bottom (or right); each the cell's own where it holds
+        /// right) cell's top (or left) where that is drawn, else the other's bottom (or right), and where neither is drawn a line
+        /// on Defpoints; each the cell's own where it holds
         /// one, else the table's own of its row's kind, else its style's: a row's top line where it is the first of its kind, its
         /// bottom where the last, else its line inside; a column's left at the table's left, its right at its right.
         /// </summary>
@@ -1030,14 +1171,17 @@ namespace GeometryHelper.Dxf
                 int firstEdge = ownFirst ? edge : (edge + 2) % 4;
                 int thenEdge = ownFirst ? (edge + 2) % 4 : edge;
 
-                if (first >= 0 && first < count && holds[4 * first + firstEdge])
-                {
-                    return texts[12 * first + 3 * firstEdge + part];
-                }
-
-                return then >= 0 && then < count && holds[4 * then + thenEdge]
-                    ? texts[12 * then + 3 * thenEdge + part]
-                    : null;
+                // Each property by itself: one cell may give the edge its colour and the other its lineweight.
+                string given =
+                    first >= 0 && first < count && holds[4 * first + firstEdge]
+                        ? texts[12 * first + 3 * firstEdge + part]
+                        : null;
+                return given
+                    ?? (
+                        then >= 0 && then < count && holds[4 * then + thenEdge]
+                            ? texts[12 * then + 3 * thenEdge + part]
+                            : null
+                    );
             }
 
             // An edge's look: drawn or not, its colour index and its lineweight.
@@ -1050,11 +1194,11 @@ namespace GeometryHelper.Dxf
                     : edge == 3 ? (column == 0 ? 3 : 4)
                     : (column == columns - 1 ? 5 : 4);
                 string Part(int part) => Held(row, column, edge, part) ?? style[kind][part][line];
-                return new Edge(
-                    WholeOf(Part(2), 1) != 0,
-                    WholeOf(Part(0), 0),
-                    WholeOf(Part(1), (int)DxfLineWeight.ByBlock)
-                );
+                // A line that is not drawn is drawn all the same as AutoCAD 2021 draws it, to be seen and not plotted: all of one
+                // look, on the layer Defpoints.
+                return WholeOf(Part(2), 1) == 0
+                    ? new Edge(false, 8, 0)
+                    : new Edge(true, WholeOf(Part(0), 0), WholeOf(Part(1), (int)DxfLineWeight.ByBlock));
             }
 
             // Across: between row r - 1 and row r, column by column.
@@ -1074,7 +1218,8 @@ namespace GeometryHelper.Dxf
                         here =
                             r < rows && below.Shown ? below
                             : r > 0 && above.Shown ? above
-                            : (Edge?)null;
+                            : r < rows ? below
+                            : above;
                     }
 
                     if (run.HasValue && (!here.HasValue || !run.Value.Equals(here.Value)))
@@ -1108,7 +1253,8 @@ namespace GeometryHelper.Dxf
                         here =
                             c < columns && right.Shown ? right
                             : c > 0 && left.Shown ? left
-                            : (Edge?)null;
+                            : c < columns ? right
+                            : left;
                     }
 
                     if (run.HasValue && (!here.HasValue || !run.Value.Equals(here.Value)))
@@ -1130,7 +1276,12 @@ namespace GeometryHelper.Dxf
 
         private static DxfLine LineOf(GeoPoint3 start, GeoPoint3 end, Edge look)
         {
-            var line = new DxfLine(start, end) { Color = DxfColor.OfIndex(look.Colour) };
+            var line = new DxfLine(start, end) { Color = DxfColor.OfIndex(look.Colour), Linetype = "ByBlock" };
+
+            if (!look.Shown)
+            {
+                line.Layer = Defpoints;
+            }
 
             if (look.Weight != (int)DxfLineWeight.ByLayer && Enum.IsDefined(typeof(DxfLineWeight), look.Weight))
             {
