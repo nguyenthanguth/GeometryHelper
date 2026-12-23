@@ -1816,6 +1816,17 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            if (_rewritten.Count > 0)
+            {
+                said.Add(
+                    "Names "
+                        + DxfVersions.Name(_target)
+                        + " does not hold are written as it allows them: "
+                        + string.Join(", ", _rewritten)
+                        + "."
+                );
+            }
+
             if (_plan != null && _plan.Renamed.Count > 0)
             {
                 said.Add(

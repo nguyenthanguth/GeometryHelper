@@ -591,7 +591,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (ownLook && !style.Markers)
+            if (ownLook && !style.Markers && !ReducesToR12)
             {
                 throw new ArgumentException(
                     "A DXF "
@@ -601,7 +601,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (weighted && !style.Lineweights)
+            if (weighted && !style.Lineweights && !ReducesToR12)
             {
                 throw new ArgumentException(
                     "A DXF " + VersionSaid() + " has no lineweights, which came with R2000 (AC1015).",
@@ -609,7 +609,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (coloured && !style.TrueColours)
+            if (coloured && !style.TrueColours && !ReducesToR12)
             {
                 throw new ArgumentException(
                     "A DXF "
@@ -623,7 +623,11 @@ namespace GeometryHelper.Dxf
             if (
                 linetype != null
                 && !HasLinetype(linetype)
-                && !(origin != null && RecordsCopy(origin) && origin.HasLinetype(linetype))
+                && !(
+                    origin != null
+                    && (RecordsCopy(origin) || LinetypeIntoR12(origin, "LTYPE"))
+                    && origin.HasLinetype(linetype)
+                )
             )
             {
                 throw new ArgumentException(
@@ -1463,6 +1467,13 @@ namespace GeometryHelper.Dxf
         internal bool CopiesDangling { get; set; }
 
         /// <summary>
+        /// Whether what a file of R12 has no place for in an entity's own look (its lineweight, linetype scale, visibility and
+        /// true colour) is left out of a copy added to this one, as SAVEAS to R12 leaves it out, rather than refused: a copy
+        /// keeps the groups R12 has. A kind of entity R12 has not is refused all the same.
+        /// </summary>
+        internal bool ReducesToR12 { get; set; }
+
+        /// <summary>
         /// Says in one Debug line the INSERTs <see cref="Adopt"/> copied in for the call that ends that name a block their drawing
         /// has not, in the blocks the copies bring or, where <see cref="CopiesDangling"/> lets them in, alone: how many, the names
         /// they give (ten at most), and how many of them place a block this drawing has of their name, the rest placing nothing.
@@ -1572,7 +1583,7 @@ namespace GeometryHelper.Dxf
             origin != null
             && origin != Template
             && origin != this
-            && (RecordsCopy(origin) || CopiesAcross(table))
+            && (RecordsCopy(origin) || CopiesAcross(table) || LinetypeIntoR12(origin, table))
             && FindRecord(origin, table, DxfReader.NameOf(name).Trim()) != null;
 
         /// <summary>Whether the records of a table are copied by name between drawings of R12 and of R13 or later: a layer and a text style, which both forms hold alike.</summary>
@@ -1584,6 +1595,50 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private bool DimStyleIntoR12(DxfFile origin, string table) =>
             table == "DIMSTYLE" && !Style.Markers && origin.Style.Markers;
+
+        /// <summary>
+        /// Whether a linetype of the origin, of R13 or later, is copied into this drawing of R12 in the form of R12, as
+        /// <see cref="CopyLinetypeIntoR12"/> writes it: so that what is copied into R12 keeps its linetype.
+        /// </summary>
+        private bool LinetypeIntoR12(DxfFile origin, string table) =>
+            table == "LTYPE" && !Style.Markers && origin.Style.Markers;
+
+        /// <summary>
+        /// Writes a linetype of a drawing of R13 or later into this one of R12 as SAVEAS to R12 writes it: its description
+        /// (3), alignment (72), count (73), length (40) and dashes (49). The texts and shapes of a complex linetype, which R12
+        /// has not, are left out, so it is the plain dashes and gaps.
+        /// </summary>
+        private void CopyLinetypeIntoR12(DxfFile origin, Rec record, string name)
+        {
+            List<Pair> pairs = PairsOf(record);
+            int data = DataAt(record, pairs);
+            var groups = new List<KeyValuePair<int, string>>();
+
+            for (int i = 1; i < data; i++)
+            {
+                int code = pairs[i].Code;
+
+                if (code == 3 || code == 72 || code == 73 || code == 40 || code == 49)
+                {
+                    groups.Add(new KeyValuePair<int, string>(code, origin.Text(record, pairs[i])));
+                }
+            }
+
+            if (AddTableRecord("LTYPE", MarkerOf("LTYPE"), b =>
+                {
+                    b.Group(2, name);
+                    b.Group(70, "0");
+
+                    foreach (KeyValuePair<int, string> group in groups)
+                    {
+                        b.Group(group.Key, group.Value);
+                    }
+                }) != null)
+            {
+                Edited();
+                GeometryHelperLog.Info("DxfFile: the LTYPE " + name + " was copied with an entity of another drawing.");
+            }
+        }
 
         /// <summary>Whether the records of the tables of another drawing are copied into this one as they are: both of R12, or both of R13 or later.</summary>
         private bool RecordsCopy(DxfFile origin) => origin.Style.Markers == Style.Markers;
@@ -1766,7 +1821,12 @@ namespace GeometryHelper.Dxf
             if (
                 name.Length == 0
                 || list.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))
-                || (!CopiesAcross(table) && !RecordsCopy(origin) && !DimStyleIntoR12(origin, table))
+                || (
+                    !CopiesAcross(table)
+                    && !RecordsCopy(origin)
+                    && !DimStyleIntoR12(origin, table)
+                    && !LinetypeIntoR12(origin, table)
+                )
                 || (
                     table == "LTYPE"
                     && (
@@ -1791,6 +1851,12 @@ namespace GeometryHelper.Dxf
 
             if (!RecordsCopy(origin))
             {
+                // A layer copied by name keeps its linetype, which goes with it into R12.
+                if (table == "LAYER")
+                {
+                    Need(origin, "LTYPE", origin.Record(theirs.Value).Text(6), needs, blocks);
+                }
+
                 return;
             }
 
@@ -2006,6 +2072,10 @@ namespace GeometryHelper.Dxf
                             flags,
                             true
                         );
+                    }
+                    else if (LinetypeIntoR12(origin, table))
+                    {
+                        CopyLinetypeIntoR12(origin, record, name);
                     }
                     else if (DimStyleIntoR12(origin, table))
                     {
@@ -2303,6 +2373,18 @@ namespace GeometryHelper.Dxf
 
             arrows.Sort((a, b) => a.Key.CompareTo(b.Key));
             groups.InsertRange(heads, arrows);
+
+            // A style of a later version holds only the values that differ from a new drawing's, and AutoCAD 2021 refuses a
+            // DIMSTYLE of R12 that lacks one ("Omitted group 40"): each is written, in AutoCAD's order.
+            var whole = groups.FindAll(g => g.Key == 2 || g.Key == 70);
+
+            foreach (KeyValuePair<int, string> value in DxfVersionConverter.R12DimensionDefaults)
+            {
+                int at = groups.FindIndex(g => g.Key == value.Key);
+                whole.Add(at >= 0 ? groups[at] : value);
+            }
+
+            groups = whole;
             DxfItem made = AddTableRecord("DIMSTYLE", MarkerOf("DIMSTYLE"), b =>
             {
                 foreach (KeyValuePair<int, string> group in groups)
@@ -2529,12 +2611,16 @@ namespace GeometryHelper.Dxf
         /// tag, flags, length and vertical justification), or whether all go under the last (a VERTEX, whose AcDbVertex has
         /// none). Null for a type with no form of R13 here, as a DIMENSION.
         /// </summary>
-        private string[] MarkersOf(Rec record, List<Pair> pairs, out HashSet<int> late, out bool allLate)
+        private string[] MarkersOf(Rec record, List<Pair> pairs, out HashSet<int> late, out bool allLate) =>
+            R13Markers(record.Type, code => FirstWhole(record, pairs, code), out late, out allLate);
+
+        /// <summary>The markers <see cref="MarkersOf"/> gives a type, its flags asked for by group code.</summary>
+        internal static string[] R13Markers(string type, Func<int, int> whole, out HashSet<int> late, out bool allLate)
         {
             late = null;
             allLate = false;
 
-            switch (record.Type)
+            switch (type)
             {
                 case "LINE":
                     return new[] { "AcDbLine" };
@@ -2564,15 +2650,10 @@ namespace GeometryHelper.Dxf
                     late = new HashSet<int> { 2, 70, 73, 74, 280 };
                     return new[] { "AcDbText", "AcDbAttribute" };
                 case "INSERT":
-                    return new[]
-                    {
-                        FirstWhole(record, pairs, 70) > 1 || FirstWhole(record, pairs, 71) > 1
-                            ? "AcDbMInsertBlock"
-                            : "AcDbBlockReference",
-                    };
+                    return new[] { whole(70) > 1 || whole(71) > 1 ? "AcDbMInsertBlock" : "AcDbBlockReference" };
                 case "POLYLINE":
                 {
-                    int flags = FirstWhole(record, pairs, 70);
+                    int flags = whole(70);
                     return new[]
                     {
                         (flags & 8) != 0 ? "AcDb3dPolyline"
@@ -2584,7 +2665,7 @@ namespace GeometryHelper.Dxf
 
                 case "VERTEX":
                 {
-                    int flags = FirstWhole(record, pairs, 70);
+                    int flags = whole(70);
 
                     if ((flags & 192) == 128)
                     {
@@ -8008,7 +8089,7 @@ namespace GeometryHelper.Dxf
         /// Adds an application to the table of applications (APPID) where it does not list it, letters of either case the
         /// same, as AutoCAD registers one before its extended data is written: a plain APPID record before the table's ENDTAB.
         /// </summary>
-        private void EnsureApplication(string name)
+        internal void EnsureApplication(string name)
         {
             if (_detached)
             {

@@ -303,7 +303,7 @@ namespace GeometryHelper.Dxf
         /// <c>{18b73a54-fa43-428c-adcb-c1c7bbdf2c84}</c> is <c>_18B73A54-FA43-428C-ADCB-C</c> and <c>With space</c> is
         /// <c>WITH_SPACE</c>. A name R12 does not allow makes AutoCAD discard the drawing: "Improper table entry name".
         /// </summary>
-        private static string CleanR12Name(string name, bool appId)
+        internal static string CleanR12Name(string name, bool appId)
         {
             int limit = appId && name.Length <= R12AppIdLength ? R12AppIdLength : R12NameLength;
             var made = new StringBuilder(Math.Min(name.Length, limit));
@@ -326,6 +326,9 @@ namespace GeometryHelper.Dxf
             string,
             Dictionary<string, string>
         >(StringComparer.Ordinal);
+
+        // What is said of the names R12 does not hold, "My layer as MY_LAYER": capitals alone change none.
+        private readonly SortedSet<string> _rewritten = new SortedSet<string>(StringComparer.Ordinal);
 
         /// <summary>
         /// A symbol's name as R12 writes it where two come to one: a name that cleaning changed (<c>A{1}</c> is <c>A_1_</c>) while
@@ -376,6 +379,9 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
+                    // An anonymous block and an application are no names a user gave.
+                    bool said = !appId && !name.StartsWith("*", StringComparison.Ordinal);
+
                     string candidate = cleaned;
 
                     if (!used.Add(candidate))
@@ -396,6 +402,11 @@ namespace GeometryHelper.Dxf
                     if (!string.Equals(candidate, cleaned, StringComparison.Ordinal))
                     {
                         map[name] = candidate;
+                    }
+
+                    if (said)
+                    {
+                        _rewritten.Add(name + " as " + candidate);
                     }
                 }
 
@@ -782,7 +793,7 @@ namespace GeometryHelper.Dxf
 
         // The groups of a dimension style of R12 in the order AutoCAD writes them, each with the value of a new drawing's own style
         // (the imperial STANDARD): a style of a later version holds only the values that differ from them.
-        private static readonly KeyValuePair<int, string>[] R12DimensionDefaults =
+        internal static readonly KeyValuePair<int, string>[] R12DimensionDefaults =
         {
             new KeyValuePair<int, string>(3, string.Empty),
             new KeyValuePair<int, string>(4, string.Empty),

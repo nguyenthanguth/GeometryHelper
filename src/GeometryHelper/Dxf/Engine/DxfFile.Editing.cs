@@ -1159,7 +1159,7 @@ namespace GeometryHelper.Dxf
             _editCount++;
         }
 
-        internal void SetLayer(DxfItem item, string value)
+        internal void SetLayer(DxfItem item, string value, bool partsOfItsLayerOnly = false)
         {
             if (string.Equals(value, item.Layer, StringComparison.Ordinal))
             {
@@ -1183,7 +1183,7 @@ namespace GeometryHelper.Dxf
                 EnsureLayer(value);
             }
 
-            SetGroup(item, 8, value, true);
+            SetGroup(item, 8, value, true, partsOfItsLayerOnly ? DxfReader.NameOf(item.Layer ?? "0") : null);
         }
 
         internal void SetColour(DxfItem item, int? value)
@@ -1317,7 +1317,7 @@ namespace GeometryHelper.Dxf
         /// and the end of an INSERT's attributes too, where they name one; every group of the look of a POLYLINE is set on its
         /// vertices, as <see cref="VertexLook"/> says.
         /// </summary>
-        private void SetGroup(DxfItem item, int code, string value, bool following)
+        private void SetGroup(DxfItem item, int code, string value, bool following, string followingLayer = null)
         {
             List<Rec> records = RecordsOf(item);
             bool changed = false;
@@ -1338,6 +1338,11 @@ namespace GeometryHelper.Dxf
             for (int i = 1; i < records.Count; i++)
             {
                 Rec next;
+
+                if (followingLayer != null && !IsOnLayer(records[i], followingLayer))
+                {
+                    continue;
+                }
 
                 if (look && records[i].Type == "VERTEX" && !(colour && IsFaceRecord(records[i])))
                 {
@@ -1367,6 +1372,27 @@ namespace GeometryHelper.Dxf
             SetRecords(item, records);
             item.Changed(records[0].Type);
             EntityEdited(item);
+        }
+
+        /// <summary>Whether a record names a layer (group 8), letters of either case the same.</summary>
+        private bool IsOnLayer(Rec record, string layer)
+        {
+            List<Pair> pairs = PairsOf(record);
+            int data = DataAt(record, pairs);
+
+            for (int i = 1; i < data; i++)
+            {
+                if (pairs[i].Code == 8)
+                {
+                    return string.Equals(
+                        DxfReader.NameOf(Text(record, pairs[i])),
+                        layer,
+                        StringComparison.OrdinalIgnoreCase
+                    );
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -2380,7 +2406,7 @@ namespace GeometryHelper.Dxf
             return (horizontal != 0 || vertical != 0) && horizontal != 3 && horizontal != 5;
         }
 
-        private static bool IsCommon(int code) =>
+        internal static bool IsCommon(int code) =>
             code == 5
             || code == 330
             || code == 360

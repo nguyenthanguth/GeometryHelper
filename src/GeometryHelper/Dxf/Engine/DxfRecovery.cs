@@ -1498,7 +1498,13 @@ namespace GeometryHelper.Dxf
                 Record record = records[i];
                 tags[i] = Find(record, record.Type == "DIMSTYLE" ? 105 : 5, true);
 
-                if (tags[i] >= 0 && TryHex(Text(tags[i]), out ulong handle) && handle != 0)
+                // A handle beyond what a DWG has room to count past is taken as none.
+                if (
+                    tags[i] >= 0
+                    && TryHex(Text(tags[i]), out ulong handle)
+                    && handle != 0
+                    && handle <= Dwg.DwgFileWriter.LastHandle
+                )
                 {
                     record.Handle = handle;
                     most = Math.Max(most, handle);
@@ -1507,7 +1513,11 @@ namespace GeometryHelper.Dxf
             }
 
             _handles = _markers || most > 0;
-            ulong seed = TryHex(HeaderValue("$HANDSEED", 5, out _) ?? string.Empty, out ulong given) ? given : 0;
+            ulong seed =
+                TryHex(HeaderValue("$HANDSEED", 5, out _) ?? string.Empty, out ulong given)
+                && given <= Dwg.DwgFileWriter.LastHandle
+                    ? given
+                    : 0;
             _most = most;
             _next = most < ulong.MaxValue ? Math.Max(most + 1, Math.Max(seed, 1)) : 0;
 
@@ -1556,7 +1566,10 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                if (!_markers)
+                bool beyond =
+                    tags[i] >= 0 && TryHex(Text(tags[i]), out ulong large) && large > Dwg.DwgFileWriter.LastHandle;
+
+                if (!_markers && !beyond)
                 {
                     continue;
                 }
@@ -1581,9 +1594,12 @@ namespace GeometryHelper.Dxf
                     "The "
                         + name
                         + (
-                            tags[i] >= 0
-                                ? " has a handle that is not hexadecimal, " + Said(Text(tags[i]))
-                                : " has no handle"
+                            beyond
+                                ? " has the handle "
+                                    + Text(tags[i]).Trim()
+                                    + ", which leaves no room for the handles a DWG needs"
+                            : tags[i] >= 0 ? " has a handle that is not hexadecimal, " + Said(Text(tags[i]))
+                            : " has no handle"
                         ),
                     "it was given the handle " + givenHandle,
                     record.Line,
@@ -1981,13 +1997,16 @@ namespace GeometryHelper.Dxf
             ulong target = most < ulong.MaxValue ? most + 1 : ulong.MaxValue;
             MaxHandle = most;
 
-            if (read && (seed > most || (most == ulong.MaxValue && seed == ulong.MaxValue)))
+            // A seed beyond what a DWG has room to count past is set anew, as one not above the handles is.
+            bool beyond = read && seed > Dwg.DwgFileWriter.LastHandle + 0x80000000;
+
+            if (read && !beyond && (seed > most || (most == ulong.MaxValue && seed == ulong.MaxValue)))
             {
                 return;
             }
 
             // A seed above every handle the file had is raised above those the repairs gave without a word: it was right.
-            if (!read || seed <= _most)
+            if (!read || beyond || seed <= _most)
             {
                 Report(
                     DxfRepairKind.HandseedTooLow,
@@ -1995,8 +2014,11 @@ namespace GeometryHelper.Dxf
                         ? "The header has no $HANDSEED"
                         : "The $HANDSEED "
                             + given
-                            + " of the header is not above every handle of the file, the greatest "
-                            + Hex(_most),
+                            + (
+                                beyond
+                                    ? " of the header leaves no room for the handles a DWG needs"
+                                    : " of the header is not above every handle of the file, the greatest " + Hex(_most)
+                            ),
                     "it was set to " + Hex(target),
                     0,
                     null,

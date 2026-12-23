@@ -113,6 +113,19 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Sets the layer of an entity of a drawing as <see cref="Layer"/> does, but leaves the parts that are on layers of
+        /// their own (a vertex, a SEQEND) where they are: for giving an entity another name for its layer and back.
+        /// </summary>
+        internal void RenameLayer(string value)
+        {
+            if (!string.Equals(value, Layer, StringComparison.Ordinal))
+            {
+                LookChanging();
+                Item.SetLayerOfHead(value);
+            }
+        }
+
+        /// <summary>
         /// Gets or sets the colour of the entity (group 62), as AutoCAD's <c>ColorIndex</c>: 1 to 255 for a colour of AutoCAD's
         /// index, 0 for BYBLOCK and 256 for BYLAYER, which an entity that gives none has.
         /// </summary>

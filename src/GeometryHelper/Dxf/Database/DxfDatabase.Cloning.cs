@@ -592,7 +592,8 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    copied[copyStart + i] = new DxfTypedValue(1005, made.Handle);
+                    // A drawing with $HANDLING off gives its copy no handle to name: it is no link.
+                    copied[copyStart + i] = new DxfTypedValue(1005, made.Handle ?? "0");
                     changed = true;
                 }
             }
