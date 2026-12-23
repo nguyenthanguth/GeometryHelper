@@ -72,7 +72,8 @@ scale when its cell is fitted.
 
 The line between two cells takes what either cell says of it. Where neither says whether it is drawn, it is hidden if the style of
 either hides it, so that a style that hides the bottom of the header, or the top of the data, hides the line between them. A block
-of merged cells takes the top and left of its first cell all along, and its bottom and right from each cell along them. The
+of merged cells takes the top and left of its first cell all along, and its bottom and right from each cell along them,
+or on the table's own edge from the first cell along it. The
 table's own line inside, across or down (`SetGridVisibility(false, DxfGridLineType.HorizontalInside, DxfRowType.DataRow)`), is
 drawn only where the table says the same of an outer line beside it (top or bottom, left or right).
 

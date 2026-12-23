@@ -1172,7 +1172,8 @@ namespace GeometryHelper.Dxf
 
             // The own text of a part of an edge of a cell, as EdgeOverride reads it: the line between two cells is the edge of
             // the one below or right of it where that holds it, else the other's. The top and left of a merged block are its
-            // first cell's all along, as AutoCAD 2021 draws them, its bottom and right those of each cell along them.
+            // first cell's all along, as AutoCAD 2021 draws them, its bottom and right those of each cell along them, or on the
+            // table's own edge those of the first cell along it.
             string Held(int row, int column, int edge, int part)
             {
                 if (edge == 0 || edge == 3)
@@ -1180,6 +1181,14 @@ namespace GeometryHelper.Dxf
                     int block = owner[row * columns + column];
                     row = block / columns;
                     column = block % columns;
+                }
+                else if (edge == 2 && row == rows - 1)
+                {
+                    column = owner[row * columns + column] % columns;
+                }
+                else if (edge == 1 && column == columns - 1)
+                {
+                    row = owner[row * columns + column] / columns;
                 }
 
                 int r =

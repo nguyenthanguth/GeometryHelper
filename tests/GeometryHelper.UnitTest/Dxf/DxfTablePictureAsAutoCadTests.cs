@@ -297,6 +297,29 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Single(Lines(table), l => At(l, 30.0, -20.0, 30.0, -50.0) && l.ColorIndex == 3);
         }
 
+        [Fact]
+        public void TheBottomAndRightOfAMergedBlockOnTheTablesEdge_AreThoseOfItsFirstCellAlongThatEdge()
+        {
+            DxfDatabase db = Metric();
+            DxfTable bottom = Table(db, 6, 5);
+            bottom.MergeCells(new DxfCellRange(5, 0, 5, 4));
+            bottom.SetGridColor(5, 0, DxfGridLineType.HorizontalBottom, DxfColor.OfIndex(1));
+            bottom.SetGridColor(5, 1, DxfGridLineType.HorizontalBottom, DxfColor.OfIndex(5));
+            bottom.RecomputeTableBlock();
+
+            Assert.Single(Lines(bottom), l => At(l, 0.0, -60.0, 150.0, -60.0) && l.ColorIndex == 1);
+            Assert.DoesNotContain(Lines(bottom), l => l.ColorIndex == 5);
+
+            DxfTable right = Table(db, 6, 5);
+            right.MergeCells(new DxfCellRange(1, 4, 5, 4));
+            right.SetGridColor(1, 4, DxfGridLineType.VerticalRight, DxfColor.OfIndex(1));
+            right.SetGridColor(2, 4, DxfGridLineType.VerticalRight, DxfColor.OfIndex(5));
+            right.RecomputeTableBlock();
+
+            Assert.Single(Lines(right), l => At(l, 150.0, -10.0, 150.0, -60.0) && l.ColorIndex == 1);
+            Assert.DoesNotContain(Lines(right), l => l.ColorIndex == 5);
+        }
+
         [Theory]
         [InlineData(DxfRowType.HeaderRow, DxfGridLineType.HorizontalBottom)]
         [InlineData(DxfRowType.DataRow, DxfGridLineType.HorizontalTop)]
