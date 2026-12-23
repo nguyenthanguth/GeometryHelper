@@ -87,6 +87,9 @@ namespace GeometryHelper.Dxf
             return new GeoAabb3(new GeoPoint3(minX, minY, minZ), new GeoPoint3(maxX, maxY, maxZ));
         }
 
+        /// <summary>Whether the text has fonts to be measured by: its drawing's, or those of the drawing it was copied from.</summary>
+        private protected bool HasFonts => DrawingFonts != null;
+
         /// <summary>The font resolver of the drawing holding this text (or the drawing it was copied from).</summary>
         private DxfFonts DrawingFonts => (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
 
@@ -176,9 +179,10 @@ namespace GeometryHelper.Dxf
         /// so too, by its own second point, height, turn and horizontal mode. An aligned text (72 of 3) is given the height,
         /// and a fitted one (5) the width factor, its two points apart over the box's right gives the one it has.
         /// </summary>
-        internal void Realign()
+        // A copy in no file is placed only where the library asks, measured in the fonts of the drawing it was copied from.
+        internal void Realign(bool inNoFile = false)
         {
-            if (_realigning || !IsResident || Item.File.Database?.Fonts == null)
+            if (_realigning || (!IsResident && !inNoFile) || DrawingFonts == null)
             {
                 return;
             }

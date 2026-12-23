@@ -256,6 +256,21 @@ namespace GeometryHelper.Dxf
         // Whether it is placed as a definition of model space or paper space is; a copy in no file, as its original was.
         internal bool? PlacedInSpace => Owner is DxfBlockTableRecord owner ? owner.IsLayout : Item.PlacedInSpace;
 
+        // Places a copy in no file for the kind of owner it is to go into, before a transformation moves it: a mirror turns
+        // a text over by the points its words give it, so AutoCAD 2021's place for one comes of placing it first and mirroring
+        // after. An annotative one is left for AppendEntity, which places its contexts too; so is one with no fonts to measure by.
+        internal bool PlaceBeforeMoving(bool space)
+        {
+            if (PlacedInSpace == space || Item.CopiedContexts != null || !HasFonts)
+            {
+                return false;
+            }
+
+            Item.PlacedInSpace = space;
+            Realign(true);
+            return true;
+        }
+
         // Whether this copy in no file was placed for the other kind of owner than the one given, and so is to be placed again.
         internal bool CrossesTo(DxfBlockTableRecord owner) =>
             Item.PlacedInSpace is bool space && owner != null && space != owner.IsLayout;

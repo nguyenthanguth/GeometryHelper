@@ -1091,6 +1091,140 @@ namespace GeometryHelper.UnitTest.Dxf
             Is(definition.Position, ((DxfAttributeDefinition)copy).Position);
         }
 
+        [Theory]
+        [InlineData(1.0, 1.0, 0.0)]
+        [InlineData(-1.0, 1.0, 0.0)]
+        [InlineData(1.0, -1.0, 0.0)]
+        [InlineData(2.0, 0.5, 0.0)]
+        [InlineData(-1.0, 1.0, 30.0)]
+        public void AnAttributeDefinitionExplodedIntoASpace_IsPlacedFirstAndMovedAfter(
+            double x,
+            double y,
+            double degrees
+        )
+        {
+            InFolder(folder =>
+            {
+                // As AutoCAD 2021 explodes: -90 for "M1" tagged MIDDLETAG held by the right at -20 through an INSERT at -1, 1,
+                // the same as the definition placed by its tag and then mirrored, in every justification.
+                DxfDatabase db = Drawing(folder);
+                var block = new DxfBlockTableRecord { Name = "GH_JUST", Origin = P(0, 0) };
+                db.BlockTable.Add(block);
+                var expected = new List<DxfAttributeDefinition>();
+                var scale = new GeoVector3(x, y, 1);
+                var reference = new DxfBlockReference(P(100, 10), block)
+                {
+                    ScaleFactors = scale,
+                    Rotation = degrees * Math.PI / 180,
+                };
+                db.ModelSpace.AppendEntity(reference);
+                GeoTransform3 placing = reference.BlockTransform;
+
+                foreach (DxfAttachmentPoint justify in Enum.GetValues(typeof(DxfAttachmentPoint)))
+                {
+                    DxfAttributeDefinition Made(DxfBlockTableRecord owner)
+                    {
+                        var made = new DxfAttributeDefinition(P(20, 40), "M1", "MIDDLETAG", "p", null) { Height = 5 };
+                        owner.AppendEntity(made);
+
+                        if (justify != DxfAttachmentPoint.BaseLeft)
+                        {
+                            made.Justify = justify;
+                            made.AlignmentPoint = P(80, 40);
+
+                            if (justify == DxfAttachmentPoint.BaseFit || justify == DxfAttachmentPoint.BaseAlign)
+                            {
+                                made.Position = P(20, 40);
+                            }
+                        }
+
+                        return made;
+                    }
+
+                    Made(block);
+                    DxfAttributeDefinition moved = Made(db.ModelSpace);
+                    moved.TransformBy(placing);
+
+                    // One held by its middle AutoCAD 2021 places again once mirrored: its EXPLODE at -1, 1 of "V2" tagged MODETAG2
+                    // held at 90 stands at -109.17, not at -70.83 where the mirror takes the first point.
+                    if (justify == DxfAttachmentPoint.BaseMid)
+                    {
+                        moved.Tag = "X";
+                        moved.Tag = "MIDDLETAG";
+                    }
+
+                    expected.Add(moved);
+                }
+
+                void Same(IEnumerable<DxfEntity> parts)
+                {
+                    DxfAttributeDefinition[] got = parts.OfType<DxfAttributeDefinition>().ToArray();
+                    Assert.Equal(expected.Count, got.Length);
+
+                    for (int i = 0; i < got.Length; i++)
+                    {
+                        string which = i.ToString(CultureInfo.InvariantCulture) + " " + expected[i].Justify;
+                        Assert.True(
+                            expected[i].Position.IsEqualTo(got[i].Position, Close),
+                            which + " 10: " + expected[i].Position + " " + got[i].Position
+                        );
+                        Assert.True(
+                            expected[i].AlignmentPoint.IsEqualTo(got[i].AlignmentPoint, Close),
+                            which + " 11: " + expected[i].AlignmentPoint + " " + got[i].AlignmentPoint
+                        );
+                        Assert.Equal(expected[i].Height, got[i].Height, 9);
+                        Assert.Equal(expected[i].WidthFactor, got[i].WidthFactor, 9);
+                    }
+                }
+
+                var before = new HashSet<string>(db.ModelSpace.Select(e => e.Handle));
+                List<DxfEntity> appended = reference
+                    .Explode()
+                    .Select(part =>
+                    {
+                        db.ModelSpace.AppendEntity(part);
+                        return part;
+                    })
+                    .ToList();
+                Same(appended);
+
+                foreach (DxfEntity part in appended)
+                {
+                    part.Erase();
+                }
+
+                // Out of the space into the block and back, as REFEDIT shows and saves: placed then mirrored on the way out, and
+                // mirrored back then placed on the way in, nothing drifts, as AutoCAD 2021's saves move nothing.
+                DxfAttributeDefinition[] kept = block.OfType<DxfAttributeDefinition>().ToArray();
+                GeoTransform3 inverse = placing.Inverse();
+                var again = new DxfBlockTableRecord { Name = "GH_BACK", Origin = P(0, 0) };
+                db.BlockTable.Add(again);
+
+                for (int i = 0; i < kept.Length; i++)
+                {
+                    var shown = (DxfAttributeDefinition)kept[i].TransformedCopy(placing, true, true);
+                    db.ModelSpace.AppendEntity(shown);
+                    var saved = (DxfAttributeDefinition)shown.GetTransformedCopy(inverse);
+                    again.AppendEntity(saved);
+                    string which = i.ToString(CultureInfo.InvariantCulture) + " " + kept[i].Justify;
+                    Assert.True(
+                        kept[i].Position.IsEqualTo(saved.Position, Close),
+                        which + " 10: " + kept[i].Position + " " + saved.Position
+                    );
+                    Assert.True(
+                        kept[i].AlignmentPoint.IsEqualTo(saved.AlignmentPoint, Close),
+                        which + " 11: " + kept[i].AlignmentPoint + " " + saved.AlignmentPoint
+                    );
+                    Assert.Equal(kept[i].Height, saved.Height, 9);
+                    Assert.Equal(kept[i].WidthFactor, saved.WidthFactor, 9);
+                    shown.Erase();
+                }
+
+                reference.ExplodeToOwnerSpace();
+                Same(db.ModelSpace.Where(e => !before.Contains(e.Handle) && !e.IsErased));
+            });
+        }
+
         // ---- attribute definitions in a flip (check F1b) -------------------------------------------------------------------------
 
         [Fact]
