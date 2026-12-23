@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -54,7 +55,9 @@ namespace GeometryHelper.Dxf
         /// hold, a SPLINE into one of R12 or an INSERT the transformation would shear, changes nothing; nor does a drawing whose
         /// model space holds an entity of a type the library has no class for (<see cref="DxfUnknownEntity"/>, as a SHAPE or
         /// a REGION), by any transformation but the identity, nor one holding an OLE2FRAME by one that would turn it. The
-        /// extents of the header grow by the entities where they are moved to. The other drawing is left as it is.
+        /// extents of the header grow by the entities where they are moved to. The other drawing is left as it is. A 3DSOLID,
+        /// REGION, BODY or surface this drawing's version cannot be given is left out and the rest inserted, as a save in that
+        /// version leaves it out; <see cref="CopyWarnings"/> says which.
         /// </para>
         /// </remarks>
         /// <param name="transform">The transformation the entities are moved by.</param>
@@ -73,18 +76,39 @@ namespace GeometryHelper.Dxf
         /// entity of a type the library has no class for; nothing is written then.</exception>
         public void Insert(GeoTransform3 transform, DxfDatabase dataBase, bool preserveSourceDatabase)
         {
+            CopyWarnings = new string[0];
+
             if (transform == null)
             {
                 throw new ArgumentNullException(nameof(transform));
             }
 
             CheckSource(dataBase);
+            DxfFile.CopyLosses begun = File.BeginLosses();
+            File.Losses.LeavesGiven = true;
+            bool done = false;
+
+            try
+            {
+                InsertInto(transform, dataBase);
+                done = true;
+            }
+            finally
+            {
+                File.EndLosses(begun, done);
+            }
+        }
+
+        private void InsertInto(GeoTransform3 transform, DxfDatabase dataBase)
+        {
             bool moved = !DxfOcsTransform.IsIdentity(transform);
             var entities = new List<DxfEntity>(dataBase.ModelSpace);
+            List<DxfBlockTableRecord> taken = ModelAndBlocksToMerge(dataBase);
 
             foreach (DxfEntity entity in entities)
             {
-                if (moved)
+                // A body to be left out is not moved either.
+                if (moved && !IsLeftOut(entity, File))
                 {
                     entity.TransformedCopy(transform, false);
                 }
@@ -161,6 +185,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            File.Losses.Copied(dataBase, taken);
             GeometryHelperLog.Info(
                 "DxfDatabase: a drawing of "
                     + entities.Count.ToString(CultureInfo.InvariantCulture)
@@ -181,7 +206,7 @@ namespace GeometryHelper.Dxf
         /// A drawing of a circle of radius 5 about (20, 0), its base point (20, 0, 0), made the block PLATE, gives this drawing
         /// the block PLATE drawn about (20, 0, 0) with the circle in it; nothing is added to model space. Every entity is checked
         /// before anything is written, as the other <c>Insert</c> checks it, and external references, dynamic blocks and INSERTs
-        /// of blocks the other drawing has not come as that one says; an INSERT of the other's that names the new block, which it
+        /// of blocks the other drawing has not come as that one says, and so are bodies it cannot be given left out; an INSERT of the other's that names the new block, which it
         /// has not, would place that block inside itself, and is refused so.
         /// </remarks>
         /// <param name="blockName">The name of the new block.</param>
@@ -198,6 +223,8 @@ namespace GeometryHelper.Dxf
         /// holding an INSERT of NEWB and the other's model space an INSERT of P, NEWB is not made.</exception>
         public DxfBlockTableRecord Insert(string blockName, DxfDatabase dataBase, bool preserveSourceDatabase)
         {
+            CopyWarnings = new string[0];
+
             if (blockName == null)
             {
                 throw new ArgumentNullException(nameof(blockName));
@@ -227,18 +254,34 @@ namespace GeometryHelper.Dxf
 
             var entities = new List<DxfEntity>(dataBase.ModelSpace);
             var styles = new DxfFile.MlineStyleCopies(true);
-            DxfBlockTableRecord block = CopyIntoBlock(dataBase, entities, blockName, styles, null, () =>
+            List<DxfBlockTableRecord> taken = ModelAndBlocksToMerge(dataBase);
+            DxfFile.CopyLosses begun = File.BeginLosses();
+            File.Losses.LeavesGiven = true;
+            bool done = false;
+            DxfBlockTableRecord block;
+
+            try
             {
-                var made = new DxfBlockTableRecord { Name = blockName, Origin = dataBase.Insbase };
-
-                if (File.Supports(1021))
+                block = CopyIntoBlock(dataBase, entities, blockName, styles, null, () =>
                 {
-                    made.Units = dataBase.Insunits;
-                }
+                    var made = new DxfBlockTableRecord { Name = blockName, Origin = dataBase.Insbase };
 
-                BlockTable.Add(made);
-                return made;
-            });
+                    if (File.Supports(1021))
+                    {
+                        made.Units = dataBase.Insunits;
+                    }
+
+                    BlockTable.Add(made);
+                    return made;
+                });
+                File.Losses.Copied(dataBase, taken);
+                done = true;
+            }
+            finally
+            {
+                File.EndLosses(begun, done);
+            }
+
             GeometryHelperLog.Info(
                 "DxfDatabase: a drawing of "
                     + entities.Count.ToString(CultureInfo.InvariantCulture)
@@ -356,6 +399,16 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < all.Count; i++)
             {
+                // A body this drawing cannot be given is left out of the insert, not checked.
+                if (
+                    all[i] is DxfUnknownEntity body
+                    && DxfUnknownEntity.IsAcisBody(body.DxfName)
+                    && !File.CanTakeBody(body)
+                )
+                {
+                    continue;
+                }
+
                 DxfEntity copy = all[i].Clone();
                 copy.Appending(ModelSpace);
 
@@ -455,6 +508,14 @@ namespace GeometryHelper.Dxf
             }
 
             File.CopyTableRecords(source.File, "DIMSTYLE", Missing(source.DimStyleTable, DimStyleTable));
+        }
+
+        // What an insert takes of the other drawing: its model space, and the blocks to be merged, as they are before it.
+        private List<DxfBlockTableRecord> ModelAndBlocksToMerge(DxfDatabase source)
+        {
+            List<DxfBlockTableRecord> blocks = BlocksToMerge(source);
+            blocks.AddRange(source.BlockTable.Where(block => DxfBlockTableRecord.IsModelName(block.Name)));
+            return blocks;
         }
 
         /// <summary>The named blocks of the other drawing this one has none of the name of: not of a layout, not one AutoCAD names itself, no external reference and none it brought.</summary>

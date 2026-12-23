@@ -865,6 +865,12 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
+                    // A body this drawing cannot be given the data of is not copied, and is said to be left out.
+                    if (DxfUnknownEntity.IsAcisBody(item.Type) && !CanTakeBody((DxfUnknownEntity)DxfEntity.Of(item)))
+                    {
+                        continue;
+                    }
+
                     List<Rec> own = origin.RecordsOf(item);
 
                     // An MTEXT goes into a drawing of R12 as the TEXTs it is written as there.
@@ -995,6 +1001,23 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void CopyBlocks(DxfFile origin, List<DxfFileBlock> blocks)
         {
+            // A copy of its own, as AppendEntity of an INSERT of another drawing is, says what it leaves behind itself.
+            CopyLosses begun = BeginLosses();
+            bool done = false;
+
+            try
+            {
+                CopyBlocksInto(origin, blocks);
+                done = true;
+            }
+            finally
+            {
+                EndLosses(begun, done);
+            }
+        }
+
+        private void CopyBlocksInto(DxfFile origin, List<DxfFileBlock> blocks)
+        {
             HashSet<string> kept = null;
             HashSet<string> now = null;
 
@@ -1013,6 +1036,16 @@ namespace GeometryHelper.Dxf
                 {
                     _anonymousCopies[block] = _blockCopies[block];
                 }
+            }
+
+            if (origin.Database != null)
+            {
+                Losses.Copied(
+                    origin.Database,
+                    blocks
+                        .Where(block => origin.Database.BlockTable.Has(block.Name))
+                        .Select(block => origin.Database.BlockTable[block.Name])
+                );
             }
 
             foreach (DxfFileBlock block in blocks)
@@ -1095,7 +1128,9 @@ namespace GeometryHelper.Dxf
                     }
 
                     // A HATCH keeps the handles of its boundary, which comes with it in the block, to follow its copies.
-                    DxfItem copy = Adopt(made.Items, origin.CopyOf(item, true));
+                    DxfItem copy = DxfUnknownEntity.IsAcisBody(item.Type)
+                        ? AdoptBody(made.Items, item)
+                        : Adopt(made.Items, origin.CopyOf(item, true));
 
                     // Its frame and mask in the form of this drawing's version.
                     if (copy != null && copy.Type == "MTEXT" && DxfEntity.Of(copy) is DxfMText words)
@@ -1144,6 +1179,26 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+        }
+
+        // A body in a block brought is copied as one copied alone is, and added as one: its data turned where this drawing is of
+        // another version, and its SAB put into the data store under its new handle. Copied record by record, it came with
+        // nothing but the GUID of its data, and AutoCAD 2021 had no body to read.
+        private DxfItem AdoptBody(DxfSpace space, DxfItem item)
+        {
+            var body = (DxfUnknownEntity)DxfEntity.Of(item);
+
+            if (!CanTakeBody(body))
+            {
+                Losses.Body(item.Type, body.HasAcisData);
+                return null;
+            }
+
+            var copy = (DxfUnknownEntity)body.Clone();
+            copy.Retarget(Version);
+            copy.Bind(Adopt(space, copy.Item));
+            copy.Appended(false);
+            return copy.Item;
         }
 
         /// <summary>

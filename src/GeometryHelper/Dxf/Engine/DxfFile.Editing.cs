@@ -3756,6 +3756,16 @@ namespace GeometryHelper.Dxf
         {
             Cleanings++;
             HashSet<ulong> gone = _removed;
+
+            // The data of the bodies removed, which no record owns; in any order, each its own record taken out.
+            if (HasSection("ACDSDATA") || _acdsHome != null)
+            {
+                foreach (ulong handle in gone)
+                {
+                    TakeAcisData(handle);
+                }
+            }
+
             int owned = 0;
             int unlisted = 0;
             var left = new List<string>();

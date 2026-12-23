@@ -202,7 +202,8 @@ namespace GeometryHelper.Dxf
         /// with the INSERT, an external reference still, as <see cref="Insert(string, DxfDatabase, bool)"/> brings one, to be
         /// bound in its turn; one overlaid is left out, as a drawing that references this one does not see it. The drawing
         /// given is left as it is: it is copied, and the copy renamed. Every entity is checked before anything is written, as
-        /// <c>Insert</c> checks it.
+        /// <c>Insert</c> checks it, and a body this drawing's version cannot be given is left out as there:
+        /// <see cref="CopyWarnings"/> says which.
         /// </para>
         /// </remarks>
         /// <param name="xrefBlock">The block of the external reference, of this drawing.</param>
@@ -216,6 +217,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the block is erased.</exception>
         public void BindXref(DxfBlockTableRecord xrefBlock, DxfDatabase xrefDatabase, bool insertBind)
         {
+            CopyWarnings = new string[0];
+
             if (xrefBlock == null)
             {
                 throw new ArgumentNullException(nameof(xrefBlock));
@@ -283,20 +286,33 @@ namespace GeometryHelper.Dxf
                 RenameSelfNamedBlock(source, entities, name);
             }
 
-            CopyIntoBlock(
-                source,
-                entities,
-                name,
-                new DxfFile.MlineStyleCopies(false),
-                () => TakeDependents(name, insertBind, renamed),
-                () =>
-                {
-                    File.BringDefinitions(source.File, BroughtDictionaries);
-                    xrefBlock.MakeBound();
-                    xrefBlock.Origin = source.Insbase;
-                    return xrefBlock;
-                }
-            );
+            DxfFile.CopyLosses begun = File.BeginLosses();
+            File.Losses.LeavesGiven = true;
+            bool done = false;
+
+            try
+            {
+                CopyIntoBlock(
+                    source,
+                    entities,
+                    name,
+                    new DxfFile.MlineStyleCopies(false),
+                    () => TakeDependents(name, insertBind, renamed),
+                    () =>
+                    {
+                        File.BringDefinitions(source.File, BroughtDictionaries);
+                        xrefBlock.MakeBound();
+                        xrefBlock.Origin = source.Insbase;
+                        return xrefBlock;
+                    }
+                );
+                done = true;
+            }
+            finally
+            {
+                File.EndLosses(begun, done);
+            }
+
             GeometryHelperLog.Info(
                 "DxfDatabase: the external reference "
                     + name
