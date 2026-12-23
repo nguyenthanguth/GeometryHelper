@@ -35,7 +35,10 @@ namespace GeometryHelper.Dwg
     /// it holds a picture, comes as the section THUMBNAILIMAGE of the DXF, last. The types not read yet (those AutoCAD
     /// 2021's own sample drawings hold are the other objects of dynamic blocks and of associative dimensions; and there are
     /// the proxies) are left out and counted by type in one Debug line of
-    /// <see cref="GeometryHelperLog"/>.
+    /// <see cref="GeometryHelperLog"/>. An object of a class that is not read, such as the <c>VLO-VL_U</c> of
+    /// <c>vlax-ldata-put</c>, is no part of the DXF, but the drawing <see cref="Open(string)"/> gives keeps it, and
+    /// <see cref="DwgWriter"/> writes it again in the version read, or, where the file read is of R2013 or R2018, in either of
+    /// the two; the records of <c>vlax-ldata-put</c> are written in R2010 as well, and from it.
     /// </para>
     /// <para>
     /// The check sums of the file are checked. A wrong one in the file header, the header variables, the classes or the
@@ -169,6 +172,7 @@ namespace GeometryHelper.Dwg
                 out int length,
                 out DxfColor currentColor,
                 out HashSet<ulong> skippedHandles,
+                out List<DwgRawObject> rawObjects,
                 options?.SupportFolders,
                 steps,
                 stop
@@ -180,6 +184,7 @@ namespace GeometryHelper.Dwg
             DxfDatabase database = DxfDatabase.Open(dxf, length, stop);
             database.File.CurrentTrueColor = currentColor;
             database.File.SetSkippedHandles(skippedHandles);
+            database.File.RawObjects = rawObjects;
             steps?.Done();
             return database;
         }
@@ -195,13 +200,14 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, out _, supportFolders, progress, stop);
 
         private static byte[] ToDxfBuffer(
             byte[] file,
             out int length,
             out DxfColor currentColor,
             out HashSet<ulong> skippedHandles,
+            out List<DwgRawObject> rawObjects,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
@@ -214,6 +220,7 @@ namespace GeometryHelper.Dwg
                     out length,
                     out currentColor,
                     out skippedHandles,
+                    out rawObjects,
                     supportFolders,
                     progress,
                     stop
@@ -281,11 +288,13 @@ namespace GeometryHelper.Dwg
                 out int length,
                 out DxfColor currentColor,
                 out HashSet<ulong> skippedHandles,
+                out List<DwgRawObject> rawObjects,
                 options?.SupportFolders
             );
             DxfDatabase database = DxfDatabase.Open(dxf, length);
             database.File.CurrentTrueColor = currentColor;
             database.File.SetSkippedHandles(skippedHandles);
+            database.File.RawObjects = rawObjects;
             return database;
         }
 

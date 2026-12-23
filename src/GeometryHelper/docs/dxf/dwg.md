@@ -287,6 +287,26 @@ of DXF are not in the DWG; the reader gives them from the head and the compound 
 of AutoCAD 2010 with 17 bitmaps pasted (frames of 0.4 to 6 MB each) gives 17 frames of the kind Static, each with its picture.
 The extended data AutoCAD keeps beside the object (OLEBEGIN to OLEEND) is read and written as that of any entity. The
 OLEFRAME of AutoCAD R13 (type 0x2B, an object of OLE 1) is still left out.
+
+## Objects of classes not read
+
+An object of a class that is not read, such as the `VLO-VL_U` `vlax-ldata-put` writes or the object of an application that
+is not loaded, is no part of the DXF of the drawing, but a drawing opened by `DwgReader.Open` keeps it as the file holds it,
+and `DwgWriter` writes it again: its handle, owner, reactors, extension dictionary and extended data, and the data of its
+class bit for bit. The handles of a drawing do not change from reading to writing, so the handles within those bits name the
+same objects.
+
+It is written in a file of the version read, and one of R2013 or R2018 in either of the two. R2010 lays several classes out
+otherwise, so an object does not cross between it and the later two; the records of `vlax-ldata-put` are the same in all
+three and do. In any other version it is left out and counted in the writer's Warn line. It is left out as well where its
+owner is left out or gone, where the dictionary that owned it no longer names it (a line erased takes the records of its
+extension dictionary with it), and where it holds an object that is not written by a hard handle: the history of a solid
+goes so where its evaluation graph is not written.
+
+Not kept are entities of such classes, the proxy objects of AutoCAD's own type, an object whose data lie in the data store of
+R2013, and the indexes of layers and of space (LAYER_INDEX, SPATIAL_INDEX), which AutoCAD makes again. A save to DXF does
+not hold the objects, and a copy of entities or blocks into another drawing does not take them.
+
 ## What is not read yet
 
 A type that is not read is left out, with what it owns, and counted: one Debug line of

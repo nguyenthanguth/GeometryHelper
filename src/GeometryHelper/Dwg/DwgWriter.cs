@@ -293,6 +293,13 @@ namespace GeometryHelper.Dwg
 
         private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)
         {
+            DwgDrawing drawing = RecordsOf(file, named, steps);
+            drawing.AddRawObjects(file.RawObjects);
+            return drawing;
+        }
+
+        private static DwgDrawing RecordsOf(DxfFile file, string named, ProgressSteps steps)
+        {
             int source = DxfVersions.Number(file.CurrentVersion());
             int target = DxfVersions.Number(named);
 

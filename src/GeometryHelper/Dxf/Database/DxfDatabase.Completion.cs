@@ -8,24 +8,22 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The drawing's file as it is saved when it holds tables or table styles written in this session that AutoCAD 2021 would
         /// have to build the round trip of when it reads the file, or embedded multiline attributes downgraded for pre-R2018
-        /// (<c>AC1015</c> to <c>AC1027</c>) DXF: a copy of the file with those adjustments applied. The drawing itself is not
+        /// (<c>AC1015</c> to <c>AC1027</c>) DXF, or whose extended data names an application the table of applications does not
+        /// list: a copy of the file with those adjustments applied. The drawing itself is not
         /// changed. Null (cached per <c>EditCount</c> and target version) where nothing needs to be adjusted; dictionary
-        /// entries and persistent reactors pointing at unread DWG handles are left out as the file is written.
+        /// entries and persistent reactors pointing at unread DWG handles are left out as the file is written. A step of an undo
+        /// list (<paramref name="forState"/>) is read back by the library alone: the pointers to the objects kept as the DWG
+        /// holds them stay, and no application is added.
         /// </summary>
-        private DxfFile Completed(int target = 0)
+        private DxfFile Completed(int target = 0, bool forState = false)
         {
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
-            bool needTables = File.Supports(1021);
+            bool needTables = effectiveTarget != DxfVersions.R12 && File.Supports(1021);
             bool mayNeedMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032;
-
-            if (!needTables && !mayNeedMlatt)
-            {
-                return null;
-            }
 
             // A drawing saved again as it stands (to another version, say) is completed once: what was made is kept, weakly, for as
             // long as the file has had no change since.
-            if (_completedAt == File.EditCount && _completedTarget == effectiveTarget)
+            if (_completedAt == File.EditCount && _completedTarget == (forState ? -effectiveTarget : effectiveTarget))
             {
                 if (_completedFile == null)
                 {
@@ -39,11 +37,12 @@ namespace GeometryHelper.Dxf
             }
 
             bool needMlatt = mayNeedMlatt && File.HasEmbeddedMTextAttribute();
+            List<string> applications = forState ? null : File.UnregisteredApplications();
 
-            if (!needTables && !needMlatt)
+            if (!needTables && !needMlatt && applications == null)
             {
                 _completedAt = File.EditCount;
-                _completedTarget = effectiveTarget;
+                _completedTarget = forState ? -effectiveTarget : effectiveTarget;
                 _completedFile = null;
                 return null;
             }
@@ -53,9 +52,8 @@ namespace GeometryHelper.Dxf
             if (needMlatt)
             {
                 DxfFile source = made ?? File;
-                string text = File.HasSkippedHandles
-                    ? source.ToTextWithoutSkipped(File.SkippedHandles)
-                    : source.ToText();
+                HashSet<ulong> left = forState ? File.SkippedNotKept : File.SkippedHandles;
+                string text = left != null && left.Count > 0 ? source.ToTextWithoutSkipped(left) : source.ToText();
                 byte[] converted = DxfVersionConverter.ConvertToBytes(
                     text,
                     effectiveTarget,
@@ -68,8 +66,20 @@ namespace GeometryHelper.Dxf
                 made = converted != null ? DxfFile.OpenText(converted, convertedLength) : DxfFile.Parse(convertedText);
             }
 
+            // An application that extended data names and the table of applications lacks gets its record, as AutoCAD's AUDIT
+            // gives it one: AutoCAD 2021 refuses the file without ("Invalid application name in 1001 group").
+            if (applications != null)
+            {
+                made = made ?? File.CopyFromBytes() ?? DxfFile.Parse(File.ToText());
+
+                foreach (string application in applications)
+                {
+                    made.EnsureApplication(application);
+                }
+            }
+
             _completedAt = File.EditCount;
-            _completedTarget = effectiveTarget;
+            _completedTarget = forState ? -effectiveTarget : effectiveTarget;
             _completedFile = made == null ? null : new WeakReference<DxfFile>(made);
             return made;
         }
