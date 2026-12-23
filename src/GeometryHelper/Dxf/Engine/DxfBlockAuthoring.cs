@@ -145,6 +145,12 @@ namespace GeometryHelper.Dxf
         /// <summary>An action's angle offset in radians (move, stretch, polar stretch); nought for none.</summary>
         public double AngleOffset { get; internal set; }
 
+        /// <summary>Whether a move or a stretch takes its move along x from its parameter's base point (BaseXDelta), not from its end point.</summary>
+        internal bool FollowsBaseX { get; set; }
+
+        /// <summary>The same along y (BaseYDelta).</summary>
+        internal bool FollowsBaseY { get; set; }
+
         /// <summary>An array action's distance between rows (140), nought for none.</summary>
         public double RowSpacing { get; internal set; }
 
@@ -281,7 +287,7 @@ namespace GeometryHelper.Dxf
             }
             else
             {
-                ReadAction(element, groups);
+                ReadAction(element, node);
             }
 
             IReadOnlyList<DxfTypedValue> environ = DxfDBObject.OfObject(node).GetXDataForApplication("ACAUTHENVIRON");
@@ -535,21 +541,14 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private static void ReadAction(DxfBlockElement element, IReadOnlyList<DxfTypedValue> groups)
+        private static void ReadAction(DxfBlockElement element, DxfItem node)
         {
+            IReadOnlyList<DxfTypedValue> groups = node.Groups;
             List<DxfTypedValue> head = DxfDynamicProperties.Section(groups, "AcDbBlockAction");
             element.At = PointOf(head, 1010);
-            var acted = new List<string>();
 
-            foreach (DxfTypedValue group in head)
-            {
-                if (group.TypeCode == 330)
-                {
-                    acted.Add(group.Value?.Trim());
-                }
-            }
-
-            element.Entities = acted;
+            // A flip holds the grips and actions it carries beside its entities; they are not counted.
+            element.Entities = DxfDynamicBlockWriter.EntitiesOf(node.File, node);
 
             // The parameter an action follows is the node of the first connection (92), in the section of its kind or, for a scale
             // and a rotate, of the base it has (AcDbBlockActionWithBasePt).
@@ -582,9 +581,9 @@ namespace GeometryHelper.Dxf
             {
                 string parameter = DxfDynamicProperties.Text(DxfDynamicProperties.Section(groups, own), 92)?.Trim();
 
-                if (int.TryParse(parameter, NumberStyles.Integer, CultureInfo.InvariantCulture, out int node))
+                if (int.TryParse(parameter, NumberStyles.Integer, CultureInfo.InvariantCulture, out int followed))
                 {
-                    element.ParameterNode = node;
+                    element.ParameterNode = followed;
                 }
             }
 
@@ -596,6 +595,8 @@ namespace GeometryHelper.Dxf
                     List<DxfTypedValue> section = DxfDynamicProperties.Section(groups, own);
                     element.Multiplier = Number(DxfDynamicProperties.Text(section, 140), 1.0);
                     element.AngleOffset = Number(DxfDynamicProperties.Text(section, 141));
+                    element.FollowsBaseX = DxfDynamicProperties.Text(section, 301)?.Trim() == "BaseXDelta";
+                    element.FollowsBaseY = DxfDynamicProperties.Text(section, 302)?.Trim() == "BaseYDelta";
 
                     if (element.Kind == DxfBlockElementKind.Stretch)
                     {
@@ -948,8 +949,17 @@ namespace GeometryHelper.Dxf
             Set(element.Item, "AcDbBlockParameter", 280, show ? "1" : "0");
 
         /// <summary>Sets whether the parameter's actions work when another action edits it (281).</summary>
-        internal static void SetChainActions(DxfBlockElement element, bool chain) =>
+        /// <exception cref="NotSupportedException">Thrown when it is turned on for a parameter, other than a flip parameter, that a
+        /// flip holds (<see cref="DxfBlockTableRecord.Chainable"/>); nothing is changed then.</exception>
+        internal static void SetChainActions(DxfBlockElement element, bool chain)
+        {
+            if (chain && element.Kind != DxfBlockElementKind.Flip)
+            {
+                element.Block.Chainable(element.Node, element.Labels.Count > 0 ? element.Labels[0] : element.Name);
+            }
+
             Set(element.Item, "AcDbBlockParameter", 281, chain ? "1" : "0");
+        }
 
         /// <summary>Sets an action's distance multiplier.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number is not finite.</exception>
@@ -975,9 +985,12 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Sets an action's angle offset in radians.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number is not finite.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the offset would turn a move or a stretch off the reflection
+        /// line of a flip of a part of what it works on (<see cref="DxfBlockTableRecord.Offsettable"/>); nothing is changed then.</exception>
         internal static void SetAngleOffset(DxfBlockElement element, double offset)
         {
             Guard.Finite(offset, nameof(offset), "The angle offset of an action is a finite number.");
+            element.Block.Offsettable(element.Node, offset);
 
             switch (element.Kind)
             {
@@ -993,6 +1006,42 @@ namespace GeometryHelper.Dxf
                 default:
                     throw new NotSupportedException("The action has no angle offset.");
             }
+        }
+
+        /// <summary>
+        /// Sets the point of its parameter a move or a stretch follows, one point for x and one for y: both of the end point
+        /// (as an action is added), both of the base point (the start point of a linear or polar parameter), or one of each,
+        /// which is a corner of an XY parameter.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the action is no move or stretch, its parameter is not linear, polar
+        /// or XY, or one of each is asked of a parameter that is not XY.</exception>
+        internal static void SetFollowedPoint(DxfBlockElement element, bool baseX, bool baseY)
+        {
+            string section =
+                element.Kind == DxfBlockElementKind.Move ? "AcDbBlockMoveAction"
+                : element.Kind == DxfBlockElementKind.Stretch ? "AcDbBlockStretchAction"
+                : throw new NotSupportedException("Only a move and a stretch follow a point of their parameter.");
+            DxfBlockElement parameter = Elements(element.Block).Find(e => e.Node == element.ParameterNode);
+
+            if (
+                parameter == null
+                || (
+                    parameter.Kind != DxfBlockElementKind.Linear
+                    && parameter.Kind != DxfBlockElementKind.Polar
+                    && parameter.Kind != DxfBlockElementKind.XY
+                )
+                || (baseX != baseY && parameter.Kind != DxfBlockElementKind.XY)
+            )
+            {
+                throw new NotSupportedException(
+                    "An action follows the base point of a linear, a polar or an XY parameter, and a corner of an XY parameter alone."
+                );
+            }
+
+            Set(element.Item, section, 301, baseX ? "BaseXDelta" : "EndXDelta");
+            Set(element.Item, section, 302, baseY ? "BaseYDelta" : "EndYDelta");
+            element.FollowsBaseX = baseX;
+            element.FollowsBaseY = baseY;
         }
 
         /// <summary>Sets an array action's distance between columns (141), and between rows (140), each above the point tolerance or nought for none.</summary>

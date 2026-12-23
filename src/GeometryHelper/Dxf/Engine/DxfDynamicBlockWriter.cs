@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -303,7 +304,7 @@ namespace GeometryHelper.Dxf
                 b.Group(308, "Flipped");
                 Point(b, 1012, endPoint);
                 b.Group(309, "UpdatedFlip");
-                b.Group(96, "2");
+                b.Group(96, Int(p + 1)); // the grip's node, as AutoCAD 2021 wrote 27 and 50 for the flips of its Door sample
             });
 
             Environ(parameter, endPoint);
@@ -576,12 +577,14 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal static void AddPolarStretch(
             DxfBlockPolarParameter parameter,
-            GeoPoint2 low,
-            GeoPoint2 high,
+            IReadOnlyList<GeoPoint2> frame,
             List<KeyValuePair<DxfEntity, List<int>>> held,
             List<DxfEntity> turned
         )
         {
+            // Two points are a rectangle's corners, high then low; more are a crossing polygon's.
+            var low = new GeoPoint2(frame.Min(p => p.X), frame.Min(p => p.Y));
+            var high = new GeoPoint2(frame.Max(p => p.X), frame.Max(p => p.Y));
             Graph graph = Graph.Of(parameter.Block);
             Known(graph, parameter.Block, parameter.Node, parameter.DistanceName);
             int s = graph.NextId;
@@ -611,11 +614,14 @@ namespace GeometryHelper.Dxf
                 b.Group(305, "UpdatedBase");
                 b.Group(97, Int(p));
                 b.Group(306, "UpdatedEnd");
-                b.Group(73, "2");
-                b.Group(1011, Real(high.X));
-                b.Group(1021, Real(high.Y));
-                b.Group(1011, Real(low.X));
-                b.Group(1021, Real(low.Y));
+                b.Group(73, Int(frame.Count));
+
+                foreach (GeoPoint2 point in frame)
+                {
+                    b.Group(1011, Real(point.X));
+                    b.Group(1021, Real(point.Y));
+                }
+
                 b.Group(72, Int(turned.Count));
                 turned.ForEach(e => b.Group(331, e.Handle));
                 b.Group(74, Int(held.Count));
@@ -648,13 +654,15 @@ namespace GeometryHelper.Dxf
             DxfBlockTableRecord block,
             int node,
             string name,
-            GeoPoint2 low,
-            GeoPoint2 high,
+            IReadOnlyList<GeoPoint2> frame,
             List<KeyValuePair<DxfEntity, List<int>>> held,
             double multiplier,
             double angle
         )
         {
+            // Two points are a rectangle's corners, low then high; more are a crossing polygon's.
+            var low = new GeoPoint2(frame.Min(p => p.X), frame.Min(p => p.Y));
+            var high = new GeoPoint2(frame.Max(p => p.X), frame.Max(p => p.Y));
             Graph graph = Graph.Of(block);
             Known(graph, block, node, name);
             DxfFile file = graph.File;
@@ -678,11 +686,14 @@ namespace GeometryHelper.Dxf
                 b.Group(301, "EndXDelta");
                 b.Group(93, Int(node));
                 b.Group(302, "EndYDelta");
-                b.Group(72, "2");
-                b.Group(1011, Real(low.X));
-                b.Group(1021, Real(low.Y));
-                b.Group(1011, Real(high.X));
-                b.Group(1021, Real(high.Y));
+                b.Group(72, Int(frame.Count));
+
+                foreach (GeoPoint2 point in frame)
+                {
+                    b.Group(1011, Real(point.X));
+                    b.Group(1021, Real(point.Y));
+                }
+
                 b.Group(73, Int(held.Count));
 
                 foreach (KeyValuePair<DxfEntity, List<int>> entity in held)
@@ -1277,6 +1288,8 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            graph.Uncarry(doomed, handles);
+
             foreach (int id in doomed)
             {
                 graph.Remove(id);
@@ -1527,6 +1540,301 @@ namespace GeometryHelper.Dxf
             return handles;
         }
 
+        /// <summary>An action of a block as a flip is checked against it: see <see cref="Actions"/>.</summary>
+        internal sealed class Acting
+        {
+            /// <summary>Its node id.</summary>
+            internal int Node { get; set; }
+
+            /// <summary>"move", "stretch", "scale", "turn", "flip", "lookup", else the action's type.</summary>
+            internal string What { get; set; }
+
+            /// <summary>The node id of the parameter it follows.</summary>
+            internal int Parameter { get; set; }
+
+            /// <summary>The handles of the entities it works on.</summary>
+            internal List<string> Entities { get; set; }
+
+            /// <summary>The angle offset of a move and a stretch, in radians.</summary>
+            internal double Angle { get; set; }
+
+            /// <summary>Of a stretch, the handles of the entities it holds by one point (an arc by one end).</summary>
+            internal List<string> Single { get; } = new List<string>();
+        }
+
+        /// <summary>Whether a flip action of the block lists the node of that id among what it holds (91).</summary>
+        internal static bool HeldByAFlip(DxfBlockTableRecord block, int node)
+        {
+            string id = Int(node);
+            return Nodes(block)
+                .Any(n =>
+                    n.Type == "BLOCKFLIPACTION"
+                    && DxfDynamicProperties
+                        .Section(n.Groups, "AcDbBlockAction")
+                        .Any(g => g.TypeCode == 91 && g.Value?.Trim() == id)
+                );
+        }
+
+        /// <summary>The actions of a block, in the order of the graph; read without writing anything.</summary>
+        internal static List<Acting> Actions(DxfBlockTableRecord block)
+        {
+            var found = new List<Acting>();
+
+            foreach (DxfItem node in Nodes(block))
+            {
+                if (!node.Type.EndsWith("ACTION", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string what = node.Type;
+                string own = null;
+
+                switch (node.Type)
+                {
+                    case "BLOCKMOVEACTION":
+                        what = "move";
+                        own = "AcDbBlockMoveAction";
+                        break;
+                    case "BLOCKSTRETCHACTION":
+                        what = "stretch";
+                        own = "AcDbBlockStretchAction";
+                        break;
+                    case "BLOCKSCALEACTION":
+                        what = "scale";
+                        break;
+                    case "BLOCKROTATEACTION":
+                        what = "turn";
+                        break;
+                    case "BLOCKFLIPACTION":
+                        what = "flip";
+                        break;
+                    case "BLOCKLOOKUPACTION":
+                        what = "lookup";
+                        break;
+                }
+
+                double angle = 0.0;
+
+                if (own != null)
+                {
+                    double.TryParse(
+                        DxfDynamicProperties.Text(DxfDynamicProperties.Section(node.Groups, own), 141)?.Trim(),
+                        NumberStyles.Float,
+                        CultureInfo.InvariantCulture,
+                        out angle
+                    );
+                }
+
+                var acting = new Acting
+                {
+                    Node = NodeId(node),
+                    What = what,
+                    Parameter = Graph.ParameterOf(node),
+                    Entities = EntitiesOf(block.File, node),
+                    Angle = angle,
+                };
+
+                if (what == "stretch")
+                {
+                    // Each entity held (331) is followed by the count of its points (74).
+                    string handle = null;
+
+                    foreach (DxfTypedValue group in DxfDynamicProperties.Section(node.Groups, own))
+                    {
+                        if (group.TypeCode == 331)
+                        {
+                            handle = group.Value?.Trim();
+                        }
+                        else if (group.TypeCode == 74 && handle != null && group.Value?.Trim() == "1")
+                        {
+                            acting.Single.Add(handle);
+                        }
+                    }
+                }
+
+                found.Add(acting);
+            }
+
+            return found;
+        }
+
+        /// <summary>The handles of the entities an action holds: its 330s but those of the graph's objects.</summary>
+        internal static List<string> EntitiesOf(DxfFile file, DxfItem action)
+        {
+            var found = new List<string>();
+
+            foreach (DxfTypedValue group in DxfDynamicProperties.Section(action.Groups, "AcDbBlockAction"))
+            {
+                if (group.TypeCode == 330 && file.ObjectItem(group.Value?.Trim()) == null)
+                {
+                    found.Add(group.Value?.Trim());
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        /// Whether what an action of a block does gives one result before and after the flip of a flip parameter, both told by
+        /// their node ids, the other being another flip parameter where <paramref name="what"/> is "flip"; see
+        /// <see cref="Commutes(GeoTransform3, string, GeoPoint3, GeoVector3?, double)"/>. Read without writing anything.
+        /// </summary>
+        internal static bool Commutes(DxfBlockTableRecord block, int flip, string what, int parameter, double angle)
+        {
+            GeoTransform3 mirror = null,
+                other = null;
+            GeoPoint3 basePoint = default(GeoPoint3);
+            GeoVector3? along = null;
+
+            foreach (DxfItem node in Nodes(block))
+            {
+                int id = NodeId(node);
+
+                if (id != flip && id != parameter)
+                {
+                    continue;
+                }
+
+                List<DxfTypedValue> two = DxfDynamicProperties.Section(node.Groups, "AcDbBlock2PtParameter");
+                double[] from = DxfDynamicProperties.PointOf(two, 1010);
+                double[] end = DxfDynamicProperties.PointOf(two, 1011);
+
+                if (from == null || end == null)
+                {
+                    continue;
+                }
+
+                var first = new GeoPoint3(from[0], from[1], from[2]);
+                var second = new GeoPoint3(end[0], end[1], end[2]);
+
+                if (id == flip)
+                {
+                    mirror = Mirror(first, second);
+                }
+                else
+                {
+                    basePoint = first;
+                    along = node.Type == "BLOCKLINEARPARAMETER" ? first.GetVectorTo(second) : (GeoVector3?)null;
+                    other = node.Type == "BLOCKFLIPPARAMETER" ? Mirror(first, second) : null;
+                }
+            }
+
+            if (mirror == null)
+            {
+                return false;
+            }
+
+            return what == "flip"
+                ? other != null && Commute(mirror, other)
+                : Commutes(mirror, what, basePoint, along, angle);
+        }
+
+        /// <summary>
+        /// Whether what an action does, at any value of its parameter, gives one result before and after a mirror: worked out
+        /// from the matrices of the changes it can make. A move and a stretch translate, along the direction of a linear
+        /// parameter (<paramref name="along"/>) turned by the angle offset, or anywhere in the plane for another parameter (no
+        /// <paramref name="along"/>); a scale scales about the parameter's base point; a rotate turns about it. So a move along
+        /// the reflection line and a scale about a point on it commute, and a rotate, a polar stretch and an array do not.
+        /// </summary>
+        internal static bool Commutes(
+            GeoTransform3 mirror,
+            string what,
+            GeoPoint3 basePoint,
+            GeoVector3? along,
+            double angle
+        )
+        {
+            // A length a rounding of the direction shows at: the changes are compared as points of the drawing are.
+            const double reach = 1000.0;
+
+            switch (what)
+            {
+                case "move":
+                case "stretch":
+                    if (along.HasValue && along.Value.Length > Tolerance.Default.EqualPoint)
+                    {
+                        GeoVector3 u = along.Value.Multiply(reach / along.Value.Length);
+                        double cos = Math.Cos(angle),
+                            sin = Math.Sin(angle);
+                        return Commute(
+                            mirror,
+                            GeoTransform3.Translation(new GeoVector3(u.X * cos - u.Y * sin, u.X * sin + u.Y * cos, 0.0))
+                        );
+                    }
+
+                    return Commute(mirror, GeoTransform3.Translation(new GeoVector3(reach, 0.0, 0.0)))
+                        && Commute(mirror, GeoTransform3.Translation(new GeoVector3(0.0, reach, 0.0)));
+                case "scale":
+                    return Commute(mirror, GeoTransform3.Scaling(basePoint, 2.0));
+                case "turn":
+                    return Commute(mirror, GeoTransform3.RotationAxis(basePoint, new GeoVector3(0.0, 0.0, 1.0), 1.0));
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>The mirror about the line through two points, upright on the block's plane.</summary>
+        internal static GeoTransform3 Mirror(GeoPoint3 from, GeoPoint3 to)
+        {
+            GeoVector3 along = from.GetVectorTo(to);
+            return GeoTransform3.Mirror(new GeoPlane3(from, new GeoVector3(-along.Y, along.X, 0.0)));
+        }
+
+        private static bool Commute(GeoTransform3 first, GeoTransform3 second) =>
+            first.Multiply(second).IsEqualTo(second.Multiply(first), Tolerance.Default);
+
+        /// <summary>The node id of an object of the evaluation graph; -1 where it has none.</summary>
+        private static int NodeId(DxfItem node) =>
+            int.TryParse(
+                DxfDynamicProperties.Text(DxfDynamicProperties.Section(node.Groups, "AcDbEvalExpr"), 90)?.Trim(),
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out int id
+            )
+                ? id
+                : -1;
+
+        /// <summary>The direction of a flip parameter's reflection line along x and y; null where its points cannot be read.</summary>
+        private static GeoVector3? Along(DxfItem parameter)
+        {
+            List<DxfTypedValue> own = DxfDynamicProperties.Section(parameter.Groups, "AcDbBlock2PtParameter");
+            double[] from = DxfDynamicProperties.PointOf(own, 1010);
+            double[] end = DxfDynamicProperties.PointOf(own, 1011);
+            return from == null || end == null
+                ? (GeoVector3?)null
+                : new GeoVector3(end[0] - from[0], end[1] - from[1], 0.0);
+        }
+
+        private static bool Square(GeoVector3? a, GeoVector3? b) =>
+            a.HasValue
+            && b.HasValue
+            && Math.Abs(a.Value.X * b.Value.X + a.Value.Y * b.Value.Y)
+                <= Tolerance.Default.EqualVector * a.Value.Length * b.Value.Length;
+
+        /// <summary>The objects of the nodes of a block's evaluation graph, read without writing anything.</summary>
+        private static IEnumerable<DxfItem> Nodes(DxfBlockTableRecord block)
+        {
+            DxfDBDictionary dictionary = block.ExtensionDictionary;
+            DxfItem item =
+                dictionary != null && dictionary.Contains("ACAD_ENHANCEDBLOCK")
+                    ? dictionary.GetAt("ACAD_ENHANCEDBLOCK")?.Item
+                    : null;
+
+            if (item == null || item.Type != "ACAD_EVALUATION_GRAPH")
+            {
+                yield break;
+            }
+
+            foreach (DxfTypedValue group in item.Groups)
+            {
+                if (group.TypeCode == 360 && item.File.ObjectItem(group.Value) is DxfItem node)
+                {
+                    yield return node;
+                }
+            }
+        }
+
         /// <summary>Whether the evaluation graph of a block holds a node of a type, read without writing anything.</summary>
         private static bool Has(DxfBlockTableRecord block, string type) => Has(block, t => t == type);
 
@@ -1774,6 +2082,7 @@ namespace GeometryHelper.Dxf
             private readonly HashSet<string> _names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             private int _last;
             private int _read; // how many nodes the record held when read
+            private Dictionary<int, Carrying> _carried; // what the rule of CarryInFlips gave each flip action when read
 
             private Graph(DxfFile file, DxfItem item)
             {
@@ -1839,6 +2148,7 @@ namespace GeometryHelper.Dxf
                 Tag(block);
                 var graph = new Graph(file, item);
                 graph.Read();
+                graph._carried = graph.Carries();
 
                 // A graph made anew for a block whose graph was taken out goes on above the nodes its INSERTs still hold values of.
                 if (graph._nodes.Count == 0 && graph._last == 0)
@@ -2010,6 +2320,21 @@ namespace GeometryHelper.Dxf
                     _read--;
                 }
 
+                Unlink(edge => edge[2] == at || edge[3] == at);
+
+                foreach (int[] edge in _edges)
+                {
+                    edge[2] -= edge[2] > at ? 1 : 0;
+                    edge[3] -= edge[3] > at ? 1 : 0;
+                }
+            }
+
+            /// <summary>Takes the edges from one node to another, by their places in the graph, out of it.</summary>
+            private void Unlink(int from, int to) => Unlink(edge => edge[2] == from && edge[3] == to);
+
+            /// <summary>Takes the edges the test picks out of the graph, the links of the others to their pairs kept.</summary>
+            private void Unlink(Predicate<int[]> doomed)
+            {
                 var kept = new List<int[]>();
                 var moved = new int[_edges.Count];
 
@@ -2017,7 +2342,7 @@ namespace GeometryHelper.Dxf
                 {
                     int[] edge = _edges[k];
 
-                    if (edge[2] == at || edge[3] == at)
+                    if (doomed(edge))
                     {
                         moved[k] = -1;
                         continue;
@@ -2029,8 +2354,6 @@ namespace GeometryHelper.Dxf
 
                 foreach (int[] edge in kept)
                 {
-                    edge[2] -= edge[2] > at ? 1 : 0;
-                    edge[3] -= edge[3] > at ? 1 : 0;
                     edge[4] = edge[4] >= 0 ? moved[edge[4]] : -1;
                 }
 
@@ -2156,6 +2479,7 @@ namespace GeometryHelper.Dxf
             /// <summary>Writes the record anew after its subclass marker: the last id given, twice, then the nodes and the edges.</summary>
             internal void Write()
             {
+                CarryInFlips();
                 List<DxfTypedValue> groups = File.TailOf(_item, 0);
                 int from = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbEvalGraph") + 1;
                 var written = new List<KeyValuePair<int, string>>();
@@ -2198,6 +2522,354 @@ namespace GeometryHelper.Dxf
 
                 File.ReplaceTail(_item, from, written);
                 ListInStates();
+            }
+
+            /// <summary>What goes over with a flip: the node ids of the parameters and of the actions.</summary>
+            private sealed class Carrying
+            {
+                internal List<int> Parameters { get; } = new List<int>();
+
+                internal List<int> Actions { get; } = new List<int>();
+
+                /// <summary>The parameters the flip cannot hold: an action of theirs works on an entity it leaves.</summary>
+                internal HashSet<int> Left { get; } = new HashSet<int>();
+            }
+
+            /// <summary>
+            /// Gives each flip action what goes over with the entities it mirrors, as AutoCAD 2021 wrote the flips of its Door
+            /// sample: the parameters all of whose actions have all their entities among the flip's, those actions, and the
+            /// parameters' grips. The node ids of the parameters and actions are listed after the count 70 (91), their objects and
+            /// the grips among what the flip works on (330), and an edge leads from the flip to each action, so that the action is
+            /// worked before the flip. Without them AutoCAD 2021 stretched a flipped panel from where its last flip left it. An
+            /// action of a parameter the flip cannot hold is not listed either: AutoCAD 2021 mirrored the angle offset of one
+            /// that was, and not the parameter's change it turns (check df1). A flip holds another flip parameter where it
+            /// mirrors all that one's flip does and the two lines cross at a right angle. Only what an edit changes is written: a
+            /// flip AutoCAD made keeps what it was given in BEDIT where the block is edited elsewhere.
+            /// </summary>
+            private void CarryInFlips()
+            {
+                Dictionary<int, Carrying> now = Carries();
+
+                for (int f = 0; f < _nodes.Count; f++)
+                {
+                    int id = _nodes[f][1];
+
+                    if (!now.TryGetValue(id, out Carrying carrying))
+                    {
+                        continue;
+                    }
+
+                    if (!_carried.TryGetValue(id, out Carrying before))
+                    {
+                        before = new Carrying();
+                    }
+
+                    Carry(
+                        f,
+                        carrying.Parameters.FindAll(p => !before.Parameters.Contains(p)),
+                        carrying.Actions.FindAll(a => !before.Actions.Contains(a)),
+                        before.Parameters.FindAll(carrying.Left.Contains),
+                        before.Actions.FindAll(a => !carrying.Actions.Contains(a))
+                    );
+                }
+
+                _carried = now;
+            }
+
+            /// <summary>What the rule of <see cref="CarryInFlips"/> gives each flip action of the graph as it stands, by the flip's node id.</summary>
+            private Dictionary<int, Carrying> Carries()
+            {
+                var found = new Dictionary<int, Carrying>();
+                var nodes = new List<DxfItem>();
+                _handles.ForEach(h => nodes.Add(File.ObjectItem(h)));
+
+                for (int f = 0; f < nodes.Count; f++)
+                {
+                    if (nodes[f]?.Type != "BLOCKFLIPACTION")
+                    {
+                        continue;
+                    }
+
+                    var flipped = new HashSet<string>(EntitiesOf(File, nodes[f]), StringComparer.OrdinalIgnoreCase);
+                    int own = ParameterOf(nodes[f]);
+                    var carrying = new Carrying();
+
+                    // The parameters whose actions the flip holds, and those with an action it does not hold.
+                    var held = new List<int>();
+                    HashSet<int> left = carrying.Left;
+                    var actions = new List<KeyValuePair<int, int>>(); // the action's node, its parameter
+
+                    for (int a = 0; a < nodes.Count; a++)
+                    {
+                        string type = nodes[a]?.Type ?? string.Empty;
+
+                        if (!type.EndsWith("ACTION", StringComparison.Ordinal) || type == "BLOCKLOOKUPACTION" || a == f)
+                        {
+                            continue;
+                        }
+
+                        List<string> acted = EntitiesOf(File, nodes[a]);
+                        int parameter = ParameterOf(nodes[a]);
+                        bool all = acted.Count > 0 && acted.TrueForAll(flipped.Contains);
+
+                        if (type == "BLOCKFLIPACTION")
+                        {
+                            if (all && parameter != own && Square(own, parameter) && !held.Contains(parameter))
+                            {
+                                held.Add(parameter);
+                            }
+                        }
+                        else if (all)
+                        {
+                            actions.Add(new KeyValuePair<int, int>(_nodes[a][1], parameter));
+
+                            if (!held.Contains(parameter))
+                            {
+                                held.Add(parameter);
+                            }
+                        }
+                        else
+                        {
+                            left.Add(parameter);
+                        }
+                    }
+
+                    held.RemoveAll(left.Contains);
+                    carrying.Parameters.AddRange(held);
+                    actions.ForEach(a =>
+                    {
+                        if (!left.Contains(a.Value))
+                        {
+                            carrying.Actions.Add(a.Key);
+                        }
+                    });
+                    found[_nodes[f][1]] = carrying;
+                }
+
+                return found;
+            }
+
+            /// <summary>
+            /// Writes into a flip action's record the parameters and actions it now holds, by their node ids, that it does not
+            /// list yet, with the edges to the actions, and takes off those it holds no more.
+            /// </summary>
+            private void Carry(
+                int flip,
+                List<int> parameters,
+                List<int> actions,
+                List<int> droppedParameters,
+                List<int> droppedActions
+            )
+            {
+                DxfItem record = File.ObjectItem(_handles[flip]);
+                List<DxfTypedValue> groups = File.TailOf(record, 0);
+                int from = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlockAction");
+                int to = groups.FindIndex(from + 1, g => g.TypeCode == 1010);
+
+                if (from < 0 || to < 0)
+                {
+                    return;
+                }
+
+                List<DxfTypedValue> head = groups.GetRange(from, to - from);
+                List<string> ids = head.FindAll(g => g.TypeCode == 91).ConvertAll(g => g.Value?.Trim());
+                List<string> acted = head.FindAll(g => g.TypeCode == 330).ConvertAll(g => g.Value?.Trim());
+                bool changed = false;
+
+                void Take(int at)
+                {
+                    if (!acted.Exists(h => DxfDatabase.SameHandle(h, _handles[at])))
+                    {
+                        acted.Add(_handles[at]);
+                        changed = true;
+                    }
+                }
+
+                void List(int at)
+                {
+                    string id = Int(_nodes[at][1]);
+
+                    if (!ids.Contains(id))
+                    {
+                        ids.Add(id);
+                        changed = true;
+                    }
+
+                    Take(at);
+                }
+
+                void Drop(int at)
+                {
+                    changed |= acted.RemoveAll(h => DxfDatabase.SameHandle(h, _handles[at])) > 0;
+                }
+
+                List<int> Grips(int at) =>
+                    _edges
+                        .FindAll(e =>
+                            e[3] == at
+                            && (
+                                File.ObjectItem(_handles[e[2]])?.Type.EndsWith("GRIP", StringComparison.Ordinal)
+                                ?? false
+                            )
+                        )
+                        .ConvertAll(e => e[2]);
+
+                foreach (int parameter in droppedParameters)
+                {
+                    int at = _nodes.FindIndex(n => n[1] == parameter);
+
+                    if (at >= 0)
+                    {
+                        changed |= ids.Remove(Int(parameter));
+                        Drop(at);
+                        Grips(at).ForEach(Drop);
+                    }
+                }
+
+                foreach (int action in droppedActions)
+                {
+                    int at = _nodes.FindIndex(n => n[1] == action);
+
+                    if (at >= 0)
+                    {
+                        changed |= ids.Remove(Int(action));
+                        Drop(at);
+                        Unlink(flip, at);
+                    }
+                }
+
+                foreach (int parameter in parameters)
+                {
+                    int at = _nodes.FindIndex(n => n[1] == parameter);
+
+                    if (at >= 0)
+                    {
+                        List(at);
+                        Grips(at).ForEach(Take);
+                    }
+                }
+
+                foreach (int action in actions)
+                {
+                    int at = _nodes.FindIndex(n => n[1] == action);
+
+                    if (at < 0)
+                    {
+                        continue;
+                    }
+
+                    List(at);
+
+                    if (!_edges.Exists(e => e[2] == flip && e[3] == at))
+                    {
+                        Link(_nodes[flip][1], action, 1);
+                    }
+                }
+
+                if (!changed)
+                {
+                    return;
+                }
+
+                var written = new List<KeyValuePair<int, string>>
+                {
+                    Pair(100, "AcDbBlockAction"),
+                    Pair(70, Int(ids.Count)),
+                };
+                ids.ForEach(id => written.Add(Pair(91, id)));
+                written.Add(Pair(71, Int(acted.Count)));
+                acted.ForEach(h => written.Add(Pair(330, h)));
+
+                for (int i = to; i < groups.Count; i++)
+                {
+                    written.Add(Pair(groups[i].TypeCode, groups[i].Value));
+                }
+
+                File.ReplaceTail(record, from, written);
+            }
+
+            /// <summary>Takes the nodes about to be removed, by their ids and handles, off what each action left holds.</summary>
+            internal void Uncarry(List<int> ids, List<string> handles)
+            {
+                foreach (string handle in _handles)
+                {
+                    DxfItem node = File.ObjectItem(handle);
+
+                    if (node?.Type != "BLOCKFLIPACTION" || handles.Contains(handle))
+                    {
+                        continue;
+                    }
+
+                    List<DxfTypedValue> groups = File.TailOf(node, 0);
+                    int from = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlockAction");
+                    int to = groups.FindIndex(from + 1, g => g.TypeCode == 1010);
+
+                    if (from < 0 || to < 0)
+                    {
+                        continue;
+                    }
+
+                    List<DxfTypedValue> head = groups.GetRange(from, to - from);
+                    List<DxfTypedValue> kept = head.FindAll(g =>
+                        !(g.TypeCode == 91 && ids.Exists(id => Int(id) == g.Value?.Trim()))
+                        && !(g.TypeCode == 330 && handles.Exists(h => DxfDatabase.SameHandle(h, g.Value?.Trim())))
+                    );
+
+                    if (kept.Count == head.Count)
+                    {
+                        continue;
+                    }
+
+                    var written = new List<KeyValuePair<int, string>>();
+
+                    foreach (DxfTypedValue group in kept)
+                    {
+                        int code = group.TypeCode;
+                        string value =
+                            code == 70 ? Int(kept.FindAll(g => g.TypeCode == 91).Count)
+                            : code == 71 ? Int(kept.FindAll(g => g.TypeCode == 330).Count)
+                            : group.Value;
+                        written.Add(Pair(code, value));
+                    }
+
+                    for (int i = to; i < groups.Count; i++)
+                    {
+                        written.Add(Pair(groups[i].TypeCode, groups[i].Value));
+                    }
+
+                    File.ReplaceTail(node, from, written);
+                }
+            }
+
+            /// <summary>The id of the parameter an action follows: the first connection (92) after its selection; -1 for none.</summary>
+            internal static int ParameterOf(DxfItem action)
+            {
+                bool past = false;
+
+                foreach (DxfTypedValue group in action.Groups)
+                {
+                    past |= group.TypeCode == 100 && group.Value?.Trim() == "AcDbBlockAction";
+
+                    if (past && group.TypeCode == 92)
+                    {
+                        return Number(group.Value);
+                    }
+                }
+
+                return -1;
+            }
+
+            /// <summary>Whether the reflection lines of two flip parameters, by their ids, cross at a right angle.</summary>
+            private bool Square(int first, int second)
+            {
+                GeoVector3? Of(int id)
+                {
+                    int at = _nodes.FindIndex(n => n[1] == id);
+                    DxfItem parameter = at < 0 ? null : File.ObjectItem(_handles[at]);
+                    return parameter == null ? null : Along(parameter);
+                }
+
+                return DxfDynamicBlockWriter.Square(Of(first), Of(second));
             }
 
             /// <summary>

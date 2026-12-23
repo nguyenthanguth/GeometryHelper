@@ -355,18 +355,12 @@ namespace GeometryHelper.UnitTest.Dxf
         // ---- 4. a flip beside another parameter -----------------------------------------------------------------------------
 
         [Fact]
-        public void AFlipParameter_IsRefusedInABlockOfAnotherParameter_AsAutoCadDidNotFlipSuchABlockInV21()
+        public void AFlipParameter_IsGivenBesideEveryOtherParameter_AndTheFlipStillFlips()
         {
-            // AutoCAD 2021 set Hand to 1 on INSERTs of a door whose block had a linear parameter of no action beside the flip,
-            // and read 0 back each time (plugin v21, 24e-h, and the old 24d-i and its own save of it); a door of the flip alone
-            // flipped both ways (plugin v20, 24d-g).
+            // AutoCAD 2021 read 0 back for a Hand set on a door whose flip did not hold what it had beside it (plugin v21,
+            // 24e-h). Since df1 a flip stands beside any parameter.
             DxfDatabase db = Panel(out DxfBlockTableRecord block, out _, out _);
-            string before = db.ToText();
-
-            Assert.Throws<NotSupportedException>(() =>
-                block.AddFlipParameter("Hand", null, new GeoPoint3(0, 0, 0), new GeoPoint3(0, 50, 0))
-            );
-            Assert.Equal(before, db.ToText());
+            block.AddFlipParameter("Hand", null, new GeoPoint3(0, 0, 0), new GeoPoint3(0, 50, 0));
 
             DxfDatabase door = Drawing("GH_DOOR", out DxfBlockTableRecord doorBlock);
             DxfLine leaf = Add(doorBlock, new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(90, 0, 0)));
@@ -377,35 +371,22 @@ namespace GeometryHelper.UnitTest.Dxf
                 new GeoPoint3(0, 50, 0)
             );
             doorBlock.AddFlipAction(hand, new[] { leaf });
-            string flipped = door.ToText();
 
             var origin = new GeoPoint3(0, 0, 0);
-            Assert.Throws<NotSupportedException>(() =>
-                doorBlock.AddLinearParameter("Reach", null, origin, new GeoPoint3(90, 0, 0), -10, null)
+            doorBlock.AddLinearParameter("Reach", null, origin, new GeoPoint3(90, 0, 0), -10, null);
+            doorBlock.AddPointParameter("Tag", null, origin);
+            doorBlock.AddRotationParameter("Turn", null, origin, 10, 0);
+            doorBlock.AddXYParameter("Width", null, "Depth", null, origin, new GeoPoint3(90, 50, 0));
+            doorBlock.AddFlipParameter("Side", null, origin, new GeoPoint3(50, 0, 0));
+            doorBlock.AddVisibilityParameter(
+                "Look",
+                null,
+                origin,
+                new[] { new DxfBlockVisibilityState("All", new[] { leaf }) }
             );
-            Assert.Throws<NotSupportedException>(() => doorBlock.AddPointParameter("Tag", null, origin));
-            Assert.Throws<NotSupportedException>(() => doorBlock.AddRotationParameter("Turn", null, origin, 10, 0));
-            Assert.Throws<NotSupportedException>(() =>
-                doorBlock.AddXYParameter("Width", null, "Depth", null, origin, new GeoPoint3(90, 50, 0))
-            );
-            Assert.Throws<NotSupportedException>(() =>
-                doorBlock.AddFlipParameter("Side", null, origin, new GeoPoint3(50, 0, 0))
-            );
-            Assert.Throws<NotSupportedException>(() =>
-                doorBlock.AddVisibilityParameter(
-                    "Look",
-                    null,
-                    origin,
-                    new[] { new DxfBlockVisibilityState("All", new[] { leaf }) }
-                )
-            );
-            Assert.Throws<NotSupportedException>(() =>
-                doorBlock.AddAlignmentParameter(origin, new GeoPoint3(50, 0, 0))
-            );
-            Assert.Throws<NotSupportedException>(() => doorBlock.AddBasePointParameter(origin));
-            Assert.Equal(flipped, door.ToText());
+            doorBlock.AddAlignmentParameter(origin, new GeoPoint3(50, 0, 0));
+            doorBlock.AddBasePointParameter(origin);
 
-            // The door of the flip alone is written and flips, as AutoCAD flipped it.
             Property(TheInsert(door), "Hand").Value = (short)1;
             Assert.True(Is(Assert.Single(Shown<DxfLine>(TheInsert(Reopened(door)))), 0, 0, -90, 0));
         }

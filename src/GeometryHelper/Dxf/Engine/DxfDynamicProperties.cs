@@ -624,7 +624,7 @@ namespace GeometryHelper.Dxf
                     own,
                     307,
                     308,
-                    Normal(Math.Atan2(to[1] - from[1], to[0] - from[0])),
+                    PolarAngle(cache, from, to),
                     List(own, 176, 1.0, Own(groups, (f, t) => Normal(Math.Atan2(t[1] - f[1], t[0] - f[0]))), true)
                 )
             );
@@ -699,7 +699,32 @@ namespace GeometryHelper.Dxf
             double ownAngle = Own(groups, (f, t) =>
                 Normal(Math.Atan2(t[1] - f[1], t[0] - f[0]) - Math.Atan2(ownBasis[1] - f[1], ownBasis[0] - f[0]))
             );
-            properties.Add(Angle(own, 305, 306, Normal(angle), List(own, 175, 1.0, ownAngle, true)));
+            properties.Add(
+                Angle(own, 305, 306, Normal(Mirrored(cache) ? -angle : angle), List(own, 175, 1.0, ownAngle, true))
+            );
+        }
+
+        /// <summary>
+        /// Whether a flip has mirrored the points a parameter's record keeps: the direction after its two points, down (0, 0,
+        /// -1) where not, is up, as AutoCAD 2021 wrote the records of a parameter a flip holds. Every point of the record is
+        /// mirrored then, the base angle point of a rotation and of a polar parameter too, and an angle runs the other way round.
+        /// </summary>
+        private static bool Mirrored(IReadOnlyList<DxfTypedValue> cache)
+        {
+            List<double[]> points = Points(cache);
+            return points.Count >= 3 && points[2][2] > 0.5;
+        }
+
+        /// <summary>The angle of a polar parameter from its record's points: of the line to its end point from the x axis, or, mirrored by a flip, from the fourth point back to the line.</summary>
+        private static double PolarAngle(IReadOnlyList<DxfTypedValue> cache, double[] from, double[] to)
+        {
+            double angle = Math.Atan2(to[1] - from[1], to[0] - from[0]);
+            List<double[]> points = Points(cache);
+            return Normal(
+                Mirrored(cache) && points.Count >= 4
+                    ? Math.Atan2(points[3][1] - from[1], points[3][0] - from[0]) - angle
+                    : angle
+            );
         }
 
         /// <summary>A point parameter: its position's x and y, the label (303) with " X" and " Y" after it, both of its description (304).</summary>
@@ -1102,7 +1127,7 @@ namespace GeometryHelper.Dxf
                     && TwoPoints(parameter.Groups, cache, out from, out to)
                 )
                 {
-                    inputs.Add(new KeyValuePair<int, double>(c, Normal(Math.Atan2(to[1] - from[1], to[0] - from[0]))));
+                    inputs.Add(new KeyValuePair<int, double>(c, PolarAngle(cache, from, to)));
                     angles.Add(c);
                 }
                 else if (parameter?.Type == "BLOCKROTATIONPARAMETER" && connection == "UpdatedAngle")

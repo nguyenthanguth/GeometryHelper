@@ -296,15 +296,21 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     (check D30), and so does a polar stretch, to stretch or to turn only: AutoCAD 2021 turned and moved such an ATTDEF
     and its ATTRIB, and turned one it turned only, as the library does within 3E-13, on INSERTs plain, turned a quarter at
     the scale 2 and mirrored, and left one not locked where it was (check D34).
+  - A flip stands beside the other parameters and actions. It is written holding each action all of whose entities it
+    mirrors, and that action's parameter where it mirrors all the parameter's actions work on: AutoCAD 2021 then works the
+    action first and flips what it made (check df1). It may also mirror a part of what an action works on where the two
+    give one result in either order: a move or a stretch along the reflection line, a scale about a point on it, another
+    flip about the same line or one at a right angle.
   - Refused when written, with `NotSupportedException`, as AutoCAD 2021 worked them out from where an INSERT's last set left
-    it rather than from its values: a flip parameter beside any other parameter (checks v20b and v21; AutoCAD 2021 read
-    Hand back as 0 again on the library's door of a flip beside a Width, stretching or not, check D30), and a rotate or a
-    scale of an entity a stretch or a move holds (check v21). An entity both copied by an array, or turned by a polar
-    stretch, and worked on by another action is refused too, an order no sample of AutoCAD shows.
+    it rather than from its values: a flip of a part of what an action works on where the order tells (a move or a
+    stretch across the line, a rotate, an array, a polar stretch), an arc a stretch holds by one end and a flip mirrors
+    (the mirror swaps its ends), two flips of one entity about lines at any other angle, and a rotate or a scale of an
+    entity a stretch or a move holds (check v21). An entity both copied by an array, or turned by a polar stretch, and
+    worked on by another action is refused too, an order no sample of AutoCAD shows.
   - Not written: a frame of a polygon; a text aligned or fitted between two points and an INSERT of rows and columns in a
-    stretch; an attribute definition not locked in its block in any action, or in a flip or an array (AutoCAD 2021 refused
-    to set an INSERT of an array holding one, eInvalidInput, and placed one a flip held by its text's extents in its font,
-    which the library does not measure, check D34); an arc held by one end in a polar stretch; a polar stretch of a distance multiplier or
+    stretch; an attribute definition not locked in its block in any action, or in an array (AutoCAD 2021 refused
+    to set an INSERT of an array holding one, eInvalidInput, check D34), or in a flip about a line not square to its
+    baseline, or one whose words the drawing's fonts do not measure; an arc held by one end in a polar stretch; a polar stretch of a distance multiplier or
     an angle offset, or tied to the base grip; a stretch or a move tied to a base grip and a move carrying other
     parameters, which are set where AutoCAD's Block Editor wrote them; a user parameter, a
     constraint, and a block properties table whose properties must match a row, or of columns of a point, a lookup or a
@@ -321,7 +327,7 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     an expression of another function, or a value the constraints cannot meet; a row of a table that would change a
     constraint parameter; a polar stretch tied to the base grip or of a multiplier or an offset, a move
     carrying a parameter other than a linear one or one that chains its actions, any other action holding a parameter,
-    an attribute definition in a flip or an array, a lookup column of another kind than those written above, as
+    an attribute definition in an array, or in a flip as above, a lookup column of another kind than those written above, as
     a visibility state's, a block properties table column of another kind, or a lookup or a user parameter of a block
     whose table its properties must match, or a parameter of such a table of a column of a user parameter or of the
     visibility state), and an INSERT that keeps the base point of a linear, an XY, a polar, a

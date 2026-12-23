@@ -103,11 +103,31 @@ moves its entities whole by the change of the point it follows: the end point of
 of a point parameter. A scale scales them alike about the base point of its linear parameter by the distance over the
 block's own; a rotate turns them about the base point of its rotation parameter by the angle less the block's own; a flip
 mirrors them about its reflection line while the state is 1. The actions are worked out in the order they were added, the
-stretches in a row summed point by point first. A flip parameter is written alone in its block: a flip parameter in a
-block of any other parameter, and any other parameter in a block of a flip, are refused with NotSupportedException.
-AutoCAD 2021 flipped a door of the flip alone both ways (check v20), but set Hand to 1 on INSERTs of a door that also had a
-linear parameter of no action, and of a panel whose stretch held other entities, it read 0 back each time and left the
-leaf as it was (checks v20b and v21), and did again once the library kept an INSERT's history (check D30). A rotate or a
+stretches in a row summed point by point first. A flip goes with the other actions. It is written
+holding, besides its entities, every other action all of whose entities are among them, those actions' parameters and
+their grips (its count 70 and node ids 91, their objects among its 330s, an edge to each action), as AutoCAD 2021 wrote
+the flips of its Door sample, whether the action is given before the flip or after it: AutoCAD then works the action on
+the block's own shape and mirrors the result, whatever was set first. A door 100 wide with a stretch of its right edge
+and a flip about x = 20, flipped and then set to Width 150, has its left edge at x = -110, as when Width was set first.
+The parameter's points are mirrored with it: a point parameter's position is read and set where the flip shows it, a
+rotation's and a polar parameter's angle as they were. AutoCAD 2021 read and set twelve such blocks (a stretch, two
+flips with a stretch, a rotate, visibility states, a move of a point, an array, a lookup over the stretched Width, a
+reflection line at a slant, an INSERT scaled -1 and turned, a stretch of a polar parameter, an XY stretch and
+a scale) from DXF and from DWG, giving the geometry, the properties and the INSERT's history the library gives.
+
+A flip may also mirror a part of what another action works on where the mirror and the action give one result in either
+order: a move or a stretch along the reflection line, a scale about a point on it, another flip about the same line or
+one at a right angle. The flip then holds neither the action nor its parameter. So an ordinary door is written: Width
+stretches the frame's end and scales the leaf and its swing about the hinge, and Swing flips the leaf and the swing
+alone about the wall line through the hinge. AutoCAD 2021 set such a door the same in either order, to and fro. Refused:
+a part where the order tells (a move across the line, a rotate, an array, a polar stretch), as AutoCAD 2021 worked those
+out from the INSERT's last state; an arc a stretch holds by one end and a flip mirrors, whose ends the mirror swaps
+(AutoCAD 2021 stretched the other end after a flip); an attribute definition a flip mirrors and another action works on
+too (one the flip leaves is worked out: AutoCAD 2021 scaled a door's tag at (40, 40) to (60, 60) for a Width of 150), or
+one a flip would turn over (a reflection line not square to its baseline); and two flips of one entity whose lines are
+at any other angle. A flip that holds a parameter, other than a flip parameter, whose Chain actions is on is refused too, when the block is written or a value is set, as AutoCAD 2021's shape then depends on the order the values are set in. A flip of another writer that does not hold an action it flips is worked out under the same rule,
+and refused otherwise, as AutoCAD 2021 stretched such a panel from where its last flip left it (checks v20b and v21).
+A rotate or a
 scale and a stretch or a move of one entity are refused the same way,
 either given second, and an INSERT of a block of such an entity from another writer is not set: AutoCAD 2021 worked such an
 entity out from where its last set left it, stretching a shaft turned a quarter turn along x to (0, 155) for a Reach of
@@ -215,7 +235,8 @@ numbers an arc's start 0 and its end 1; an arc held by one end lies flat, its no
 A stretch and a move take a distance multiplier and an angle offset, AutoCAD's Distance Multiplier and Angle Offset: the
 change of the point they follow is multiplied by the one and turned counter-clockwise by the other, in radians, as AutoCAD
 2021 read them (check v21); the overloads without them write 1 and nought. An INSERT whose value the library sets keeps the
-offset in its cache as AutoCAD keeps it: AutoCAD moved along x, unturned, the circle of an offset of a quarter turn on an
+offset in its cache as AutoCAD keeps it (an offset set later in the Block Editor that would turn a move off the reflection
+line of a flip of a part of it is refused, nothing changed): AutoCAD moved along x, unturned, the circle of an offset of a quarter turn on an
 INSERT whose cache held nought. A move that lists its own parameter's grip among what it moves, as AutoCAD's point sample
 does and as drawings from AutoCAD often do, is worked out too, the grip following its parameter anyway.
 
@@ -297,7 +318,7 @@ left an unlocked one of the library's move, scale and rotate where it was, and m
 block but not its ATTRIB, and the library works such a block of another writer out the same way (check D30). Still
 refused, with NotSupportedException and nothing written: a move carrying a parameter other than a linear one, or its own,
 or a parameter that chains its actions or that a scale or an array follows; a move holding a grip of a parameter it does
-not carry; a stretch, a scale, a rotate, a flip or an array holding other parameters; an attribute definition in a polar
+not carry; a stretch, a scale, a rotate or an array holding other parameters; an attribute definition in a polar
 stretch, a flip or an array; and attribute definitions of one tag that the actions change apart, where the INSERT has an
 ATTRIB of that tag. A block of three linear
 parameters, a point parameter, six stretches and five moves of these kinds, drawn in AutoCAD, is set this way, its

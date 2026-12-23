@@ -1881,20 +1881,30 @@ namespace GeometryHelper.UnitTest.Dxf
         // ---- the order of the actions ----------------------------------------------------------------------------------------
 
         [Fact]
-        public void AnEntityBothFlippedAndStretchedOrMoved_IsRefusedEitherWayRound_AsAutoCadWorkedItOutFromTheLastState()
+        public void AnEntityBothFlippedAndStretched_IsGiven_WhereTheFlipHoldsAllTheStretchDoes_AndRefusedOfAPart()
         {
             // AutoCAD 2021 stretched the panel's edges, flipped about the y axis, to x = -250 for a Width of 150 set after 200,
-            // and would not flip the panel it stretched (plugin v20, 24d-i): no value of such a block tells its shape.
-            // Since D24e2 the flip parameter itself is refused beside the panel's Width: AutoCAD 2021 did not flip an INSERT of
-            // a block of a flip beside any other parameter (plugin v21, 24e-h), so no flip action of the panel can be written.
-            DxfDatabase db = Panel(null, out DxfBlockTableRecord block, out _, out _);
-            Add(block, new DxfCircle(new GeoPoint3(50, 25, 0), GeoVector3.ZAxis, 5));
+            // where the flip held neither the stretch nor Width (plugin v20, 24d-i). Since df1 the flip holds both, and a
+            // part of what the stretch holds, across the line, is refused.
+            DxfDatabase db = Panel(null, out DxfBlockTableRecord block, out _, out DxfLine[] lines);
+            DxfCircle circle = Add(block, new DxfCircle(new GeoPoint3(50, 25, 0), GeoVector3.ZAxis, 5));
+            DxfBlockFlipParameter hand = block.AddFlipParameter(
+                "Hand",
+                null,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(0, 50, 0)
+            );
             string before = db.ToText();
 
-            Assert.Throws<NotSupportedException>(() =>
-                block.AddFlipParameter("Hand", null, new GeoPoint3(0, 0, 0), new GeoPoint3(0, 50, 0))
-            );
+            Assert.Throws<NotSupportedException>(() => block.AddFlipAction(hand, new DxfEntity[] { lines[0], circle }));
             Assert.Equal(before, db.ToText());
+
+            block.AddFlipAction(hand, lines.Cast<DxfEntity>().Concat(new DxfEntity[] { circle }));
+            DxfBlockReference insert = TheInsert(db);
+            Property(insert, "Width").Value = 200.0;
+            Property(insert, "Hand").Value = (short)1;
+            Property(insert, "Width").Value = 150.0;
+            Assert.Contains(Shown<DxfLine>(TheInsert(Reopened(db))), l => Is(l, -150, 0, -150, 50));
         }
 
         // ---- the base point of a scale and a rotate --------------------------------------------------------------------------
