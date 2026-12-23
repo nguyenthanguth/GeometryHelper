@@ -38,9 +38,12 @@ as AutoCAD 2021 read and set it:
 
 ## What is refused, and how it was checked
 
-Two things are refused with `NotSupportedException` before anything is written, either given second: a flip parameter
-beside any other parameter, as AutoCAD 2021 set Hand to 1 on such INSERTs and read 0 back each time (checks v20b and v21);
-and a rotate or a scale of an entity a stretch or a move also holds, as AutoCAD worked such an entity out from where its last
+A flip stands beside any other parameter, and a block takes several: the flip holds the actions of the entities it
+mirrors and their parameters, as AutoCAD's Block Editor does where they are selected with them (see [parameters and
+actions](dynamic-actions.md)). Refused with `NotSupportedException` before anything is written, either given second: a flip
+that mirrors a part of what another action works on where the order of the two tells (a move across the reflection line),
+two flips of one entity about lines neither the same nor at a right angle, an arc a stretch holds by one end; and a
+rotate or a scale of an entity a stretch or a move also holds, as AutoCAD worked such an entity out from where its last
 set left it, stretching a shaft to (0, 155) where the values give (50, 105) (check v21). In each check AutoCAD 2021 read the
 library's files, set the values itself, inserted the block anew and kept all through a DXF and a DWG saved and opened
 again: a linear parameter and its stretch written by a script in v17 (11 files of 11) and by the library in v18 (6 of 6),

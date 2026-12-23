@@ -189,6 +189,33 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            // What is given where a flip mirrors the parameter is taken back to the block's unflipped shape, which is worked.
+            GeoTransform3 flip = asked == null ? null : Mirrors(block, values, asked.Id);
+
+            if (
+                flip != null
+                && flip.TryGetInverse(out GeoTransform3 unflip, Tolerance.Default)
+                && insert.BlockTransform.TryGetInverse(out GeoTransform3 local, Tolerance.Default)
+            )
+            {
+                GeoTransform3 back = insert.BlockTransform.Multiply(unflip).Multiply(local);
+
+                if (by.HasValue)
+                {
+                    by = back.Transform(by.Value);
+                }
+
+                if (to.HasValue)
+                {
+                    to = back.Transform(to.Value);
+                }
+
+                if (value is GeoPoint3 asGiven)
+                {
+                    value = back.Transform(asGiven);
+                }
+            }
+
             if (by.HasValue)
             {
                 ShiftBase(insert, block, asked, values, by.Value);
@@ -314,7 +341,10 @@ namespace GeometryHelper.Dxf
             }
             else if (asked is Spot)
             {
+                // The position is given where a flip holding the parameter shows it.
+                Show(block, values, asked, false);
                 values[node][part] = Number(value) / scale;
+                Show(block, values, asked, true);
             }
             else if (asked is Turning turning)
             {
@@ -1244,6 +1274,14 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            foreach (Param parameter in block.Parameters)
+            {
+                if (parameter is Spot)
+                {
+                    Show(block, values, parameter, true);
+                }
+            }
+
             return state;
         }
 
@@ -1286,6 +1324,12 @@ namespace GeometryHelper.Dxf
 
                 GeoPoint3 now = parameter.BaseNow(carried);
                 var kept = new GeoPoint3(saved[0], saved[1], saved[2]);
+                GeoTransform3 mirrored = Mirrors(block, values, parameter.Id);
+
+                if (mirrored != null && mirrored.TryGetInverse(out GeoTransform3 unflipped, Tolerance.Default))
+                {
+                    kept = unflipped.Transform(kept);
+                }
 
                 if (kept.IsEqualTo(now, Tolerance.Default))
                 {
@@ -1837,10 +1881,14 @@ namespace GeometryHelper.Dxf
         /// <summary>The move, in x and y, of the point an action follows, its parameter's values given: see <see cref="Change"/>.</summary>
         private static double[] Moves(Param parameter, BlockAction action, double[] now)
         {
-            if (action.ByBase)
+            if (action.ByBaseX || action.ByBaseY)
             {
+                // A corner of an XY parameter takes one of x and y from the base point and the other from the end point.
                 double[] delta = parameter.DeltaOf(now);
-                return delta == null ? new double[2] : action.Factored(new[] { delta[0], delta[1] });
+                double[] end = action.ByBaseX && action.ByBaseY ? null : parameter.Moved(now);
+                double x = action.ByBaseX ? (delta == null ? 0.0 : delta[0]) : end[0];
+                double y = action.ByBaseY ? (delta == null ? 0.0 : delta[1]) : end[1];
+                return x == 0.0 && y == 0.0 ? new double[2] : action.Factored(new[] { x, y });
             }
 
             return action.Factored(parameter.Moved(now));
@@ -2375,7 +2423,11 @@ namespace GeometryHelper.Dxf
         {
             var stretches = new List<BlockAction>();
 
-            foreach (BlockAction action in block.Actions)
+            // The flips after the rest, which they mirror: each action they hold works on the block's own shape first.
+            var ordered = new List<BlockAction>(block.Actions.FindAll(a => a.Kind != ActionKind.Flip));
+            ordered.AddRange(block.Actions.FindAll(a => a.Kind == ActionKind.Flip));
+
+            foreach (BlockAction action in ordered)
             {
                 if (action.Kind == ActionKind.Array)
                 {
@@ -2427,6 +2479,118 @@ namespace GeometryHelper.Dxf
             }
 
             Stretch(block, stretches, values, copyOf);
+        }
+
+        /// <summary>Whether a flip and another action give one result in either order, at any values.</summary>
+        private static bool Commutes(Param line, BlockAction flip, Block block, BlockAction action)
+        {
+            if (line == null)
+            {
+                return false;
+            }
+
+            Param parameter = block.Parameters.Find(p => p.Id == action.Parameter);
+            string what =
+                action.Kind == ActionKind.Move ? "move"
+                : action.Kind == ActionKind.Stretch ? "stretch"
+                : action.Kind == ActionKind.Scale ? "scale"
+                : action.Kind == ActionKind.Rotate ? "turn"
+                : null;
+
+            return parameter != null
+                && DxfDynamicBlockWriter.Commutes(
+                    DxfDynamicBlockWriter.Mirror(line.Base, line.End),
+                    what,
+                    parameter.Base,
+                    parameter is Linear linear ? new GeoVector3(linear.UnitX, linear.UnitY, 0.0) : (GeoVector3?)null,
+                    action.Offset
+                );
+        }
+
+        /// <summary>The mirror the flips at the values given give the parameter or the action of a node they hold; null where none mirrors it.</summary>
+        private static GeoTransform3 Mirrors(Block block, Dictionary<string, double[]> values, string node)
+        {
+            GeoTransform3 mirrored = null;
+
+            foreach (BlockAction flip in block.Actions)
+            {
+                if (flip.Kind == ActionKind.Flip && flip.Carried.Contains(node))
+                {
+                    GeoTransform3 mirror = Transform(block.Parameters.Find(p => p.Id == flip.Parameter), flip, values);
+
+                    if (mirror != null)
+                    {
+                        mirrored = mirrored == null ? mirror : mirror.Multiply(mirrored);
+                    }
+                }
+            }
+
+            return mirrored;
+        }
+
+        /// <summary>
+        /// A position in the block's coordinates as a flip holding the parameter shows it, or back: an INSERT shows, and takes,
+        /// the position of a point parameter a flip holds where the flip mirrors it, while the block's actions work from where
+        /// it is unflipped.
+        /// </summary>
+        private static void Show(Block block, Dictionary<string, double[]> values, Param spot, bool back)
+        {
+            GeoTransform3 mirrored = Mirrors(block, values, spot.Id);
+
+            if (mirrored == null || (back && !mirrored.TryGetInverse(out mirrored, Tolerance.Default)))
+            {
+                return;
+            }
+
+            double[] now = values[spot.Id];
+            GeoPoint3 at = mirrored.Transform(new GeoPoint3(now[0], now[1], spot.Base.Z));
+            now[0] = at.X;
+            now[1] = at.Y;
+        }
+
+        /// <summary>
+        /// The records of a parameter a flip holds, mirrored as AutoCAD 2021 wrote them: every point, and the direction after
+        /// the two points of a parameter turned up where one mirror or three have mirrored it.
+        /// </summary>
+        private static KeyValuePair<string, List<KeyValuePair<int, string>>> Mirrored(
+            KeyValuePair<string, List<KeyValuePair<int, string>>> record,
+            GeoTransform3 mirrored
+        )
+        {
+            var groups = new List<KeyValuePair<int, string>>(record.Value);
+            bool reflects = mirrored.GetDeterminant() < 0.0;
+            int point = 0;
+
+            for (int i = 0; i + 2 < groups.Count; i++)
+            {
+                if (groups[i].Key != 10)
+                {
+                    continue;
+                }
+
+                double x = Numbers.Parse(groups[i].Value),
+                    y = Numbers.Parse(groups[i + 1].Value),
+                    z = Numbers.Parse(groups[i + 2].Value);
+
+                if (point++ == 2)
+                {
+                    groups[i + 2] = new KeyValuePair<int, string>(30, Real(reflects ? -z : z));
+                    continue;
+                }
+
+                GeoPoint3 at = mirrored.Transform(new GeoPoint3(x, y, z));
+                groups[i] = new KeyValuePair<int, string>(10, Real(at.X));
+                groups[i + 1] = new KeyValuePair<int, string>(20, Real(at.Y));
+                groups[i + 2] = new KeyValuePair<int, string>(30, Real(at.Z));
+            }
+
+            // The record of a flip parameter's grip, of no point, says before the state (its last) whether the grip is mirrored.
+            if (point == 0 && reflects)
+            {
+                groups[groups.Count - 2] = new KeyValuePair<int, string>(70, "1");
+            }
+
+            return new KeyValuePair<string, List<KeyValuePair<int, string>>>(record.Key, groups);
         }
 
         /// <summary>How far a flip at the values given moves an attribute definition of the block, as <see cref="Readable"/> moves it; nought where it is not flipped.</summary>
@@ -2827,6 +2991,17 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
+                // A flip that holds the array has mirrored the entities copied: the copies go the mirrored way from them.
+                GeoTransform3 mirrored = Mirrors(block, values, action.Id);
+
+                if (mirrored != null)
+                {
+                    for (int i = 0; i < offsets.Count; i++)
+                    {
+                        offsets[i] = mirrored.Transform(offsets[i]);
+                    }
+                }
+
                 // An array follows its parameter's base point: the entity, the first copy, goes where a grip is taking the base point.
                 double[] delta = parameter.DeltaOf(now);
 
@@ -2836,7 +3011,8 @@ namespace GeometryHelper.Dxf
                     {
                         if (copyOf.TryGetValue(handle, out DxfEntity first))
                         {
-                            first.TransformBy(GeoTransform3.Translation(new GeoVector3(delta[0], delta[1], delta[2])));
+                            var moved = new GeoVector3(delta[0], delta[1], delta[2]);
+                            first.TransformBy(GeoTransform3.Translation(mirrored?.Transform(moved) ?? moved));
                         }
                     }
                 }
@@ -2908,6 +3084,12 @@ namespace GeometryHelper.Dxf
             DxfDBDictionary records = Child(cache, "ACAD_ENHANCEDBLOCKDATA");
             var written = new List<KeyValuePair<string, List<KeyValuePair<int, string>>>>();
             Dictionary<string, double[]> carried = Carried(block, values);
+            GeoPoint3 Held(BlockAction action, GeoPoint3 at) => Mirrors(block, values, action.Id)?.Transform(at) ?? at;
+
+            // The angle offset of a move or a stretch is written the other way round while an odd number of flips mirrors it,
+            // as AutoCAD 2021 turns it then.
+            double Turn(BlockAction action) =>
+                Mirrors(block, values, action.Id)?.GetDeterminant() < 0.0 ? -action.Offset : action.Offset;
 
             // A constraint parameter a flip carries is mirrored with what it mirrors.
             foreach (Param parameter in block.Parameters)
@@ -2934,12 +3116,18 @@ namespace GeometryHelper.Dxf
 
             foreach (Param parameter in block.Parameters)
             {
-                written.AddRange(
-                    parameter.Records(
+                GeoTransform3 mirrored = parameter is Dimensional ? null : Mirrors(block, values, parameter.Id);
+
+                foreach (
+                    KeyValuePair<string, List<KeyValuePair<int, string>>> record in parameter.Records(
                         values[parameter.Id],
                         carried.TryGetValue(parameter.Id, out double[] shift) ? shift : null
                     )
-                );
+                )
+                {
+                    // The grip's record beside a flip parameter's holds no point.
+                    written.Add(mirrored == null ? record : Mirrored(record, mirrored));
+                }
             }
 
             foreach (BlockAction action in block.Actions)
@@ -2951,23 +3139,23 @@ namespace GeometryHelper.Dxf
                 {
                     case ActionKind.Stretch:
                         groups = Head(StretchKey);
-                        groups.Add(new KeyValuePair<int, string>(40, Real(action.Offset)));
+                        groups.Add(new KeyValuePair<int, string>(40, Real(Turn(action))));
                         break;
                     case ActionKind.Move:
                         groups = Head(MoveKey);
-                        groups.Add(new KeyValuePair<int, string>(40, Real(action.Offset)));
+                        groups.Add(new KeyValuePair<int, string>(40, Real(Turn(action))));
                         break;
                     case ActionKind.Scale:
                         groups = Head(ScaleKey);
-                        Point(groups, parameter.Base);
+                        Point(groups, Held(action, parameter.Base));
                         break;
                     case ActionKind.Rotate:
                         groups = Head(RotateKey);
-                        Point(groups, parameter.Base);
+                        Point(groups, Held(action, parameter.Base));
                         break;
                     case ActionKind.PolarStretch:
                         groups = Head(PolarStretchKey);
-                        groups.Add(new KeyValuePair<int, string>(40, Real(action.Offset)));
+                        groups.Add(new KeyValuePair<int, string>(40, Real(Turn(action))));
                         break;
                     default:
                         continue;
@@ -3314,35 +3502,26 @@ namespace GeometryHelper.Dxf
                 // parameter other than its own, listed among what it moves, its grips following it and left out with it; a
                 // parameter that chains its actions (its own following its being carried), or that a scale or an array follows, is
                 // not worked out, as no sample of AutoCAD shows the order it takes.
-                // A flip may carry constraint parameters it holds, as its Window sample's carries DoorWidth: the parameter's
-                // points are mirrored with what the flip mirrors, as AutoCAD 2021 wrote DoorWidth's flipped (plugin D27).
+                // A flip holds the parameters and the actions it lists (91), their objects and the grips among what it flips, as
+                // AutoCAD 2021 wrote the flips of its Door sample: each parameter's points are mirrored with what the flip
+                // mirrors, and each action is worked before the flip, on the block's own shape, which the flip then mirrors. The
+                // other objects it lists (a visibility, an alignment, a base point parameter) have nothing to work out.
                 foreach (BlockAction action in block.Actions)
                 {
+                    if (action.Kind == ActionKind.Flip)
+                    {
+                        foreach (string id in action.Carried)
+                        {
+                            block.Parameters.Find(p => p.Id == id)?.Flips.Add(action);
+                        }
+
+                        action.Entities.RemoveAll(h => file.ObjectItem(h) != null);
+                        continue;
+                    }
+
                     foreach (string id in action.Carried)
                     {
                         Param carried = block.Parameters.Find(p => p.Id == id);
-
-                        if (action.Kind == ActionKind.Flip)
-                        {
-                            if (
-                                !(carried is Dimensional dimensional)
-                                || !action.Entities.Exists(h => DxfDatabase.SameHandle(h, carried.Handle))
-                            )
-                            {
-                                throw new NotSupportedException(
-                                    "A flip of the block "
-                                        + dynamic.Name
-                                        + " carries a parameter the library does not work out carried: it works out a constraint parameter held by the flip."
-                                );
-                            }
-
-                            dimensional.Flips.Add(action);
-                            action.Entities.RemoveAll(h =>
-                                DxfDatabase.SameHandle(h, carried.Handle)
-                                || (grips.TryGetValue(h, out string grip) && carried.Grips.Contains(grip))
-                            );
-                            continue;
-                        }
 
                         if (
                             !(carried is Linear)
@@ -3419,25 +3598,97 @@ namespace GeometryHelper.Dxf
                     action.Check(block, entities, dynamic.Name);
                 }
 
-                // An entity a flip mirrors and another action moves is not worked out: AutoCAD 2021 stretched such an entity
-                // from where its last flip left it, and refused a flip of it (plugin v20, 24d-i).
-                var flipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                block.Actions.FindAll(a => a.Kind == ActionKind.Flip).ForEach(a => flipped.UnionWith(a.Entities));
-
-                foreach (BlockAction action in block.Actions)
+                // An entity a flip mirrors and another action moves is worked out where the flip holds the action and its
+                // parameter, and all the action works on: AutoCAD 2021 then works the action first and flips what it made (check
+                // df1), where it stretched a flipped panel of a flip that held neither from where its last flip left it (plugin
+                // v20, 24d-i). Without them it is worked out where the mirror and the action commute, so that the order does not
+                // tell (a move along the reflection line, a scale about a point on it). Else it is refused, as is an attribute
+                // definition so shared, a polar stretch, and an action a flip holds that the flip does not mirror the entities
+                // of, none of which the library was shown.
+                foreach (BlockAction flip in block.Actions.FindAll(a => a.Kind == ActionKind.Flip))
                 {
-                    if (
-                        action.Kind != ActionKind.Flip
-                        && (
-                            action.Entities.Exists(flipped.Contains) || action.Held.Exists(h => flipped.Contains(h.Key))
-                        )
-                    )
+                    var flipped = new HashSet<string>(flip.Entities, StringComparer.OrdinalIgnoreCase);
+
+                    // Each flip set ran the actions of a chaining parameter it holds again (check df1).
+                    if (block.Parameters.Exists(p => p.Chains && !(p is Mirror) && flip.Carried.Contains(p.Id)))
                     {
                         throw new NotSupportedException(
-                            "The block "
+                            "A flip of the block "
                                 + dynamic.Name
-                                + " flips an entity another action moves, which AutoCAD 2021 worked out from the INSERT's last state rather than from the block: the library does not work it out."
+                                + " holds a parameter whose Chain actions is on, and AutoCAD 2021 then gives a shape that depends on the order the values are set in, which the library does not work out: turn Chain actions off, or leave the parameter out of the flip."
                         );
+                    }
+
+                    foreach (BlockAction action in block.Actions)
+                    {
+                        if (action.Kind == ActionKind.Flip)
+                        {
+                            continue;
+                        }
+
+                        var acted = new List<string>(action.Entities);
+                        acted.AddRange(action.Turned);
+                        acted.AddRange(action.Held.ConvertAll(h => h.Key));
+                        bool held = flip.Carried.Contains(action.Id);
+                        bool shares = acted.Exists(flipped.Contains);
+                        bool parameter = flip.Carried.Contains(action.Parameter);
+
+                        if (!shares && !held && !parameter)
+                        {
+                            continue;
+                        }
+
+                        // The mirror swaps an arc's ends, and AutoCAD 2021 stretched the other one after a flip (check df1).
+                        if (
+                            action.Held.Exists(h =>
+                                h.Value.Count == 1
+                                && flipped.Contains(h.Key)
+                                && entities.TryGetValue(h.Key, out DxfEntity e)
+                                && e is DxfArc
+                            )
+                        )
+                        {
+                            throw new NotSupportedException(
+                                "The block "
+                                    + dynamic.Name
+                                    + " flips an arc a stretch holds by one end, whose ends the flip swaps: AutoCAD 2021 stretched the other one after a flip, and the library does not work it out."
+                            );
+                        }
+
+                        // An attribute definition the flip mirrors is not worked out with another action on it; one of the other
+                        // action that the flip leaves is, as that action works it.
+                        string both = acted.Find(h =>
+                            flipped.Contains(h)
+                            && entities.TryGetValue(h, out DxfEntity e)
+                            && e is DxfAttributeDefinition
+                        );
+
+                        if (both != null)
+                        {
+                            throw new NotSupportedException(
+                                "The block "
+                                    + dynamic.Name
+                                    + " flips the attribute definition "
+                                    + ((DxfAttributeDefinition)entities[both]).Tag
+                                    + ", which another action works on too: the library does not work it out."
+                            );
+                        }
+
+                        bool all = acted.TrueForAll(flipped.Contains);
+                        bool either =
+                            shares
+                            && !held
+                            && !parameter
+                            && Commutes(block.Parameters.Find(p => p.Id == flip.Parameter), flip, block, action);
+
+                        if ((!either && !(held && parameter && all)) || action.Kind == ActionKind.PolarStretch)
+                        {
+                            throw new NotSupportedException(
+                                "The block "
+                                    + dynamic.Name
+                                    + " flips an entity another action moves without holding that action, its parameter and all it moves, and the two give different results in either order, which AutoCAD 2021 worked out from the INSERT's last state rather than from the block: the library does not work it out. Flip the frame too, or put the reflection line along the move."
+                            );
+                        }
                     }
                 }
 
@@ -3470,6 +3721,7 @@ namespace GeometryHelper.Dxf
                     {
                         if (
                             action != array
+                            && !(action.Kind == ActionKind.Flip && action.Carried.Contains(array.Id))
                             && (
                                 action.Entities.Exists(array.Entities.Contains)
                                 || action.Held.Exists(h => array.Entities.Contains(h.Key))
@@ -3568,6 +3820,9 @@ namespace GeometryHelper.Dxf
 
             /// <summary>Whether the parameter chains its actions (281 of AcDbBlockParameter): moved by another action, its own follow.</summary>
             internal bool Chains { get; set; }
+
+            /// <summary>The flips that hold the parameter: its points are mirrored with what they mirror.</summary>
+            internal List<BlockAction> Flips { get; } = new List<BlockAction>();
 
             /// <summary>The base point now: the block's own, moved by what the moves carrying the parameter give it.</summary>
             internal GeoPoint3 BaseNow(Dictionary<string, double[]> carried) =>
@@ -3821,9 +4076,6 @@ namespace GeometryHelper.Dxf
             internal GeoPoint3? PlacedBase { get; set; }
 
             internal GeoPoint3? PlacedEnd { get; set; }
-
-            /// <summary>The flips that carry the parameter.</summary>
-            internal List<BlockAction> Flips { get; } = new List<BlockAction>();
 
             /// <summary>Whether a flip has mirrored the parameter's points: its record's normal is then up (0, 0, 1), as AutoCAD 2021 wrote DoorWidth's flipped.</summary>
             internal bool Mirrored { get; set; }
@@ -4639,8 +4891,11 @@ namespace GeometryHelper.Dxf
             /// <summary>The row offset of an array (140).</summary>
             internal double Rows { get; private set; }
 
-            /// <summary>Whether a stretch or a move follows its parameter's base point (BaseXDelta, BaseYDelta) rather than its end point.</summary>
-            internal bool ByBase { get; private set; }
+            /// <summary>Whether a stretch or a move takes its x from its parameter's base point (BaseXDelta) rather than its end point.</summary>
+            internal bool ByBaseX { get; private set; }
+
+            /// <summary>The same for y (BaseYDelta).</summary>
+            internal bool ByBaseY { get; private set; }
 
             /// <summary>The node ids of the parameters a move carries (the 91s its 70 counts), in their order; none for the others.</summary>
             internal List<string> Carried { get; } = new List<string>();
@@ -4838,13 +5093,15 @@ namespace GeometryHelper.Dxf
                 }
 
                 double slack = Tolerance.Default.EqualVector;
-                stretch.ByBase = stretch._xBy == "BaseXDelta" && stretch._yBy == "BaseYDelta";
+                stretch.ByBaseX = stretch._xBy == "BaseXDelta";
+                stretch.ByBaseY = stretch._yBy == "BaseYDelta";
 
                 if (
                     id == null
                     || stretch._x == null
                     || stretch._x != stretch._y
-                    || !(stretch.ByBase || (stretch._xBy == "EndXDelta" && stretch._yBy == "EndYDelta"))
+                    || !(stretch.ByBaseX || stretch._xBy == "EndXDelta")
+                    || !(stretch.ByBaseY || stretch._yBy == "EndYDelta")
                     || parameters != 0
                 )
                 {
@@ -4896,7 +5153,8 @@ namespace GeometryHelper.Dxf
                     action._xBy = DxfDynamicProperties.Text(own, 301)?.Trim();
                     action._yBy = DxfDynamicProperties.Text(own, 302)?.Trim();
                     action._xyType = Param.FlagsOf(own, 280);
-                    action.ByBase = action._xBy == "BaseXDelta" && action._yBy == "BaseYDelta";
+                    action.ByBaseX = action._xBy == "BaseXDelta";
+                    action.ByBaseY = action._yBy == "BaseYDelta";
                     double multiplier = Param.RealOf(own, 140, 1.0),
                         angle = Param.RealOf(own, 141, 0.0);
                     action.Multiplier = Math.Abs(multiplier - 1.0) <= slack ? 1.0 : multiplier;
@@ -4981,7 +5239,7 @@ namespace GeometryHelper.Dxf
                             + type
                             + " of the block "
                             + block
-                            + " is not one the library works out: it works out a move, a scale and a rotate about the parameter's base point, a flip and an array of a column offset, each of entities only, a move carrying linear parameters and a flip carrying constraint parameters."
+                            + " is not one the library works out: it works out a move, a scale and a rotate about the parameter's base point, a flip and an array of a column offset, each of entities only, a move carrying linear parameters and a flip carrying the parameters and actions it mirrors."
                     );
                 }
 
@@ -5007,14 +5265,21 @@ namespace GeometryHelper.Dxf
                 switch (Kind)
                 {
                     case ActionKind.Stretch:
-                        fits = end && (_xyType == 0 || !(parameter is Planar));
+                        fits =
+                            end
+                            && (_xyType == 0 || !(parameter is Planar))
+                            && (ByBaseX == ByBaseY || parameter is Planar);
                         break;
                     case ActionKind.Move:
                         fits =
                             _xyType == 0
                             && (
-                                (end && ((_xBy == "EndXDelta" && _yBy == "EndYDelta") || ByBase))
-                                || (parameter is Spot && _xBy == "XDelta" && _yBy == "YDelta")
+                                (
+                                    end
+                                    && (ByBaseX || _xBy == "EndXDelta")
+                                    && (ByBaseY || _yBy == "EndYDelta")
+                                    && (ByBaseX == ByBaseY || parameter is Planar)
+                                ) || (parameter is Spot && _xBy == "XDelta" && _yBy == "YDelta")
                             );
                         break;
                     case ActionKind.Scale:

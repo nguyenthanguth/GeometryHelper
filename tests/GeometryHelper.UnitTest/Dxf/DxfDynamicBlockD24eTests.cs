@@ -1081,25 +1081,26 @@ namespace GeometryHelper.UnitTest.Dxf
         // ---- a flip with other actions ---------------------------------------------------------------------------------------
 
         [Fact]
-        public void AFlipInABlockOfAStretch_IsRefusedEitherWayRound_AsAutoCadDidNotFlipTheBlocksOwnInsertInV20b()
+        public void AFlipInABlockOfAStretch_IsGivenOfWhatTheStretchDoesNotHold_AndAFlipAloneTakesOtherParameters()
         {
-            // Plugin v20b, 24d-i: the stretch of the right edge and the flip of a mark and a circle the stretch does not hold;
-            // AutoCAD flipped an INSERT the library had set, but set to 1 on the INSERT of the block itself it read back 0.
-            // Since D24e2 the flip parameter itself is refused beside another parameter, either way round, as AutoCAD 2021 did
-            // not flip a door of a linear parameter of no action beside the flip either (plugin v21, 24e-h).
+            // The block of plugin v20b, 24d-i: the stretch of the right edge and the flip of a mark the stretch does not
+            // hold. Since df1 it is written, and so is a parameter added to a block of a flip.
             DxfDatabase db = Panel(
                 out DxfBlockTableRecord block,
                 out DxfBlockLinearParameter width,
                 out DxfLine[] lines
             );
             block.AddStretchAction(width, new GeoPoint2(90, -10), new GeoPoint2(110, 60), lines.Take(3));
-            Add(block, new DxfLine(new GeoPoint3(20, 10, 0), new GeoPoint3(20, 40, 0)));
-            string before = db.ToText();
-
-            Assert.Throws<NotSupportedException>(() =>
-                block.AddFlipParameter("Hand", null, new GeoPoint3(50, 0, 0), new GeoPoint3(50, 50, 0))
+            DxfLine mark = Add(block, new DxfLine(new GeoPoint3(20, 10, 0), new GeoPoint3(20, 40, 0)));
+            block.AddFlipAction(
+                block.AddFlipParameter("Hand", null, new GeoPoint3(50, 0, 0), new GeoPoint3(50, 50, 0)),
+                new DxfEntity[] { mark }
             );
-            Assert.Equal(before, db.ToText());
+            DxfBlockReference insert = TheInsert(db);
+            Property(insert, "Hand").Value = (short)1;
+            Property(insert, "Width").Value = 200.0;
+            Assert.Contains(Shown<DxfLine>(TheInsert(Reopened(db))), l => Is(l, 80, 10, 80, 40));
+            Assert.Contains(Shown<DxfLine>(TheInsert(Reopened(db))), l => Is(l, 200, 0, 200, 50));
 
             DxfDatabase door = Drawing("GH_DOOR", out DxfBlockTableRecord leafBlock);
             DxfLine leaf = Add(leafBlock, new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(90, 0, 0)));
@@ -1108,20 +1109,10 @@ namespace GeometryHelper.UnitTest.Dxf
                 leafBlock.AddFlipParameter("Hand", null, new GeoPoint3(0, 0, 0), new GeoPoint3(0, 50, 0)),
                 new DxfEntity[] { leaf, knob }
             );
-            string flipped = door.ToText();
+            leafBlock.AddLinearParameter("Reach", null, new GeoPoint3(0, 0, 0), new GeoPoint3(90, 0, 0), -10, null);
+            leafBlock.AddRotationParameter("Turn", null, new GeoPoint3(80, 5, 0), 10, 0);
+            leafBlock.AddFlipParameter("Side", null, new GeoPoint3(0, 0, 0), new GeoPoint3(50, 0, 0));
 
-            Assert.Throws<NotSupportedException>(() =>
-                leafBlock.AddLinearParameter("Reach", null, new GeoPoint3(0, 0, 0), new GeoPoint3(90, 0, 0), -10, null)
-            );
-            Assert.Throws<NotSupportedException>(() =>
-                leafBlock.AddRotationParameter("Turn", null, new GeoPoint3(80, 5, 0), 10, 0)
-            );
-            Assert.Throws<NotSupportedException>(() =>
-                leafBlock.AddFlipParameter("Side", null, new GeoPoint3(0, 0, 0), new GeoPoint3(50, 0, 0))
-            );
-            Assert.Equal(flipped, door.ToText());
-
-            // A flip alone is written, as AutoCAD flipped it both ways in v20 (24d-g).
             Property(TheInsert(door), "Hand").Value = (short)1;
             Assert.True(At(Assert.Single(Shown<DxfCircle>(TheInsert(Reopened(door)))).Center, -80, 5));
         }

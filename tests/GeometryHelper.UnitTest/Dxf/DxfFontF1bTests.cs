@@ -983,6 +983,95 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentException>(() => block.AddFlipAction(hand, new DxfEntity[] { definition }));
         }
 
+        [Theory]
+        [InlineData(0.0, 45.0, 50.0, 45.0, 0.0)]
+        [InlineData(45.0, 0.0, 45.0, 50.0, 0.4)]
+        public void AFlipThatWouldTurnAnAttributeDefinition_IsRefusedWhenGiven_NothingWritten(
+            double x1,
+            double y1,
+            double x2,
+            double y2,
+            double rotation
+        )
+        {
+            InFolder(folder =>
+            {
+                DxfDatabase db = Drawing(folder);
+                var block = new DxfBlockTableRecord { Name = "GH_FLIP", Origin = new GeoPoint3(0, 0, 0) };
+                db.BlockTable.Add(block);
+                var definition = new DxfAttributeDefinition(P(20, 60), "L1", "LEFT", "Left", null)
+                {
+                    Height = 5,
+                    LockPositionInBlock = true,
+                    Rotation = rotation,
+                };
+                block.AppendEntity(definition);
+                DxfBlockFlipParameter hand = block.AddFlipParameter(
+                    "Hand",
+                    null,
+                    new GeoPoint3(x1, y1, 0),
+                    new GeoPoint3(x2, y2, 0)
+                );
+                string before = db.ToText();
+
+                Assert.Throws<NotSupportedException>(() => block.AddFlipAction(hand, new DxfEntity[] { definition }));
+                Assert.Equal(before, db.ToText());
+            });
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AnAttributeDefinitionAFlipMirrors_AndAStretchHoldsWithMore_IsRefused_NamingIt(bool flipFirst)
+        {
+            InFolder(folder =>
+            {
+                DxfDatabase db = Drawing(folder);
+                var block = new DxfBlockTableRecord { Name = "GH_FLIP", Origin = new GeoPoint3(0, 0, 0) };
+                db.BlockTable.Add(block);
+                var line = new DxfLine(new GeoPoint3(0, 50, 0), new GeoPoint3(100, 50, 0));
+                block.AppendEntity(line);
+                var circle = new DxfCircle(new GeoPoint3(80, 10, 0), GeoVector3.ZAxis, 5);
+                block.AppendEntity(circle);
+                var definition = new DxfAttributeDefinition(P(40, 18), "A1", "TAG", "p", null)
+                {
+                    Height = 4,
+                    LockPositionInBlock = true,
+                };
+                block.AppendEntity(definition);
+                DxfBlockLinearParameter height = block.AddLinearParameter(
+                    "Height",
+                    null,
+                    new GeoPoint3(0, 0, 0),
+                    new GeoPoint3(0, 20, 0),
+                    -15,
+                    null
+                );
+                DxfBlockFlipParameter hand = block.AddFlipParameter(
+                    "Hand",
+                    null,
+                    new GeoPoint3(20, -10, 0),
+                    new GeoPoint3(20, 40, 0)
+                );
+                void Stretch() =>
+                    block.AddStretchAction(
+                        height,
+                        new GeoPoint2(-10, 15),
+                        new GeoPoint2(130, 60),
+                        new DxfEntity[] { line, definition }
+                    );
+                void Flip() => block.AddFlipAction(hand, new DxfEntity[] { circle, definition });
+                Action first = flipFirst ? (Action)Flip : Stretch;
+                Action second = flipFirst ? (Action)Stretch : Flip;
+                first();
+                string before = db.ToText();
+
+                NotSupportedException refused = Assert.Throws<NotSupportedException>(second);
+                Assert.Contains("attribute definition TAG", refused.Message);
+                Assert.Equal(before, db.ToText());
+            });
+        }
+
         // ---- a leader exploded (check F1b) ---------------------------------------------------------------------------------------
 
         [Fact]
