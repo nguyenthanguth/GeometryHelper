@@ -2290,6 +2290,7 @@ namespace GeometryHelper.Dxf
             private readonly HashSet<string> _names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             private int _last;
             private int _read; // how many nodes the record held when read
+            private readonly Dictionary<string, string> _shownWith = new Dictionary<string, string>(); // a grip: its parameter
             private Dictionary<int, Carrying> _carried; // what the rule of CarryInFlips gave each flip action when read
 
             private Graph(DxfFile file, DxfItem item)
@@ -3248,13 +3249,17 @@ namespace GeometryHelper.Dxf
                 return DxfDynamicBlockWriter.Square(Of(first), Of(second));
             }
 
+            /// <summary>Has the visibility states list a grip added, by its node's id, only where they list its parameter.</summary>
+            internal void ShowWith(int grip, int parameter) => _shownWith[HandleOf(grip)] = HandleOf(parameter);
+
             /// <summary>
             /// Lists in each state of the block's visibility parameter (the 333s after its 95) the parameters, their grips and the
             /// actions added since the record was read, after those it lists; every one of the graph where the visibility
             /// parameter is new. AutoCAD 2021 saved each state of its Door sample so: every parameter but the visibility parameter
             /// and the base point, every grip but the visibility grip and every action, in the order of the nodes; a state that
             /// lists none hides them, AutoCAD reading their properties as not visible in it and showing none of their grips
-            /// (plugin GhDb1). A node a state lists already is not listed again; a state that leaves out a node read is left so.
+            /// (plugin GhDb1). A node a state lists already is not listed again; a state that leaves out a node read is left so,
+            /// and a grip made for a parameter read (<see cref="ShowWith"/>) is listed only where its parameter is.
             /// </summary>
             private void ListInStates()
             {
@@ -3307,7 +3312,13 @@ namespace GeometryHelper.Dxf
 
                     added.ForEach(h =>
                     {
-                        if (!shown.Exists(s => DxfDatabase.SameHandle(s, h)))
+                        if (
+                            !shown.Exists(s => DxfDatabase.SameHandle(s, h))
+                            && (
+                                !_shownWith.TryGetValue(h, out string parameter)
+                                || shown.Exists(s => DxfDatabase.SameHandle(s, parameter))
+                            )
+                        )
                         {
                             shown.Add(h);
                         }

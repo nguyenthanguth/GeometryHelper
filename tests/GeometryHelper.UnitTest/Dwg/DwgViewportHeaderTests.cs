@@ -109,6 +109,41 @@ namespace GeometryHelper.UnitTest.Dwg
             );
         }
 
+        /// <summary>How many headers have the last bit of their data set, which says that the viewport is on.</summary>
+        private static int HeadersOfViewportsOn(byte[] file)
+        {
+            DwgContainer container = DwgContainer.Read(file);
+            byte[] bytes = container.Objects;
+            int on = 0;
+
+            foreach (KeyValuePair<ulong, int> header in Types(file).Where(p => p.Value == 0x47))
+            {
+                long at = container.ObjectMap.Single(pair => pair.Key == header.Key).Value;
+                var reader = new DwgBitReader(bytes, at * 8, bytes.LongLength * 8);
+                long size = reader.ModularShort();
+                long start = reader.Position;
+                reader.BitShort();
+                long end = start + (uint)reader.RawLong();
+                on += (int)new DwgBitReader(bytes, end - 1, start + (size * 8)).Bits(1);
+            }
+
+            return on;
+        }
+
+        // AutoCAD 2021 shows a viewport of R2000 by this bit: one that is off came on where the bit was set for each.
+        [Fact]
+        public void TheHeaderOfAViewportThatIsOff_SaysSo()
+        {
+            byte[] acad = DwgAnswerKey.Dwg("vports_AC1015");
+            DxfDatabase db = DwgReader.Open(new MemoryStream(acad));
+            int before = HeadersOfViewportsOn(DwgWriter.ToDwg(db, "AC1015"));
+            Assert.Equal(HeadersOfViewportsOn(acad), before);
+
+            db.PaperSpace.OfType<DxfViewport>().First(v => v.On && v.Id > 1).On = false;
+
+            Assert.Equal(before - 1, HeadersOfViewportsOn(DwgWriter.ToDwg(db, "AC1015")));
+        }
+
         [Fact]
         public void TheHeaders_TakeNoHandleOfARecordTheWriterLeavesOut()
         {

@@ -233,7 +233,7 @@ namespace GeometryHelper.Dxf
             ["SEQEND"] = Codes(R12Common),
             ["DIMENSION"] = Codes(
                 R12Common,
-                "1 2 10 20 30 11 21 31 12 22 32 13 23 33 14 24 34 15 25 35 16 26 36 40 50 51 52 53 70"
+                "1 2 3 10 20 30 11 21 31 12 22 32 13 23 33 14 24 34 15 25 35 16 26 36 40 50 51 52 53 70"
             ),
             ["BLOCK"] = Codes("8 2 70 10 20 30 3 1 67 62"),
             ["ENDBLK"] = Codes(R12Common),
@@ -287,7 +287,7 @@ namespace GeometryHelper.Dxf
             || code == 6
             || code == 7
             || (code == 2 && type != "SHAPE" && type != "ATTDEF" && type != "ATTRIB")
-            || (code == 3 && type == "BLOCK");
+            || (code == 3 && (type == "BLOCK" || type == "DIMENSION"));
 
         /// <summary>The longest name of a symbol R12 holds, as AutoCAD 2021 cuts it.</summary>
         private const int R12NameLength = 26;
@@ -298,6 +298,9 @@ namespace GeometryHelper.Dxf
         /// <see cref="R12NameLength"/>.
         /// </summary>
         private const int R12AppIdLength = 31;
+
+        // The ordinary blocks left out because R12 gives their names to the spaces, by name, each with how many entities it held.
+        private readonly List<KeyValuePair<string, int>> _ofSpaceName = new List<KeyValuePair<string, int>>();
 
         /// <summary>
         /// A symbol's name as AutoCAD 2021 writes it into R12: in capitals, a character that is no letter, digit, <c>$</c>, <c>-</c> or
@@ -438,7 +441,7 @@ namespace GeometryHelper.Dxf
                 ? unique
                 : CleanedR12Name(name, kind);
 
-        /// <summary>The kind of symbol a group names in a record: LAYER for 8, LTYPE for 6, STYLE for 7 (BLOCK for 5, 6 and 7 of a DIMSTYLE), and for 2 and 3 that of the record; null for none.</summary>
+        /// <summary>The kind of symbol a group names in a record: LAYER for 8, LTYPE for 6, STYLE for 7 (BLOCK for 5, 6 and 7 of a DIMSTYLE), and for 2 and 3 that of the record (DIMSTYLE for 3 of a DIMENSION, whose 2 names its block); null for none.</summary>
         private static string NameKind(string type, int code)
         {
             switch (code)
@@ -454,6 +457,11 @@ namespace GeometryHelper.Dxf
                         : "STYLE";
                 case 2:
                 case 3:
+                    if (code == 3 && type == "DIMENSION")
+                    {
+                        return "DIMSTYLE";
+                    }
+
                     switch (type)
                     {
                         case "LAYER":
@@ -542,6 +550,12 @@ namespace GeometryHelper.Dxf
             for (int i = 1; i < record.Groups.Count; i++)
             {
                 Group group = record.Groups[i];
+
+                // AutoCAD discards a file of R12 whose dimension has an empty name of a style: the group is left out.
+                if (type == "DIMENSION" && group.Code == 3 && group.Value.Length == 0)
+                {
+                    continue;
+                }
 
                 if (
                     line
@@ -1173,6 +1187,12 @@ namespace GeometryHelper.Dxf
         {
             var made = new List<Record>(section.Records.Count);
             bool skipping = false;
+            string lost = null;
+            int lostEntities = 0;
+            var spaces = new HashSet<string>(
+                section.Records.Where(r => r.Type == "BLOCK").Select(r => SpaceName(Name(r))).Where(n => n != null),
+                StringComparer.Ordinal
+            );
             bool paper = false;
             Record owner = null;
             int widthsFrom = -1;
@@ -1204,6 +1224,24 @@ namespace GeometryHelper.Dxf
                 {
                     // The block of another layout goes to its end: R12 has the one paper space.
                     skipping = type != "ENDBLK";
+
+                    if (lost != null)
+                    {
+                        if (!skipping)
+                        {
+                            if (lostEntities > 0)
+                            {
+                                _ofSpaceName.Add(new KeyValuePair<string, int>(lost, lostEntities));
+                            }
+
+                            lost = null;
+                        }
+                        else if (type != "VERTEX" && type != "SEQEND" && type != "ATTRIB")
+                        {
+                            lostEntities++;
+                        }
+                    }
+
                     continue;
                 }
 
@@ -1216,11 +1254,22 @@ namespace GeometryHelper.Dxf
                         skipping = true;
                         continue;
                     }
+
+                    // AutoCAD discards a file of R12 with two blocks of one name. An ordinary block whose name comes to that of
+                    // a space ($MODEL_SPACE, $Model Space) is left out with what it holds, as AutoCAD 2021 leaves it out; an
+                    // INSERT of it names the space's block.
+                    if (SpaceName(name) == null && spaces.Contains(R12Name(name, "BLOCK")))
+                    {
+                        skipping = true;
+                        lost = name;
+                        lostEntities = 0;
+                        continue;
+                    }
                 }
 
-                if (handle != null && _plan.Left.TryGetValue(handle, out string lost))
+                if (handle != null && _plan.Left.TryGetValue(handle, out string left))
                 {
-                    _left[lost] = _left.TryGetValue(lost, out int count) ? count + 1 : 1;
+                    _left[left] = _left.TryGetValue(left, out int count) ? count + 1 : 1;
                     continue;
                 }
 
@@ -1834,6 +1883,10 @@ namespace GeometryHelper.Dxf
             return decimals == 0 ? fixedPoint + "." : fixedPoint;
         }
 
+        /// <summary>An angle of a viewport in the other unit, the groups holding degrees and MVIEW radians; nought stays as written.</summary>
+        private static string Turned(string angle, double to, double from) =>
+            Numbers.TryRead(angle, out double value) && value != 0.0 ? Numbers.Exact(value * to / from) : angle;
+
         /// <summary>
         /// A paper-space viewport as R12 holds it: its place, size, status and number, the rest of its view in the extended data
         /// of ACAD MVIEW, as AutoCAD writes it: the target and direction of the view, its twist, height, centre, lens and clipping,
@@ -1862,6 +1915,13 @@ namespace GeometryHelper.Dxf
 
             Number(Value(90, "0"), out int status);
             Number(Value(72, "1000"), out int circle);
+
+            // Whether the hidden lines are left out of a plot, as AutoCAD 2021 writes it: 0x800 of the status; from R2004 on, for
+            // a viewport that is shown (68 above 0, no 0x20000, the sheet and not the model current), the shade plot (170) alone.
+            Number(Value(170, "0"), out int shade);
+            Number(Value(68, "1"), out int on);
+            bool shown = on > 0 && (status & 0x20000) == 0 && HeaderValue("$TILEMODE", 70) == "0";
+            int hidden = _source >= 1018 && shown ? (shade == 2 ? 1 : 0) : (status >> 11) & 1;
             int icon = ((status >> 5) & 1) | (((status >> 6) & 1) << 1);
 
             made.Groups.Add(new Group(1001, "ACAD"));
@@ -1879,7 +1939,8 @@ namespace GeometryHelper.Dxf
 
             foreach (int code in new[] { 51, 45, 12, 22, 42, 43, 44 })
             {
-                made.Groups.Add(new Group(1040, Value(code, code == 42 ? "50.0" : "0.0")));
+                string real = Value(code, code == 42 ? "50.0" : "0.0");
+                made.Groups.Add(new Group(1040, code == 51 ? Turned(real, Math.PI, 180.0) : real));
             }
 
             made.Groups.Add(Whole(1070, status & 31));
@@ -1889,16 +1950,24 @@ namespace GeometryHelper.Dxf
             made.Groups.Add(Whole(1070, (status >> 8) & 1));
             made.Groups.Add(Whole(1070, (status >> 9) & 1));
             made.Groups.Add(Whole(1070, (status >> 10) & 1));
-            made.Groups.Add(Whole(1070, 0));
+
+            // The isopair: 1 the top (0x1000 of the status), 2 the right (0x2000), else the left.
+            made.Groups.Add(
+                Whole(
+                    1070,
+                    (status & 0x1000) != 0 ? 1
+                        : (status & 0x2000) != 0 ? 2
+                        : 0
+                )
+            );
 
             foreach (int code in new[] { 50, 13, 23, 14, 24, 15, 25 })
             {
-                made.Groups.Add(
-                    new Group(1040, Value(code, code == 14 || code == 24 || code == 15 || code == 25 ? "0.5" : "0.0"))
-                );
+                string real = Value(code, code == 14 || code == 24 || code == 15 || code == 25 ? "0.5" : "0.0");
+                made.Groups.Add(new Group(1040, code == 50 ? Turned(real, Math.PI, 180.0) : real));
             }
 
-            made.Groups.Add(Whole(1070, 0));
+            made.Groups.Add(Whole(1070, hidden));
             made.Groups.Add(new Group(1002, "{"));
 
             foreach (Group frozen in source.Groups.Where(g => g.Code == 331 || g.Code == 341))

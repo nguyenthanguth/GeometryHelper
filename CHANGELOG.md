@@ -17,6 +17,43 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 **FIXED.** A cell of an R2010 or later DWG that overrides one property of a line is read with its table style's others, where it was given by block and lineweight -2; a line of a merged cell only set to be shown is no longer dropped.
 
 **FIXED.** A cell's hidden bottom or left line stays hidden in a DWG saved as R2000 or R2004.
+**FIXED.** A grip of a dynamic block's parameter that is made again (the number of grips changed) is listed only by the visibility states that list its parameter. It was listed by every state, so a bolt's length grip of size M3 was listed in the states of M4 to M14 too.
+
+**FIXED.** A drawing with associative surfaces saved into another version is opened by AutoCAD 2021: a pointer to a surface left out is written as 0 where AutoCAD reads a record by the place of its groups (it gave "Xdata wasn't read", saving lofts of R2000 to R2007 as R2013 or R2018), and in extended data (AUDIT gave 4 errors); and the parameters and values of extruded, lofted, revolved and swept surfaces and of arrays take the layout of the version, without which a save into R2000 to R2010 gave "Premature end of object". The arrays of a drawing saved so are edited and its parameters changed in AutoCAD as before. `BindXref` leaves the name of a layer AutoCAD names itself (`*ADSK_ASSOC_ENTITY_BACKUPS`, of a drawing with associative surfaces) as it is: with the reference's name in front, AutoCAD refused the file.
+
+**FIXED.** A 3DSOLID, REGION, BODY or surface keeps its body wherever it is copied, those inside a block too: `WblockCloneObjects` of an INSERT, `Insert` of a drawing or of a block, and `Entity.HandOverTo` carry the SAB of R2013 and later with the entity, where the blocks brought along lost it without a word (13 bodies of a block copied into another drawing: none had its data, and AutoCAD 2021 refused the file, or opened it with 9 of 26 bodies). A copy into a drawing of another version is given that version's form, record for record, as a save turns it: a solid or surface of R2018 copied into R2010 or before, and one of R2000 into R2018, where those copies were refused, or, for a solid of flat faces copied by itself, came out without a word as a region of no volume. A body that cannot go to the version (a NURBS surface between R2010 or before and R2013 or later, a lofted surface of R2007 or before into R2013 on, a body with no data, any body of another version into R12, R13 or R14) is left out of an `Insert`, of a `BindXref` and of the blocks brought along, the rest copied; one asked for by itself refuses the copy with an `ArgumentException` before anything is written.
+
+**NEW.** `DxfDatabase.CopyWarnings` says what the last `Insert`, `BindXref`, `WblockCloneObjects` or appended INSERT of another drawing left out, each kind with its count and the version.
+
+**FIXED.** A drawing saved after a 3DSOLID, REGION, BODY or surface of R2013 or later was erased leaves the body's record out of the data store (ACDSDATA): AutoCAD 2021 refused a file whose record named an erased surface. `UneraseObjects` brings the record back where it stood.
+
+**FIXED.** Copying and moving many regions takes time in step with their number: 800 copies of a region take about 0.08 s and 801 moves about 0.1 s under .NET Framework 4.8, where they took 17.6 and 31.9 s (2.4 and 4.7 s under .NET 10, now about 0.07 and 0.1 s).
+
+**CHANGED.** `Insert` and the copying of a block say, in `CopyWarnings` and a warning of `GeometryHelperLog`, how many entities a DWG holds that were not read (surfaces among them) and do not go to the other drawing, as a save says what it leaves out.
+
+**FIXED.** A solid or surface of R2000 with straight edges whose lines are not of length 1, a lofted surface's for one, is saved or copied into R2004 or later with those edges ending at their vertices: the parameters were multiplied by the square of the length, and a lofted surface of area 3 536.49 inserted into a drawing of R2004 or R2007 came out as 15 092 604.44. Only the parameters of such edges change in the files written; lines of length 1 are written as before.
+
+**FIXED.** A drawing with a block named `$MODEL_SPACE` or `$PAPER_SPACE` beside its spaces, as AutoCAD 2021's R2018 of a drawing of R12 holds them, saves as R12: the block was written beside the space of that name, and AutoCAD discarded the file. It is left out with what it holds, as AutoCAD leaves it out, and the save logs how many entities went with it. `ConvertR12` keeps an empty block of the name for an INSERT that names a space, which AUDIT reported as "BTR Id invalid".
+
+**CHANGED.** `DxfViewport.HiddenLinesRemoved` and `ShadePlot` are set together from R2004: true makes the shade plot hidden, false makes a hidden one as displayed, a hidden shade plot sets flag `0x800`, and another clears it. AutoCAD 2021 goes by one or the other as the viewport is shown or not, so a viewport hidden by one alone could come out not hidden.
+
+**FIXED.** A drawing saved as R12 (AC1009) keeps the dimension style of each dimension (group 3), under the name its table has there (`My style` as `MY_STYLE`), where every dimension came back in `STANDARD`. AutoCAD 2021's own export leaves the name out of many dimensions and reads them as `STANDARD`.
+
+**FIXED.** A viewport of R12 brought to a later version (`ConvertR12`) keeps its view in its groups alone: the extended data of ACAD MVIEW is taken out, which AutoCAD 2021 wrote back into R12 in the place of a view changed since. Its isometric pair and its hidden-line plot go up into group 90 and down again, the hidden-line plot as shade plot hidden (170 = 2) too, which AutoCAD goes by. A viewport saved as R12 is hidden in a plot where AutoCAD 2021 makes it so: where `0x800` of group 90 is set, or, from R2004 on for a viewport that is shown (it is on, and `$TILEMODE` is 0), where its shade plot is hidden.
+
+**FIXED.** The twist and the snap angle of a viewport keep their size into R12 and out of it: ACAD MVIEW holds radians and groups 51 and 50 degrees, and the number was copied, so that a twist of 17.18873 degrees came back as 0.3 and one set in R12 as 0.3 radians became 0.3 degrees.
+
+**FIXED.** A viewport of R12 that is off stays off in a DWG (flag `0x20000` of group 90). A viewport that is off stays off in a DWG of R2000, where AutoCAD 2021 showed it.
+
+**FIXED.** A drawing that says it is of R12 (AC1009), saved as DWG, keeps the view of each viewport: it is converted first, as `ConvertR12` does, and the drawing itself stays of R12. Its 2D polylines that are neither fitted nor carry data on a vertex are lightweight polylines in the DWG. A drawing that says no version, or that `ConvertR12` refuses, is written as before.
+
+**FIXED.** A dimension that names no style is saved as R12 without group 3: AutoCAD 2021 discards a file whose group 3 is empty.
+
+**FIXED.** A drawing saved as DWG keeps the vertical alignment (73) of a TEXT of R12, which was written on the baseline.
+
+**FIXED.** Extended data that names a layer (1003) the drawing has not, set or brought by a copy, adds the layer: AutoCAD 2021 discards a drawing without it. A copy from a drawing that has the layer brings it with its colour, as AutoCAD's WBLOCK does.
+
+**FIXED.** An entity added to a drawing of R12 that has a `$HANDSEED`, no `$HANDLING` and no entity yet is given a handle: AutoCAD 2021 discards the drawing otherwise.
 
 **NEW.** `AddLookupParameter(name, description, location)` adds a lookup parameter with no action, as AutoCAD's BPARAMETER leaves it; an INSERT shows it as an empty text, read only, as AutoCAD 2021 does, where setting a property of such a block was refused.
 

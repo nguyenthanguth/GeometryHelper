@@ -1493,7 +1493,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Takes the pointers to records that are gone out of a record: a group of the codes of a pointer (330 to 369, 390 to
         /// 399, 480, 481) naming one, with the name before it in a dictionary, and the whole of the list of the extension
-        /// dictionary where its one pointer goes. True where it left a dictionary with nothing in it.
+        /// dictionary where its one pointer goes. A record AutoCAD reads by the place of its groups keeps a pointer of its
+        /// data there, naming nothing (see <see cref="ReadByPlace"/>), and so does extended data (1005), as an INSERT of
+        /// another drawing writes it. True where it left a dictionary with nothing in it.
         /// </summary>
         private bool Unpoint(Record record, HashSet<string> gone)
         {
@@ -1505,19 +1507,24 @@ namespace GeometryHelper.Dxf
             bool sortents = record.Type == "SORTENTSTABLE";
             bool hatch = record.Type == "HATCH";
             bool inHatchBody = false;
+            bool byPlace = ReadByPlace(record.Type);
+            bool head = true;
             int droppedDefaultAt = -1;
 
             for (int i = 1; i < groups.Count; i++)
             {
                 Group group = groups[i];
                 data = data || group.Code == 1001;
+                head = head && group.Code != 100;
 
                 if (!data && hatch && group.Code == 100)
                 {
                     inHatchBody = group.Value == "AcDbHatch";
                 }
 
-                if (data || !IsPointer(group.Code) || !gone.Contains(group.Value.Trim()))
+                bool named = data ? group.Code == 1005 : IsPointer(group.Code);
+
+                if (!named || !gone.Contains(group.Value.Trim()))
                 {
                     kept?.Add(group);
                     continue;
@@ -1537,7 +1544,11 @@ namespace GeometryHelper.Dxf
 
                 Group before = beforeAt >= 0 ? kept[beforeAt] : default;
 
-                if (dictionary && (group.Code == 350 || group.Code == 360) && beforeAt >= 0 && before.Code == 3)
+                if (data || (byPlace && !head))
+                {
+                    kept.Add(new Group(group.Code, "0"));
+                }
+                else if (dictionary && (group.Code == 350 || group.Code == 360) && beforeAt >= 0 && before.Code == 3)
                 {
                     // An entry of a dictionary: its name (3) before its pointer goes with it.
                     kept.RemoveAt(beforeAt);
@@ -1639,6 +1650,22 @@ namespace GeometryHelper.Dxf
 
             return record.Lost;
         }
+
+        /// <summary>
+        /// Whether AutoCAD reads the data of a kind of record by the place of its groups, so that a pointer taken out of it
+        /// makes AutoCAD refuse the drawing ("Premature end of object", "Xdata wasn't read"): the associative records, the
+        /// parameters, actions and tables of a dynamic block, an association of a dimension, the history of a solid and the
+        /// solid that points at it, the context data of an annotative object, and an xrecord. Measured in AutoCAD 2021 with
+        /// one pointer at a time taken out of every kind a sample drawing holds; with 0 in its place each opens.
+        /// </summary>
+        private static bool ReadByPlace(string type) =>
+            type.StartsWith("ACDBASSOC", StringComparison.Ordinal)
+            || (type.StartsWith("BLOCK", StringComparison.Ordinal) && type != "BLOCK" && type != "BLOCK_RECORD")
+            || type.EndsWith("OBJECTCONTEXTDATA_CLASS", StringComparison.Ordinal)
+            || type == "DIMASSOC"
+            || type == "XRECORD"
+            || type == "3DSOLID"
+            || type == "ACSH_HISTORY_CLASS";
 
         private static bool IsPointer(int code) =>
             (code >= 330 && code <= 369) || (code >= 390 && code <= 399) || code == 480 || code == 481;
@@ -1802,6 +1829,20 @@ namespace GeometryHelper.Dxf
                         + " cannot hold as it is: "
                         + string.Join(", ", Counted(_left))
                         + "."
+                );
+            }
+
+            foreach (KeyValuePair<string, int> block in _ofSpaceName.OrderBy(b => b.Key, StringComparer.Ordinal))
+            {
+                said.Add(
+                    "The block "
+                        + block.Key
+                        + ", whose name "
+                        + DxfVersions.Name(_target)
+                        + " gives to a space, was left out with its "
+                        + block.Value.ToString(CultureInfo.InvariantCulture)
+                        + (block.Value == 1 ? " entity" : " entities")
+                        + ", as AutoCAD leaves it out: an INSERT of it shows nothing."
                 );
             }
 

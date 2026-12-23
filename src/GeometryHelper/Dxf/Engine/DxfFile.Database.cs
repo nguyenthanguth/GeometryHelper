@@ -344,6 +344,19 @@ namespace GeometryHelper.Dxf
                     EnsureApplication(application);
                 }
 
+                foreach (Rec record in records)
+                {
+                    var walk = new GroupWalk(record);
+
+                    while (walk.Next(out int code, out int start, out int end))
+                    {
+                        if (code == 1003)
+                        {
+                            EnsureDataLayer(source.Text(record, start, end));
+                        }
+                    }
+                }
+
                 if (blocks != null && blocks.Count > 0)
                 {
                     CopyBlocks(origin, blocks);
@@ -868,6 +881,12 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
+                    // A body this drawing cannot be given the data of is not copied, and is said to be left out.
+                    if (DxfUnknownEntity.IsAcisBody(item.Type) && !CanTakeBody((DxfUnknownEntity)DxfEntity.Of(item)))
+                    {
+                        continue;
+                    }
+
                     List<Rec> own = origin.RecordsOf(item);
 
                     // An MTEXT goes into a drawing of R12 as the TEXTs it is written as there.
@@ -998,6 +1017,23 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void CopyBlocks(DxfFile origin, List<DxfFileBlock> blocks)
         {
+            // A copy of its own, as AppendEntity of an INSERT of another drawing is, says what it leaves behind itself.
+            CopyLosses begun = BeginLosses();
+            bool done = false;
+
+            try
+            {
+                CopyBlocksInto(origin, blocks);
+                done = true;
+            }
+            finally
+            {
+                EndLosses(begun, done);
+            }
+        }
+
+        private void CopyBlocksInto(DxfFile origin, List<DxfFileBlock> blocks)
+        {
             HashSet<string> kept = null;
             HashSet<string> now = null;
 
@@ -1016,6 +1052,16 @@ namespace GeometryHelper.Dxf
                 {
                     _anonymousCopies[block] = _blockCopies[block];
                 }
+            }
+
+            if (origin.Database != null)
+            {
+                Losses.Copied(
+                    origin.Database,
+                    blocks
+                        .Where(block => origin.Database.BlockTable.Has(block.Name))
+                        .Select(block => origin.Database.BlockTable[block.Name])
+                );
             }
 
             foreach (DxfFileBlock block in blocks)
@@ -1098,7 +1144,9 @@ namespace GeometryHelper.Dxf
                     }
 
                     // A HATCH keeps the handles of its boundary, which comes with it in the block, to follow its copies.
-                    DxfItem copy = Adopt(made.Items, origin.CopyOf(item, true));
+                    DxfItem copy = DxfUnknownEntity.IsAcisBody(item.Type)
+                        ? AdoptBody(made.Items, item)
+                        : Adopt(made.Items, origin.CopyOf(item, true));
 
                     // Its frame and mask in the form of this drawing's version.
                     if (copy != null && copy.Type == "MTEXT" && DxfEntity.Of(copy) is DxfMText words)
@@ -1147,6 +1195,26 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+        }
+
+        // A body in a block brought is copied as one copied alone is, and added as one: its data turned where this drawing is of
+        // another version, and its SAB put into the data store under its new handle. Copied record by record, it came with
+        // nothing but the GUID of its data, and AutoCAD 2021 had no body to read.
+        private DxfItem AdoptBody(DxfSpace space, DxfItem item)
+        {
+            var body = (DxfUnknownEntity)DxfEntity.Of(item);
+
+            if (!CanTakeBody(body))
+            {
+                Losses.Body(item.Type, body.HasAcisData);
+                return null;
+            }
+
+            var copy = (DxfUnknownEntity)body.Clone();
+            copy.Retarget(Version);
+            copy.Bind(Adopt(space, copy.Item));
+            copy.Appended(false);
+            return copy.Item;
         }
 
         /// <summary>
@@ -1670,6 +1738,18 @@ namespace GeometryHelper.Dxf
             {
                 DxfReader.Record read = origin.Record(record);
                 Need(origin, "LAYER", read.Text(8), needs, blocks);
+
+                // A layer named by extended data alone (1003) is copied as it is, as AutoCAD's WBLOCK brings it.
+                var walk = new GroupWalk(record);
+
+                while (walk.Next(out int code, out int start, out int end))
+                {
+                    if (code == 1003)
+                    {
+                        Need(origin, "LAYER", origin.Text(record, start, end), needs, blocks);
+                    }
+                }
+
                 Need(origin, "LTYPE", read.Text(6), needs, blocks);
 
                 switch (record.Type)
@@ -7994,6 +8074,10 @@ namespace GeometryHelper.Dxf
                 {
                     EnsureApplication(group.Value.Trim());
                 }
+                else if (group.TypeCode == 1003)
+                {
+                    EnsureDataLayer(group.Value);
+                }
             }
 
             records[0] = changed;
@@ -8129,6 +8213,18 @@ namespace GeometryHelper.Dxf
         #endregion
 
         #region Tables
+
+        /// <summary>
+        /// Adds a layer that extended data names (1003) to the table of layers where it does not list it: AutoCAD 2021
+        /// discards a drawing whose data names a layer it has not. A name AutoCAD takes for no layer is left as it is.
+        /// </summary>
+        private void EnsureDataLayer(string name)
+        {
+            if (IsLayerName(DxfReader.NameOf(name)))
+            {
+                EnsureLayer(name);
+            }
+        }
 
         /// <summary>
         /// Adds an application to the table of applications (APPID) where it does not list it, letters of either case the

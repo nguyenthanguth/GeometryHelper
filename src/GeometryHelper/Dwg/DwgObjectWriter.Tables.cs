@@ -172,14 +172,15 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// A viewport entity header of R2000: a table record with no name and a bit that is set where it names a viewport,
-        /// which it points to (the first group of its data, 340); AutoCAD lists one with none first.
+        /// A viewport entity header of R2000: a table record with no name, a bit that is set where the viewport it points to
+        /// (the first group of its data, 340) is on, which AutoCAD goes by; AutoCAD lists one with no viewport first.
         /// </summary>
         private void WriteViewportHeader()
         {
             ulong viewport = _record.Body.Count > 0 ? DwgRecord.Hex(_record.Body[0].Value) : 0;
+            DwgRecord named = viewport == 0 ? null : _drawing.Find(viewport);
             WriteRecordHead(string.Empty, 0);
-            _data.Bit(viewport != 0);
+            _data.Bit(named != null && (named.Of("AcDbViewport").Int(90) & 0x20000) == 0);
             H(5, 0);
             H(4, viewport);
             H(5, 0);

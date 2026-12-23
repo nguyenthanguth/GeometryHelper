@@ -73,7 +73,10 @@ namespace GeometryHelper.Dwg
         internal static int ConversionCount => Volatile.Read(ref _conversionCount);
 
         /// <summary>
-        /// Writes a drawing database as a DWG file at a path, replacing whatever is there.
+        /// Writes a drawing database as a DWG file at a path, replacing whatever is there. A drawing that says AC1009 (R12) is
+        /// converted first, as <see cref="DxfDatabase.ConvertR12(string, out IReadOnlyList{string})"/> converts it, and stays of
+        /// R12 itself: its viewports keep their views. One that cannot be converted, such as one holding an MTEXT, is written as
+        /// it is.
         /// </summary>
         /// <param name="database">The drawing.</param>
         /// <param name="path">The path of the file.</param>
@@ -89,7 +92,8 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// Writes a drawing database as a DWG file to a stream, where it stands.
+        /// Writes a drawing database as a DWG file to a stream, where it stands. A drawing of R12 is converted first, as at a
+        /// path.
         /// </summary>
         /// <param name="database">The drawing.</param>
         /// <param name="stream">The stream; it is written to and left open.</param>
@@ -206,7 +210,7 @@ namespace GeometryHelper.Dwg
         private static bool NeedsConversion(int source, int target) =>
             target != DxfVersions.Number(DefaultVersion) && source != target && source >= DxfVersions.Number("AC1015");
 
-        private static void LogConversion(string named, List<string> told)
+        private static void LogConversion(string named, IReadOnlyCollection<string> told)
         {
             if (told.Count > 0)
             {
@@ -255,8 +259,34 @@ namespace GeometryHelper.Dwg
             Need(database, nameof(database));
             string named = Check(version);
             ProgressSteps steps = ProgressSteps.Of(progress);
-            DwgDrawing drawing = DrawingOf(database.File, named, steps);
+            DwgDrawing drawing = DrawingOf(Upgraded(database, named).File, named, steps);
             return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
+        }
+
+        // A DWG is of R2000 or later, and a viewport of R12 keeps its view in its extended data: a drawing that says AC1009 is
+        // converted first, into another one, so that the caller's is not changed. One that says no version is not converted:
+        // it is as often a few lines written by hand, with records of any version. One that ConvertR12 refuses (an MTEXT in a
+        // file of R12, or handles that leave no room) is written as it is, and refused only where the writer itself cannot
+        // write it.
+        private static DxfDatabase Upgraded(DxfDatabase database, string named)
+        {
+            if (database.Version == null || !database.IsR12 || database.File.IsDetached)
+            {
+                return database;
+            }
+
+            try
+            {
+                DxfDatabase converted = database.ConvertR12(named, out IReadOnlyList<string> told);
+                LogConversion(named, told);
+                converted.File.CurrentTrueColor = database.File.CurrentTrueColor;
+                return converted;
+            }
+            catch (Exception refused) when (refused is NotSupportedException || refused is OverflowException)
+            {
+                GeometryHelperLog.Info("DwgWriter: the drawing of R12 is written as it is: " + refused.Message);
+                return database;
+            }
         }
 
         private static bool HasListedVisualStyle(DwgDrawing drawing) =>

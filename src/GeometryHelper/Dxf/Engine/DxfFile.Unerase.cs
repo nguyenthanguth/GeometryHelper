@@ -336,6 +336,11 @@ namespace GeometryHelper.Dxf
             _cleaned = _removed?.Count ?? 0;
             _unerased += 2 * given;
 
+            foreach (ulong handle in queue)
+            {
+                PutBackAcisData(handle);
+            }
+
             // Each entity back in its place in its space.
             var result = new DxfItem[items.Count];
             var spaces = new List<DxfSpace>();

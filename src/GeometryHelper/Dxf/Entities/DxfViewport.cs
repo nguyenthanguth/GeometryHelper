@@ -854,12 +854,30 @@ namespace GeometryHelper.Dxf
             set => SetBit(0x8, value, R12ViewMode, 8);
         }
 
-        /// <summary>Gets or sets whether lines behind faces are hidden when the viewport is plotted (flag 0x800), as AutoCAD's <c>HiddenLinesRemoved</c>.</summary>
+        /// <summary>
+        /// Gets or sets whether lines behind faces are hidden when the viewport is plotted (flag 0x800), as AutoCAD's
+        /// <c>HiddenLinesRemoved</c>. From R2004 the two are set together: true makes <see cref="ShadePlot"/> hidden, and false
+        /// makes a hidden one as displayed, for AutoCAD goes by both.
+        /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the viewport is erased.</exception>
         public bool HiddenLinesRemoved
         {
             get => Bit(0x800);
-            set => SetBit(0x800, value, R12HidePlot, 1);
+            set
+            {
+                if (value == HiddenLinesRemoved)
+                {
+                    return;
+                }
+
+                if (Item.File.Supports(1018) && (value || ShadePlot == DxfShadePlotType.Hidden))
+                {
+                    SetShadePlot(value ? DxfShadePlotType.Hidden : DxfShadePlotType.AsDisplayed, null);
+                }
+
+                // Nothing where SetShadePlot set it; a shade plot held already leaves the flag to set.
+                SetBit(0x800, value, R12HidePlot, 1);
+            }
         }
 
         /// <summary>Gets or sets whether zooming is fast (flag 0x80), as AutoCAD's <c>FastZoomOn</c>.</summary>
@@ -1696,7 +1714,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Sets how the viewport is shaded when plotted, as AutoCAD's <c>SetShadePlot</c>: the type (group 170) and the visual style
-        /// or preset of rendering it names (333), taken out for a type that names none.
+        /// or preset of rendering it names (333), taken out for a type that names none. Hidden sets flag 0x800
+        /// (<see cref="HiddenLinesRemoved"/>) as well, and another type set in place of the one held clears it.
         /// </summary>
         /// <param name="type">The type.</param>
         /// <param name="shadePlot">The visual style or preset of rendering of the drawing, for those two types; null for the others.</param>
@@ -1745,6 +1764,7 @@ namespace GeometryHelper.Dxf
                 new KeyValuePair<int, string>(170, ((int)type).ToString(CultureInfo.InvariantCulture)),
                 new KeyValuePair<int, string>(333, handle)
             );
+            SetBit(0x800, type == DxfShadePlotType.Hidden, R12HidePlot, 1);
         }
 
         /// <summary>

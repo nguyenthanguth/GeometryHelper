@@ -11,8 +11,9 @@ namespace GeometryHelper.Dxf
         /// Gives an action of the associative network of a dynamic block (ACDBASSOCNETWORK, ACDBASSOCVARIABLE,
         /// ACDBASSOC2DCONSTRAINTGROUP) the layout of AutoCAD 2010 and 2007 when it goes to a version before R2013, as AutoCAD
         /// 2021 writes it there: the action at version 1, without the four numbers the version 2 of R2013 and R2018 adds after
-        /// its three, and a constraint group in its first layout (see <see cref="GroupDown"/>). An action that is not at the
-        /// version 2 is left as it is.
+        /// its three, and a constraint group in its first layout (see <see cref="GroupDown"/>). The parameters and values an
+        /// action of a surface or of an array holds there go into its body (see <see cref="ParametersDown"/>). An action that
+        /// is not at the version 2 is left as it is.
         /// </summary>
         private void ActionDown(Record record)
         {
@@ -50,6 +51,11 @@ namespace GeometryHelper.Dxf
             }
 
             tail += deps;
+
+            if (ParametersDown(record, at, tail))
+            {
+                return;
+            }
 
             for (int i = tail; i < tail + 4; i++)
             {
@@ -281,6 +287,221 @@ namespace GeometryHelper.Dxf
 
         #endregion
 
+        #region The actions of surfaces and arrays
+
+        // The bodies of actions whose parameters AutoCAD 2013 and later keeps in the action, and 2010 and before in the body.
+        private static readonly HashSet<string> ParameterBodies = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "ACDBASSOCARRAYACTIONBODY",
+            "ACDBASSOCEXTRUDEDSURFACEACTIONBODY",
+            "ACDBASSOCLOFTEDSURFACEACTIONBODY",
+            "ACDBASSOCREVOLVEDSURFACEACTIONBODY",
+            "ACDBASSOCSWEPTSURFACEACTIONBODY",
+        };
+
+        private const string ParameterSubclass = "AcDbAssocParamBasedActionBody";
+
+        private Dictionary<string, Record> _actionRecords;
+
+        /// <summary>The body of an action (the 360 after its version, status and network) where it is one of those that hold parameters.</summary>
+        private Record ParameterBody(Record action, int version)
+        {
+            Group body = action.Groups[version + 3];
+            Record found = body.Code == 360 ? ActionRecord(body.Value) : null;
+            return found != null && ParameterBodies.Contains(found.Type) ? found : null;
+        }
+
+        /// <summary>The body or the argument of an action of a handle; null where there is none.</summary>
+        private Record ActionRecord(string handle)
+        {
+            if (_actionRecords == null)
+            {
+                _actionRecords = new Dictionary<string, Record>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (Record record in Find("OBJECTS")?.Records ?? new List<Record>())
+                {
+                    string own = record.Type.StartsWith("ACDBASSOC", StringComparison.Ordinal)
+                        ? HandleOf(record)
+                        : null;
+
+                    if (own != null)
+                    {
+                        _actionRecords[own] = record;
+                    }
+                }
+            }
+
+            return _actionRecords.TryGetValue(handle.Trim(), out Record found) ? found : null;
+        }
+
+        /// <summary>
+        /// Gives the parameters an action or a body owns (360) the owner given: the body owns them before R2013, the action
+        /// from R2013, as their owner (330, and the 330 of the reactors) says.
+        /// </summary>
+        private void HandOver(List<Group> owned, string from, string to)
+        {
+            foreach (Group pointer in owned)
+            {
+                Record record = pointer.Code == 360 ? ActionRecord(pointer.Value) : null;
+
+                if (record == null)
+                {
+                    continue;
+                }
+
+                for (int i = 1; i < record.Groups.Count && record.Groups[i].Code != 100; i++)
+                {
+                    if (
+                        record.Groups[i].Code == 330
+                        && string.Equals(record.Groups[i].Value.Trim(), from, StringComparison.OrdinalIgnoreCase)
+                    )
+                    {
+                        record.Groups[i] = new Group(330, to);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Where the version of an action body (90) stands, after its subclass; -1 where it is not the number given.</summary>
+        private static int BodyVersion(Record body, int version)
+        {
+            int at = body.Groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbAssocActionBody") + 1;
+
+            return
+                at > 0
+                && at + 1 < body.Groups.Count
+                && body.Groups[at].Code == 90
+                && Number(body.Groups[at].Value, out int found)
+                && found == version
+                ? at
+                : -1;
+        }
+
+        /// <summary>
+        /// Moves what an action of the version 2 holds after its dependencies (a number, the parameters it owns and the values,
+        /// each with its name, as an extrusion of 40.5 high) into its body, under AcDbAssocParamBasedActionBody after a number
+        /// 0, the body and the action at the version 1, as AutoCAD 2021 writes a surface or an array of R2010. False where the
+        /// action has no such body, and nothing is changed.
+        /// </summary>
+        private bool ParametersDown(Record action, int version, int tail)
+        {
+            Record body = ParameterBody(action, version);
+            int at = body == null ? -1 : BodyVersion(body, 2);
+
+            if (at < 0 || body.Groups[at + 1].Value == ParameterSubclass)
+            {
+                return false;
+            }
+
+            List<Group> groups = action.Groups;
+            int end = groups.FindIndex(tail, g => g.Code >= 1000);
+            end = end < 0 ? groups.Count : end;
+
+            var moved = new List<Group> { new Group(100, ParameterSubclass), Whole(90, 0) };
+            moved.AddRange(groups.GetRange(tail, end - tail));
+            body.Groups[at] = Whole(90, 1);
+            body.Groups.InsertRange(at + 1, moved);
+            HandOver(moved, HandleOf(action), HandleOf(body));
+            groups.RemoveRange(tail, end - tail);
+            groups[version] = Whole(90, 1);
+            return true;
+        }
+
+        /// <summary>The other way of <see cref="ParametersDown"/>, for a surface or an array going to R2013 or later.</summary>
+        private bool ParametersUp(Record action, int version, int tail)
+        {
+            Record body = ParameterBody(action, version);
+            int at = body == null ? -1 : BodyVersion(body, 1);
+
+            if (at < 0 || at + 2 >= body.Groups.Count || body.Groups[at + 1].Value != ParameterSubclass)
+            {
+                return false;
+            }
+
+            // Past the subclass, its number 0; what follows up to the next subclass goes into the action.
+            int end = body.Groups.FindIndex(at + 2, g => g.Code == 100 || g.Code >= 1000);
+            end = end < 0 ? body.Groups.Count : end;
+
+            if (end < at + 3)
+            {
+                return false;
+            }
+
+            List<Group> moved = body.Groups.GetRange(at + 3, end - at - 3);
+            HandOver(moved, HandleOf(body), HandleOf(action));
+            action.Groups.InsertRange(tail, moved);
+            action.Groups[version] = Whole(90, 2);
+            body.Groups.RemoveRange(at + 1, end - at - 1);
+            body.Groups[at] = Whole(90, 2);
+            return true;
+        }
+
+        /// <summary>
+        /// Gives an argument of an action (an edge, a path or a point it works from) the layout of the version: before R2013
+        /// without the number 1 that AutoCAD 2013 and 2018 write at the head of AcDbAssocActionParam, and without the real 0
+        /// they write after a circle's, an arc's or an ellipse's (AutoCAD 2021 refuses a drawing of R2010 that has it:
+        /// "Premature end of object").
+        /// </summary>
+        private void ActionParameter(Record record, bool down)
+        {
+            List<Group> groups = record.Groups;
+            int at = groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbAssocActionParam") + 1;
+
+            if (at <= 0 || at + 2 >= groups.Count || groups[at].Code != 90)
+            {
+                return;
+            }
+
+            bool later = groups[at + 1].Code == 90;
+
+            if (down && later && groups[at + 2].Code == 1)
+            {
+                groups.RemoveAt(at);
+            }
+            else if (!down && !later && groups[at + 1].Code == 1)
+            {
+                groups.Insert(at, Whole(90, 1));
+            }
+
+            int edge = groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbAssocEdgeActionParam");
+
+            // A circle or an arc (11) has three reals after its three points, an ellipse (17) four; a composite of several
+            // curves has them one after another.
+            for (int i = edge + 1; edge >= 0 && i + 9 < groups.Count; i++)
+            {
+                if (groups[i].Code != 90 || !Number(groups[i].Value, out int curve) || (curve != 11 && curve != 17))
+                {
+                    continue;
+                }
+
+                int reals = i + 1;
+
+                if (!Skip(groups, ref reals, 10, 20, 30, 10, 20, 30, 10, 20, 30))
+                {
+                    continue;
+                }
+
+                int expected = curve == 11 ? 3 : 4;
+                int count = 0;
+
+                while (reals + count < groups.Count && groups[reals + count].Code == 40)
+                {
+                    count++;
+                }
+
+                if (down && count == expected + 1)
+                {
+                    groups.RemoveAt(reals + expected);
+                }
+                else if (!down && count == expected)
+                {
+                    groups.Insert(reals + expected, new Group(40, "0.0"));
+                }
+            }
+        }
+
+        #endregion
+
         #region The associative network of a dynamic block going up
 
         /// <summary>
@@ -324,6 +545,12 @@ namespace GeometryHelper.Dxf
             }
 
             tail += deps;
+
+            if (ParametersUp(record, at, tail))
+            {
+                return;
+            }
+
             List<Group> own = null;
 
             if (record.Type == "ACDBASSOC2DCONSTRAINTGROUP")

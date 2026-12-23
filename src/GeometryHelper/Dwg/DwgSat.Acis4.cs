@@ -319,8 +319,22 @@ namespace GeometryHelper.Dwg
             {
                 double[] root = curve[v + 3].Triple;
                 double[] direction = curve[v + 4].Triple;
-                from = Dot(Minus(start, root), direction);
-                to = Dot(Minus(end, root), direction);
+                // A line is root + t * direction, and a loft's direction is as long as the line it was made of, 64 for one: t is
+                // in lengths of it. A direction of length 1 is not divided by, so that its parameters stay what they were.
+                double length2 = Dot(direction, direction);
+
+                if (!(length2 > 0.0) || double.IsInfinity(length2))
+                {
+                    return false;
+                }
+
+                if (Math.Abs(length2 - 1.0) <= 1E-12)
+                {
+                    length2 = 1.0;
+                }
+
+                from = Dot(Minus(start, root), direction) / length2;
+                to = Dot(Minus(end, root), direction) / length2;
                 Snap(curve, v + 5, ref from, ref to);
                 return from < to;
             }

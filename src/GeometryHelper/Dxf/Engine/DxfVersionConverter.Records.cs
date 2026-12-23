@@ -117,6 +117,11 @@ namespace GeometryHelper.Dxf
                 case "ACAD_PROXY_OBJECT":
                     ProxyFormat(record);
                     break;
+                case "ACDBASSOCEDGEACTIONPARAM":
+                case "ACDBASSOCPATHACTIONPARAM":
+                case "ACDBASSOCVERTEXACTIONPARAM":
+                    ActionParameter(record, _target < 1027);
+                    break;
                 case "ACDBASSOCACTION":
                 case "ACDBASSOCNETWORK":
                 case "ACDBASSOCVARIABLE":

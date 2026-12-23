@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -9,17 +10,47 @@ namespace GeometryHelper.Dxf
 {
     internal sealed partial class DxfFile
     {
-        private Dictionary<ulong, byte[]> _acisData;
-        private int _acisDataAt = -1;
+        // Where the record of each entity's SAB stands, made once and kept up as records are put in and taken out, so that
+        // the SAB of one of 800 regions is found without reading the other 799; null until it is asked for.
+        private Dictionary<ulong, AcisPlace> _acisPlaces;
+
+        // The SABs read already, so that a body cloned or drawn again is not decoded again. The file holds their bytes too, as
+        // hex, so no more than this much is held beside it, however many bodies the drawing has: some 5 000 of 3 KB each.
+        private const int AcisBytesKept = 16 * 1024 * 1024;
+        private ConcurrentDictionary<ulong, byte[]> _acisBytes;
+        private int _acisBytesHeld;
+
+        // The records taken out with the entities removed, by their handles, each with where it stood.
+        private Dictionary<ulong, KeyValuePair<AcisPlace, Rec>> _takenAcis;
+
+        // The number of the schema of the data of ACIS, once the section has been seen to hold it; -1 before.
+        private int _acisSchema = -1;
         private List<Piece> _acdsHome;
         private Piece _acdsEnd;
+
+        /// <summary>Where a record of the data store stands: a record of the file as read (no piece), or one of a piece written.</summary>
+        private readonly struct AcisPlace
+        {
+            internal AcisPlace(int slot, Piece piece, int at)
+            {
+                Slot = slot;
+                Piece = piece;
+                At = at;
+            }
+
+            internal int Slot { get; }
+
+            internal Piece Piece { get; }
+
+            internal int At { get; }
+        }
 
         #region The data store of ACIS data (the section ACDSDATA, from R2013)
 
         /// <summary>
         /// The SAB of the entity of a handle, as the section ACDSDATA holds it: the bytes of the ACDSRECORD that names the
-        /// handle (group 320), its lines of hex (310) joined; null where the file has no record for it. Read once for every
-        /// handle, and again after the file has been changed.
+        /// handle (group 320), its lines of hex (310) joined; null where the file has no record for it. That of an entity
+        /// removed is still read, though the file is saved without it.
         /// </summary>
         internal byte[] AcisData(string handle)
         {
@@ -28,64 +59,334 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            int editCount = Volatile.Read(ref _editCount);
-            Dictionary<ulong, byte[]> cached = Volatile.Read(ref _acisData);
+            ConcurrentDictionary<ulong, byte[]> bytes = Volatile.Read(ref _acisBytes);
 
-            if (cached == null || Volatile.Read(ref _acisDataAt) != editCount)
+            if (bytes != null && bytes.TryGetValue(key, out byte[] read))
             {
-                cached = ReadAcisData();
-                Volatile.Write(ref _acisData, cached);
-                Volatile.Write(ref _acisDataAt, editCount);
+                return read;
             }
 
-            return cached.TryGetValue(key, out byte[] bytes) ? bytes : null;
+            Dictionary<ulong, AcisPlace> places = Volatile.Read(ref _acisPlaces);
+
+            if (places == null)
+            {
+                places = IndexAcis();
+                Volatile.Write(ref _acisPlaces, places);
+            }
+
+            if (places.TryGetValue(key, out AcisPlace place) && Stands(ref places, key, ref place))
+            {
+                read = SabOf(RecordAt(place));
+
+                if (read != null && Volatile.Read(ref _acisBytesHeld) <= AcisBytesKept - read.Length)
+                {
+                    bytes = _acisBytes;
+
+                    if (bytes == null)
+                    {
+                        Interlocked.CompareExchange(ref _acisBytes, new ConcurrentDictionary<ulong, byte[]>(), null);
+                        bytes = _acisBytes;
+                    }
+
+                    if (bytes.TryAdd(key, read))
+                    {
+                        Interlocked.Add(ref _acisBytesHeld, read.Length);
+                    }
+                }
+
+                return read;
+            }
+
+            return _takenAcis != null && _takenAcis.TryGetValue(key, out KeyValuePair<AcisPlace, Rec> taken)
+                ? SabOf(taken.Value)
+                : null;
         }
 
-        private Dictionary<ulong, byte[]> ReadAcisData()
+        // Lets go of the bytes read of a handle's record, which is written over, taken out or put back.
+        private void Unread(ulong key)
         {
-            var data = new Dictionary<ulong, byte[]>();
-            foreach (Rec record in AcisRecords())
+            if (_acisBytes != null && _acisBytes.TryRemove(key, out byte[] read))
             {
-                if (record.Type != "ACDSRECORD")
+                Interlocked.Add(ref _acisBytesHeld, -read.Length);
+            }
+        }
+
+        private Rec RecordAt(AcisPlace place) =>
+            place.Piece != null ? place.Piece.Records[place.At] : Original(place.Slot);
+
+        // True where the record of a handle still stands where the index has it, or has been found where it stands now: a
+        // record written over, or one with others put in before it, is no longer the file's own in its place, and writing over
+        // that place would lose them.
+        private bool Stands(ref Dictionary<ulong, AcisPlace> places, ulong key, ref AcisPlace place)
+        {
+            if (
+                place.Piece == null
+                    ? _slots?[place.Slot] == null
+                    : place.At < place.Piece.Records.Count && AcisHandleOf(place.Piece.Records[place.At]) == key
+            )
+            {
+                return true;
+            }
+
+            places = IndexAcis();
+            Volatile.Write(ref _acisPlaces, places);
+            Unread(key);
+            return places.TryGetValue(key, out place);
+        }
+
+        // The first record of each handle, in the order of the file.
+        private Dictionary<ulong, AcisPlace> IndexAcis()
+        {
+            EndBulkPlace();
+            var places = new Dictionary<ulong, AcisPlace>();
+
+            void Take(Rec record, AcisPlace place)
+            {
+                ulong handle = AcisHandleOf(record);
+
+                if (handle != 0 && !places.ContainsKey(handle))
+                {
+                    places.Add(handle, place);
+                }
+            }
+
+            void Pieces(List<Piece> pieces)
+            {
+                foreach (Piece piece in pieces)
+                {
+                    for (int i = 0; i < piece.Records.Count; i++)
+                    {
+                        Take(piece.Records[i], new AcisPlace(-1, piece, i));
+                    }
+                }
+            }
+
+            foreach (Section section in _sections)
+            {
+                if (section.Name != "ACDSDATA")
                 {
                     continue;
                 }
 
-                ulong handle = 0;
-                int size = -1;
-                string property = null;
-                var hex = new StringBuilder();
-                EachGroup(record, (code, start, end) =>
+                for (int i = section.First; i <= section.Last; i++)
                 {
-                    string text = Text(record, start, end).Trim();
+                    List<Piece> slot = _slots?[i];
 
-                    if (code == 2)
+                    if (slot == null)
                     {
-                        property = text;
+                        Take(Original(i), new AcisPlace(i, null, 0));
                     }
-                    else if (code == 320 && (property == null || property == "AcDbDs::ID"))
+                    else
                     {
-                        TryHex(text, out handle);
+                        Pieces(slot);
                     }
-                    else if (code == 94 && property == "ASM_Data")
-                    {
-                        int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out size);
-                    }
-                    else if (code == 310 && property == "ASM_Data")
-                    {
-                        hex.Append(text);
-                    }
-                });
-
-                if (handle != 0 && size > 0 && (long)hex.Length >= 2L * size && !data.ContainsKey(handle))
-                {
-                    byte[] bytes = DwgObjectWriter.Unhex(hex.ToString());
-                    Array.Resize(ref bytes, size);
-                    data.Add(handle, bytes);
                 }
             }
 
-            return data;
+            if (_acdsHome != null)
+            {
+                Pieces(_acdsHome);
+            }
+
+            return places;
+        }
+
+        // The SAB a record holds: its size (94) and its lines of hex (310) under ASM_Data; null where they are not whole.
+        // Read from the bytes of the record as they stand, with no text made of them.
+        private static byte[] SabOf(Rec record)
+        {
+            int size = -1;
+            bool data = false;
+            var walk = new GroupWalk(record);
+
+            while (size < 0 && walk.Next(out int code, out int start, out int end))
+            {
+                if (code == 2)
+                {
+                    data = Is(record.Bytes, start, end, "ASM_Data");
+                }
+                else if (code == 94 && data)
+                {
+                    Trim(record.Bytes, ref start, ref end);
+
+                    for (int i = start, value = 0; i < end; i++)
+                    {
+                        int digit = record.Bytes[i] - '0';
+
+                        if (digit < 0 || digit > 9 || value > (int.MaxValue - digit) / 10)
+                        {
+                            return null;
+                        }
+
+                        size = value = value * 10 + digit;
+                    }
+                }
+            }
+
+            // Each byte is two characters of the record at least.
+            if (size <= 0 || size > (record.End - record.Start) / 2)
+            {
+                return null;
+            }
+
+            var bytes = new byte[size];
+            int at = 0;
+            int high = -1;
+            data = false;
+            walk = new GroupWalk(record);
+
+            while (at < size && walk.Next(out int code, out int start, out int end))
+            {
+                if (code == 2)
+                {
+                    data = Is(record.Bytes, start, end, "ASM_Data");
+                }
+                else if (code == 310 && data)
+                {
+                    Trim(record.Bytes, ref start, ref end);
+
+                    for (int i = start; i < end && at < size; i++)
+                    {
+                        int nibble = Nibble(record.Bytes[i]);
+
+                        if (high < 0)
+                        {
+                            high = nibble;
+                        }
+                        else
+                        {
+                            bytes[at++] = (byte)((high << 4) | nibble);
+                            high = -1;
+                        }
+                    }
+                }
+            }
+
+            return at == size ? bytes : null;
+        }
+
+        private static int Nibble(byte c) =>
+            c >= '0' && c <= '9' ? c - '0'
+            : c >= 'A' && c <= 'F' ? c - 'A' + 10
+            : c >= 'a' && c <= 'f' ? c - 'a' + 10
+            : 0;
+
+        // Leaves the blanks at both ends of a value out.
+        private static void Trim(byte[] bytes, ref int start, ref int end)
+        {
+            while (start < end && bytes[start] <= ' ')
+            {
+                start++;
+            }
+
+            while (end > start && bytes[end - 1] <= ' ')
+            {
+                end--;
+            }
+        }
+
+        // Whether a value of a record is a word of ASCII, the blanks at its ends aside.
+        private static bool Is(byte[] bytes, int start, int end, string word)
+        {
+            Trim(bytes, ref start, ref end);
+
+            if (end - start != word.Length)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < word.Length; i++)
+            {
+                if (bytes[start + i] != word[i])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Takes the record of an entity's SAB out of the data store, as the entity is removed or becomes another: AutoCAD 2021
+        /// refuses a drawing whose data names an erased surface. It is kept, to be read and put back by
+        /// <see cref="PutBackAcisData"/>. Nothing where the file has none for the handle.
+        /// </summary>
+        /// <param name="handle">The handle of the entity.</param>
+        internal void TakeAcisData(ulong handle)
+        {
+            Dictionary<ulong, AcisPlace> places = _acisPlaces ?? (_acisPlaces = IndexAcis());
+
+            if (!places.TryGetValue(handle, out AcisPlace place) || !Stands(ref places, handle, ref place))
+            {
+                return;
+            }
+
+            Rec record = RecordAt(place);
+
+            if (place.Piece == null)
+            {
+                Put(place.Slot, new List<Piece>());
+            }
+            else
+            {
+                place.Piece.Records.RemoveAt(place.At);
+                _editCount++;
+            }
+
+            places.Remove(handle);
+            Unread(handle);
+            (_takenAcis ?? (_takenAcis = new Dictionary<ulong, KeyValuePair<AcisPlace, Rec>>()))[handle] =
+                new KeyValuePair<AcisPlace, Rec>(place, record);
+        }
+
+        /// <summary>
+        /// Takes out the record of the SAB of the entity of a handle for good, as another object takes its handle: no unerase
+        /// is to bring it back.
+        /// </summary>
+        /// <param name="handle">The handle of the entity.</param>
+        internal void ForgetAcisData(string handle)
+        {
+            if (handle != null && TryHex(handle.Trim(), out ulong key) && key != 0)
+            {
+                TakeAcisData(key);
+                _takenAcis?.Remove(key);
+            }
+        }
+
+        /// <summary>Puts the record of an entity that is back where it stood; nothing where none was taken for the handle.</summary>
+        /// <param name="handle">The handle of the entity.</param>
+        internal void PutBackAcisData(ulong handle)
+        {
+            if (_takenAcis == null || !_takenAcis.TryGetValue(handle, out KeyValuePair<AcisPlace, Rec> taken))
+            {
+                return;
+            }
+
+            _takenAcis.Remove(handle);
+            Unread(handle);
+            AcisPlace place = taken.Key;
+            AcisPlace back;
+
+            if (place.Piece == null)
+            {
+                // After what has been put in before it since.
+                var piece = new Piece(new List<Rec> { taken.Value });
+                Put(place.Slot, new List<Piece>(_slots[place.Slot]) { piece });
+                back = new AcisPlace(-1, piece, 0);
+            }
+            else
+            {
+                int at = Math.Min(place.At, place.Piece.Records.Count);
+                place.Piece.Records.Insert(at, taken.Value);
+                _editCount++;
+                back = new AcisPlace(-1, place.Piece, at);
+            }
+
+            // Noted where it stands now: reading the store anew for each of many put back reads it as often.
+            if (_acisPlaces != null)
+            {
+                _acisPlaces[handle] = back;
+            }
         }
 
         // The number and name of each schema the section ACDSDATA holds.
@@ -184,15 +485,37 @@ namespace GeometryHelper.Dxf
         internal void AddAcisData(string handle, byte[] sab)
         {
             // A section there may hold only the schema of the sheet previews: the schemas of ACIS data go with the record.
-            List<KeyValuePair<int, string>> held = AcisSchemasHeld();
-            List<string> schemas = DwgTranscoder.AcisSchemasFor(held, out int number);
-            List<Rec> added = SchemaRecords(schemas);
+            // Once the schema is known to be there, the records are not read for it again: 800 copies read them 800 times.
+            int number = _acisSchema;
+            List<Rec> added =
+                number >= 0
+                    ? new List<Rec>()
+                    : SchemaRecords(DwgTranscoder.AcisSchemasFor(AcisSchemasHeld(), out number));
+            _acisSchema = number;
             var piece = new Piece(new List<Rec> { AcisRecord(handle, sab, number) });
+
+            // The handle's entry, where the index is made: the record stands after the schemas put in the piece.
+            bool named = TryHex(handle.Trim(), out ulong key) && key != 0;
+
+            if (named)
+            {
+                Unread(key);
+            }
+
+            void Indexed(int at)
+            {
+                if (_acisPlaces != null && named)
+                {
+                    _acisPlaces[key] = new AcisPlace(-1, piece, at);
+                    _takenAcis?.Remove(key);
+                }
+            }
 
             if (_acdsHome != null)
             {
                 // A section made here holds the schemas from its first record of data on.
                 piece.Records.InsertRange(0, added);
+                Indexed(added.Count);
                 _acdsHome.Insert(_acdsHome.IndexOf(_acdsEnd), piece);
                 _editCount++;
                 return;
@@ -217,6 +540,7 @@ namespace GeometryHelper.Dxf
                     }
 
                     PutBefore(section.Last, piece);
+                    Indexed(0);
                     return;
                 }
             }
@@ -231,6 +555,7 @@ namespace GeometryHelper.Dxf
             records.Add(open.Done("SECTION"));
 
             piece.Records.InsertRange(0, added);
+            Indexed(added.Count);
             var head = new Piece(records);
             var close = new Builder(this);
             close.Group(0, "ENDSEC");
@@ -256,55 +581,39 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            DwgTranscoder.AcisSchemasFor(AcisSchemasHeld(), out int number);
+            Dictionary<ulong, AcisPlace> places = _acisPlaces ?? (_acisPlaces = IndexAcis());
+
+            if (!places.TryGetValue(key, out AcisPlace place) || !Stands(ref places, key, ref place))
+            {
+                return false;
+            }
+
+            int number = _acisSchema;
+
+            if (number < 0)
+            {
+                // The record is there, so the section holds its schema: the number is the file's from here on.
+                DwgTranscoder.AcisSchemasFor(AcisSchemasHeld(), out number);
+                _acisSchema = number;
+            }
+
+            Unread(key);
+
             Rec replacement = AcisRecord(handle, sab, number);
 
-            foreach (Section section in _sections)
+            if (place.Piece == null)
             {
-                if (section.Name != "ACDSDATA")
-                {
-                    continue;
-                }
-
-                for (int i = section.First; i <= section.Last; i++)
-                {
-                    List<Piece> slot = _slots?[i];
-
-                    if (slot == null)
-                    {
-                        if (AcisHandleOf(Original(i)) == key)
-                        {
-                            Put(i, new List<Piece> { new Piece(new List<Rec> { replacement }) });
-                            return true;
-                        }
-                    }
-                    else if (ReplaceAcis(slot, key, replacement))
-                    {
-                        return true;
-                    }
-                }
+                var piece = new Piece(new List<Rec> { replacement });
+                Put(place.Slot, new List<Piece> { piece });
+                places[key] = new AcisPlace(-1, piece, 0);
+            }
+            else
+            {
+                place.Piece.Records[place.At] = replacement;
+                _editCount++;
             }
 
-            return _acdsHome != null && ReplaceAcis(_acdsHome, key, replacement);
-        }
-
-        /// <summary>Puts a record in the place of the ACDSRECORD of a handle among pieces; whether there was one.</summary>
-        private bool ReplaceAcis(List<Piece> pieces, ulong key, Rec replacement)
-        {
-            foreach (Piece piece in pieces)
-            {
-                for (int i = 0; i < piece.Records.Count; i++)
-                {
-                    if (AcisHandleOf(piece.Records[i]) == key)
-                    {
-                        piece.Records[i] = replacement;
-                        _editCount++;
-                        return true;
-                    }
-                }
-            }
-
-            return false;
+            return true;
         }
 
         /// <summary>The handle an ASM_Data ACDSRECORD names (group 320); 0 for any other record or one that names none.</summary>
@@ -312,27 +621,29 @@ namespace GeometryHelper.Dxf
         {
             ulong handle = 0;
             bool hasAsm = false;
-            string property = null;
+            bool naming = true;
 
             if (record.Type != "ACDSRECORD")
             {
                 return handle;
             }
 
-            EachGroup(record, (code, start, end) =>
-            {
-                string text = Text(record, start, end).Trim();
+            // The handle stands before the bytes: once both are seen, the lines of hex are not walked.
+            var walk = new GroupWalk(record);
 
+            while (!(hasAsm && handle != 0) && walk.Next(out int code, out int start, out int end))
+            {
                 if (code == 2)
                 {
-                    property = text;
-                    hasAsm |= text == "ASM_Data";
+                    naming = Is(record.Bytes, start, end, "AcDbDs::ID");
+                    hasAsm |= Is(record.Bytes, start, end, "ASM_Data");
                 }
-                else if (code == 320 && (property == null || property == "AcDbDs::ID"))
+                else if (code == 320 && naming)
                 {
-                    TryHex(text, out handle);
+                    TryHex(Text(record, start, end).Trim(), out handle);
                 }
-            });
+            }
+
             return hasAsm ? handle : 0;
         }
 
