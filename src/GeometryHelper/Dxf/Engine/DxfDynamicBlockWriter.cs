@@ -999,46 +999,14 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfBlockPropertiesTableColumn column in columns)
                 {
-                    b.Group(340, column.Handle);
-                    b.Group(170, "0");
-                    b.Group(171, "-1");
-                    b.Group(300, string.Empty);
-                    b.Group(301, column.Connection);
-                    b.Group(90, Int(column.Node));
-                    b.Group(170, "-9999");
-                    b.Group(170, "-9999");
-                    b.Group(290, "0");
-                    b.Group(291, "1");
-                    b.Group(292, "1");
-                    b.Group(293, column.IsAngle ? "1" : "0");
-                    b.Group(294, column.Definition != null ? "1" : "0");
-                    b.Group(302, string.Empty);
-                    b.Group(340, "0");
+                    ColumnGroups(column).ForEach(g => b.Group(g.Key, g.Value));
                 }
 
                 b.Group(92, Int(rows.Count));
 
                 for (int r = 0; r < rows.Count; r++)
                 {
-                    b.Group(90, Int(r));
-
-                    foreach (object value in rows[r].Values)
-                    {
-                        if (value == null)
-                        {
-                            b.Group(170, "-9999");
-                        }
-                        else if (value is string text)
-                        {
-                            b.Group(170, "1");
-                            b.Group(300, text);
-                        }
-                        else
-                        {
-                            b.Group(170, "40");
-                            b.Group(140, Real((double)value));
-                        }
-                    }
+                    RowGroups(r, rows[r]).ForEach(g => b.Group(g.Key, g.Value));
                 }
 
                 b.Group(93, Int(rows.Count));
@@ -1261,6 +1229,14 @@ namespace GeometryHelper.Dxf
             }
 
             graph.Uncarry(doomed, handles);
+
+            foreach (DxfItem item in items)
+            {
+                if (item?.Type == "BLOCKPROPERTIESTABLE")
+                {
+                    Untie(block, item, DxfPropertiesTable.Of(item.Groups)?.Columns.Select(c => c.Handle));
+                }
+            }
 
             foreach (int id in doomed)
             {
@@ -2281,7 +2257,7 @@ namespace GeometryHelper.Dxf
         /// out) and the five of each edge (the edges before and after it into the same node and out of the same node, then the
         /// edge it pairs with the other way, -1 for none) worked out from the order of the edges, as AutoCAD writes them.
         /// </summary>
-        private sealed class Graph
+        private sealed partial class Graph
         {
             private readonly DxfItem _item;
             private readonly List<int[]> _nodes = new List<int[]>(); // flags, id

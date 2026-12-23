@@ -4,7 +4,7 @@ namespace GeometryHelper.Dxf
 {
     /// <summary>
     /// The block properties table of a dynamic block as the drawing keeps it, AutoCAD's <c>BlockPropertiesTable</c>: the name
-    /// of the property its INSERTs show it by, the name of each column and the rows. An INSERT's property of that name reads
+    /// and the description of the property its INSERTs show it by, its columns and the rows. An INSERT's property of that name reads
     /// the index of the row it matches and is set to one (see <see cref="DxfDynamicBlockReferenceProperty.Value"/>). See
     /// <see cref="DxfBlockTableRecord.BlockPropertiesTable"/>.
     /// </summary>
@@ -16,14 +16,17 @@ namespace GeometryHelper.Dxf
     {
         internal DxfBlockPropertiesTable(
             string name,
+            string description,
             bool mustMatch,
-            List<string> columns,
+            List<DxfBlockPropertiesTableColumn> columns,
             List<DxfBlockPropertiesTableRow> rows
         )
         {
             Name = name;
+            Description = description;
             MustMatch = mustMatch;
-            ColumnNames = columns.AsReadOnly();
+            Columns = columns.AsReadOnly();
+            ColumnNames = columns.ConvertAll(c => c.Name).AsReadOnly();
             Rows = rows.AsReadOnly();
         }
 
@@ -40,6 +43,16 @@ namespace GeometryHelper.Dxf
         /// set by the library.
         /// </summary>
         public bool MustMatch { get; }
+
+        /// <summary>Gets the description of the property an INSERT shows the table by; empty for none.</summary>
+        public string Description { get; }
+
+        /// <summary>
+        /// Gets the columns, each saying what it sets: its <see cref="DxfBlockPropertiesTableColumn.Kind"/>, its name and the
+        /// handle of its parameter or attribute definition. Handed back with <see cref="Rows"/> to
+        /// <see cref="DxfBlockTableRecord.SetBlockPropertiesTable"/>, they give the same table.
+        /// </summary>
+        public IReadOnlyList<DxfBlockPropertiesTableColumn> Columns { get; }
 
         /// <summary>
         /// Gets the name of each column, in the order of the columns: the name of the property it sets, as Width, or the tag of

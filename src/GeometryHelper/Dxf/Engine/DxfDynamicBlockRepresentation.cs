@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -381,6 +382,15 @@ namespace GeometryHelper.Dxf
                 block.Sheet.Match(node, part, values);
             }
 
+            // A property set leaving no row of the table matched gives each column of another parameter its value of no match, as
+            // AutoCAD 2021 read Spaces Custom once Width was set off the rows of its Parking sample (plugin D26); a user parameter
+            // set keeps the value given. A constraint parameter of no column leaves them, as AutoCAD 2021 kept Size 1 of its Hex
+            // Head Bolt sample at Length 80, and read Size Custom at DIA 12, DIA a column (plugin D27).
+            if (block.Sheet != null && !row && given == null && !(asked is Dimensional && !block.Sheet.Holds(node)))
+            {
+                block.Sheet.Unmatch(values, users, node, matched, ref state);
+            }
+
             // A table that changes a constraint parameter is not worked out: AutoCAD 2021 left the constraints of its Hex Head
             // Bolt sample as they were when a row set its DIA from 10 to 6, though it solved them at DIA 6 set alone (plugin
             // D27), so the library was not shown what a row does to them.
@@ -398,15 +408,6 @@ namespace GeometryHelper.Dxf
                             + " sets a constraint parameter, which AutoCAD 2021 did not work the block's constraints out for: the library sets a constraint parameter by itself."
                     );
                 }
-            }
-
-            // A property set leaving no row of the table matched gives each user parameter of a column its value of no match, as
-            // AutoCAD 2021 read Spaces Custom once Width was set off the rows of its Parking sample (plugin D26); a user parameter
-            // set keeps the value given. A constraint parameter of no column leaves them, as AutoCAD 2021 kept Size 1 of its Hex
-            // Head Bolt sample at Length 80, and read Size Custom at DIA 12, DIA a column (plugin D27).
-            if (block.Sheet != null && !row && given == null && !(asked is Dimensional && !block.Sheet.Holds(node)))
-            {
-                block.Sheet.Unmatch(values, users, state);
             }
 
             // Each lookup shows the label of the first row of the values now, or its label of no match, the lookup set too, as
@@ -1251,6 +1252,69 @@ namespace GeometryHelper.Dxf
                     );
                 }
             }
+        }
+
+        /// <summary>
+        /// Whether a row of columns and rows holds the values the block itself has, its parameters where the block has them,
+        /// its user parameters' own values and its first visibility state; attribute definitions' columns are not matched.
+        /// Null where the block is not one the library works out.
+        /// </summary>
+        internal static bool? HoldsOwnValues(
+            DxfBlockTableRecord dynamic,
+            List<DxfBlockPropertiesTableColumn> columns,
+            List<DxfBlockPropertiesTableRow> rows
+        )
+        {
+            Block block;
+
+            try
+            {
+                block = Block.Of(dynamic);
+            }
+            catch (NotSupportedException)
+            {
+                return null;
+            }
+
+            var own = new object[columns.Count];
+
+            for (int c = 0; c < columns.Count; c++)
+            {
+                DxfBlockPropertiesTableColumn column = columns[c];
+                string id = column.Node.ToString(CultureInfo.InvariantCulture);
+
+                switch (column.Kind)
+                {
+                    case DxfBlockPropertiesTableColumnKind.Attribute:
+                        continue;
+                    case DxfBlockPropertiesTableColumnKind.Visibility:
+                        own[c] = block.Visibility?.States.FirstOrDefault()?.Name;
+                        break;
+                    case DxfBlockPropertiesTableColumnKind.UserParameter:
+                        own[c] = block.Users.Find(u => u.Id == id)?.Own;
+                        break;
+                    default:
+                        Param parameter = block.Parameters.Find(p => p.Id == id);
+                        double[] values = parameter?.Fresh();
+                        own[c] = values != null && column.Part < values.Length ? (object)values[column.Part] : null;
+                        break;
+                }
+
+                if (own[c] == null)
+                {
+                    return null;
+                }
+            }
+
+            return rows.Exists(row =>
+                row.Values.Count == columns.Count
+                && Enumerable
+                    .Range(0, columns.Count)
+                    .All(c =>
+                        columns[c].Kind == DxfBlockPropertiesTableColumnKind.Attribute
+                        || DxfPropertiesTable.Same(row.Values[c], own[c], columns[c].IsAngle)
+                    )
+            );
         }
 
         /// <summary>
@@ -5846,31 +5910,33 @@ namespace GeometryHelper.Dxf
 
                     if (column.IsAttribute)
                     {
+                        // One erased since gives nothing: its column's tag is empty, and the rows are worked out by the other
+                        // columns, as AutoCAD 2021 works them out.
                         tag =
                             entities.TryGetValue(column.Handle, out DxfEntity entity)
                             && entity is DxfAttributeDefinition definition
                                 ? definition.Tag ?? string.Empty
-                                : null;
+                                : string.Empty;
                     }
                     else if (connection == "UserVariable")
                     {
                         user = block.Users.Exists(u => u.Id == column.Node);
                     }
 
-                    bool known = column.IsAttribute
-                        ? tag != null
-                        : user
-                            || shown
-                            || (
-                                (parameter is Linear || parameter is Polar || parameter is Dimensional)
-                                && connection == "UpdatedDistance"
-                            )
-                            || (parameter is Spot && (connection == "UpdatedX" || connection == "UpdatedY"))
-                            || (
-                                parameter is Planar
-                                && (connection == "UpdatedDistanceX" || connection == "UpdatedDistanceY")
-                            )
-                            || ((parameter is Polar || parameter is Turning) && connection == "UpdatedAngle");
+                    bool known =
+                        column.IsAttribute
+                        || user
+                        || shown
+                        || (
+                            (parameter is Linear || parameter is Polar || parameter is Dimensional)
+                            && connection == "UpdatedDistance"
+                        )
+                        || (parameter is Spot && (connection == "UpdatedX" || connection == "UpdatedY"))
+                        || (
+                            parameter is Planar
+                            && (connection == "UpdatedDistanceX" || connection == "UpdatedDistanceY")
+                        )
+                        || ((parameter is Polar || parameter is Turning) && connection == "UpdatedAngle");
 
                     if (!known)
                     {
@@ -6064,8 +6130,19 @@ namespace GeometryHelper.Dxf
             /// <summary>Whether the table has a column of a user parameter or of the visibility state, which a table to match does not work out.</summary>
             internal bool HasUsers => _users.Contains(true) || _states.Contains(true);
 
-            /// <summary>Gives each user parameter of a column its value of no match where no row holds the values given.</summary>
-            internal void Unmatch(Dictionary<string, double[]> values, Dictionary<string, object> users, string state)
+            /// <summary>
+            /// Gives each column its value of no match where no row holds the values given: a user parameter's, and, of a table
+            /// that need not match, a parameter's and the visibility state's, but for those of the parameter set and where the
+            /// one set has no column. DX set to 11, off the rows, AutoCAD 2021 took Width to its 130 and left DY, the same
+            /// parameter's, though it had a value of no match.
+            /// </summary>
+            internal void Unmatch(
+                Dictionary<string, double[]> values,
+                Dictionary<string, object> users,
+                string node,
+                bool matched,
+                ref string state
+            )
             {
                 if (Row(values, users, state) >= 0)
                 {
@@ -6084,6 +6161,18 @@ namespace GeometryHelper.Dxf
                     )
                     {
                         users[_nodes[c]] = unmatched;
+                    }
+                    else if (matched || _nodes[c] == node || !Holds(node))
+                    {
+                        continue;
+                    }
+                    else if (_states[c])
+                    {
+                        state = unmatched as string ?? state;
+                    }
+                    else if (!_users[c] && _tags[c] == null && unmatched is double number)
+                    {
+                        values[_nodes[c]][_parts[c]] = _angles[c] ? Normal(number) : number;
                     }
                 }
             }

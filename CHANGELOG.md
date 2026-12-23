@@ -6,6 +6,24 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** A block properties table is read, changed, audited and removed as AutoCAD's BTABLE does. `DxfBlockPropertiesTable` gives its `Description` and its `Columns` (`Kind`, `Name`, `Handle`, `UnmatchedValue`), `SetBlockPropertiesTable` changes its name, description, must match, columns and rows (a constraint parameter's column kept as it is, a table given back as read leaving the file byte for byte), `AuditBlockPropertiesTable` lists the faults with their rows and columns, and `RemoveBlockPropertiesTable` removes it with its grip. New columns of a point parameter's x and y: `DxfBlockPropertiesTableColumn.X` and `Y`.
+
+**FIXED.** A visibility state renamed is renamed in the rows of the block properties table too. The rows kept the old name, and AutoCAD 2021 took the property of the table off every INSERT once a row was set.
+
+**FIXED.** A property of a block properties table's column set to what no row holds gives the columns of the other parameters their values of no match, as AutoCAD 2021 does; only user parameters took them.
+
+**FIXED.** A visibility state that rows of a block properties table, or its value of no match, name is not deleted (`InvalidOperationException` naming the rows). AutoCAD 2021 takes the property of the table off every INSERT of a table with a row of no state.
+
+**FIXED.** A dynamic block whose block properties table has a column of an attribute definition erased since works its rows out by the other columns, as AutoCAD 2021 does, instead of refusing the table.
+
+**CHANGED.** `AddBlockPropertiesTable` takes a distance of 0 of a linear and of an XY parameter, as AutoCAD 2021 does, and takes rows apart by 1E-7 or more for different ones (they had to be a point tolerance apart).
+
+**FIXED.** A row of a block properties table with an angle below 0 or above a full turn is refused. AutoCAD 2021's audit faults one (-1 and 7 radians, not 0 or a full turn), and took the property of the table off every INSERT once a row was set.
+
+**FIXED.** AutoCAD 2021 sets the right property from a block properties table's column of an XY parameter's distance along y and of a polar parameter's angle. They were written as the parameter's first property, so AutoCAD put a DY cell into DX and took an angle of 1.57 radians for a distance of 1.57 mm, though the library read them right. A table written so before is put right by `SetBlockPropertiesTable`, given back as it was read.
+
+**FIXED.** Erasing a block properties table from a dynamic block takes it off the reactors of the parameters and attribute definitions of its columns.
+
 **FIXED.** A DWG saved here keeps the associative records of arrays, constraints and dimension associations. Path arrays and others whose edges are arcs, ellipses or splines were left out whole (of a drawing of path arrays, 8 actions and 30 dependencies), and a DWG of R2000 or R2004 lost the constraint groups, variables and dependencies of model space. A drawing with such records makes a larger DWG, and takes longer to write (the path arrays: 58 KB and 8 ms before, 112 KB and 14 ms now, .NET Framework 4.8).
 
 **FIXED.** AutoCAD 2021 opens a DWG written of a drawing with associative surfaces: the reals the manager of persistent subentity names holds for a trimmed surface were dropped or misread, and AutoCAD refused the file (`ErrorStatus` 53).

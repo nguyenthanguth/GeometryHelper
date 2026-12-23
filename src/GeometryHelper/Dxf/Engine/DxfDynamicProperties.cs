@@ -255,36 +255,125 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            var names = new List<string>();
+            var columns = new List<DxfBlockPropertiesTableColumn>();
+            List<DxfBlockElement> elements = DxfBlockAuthoring.Elements(block);
 
             foreach (DxfPropertiesTable.Column column in table.Columns)
             {
-                if (column.IsAttribute)
-                {
-                    DxfEntity entity = null;
-
-                    foreach (DxfEntity e in block)
-                    {
-                        if (DxfDatabase.SameHandle(e.Handle, column.Handle))
-                        {
-                            entity = e;
-                            break;
-                        }
-                    }
-
-                    names.Add((entity as DxfAttributeDefinition)?.Tag ?? string.Empty);
-                    continue;
-                }
-
-                DxfItem node = nodes.Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == column.Node);
-                names.Add(node == null ? string.Empty : ColumnName(node, column.Connection, file));
+                DxfItem node = column.IsAttribute
+                    ? null
+                    : nodes.Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == column.Node);
+                columns.Add(Column(block, column, node, elements, file));
             }
 
-            return new DxfBlockPropertiesTable(
-                table.Name,
-                table.MustMatch,
-                names,
-                table.Rows.ConvertAll(DxfBlockPropertiesTableRow.Read)
+            var rows = new List<DxfBlockPropertiesTableRow>();
+
+            for (int r = 0; r < table.Rows.Count; r++)
+            {
+                rows.Add(DxfBlockPropertiesTableRow.Read(table.Rows[r], table.RowIds[r]));
+            }
+
+            return new DxfBlockPropertiesTable(table.Name, table.Description, table.MustMatch, columns, rows);
+        }
+
+        /// <summary>A column of a block properties table as the public API gives it, of the node of its parameter or its attribute definition.</summary>
+        private static DxfBlockPropertiesTableColumn Column(
+            DxfBlockTableRecord block,
+            DxfPropertiesTable.Column column,
+            DxfItem node,
+            List<DxfBlockElement> elements,
+            DxfFile file
+        )
+        {
+            int.TryParse(column.Node, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id);
+
+            if (column.IsAttribute)
+            {
+                DxfAttributeDefinition definition = null;
+
+                foreach (DxfEntity e in block)
+                {
+                    if (DxfDatabase.SameHandle(e.Handle, column.Handle))
+                    {
+                        definition = e as DxfAttributeDefinition;
+                        break;
+                    }
+                }
+
+                return DxfBlockPropertiesTableColumn.Read(
+                    block,
+                    0,
+                    column.Handle,
+                    definition?.Tag ?? string.Empty,
+                    string.Empty,
+                    null,
+                    definition,
+                    null,
+                    column.Unmatched,
+                    true,
+                    false,
+                    false
+                );
+            }
+
+            DxfBlockElement element = elements.Find(e => e.Node == id);
+            bool constraint = node != null && node.Type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal);
+            bool polar = node?.Type == "BLOCKPOLARPARAMETER";
+            int part = column.Connection == "UpdatedDistanceY" || column.Connection == "UpdatedAngle" && polar ? 1 : 0;
+            DxfBlockParameterValueSet set = null;
+            List<string> states = null;
+            bool text = false;
+
+            if (constraint)
+            {
+                set = DxfBlockAuthoring.ValueSetOf(
+                    Section(
+                        node.Groups,
+                        node.Type == "BLOCKRADIALCONSTRAINTPARAMETER"
+                            ? "AcDbBlockRadialConstraintParameter"
+                            : "AcDbBlockLinearConstraintParameter"
+                    ),
+                    96,
+                    141,
+                    175,
+                    false
+                );
+            }
+            else if (element != null && part < element.ValueSets.Count)
+            {
+                set = element.ValueSets[part];
+            }
+
+            if (node?.Type == "BLOCKVISIBILITYPARAMETER")
+            {
+                states = new List<string>();
+
+                foreach (DxfTypedValue state in Section(node.Groups, "AcDbBlockVisibilityParameter"))
+                {
+                    if (state.TypeCode == 303)
+                    {
+                        states.Add(DxfReader.Decode(state.Value ?? string.Empty));
+                    }
+                }
+            }
+            else if (node?.Type == "BLOCKUSERPARAMETER")
+            {
+                text = Text(Section(node.Groups, "AcDbBlockUserParameter"), 170)?.Trim() == "5";
+            }
+
+            return DxfBlockPropertiesTableColumn.Read(
+                block,
+                id,
+                column.Handle,
+                node == null ? string.Empty : ColumnName(node, column.Connection, file),
+                column.Connection,
+                set,
+                null,
+                states?.AsReadOnly(),
+                column.Unmatched,
+                text,
+                constraint,
+                polar
             );
         }
 

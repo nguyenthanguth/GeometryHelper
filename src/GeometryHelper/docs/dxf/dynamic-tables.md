@@ -52,6 +52,54 @@ INSERT of its thirteen sample drawings. A row that would change a constraint par
 constraints of its Hex Head Bolt as they were when a row set DIA from 10 to 6, though it solved them at DIA 6 set alone
 (check D27).
 
+## Changing and removing a table
+
+The block's `BlockPropertiesTable` also gives the `Description` and the `Columns`, each saying what it sets
+([`Kind`](xref:GeometryHelper.Dxf.DxfBlockPropertiesTableColumnKind): a distance, along x or y, an angle, the visibility
+state, a user parameter, an attribute, or another property as a constraint parameter's distance), its `Name`, the
+`Handle` of its parameter or attribute definition and its `UnmatchedValue`, the value where no row matches.
+`SetBlockPropertiesTable` changes the name, the description, must match, the columns and the rows at once: give it what
+was read, changed as wanted. A column read is kept as the drawing holds it, a constraint parameter's too; new columns are
+made as for a new table, and `WithUnmatchedValue` gives one a value of no match. Given back as read, the table leaves the
+drawing byte for byte as it was, but for a y or a polar angle that an older version of the library wrote at the
+wrong place, which is put right; a row read keeps the number the table knows it by. The grip stays where it is, the
+table is tied to the parameters of its new columns, and an INSERT already placed reads its row of the new table from the
+values it shows. `RemoveBlockPropertiesTable` takes the table and its grip away and leaves the parameters.
+
+```csharp
+DxfBlockTableRecord plate = db.BlockTable["PLATE"];
+DxfBlockPropertiesTable table = plate.BlockPropertiesTable;
+var rows = table.Rows.ToList();
+rows.Add(new DxfBlockPropertiesTableRow(300.0, 90.0, "P300"));   // Width, Height and MARK
+plate.SetBlockPropertiesTable(table.Name, table.Description, table.MustMatch, table.Columns, rows);
+```
+
+`AuditBlockPropertiesTable` lists the faults of columns, rows and must match as AutoCAD 2021's Audit button names them,
+each with its row and column, without changing anything:
+
+| Fault | What it is |
+|---|---|
+| `InvalidCell` | an empty cell of a parameter or of the visibility state, a text for a number or a number for a text, a polar or a constraint parameter's distance of 0, a row of more or fewer values than there are columns |
+| `NotInValueSet` | a number outside its parameter's value set, a distance below 0, an angle below 0 or above a full turn, the name of no visibility state |
+| `DuplicateRow` | a row the same as one before it: numbers 9.9E-8 apart are the same, 1E-7 apart are not, and angles of 0 and of a full turn are two |
+| `InvalidUnmatchedValue` | a value of no match of another kind than its column, or one its parameter cannot take, as `NotInValueSet` says of a cell |
+| `NoMatchingRow` | for a table the block must match, no row holding the block's own values |
+
+A linear and an XY parameter's distance may be 0, as AutoCAD takes it; a polar parameter's may not, as AutoCAD passed one
+and did not apply it. The x and y of a point parameter may be of any sign, and an empty cell of a user parameter or of an
+attribute is no fault. Made to match, the thirteen tables of AutoCAD's sample drawings faulted in both alike: two
+fluorescent fittings' passed, and the other eleven, whose blocks stand at no row, did not. `SetBlockPropertiesTable`
+refuses a table with a fault, the message naming the row, and `AddBlockPropertiesTable` the faults of its columns and
+rows. A column read from another drawing is refused. User parameters are read, and their columns kept and changed; the
+library does not make new ones.
+
+Where a property of a column is set to what no row holds, the columns of the other parameters take their values of no
+match, as AutoCAD takes them: with 130 the value of Width, a DX set off the rows gives Width 130. A property of no column
+leaves them, and so does a table the block must match.
+
+A visibility state renamed is renamed in the table's rows, and one that rows or the value of no match name is not deleted. An attribute definition
+erased leaves its column, and the rows are worked out by the other columns.
+
 ## Constraint parameters
 
 A horizontal, a vertical or a radial constraint parameter is set by solving the block's constraints, which AutoCAD keeps in

@@ -663,7 +663,7 @@ namespace GeometryHelper.Dxf
         /// code after, the list counted by the count code and listed after the increment's code; null for flags that are none (1
         /// of a distance, 3 of an angle), or a set that cannot be read.
         /// </summary>
-        private static DxfBlockParameterValueSet ValueSetOf(
+        internal static DxfBlockParameterValueSet ValueSetOf(
             List<DxfTypedValue> section,
             int flagsCode,
             int first,
