@@ -273,7 +273,10 @@ namespace GeometryHelper.UnitTest.Dxf
             var db = new DxfDatabase("AC1032");
             DxfUnknownEntity box = DxfUnknownEntity.CreateRegion(Box(0, 0, 40, 30), db);
             db.ModelSpace.AppendEntity(box);
-            box.TransformBy(GeoTransform3.Mirror(new GeoPlane3(new GeoPoint3(50, 0, 0), new GeoVector3(1, 0, 0))));
+            box.TransformBy(
+                GeoTransform3.Translation(new GeoVector3(60, 0, 0))
+                    * GeoTransform3.Mirror(new GeoPlane3(new GeoPoint3(0, 0, 0), new GeoVector3(0, 0, 1)))
+            );
             DxfRegionShape mirrored = box.GetRegionShape();
             DxfRegionShape disc = Disc(60, 15, 10);
 

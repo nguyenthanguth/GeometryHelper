@@ -127,6 +127,61 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        // The faces of a solid look out of it once mirrored, as AutoCAD 2021 writes the lines of one saved as R12 (210).
+        [Theory]
+        [InlineData("acis_AC1018", "mirror")]
+        [InlineData("acis_AC1024", "all")]
+        [InlineData("acis_AC1032", "mirror")]
+        [InlineData("acis_AC1032", "all")]
+        public void TheWiresOfASolidMirrored_CarryTheNormalsOfItsFacesMirrored(string key, string name)
+        {
+            DxfUnknownEntity solid = Bodies(Key(key).ModelSpace).First(b => b.DxfName == "3DSOLID");
+            GeoTransform3 transform = Transform(name);
+            List<GeoVector3> expected = solid
+                .WireParts(out _)
+                .Cast<DxfCurve>()
+                .Select(NormalOf)
+                .Select(transform.Transform)
+                .ToList();
+
+            solid.TransformBy(transform);
+
+            List<GeoVector3> seen = solid.WireParts(out _).Cast<DxfCurve>().Select(NormalOf).ToList();
+            Assert.Equal(expected.Count, seen.Count);
+            Assert.All(expected.Zip(seen, (e, s) => e.DotProduct(s) / e.Length), cosine =>
+                Assert.Equal(1.0, cosine, 9)
+            );
+        }
+
+        private static GeoVector3 NormalOf(DxfCurve wire) =>
+            wire is DxfLine line ? line.Normal
+            : wire is DxfCircle circle ? circle.Normal
+            : ((DxfArc)wire).Normal;
+
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ABodyWhoseLastRecordIsCutShort_IsRefused(string version)
+        {
+            DxfDatabase db = Plain(version);
+            DxfUnknownEntity solid = Assert.Single(Bodies(db.ModelSpace));
+            GeoTransform3 transform = Transform("move");
+            byte[] sab = db.File.AcisData(solid.Handle);
+
+            if (sab != null)
+            {
+                Assert.NotNull(DwgSat.Moved(sab, transform));
+                Assert.Null(DwgSat.Moved(sab.Take(Array.LastIndexOf(sab, (byte)0x11)).ToArray(), transform));
+                return;
+            }
+
+            List<string> lines = Sat(db, solid).Split('\n').ToList();
+            Assert.NotNull(DwgSat.Moved(lines, transform));
+            int last = lines.FindLastIndex(l => l.Contains("#"));
+            lines[last] = lines[last].Substring(0, lines[last].LastIndexOf('#') - 3);
+            Assert.Null(DwgSat.Moved(lines, transform));
+        }
+
         [Theory]
         [InlineData("acis_AC1024")]
         [InlineData("acis_AC1032")]

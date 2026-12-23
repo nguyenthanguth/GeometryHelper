@@ -65,7 +65,13 @@ namespace GeometryHelper.Dwg
 
                 if (record == null)
                 {
-                    // Words with no hash after them: the mark of the end, "End-of-ASM-data", where the data has one.
+                    // Words with no hash after them: the mark of the end, "End-of-ASM-data", where the data has one; any other
+                    // is a record cut short, whose place a record added would take.
+                    if (!IsEnd(sat.Substring(start)))
+                    {
+                        return null;
+                    }
+
                     record = new List<RawToken>();
                 }
 
@@ -317,6 +323,12 @@ namespace GeometryHelper.Dwg
                 }
 
                 at += (int)size;
+            }
+
+            // A record cut short, whose place a record added would take.
+            if (name.Length > 0 || (record.Name.Length > 0 && !IsEnd(record.Name)))
+            {
+                return null;
             }
 
             // Where the records stop: at the mark of the end, or past the last one.

@@ -660,8 +660,8 @@ namespace GeometryHelper.Dxf
         /// its points moved, its normal moved (turned the other way by a mirror, so that its elements stay on the same side of its
         /// line), its scale and the stretches of its cuts multiplied by the scale of the transformation. A REGION of flat faces
         /// of lines and arcs has every edge and plane moved and its ACIS data written anew for its drawing's version
-        /// (<see cref="GetRegionShape"/>), the loops kept in their order, the normal turned over by a mirror, as AutoCAD's
-        /// <c>TransformBy</c> leaves a region. A 3DSOLID, a BODY, a SURFACE, a PLANESURFACE, a NURBSURFACE and any other REGION
+        /// (<see cref="GetRegionShape"/>), its normal taken where the transformation takes it and its loops run back by a mirror,
+        /// as AutoCAD's <c>TransformBy</c> leaves a region. A 3DSOLID, a BODY, a SURFACE, a PLANESURFACE, a NURBSURFACE and any other REGION
         /// keep their geometry as it is, and the transformation is composed into the transform record of their data, SAT or
         /// SAB, one added where a body has none: a 3DSOLID box of 72 000 scaled by 2 has the volume 576 000. A 3DSOLID moved so
         /// loses its history (350 of nought), which would build it where it was. The identity changes nothing.

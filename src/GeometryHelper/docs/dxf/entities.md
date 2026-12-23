@@ -315,8 +315,8 @@ another throws `ArgumentException`, and a drawing before R2000 `NotSupportedExce
 it: the regions of AutoCAD 2021's own DXF of R2000 to R2018 read to AutoCAD's area and perimeter, those it made by a boolean
 (its R2000 data cuts an arc out of the ellipse of its whole turn by the two vertices of the edge, which the reader follows)
 and those it moved, turned or mirrored (AutoCAD keeps a `transform` record beside the geometry, which the reader applies: the
-notch of a box 40 by 30 moved by (100, 50) has its arc about (140, 65), mirrored across x = 50 its normal (0, 0, -1) and
-its loop in the same order). It is null for a region whose body is not flat faces of lines and arcs of ellipses (a spline
+notch of a box 40 by 30 moved by (100, 50) has its arc about (140, 65), mirrored across x = 50 its normal (0, 0, 1) and
+its loop run back). It is null for a region whose body is not flat faces of lines and arcs of ellipses (a spline
 edge, a face on a cone). `Explode()` gives a region's curves as AutoCAD's does: a box with a hole a circle and four lines,
 the hole first, a stadium two lines and two arcs, a whole ellipse an ellipse whose major axis runs from its centre away from
 where the loop starts, and the parameter from -pi to pi, an arc counter-clockwise about the face's normal whichever way its
@@ -326,9 +326,9 @@ library's were compared for 744 regions of its own and of the library's, in each
 mirrored ones, tilted and elliptical ones among them, and agree in every curve, point and axis.
 
 A region is moved as AutoCAD moves one: `TransformBy` and `GetTransformedCopy` of a REGION (and so MOVE, ROTATE, SCALE, MIRROR
-and COPY of the presenter) take a transformation that scales alike in every direction, move every edge and plane, keep the loops
-in their order, turn the normal over under a mirror (a region on the XY plane mirrored across x = 50 has the normal
-(0, 0, -1), as AutoCAD's does) and write the ACIS data anew for the drawing's version, in the groups of the entity or in
+and COPY of the presenter) take a transformation that scales alike in every direction, move every edge and plane, take the normal
+where the transformation takes it (a region on the XY plane mirrored across x = 50 keeps the normal (0, 0, 1), and one
+mirrored across the XY plane has (0, 0, -1), as AutoCAD's do), run the loops back under a mirror, and write the ACIS data anew for the drawing's version, in the groups of the entity or in
 the record of the data store it has; a transformation that scales more one way than another, or shears, throws
 `NotSupportedException`, as AutoCAD refuses it with `eCannotScaleNonUniformly`. A copy (`Clone`, `GetTransformedCopy`) has
 the data of its own, a GUID of its own in R2013 and R2018 and a record of its own once it is added, and one added to a
