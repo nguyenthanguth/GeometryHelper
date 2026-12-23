@@ -24,16 +24,16 @@ namespace GeometryHelper.Dwg
             new[] { 0x20, 140, 'D' },
             new[] { 0x40, 69, 'C' },
             new[] { 0x400, 279, 'S' },
-            new[] { 0x4000, 289, 'S' },
+            new[] { 0x4000, 289, 'V' },
             new[] { 0x80, 65, 'C' },
             new[] { 0x800, 275, 'S' },
-            new[] { 0x8000, 285, 'S' },
+            new[] { 0x8000, 285, 'V' },
             new[] { 0x100, 66, 'C' },
             new[] { 0x1000, 276, 'S' },
-            new[] { 0x10000, 286, 'S' },
+            new[] { 0x10000, 286, 'V' },
             new[] { 0x200, 68, 'C' },
             new[] { 0x2000, 278, 'S' },
-            new[] { 0x20000, 288, 'S' },
+            new[] { 0x20000, 288, 'V' },
         };
 
         /// <summary>The overrides of the whole table that name a value, by the bit of the flags of 93: bit, code, kind.</summary>
@@ -300,7 +300,8 @@ namespace GeometryHelper.Dwg
                 {
                     if ((named & slot[0]) != 0)
                     {
-                        WriteFlagged((char)slot[2], FirstOf(own, slot[1], "0"));
+                        // A line with no group of its showing is drawn.
+                        WriteFlagged((char)slot[2], FirstOf(own, slot[1], slot[2] == 'V' ? "1" : "0"));
                     }
                 }
             }
@@ -322,6 +323,10 @@ namespace GeometryHelper.Dwg
                     break;
                 case 'B':
                     _data.Bit(DwgRecord.Int(text) != 0);
+                    break;
+                case 'V':
+                    // DXF keeps 1 drawn and 0 hidden, DWG 0 drawn and 1 hidden.
+                    _data.BitShort(DwgRecord.Int(text) == 0 ? 1 : 0);
                     break;
                 case 'C':
                     WriteColour(DwgRecord.Int(text), -1, null, true);
@@ -458,7 +463,12 @@ namespace GeometryHelper.Dwg
                             kind == 0 ? colourCodes[i % 6]
                             : kind == 1 ? 274 + (i % 6)
                             : 284 + (i % 6);
-                        WriteFlagged(kind == 0 ? 'C' : 'S', Next(code));
+                        WriteFlagged(
+                            kind == 0 ? 'C'
+                                : kind == 2 ? 'V'
+                                : 'S',
+                            Next(code)
+                        );
                     }
                 }
             }

@@ -256,7 +256,7 @@ namespace GeometryHelper.Dwg
         /// in the table's own cell style, the looks and lines of a kind of row in the cell style of each row of that kind.
         /// The groups are read as AutoCAD writes them, each group of a code taking the next flag of that code: those of 93
         /// first (64 the colours of the rows, 63 their fills), then the lines' colours (94), lineweights (95) and showing
-        /// (96, 1 hidden), each line of a kind of row in the order top, inside horizontal, bottom, left, inside vertical,
+        /// (96, 0 hidden), each line of a kind of row in the order top, inside horizontal, bottom, left, inside vertical,
         /// right.
         /// </summary>
         private void TableOverrides(DwgTableContent content, int[] flags, List<KeyValuePair<int, string>> own)
@@ -447,7 +447,7 @@ namespace GeometryHelper.Dwg
             return border;
         }
 
-        /// <summary>One property of a border from a group of R2007: its colour (0), lineweight (1) or whether hidden (2, 1 hidden).</summary>
+        /// <summary>One property of a border from a group of R2007: its colour (0), lineweight (1) or showing (2, 0 hidden).</summary>
         private static void SetBorder(DwgCellBorder border, int kind, string text)
         {
             int value = DwgRecord.Int(text);
@@ -463,8 +463,9 @@ namespace GeometryHelper.Dwg
                     border.LineWeight = value;
                     break;
                 default:
+                    // Showing is 1 drawn and 0 hidden in DXF; the border keeps whether it is hidden.
                     border.Overrides |= 0x10;
-                    border.Invisible = value != 0 ? 1 : 0;
+                    border.Invisible = value == 0 ? 1 : 0;
                     break;
             }
         }
@@ -627,10 +628,10 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// The overrides of a cell's own after its turn (and its block), as AutoCAD 2021 writes them in the order 170, 7, 63,
-        /// 64, 283, 140 and its edges right, bottom, left, top, each a lineweight, whether hidden (1 hidden) and a colour:
+        /// 64, 283, 140 and its edges right, bottom, left, top, each a lineweight, whether drawn (0 hidden) and a colour:
         /// its alignment, fill and borders into its cell style, its colour, text style and height into
         /// <paramref name="looks"/>, whose flags of R2010 it returns. An edge takes an override where its group is not the
-        /// default: a colour not by block, a lineweight not -2, and whether hidden where it is given at all.
+        /// default: a colour not by block, a lineweight not -2, and whether drawn where it is given at all.
         /// </summary>
         private int OwnOverrides(Cursor table, DwgTableCell cell, DwgContentFormat looks)
         {

@@ -191,12 +191,16 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfAttachmentPoint.TopCenter, data.Attachment);
             Assert.Equal(27.0, data.Width, 9);
 
-            // Five lines across, the one under... none inside the title; four lines down, the two inside starting under it.
-            Assert.Equal(9, lines.Count);
+            // Five lines across, the one under... none inside the title; four lines down, the two inside starting under it; and
+            // the line of no length AutoCAD ends the block in, on Defpoints.
+            Assert.Equal(10, lines.Count);
             Assert.Contains(lines, l => l.StartPoint.Y == -9.0 && l.StartPoint.X == 0.0 && l.EndPoint.X == 90.0);
             Assert.Contains(lines, l => l.StartPoint.X == 30.0 && l.StartPoint.Y == -9.0 && l.EndPoint.Y == -36.0);
             Assert.DoesNotContain(lines, l => l.StartPoint.X == 30.0 && l.StartPoint.Y == 0.0);
-            Assert.All(read.BlockTableRecord.Cast<DxfEntity>(), e => Assert.Equal("0", e.Layer));
+            Assert.All(read.BlockTableRecord.Cast<DxfEntity>().Take(read.BlockTableRecord.Count() - 1), e =>
+                Assert.Equal("0", e.Layer)
+            );
+            Assert.Equal("Defpoints", read.BlockTableRecord.Cast<DxfEntity>().Last().Layer);
         }
 
         [Fact]
@@ -241,7 +245,7 @@ namespace GeometryHelper.UnitTest.Dxf
             // The data's lines inside are not drawn: across, the table's top, under the title, under the header and its bottom.
             var across = block
                 .OfType<DxfLine>()
-                .Where(l => l.StartPoint.Y == l.EndPoint.Y)
+                .Where(l => l.Layer != "Defpoints" && l.StartPoint.Y == l.EndPoint.Y)
                 .Select(l => l.StartPoint.Y)
                 .OrderBy(y => y)
                 .ToArray();
