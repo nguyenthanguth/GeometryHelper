@@ -646,5 +646,167 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         #endregion
+
+        #region R12
+
+        // A dimension with no picture, such as that of a dynamic constraint in AutoCAD's samples: AutoCAD 2021 discards a
+        // drawing of R12 whose dimension names no block ("Required group 2 not supplied"), and writes an empty one there.
+        [Fact]
+        public void ADimensionWithNoPicture_IsGivenAnEmptyBlockInR12()
+        {
+            string text;
+
+            using (var stream = new MemoryStream())
+            {
+                new DxfDatabase("AC1032").Save(stream);
+                text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+            }
+
+            string Dimension(string handle, int y) =>
+                "0\nDIMENSION\n5\n"
+                + handle
+                + "\n100\nAcDbEntity\n8\n0\n100\nAcDbDimension\n280\n0\n10\n10\n20\n"
+                + (y + 5)
+                + "\n30\n0\n11\n5\n21\n"
+                + (y + 5)
+                + "\n31\n0\n70\n33\n100\nAcDbAlignedDimension\n13\n0\n23\n"
+                + y
+                + "\n33\n0\n14\n10\n24\n"
+                + y
+                + "\n34\n0\n";
+            text = text.Replace("2\nENTITIES\n", "2\nENTITIES\n" + Dimension("F001", 0) + Dimension("F002", 30));
+            byte[] saved = Saved(Encoding.UTF8.GetBytes(text), "AC1009");
+
+            string[] named = Of(saved, "ENTITIES", "DIMENSION")
+                .Select(d => d.Groups.Single(g => g.Key == 2).Value.Trim())
+                .ToArray();
+
+            Assert.Equal(new[] { "*D1", "*D2" }, named);
+            Assert.Equal(
+                named,
+                Of(saved, "BLOCKS", "BLOCK")
+                    .Select(b => b.Groups.First(g => g.Key == 2).Value.Trim())
+                    .Where(n => n.StartsWith("*D", StringComparison.Ordinal))
+            );
+            Assert.Equal(Of(saved, "BLOCKS", "BLOCK").Count, Of(saved, "BLOCKS", "ENDBLK").Count);
+        }
+
+        // With no group 30, or none of 10, what is written for a dimension still stands before its extended data: behind
+        // it AutoCAD 2021 would read it as that. A dimension left with no picture is told.
+        [Theory]
+        [InlineData("10\n10\n20\n5\n")]
+        [InlineData("")]
+        public void WhatADimensionLacks_IsWrittenBeforeItsExtendedData_AndItsEmptyPictureIsTold(string point)
+        {
+            string text;
+
+            using (var stream = new MemoryStream())
+            {
+                new DxfDatabase("AC1032").Save(stream);
+                text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+            }
+
+            string dimension =
+                "0\nDIMENSION\n5\nF001\n100\nAcDbEntity\n8\n0\n100\nAcDbDimension\n280\n0\n"
+                + point
+                + "70\n33\n100\nAcDbAlignedDimension\n13\n0\n23\n0\n14\n10\n24\n0\n1001\nACAD\n1000\nx\n";
+            text = text.Replace("2\nENTITIES\n", "2\nENTITIES\n" + dimension);
+            byte[] saved = Saved(Encoding.UTF8.GetBytes(text), "AC1009", out IReadOnlyList<string> said);
+            List<int> codes = Of(saved, "ENTITIES", "DIMENSION").Single().Groups.Select(g => g.Key).ToList();
+
+            foreach (int code in new[] { 2, 11, 21, 31 })
+            {
+                Assert.InRange(codes.IndexOf(code), 0, codes.IndexOf(1001) - 1);
+            }
+
+            Assert.Single(said, s => s.Contains("1 DIMENSION") && s.Contains("empty"));
+        }
+
+        // A dimension made here names no text middle point (11) until one is set; AutoCAD 2021 discards a drawing of R12
+        // without it ("Required group 11 not supplied").
+        [Fact]
+        public void ADimensionWithNoTextPoint_HasOneInR12()
+        {
+            var db = new DxfDatabase("AC1032");
+            var picture = new DxfBlockTableRecord { Name = "*D" };
+            db.BlockTable.Add(picture);
+            picture.AppendEntity(new DxfLine(new GeometryHelper.Geometry.GeoPoint3(0, 0, 0), new(1, 1, 0)));
+            db.ModelSpace.AppendEntity(
+                new DxfAlignedDimension(new(0, 0, 0), new(10, 0, 0), new(5, 5, 0), null, null) { DimBlock = picture }
+            );
+
+            byte[] saved;
+
+            using (var stream = new MemoryStream())
+            {
+                db.Save(stream, "AC1009");
+                saved = stream.ToArray();
+            }
+
+            DwgAnswerKey.Record dimension = Of(saved, "ENTITIES", "DIMENSION").Single();
+
+            Assert.Equal("0.0 0.0 0.0", Point(11, 21, 31));
+
+            string Point(params int[] codes) =>
+                string.Join(" ", codes.Select(code => dimension.Groups.Single(g => g.Key == code).Value.Trim()));
+        }
+
+        #endregion
+
+        #region Proxies
+
+        // A proxy object and a proxy entity as AutoCAD 2021 writes them: the format of the drawing they came from is one
+        // group 95 up to R2013, 97 * 65536 + 71, and two groups, 71 and 97, in R2018.
+        private static string Proxies(string version, string format)
+        {
+            using (var stream = new MemoryStream())
+            {
+                new DxfDatabase(version).Save(stream);
+                string text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+                string entity =
+                    "0\nACAD_PROXY_ENTITY\n5\nF001\n100\nAcDbEntity\n8\n0\n100\nAcDbProxyEntity\n90\n498\n91\n500\n"
+                    + format
+                    + "70\n0\n93\n0\n94\n0\n";
+                string held =
+                    "0\nACAD_PROXY_OBJECT\n5\nF002\n330\nC\n100\nAcDbProxyObject\n90\n499\n91\n501\n"
+                    + format
+                    + "70\n0\n93\n0\n94\n0\n";
+                text = text.Replace("2\nENTITIES\n", "2\nENTITIES\n" + entity);
+                int objects = text.IndexOf("2\nOBJECTS\n", StringComparison.Ordinal);
+                int end = text.IndexOf("0\nENDSEC\n", objects, StringComparison.Ordinal);
+                return text.Insert(text.LastIndexOf('\n', end) + 1, held);
+            }
+        }
+
+        [Theory]
+        [InlineData("AC1032", "71\n27\n97\n50\n", "AC1027", "95=3276827")]
+        [InlineData("AC1032", "71\n27\n97\n50\n", "AC1015", "95=3276827")]
+        [InlineData("AC1027", "95\n3276827\n", "AC1032", "71=27 97=50")]
+        [InlineData("AC1027", "95\n3276827\n", "AC1024", "95=3276827")]
+        public void AProxy_HoldsTheFormatOfItsDrawing_AsTheVersionSavedWritesIt(
+            string from,
+            string format,
+            string to,
+            string expected
+        )
+        {
+            byte[] saved = Saved(Encoding.UTF8.GetBytes(Proxies(from, format)), to);
+
+            foreach (
+                DwgAnswerKey.Record proxy in Of(saved, "ENTITIES", "ACAD_PROXY_ENTITY")
+                    .Concat(Of(saved, "OBJECTS", "ACAD_PROXY_OBJECT"))
+            )
+            {
+                Assert.Equal(
+                    expected,
+                    Show(Body(proxy).Where(g => g.Key == 71 || g.Key == 95 || g.Key == 97).ToList())
+                );
+            }
+
+            Assert.Single(Of(saved, "ENTITIES", "ACAD_PROXY_ENTITY"));
+            Assert.Single(Of(saved, "OBJECTS", "ACAD_PROXY_OBJECT"));
+        }
+
+        #endregion
     }
 }

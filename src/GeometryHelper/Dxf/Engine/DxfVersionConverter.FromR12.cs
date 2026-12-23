@@ -178,6 +178,7 @@ namespace GeometryHelper.Dxf
                     foreach (Record record in section.Records)
                     {
                         record.Groups.RemoveAll(g => g.Code == 999);
+                        CleanExtendedData(record);
                     }
                 }
 
@@ -195,7 +196,7 @@ namespace GeometryHelper.Dxf
                     .Groups.First(g => g.Code == 390)
                     .Value;
 
-                List<(Record Head, List<Record> Content, Record End)> defined = Blocks(blocks);
+                List<(Record Head, List<Record> Content, Record End)> defined = PicturesFirst(Blocks(blocks));
                 Names(tables, blocks, entities);
                 Tables(tables, defined);
 
@@ -271,6 +272,74 @@ namespace GeometryHelper.Dxf
 
                 return record.Groups.Count;
             }
+
+            // A point of extended data is 1010 to 1013, its y ten above and its z twenty above. AutoCAD 2021 writes a world
+            // position, displacement or direction of R12 as x, a y and a z that count for nothing, then its y and z; as it
+            // reads, each later y or z of a point replaces the one before, whatever the last digit of its code, and one with
+            // no point before it is nothing it takes. Each point is kept as the three groups AutoCAD then holds: a drawing
+            // of a later version with more is discarded ("Premature end of object"). It writes NAN for some numbers too,
+            // which a later version may not hold either: nought stands there.
+            private static void CleanExtendedData(Record record)
+            {
+                int start = DataStart(record);
+
+                if (start == record.Groups.Count)
+                {
+                    return;
+                }
+
+                List<Group> source = record.Groups;
+                var kept = new List<Group>(source.Count);
+                kept.AddRange(source.GetRange(0, start));
+
+                for (int i = start; i < source.Count; i++)
+                {
+                    int code = source[i].Code;
+
+                    if (IsOrdinate(code))
+                    {
+                        continue;
+                    }
+
+                    if (code < 1010 || code > 1013)
+                    {
+                        kept.Add(code >= 1040 && code <= 1042 ? Finite(source[i]) : source[i]);
+                        continue;
+                    }
+
+                    Group x = source[i];
+                    var y = new Group(code + 10, "0.0");
+                    var z = new Group(code + 20, "0.0");
+
+                    while (i + 1 < source.Count && IsOrdinate(source[i + 1].Code))
+                    {
+                        Group next = source[++i];
+
+                        if (next.Code < 1030)
+                        {
+                            y = new Group(y.Code, next.Value);
+                        }
+                        else
+                        {
+                            z = new Group(z.Code, next.Value);
+                        }
+                    }
+
+                    kept.Add(Finite(x));
+                    kept.Add(Finite(y));
+                    kept.Add(Finite(z));
+                }
+
+                record.Groups = kept;
+            }
+
+            // The y (1020 to 1023) or z (1030 to 1033) of a point of extended data.
+            private static bool IsOrdinate(int code) => code >= 1020 && code <= 1033 && code % 10 <= 3;
+
+            private static Group Finite(Group group) =>
+                GeometryHelper.Export.Numbers.TryReadNotFinite(group.Value, out double _)
+                    ? new Group(group.Code, "0.0")
+                    : group;
 
             private static int HandleCode(Record record) => record.Type == "DIMSTYLE" ? 105 : 5;
 
@@ -473,6 +542,39 @@ namespace GeometryHelper.Dxf
                 }
 
                 return made;
+            }
+
+            // The pictures of the dimensions a block holds go before the other blocks: AutoCAD 2021 writes them after it in
+            // R12, and discards a drawing of a later version where a dimension names a block not yet defined ("Invalid Block
+            // Name:*D33", of a symbol with dynamic constraints).
+            private static List<(Record Head, List<Record> Content, Record End)> PicturesFirst(
+                List<(Record Head, List<Record> Content, Record End)> defined
+            )
+            {
+                var pictures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach ((Record head, List<Record> content, _) in defined)
+                {
+                    string name = DxfVersionConverter.Name(head) ?? string.Empty;
+
+                    if (IsSpace(name, "MODEL_SPACE") || IsSpace(name, "PAPER_SPACE"))
+                    {
+                        continue;
+                    }
+
+                    foreach (Record record in content)
+                    {
+                        if (record.Type == "DIMENSION" && First(record, 2) is string picture)
+                        {
+                            pictures.Add(picture);
+                        }
+                    }
+                }
+
+                // OrderBy keeps the order of the file among each of the two kinds.
+                return defined
+                    .OrderBy(b => pictures.Contains(DxfVersionConverter.Name(b.Head) ?? string.Empty) ? 0 : 1)
+                    .ToList();
             }
 
             private Record Unended(Record head)
@@ -1165,9 +1267,21 @@ namespace GeometryHelper.Dxf
                     made.Add(polyline);
                     string handle = HandleOf(polyline);
 
+                    // The vertices of a 3D polyline with no colour of their own take the polyline's, as AutoCAD 2021 gives
+                    // them one as it reads R12; its AUDIT counts each that differs in a drawing of a later version.
+                    string colour = (flags & 8) != 0 ? First(head, 62) : null;
+
                     for (int i = from; i < to; i++)
                     {
-                        made.Add(Mark(source[i], handle, paper));
+                        Record vertex = Mark(source[i], handle, paper);
+
+                        if (colour != null && First(source[i], 62) == null)
+                        {
+                            int place = vertex.Groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbVertex");
+                            vertex.Groups.Insert(place < 0 ? DataStart(vertex) : place, new Group(62, colour));
+                        }
+
+                        made.Add(vertex);
                     }
 
                     if (seqend != null)

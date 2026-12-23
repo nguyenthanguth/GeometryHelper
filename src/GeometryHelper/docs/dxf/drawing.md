@@ -42,6 +42,9 @@ made.Save("new.dxf");
 
 - Every entity keeps its handle, layer, colour, linetype, extended data and place; table records get handles of their
   own above those of the file, and a file with no handles is given them.
+- A point of extended data is kept as the three groups AutoCAD reads: R12 writes a position as `1011` x, a `1021` and a
+  `1031` that count for nothing, then `1021` y and `1031` z, and each later y or z replaces the one before. A y or z
+  with no point before it is left out, and a `NAN` is nought.
 - A 2D polyline is made a LWPOLYLINE with the same handle; one that is curve or spline fitted, or has extended data on
   a vertex, stays a POLYLINE, as do 3D polylines, meshes and polyface meshes.
 - Model space and paper space hold what `$MODEL_SPACE` and `$PAPER_SPACE` held, in the layouts Model and Layout1;

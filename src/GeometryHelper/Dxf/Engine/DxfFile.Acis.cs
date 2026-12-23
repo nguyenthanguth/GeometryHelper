@@ -44,26 +44,7 @@ namespace GeometryHelper.Dxf
         private Dictionary<ulong, byte[]> ReadAcisData()
         {
             var data = new Dictionary<ulong, byte[]>();
-            var records = new List<Rec>();
-
-            foreach (Section section in _sections)
-            {
-                if (section.Name == "ACDSDATA")
-                {
-                    records.AddRange(Current(section.First, section.Last + 1));
-                }
-            }
-
-            // A section made for the first record put in a file, which the file as read does not list.
-            if (_acdsHome != null)
-            {
-                foreach (Piece piece in _acdsHome)
-                {
-                    records.AddRange(piece.Records);
-                }
-            }
-
-            foreach (Rec record in records)
+            foreach (Rec record in AcisRecords())
             {
                 if (record.Type != "ACDSRECORD")
                 {
@@ -107,6 +88,92 @@ namespace GeometryHelper.Dxf
             return data;
         }
 
+        // The number and name of each schema the section ACDSDATA holds.
+        private List<KeyValuePair<int, string>> AcisSchemasHeld()
+        {
+            var held = new List<KeyValuePair<int, string>>();
+
+            foreach (Rec record in AcisRecords())
+            {
+                if (record.Type != "ACDSSCHEMA")
+                {
+                    continue;
+                }
+
+                int number = -1;
+                string name = null;
+                EachGroup(record, (code, start, end) =>
+                {
+                    if (code == 90 && number < 0)
+                    {
+                        int.TryParse(
+                            Text(record, start, end).Trim(),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out number
+                        );
+                    }
+                    else if (code == 1 && name == null)
+                    {
+                        name = Text(record, start, end).Trim();
+                    }
+                });
+
+                if (number >= 0 && name != null)
+                {
+                    held.Add(new KeyValuePair<int, string>(number, name));
+                }
+            }
+
+            return held;
+        }
+
+        // The schemas given, as lines of DwgTranscoder.AcisSchemas, as records of the file.
+        private List<Rec> SchemaRecords(List<string> schemas)
+        {
+            var records = new List<Rec>();
+
+            foreach (string schema in schemas)
+            {
+                string[] parts = schema.Split('|');
+                var b = new Builder(this);
+
+                for (int i = 0; i + 1 < parts.Length; i += 2)
+                {
+                    b.Group(int.Parse(parts[i], CultureInfo.InvariantCulture), parts[i + 1]);
+                }
+
+                records.Add(b.Done(parts[1]));
+            }
+
+            return records;
+        }
+
+        // The records of the section ACDSDATA as they are now, those of one made for the first record put in among them.
+        private List<Rec> AcisRecords()
+        {
+            var records = new List<Rec>();
+
+            foreach (Section section in _sections)
+            {
+                if (section.Name == "ACDSDATA")
+                {
+                    records.AddRange(Current(section.First, section.Last + 1));
+                }
+            }
+
+            // A section made for the first record put in a file, which the file as read does not list.
+            if (_acdsHome != null)
+            {
+                foreach (Piece piece in _acdsHome)
+                {
+                    records.AddRange(piece.Records);
+                }
+            }
+
+            return records;
+        }
+
         /// <summary>
         /// Puts the SAB of an entity into the section ACDSDATA, as AutoCAD writes it: a record of the handle (320) and the bytes
         /// in lines of 127 (94 and 310), before the section's end. A file with no section is given one, before its EOF, with the
@@ -116,10 +183,16 @@ namespace GeometryHelper.Dxf
         /// <param name="sab">The SAB.</param>
         internal void AddAcisData(string handle, byte[] sab)
         {
-            var piece = new Piece(new List<Rec> { AcisRecord(handle, sab) });
+            // A section there may hold only the schema of the sheet previews: the schemas of ACIS data go with the record.
+            List<KeyValuePair<int, string>> held = AcisSchemasHeld();
+            List<string> schemas = DwgTranscoder.AcisSchemasFor(held, out int number);
+            List<Rec> added = SchemaRecords(schemas);
+            var piece = new Piece(new List<Rec> { AcisRecord(handle, sab, number) });
 
             if (_acdsHome != null)
             {
+                // A section made here holds the schemas from its first record of data on.
+                piece.Records.InsertRange(0, added);
                 _acdsHome.Insert(_acdsHome.IndexOf(_acdsEnd), piece);
                 _editCount++;
                 return;
@@ -129,6 +202,20 @@ namespace GeometryHelper.Dxf
             {
                 if (section.Name == "ACDSDATA")
                 {
+                    // The schemas stand before the first record of data: AutoCAD 2021 refuses a schema after it ("Too
+                    // much information found in ACDSDATA section").
+                    if (added.Count > 0)
+                    {
+                        int data = section.First;
+
+                        while (data < section.Last && Original(data).Type != "ACDSRECORD")
+                        {
+                            data++;
+                        }
+
+                        PutBefore(data, new Piece(added));
+                    }
+
                     PutBefore(section.Last, piece);
                     return;
                 }
@@ -143,19 +230,7 @@ namespace GeometryHelper.Dxf
             open.Group(71, "8");
             records.Add(open.Done("SECTION"));
 
-            foreach (string schema in DwgTranscoder.AcisSchemas)
-            {
-                string[] parts = schema.Split('|');
-                var b = new Builder(this);
-
-                for (int i = 0; i + 1 < parts.Length; i += 2)
-                {
-                    b.Group(int.Parse(parts[i], CultureInfo.InvariantCulture), parts[i + 1]);
-                }
-
-                records.Add(b.Done(parts[1]));
-            }
-
+            piece.Records.InsertRange(0, added);
             var head = new Piece(records);
             var close = new Builder(this);
             close.Group(0, "ENDSEC");
@@ -181,7 +256,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            Rec replacement = AcisRecord(handle, sab);
+            DwgTranscoder.AcisSchemasFor(AcisSchemasHeld(), out int number);
+            Rec replacement = AcisRecord(handle, sab, number);
 
             foreach (Section section in _sections)
             {
@@ -261,11 +337,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The record of an entity's SAB, as AutoCAD writes it: the handle (320) and the bytes in lines of 127 (94 and 310).</summary>
-        private Rec AcisRecord(string handle, byte[] sab)
+        private Rec AcisRecord(string handle, byte[] sab, int schema)
         {
             var record = new Builder(this);
             record.Group(0, "ACDSRECORD");
-            record.Group(90, "0");
+            record.Group(90, schema.ToString(CultureInfo.InvariantCulture));
             record.Group(2, "AcDbDs::ID");
             record.Group(280, "10");
             record.Group(320, handle);

@@ -278,34 +278,56 @@ namespace GeometryHelper.Dxf
                 head.Groups.Add(Whole(70, 2));
                 head.Groups.Add(Whole(71, 8));
                 data.Records.Add(head);
+                _sections.Add(data);
+            }
 
-                foreach (string schema in GeometryHelper.Dwg.DwgTranscoder.AcisSchemas)
+            var held = new List<KeyValuePair<int, string>>();
+
+            foreach (Record record in data.Records)
+            {
+                if (record.Groups.Count > 0 && record.Type == "ACDSSCHEMA")
                 {
-                    string[] parts = schema.Split('|');
-                    var made = new Record();
+                    int at = record.Groups.FindIndex(g => g.Code == 90);
+                    int named = record.Groups.FindIndex(g => g.Code == 1);
 
-                    for (int i = 0; i + 1 < parts.Length; i += 2)
+                    if (at >= 0 && named >= 0 && Number(record.Groups[at].Value, out int has))
                     {
-                        int code = int.Parse(parts[i], CultureInfo.InvariantCulture);
-                        string value = parts[i + 1];
-                        made.Groups.Add(
-                            code >= 90 && code <= 99 || code == 280 || code == 291 || code == 282 || code == 284
-                                ? Whole(code, int.Parse(value, CultureInfo.InvariantCulture))
-                                : new Group(code, value)
-                        );
+                        held.Add(new KeyValuePair<int, string>(has, record.Groups[named].Value.Trim()));
                     }
+                }
+            }
 
-                    data.Records.Add(made);
+            List<string> schemas = GeometryHelper.Dwg.DwgTranscoder.AcisSchemasFor(held, out int number);
+
+            // The schemas stand before the first record of data: AutoCAD 2021 refuses a schema after it ("Too much
+            // information found in ACDSDATA section").
+            int place = data.Records.FindIndex(r => r.Groups.Count > 0 && r.Type == "ACDSRECORD");
+            place = place < 0 ? data.Records.Count : place;
+
+            foreach (string schema in schemas)
+            {
+                string[] parts = schema.Split('|');
+                var made = new Record();
+
+                for (int i = 0; i + 1 < parts.Length; i += 2)
+                {
+                    int code = int.Parse(parts[i], CultureInfo.InvariantCulture);
+                    string value = parts[i + 1];
+                    made.Groups.Add(
+                        code >= 90 && code <= 99 || code == 280 || code == 291 || code == 282 || code == 284
+                            ? Whole(code, int.Parse(value, CultureInfo.InvariantCulture))
+                            : new Group(code, value)
+                    );
                 }
 
-                _sections.Add(data);
+                data.Records.Insert(place++, made);
             }
 
             foreach (KeyValuePair<string, byte[]> one in written)
             {
                 var record = new Record();
                 record.Groups.Add(new Group(0, "ACDSRECORD"));
-                record.Groups.Add(Whole(90, 0));
+                record.Groups.Add(Whole(90, number));
                 record.Groups.Add(new Group(2, "AcDbDs::ID"));
                 record.Groups.Add(Whole(280, 10));
                 record.Groups.Add(new Group(320, one.Key));

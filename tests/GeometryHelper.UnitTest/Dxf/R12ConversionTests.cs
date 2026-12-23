@@ -87,6 +87,181 @@ namespace GeometryHelper.UnitTest.Dxf
         // it, and writes -1 as the measurement of a dimension of R12 that gives none.
         // A dimension style of a later version copied into a drawing of R12 with its dimension has every value R12 asks of one:
         // AutoCAD 2021 refuses the file where one is missing ("Omitted group 40").
+        // A LINE of R12 with the extended data given.
+        private static string PointsLine(string data) =>
+            File(
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                Pairs("0|LINE|5|A0|8|0|10|0|20|0|11|1|21|0|1001|ACAD" + data)
+            );
+
+        // The points of the extended data of the one entity, each group as its code and its number.
+        private static string Points(DxfDatabase db) =>
+            string.Join(
+                " ",
+                db.ModelSpace.Single()
+                    .GetXDataForApplication("ACAD")
+                    .ToArray()
+                    .Where(v => v.TypeCode >= 1010 && v.TypeCode <= 1033)
+                    .Select(v =>
+                        v.TypeCode
+                        + "="
+                        + Convert
+                            .ToDouble(v.Value, System.Globalization.CultureInfo.InvariantCulture)
+                            .ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    )
+            );
+
+        // What AutoCAD 2021 writes to R12: a world point as its x, a y and a z that count for nothing, then its y and z.
+        // It reads each later y or z of a point over the one before, whatever the last digit of the code, and crashes on
+        // one with no point before it. It writes NAN for some.
+        [Theory]
+        [InlineData("|1011|1|1021|2|1031|3|1021|4|1031|5|1021|6|1031|7", "1011=1 1021=6 1031=7")]
+        [InlineData("|1010|4|1020|5|1030|6|1020|7", "1010=4 1020=7 1030=6")]
+        [InlineData("|1011|1|1031|3", "1011=1 1021=0 1031=3")]
+        [InlineData("|1011|1|1021|2|1031|3|1022|8|1032|9", "1011=1 1021=8 1031=9")]
+        // A LINE with 1011 (7,8,9), 1012 (10,11,12) and 1013 (0,0,1), as AutoCAD saves it as R12.
+        [InlineData(
+            "|1011|7.0|1021|0.0|1031|0.0|1021|8.0|1031|9.0|1012|10.0|1022|0.0|1032|0.0|1022|11.0|1032|12.0"
+                + "|1013|0.0|1023|0.0|1033|0.0|1023|0.0|1033|1.0",
+            "1011=7 1021=8 1031=9 1012=10 1022=11 1032=12 1013=0 1023=0 1033=1"
+        )]
+        // The seed point of a hatch, and the matrix of R14_HATCH_DATA with its NAN.
+        [InlineData(
+            "|1000|ASC_SEEDPOINT|1011|10.0|1021|0.0|1031|0.0|1021|10.0|1031|0.0|1000|R14_HATCH_DATA|1000|181"
+                + "|1011|1.0|1021|0.0|1031|NAN|1021|0.0|1031|0.0|1011|0.0|1021|0.0|1031|NAN|1021|1.0|1031|0.0",
+            "1011=10 1021=10 1031=0 1011=1 1021=0 1031=0 1011=0 1021=1 1031=0"
+        )]
+        [InlineData("|1000|a|1021|5|1031|6|1000|b", "")]
+        // A NAN that no later number replaces is nought.
+        [InlineData("|1011|1|1021|2|1031|NAN", "1011=1 1021=2 1031=0")]
+        public void APointOfExtendedData_IsReadAsAutoCadReadsIt(string data, string expected)
+        {
+            Assert.Equal(expected, Points(Converted(PointsLine(data))));
+        }
+
+        [Fact]
+        public void APointOfExtendedData_IsKeptThroughR12AndBack()
+        {
+            const string held =
+                "|1010|1|1020|2|1030|3|1011|7|1021|8|1031|9|1012|10|1022|11|1032|12|1013|0|1023|0|1033|1";
+            DxfDatabase db = Converted(PointsLine(held.Replace("|1010|1|1020|2|1030|3", string.Empty)));
+            string before = Points(db);
+            var r12 = new MemoryStream();
+            db.Save(r12, "AC1009");
+
+            Assert.Equal(before, Points(Converted(Encoding.UTF8.GetString(r12.ToArray()))));
+        }
+
+        [Fact]
+        public void ADrawingOfR12MovedAndOneSavedAsDwg_KeepThePoints()
+        {
+            string text = PointsLine(
+                "|1011|7.0|1021|0.0|1031|0.0|1021|8.0|1031|9.0|1012|10.0|1022|0.0|1032|0.0|1022|11.0|1032|12.0"
+            );
+
+            DxfDatabase moved = Read(text);
+            moved.ModelSpace.Single().TransformBy(GeoTransform3.Translation(new GeoVector3(100, 0, 0)));
+            var saved = new MemoryStream();
+            moved.Save(saved);
+
+            Assert.Equal(
+                "1011=107 1021=8 1031=9 1012=10 1022=11 1032=12",
+                Points(Converted(Encoding.UTF8.GetString(saved.ToArray())))
+            );
+
+            var dwg = new MemoryStream();
+            DwgWriter.Write(Read(text), dwg, "AC1032");
+            dwg.Position = 0;
+
+            Assert.Equal("1011=7 1021=8 1031=9 1012=10 1022=11 1032=12", Points(DwgReader.Open(dwg)));
+        }
+
+        // AutoCAD 2021 writes NAN among the numbers of extended data, and discards a drawing of a later version that holds it.
+        [Fact]
+        public void ANumberOfExtendedDataThatIsNone_IsNought()
+        {
+            DxfTypedValue[] held = Converted(PointsLine("|1040|-Infinity|1000|NAN"))
+                .ModelSpace.Single()
+                .GetXDataForApplication("ACAD")
+                .ToArray();
+
+            Assert.Equal(
+                0.0,
+                Convert.ToDouble(
+                    held.Single(v => v.TypeCode == 1040).Value,
+                    System.Globalization.CultureInfo.InvariantCulture
+                )
+            );
+            Assert.Equal((object)"NAN", held.Last().Value);
+        }
+
+        // AutoCAD 2021 writes a block that holds dimensions before the pictures they name, which it reads in R12 and not
+        // in a drawing of a later version ("Invalid Block Name:*D2").
+        [Fact]
+        public void ThePictureOfADimensionInABlock_IsDefinedBeforeThatBlock()
+        {
+            string Block(string name, int flags, string held) =>
+                "0|BLOCK|8|0|2|" + name + "|70|" + flags + "|10|0|20|0|3|" + name + held + "|0|ENDBLK|8|0";
+            string dimension = "|0|DIMENSION|8|0|2|*D2|10|0|20|5|11|5|21|5|70|0|13|0|23|0|14|10|24|0";
+            string text = File(
+                string.Empty,
+                string.Empty,
+                Pairs(Block("B", 0, dimension) + "|" + Block("*D2", 1, string.Empty)),
+                Pairs("0|INSERT|5|A0|8|0|2|B|10|0|20|0")
+            );
+
+            byte[] saved;
+
+            using (var stream = new MemoryStream())
+            {
+                Converted(text).Save(stream);
+                saved = stream.ToArray();
+            }
+
+            List<string> names = UnitTest
+                .Dwg.DwgAnswerKey.Parse(saved)
+                .Where(r => r.Section == "BLOCKS" && r.Type == "BLOCK")
+                .Select(r => r.Groups.First(g => g.Key == 2).Value)
+                .ToList();
+
+            Assert.InRange(names.IndexOf("*D2"), 0, names.IndexOf("B") - 1);
+        }
+
+        // AutoCAD 2021 gives the vertices of a 3D polyline that name no colour the polyline's as it reads R12, and its
+        // AUDIT of a drawing of a later version counts each that has another.
+        [Fact]
+        public void AVertexOfA3dPolyline_TakesThePolylinesColour()
+        {
+            string text = File(
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                Pairs(
+                    "0|POLYLINE|5|A0|8|0|62|179|66|1|10|0|20|0|30|0|70|8"
+                        + "|0|VERTEX|5|A1|8|0|10|0|20|0|30|0|70|32|0|VERTEX|5|A2|8|0|62|3|10|1|20|1|30|1|70|32"
+                        + "|0|SEQEND|5|A3|8|0"
+                )
+            );
+
+            byte[] saved;
+
+            using (var stream = new MemoryStream())
+            {
+                Converted(text).Save(stream);
+                saved = stream.ToArray();
+            }
+
+            Assert.Equal(
+                new[] { "179", "3" },
+                UnitTest
+                    .Dwg.DwgAnswerKey.Parse(saved)
+                    .Where(r => r.Type == "VERTEX")
+                    .Select(r => r.Groups.Single(g => g.Key == 62).Value.Trim())
+            );
+        }
+
         [Fact]
         public void ADimensionStyleCopiedIntoR12HasEveryValue()
         {

@@ -668,8 +668,28 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                int y = i + 1 < data.Count && data[i + 1].TypeCode == code + 10 ? i + 1 : -1;
-                int z = y >= 0 && y + 1 < data.Count && data[y + 1].TypeCode == code + 20 ? y + 1 : -1;
+                // The last y and z after the x are the point's: R12 writes a world position as x, a y and a z that count
+                // for nothing, then its y and z.
+                int y = -1;
+                int z = -1;
+                int last = i;
+
+                while (
+                    last + 1 < data.Count
+                    && (data[last + 1].TypeCode == code + 10 || data[last + 1].TypeCode == code + 20)
+                )
+                {
+                    last++;
+
+                    if (data[last].TypeCode == code + 10)
+                    {
+                        y = last;
+                    }
+                    else
+                    {
+                        z = last;
+                    }
+                }
                 double[] was = { Read(data, i), Read(data, y), Read(data, z) };
                 double[] now;
 
@@ -744,7 +764,7 @@ namespace GeometryHelper.Dxf
                     changed |= Moved(data, z, now[2], was[2]);
                 }
 
-                i = Math.Max(i, Math.Max(y, z));
+                i = last;
             }
 
             return changed ? data : null;
