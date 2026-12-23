@@ -23,6 +23,98 @@ namespace GeometryHelper.UnitTest.Dxf
         public static IEnumerable<object[]> Pairs() =>
             Versions.SelectMany(from => Versions.Where(to => to != from).Select(to => new object[] { from, to }));
 
+        // The schema of the sheet previews as AutoCAD 2021 writes it in a drawing with no body: it is number 0, and its
+        // four properties have the schemas 1 to 4.
+        private static string Previews()
+        {
+            string section =
+                "0|SECTION|2|ACDSDATA|70|2|71|8|0|ACDSSCHEMA|90|0|1|AcDb_Thumbnail_Schema|2|AcDbDs::ID|280|10|91|8"
+                + "|2|Thumbnail_Data|280|15|91|0";
+            string[] names = { "TreatedAsObjectData", "Legacy", "IndexedProperty", "HandleAttribute" };
+
+            for (int i = 0; i < names.Length; i++)
+            {
+                section += "|0|ACDSSCHEMA|90|" + (i + 1) + "|1|AcDbDs::" + names[i] + "Schema|2|AcDbDs::" + names[i];
+            }
+
+            using (var stream = new MemoryStream())
+            {
+                new DxfDatabase("AC1032").Save(stream);
+                string text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+                // A record of a preview stands in the section, as AutoCAD writes one.
+                section += "|0|ACDSRECORD|90|0|2|AcDbDs::ID|280|10|320|0|2|Thumbnail_Data|280|15|94|0";
+                int end = text.LastIndexOf("0\nEOF", StringComparison.Ordinal);
+                end = text.LastIndexOf('\n', end) + 1;
+                return text.Insert(end, (section + "|0|ENDSEC").Replace('|', '\n') + "\n");
+            }
+        }
+
+        // The numbers in group 90 of the data records of ACIS data, against the number of its schema.
+        private static void NamesItsSchema(byte[] dxf, int records)
+        {
+            string[] lines = Encoding.UTF8.GetString(dxf).Replace("\r\n", "\n").Split('\n');
+            var held = new List<List<KeyValuePair<string, string>>>();
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                if (lines[i].Trim() == "0")
+                {
+                    held.Add(new List<KeyValuePair<string, string>>());
+                }
+
+                held.LastOrDefault()?.Add(new KeyValuePair<string, string>(lines[i].Trim(), lines[i + 1].Trim()));
+            }
+
+            List<KeyValuePair<string, string>> schema = Assert.Single(held, r =>
+                r[0].Value == "ACDSSCHEMA" && r.Any(g => g.Key == "1" && g.Value == "AcDb3DSolid_ASM_Data")
+            );
+            string number = schema.First(g => g.Key == "90").Value;
+
+            // No schema follows a record of data.
+            Assert.True(
+                held.FindLastIndex(r => r[0].Value == "ACDSSCHEMA") < held.FindIndex(r => r[0].Value == "ACDSRECORD")
+            );
+            Assert.NotEqual("0", number);
+            Assert.All(schema.Where(g => g.Key == "95"), g => Assert.Equal(number, g.Value));
+
+            var data = held.Where(r => r[0].Value == "ACDSRECORD" && r.Any(g => g.Value == "ASM_Data")).ToList();
+            Assert.Equal(records, data.Count);
+            Assert.All(data, r => Assert.Equal(number, r.First(g => g.Key == "90").Value));
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1027")]
+        public void ARegionInADrawingOfSheetPreviews_NamesTheSchemaOfItsData(string version)
+        {
+            DxfDatabase db = DxfDatabase.Parse(Previews());
+            DxfRegionShape disc = DxfRegionShape.Create(
+                new DxfCurve[] { new DxfCircle(new GeoPoint3(0, 0, 0), new GeoVector3(0, 0, 1), 10) },
+                null,
+                Tol
+            );
+            db.ModelSpace.AppendEntity(DxfUnknownEntity.CreateRegion(disc, db));
+
+            byte[] first;
+
+            using (var stream = new MemoryStream())
+            {
+                db.Save(stream, version);
+                first = stream.ToArray();
+            }
+
+            NamesItsSchema(first, 1);
+
+            db = DxfDatabase.Open(new MemoryStream(first));
+            db.ModelSpace.OfType<DxfUnknownEntity>().Single().TransformBy(GeoTransform3.Scaling(2.0));
+
+            using (var stream = new MemoryStream())
+            {
+                db.Save(stream, version);
+                NamesItsSchema(stream.ToArray(), 1);
+            }
+        }
+
         private static DxfDatabase Drawing(string version)
         {
             var database = new DxfDatabase(version);

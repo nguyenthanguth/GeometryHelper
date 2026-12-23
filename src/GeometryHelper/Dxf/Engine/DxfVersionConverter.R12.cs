@@ -46,10 +46,10 @@ namespace GeometryHelper.Dxf
             /// <summary>Where the entity stood among the others, to settle two with one handle.</summary>
             internal int Order { get; }
 
-            /// <summary>The letter of the block's name: <c>X</c> for a hatch of lines, <c>U</c> for the rest.</summary>
+            /// <summary>The letter of the block's name: <c>X</c> for a hatch of lines, <c>D</c> for the picture of a dimension with none, <c>U</c> for the rest.</summary>
             internal char Letter { get; }
 
-            /// <summary>The INSERT of the block, which names it once it is numbered.</summary>
+            /// <summary>The INSERT of the block, or the dimension drawn by it, which names it once it is numbered.</summary>
             internal Record Insert { get; }
 
             /// <summary>The block's records, from its BLOCK to its ENDBLK.</summary>
@@ -1332,6 +1332,16 @@ namespace GeometryHelper.Dxf
                         Inherit(owner, one);
                     }
 
+                    if (type == "DIMENSION" && !one.Groups.Exists(g => g.Code == 2 && g.Value.Trim().Length > 0))
+                    {
+                        EmptyPicture(one, handle);
+                    }
+
+                    if (type == "DIMENSION" && !one.Groups.Exists(g => g.Code == 11))
+                    {
+                        NoTextPoint(one);
+                    }
+
                     made.Add(one);
 
                     if (type == "SEQEND" && widthsFrom >= 0)
@@ -1345,6 +1355,42 @@ namespace GeometryHelper.Dxf
             made.AddRange(struck);
             section.Records.Clear();
             section.Records.AddRange(made);
+        }
+
+        // AutoCAD 2021 discards a drawing of R12 whose dimension names no block ("Required group 2 not supplied"). A
+        // dimension of a dynamic constraint has none, and AutoCAD writes an empty *D block for it there.
+        private void EmptyPicture(Record dimension, string handle)
+        {
+            dimension.Groups.RemoveAll(g => g.Code == 2);
+            int at = dimension.Groups.FindIndex(g => g.Code == 10);
+            dimension.Groups.Insert(at < 0 ? dimension.Groups.Count : at, new Group(2, string.Empty));
+            var end = new Record();
+            end.Groups.Add(new Group(0, "ENDBLK"));
+            end.Groups.Add(new Group(8, "0"));
+            _made.Add(
+                new MadeBlock(
+                    ulong.TryParse(handle, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong key)
+                        ? key
+                        : ulong.MaxValue,
+                    _made.Count,
+                    'D',
+                    dimension,
+                    NewBlock(null, new List<Record>(), end)
+                )
+            );
+        }
+
+        // AutoCAD 2021 discards a drawing of R12 whose dimension has no text middle point ("Required group 11 not
+        // supplied"), which later versions may leave out: nought stands there, as in its own dimensions of constraints.
+        private static void NoTextPoint(Record dimension)
+        {
+            int at = dimension.Groups.FindIndex(g => g.Code == 30);
+            at = at < 0 ? dimension.Groups.Count : at + 1;
+
+            foreach (int code in new[] { 11, 21, 31 })
+            {
+                dimension.Groups.Insert(at++, new Group(code, "0.0"));
+            }
         }
 
         /// <summary>Gives a vertex or an end of a polyline the linetype (6) and colour (62) the polyline has and it has not, after its layer.</summary>

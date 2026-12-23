@@ -178,6 +178,7 @@ namespace GeometryHelper.Dxf
                     foreach (Record record in section.Records)
                     {
                         record.Groups.RemoveAll(g => g.Code == 999);
+                        CleanExtendedData(record);
                     }
                 }
 
@@ -195,7 +196,7 @@ namespace GeometryHelper.Dxf
                     .Groups.First(g => g.Code == 390)
                     .Value;
 
-                List<(Record Head, List<Record> Content, Record End)> defined = Blocks(blocks);
+                List<(Record Head, List<Record> Content, Record End)> defined = PicturesFirst(Blocks(blocks));
                 Names(tables, blocks, entities);
                 Tables(tables, defined);
 
@@ -270,6 +271,37 @@ namespace GeometryHelper.Dxf
                 }
 
                 return record.Groups.Count;
+            }
+
+            // A point of extended data is 1010 to 1013, its y ten above and its z twenty above, in that order. AutoCAD 2021
+            // writes the hatch patterns of R12 with a y and a z on their own after a point: it drops them as it reads, and
+            // discards a drawing of a later version that holds them ("Premature end of object"). It writes NAN for some
+            // of their numbers too, which a later version may not hold either: nought stands there.
+            private static void CleanExtendedData(Record record)
+            {
+                int last = 0;
+
+                for (int i = DataStart(record); i < record.Groups.Count; i++)
+                {
+                    int code = record.Groups[i].Code;
+
+                    if (code >= 1020 && code <= 1033 && (code % 10) <= 3 && last != code - 10)
+                    {
+                        record.Groups.RemoveAt(i--);
+                        continue;
+                    }
+
+                    last = code;
+
+                    if (
+                        code >= 1010
+                        && code <= 1042
+                        && GeometryHelper.Export.Numbers.TryReadNotFinite(record.Groups[i].Value, out double _)
+                    )
+                    {
+                        record.Groups[i] = new Group(code, "0.0");
+                    }
+                }
             }
 
             private static int HandleCode(Record record) => record.Type == "DIMSTYLE" ? 105 : 5;
@@ -473,6 +505,39 @@ namespace GeometryHelper.Dxf
                 }
 
                 return made;
+            }
+
+            // The pictures of the dimensions a block holds go before the other blocks: AutoCAD 2021 writes them after it in
+            // R12, and discards a drawing of a later version where a dimension names a block not yet defined ("Invalid Block
+            // Name:*D33", of a symbol with dynamic constraints).
+            private static List<(Record Head, List<Record> Content, Record End)> PicturesFirst(
+                List<(Record Head, List<Record> Content, Record End)> defined
+            )
+            {
+                var pictures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach ((Record head, List<Record> content, _) in defined)
+                {
+                    string name = DxfVersionConverter.Name(head) ?? string.Empty;
+
+                    if (IsSpace(name, "MODEL_SPACE") || IsSpace(name, "PAPER_SPACE"))
+                    {
+                        continue;
+                    }
+
+                    foreach (Record record in content)
+                    {
+                        if (record.Type == "DIMENSION" && First(record, 2) is string picture)
+                        {
+                            pictures.Add(picture);
+                        }
+                    }
+                }
+
+                // OrderBy keeps the order of the file among each of the two kinds.
+                return defined
+                    .OrderBy(b => pictures.Contains(DxfVersionConverter.Name(b.Head) ?? string.Empty) ? 0 : 1)
+                    .ToList();
             }
 
             private Record Unended(Record head)
@@ -1165,9 +1230,21 @@ namespace GeometryHelper.Dxf
                     made.Add(polyline);
                     string handle = HandleOf(polyline);
 
+                    // The vertices of a 3D polyline with no colour of their own take the polyline's, as AutoCAD 2021 gives
+                    // them one as it reads R12; its AUDIT counts each that differs in a drawing of a later version.
+                    string colour = (flags & 8) != 0 ? First(head, 62) : null;
+
                     for (int i = from; i < to; i++)
                     {
-                        made.Add(Mark(source[i], handle, paper));
+                        Record vertex = Mark(source[i], handle, paper);
+
+                        if (colour != null && First(source[i], 62) == null)
+                        {
+                            int place = vertex.Groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbVertex");
+                            vertex.Groups.Insert(place < 0 ? DataStart(vertex) : place, new Group(62, colour));
+                        }
+
+                        made.Add(vertex);
                     }
 
                     if (seqend != null)

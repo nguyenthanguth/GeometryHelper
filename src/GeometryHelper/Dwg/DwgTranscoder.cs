@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text;
@@ -2646,6 +2647,75 @@ namespace GeometryHelper.Dwg
             "0|ACDSSCHEMA|90|3|1|AcDbDs::IndexedPropertySchema|2|AcDs:Indexable|280|1|91|0",
             "0|ACDSSCHEMA|90|4|1|AcDbDs::HandleAttributeSchema|2|AcDbDs::HandleAttribute|280|7|91|1|284|1",
         };
+
+        /// <summary>
+        /// What a section ACDSDATA with the schemas given is to be given to hold ACIS data, as lines of
+        /// <see cref="AcisSchemas"/>, and the number of the schema AcDb3DSolid_ASM_Data, which every record of that data names
+        /// in its group 90: nothing where it is there; else it and the schemas of its properties that are not, numbered after
+        /// those held. A drawing with sheet previews and no solid holds AcDb_Thumbnail_Schema as 0, and the schema of a region
+        /// added to it is another number: AutoCAD 2021 refuses data that names another schema ("Xdata wasn't read").
+        /// </summary>
+        internal static List<string> AcisSchemasFor(IReadOnlyList<KeyValuePair<int, string>> held, out int number)
+        {
+            var numbers = new Dictionary<string, int>(StringComparer.Ordinal);
+            int next = 1;
+
+            foreach (KeyValuePair<int, string> schema in held)
+            {
+                numbers[schema.Value] = schema.Key;
+                next = Math.Max(next, schema.Key + 1);
+            }
+
+            // Each line of AcisSchemas is 0, ACDSSCHEMA, 90, its number, 1, its name and what it declares.
+            string[][] lines = AcisSchemas.Select(line => line.Split('|')).ToArray();
+
+            if (numbers.TryGetValue(lines[0][5], out number))
+            {
+                return new List<string>();
+            }
+
+            // Those of the properties keep the number they have, or take the next; the data's comes after them, and is 0 in a
+            // section of none, as AutoCAD writes one.
+            var given = new int[lines.Length];
+
+            for (int i = 1; i < lines.Length; i++)
+            {
+                given[i] = numbers.TryGetValue(lines[i][5], out int held90) ? held90 : next++;
+            }
+
+            number = given[0] = held.Count == 0 ? 0 : next;
+            var added = new List<string>();
+
+            for (int i = 0; i < lines.Length; i++)
+            {
+                string[] parts = lines[i];
+
+                if (numbers.ContainsKey(parts[5]))
+                {
+                    continue;
+                }
+
+                parts[3] = given[i].ToString(CultureInfo.InvariantCulture);
+
+                // The records of a schema name it (95) and, each, the schema of its property (90).
+                for (int at = 6; at + 1 < parts.Length; at += 2)
+                {
+                    if (parts[at] == "95")
+                    {
+                        parts[at + 1] = parts[3];
+                    }
+                    else if (parts[at] == "90")
+                    {
+                        parts[at + 1] = given[int.Parse(parts[at + 1], CultureInfo.InvariantCulture)]
+                            .ToString(CultureInfo.InvariantCulture);
+                    }
+                }
+
+                added.Add(string.Join("|", parts));
+            }
+
+            return added;
+        }
 
         /// <summary>
         /// From R2013 the section ACDSDATA, where the data store of the file holds ACIS data: the store's version, the

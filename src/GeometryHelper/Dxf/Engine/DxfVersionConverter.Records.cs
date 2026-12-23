@@ -113,6 +113,10 @@ namespace GeometryHelper.Dxf
                 case "ARC_DIMENSION":
                     ArcKind(record);
                     break;
+                case "ACAD_PROXY_ENTITY":
+                case "ACAD_PROXY_OBJECT":
+                    ProxyFormat(record);
+                    break;
                 case "ACDBASSOCACTION":
                 case "ACDBASSOCNETWORK":
                 case "ACDBASSOCVARIABLE":
@@ -630,6 +634,43 @@ namespace GeometryHelper.Dxf
             }
 
             return edge;
+        }
+
+        // The format of the drawing a proxy came from: R2018 holds its version (71) and its maintenance release (97) apart,
+        // R2013 and before in one group 95, as 97 * 65536 + 71. AutoCAD 2021 discards a drawing that holds the other form
+        // ("Xdata wasn't read" of the Floor Plan Sample saved as R2013 with 71 and 97).
+        private void ProxyFormat(Record record)
+        {
+            string subclass = record.Type == "ACAD_PROXY_ENTITY" ? "AcDbProxyEntity" : "AcDbProxyObject";
+
+            if (!Subclass(record.Groups, subclass, out int start, out int end))
+            {
+                return;
+            }
+
+            for (int i = start + 1; i < end; i++)
+            {
+                if (
+                    _target < 1032
+                    && record.Groups[i].Code == 71
+                    && i + 1 < end
+                    && record.Groups[i + 1].Code == 97
+                    && Number(record.Groups[i].Value, out int release)
+                    && Number(record.Groups[i + 1].Value, out int maintenance)
+                )
+                {
+                    record.Groups[i] = Whole(95, unchecked((maintenance << 16) | (release & 0xFFFF)));
+                    record.Groups.RemoveAt(i + 1);
+                    return;
+                }
+
+                if (_target >= 1032 && record.Groups[i].Code == 95 && Number(record.Groups[i].Value, out int both))
+                {
+                    record.Groups[i] = Whole(71, both & 0xFFFF);
+                    record.Groups.Insert(i + 1, Whole(97, both >> 16));
+                    return;
+                }
+            }
         }
 
         private static bool Number(string text, out int value) =>
