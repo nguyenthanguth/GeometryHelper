@@ -548,6 +548,12 @@ namespace GeometryHelper.Dxf
             {
                 Group group = record.Groups[i];
 
+                // AutoCAD discards a file of R12 whose dimension has an empty name of a style: the group is left out.
+                if (type == "DIMENSION" && group.Code == 3 && group.Value.Length == 0)
+                {
+                    continue;
+                }
+
                 if (
                     line
                     && (
@@ -1839,6 +1845,10 @@ namespace GeometryHelper.Dxf
             return decimals == 0 ? fixedPoint + "." : fixedPoint;
         }
 
+        /// <summary>An angle of a viewport in the other unit, the groups holding degrees and MVIEW radians; nought stays as written.</summary>
+        private static string Turned(string angle, double to, double from) =>
+            Numbers.TryRead(angle, out double value) && value != 0.0 ? Numbers.Exact(value * to / from) : angle;
+
         /// <summary>
         /// A paper-space viewport as R12 holds it: its place, size, status and number, the rest of its view in the extended data
         /// of ACAD MVIEW, as AutoCAD writes it: the target and direction of the view, its twist, height, centre, lens and clipping,
@@ -1867,6 +1877,14 @@ namespace GeometryHelper.Dxf
 
             Number(Value(90, "0"), out int status);
             Number(Value(72, "1000"), out int circle);
+
+            // The hidden lines are left out of a plot where the shade plot (170) says hidden, or says nothing and 0x800 of the
+            // status is set; a wireframe or a rendered plot is neither.
+            Number(Value(170, "0"), out int shade);
+            int hidden =
+                shade == 2 ? 1
+                : shade == 0 ? (status >> 11) & 1
+                : 0;
             int icon = ((status >> 5) & 1) | (((status >> 6) & 1) << 1);
 
             made.Groups.Add(new Group(1001, "ACAD"));
@@ -1884,7 +1902,8 @@ namespace GeometryHelper.Dxf
 
             foreach (int code in new[] { 51, 45, 12, 22, 42, 43, 44 })
             {
-                made.Groups.Add(new Group(1040, Value(code, code == 42 ? "50.0" : "0.0")));
+                string real = Value(code, code == 42 ? "50.0" : "0.0");
+                made.Groups.Add(new Group(1040, code == 51 ? Turned(real, Math.PI, 180.0) : real));
             }
 
             made.Groups.Add(Whole(1070, status & 31));
@@ -1907,13 +1926,11 @@ namespace GeometryHelper.Dxf
 
             foreach (int code in new[] { 50, 13, 23, 14, 24, 15, 25 })
             {
-                made.Groups.Add(
-                    new Group(1040, Value(code, code == 14 || code == 24 || code == 15 || code == 25 ? "0.5" : "0.0"))
-                );
+                string real = Value(code, code == 14 || code == 24 || code == 15 || code == 25 ? "0.5" : "0.0");
+                made.Groups.Add(new Group(1040, code == 50 ? Turned(real, Math.PI, 180.0) : real));
             }
 
-            // Whether the hidden lines are left out of a plot (0x800 of the status).
-            made.Groups.Add(Whole(1070, (status >> 11) & 1));
+            made.Groups.Add(Whole(1070, hidden));
             made.Groups.Add(new Group(1002, "{"));
 
             foreach (Group frozen in source.Groups.Where(g => g.Code == 331 || g.Code == 341))

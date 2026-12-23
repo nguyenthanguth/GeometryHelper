@@ -8,11 +8,19 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A drawing saved as R12 (AC1009) keeps the dimension style of each dimension (group 3), under the name its table has there (`My style` as `MY_STYLE`), where every dimension came back in `STANDARD`. AutoCAD 2021's own export leaves the name out of many dimensions and reads them as `STANDARD`.
 
-**FIXED.** A viewport of R12 brought to a later version (`ConvertR12`) keeps its view in its groups alone: the extended data of ACAD MVIEW is taken out, which AutoCAD 2021 wrote back into R12 in the place of a view changed since. Its isometric pair and its hidden-line plot go up into group 90 and down again.
+**FIXED.** A viewport of R12 brought to a later version (`ConvertR12`) keeps its view in its groups alone: the extended data of ACAD MVIEW is taken out, which AutoCAD 2021 wrote back into R12 in the place of a view changed since. Its isometric pair and its hidden-line plot go up into group 90 and down again, the hidden-line plot as shade plot hidden (170 = 2) too, which AutoCAD goes by. A viewport saved as R12 is hidden in a plot where its shade plot is hidden, or is as displayed and `0x800` of group 90 is set.
+
+**FIXED.** The twist and the snap angle of a viewport keep their size into R12 and out of it: ACAD MVIEW holds radians and groups 51 and 50 degrees, and the number was copied, so that a twist of 17.18873 degrees came back as 0.3 and one set in R12 as 0.3 radians became 0.3 degrees.
+
+**FIXED.** A viewport of R12 that is off stays off in a DWG (flag `0x20000` of group 90).
+
+**FIXED.** A drawing that says it is of R12 (AC1009), saved as DWG, keeps the view of each viewport: it is converted first, as `ConvertR12` does, and the drawing itself stays of R12. Its 2D polylines that are neither fitted nor carry data on a vertex are lightweight polylines in the DWG. A drawing that says no version, or that `ConvertR12` refuses, is written as before.
+
+**FIXED.** A dimension that names no style is saved as R12 without group 3: AutoCAD 2021 discards a file whose group 3 is empty.
 
 **FIXED.** A drawing saved as DWG keeps the vertical alignment (73) of a TEXT of R12, which was written on the baseline.
 
-**FIXED.** Extended data that names a layer (1003) the drawing has not, set or brought by a copy, adds the layer: AutoCAD 2021 discards a drawing without it.
+**FIXED.** Extended data that names a layer (1003) the drawing has not, set or brought by a copy, adds the layer: AutoCAD 2021 discards a drawing without it. A copy from a drawing that has the layer brings it with its colour, as AutoCAD's WBLOCK does.
 
 **FIXED.** An entity added to a drawing of R12 that has a `$HANDSEED`, no `$HANDLING` and no entity yet is given a handle: AutoCAD 2021 discards the drawing otherwise.
 

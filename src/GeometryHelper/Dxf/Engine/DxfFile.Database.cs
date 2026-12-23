@@ -1680,6 +1680,18 @@ namespace GeometryHelper.Dxf
             {
                 DxfReader.Record read = origin.Record(record);
                 Need(origin, "LAYER", read.Text(8), needs, blocks);
+
+                // A layer named by extended data alone (1003) is copied as it is, as AutoCAD's WBLOCK brings it.
+                var walk = new GroupWalk(record);
+
+                while (walk.Next(out int code, out int start, out int end))
+                {
+                    if (code == 1003)
+                    {
+                        Need(origin, "LAYER", origin.Text(record, start, end), needs, blocks);
+                    }
+                }
+
                 Need(origin, "LTYPE", read.Text(6), needs, blocks);
 
                 switch (record.Type)

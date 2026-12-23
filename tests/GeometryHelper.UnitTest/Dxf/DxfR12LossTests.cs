@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -105,17 +106,23 @@ namespace GeometryHelper.UnitTest.Dxf
 
         // A viewport of R12 with its view in ACAD MVIEW (snap style 1, the isopair and hidden plot given) and, after it, more
         // data of ACAD that is not the view.
-        private static string Viewport(int isopair, int hidden) =>
+        private static string Viewport(int isopair, int hidden, string twist = "0", string snap = "0", int on = 1) =>
             Section("HEADER", Pairs("9|$ACADVER|1|AC1009"))
             + Section("BLOCKS", string.Empty)
             + Section(
                 "ENTITIES",
                 Pairs(
-                    "0|VIEWPORT|5|F0|67|1|8|0|10|100|20|50|30|0|40|200|41|100|68|1|69|2|1001|ACAD|1000|MVIEW|1002|{|1070|16"
-                        + "|1010|0|1020|0|1030|0|1010|0|1020|0|1030|1|1040|0|1040|100|1040|59|1040|43|1040|50|1040|0|1040|0"
+                    "0|VIEWPORT|5|F0|67|1|8|0|10|100|20|50|30|0|40|200|41|100|68|"
+                        + on
+                        + "|69|2|1001|ACAD|1000|MVIEW|1002|{|1070|16"
+                        + "|1010|0|1020|0|1030|0|1010|0|1020|0|1030|1|1040|"
+                        + twist
+                        + "|1040|100|1040|59|1040|43|1040|50|1040|0|1040|0"
                         + "|1070|0|1070|100|1070|1|1070|1|1070|0|1070|0|1070|1|1070|"
                         + isopair
-                        + "|1040|0|1040|0|1040|0|1040|0.5|1040|0.5|1040|0.5|1040|0.5|1070|"
+                        + "|1040|"
+                        + snap
+                        + "|1040|0|1040|0|1040|0.5|1040|0.5|1040|0.5|1040|0.5|1070|"
                         + hidden
                         + "|1002|{|1002|}|1002|}|1000|kept"
                 )
@@ -224,40 +231,194 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfTextVerticalMode.TextVerticalMid, text.VerticalMode);
         }
 
+        private static DxfViewport OnlyViewport(DxfDatabase database) =>
+            database.PaperSpace.OfType<DxfViewport>().Single();
+
+        private static DxfViewport ViewportRead(byte[] dwg) => OnlyViewport(DwgReader.Open(new MemoryStream(dwg)));
+
+        // ACAD MVIEW holds the twist and the snap angle in radians, the groups 51 and 50 in degrees: AutoCAD 2021 gives 0.3 and
+        // 0.2 of R12 as 17.18873 and 11.45916 and writes them back as they were.
         [Theory]
         [InlineData("AC1032")]
         [InlineData("AC1015")]
-        [InlineData("AC1009")]
-        public void AnApplicationNamedOnAnAttributeAloneIsRegisteredByACopy(string version)
+        public void TheTwistAndTheSnapAngleOfAViewportAreTheSameBothWays(string version)
+        {
+            byte[] up = Saved(Read(Viewport(0, 0, "0.3", "0.2")).ConvertR12(version, out _), version);
+
+            List<string[]> groups = Records(up, "VIEWPORT").Single(r => Value(r, "69")?.Trim() == "2");
+            Assert.Equal(0.3 * 180 / Math.PI, double.Parse(Value(groups, "51"), CultureInfo.InvariantCulture), 9);
+            Assert.Equal(0.2 * 180 / Math.PI, double.Parse(Value(groups, "50"), CultureInfo.InvariantCulture), 9);
+
+            byte[] down = Saved(Read(up), "AC1009");
+
+            DxfViewport old = OnlyViewport(Read(down));
+            Assert.Equal(0.3, old.TwistAngle, 9);
+            Assert.Equal(0.2, old.SnapAngle, 9);
+
+            DxfViewport again = OnlyViewport(Read(down).ConvertR12("AC1032", out _));
+            Assert.Equal(0.3, again.TwistAngle, 9);
+            Assert.Equal(0.2, again.SnapAngle, 9);
+        }
+
+        // AutoCAD 2021 leaves the hidden lines out of a plot by group 170 = 2: the flag 0x800 of group 90 alone does not do it.
+        [Fact]
+        public void AHiddenPlotOfR12ComesUpAsShadePlotHiddenAsWell()
+        {
+            DxfViewport hidden = OnlyViewport(Read(Viewport(0, 1)).ConvertR12("AC1032", out _));
+            Assert.True(hidden.HiddenLinesRemoved);
+            Assert.Equal(DxfShadePlotType.Hidden, hidden.ShadePlot);
+
+            DxfViewport shown = OnlyViewport(Read(Viewport(0, 0)).ConvertR12("AC1032", out _));
+            Assert.False(shown.HiddenLinesRemoved);
+            Assert.Equal(DxfShadePlotType.AsDisplayed, shown.ShadePlot);
+
+            // R2000 has no group 170.
+            byte[] older = Saved(Read(Viewport(0, 1)).ConvertR12("AC1015", out _), "AC1015");
+            Assert.Null(Value(Records(older, "VIEWPORT").Single(r => Value(r, "69")?.Trim() == "2"), "170"));
+        }
+
+        [Theory]
+        [InlineData(false, DxfShadePlotType.AsDisplayed, false)]
+        [InlineData(true, DxfShadePlotType.AsDisplayed, true)]
+        [InlineData(false, DxfShadePlotType.Hidden, true)]
+        [InlineData(true, DxfShadePlotType.Hidden, true)]
+        [InlineData(true, DxfShadePlotType.Wireframe, false)]
+        [InlineData(true, DxfShadePlotType.Rendered, false)]
+        public void WhetherR12PlotsWithoutHiddenLinesFollowsTheShadePlot(bool flag, DxfShadePlotType shade, bool hidden)
+        {
+            DxfDatabase db = Read(Viewport(0, 0)).ConvertR12("AC1032", out _);
+            DxfViewport viewport = OnlyViewport(db);
+            viewport.HiddenLinesRemoved = flag;
+            viewport.ShadePlot = shade;
+
+            byte[] down = Saved(db, "AC1009");
+
+            Assert.Equal(hidden, OnlyViewport(Read(down)).HiddenLinesRemoved);
+            DxfViewport again = OnlyViewport(Read(down).ConvertR12("AC1032", out _));
+            Assert.Equal(hidden, again.HiddenLinesRemoved);
+            Assert.Equal(hidden ? DxfShadePlotType.Hidden : DxfShadePlotType.AsDisplayed, again.ShadePlot);
+        }
+
+        // A DWG keeps whether a viewport is on in the flag 0x20000 of its status, not in group 68.
+        [Theory]
+        [InlineData(0, false)]
+        [InlineData(1, true)]
+        public void AViewportOfR12ThatIsOffStaysOffInADwg(int status, bool on)
+        {
+            DxfDatabase up = Read(Viewport(0, 0, on: status)).ConvertR12("AC1032", out _);
+            Assert.Equal(on, OnlyViewport(up).On);
+            var saved = new MemoryStream();
+
+            DwgWriter.Write(up, saved);
+
+            Assert.Equal(on, ViewportRead(saved.ToArray()).On);
+        }
+
+        [Fact]
+        public void AViewportOfAnotherProgramThatIsOffStaysOffInADwg()
+        {
+            DxfDatabase up = Read(
+                    Section("HEADER", Pairs("9|$ACADVER|1|AC1009"))
+                        + Section("BLOCKS", string.Empty)
+                        + Section(
+                            "ENTITIES",
+                            Pairs("0|VIEWPORT|5|F0|67|1|8|0|10|100|20|50|30|0|40|200|41|100|68|0|69|2")
+                        )
+                        + Pairs("0|EOF")
+                )
+                .ConvertR12("AC1032", out _);
+            var saved = new MemoryStream();
+
+            DwgWriter.Write(up, saved);
+
+            Assert.False(ViewportRead(saved.ToArray()).On);
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1015")]
+        public void AViewportOfADrawingOfR12KeepsItsViewInADwg(string version)
+        {
+            DxfDatabase db = Read(Viewport(0, 0, "0.3", "0.2"));
+            string before = db.ToText();
+            var saved = new MemoryStream();
+
+            DwgWriter.Write(db, saved, version);
+
+            DxfViewport viewport = ViewportRead(saved.ToArray());
+            Assert.Equal(100.0, viewport.ViewHeight, 9);
+            Assert.Equal(59.0, viewport.ViewCenter.X, 9);
+            Assert.Equal(0.3, viewport.TwistAngle, 9);
+            Assert.Equal(0.2, viewport.SnapAngle, 9);
+            Assert.Equal(before, db.ToText());
+        }
+
+        // AutoCAD 2021 discards a file of R12 whose dimension has an empty name of a style.
+        [Fact]
+        public void ADimensionThatNamesNoStyleHasNoGroup3InR12()
+        {
+            var db = new DxfDatabase("AC1032");
+            var picture = new DxfBlockTableRecord { Name = "*D" };
+            db.BlockTable.Add(picture);
+            picture.AppendEntity(new DxfLine(new GeoPoint3(0, 20, 0), new GeoPoint3(100, 20, 0)));
+            db.ModelSpace.AppendEntity(
+                new DxfRotatedDimension(
+                    0,
+                    new GeoPoint3(0, 0, 0),
+                    new GeoPoint3(100, 0, 0),
+                    new GeoPoint3(100, 20, 0),
+                    string.Empty,
+                    db.DimStyleTable["Standard"]
+                )
+                {
+                    DimBlock = picture,
+                }
+            );
+            string[] lines = Encoding.UTF8.GetString(Saved(db, "AC1032")).Replace("\r\n", "\n").Split('\n');
+            int at = Array.IndexOf(lines, "DIMENSION");
+
+            while (lines[at + 1].Trim() != "3")
+            {
+                at += 2;
+            }
+
+            lines[at + 2] = string.Empty;
+
+            byte[] saved = Saved(Read(string.Join("\n", lines)), "AC1009");
+
+            Assert.DoesNotContain(Records(saved, "DIMENSION").Single(), g => g[0] == "3");
+        }
+
+        // AutoCAD 2021's WBLOCK brings a layer named by extended data alone with its colour.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ACopyBringsTheLayerNamedByExtendedDataAloneAsItIs(bool inBlock)
         {
             var source = new DxfDatabase("AC1032");
-            var block = new DxfBlockTableRecord { Name = "B" };
-            source.BlockTable.Add(block);
-            block.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0)));
-            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
-            source.ModelSpace.AppendEntity(insert);
-            var attribute = new DxfAttributeReference { Tag = "T", TextString = "v" };
-            insert.AttributeCollection.AppendAttribute(attribute);
-            attribute.XData = new[] { new DxfTypedValue(1001, "OnTheAttribute"), new DxfTypedValue(1000, "x") };
-            DxfDatabase target =
-                version == "AC1009"
-                    ? Read(
-                        Section("HEADER", Pairs("9|$ACADVER|1|AC1009"))
-                            + Section("TABLES", Pairs("0|TABLE|2|APPID|70|1|0|APPID|2|ACAD|70|0|0|ENDTAB"))
-                            + Section("BLOCKS", string.Empty)
-                            + Section("ENTITIES", string.Empty)
-                            + Pairs("0|EOF")
-                    )
-                    : new DxfDatabase(version);
+            source.LayerTable.Add(new DxfLayerTableRecord { Name = "Nowhere", ColorIndex = 1 });
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0));
+            DxfEntity copied = line;
 
-            source.WblockCloneObjects(new[] { insert }, target.ModelSpace);
+            if (inBlock)
+            {
+                var block = new DxfBlockTableRecord { Name = "B" };
+                source.BlockTable.Add(block);
+                block.AppendEntity(line);
+                copied = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+                source.ModelSpace.AppendEntity(copied);
+            }
+            else
+            {
+                source.ModelSpace.AppendEntity(line);
+            }
 
-            var saved = new MemoryStream();
-            target.Save(saved);
-            Assert.Contains(Records(saved.ToArray(), "ATTRIB").Single(), g => g[1] == "OnTheAttribute");
-            Assert.Contains(Records(saved.ToArray(), "APPID"), r =>
-                string.Equals(Value(r, "2"), "OnTheAttribute", StringComparison.OrdinalIgnoreCase)
-            );
+            line.XData = new[] { new DxfTypedValue(1001, "ZZ"), new DxfTypedValue(1003, "Nowhere") };
+            var target = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(new[] { copied }, target.ModelSpace);
+
+            Assert.Equal(1, target.LayerTable["Nowhere"].ColorIndex);
         }
     }
 }

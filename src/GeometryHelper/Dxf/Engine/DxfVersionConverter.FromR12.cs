@@ -1581,6 +1581,7 @@ namespace GeometryHelper.Dxf
             }
 
             // A viewport of R12 keeps its view in its extended data (ACAD MVIEW): from R2000 on it is in its groups as well.
+            // A DWG keeps a viewport that is off (68 = 0) by the flag 0x20000 of its status, so the flag is set for one.
             private Record ViewportUp(Record source, string owner, bool paper)
             {
                 Record made = Head(source, "VIEWPORT", owner, paper);
@@ -1597,6 +1598,7 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
+                int off = Number(First(source, 68) ?? "1", out int on) && on == 0 ? 0x20000 : 0;
                 var reals = new List<string>();
                 var points = new List<string>();
                 var wholes = new List<int>();
@@ -1656,8 +1658,9 @@ namespace GeometryHelper.Dxf
                     Add(43, reals[5]);
                     Add(44, reals[6]);
                     Add(45, reals[1]);
-                    Add(50, reals[7]);
-                    Add(51, reals[0]);
+                    // MVIEW holds the two angles in radians, the groups in degrees.
+                    Add(50, Turned(reals[7], 180.0, Math.PI));
+                    Add(51, Turned(reals[0], 180.0, Math.PI));
                     Add(72, wholes[2].ToString(CultureInfo.InvariantCulture));
 
                     foreach (string name in frozen)
@@ -1682,12 +1685,19 @@ namespace GeometryHelper.Dxf
                             : wholes[8] == 2 ? 0x2000
                             : 0
                         )
-                        | (wholes.Count > 9 ? (wholes[9] & 1) << 11 : 0);
+                        | (wholes.Count > 9 ? (wholes[9] & 1) << 11 : 0)
+                        | off;
                     Add(90, status.ToString(CultureInfo.InvariantCulture));
                     Add(1, string.Empty);
                     Add(281, "0");
                     Add(71, "0");
                     Add(74, "0");
+
+                    // The hidden lines left out of a plot: AutoCAD goes by the shade plot (170, from R2004), not by 0x800 alone.
+                    if ((status & 0x800) != 0 && _to._target >= 1018)
+                    {
+                        Add(170, "2");
+                    }
                 }
                 else
                 {
@@ -1701,6 +1711,11 @@ namespace GeometryHelper.Dxf
                     groups.Add(new Group(26, "0.0"));
                     groups.Add(new Group(36, "1.0"));
                     groups.Add(new Group(45, First(source, 45) ?? First(source, 41) ?? "1.0"));
+
+                    if (off != 0)
+                    {
+                        groups.Add(new Group(90, off.ToString(CultureInfo.InvariantCulture)));
+                    }
                 }
 
                 Data(source, made);
