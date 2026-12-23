@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using GeometryHelper.Dxf;
 
@@ -165,7 +166,7 @@ namespace GeometryHelper.Dwg
             }
 
             DwgRecord roundTrip = RoundTripOf(_record);
-            DwgTableContent kept = roundTrip == null ? null : ContentOfDxf(roundTrip);
+            DwgTableContent kept = roundTrip == null ? null : ContentOfDxf(roundTrip, !R2007Plus);
 
             if (kept != null && kept.Rows.Count == rows && kept.Columns.Count == columns)
             {
@@ -542,6 +543,13 @@ namespace GeometryHelper.Dwg
             // A table of a DXF before AutoCAD 2007 gives a cell's words in group 1 (with 3 chunks before it past 250 chars), with no CELL_VALUE.
             table.SkipTo(3, 1, 171, 301);
             string words = table.At(3) || table.At(1) ? ReadChunkedText(table, 3, 1) : null;
+
+            // Before R2007 the overrides stand after the words.
+            if (words != null)
+            {
+                lookFlags |= OwnOverrides(table, cell, looks);
+            }
+
             table.SkipTo(301, 171);
             var value = new DwgCellValue();
 
@@ -590,6 +598,23 @@ namespace GeometryHelper.Dwg
                         Alignment = 1,
                         Height = 0.18,
                     };
+
+            // The turn and the block's scale of a cell are its content's own (4 and 8), which AutoCAD draws it anew from.
+            int turned = (rotation != 0.0 ? 4 : 0) | (type == 2 && block != 0 && scale != 1.0 ? 8 : 0);
+
+            if (turned != 0)
+            {
+                format = format
+                    ?? new DwgContentFormat
+                    {
+                        DataType = value.Type,
+                        Rotation = rotation,
+                        Scale = scale,
+                        Alignment = 1,
+                        Height = 0.18,
+                    };
+                format.Overrides |= turned;
+            }
 
             if (type == 2 && block != 0)
             {
@@ -903,8 +928,8 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// Whether a content shows a table as its groups have it: its rows and columns and their sizes, its merged cells and
-        /// the words, field or block of each cell. A drawing changed and saved as a DXF is read again with no table marked as
-        /// changed, its content as it was before the change.
+        /// the words, number, field, block and own look (turn and block's scale included, its lines not) of each cell. A drawing
+        /// changed and saved as a DXF is read again with no table marked as changed, its content as it was before the change.
         /// </summary>
         private static bool Shows(DwgTableContent kept, DwgTableContent table)
         {
@@ -944,7 +969,7 @@ namespace GeometryHelper.Dwg
 
                 for (int c = 0; c < table.Rows[r].Cells.Count; c++)
                 {
-                    if (!covered.Contains((r, c)) && !Shows(kept.Rows[r].Cells[c], table.Rows[r].Cells[c]))
+                    if (!covered.Contains((r, c)) && !Shows(kept, r, c, table.Rows[r].Cells[c]))
                     {
                         return false;
                     }
@@ -970,10 +995,16 @@ namespace GeometryHelper.Dwg
         private static HashSet<(int, int, int, int)> Ranges(DwgTableContent content) =>
             new HashSet<(int, int, int, int)>(content.Merged.ConvertAll(m => (m[0], m[1], m[2], m[3])));
 
-        private static bool Shows(DwgTableCell kept, DwgTableCell cell)
+        private static bool Shows(DwgTableContent all, int row, int column, DwgTableCell cell)
         {
-            // Texts, fields and blocks alone: a number, a date and a cell of nothing stand otherwise in the two, and in a
-            // drawing written as an older one a number or a date is a text in the groups.
+            DwgTableCell kept = all.Rows[row].Cells[column];
+
+            if (!SameLook(all, row, column, cell))
+            {
+                return false;
+            }
+
+            // A cell of nothing stands otherwise in the two.
             for (int i = 0; i < cell.Contents.Count; i++)
             {
                 DwgCellContent now = cell.Contents[i];
@@ -991,11 +1022,7 @@ namespace GeometryHelper.Dwg
                 DwgCellContent was = kept.Contents[i];
 
                 // A field of the content is its own, not the one the groups name.
-                if (
-                    now.Type != 1
-                        ? now.Type == 4 && was.Handle != now.Handle
-                        : IsText(now.Value) && IsText(was.Value) && WordsOf(was.Value) != WordsOf(now.Value)
-                )
+                if (now.Type != 1 ? now.Type == 4 && was.Handle != now.Handle : !SameValue(was.Value, now.Value))
                 {
                     return false;
                 }
@@ -1003,6 +1030,60 @@ namespace GeometryHelper.Dwg
 
             return true;
         }
+
+        /// <summary>
+        /// Whether a value of the content is that of the groups. Where the groups hold a text, the words shown are compared: in
+        /// a drawing written as an older one a number or a date is a text there, and its value in the content shows no words to
+        /// compare. Else the type and the value are.
+        /// </summary>
+        private static bool SameValue(DwgCellValue was, DwgCellValue now) =>
+            IsText(now)
+                ? (!IsText(was) && WordsOf(was).Length == 0) || WordsOf(was) == WordsOf(now)
+                : was.Type == now.Type
+                    && was.Long == now.Long
+                    && was.Double.Equals(now.Double)
+                    && was.Point.SequenceEqual(now.Point)
+                    && (was.Bytes ?? Array.Empty<byte>()).SequenceEqual(now.Bytes ?? Array.Empty<byte>());
+
+        /// <summary>
+        /// Whether the alignment, fill, colour, text style, text height, turn and block's scale a cell gives in the groups are the
+        /// content's: the cell's own there, or its row's, its column's or the table's; and whether no look of the content's own
+        /// format is gone from the groups, taken back since.
+        /// </summary>
+        private static bool SameLook(DwgTableContent all, int row, int column, DwgTableCell cell)
+        {
+            DwgTableCell kept = all.Rows[row].Cells[column];
+
+            // A cell style of the user's own (101 on) gives looks the groups have in the cell and the content does not.
+            if (kept.StyleId > 100 || all.Rows[row].StyleId > 100 || all.Columns[column].StyleId > 100)
+            {
+                return true;
+            }
+
+            DwgCellStyle[] styles = { kept.Style, all.Rows[row].Style, all.Columns[column].Style, all.Style };
+            var formats = new List<DwgContentFormat>(Array.ConvertAll(styles, style => style.Format));
+            DwgContentFormat had = kept.Contents.Count > 0 ? kept.Contents[0].Format : null;
+
+            if (had != null)
+            {
+                formats.Insert(0, had);
+            }
+
+            DwgCellStyle own = cell.Style;
+            DwgContentFormat look = cell.Contents.Count > 0 ? cell.Contents[0].Format ?? own.Format : own.Format;
+            return (had == null || (had.Overrides & ~look.Overrides & 0xEC) == 0)
+                && ((look.Overrides & 4) == 0 || formats.Exists(f => Near(f.Rotation, look.Rotation)))
+                && ((look.Overrides & 8) == 0 || formats.Exists(f => Near(f.Scale, look.Scale)))
+                && (
+                    (own.Overrides & 0x10) == 0 || Array.Exists(styles, s => s.Format.Alignment == own.Format.Alignment)
+                )
+                && ((own.Overrides & 0x200) == 0 || Array.Exists(styles, s => s.Background == own.Background))
+                && ((look.Overrides & 0x20) == 0 || formats.Exists(f => f.Colour == look.Colour))
+                && ((look.Overrides & 0x40) == 0 || formats.Exists(f => f.TextStyle == look.TextStyle))
+                && ((look.Overrides & 0x80) == 0 || formats.Exists(f => Near(f.Height, look.Height)));
+        }
+
+        private static bool Near(double a, double b) => Math.Abs(a - b) <= Tolerance.Default.EqualPoint;
 
         private static bool IsText(DwgCellValue value) => value.Type == 4 || value.Type == 512;
 
@@ -1043,7 +1124,10 @@ namespace GeometryHelper.Dwg
                 )
                 {
                     string name = groups[i].Value;
-                    var item = new Cursor(groups.GetRange(i + 2, groups.Count - i - 2));
+                    // The value alone, up to its ACVALUE_END: all the groups after it for each cell took a time that grew with the
+                    // square of the cells.
+                    int end = groups.FindIndex(i + 2, group => group.Key == 304);
+                    var item = new Cursor(groups.GetRange(i + 2, (end < 0 ? groups.Count : end) - i - 2));
                     var found = new DwgCellValue { Flags = item.Int(93), Type = item.Int(90) };
 
                     if ((found.Flags & 1) == 0)

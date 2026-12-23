@@ -8,6 +8,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A table of a DWG edited here keeps its words and fields when AutoCAD 2021 draws it anew. Drawing the table's block again erased the MTEXT that held a cell's field (a cover sheet of 33 words was left with 3), and a DWG was saved with the content AutoCAD keeps for the table as it was read, stale after an edit. A cell's looks copied by `InsertRowsAndInherit` no longer move the words after it by a cell in an R2000 to R2018 DWG.
 
+**FIXED.** The content a DWG keeps for an edited table says what the edit left. A word turned or a block scaled keeps its turn and scale in an R2010 or later DWG, where AutoCAD drew them upright and at scale 1; a changed table saved as R2000 or R2004 keeps its cells' looks and locks; and a number, an alignment, a fill, a colour, a text style, a text height, a turn or a block's scale changed, saved in a DXF and then as a DWG, is no longer undone by the content kept from before. Borders changed that way still are, so is a number in a DWG of R2000 or R2004, and so is an alignment or a fill taken back with `RemoveAllOverrides`.
+
+**FIXED.** Writing a large table with such content as a DWG takes a time that grows with its cells, not with their square: a changed table of 200 rows by 20 columns is written in 0.17 s on .NET Framework 4.8, where it took 3.4 s.
+
+**FIXED.** A table of R2007 or later stays a table in a drawing saved as R2000 or R2004 where a cell gives its looks before its turn, or its words as a general value, as AutoCAD writes them: such a table became the INSERT of its block (of the 26 tables of AutoCAD's samples, 5 stayed tables in R2000; all 26 do now).
+
+**FIXED.** A value given to a cell with lines of its own, in a table read from a DWG, is kept as the table's block is drawn: 42.5 saved as a DXF was read as 0.
+
 **FIXED.** A table of R2000 or R2004 with a field stays a table as it is saved in a later version, where it became the INSERT of its block.
 
 **FIXED.** A drawing with no TABLES section keeps its entities as it is saved as a DWG: each named an owner the drawing lacks and was left out.
@@ -17,6 +25,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 **FIXED.** A cell of an R2010 or later DWG that overrides one property of a line is read with its table style's others, where it was given by block and lineweight -2; a line of a merged cell only set to be shown is no longer dropped.
 
 **FIXED.** A cell's hidden bottom or left line stays hidden in a DWG saved as R2000 or R2004.
+
 **FIXED.** A grip of a dynamic block's parameter that is made again (the number of grips changed) is listed only by the visibility states that list its parameter. It was listed by every state, so a bolt's length grip of size M3 was listed in the states of M4 to M14 too.
 
 **FIXED.** A drawing with associative surfaces saved into another version is opened by AutoCAD 2021: a pointer to a surface left out is written as 0 where AutoCAD reads a record by the place of its groups (it gave "Xdata wasn't read", saving lofts of R2000 to R2007 as R2013 or R2018), and in extended data (AUDIT gave 4 errors); and the parameters and values of extruded, lofted, revolved and swept surfaces and of arrays take the layout of the version, without which a save into R2000 to R2010 gave "Premature end of object". The arrays of a drawing saved so are edited and its parameters changed in AutoCAD as before. `BindXref` leaves the name of a layer AutoCAD names itself (`*ADSK_ASSOC_ENTITY_BACKUPS`, of a drawing with associative surfaces) as it is: with the reference's name in front, AutoCAD refused the file.

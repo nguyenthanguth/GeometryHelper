@@ -241,6 +241,17 @@ namespace GeometryHelper.Dxf
             Func<string, List<Group>> fieldValue
         )
         {
+            int rotation = cell.FindIndex(g => g.Code == 145);
+
+            if (rotation > NewCellHead.Length - 1)
+            {
+                var ordered = new List<Group>(cell.GetRange(0, NewCellHead.Length - 1));
+                ordered.Add(cell[rotation]);
+                ordered.AddRange(cell.GetRange(NewCellHead.Length - 1, rotation - (NewCellHead.Length - 1)));
+                ordered.AddRange(cell.GetRange(rotation + 1, cell.Count - rotation - 1));
+                cell = ordered;
+            }
+
             if (!Has(cell, NewCellHead))
             {
                 return false;
@@ -307,7 +318,7 @@ namespace GeometryHelper.Dxf
 
             if (
                 !Value(cell, at + 1, end, out int type, text, out string whole, out List<Group> kept)
-                || (!block && field < 0 && type != 0 && type != 4 && kept == null)
+                || (!block && field < 0 && type != 0 && type != 4 && type != 512 && kept == null)
             )
             {
                 return false;

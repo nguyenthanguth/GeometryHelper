@@ -235,5 +235,301 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal((short)1, read.ContentColor(put.Row, put.Column).ColorIndex);
             Assert.Equal(DxfCellAlignment.MiddleCenter, read.Alignment(put.Row, put.Column));
         }
+
+        /// <summary>A table of 4 rows by 3 columns of words alone but 7 at (1, 0), saved as a DXF and so given the content kept for it.</summary>
+        private static DxfDatabase Kept()
+        {
+            DxfDatabase made = Drawing();
+            var table = new DxfTable(new GeoPoint3(0.0, 0.0, 0.0), 4, 3, 10.0, 30.0);
+            made.ModelSpace.AppendEntity(table);
+            table.SetValue(1, 0, 7);
+            table.SetTextString(1, 1, "r1c1");
+            table.SetTextString(2, 0, "r2c0");
+            return Saved(made);
+        }
+
+        private static DxfTable Single(DxfDatabase db) => db.ModelSpace.OfType<DxfTable>().Single();
+
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void TheTurnOfACellsWordsAndTheScaleOfItsBlockAreInTheContentADwgKeeps(string version)
+        {
+            // A table with content kept for it, then changed: the content is made anew from its cells.
+            DxfDatabase db = Kept();
+            var block = new DxfBlockTableRecord { Name = "MARK" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(0.0, 0.0, 0.0), new GeoPoint3(1.0, 1.0, 0.0)));
+            DxfTable made = Single(db);
+            made.SetTextRotation(1, 1, DxfRotationAngle.Degrees090);
+            made.SetBlockTableRecord(3, 2, block, false);
+            made.SetBlockScale(3, 2, 2.5);
+
+            DxfDatabase read = RereadDatabase(db, version);
+
+            // The formats of the content, which AutoCAD 2021 draws the table anew from: overrides, flags, data type, unit,
+            // format, rotation (40) and scale (140).
+            string text = read.ToText().Replace("\r\n", "\n");
+            var formats = text.Split(new[] { "\nCONTENTFORMAT_BEGIN\n" }, System.StringSplitOptions.None)
+                .Skip(1)
+                .Select(part => part.Split('\n'))
+                .Select(lines =>
+                    (Overrides: int.Parse(lines[1]), Rotation: Number(lines, "40"), Scale: Number(lines, "140"))
+                )
+                .ToArray();
+            Assert.Contains(formats, f =>
+                (f.Overrides & 4) != 0 && System.Math.Abs(f.Rotation - System.Math.PI / 2) < 1e-9
+            );
+            Assert.Contains(formats, f => (f.Overrides & 8) != 0 && System.Math.Abs(f.Scale - 2.5) < 1e-9);
+        }
+
+        private static double Number(string[] lines, string code)
+        {
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                if (lines[i].Trim() == code)
+                {
+                    return double.Parse(lines[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+                }
+            }
+
+            return double.NaN;
+        }
+
+        [Theory]
+        [InlineData("AC1015", "AC1015")]
+        [InlineData("AC1015", "AC1032")]
+        [InlineData("AC1018", "AC1015")]
+        public void TheLooksOfACellOfADrawingBeforeR2007StayAsItIsSavedInADwg(string from, string to)
+        {
+            DxfDatabase made = Drawing();
+            Table(made);
+            DxfDatabase old;
+
+            using (var stream = new MemoryStream())
+            {
+                made.Save(stream, from);
+                stream.Position = 0;
+                old = DxfDatabase.Open(stream);
+            }
+
+            DxfTable read = Reread(old, to);
+
+            Assert.Equal((short)1, read.ContentColor(2, 1).ColorIndex);
+            Assert.Equal(DxfCellAlignment.MiddleCenter, read.Alignment(2, 1));
+        }
+
+        /// <summary>The TABLECONTENT of a drawing, which AutoCAD 2021 draws the table anew from, but for its handles.</summary>
+        private static string Content(DxfDatabase db)
+        {
+            string[] lines = db.ToText().Replace("\r\n", "\n").Split('\n');
+            var content = new System.Text.StringBuilder();
+            bool within = false;
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                string code = lines[i].Trim();
+
+                if (code == "0")
+                {
+                    within = lines[i + 1] == "TABLECONTENT";
+                }
+                else if (within && code != "5" && code != "330" && code != "340" && code != "360")
+                {
+                    content.Append(code).Append(' ').Append(lines[i + 1]).Append('\n');
+                }
+            }
+
+            Assert.True(content.Length > 0);
+            return content.ToString();
+        }
+
+        [Theory]
+        [InlineData("another number")]
+        [InlineData("a number of another kind")]
+        [InlineData("words for a number")]
+        [InlineData("alignment")]
+        [InlineData("fill")]
+        [InlineData("colour")]
+        [InlineData("height")]
+        [InlineData("turn")]
+        public void AChangeSavedInADxfIsNotUndoneByTheContentKeptFromBeforeIt(string change)
+        {
+            // A table read from a DWG, its content as the file held it.
+            DxfDatabase db = RereadDatabase(Kept(), "AC1032");
+            DxfTable table = Single(db);
+            string before = Content(db);
+
+            switch (change)
+            {
+                case "another number":
+                    table.SetValue(1, 0, 42);
+                    break;
+                case "a number of another kind":
+                    table.SetValue(1, 0, 7.0);
+                    break;
+                case "words for a number":
+                    table.SetTextString(1, 0, "seven");
+                    break;
+                case "alignment":
+                    table.SetAlignment(2, 0, DxfCellAlignment.BottomRight);
+                    break;
+                case "fill":
+                    table.SetBackgroundColor(2, 0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3));
+                    break;
+                case "colour":
+                    table.SetContentColor(2, 0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 1));
+                    break;
+                case "turn":
+                    table.SetTextRotation(2, 0, DxfRotationAngle.Degrees090);
+                    break;
+                default:
+                    table.SetTextHeight(2, 0, 3.5);
+                    break;
+            }
+
+            // Read again from a DXF, no table is known to be changed: the content tells by what it shows.
+            string saved = Content(RereadDatabase(Saved(db), "AC1032"));
+            string changed = Content(RereadDatabase(db, "AC1032"));
+
+            Assert.NotEqual(before, saved);
+            Assert.Equal(changed, saved);
+        }
+
+        [Theory]
+        [InlineData("colour")]
+        [InlineData("turn")]
+        public void ALookTakenBackAndSavedInADxfIsNotGivenAgainByTheContentKept(string look)
+        {
+            // The content made for the changed table gives the cell its red or turned words.
+            DxfDatabase made = Kept();
+
+            if (look == "colour")
+            {
+                Single(made).SetContentColor(2, 0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 1));
+            }
+            else
+            {
+                Single(made).SetTextRotation(2, 0, DxfRotationAngle.Degrees090);
+            }
+
+            DxfDatabase db = RereadDatabase(made, "AC1032");
+
+            if (look == "colour")
+            {
+                Single(db).RemoveAllOverrides(2, 0);
+            }
+            else
+            {
+                Single(db).SetTextRotation(2, 0, DxfRotationAngle.Degrees000);
+            }
+
+            Assert.Equal(Content(RereadDatabase(db, "AC1032")), Content(RereadDatabase(Saved(db), "AC1032")));
+        }
+
+        [Fact]
+        public void TheContentOfALargeTableIsKeptInTimeByItsCells()
+        {
+            DxfDatabase made = Drawing();
+            var table = new DxfTable(new GeoPoint3(0.0, 0.0, 0.0), 201, 20, 10.0, 30.0);
+            made.ModelSpace.AppendEntity(table);
+
+            for (int r = 1; r < table.NumRows; r++)
+            {
+                for (int c = 0; c < table.NumColumns; c++)
+                {
+                    table.SetTextString(r, c, "r" + r + "c" + c);
+                }
+            }
+
+            DxfDatabase db = Saved(made);
+            Single(db).SetTextString(1, 0, "changed");
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            using (var stream = new MemoryStream())
+            {
+                DwgWriter.Write(db, stream, "AC1032");
+            }
+
+            // A fifth of a second; with all the groups after a cell copied for it, three.
+            Assert.True(watch.Elapsed.TotalSeconds < 1.5, watch.Elapsed.ToString());
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void TheLooksOfAChangedTableOfADwgBeforeR2007StayAsItIsSavedInOne(string version)
+        {
+            // A table of an older DWG, whose kept content holds its values as the DXF of that version does.
+            DxfDatabase made = Kept();
+            Single(made).SetContentColor(2, 0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 1));
+            Single(made).SetAlignment(2, 0, DxfCellAlignment.BottomRight);
+            DxfDatabase old = RereadDatabase(made, version);
+            Single(old).SetTextString(1, 1, "changed");
+
+            DxfTable read = Reread(old, version);
+
+            Assert.Equal("changed", read.TextString(1, 1));
+            Assert.Equal((short)1, read.ContentColor(2, 0).ColorIndex);
+            Assert.Equal(DxfCellAlignment.BottomRight, read.Alignment(2, 0));
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void ATableWhoseCellsGiveTheirLooksBeforeTheTurnIsATableInADwgBeforeR2007(string version)
+        {
+            // As AutoCAD writes a cell: its overrides (170, 64) before its turn (145), and words as a general value (512).
+            DxfDatabase made = Drawing();
+            Table(made);
+            string text = made.ToText().Replace("\r\n", "\n");
+            string red = "145\n0.0\n170\n5\n 64\n1\n";
+            Assert.Contains("\n" + red, text);
+            text = text.Replace("\n" + red, "\n170\n5\n 64\n1\n145\n0.0\n");
+            text = text.Replace("\n 93\n6\n 90\n4\n  1\nr2c", "\n 93\n6\n 90\n512\n  1\nr2c");
+            Assert.Contains("\n 90\n512\n  1\nr2c0\n", text);
+
+            DxfTable read = Reread(DxfDatabase.Parse(text), version);
+
+            Assert.Equal("r2c1", read.TextString(2, 1));
+            Assert.Equal((short)1, read.ContentColor(2, 1).ColorIndex);
+        }
+
+        [Fact]
+        public void ANumberGivenToACellWithLinesBeforeItsValueIsKept()
+        {
+            // A table read from a DWG gives the overrides of a cell's lines before its value.
+            DxfDatabase made = Drawing();
+            Table(made).SetGridVisibility(3, 0, DxfGridLineType.AllGridLines, false);
+            DxfDatabase db = RereadDatabase(made, "AC1032");
+            Single(db).SetValue(3, 0, 42.5);
+
+            DxfTable read = Single(Saved(db));
+
+            Assert.Equal(42.5, read.Value(3, 0));
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void TheLooksOfAChangedTableStayAsItIsSavedInADwgBeforeR2007(string version)
+        {
+            DxfDatabase made = Kept();
+            Single(made).SetContentColor(2, 0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 1));
+            Single(made).SetAlignment(2, 0, DxfCellAlignment.BottomRight);
+            DxfDatabase db = RereadDatabase(made, "AC1032");
+            // The lock of a cell stands in the content kept alone, no group of the table giving it.
+            Single(db).SetCellState(1, 1, DxfCellState.ContentLocked);
+            Single(db).SetTextString(1, 1, "changed");
+
+            DxfTable read = Reread(db, version);
+
+            Assert.Equal("changed", read.TextString(1, 1));
+            Assert.Equal("7", read.TextString(1, 0));
+            Assert.Equal((short?)1, read.ContentColor(2, 0)?.ColorIndex);
+            Assert.Equal(DxfCellAlignment.BottomRight, read.Alignment(2, 0));
+            Assert.Equal(DxfCellState.ContentLocked, read.GetCellState(1, 1));
+        }
     }
 }
