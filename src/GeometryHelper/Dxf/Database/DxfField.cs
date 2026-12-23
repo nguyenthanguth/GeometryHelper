@@ -306,6 +306,25 @@ namespace GeometryHelper.Dxf
             return text ?? string.Empty;
         }
 
+        /// <summary>
+        /// The words AutoCAD 2021 shows for the field: its <see cref="GetStringValue"/>, or where that is empty the text after
+        /// its kept value (301), as it writes "----" for one it could not work out. Empty for a field made in code.
+        /// </summary>
+        internal string ShownValue()
+        {
+            string value = GetStringValue();
+
+            if (value.Length > 0 || Item == null)
+            {
+                return value;
+            }
+
+            List<DxfTypedValue> own = Own();
+            int start = own.FindIndex(g => g.TypeCode == 7 && g.Value.Trim() == "ACFD_FIELD_VALUE");
+            int after = start < 0 ? -1 : own.FindIndex(start, g => g.TypeCode == 301);
+            return after < 0 ? string.Empty : own[after].Value;
+        }
+
         /// <summary>Gives the field as a line for debugging: its type, its handle, its evaluator and its code.</summary>
         /// <returns>The line, such as <c>FIELD 2F AcVar \AcVar Date</c>.</returns>
         public override string ToString() =>

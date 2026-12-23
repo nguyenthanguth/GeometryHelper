@@ -232,11 +232,13 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets which way the rows follow one another (its own 70, after its cells or in its head: 0 down, 1 up), as AutoCAD's
-        /// <c>FlowDirection</c>: <see cref="DxfFlowDirection.TopToBottom"/> or <see cref="DxfFlowDirection.BottomToTop"/>; down
-        /// where the table gives none of its own.
+        /// <c>FlowDirection</c>: <see cref="DxfFlowDirection.TopToBottom"/> or <see cref="DxfFlowDirection.BottomToTop"/>; where
+        /// the table gives none of its own, its table style's, and down where it has no style.
         /// </summary>
         public DxfFlowDirection FlowDirection =>
-            TableWhole(70, 0) == 1 ? DxfFlowDirection.BottomToTop : DxfFlowDirection.TopToBottom;
+            TableWhole(70, ReadStyleFlags()?.Up == true ? 1 : 0) == 1
+                ? DxfFlowDirection.BottomToTop
+                : DxfFlowDirection.TopToBottom;
 
         /// <summary>
         /// Gets the margin left and right of a cell's content (its own 40), as AutoCAD's <c>HorizontalCellMargin</c>; where the
@@ -1668,11 +1670,18 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private bool StyleLeavesOut(int code)
         {
+            FlagsRead read = ReadStyleFlags();
+            return read != null && (code == 280 ? read.Title : read.Header);
+        }
+
+        /// <summary>What the table's style says of its title, header and flow, read once a change of the drawing; null off a drawing.</summary>
+        private FlagsRead ReadStyleFlags()
+        {
             DxfFile file = IsResident ? Item.File : null;
 
             if (file == null)
             {
-                return false;
+                return null;
             }
 
             FlagsRead kept = _styleFlags;
@@ -1685,23 +1694,25 @@ namespace GeometryHelper.Dxf
                     file,
                     file.EditCount,
                     style != null && style.IsTitleSuppressed,
-                    style != null && style.IsHeaderSuppressed
+                    style != null && style.IsHeaderSuppressed,
+                    style != null && style.FlowDirection == DxfFlowDirection.BottomToTop
                 );
                 _styleFlags = kept;
             }
 
-            return code == 280 ? kept.Title : kept.Header;
+            return kept;
         }
 
         /// <summary>Whether a table's style leaves the title and the header out, with the file and its count of changes they were read at.</summary>
         private sealed class FlagsRead
         {
-            internal FlagsRead(DxfFile file, int edits, bool title, bool header)
+            internal FlagsRead(DxfFile file, int edits, bool title, bool header, bool up)
             {
                 File = file;
                 Edits = edits;
                 Title = title;
                 Header = header;
+                Up = up;
             }
 
             internal DxfFile File { get; }
@@ -1711,6 +1722,8 @@ namespace GeometryHelper.Dxf
             internal bool Title { get; }
 
             internal bool Header { get; }
+
+            internal bool Up { get; }
         }
 
         /// <summary>The margins of a table's style as read, with the file and its count of changes they were read at.</summary>
@@ -2534,7 +2547,10 @@ namespace GeometryHelper.Dxf
                         }
                         else if (code == 302)
                         {
-                            return pieces == null ? Groups.List[i].Value : pieces + Groups.List[i].Value;
+                            string shown = pieces == null ? Groups.List[i].Value : pieces + Groups.List[i].Value;
+
+                            // A cell saved before R2008 holds its text in its 1 and an empty 302, as AutoCAD 2021 writes it.
+                            return shown.Length > 0 ? shown : Joined(ValueFrom, end);
                         }
                     }
 

@@ -752,8 +752,8 @@ namespace GeometryHelper.Dxf
 
             /// <summary>
             /// Reads the groups after the marker: the head up to the first 7, whose first 280 before its description is the
-            /// version and the 280 after it whether the title is left out (kept as -280); each cell from its 7 up to the next
-            /// 7; what follows the third cell's groups of a cell as read.
+            /// version and the 280 after it whether the title is left out (kept as -280); each cell from its 7, or from its
+            /// height (140) where AutoCAD 2021 wrote no 7 for it, up to the next one; what follows the third cell's groups of a cell as read.
             /// </summary>
             internal static Model Parse(List<KeyValuePair<int, string>> tail, bool metric)
             {
@@ -763,7 +763,10 @@ namespace GeometryHelper.Dxf
 
                 foreach (KeyValuePair<int, string> group in tail)
                 {
-                    if (group.Key == 7 && cell < 2 && (cell < 0 || model._rest.Count == 0))
+                    bool opens =
+                        group.Key == 7 || (group.Key == 140 && (cell < 0 || Find(model._cells[cell], 140) != null));
+
+                    if (opens && cell < 2 && (cell < 0 || model._rest.Count == 0))
                     {
                         cell++;
                     }
