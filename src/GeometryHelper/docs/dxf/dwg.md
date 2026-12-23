@@ -1014,11 +1014,12 @@ in its header and holds the first layout (a DWG of R2007 names R2007), so that t
 second under the header of R2018, and saved as R2010 again it is the text it was.
 
 The actions of associative surfaces, arrays and dimensions go the same two ways. A save into R2010 or before moves what
-an action of a surface or of an array holds after its dependencies (the parameters it owns and its values, an extrusion
+an action of an extruded, lofted, revolved or swept surface or of an array holds after its dependencies (the parameters it owns and its values, an extrusion
 height for one) into the action's body, under `AcDbAssocParamBasedActionBody`, which then owns those parameters, and
 takes the number 1 from the head of each edge, path and vertex parameter and the real 0 AutoCAD 2018 writes after a
 circle's, an arc's or an ellipse's; a save into R2013 or R2018 puts them back. With that real left in, AutoCAD 2021
-refused a drawing of R2000 to R2010 (`Premature end of object`). The persistent subentity manager keeps its layout of
+refused a drawing of R2000 to R2010 (`Premature end of object`). The actions of the other surfaces (offset, patch,
+network, fillet, trim, plane) keep the layout they came in, which AutoCAD 2021 reads and works out again. The persistent subentity manager keeps its layout of
 R2018, which AutoCAD 2021 reads from every version. Where a record is left out of a save (a surface whose data is binary,
 going before R2013), a pointer to it becomes 0 in the data of the records AutoCAD reads by the place of their groups (the
 associative records, the parameters and actions of a dynamic block, a dimension association, an xrecord, the history of a
