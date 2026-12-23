@@ -394,17 +394,14 @@ namespace GeometryHelper.Dwg
 
             // An object of a class may be one not read, which is kept as the file holds it.
             // An index of layers or of space is not kept: it goes stale at the first edit, and AutoCAD makes it again.
-            bool keepable =
-                ofClass != null
-                && !_object.IsEntity
-                && _object.Name != "LAYER_INDEX"
-                && _object.Name != "SPATIAL_INDEX";
+            bool keepable = ofClass != null && _object.Name != "LAYER_INDEX" && _object.Name != "SPATIAL_INDEX";
             List<KeyValuePair<ulong, byte[]>> extended = ReadExtendedData(keepable);
             bool inDataStore = false;
 
             if (_object.IsEntity)
             {
                 ReadEntityCommon();
+                inDataStore = _entityInStore;
             }
             else
             {
@@ -419,12 +416,21 @@ namespace GeometryHelper.Dwg
             long handlesFrom = _handles.Position;
             _object.Decoded = ReadBody(type);
 
-            // Data kept in the data store are not in the object, so such a one is left out.
-            if (!_object.Decoded && keepable && !inDataStore)
+            // Data kept in the data store are not in the object, so such an object is left out; those of an entity are the
+            // SAB of its record there, which the transcoder gives it.
+            if (!_object.Decoded && keepable && (_object.IsEntity || !inDataStore))
             {
                 long first = offset * 8;
-                var bytes = new byte[(int)(start + size - offset)];
-                Array.Copy(_file, offset, bytes, 0, bytes.Length);
+                // One whose handles cannot be read again is damaged: it is only named where the drawing is saved.
+                long handlesTo = EndOfHandles(handlesFrom, end);
+                byte[] bytes = null;
+
+                if (handlesTo >= 0)
+                {
+                    bytes = new byte[(int)(start + size - offset)];
+                    Array.Copy(_file, offset, bytes, 0, bytes.Length);
+                }
+
                 _object.Raw = new DwgRawObject
                 {
                     Name = _object.Name,
@@ -440,14 +446,54 @@ namespace GeometryHelper.Dwg
                     StringsAt = _strings == null ? 0 : (int)(stringsAt - first),
                     StringBits = _strings == null ? 0 : (int)(_strings.End - stringsAt),
                     HandlesAt = (int)(handlesFrom - first),
-                    HandleBits = (int)(EndOfHandles(handlesFrom, end) - handlesFrom),
+                    HandleBits = handlesTo < 0 ? 0 : (int)(handlesTo - handlesFrom),
+                    Entity = _object.IsEntity ? RawEntity(first) : null,
                 };
+                _object.EntityInStore = _object.IsEntity && inDataStore;
             }
 
             return _object;
         }
 
-        // Where the handles from a bit end: an object ends at a whole byte, and the bits that fill it up are no handle.
+        // What ReadEntityCommon met last of the entity, for one that is kept as the file holds it.
+        private bool _entityInStore;
+        private long _colourAt,
+            _colourEnd;
+        private double _linetypeScale;
+        private int _linetypeKind,
+            _materialKind,
+            _plotStyleKind,
+            _shadow,
+            _invisible,
+            _lineWeightByte;
+        private ulong _linetypeHandle,
+            _materialHandle,
+            _plotStyleHandle;
+
+        private DwgRawEntity RawEntity(long first) =>
+            new DwgRawEntity
+            {
+                ColourAt = (int)(_colourAt - first),
+                ColourBits = (int)(_colourEnd - _colourAt),
+                Layer = _object.Layer,
+                Book = _colourBook,
+                LinetypeScale = _linetypeScale,
+                LinetypeKind = _linetypeKind,
+                Linetype = _linetypeHandle,
+                MaterialKind = _materialKind,
+                Material = _materialHandle,
+                PlotStyleKind = _plotStyleKind,
+                PlotStyle = _plotStyleHandle,
+                Shadow = _shadow,
+                Invisible = _invisible,
+                LineWeight = _lineWeightByte,
+                Graphics = _object.ProxyGraphics,
+            };
+
+        private ulong _colourBook;
+
+        // Where the handles from a bit end: an object ends at a whole byte, and the bits that fill it up are no handle. -1 where
+        // one of them is longer than a handle can be.
         private long EndOfHandles(long from, long end)
         {
             var handles = new DwgBitReader(_file, from, end);
@@ -461,6 +507,11 @@ namespace GeometryHelper.Dwg
                 if (count * 8 > handles.Remaining)
                 {
                     return at;
+                }
+
+                if (count > 8)
+                {
+                    return -1;
                 }
 
                 handles.Position += count * 8;
@@ -540,17 +591,16 @@ namespace GeometryHelper.Dwg
 
             _object.EntityMode = _data.Bits2();
             int reactors = Count(_data.BitLong());
-            bool noDictionary = ReadDictionaryFlags();
+            bool noDictionary = ReadDictionaryFlags(out _entityInStore);
             bool noLinks = R2004Plus || _data.Bit();
+            _colourAt = _data.Position;
             DwgColour colour = R2004Plus ? ReadEntityColour() : new DwgColour { Index = _data.BitShort() };
+            _colourEnd = _data.Position;
             double linetypeScale = _data.BitDouble();
             int linetype = _data.Bits2();
             int material = R2007Plus ? _data.Bits2() : 0;
 
-            if (R2007Plus)
-            {
-                _data.RawChar();
-            }
+            _shadow = R2007Plus ? _data.RawChar() : 0;
 
             int plotStyle = _data.Bits2();
             int visualStyles = 0;
@@ -561,7 +611,14 @@ namespace GeometryHelper.Dwg
             }
 
             int invisible = _data.BitShort();
-            int lineWeight = LineWeight(_data.RawChar());
+            int weight = _data.RawChar();
+            int lineWeight = LineWeight(weight);
+            _linetypeScale = linetypeScale;
+            _linetypeKind = linetype;
+            _materialKind = material;
+            _plotStyleKind = plotStyle;
+            _invisible = invisible;
+            _lineWeightByte = weight;
 
             if (_object.EntityMode == 0)
             {
@@ -590,7 +647,9 @@ namespace GeometryHelper.Dwg
                 colour.Book = H();
             }
 
+            _colourBook = colour.HasBook ? colour.Book : 0;
             _object.Layer = H();
+            _linetypeHandle = 0;
 
             switch (linetype)
             {
@@ -601,13 +660,16 @@ namespace GeometryHelper.Dwg
                     _object.Common.Add(new DwgGroup(6, "Continuous"));
                     break;
                 case 3:
-                    _object.Common.Add(new DwgGroup(6, new DwgName(H(), "ByLayer")));
+                    _linetypeHandle = H();
+                    _object.Common.Add(new DwgGroup(6, new DwgName(_linetypeHandle, "ByLayer")));
                     break;
             }
 
             ulong materialHandle = material == 3 ? H() : 0;
 
             ulong plotStyleHandle = plotStyle == 3 ? H() : 0;
+            _materialHandle = materialHandle;
+            _plotStyleHandle = plotStyleHandle;
 
             for (int i = 0; i < visualStyles; i++)
             {

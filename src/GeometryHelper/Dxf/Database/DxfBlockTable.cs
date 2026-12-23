@@ -4491,7 +4491,11 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (Handle != null && usage.MayPointAt(Handle) && _file.PointedAt(Handle))
+            if (
+                Handle != null
+                && (usage.MayPointAt(Handle) || _file.NamedByUnread(Convert.ToUInt64(Handle, 16)))
+                && _file.PointedAt(Handle)
+            )
             {
                 throw new InvalidOperationException(
                     "The block "
