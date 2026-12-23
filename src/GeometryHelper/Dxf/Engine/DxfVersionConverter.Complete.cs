@@ -187,7 +187,8 @@ namespace GeometryHelper.Dxf
 
         // AutoCAD 2021 reads the handles of a drawing of R12 by its $HANDSEED: without one it gives new ones, and what names
         // a handle no longer names the same. A drawing that has handles is given the variable, and $HANDLING with it, unless
-        // an entity of the ENTITIES section has none: given the variable, AutoCAD discards such a file.
+        // an entity of the ENTITIES section has none, or a record has 0 or that of another: given the variable, AutoCAD
+        // discards such a file.
         private bool SeedR12(DxfFile source)
         {
             Section header = Find("HEADER");
@@ -197,6 +198,21 @@ namespace GeometryHelper.Dxf
                 || !source.WritesHandles
                 || !_sections.Any(s => s.Name != "HEADER" && s.Records.Any(r => HandleOf(r) != null))
                 || Find("ENTITIES")?.Records.Any(r => HandleOf(r) == null) == true
+            )
+            {
+                return false;
+            }
+
+            // The 5 of a DIMSTYLE of R12 is the name of an arrowhead.
+            var held = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { string.Empty };
+
+            if (
+                _sections
+                    .Where(s => s.Name != "HEADER")
+                    .SelectMany(s => s.Records)
+                    .Where(r => r.Type != "DIMSTYLE")
+                    .Select(HandleOf)
+                    .Any(h => h != null && !held.Add(h.TrimStart('0')))
             )
             {
                 return false;

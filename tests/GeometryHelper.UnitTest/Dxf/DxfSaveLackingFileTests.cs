@@ -1421,14 +1421,39 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("1", head[head.FindIndex(p => p.Value == "$HANDLING") + 1].Value.Trim());
         }
 
-        // Given $HANDSEED, AutoCAD 2021 discards a drawing with an entity that has no handle.
-        [Fact]
-        public void AnR12FileWithAnEntityWithoutAHandle_IsGivenNoSeed()
+        // Given $HANDSEED, AutoCAD 2021 discards a drawing with an entity that has no handle, or 0, or that of another.
+        [Theory]
+        [InlineData("")]
+        [InlineData("5|0|")]
+        [InlineData("5|1A|")]
+        [InlineData("5|01a|")]
+        public void AnR12FileWithAnEntityWithoutAHandleOfItsOwn_IsGivenNoSeed(string handle)
         {
-            DxfDatabase db = Open(R12("", "0|LINE|5|1A|8|0|10|0|20|0|11|1|21|0|0|LINE|8|0|10|0|20|0|11|1|21|0|"));
+            DxfDatabase db = Open(
+                R12("", "0|LINE|5|1A|8|0|10|0|20|0|11|1|21|0|0|LINE|" + handle + "8|0|10|0|20|0|11|1|21|0|")
+            );
             db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0)));
 
             Assert.DoesNotContain("$HANDSEED", Saved(db));
+        }
+
+        // The 5 of a dimension style of R12 names its arrowhead.
+        [Fact]
+        public void AnR12FileWhoseDimensionStylesShareAnArrowhead_IsGivenASeed()
+        {
+            string style = "0|DIMSTYLE|2|";
+            string tables =
+                "0|SECTION|2|TABLES|0|TABLE|2|DIMSTYLE|70|2|"
+                + style
+                + "A|70|0|5|DOT|"
+                + style
+                + "B|70|0|5|DOT|0|ENDTAB|0|ENDSEC|";
+            string text = R12("", "0|LINE|5|1A|8|0|10|0|20|0|11|1|21|0|");
+            int at = text.IndexOf("0\nSECTION\n2\nENTITIES", StringComparison.Ordinal);
+            DxfDatabase db = Open(text.Insert(at, tables.Replace('|', '\n')));
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0)));
+
+            Assert.Contains("$HANDSEED", Saved(db));
         }
 
         [Fact]
