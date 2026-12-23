@@ -27,6 +27,10 @@ namespace GeometryHelper.Dxf
                 ["Dimalt"] = DimOf("$DIMALT", 70, 1009, DxfDimKind.Flag, "0"),
                 ["Dimaltd"] = DimWhole("$DIMALTD", 1009, 3, 0, 8),
                 ["Dimaltf"] = DimReal("$DIMALTF", 1009, 1.0 / 25.4, Bound.Positive),
+                ["Dimaltmzf"] = DimReal("$DIMALTMZF", 1024, 100.0, Bound.Finite),
+                ["Dimaltmzs"] = DimOf("$DIMALTMZS", 1, 1024, DxfDimKind.Text, string.Empty),
+                ["Dimmzf"] = DimReal("$DIMMZF", 1024, 100.0, Bound.Finite),
+                ["Dimmzs"] = DimOf("$DIMMZS", 1, 1024, DxfDimKind.Text, string.Empty),
                 ["Dimaltrnd"] = DimReal("$DIMALTRND", 1015, 0.0, Bound.NonNegative),
                 ["Dimalttd"] = DimWhole("$DIMALTTD", 1015, 3, 0, 8),
                 ["Dimalttz"] = DimWhole("$DIMALTTZ", 1015, 0, 0, 15),
@@ -137,6 +141,44 @@ namespace GeometryHelper.Dxf
         {
             get => (double)Dim("Dimaltf");
             set => SetDim("Dimaltf", value);
+        }
+
+        /// <summary>Gets or sets the <c>DIMALTMZF</c> new dimensions take (<c>$DIMALTMZF</c>), as AutoCAD's <c>Dimaltmzf</c>: see <see cref="DxfDimStyleTableRecord.Dimaltmzf"/>; 100 where the header gives none. A DWG keeps it; AutoCAD's DXF has no such variable and passes it over.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the file written is older than R2010 (AC1024).</exception>
+        public double Dimaltmzf
+        {
+            get => (double)Dim("Dimaltmzf");
+            set => SetDim("Dimaltmzf", value);
+        }
+
+        /// <summary>Gets or sets the <c>DIMALTMZS</c> new dimensions take (<c>$DIMALTMZS</c>), as AutoCAD's <c>Dimaltmzs</c>: see <see cref="DxfDimStyleTableRecord.Dimaltmzs"/>; empty where the header gives none. A DWG keeps it; AutoCAD's DXF has no such variable and passes it over.</summary>
+        /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the file written is older than R2010 (AC1024).</exception>
+        public string Dimaltmzs
+        {
+            get => (string)Dim("Dimaltmzs");
+            set => SetDim("Dimaltmzs", value);
+        }
+
+        /// <summary>Gets or sets the <c>DIMMZF</c> new dimensions take (<c>$DIMMZF</c>), as AutoCAD's <c>Dimmzf</c>: see <see cref="DxfDimStyleTableRecord.Dimmzf"/>; 100 where the header gives none. A DWG keeps it; AutoCAD's DXF has no such variable and passes it over.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the file written is older than R2010 (AC1024).</exception>
+        public double Dimmzf
+        {
+            get => (double)Dim("Dimmzf");
+            set => SetDim("Dimmzf", value);
+        }
+
+        /// <summary>Gets or sets the <c>DIMMZS</c> new dimensions take (<c>$DIMMZS</c>), as AutoCAD's <c>Dimmzs</c>: see <see cref="DxfDimStyleTableRecord.Dimmzs"/>; empty where the header gives none. A DWG keeps it; AutoCAD's DXF has no such variable and passes it over.</summary>
+        /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the file written is older than R2010 (AC1024).</exception>
+        public string Dimmzs
+        {
+            get => (string)Dim("Dimmzs");
+            set => SetDim("Dimmzs", value);
         }
 
         /// <summary>Gets or sets what alternate units are rounded to (<c>$DIMALTRND</c>), as AutoCAD's <c>Dimaltrnd</c>; nought, no rounding, where the header gives none.</summary>
@@ -774,7 +816,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets the dimension variables new dimensions take, as AutoCAD's <c>GetDimstyleData</c>: a new
-        /// <see cref="DxfDimStyleTableRecord"/> in no table, named as <see cref="Dimstyle"/>, each of its 74 variables the header's,
+        /// <see cref="DxfDimStyleTableRecord"/> in no table, named as <see cref="Dimstyle"/>, each of its 78 variables the header's,
         /// as the properties of the drawing read them. Of ezdxf's drawing of R2018, <c>Dimasz</c> 2.5 and <c>Dimdec</c> 2.
         /// </summary>
         /// <returns>The record, to be read, given to a dimension or a leader by their <c>SetDimstyleData</c>, or added to the <see cref="DimStyleTable"/>.</returns>
@@ -887,6 +929,12 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value is out of AutoCAD 2021's header range.</exception>
         internal static void CheckDimRange(DxfDimVariable variable, object value, string parameter)
         {
+            if (variable.IsAlignment)
+            {
+                InRange((int)value, 0, 1, parameter);
+                return;
+            }
+
             DimHeader header = DimHeaders[variable.Name];
 
             if (header.Kind == DxfDimKind.Whole)

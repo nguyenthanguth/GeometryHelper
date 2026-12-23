@@ -80,6 +80,24 @@ namespace GeometryHelper.Dxf
         /// <summary>Its group in a file of R12 where it is another than <see cref="Code"/>: a block named by 5, 6 or 7; nought where it is the same.</summary>
         internal int R12Code { get; }
 
+        /// <summary>
+        /// Whether a DIMSTYLE record keeps it in its extended data, not in a group: the sub-units (295 to 298), which AutoCAD
+        /// 2021 refuses as groups of a DXF record ("Error in DIMSTYLE Table") and keeps in its DWG alone, and DIMTALN.
+        /// </summary>
+        internal bool InData => IsSubUnit || IsAlignment;
+
+        /// <summary>Whether it is one of the sub-units, DIMALTMZF to DIMMZS (295 to 298).</summary>
+        internal bool IsSubUnit => Code >= 295 && Code <= 298;
+
+        /// <summary>Whether it is DIMTALN, which a record and a dimension keep in the data of an application of its own.</summary>
+        internal bool IsAlignment => Code == AlignmentCode;
+
+        /// <summary>The application whose extended data holds DIMTALN, a 1070 of 392 and a 1070 of the value.</summary>
+        internal const string AlignmentApplication = "ACAD_DSTYLE_DIMTALN";
+
+        /// <summary>The 1070 that names DIMTALN in the data of <see cref="AlignmentApplication"/>.</summary>
+        internal const int AlignmentCode = 392;
+
         /// <summary>Whether it is the second group 70 of a DIMSTYLE record, DIMTFILLCLR, the first being the record's flags.</summary>
         internal bool Second => Code == 70;
 
@@ -88,8 +106,9 @@ namespace GeometryHelper.Dxf
             Kind == DxfDimKind.Block || Kind == DxfDimKind.Linetype || Kind == DxfDimKind.TextStyle;
 
         /// <summary>
-        /// The variables, in the order AutoCAD writes them in a DIMSTYLE record: the 74 of AutoCAD's
-        /// <c>DimStyleTableRecord</c> that a DXF file holds.
+        /// The variables, in the order AutoCAD writes them in a DIMSTYLE record: the 78 of AutoCAD's
+        /// <c>DimStyleTableRecord</c> that a file holds, the four sub-units (<see cref="IsSubUnit"/>) among them. DIMTALN
+        /// (<see cref="Alignment"/>), which is no variable of the header, stands apart.
         /// </summary>
         internal static IReadOnlyList<DxfDimVariable> All { get; } =
             Array.AsReadOnly(
@@ -159,6 +178,10 @@ namespace GeometryHelper.Dxf
                     Make("Dimatfit", 289, DxfDimKind.Whole, 1015, "3"),
                     Make("DimfxlenOn", 290, DxfDimKind.Flag, 1021, "0"),
                     Make("Dimtxtdirection", 294, DxfDimKind.Flag, 1024, "0"),
+                    Make("Dimaltmzf", 295, DxfDimKind.Real, 1024, "100.0"),
+                    Make("Dimaltmzs", 296, DxfDimKind.Text, 1024, string.Empty),
+                    Make("Dimmzf", 297, DxfDimKind.Real, 1024, "100.0"),
+                    Make("Dimmzs", 298, DxfDimKind.Text, 1024, string.Empty),
                     Make("Dimtxsty", 340, DxfDimKind.TextStyle, 1015, null),
                     Make("Dimldrblk", 341, DxfDimKind.Block, 1015, null),
                     Make("Dimblk", 342, DxfDimKind.Block, 1009, null, 5),
@@ -171,6 +194,12 @@ namespace GeometryHelper.Dxf
                     Make("Dimlwe", 372, DxfDimKind.Weight, 1015, "-2"),
                 }
             );
+
+        /// <summary>
+        /// DIMTALN, how the tolerances of a dimension are lined up: 0 at their signs, 1 at their decimal separators; kept in
+        /// extended data alone, by a style and by a dimension that overrides it.
+        /// </summary>
+        internal static DxfDimVariable Alignment { get; } = Make("Dimtaln", AlignmentCode, DxfDimKind.Whole, 1015, "0");
 
         /// <summary>
         /// The codes of a DIMSTYLE record's own groups in the order AutoCAD writes them, a 100 where a marker stands, the

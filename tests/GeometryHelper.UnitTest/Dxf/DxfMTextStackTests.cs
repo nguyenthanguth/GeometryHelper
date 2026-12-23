@@ -34,6 +34,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 { ' ', new byte[] { 2, 0x60, 0 } },
                 { '?', Capital },
                 { '1', One },
+                { '.', One },
             };
 
             for (char c = 'A'; c <= 'Z'; c++)
@@ -138,6 +139,24 @@ namespace GeometryHelper.UnitTest.Dxf
             Is(x1, line.EndPoint.X);
             Is(y1, line.EndPoint.Y);
         }
+
+        [Theory]
+        [InlineData(DxfAttachmentPoint.BottomRight, -8.0)]
+        [InlineData(DxfAttachmentPoint.BottomCenter, 1.0)]
+        public void AStackLinedUpAtItsSeparators_LeavesTheMoveOfAHalfOutOfTheTextsWidth(
+            DxfAttachmentPoint attachment,
+            double numerator
+        ) =>
+            InFolder(folder =>
+            {
+                // 111.1 over 1.111 at 6 high is 18 wide, and the lower half moves 8 right to stand its point under the upper one's:
+                // AutoCAD 2021 holds the text by the 18, not by the 26 the halves reach.
+                DxfEntity[] pieces = Words(Drawing(folder), "\\S111.1~.1.111;", 6, attachment).Explode().ToArray();
+
+                Assert.Equal(2, pieces.Length);
+                Is(numerator, ((DxfDBText)pieces[0]).Position.X);
+                Is(numerator + 8, ((DxfDBText)pieces[1]).Position.X);
+            });
 
         [Fact]
         public void AStackWithABar_IsTheNumeratorABarAndTheDenominator_EachTheHeightOfTheLetters()
