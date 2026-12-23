@@ -1816,6 +1816,17 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            if (_pictureless > 0)
+            {
+                said.Add(
+                    "Dimensions with no picture block, which "
+                        + DxfVersions.Name(_target)
+                        + " draws them by, are written with an empty one and show nothing until they are drawn anew: "
+                        + _pictureless.ToString(CultureInfo.InvariantCulture)
+                        + " DIMENSION."
+                );
+            }
+
             if (_rewritten.Count > 0)
             {
                 said.Add(

@@ -1100,14 +1100,25 @@ namespace GeometryHelper.Dwg
                 case 1013:
                     values.WriteByte((byte)(code - 1000));
                     double x = DwgRecord.Double(value);
-                    double y =
-                        i + 1 < groups.Count && groups[i + 1].Key == code + 10
-                            ? DwgRecord.Double(groups[++i].Value)
-                            : 0.0;
-                    double z =
-                        i + 1 < groups.Count && groups[i + 1].Key == code + 20
-                            ? DwgRecord.Double(groups[++i].Value)
-                            : 0.0;
+                    double y = 0.0;
+                    double z = 0.0;
+
+                    // Each later y or z of the point replaces the one before, as AutoCAD 2021 reads them: R12 writes a
+                    // world position as x, a y and a z that count for nothing, then its y and z.
+                    while (i + 1 < groups.Count && groups[i + 1].Key >= 1020 && groups[i + 1].Key <= 1033)
+                    {
+                        KeyValuePair<int, string> next = groups[++i];
+
+                        if (next.Key < 1030)
+                        {
+                            y = DwgRecord.Double(next.Value);
+                        }
+                        else
+                        {
+                            z = DwgRecord.Double(next.Value);
+                        }
+                    }
+
                     RawDouble(values, x);
                     RawDouble(values, y);
                     RawDouble(values, z);

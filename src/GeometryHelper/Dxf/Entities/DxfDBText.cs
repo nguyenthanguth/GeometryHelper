@@ -1226,7 +1226,7 @@ namespace GeometryHelper.Dxf
         private static string Joined(DxfMText value) => value.Text.Replace('\n', ' ');
 
         /// <summary>Words written as the contents of an MTEXT that reads them: their backslashes and braces as the codes <c>\\</c>, <c>\{</c> and <c>\}</c>.</summary>
-        private static string AsContents(string words) =>
+        internal static string AsContents(string words) =>
             words.Replace("\\", "\\\\").Replace("{", "\\{").Replace("}", "\\}");
 
         /// <summary>

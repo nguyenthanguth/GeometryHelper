@@ -691,6 +691,37 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(Of(saved, "BLOCKS", "BLOCK").Count, Of(saved, "BLOCKS", "ENDBLK").Count);
         }
 
+        // With no group 30, or none of 10, what is written for a dimension still stands before its extended data: behind
+        // it AutoCAD 2021 would read it as that. A dimension left with no picture is told.
+        [Theory]
+        [InlineData("10\n10\n20\n5\n")]
+        [InlineData("")]
+        public void WhatADimensionLacks_IsWrittenBeforeItsExtendedData_AndItsEmptyPictureIsTold(string point)
+        {
+            string text;
+
+            using (var stream = new MemoryStream())
+            {
+                new DxfDatabase("AC1032").Save(stream);
+                text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+            }
+
+            string dimension =
+                "0\nDIMENSION\n5\nF001\n100\nAcDbEntity\n8\n0\n100\nAcDbDimension\n280\n0\n"
+                + point
+                + "70\n33\n100\nAcDbAlignedDimension\n13\n0\n23\n0\n14\n10\n24\n0\n1001\nACAD\n1000\nx\n";
+            text = text.Replace("2\nENTITIES\n", "2\nENTITIES\n" + dimension);
+            byte[] saved = Saved(Encoding.UTF8.GetBytes(text), "AC1009", out IReadOnlyList<string> said);
+            List<int> codes = Of(saved, "ENTITIES", "DIMENSION").Single().Groups.Select(g => g.Key).ToList();
+
+            foreach (int code in new[] { 2, 11, 21, 31 })
+            {
+                Assert.InRange(codes.IndexOf(code), 0, codes.IndexOf(1001) - 1);
+            }
+
+            Assert.Single(said, s => s.Contains("1 DIMENSION") && s.Contains("empty"));
+        }
+
         // A dimension made here names no text middle point (11) until one is set; AutoCAD 2021 discards a drawing of R12
         // without it ("Required group 11 not supplied").
         [Fact]
