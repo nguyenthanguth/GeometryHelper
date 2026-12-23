@@ -35,8 +35,9 @@ namespace GeometryHelper.Dwg
     /// it holds a picture, comes as the section THUMBNAILIMAGE of the DXF, last. The types not read yet (those AutoCAD
     /// 2021's own sample drawings hold are the other objects of dynamic blocks and of associative dimensions; and there are
     /// the proxies) are left out and counted by type in one Debug line of
-    /// <see cref="GeometryHelperLog"/>. An object of a class that is not read, such as the <c>VLO-VL_U</c> of
-    /// <c>vlax-ldata-put</c>, is no part of the DXF, but the drawing <see cref="Open(string)"/> gives keeps it, and
+    /// <see cref="GeometryHelperLog"/>; an entity among them is named again, with its count, where the drawing is saved
+    /// without it. An object of a class that is not read, such as the <c>VLO-VL_U</c> of
+    /// <c>vlax-ldata-put</c>, or an entity of one, such as a surface, is no part of the DXF, but the drawing <see cref="Open(string)"/> gives keeps it, and
     /// <see cref="DwgWriter"/> writes it again in the version read, or, where the file read is of R2013 or R2018, in either of
     /// the two; the records of <c>vlax-ldata-put</c> are written in R2010 as well, and from it.
     /// </para>

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
@@ -129,6 +130,28 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            Dictionary<string, ulong> sorts = SortHandles();
+            var entities = new List<DxfEntity>();
+            var found = new List<ulong>();
+
+            foreach (DxfEntity entity in _block)
+            {
+                entities.Add(entity);
+                ulong own = TryHex(entity.Handle, out ulong value) ? value : 0UL;
+                found.Add(
+                    entity.Handle != null && sorts.TryGetValue(DxfDatabase.HandleKey(entity.Handle), out ulong sort)
+                        ? sort
+                        : own
+                );
+            }
+
+            keys = found.ToArray();
+            return entities;
+        }
+
+        // The sort handle the table gives each entity it lists, by the entity's handle.
+        private Dictionary<string, ulong> SortHandles()
+        {
             var sorts = new Dictionary<string, ulong>(StringComparer.OrdinalIgnoreCase);
 
             if (Item != null && !IsErased)
@@ -153,22 +176,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            var entities = new List<DxfEntity>();
-            var found = new List<ulong>();
-
-            foreach (DxfEntity entity in _block)
-            {
-                entities.Add(entity);
-                ulong own = TryHex(entity.Handle, out ulong value) ? value : 0UL;
-                found.Add(
-                    entity.Handle != null && sorts.TryGetValue(DxfDatabase.HandleKey(entity.Handle), out ulong sort)
-                        ? sort
-                        : own
-                );
-            }
-
-            keys = found.ToArray();
-            return entities;
+            return sorts;
         }
 
         /// <summary>Puts entities at the front or the back, or over or under a target, and gives the sort handles out again in the new order.</summary>
@@ -238,14 +246,12 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            var rest = new List<DxfEntity>();
-            var moved = new List<DxfEntity>();
+            var rest = new List<string>();
+            var moved = new List<string>();
 
-            foreach (DxfEntity entity in order)
+            foreach (string handle in WithKept(order, ref keys))
             {
-                (entity.Handle != null && moving.Contains(DxfDatabase.HandleKey(entity.Handle)) ? moved : rest).Add(
-                    entity
-                );
+                (handle != null && moving.Contains(DxfDatabase.HandleKey(handle)) ? moved : rest).Add(handle);
             }
 
             int at;
@@ -256,7 +262,7 @@ namespace GeometryHelper.Dxf
             }
             else
             {
-                at = rest.FindIndex(e => DxfDatabase.SameHandle(e.Handle, target.Handle)) + (over ? 1 : 0);
+                at = rest.FindIndex(handle => DxfDatabase.SameHandle(handle, target.Handle)) + (over ? 1 : 0);
             }
 
             rest.InsertRange(at, moved);
@@ -293,7 +299,7 @@ namespace GeometryHelper.Dxf
             }
 
             var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var ordered = new List<DxfEntity>(unordered.Count);
+            var ordered = new List<string>(unordered.Count);
 
             foreach (DxfEntity entity in order)
             {
@@ -304,7 +310,7 @@ namespace GeometryHelper.Dxf
                     && listed.Add(DxfDatabase.HandleKey(entity.Handle))
                 )
                 {
-                    ordered.Add(entity);
+                    ordered.Add(entity.Handle);
                 }
             }
 
@@ -312,15 +318,190 @@ namespace GeometryHelper.Dxf
             {
                 if (entity.Handle == null || !listed.Contains(DxfDatabase.HandleKey(entity.Handle)))
                 {
-                    ordered.Add(entity);
+                    ordered.Add(entity.Handle);
+                }
+            }
+
+            Write(file, AmongThem(ordered, WithKept(current, ref keys)), keys);
+        }
+
+        // The read entities in their new order, each entity kept put back after the read entity it follows as drawn now.
+        private static List<string> AmongThem(List<string> ordered, List<string> drawn)
+        {
+            if (drawn.Count == ordered.Count)
+            {
+                return ordered;
+            }
+
+            var mine = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string handle in ordered)
+            {
+                if (handle != null)
+                {
+                    mine.Add(DxfDatabase.HandleKey(handle));
+                }
+            }
+
+            // Those kept by the read entity they follow, "" for those behind every one.
+            var after = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            string last = string.Empty;
+
+            foreach (string handle in drawn)
+            {
+                if (handle != null && mine.Contains(DxfDatabase.HandleKey(handle)))
+                {
+                    last = DxfDatabase.HandleKey(handle);
+                }
+                else if (handle != null)
+                {
+                    if (!after.TryGetValue(last, out List<string> list))
+                    {
+                        after.Add(last, list = new List<string>());
+                    }
+
+                    list.Add(handle);
+                }
+            }
+
+            var all = new List<string>(drawn.Count);
+
+            if (after.TryGetValue(string.Empty, out List<string> first))
+            {
+                all.AddRange(first);
+            }
+
+            foreach (string handle in ordered)
+            {
+                all.Add(handle);
+
+                if (handle != null && after.TryGetValue(DxfDatabase.HandleKey(handle), out List<string> next))
+                {
+                    all.AddRange(next);
+                }
+            }
+
+            return all;
+        }
+
+        /// <summary>
+        /// The handles of the block's entities as drawn, the back first, those of the entities it keeps unread among them; for
+        /// <see cref="SetDrawnHandles"/> to give a block that takes them all.
+        /// </summary>
+        internal List<string> DrawnHandles()
+        {
+            IReadOnlyList<DxfEntity> current = GetFullDrawOrder();
+            Entities(out ulong[] keys);
+            return WithKept(current, ref keys);
+        }
+
+        /// <summary>
+        /// Gives the block the order of <see cref="DrawnHandles"/> of the block its entities came from, those kept placed as
+        /// there. A handle the block has not is passed over, and what the list leaves out is drawn on top.
+        /// </summary>
+        internal void SetDrawnHandles(IReadOnlyList<string> drawn)
+        {
+            DxfFile file = InFile("be reordered");
+            IReadOnlyList<DxfEntity> current = GetFullDrawOrder();
+            Entities(out ulong[] keys);
+            List<string> now = WithKept(current, ref keys);
+            var left = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string handle in now)
+            {
+                left[DxfDatabase.HandleKey(handle)] = handle;
+            }
+
+            var ordered = new List<string>(now.Count);
+
+            foreach (string handle in drawn)
+            {
+                string key = DxfDatabase.HandleKey(handle);
+
+                if (left.TryGetValue(key, out string own))
+                {
+                    ordered.Add(own);
+                    left.Remove(key);
+                }
+            }
+
+            foreach (string handle in now)
+            {
+                if (left.ContainsKey(DxfDatabase.HandleKey(handle)))
+                {
+                    ordered.Add(handle);
                 }
             }
 
             Write(file, ordered, keys);
         }
 
+        /// <summary>
+        /// The handles in the order they are drawn, those of the entities the block keeps as a DWG held them among them: such
+        /// an entity is not of the drawing and is not moved, but has a sort handle as any other does, which is given out again
+        /// with theirs, so that no two share one. Their sort keys join <paramref name="keys"/>.
+        /// </summary>
+        private List<string> WithKept(IReadOnlyList<DxfEntity> order, ref ulong[] keys)
+        {
+            var handles = new List<string>(order.Count);
+
+            foreach (DxfEntity entity in order)
+            {
+                handles.Add(entity.Handle);
+            }
+
+            List<ulong> kept = Item.File.UnreadEntityHandles(_block.Handle);
+
+            if (kept == null)
+            {
+                return handles;
+            }
+
+            Dictionary<string, ulong> sorts = SortHandles();
+            var sorted = (ulong[])keys.Clone();
+            Array.Sort(sorted);
+
+            // Each with its sort key, those of equal keys in the order kept: then the two sorted lists are merged.
+            var theirs = kept.Select(own =>
+                {
+                    string handle = own.ToString("X", CultureInfo.InvariantCulture);
+                    ulong key = sorts.TryGetValue(DxfDatabase.HandleKey(handle), out ulong sort) ? sort : own;
+                    return new KeyValuePair<ulong, string>(key, handle);
+                })
+                .OrderBy(pair => pair.Key)
+                .ToList();
+            var drawn = new List<string>(handles.Count + theirs.Count);
+            int next = 0;
+
+            for (int i = 0; i < handles.Count; i++)
+            {
+                while (next < theirs.Count && theirs[next].Key < sorted[i])
+                {
+                    drawn.Add(theirs[next++].Value);
+                }
+
+                drawn.Add(handles[i]);
+            }
+
+            while (next < theirs.Count)
+            {
+                drawn.Add(theirs[next++].Value);
+            }
+
+            var all = new ulong[keys.Length + theirs.Count];
+            keys.CopyTo(all, 0);
+
+            for (int i = 0; i < theirs.Count; i++)
+            {
+                all[keys.Length + i] = theirs[i].Key;
+            }
+
+            keys = all;
+            return drawn;
+        }
+
         /// <summary>Gives the sort handles out again in the order given: each place has the sort handles of the block in order, written only where an entity's differs from its own handle.</summary>
-        private void Write(DxfFile file, List<DxfEntity> ordered, ulong[] keys)
+        private void Write(DxfFile file, List<string> ordered, ulong[] keys)
         {
             Array.Sort(keys);
 
@@ -344,9 +525,9 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < ordered.Count; i++)
             {
-                if (!TryHex(ordered[i].Handle, out ulong own) || own != keys[i])
+                if (!TryHex(ordered[i], out ulong own) || own != keys[i])
                 {
-                    groups.Add(new KeyValuePair<int, string>(331, ordered[i].Handle));
+                    groups.Add(new KeyValuePair<int, string>(331, ordered[i]));
                     groups.Add(new KeyValuePair<int, string>(5, keys[i].ToString("X", CultureInfo.InvariantCulture)));
                 }
             }

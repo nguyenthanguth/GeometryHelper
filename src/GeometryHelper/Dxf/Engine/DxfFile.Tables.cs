@@ -77,9 +77,30 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            AddLayersOfUnreadEntities(layers);
             _layersDrawnOn = layers;
             _layersDrawnOnAt = _editCount;
             return layers;
+        }
+
+        // The entities kept as a DWG held them are on their layers too. What else they name, as a layer in extended data, puts
+        // nothing on a layer: AutoCAD's LAYDEL deletes such a layer.
+        private void AddLayersOfUnreadEntities(HashSet<string> layers)
+        {
+            if (RawObjects == null)
+            {
+                return;
+            }
+
+            HashSet<ulong> on = UnreadEntityLayers();
+
+            foreach (Rec record in TableRecords("LAYER"))
+            {
+                if (HandleOf(record, out ulong handle) && on.Contains(handle))
+                {
+                    layers.Add(DxfReader.NameOf(Record(record).Text(2) ?? string.Empty));
+                }
+            }
         }
 
         /// <summary>Goes through the records of a section as <see cref="Inside"/> gives them, rewriting or taking out each as asked.</summary>
@@ -592,7 +613,13 @@ namespace GeometryHelper.Dxf
             handle != null
             && TryHex(handle.Trim(), out ulong wanted)
             && wanted != 0
-            && PointedAtAny(new HashSet<ulong> { wanted }).Count > 0;
+            && (NamedByUnread(wanted) && UnreadUses().Contains(wanted) || PointedAtByRecords(wanted));
+
+        /// <summary>As <see cref="PointedAt"/>, but by the records of the file alone, what is kept of a DWG left out.</summary>
+        internal bool PointedAtByRecords(string handle) =>
+            handle != null && TryHex(handle.Trim(), out ulong wanted) && wanted != 0 && PointedAtByRecords(wanted);
+
+        private bool PointedAtByRecords(ulong wanted) => PointedAtAny(new HashSet<ulong> { wanted }).Count > 0;
 
         /// <summary>
         /// Which of the handles given a record of the file points at, as <see cref="PointedAt"/> finds each, in one reading of the

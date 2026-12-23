@@ -654,7 +654,11 @@ namespace GeometryHelper.Dwg
             // An object of a class says whether it is an entity by group 281 in CLASSES; a fixed type says it by its number.
             bool entity = IsEntity(type, record);
 
-            if (entity)
+            if (entity && record.Raw != null)
+            {
+                WriteRawEntityCommon(record.Raw);
+            }
+            else if (entity)
             {
                 WriteEntityCommon();
             }
@@ -1179,6 +1183,117 @@ namespace GeometryHelper.Dwg
             }
 
             return bytes;
+        }
+
+        // What every entity carries, of one kept as it was read: as WriteEntityCommon writes it, from the values kept, a table
+        // record that is not written any more giving way as it does there.
+        private void WriteRawEntityCommon(DwgRawObject raw)
+        {
+            DwgRawEntity kept = raw.Entity;
+            _data.Bit(kept.Graphics != null);
+
+            if (kept.Graphics != null)
+            {
+                if (R2010Plus)
+                {
+                    _data.BitLongLong(kept.Graphics.Length);
+                }
+                else
+                {
+                    _data.RawLong(kept.Graphics.Length);
+                }
+
+                _data.Bytes(kept.Graphics);
+            }
+
+            ulong owner = _record.Owner;
+            int mode =
+                owner == _modelSpace && owner != 0 ? 2
+                : owner == _paperSpace && owner != 0 ? 1
+                : 0;
+            _data.Bits2(mode);
+            _data.BitLong(Written(_record.Reactors).Count);
+
+            if (R2004Plus)
+            {
+                _data.Bit(!_written.Contains(_record.XDictionary));
+            }
+
+            if (R2013Plus)
+            {
+                _data.Bit(kept.Sab != null);
+            }
+
+            ulong previous = 0;
+            ulong next = 0;
+            bool noLinks = false;
+
+            if (!R2004Plus)
+            {
+                Links(out previous, out next);
+                noLinks = previous != 0 && next != 0 && previous + 1 == _record.Handle && next - 1 == _record.Handle;
+                _data.Bit(noLinks);
+            }
+
+            if (mode == 0)
+            {
+                Owner(owner);
+            }
+
+            WriteReactors();
+
+            if (!R2004Plus && !noLinks)
+            {
+                _handles.RelativeHandle(_record.Handle, previous);
+                _handles.RelativeHandle(_record.Handle, next);
+            }
+
+            _data.Append(raw.Bytes, kept.ColourAt, kept.ColourBits);
+            _data.BitDouble(kept.LinetypeScale);
+            bool linetype = kept.LinetypeKind == 3 && _written.Contains(kept.Linetype);
+            bool material = kept.MaterialKind == 3 && _written.Contains(kept.Material);
+            bool plotStyle = kept.PlotStyleKind == 3 && _written.Contains(kept.PlotStyle);
+            _data.Bits2(kept.LinetypeKind == 3 && !linetype ? 0 : kept.LinetypeKind);
+
+            if (R2007Plus)
+            {
+                _data.Bits2(kept.MaterialKind == 3 && !material ? 0 : kept.MaterialKind);
+                _data.RawChar(kept.Shadow);
+            }
+
+            _data.Bits2(kept.PlotStyleKind == 3 && !plotStyle ? 0 : kept.PlotStyleKind);
+
+            if (R2010Plus)
+            {
+                _data.Bit(false);
+                _data.Bit(false);
+                _data.Bit(false);
+            }
+
+            _data.BitShort(kept.Invisible);
+            _data.RawChar(kept.LineWeight);
+
+            if (kept.Book != 0)
+            {
+                H(5, _written.Contains(kept.Book) ? kept.Book : 0);
+            }
+
+            H(5, _written.Contains(kept.Layer) ? kept.Layer : _drawing.HandleOf("LAYER", "0"));
+
+            if (linetype)
+            {
+                H(5, kept.Linetype);
+            }
+
+            if (material)
+            {
+                H(5, kept.Material);
+            }
+
+            if (plotStyle)
+            {
+                H(5, kept.PlotStyle);
+            }
         }
 
         /// <summary>

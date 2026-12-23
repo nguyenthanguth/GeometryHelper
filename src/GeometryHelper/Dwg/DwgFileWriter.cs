@@ -1914,7 +1914,13 @@ namespace GeometryHelper.Dwg
 
         /// <summary>Whether a record is a REGION, a 3DSOLID or a BODY, whose ACIS data the data store holds.</summary>
         private static bool IsAcis(DwgRecord record) =>
-            record != null && (record.Type == "REGION" || record.Type == "3DSOLID" || record.Type == "BODY");
+            record != null
+            && (
+                record.Type == "REGION"
+                || record.Type == "3DSOLID"
+                || record.Type == "BODY"
+                || record.Raw?.Entity != null
+            );
 
         internal static int CodePageNumber(string name)
         {

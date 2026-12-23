@@ -320,6 +320,16 @@ namespace GeometryHelper.Dxf
             return made.ToString();
         }
 
+        // CleanR12Name for a name of a kind: a layer keeps no * first, which R12 takes of an anonymous block alone, as the
+        // layer *ADSK_SYSTEM_LIGHTS of a drawing with lights has it.
+        private static string CleanedR12Name(string name, string kind)
+        {
+            string cleaned = CleanR12Name(name, kind == "APPID");
+            return kind == "LAYER" && cleaned.StartsWith("*", StringComparison.Ordinal)
+                ? "_" + cleaned.Substring(1)
+                : cleaned;
+        }
+
         // The names of each kind of symbol (LAYER, LTYPE, STYLE, VIEW, UCS, DIMSTYLE, APPID, BLOCK) that R12 writes other than as
         // CleanR12Name makes them, by the name the drawing has: two names that come to one are told apart.
         private readonly Dictionary<string, Dictionary<string, string>> _renamed = new Dictionary<
@@ -360,7 +370,7 @@ namespace GeometryHelper.Dxf
                 // The names cleaning leaves are kept first.
                 foreach (string name in kind.Value)
                 {
-                    string cleaned = CleanR12Name(name, appId);
+                    string cleaned = CleanedR12Name(name, kind.Key);
 
                     if (string.Equals(cleaned, name, StringComparison.OrdinalIgnoreCase))
                     {
@@ -372,7 +382,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (string name in kind.Value)
                 {
-                    string cleaned = CleanR12Name(name, appId);
+                    string cleaned = CleanedR12Name(name, kind.Key);
 
                     if (string.Equals(cleaned, name, StringComparison.OrdinalIgnoreCase) || map.ContainsKey(name))
                     {
@@ -380,7 +390,7 @@ namespace GeometryHelper.Dxf
                     }
 
                     // An anonymous block and an application are no names a user gave.
-                    bool said = !appId && !name.StartsWith("*", StringComparison.Ordinal);
+                    bool said = !appId && !(kind.Key == "BLOCK" && name.StartsWith("*", StringComparison.Ordinal));
 
                     string candidate = cleaned;
 
@@ -423,7 +433,7 @@ namespace GeometryHelper.Dxf
             && _renamed.TryGetValue(kind, out Dictionary<string, string> map)
             && map.TryGetValue(name, out string unique)
                 ? unique
-                : CleanR12Name(name, kind == "APPID");
+                : CleanedR12Name(name, kind);
 
         /// <summary>The kind of symbol a group names in a record: LAYER for 8, LTYPE for 6, STYLE for 7 (BLOCK for 5, 6 and 7 of a DIMSTYLE), and for 2 and 3 that of the record; null for none.</summary>
         private static string NameKind(string type, int code)
