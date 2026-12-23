@@ -990,6 +990,49 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("Two", Set(db, "Kind", "Two", "Kind"));
         }
 
+        /// <summary>AutoCAD's bolts have a length parameter for each size, listed by the states of that size alone.</summary>
+        [Fact]
+        public void AGripMadeAgain_IsListedOnlyByTheStatesThatListItsParameter()
+        {
+            DxfDatabase db = Panel(out DxfBlockTableRecord block);
+            DxfEntity[] entities = block.ToArray();
+            block.AddLinearParameter("Span", null, new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0), -20, null);
+            block.AddVisibilityParameter(
+                "Kind",
+                null,
+                new GeoPoint3(60, 80, 0),
+                new[] { new DxfBlockVisibilityState("One", entities), new DxfBlockVisibilityState("Two", entities) }
+            );
+            string span = Element(block, DxfBlockElementKind.Linear).Item.Handle;
+            string[] lines = db.ToText().Replace("\r\n", "\n").Split('\n');
+
+            // The last state no longer lists the parameter: its 333 and one of the count before.
+            int at = Enumerable
+                .Range(0, lines.Length / 2)
+                .Last(i => lines[2 * i].Trim() == "333" && lines[2 * i + 1].Trim() == span);
+            int count = at;
+
+            while (lines[2 * count].Trim() != "95")
+            {
+                count--;
+            }
+
+            lines[2 * count + 1] = (int.Parse(lines[2 * count + 1]) - 1).ToString();
+            db = DxfDatabase.Parse(string.Join("\n", lines.Where((_, i) => i / 2 != at)));
+            block = db.BlockTable["LK"];
+            DxfDynamicBlockWriter.SetGripCount(Element(block, DxfBlockElementKind.Linear), 0);
+
+            DxfDynamicBlockWriter.SetGripCount(Element(block, DxfBlockElementKind.Linear), 2);
+
+            var listed = new List<DxfTypedValue>(Element(block, DxfBlockElementKind.Visibility).Item.Groups);
+            Assert.Equal(1, listed.Count(g => g.TypeCode == 333 && g.Value.Trim() == span));
+            List<DxfBlockGripNode> grips = DxfDynamicBlockWriter.GripsOf(Element(block, DxfBlockElementKind.Linear));
+            Assert.Equal(2, grips.Count);
+            Assert.All(grips, grip =>
+                Assert.Equal(1, listed.Count(g => g.TypeCode == 333 && g.Value.Trim() == grip.Item.Handle))
+            );
+        }
+
         [Fact]
         public void TheLabelsOfAFlipsStates_AreKept()
         {
