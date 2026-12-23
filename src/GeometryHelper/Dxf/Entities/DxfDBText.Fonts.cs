@@ -34,13 +34,9 @@ namespace GeometryHelper.Dxf
         // The words a text is fitted, aligned and boxed by. An attribute definition in model space or paper space is drawn as
         // its tag, and AutoCAD 2021 measures that, a constant one too; one in a block it measures by its default value, as an
         // INSERT draws a constant one: MC of "M1" tagged MID in txt.shx 5 high at 20 stands at 14.17 in model space and at
-        // 16.67 once -BLOCK has taken it. One that holds a field is shown, and measured, by its value.
+        // 16.67 once -BLOCK has taken it, one that holds a field no differently. A copy in no file is measured as its original.
         private string FittedWords =>
-            this is DxfAttributeDefinition definition
-            && Owner is DxfBlockTableRecord { IsLayout: true }
-            && GetField() == null
-                ? definition.Tag
-                : TextString;
+            this is DxfAttributeDefinition { PlacedInSpace: true } definition ? definition.Tag : TextString;
 
         /// <summary>
         /// The box the words <paramref name="line"/> holds fill as the text stands, as <see cref="GeometricExtents"/> gives it:

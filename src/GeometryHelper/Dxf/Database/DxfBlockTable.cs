@@ -5301,6 +5301,7 @@ namespace GeometryHelper.Dxf
             List<KeyValuePair<int, List<KeyValuePair<string, DxfItem>>>> carried = entity.TakeCopiedContexts(_file);
             DxfFile origin = entity.Item.File.Origin;
             bool madeInCode = entity.Item.File.IsMadeInCode;
+            bool crossed = entity is DxfAttributeDefinition definition && definition.CrossesTo(this);
             entity.Bind(_file.Adopt(space, entity.Item));
             DxfDBObject.WriteCopiedContexts(entity.Item, carried, origin);
             entity.Appended(madeInCode);
@@ -5313,8 +5314,10 @@ namespace GeometryHelper.Dxf
                 MarkHasAttributeDefinitions();
             }
 
-            // A text made in code is placed about its second point by the drawing's fonts, where it has them; a copy keeps its place.
-            if (madeInCode && entity is DxfDBText placed)
+            // A text made in code is placed about its second point by the drawing's fonts, where it has them; a copy keeps its
+            // place, but for an attribute definition that goes from a space into a block or out of one, which is fitted by
+            // other words there: AutoCAD 2021 places it again (-BLOCK, EXPLODE).
+            if ((madeInCode || crossed) && entity is DxfDBText placed)
             {
                 placed.Realign();
             }

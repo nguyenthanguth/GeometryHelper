@@ -950,15 +950,145 @@ namespace GeometryHelper.UnitTest.Dxf
                 value.AlignmentPoint = P(20, 40);
                 Is(value.Position, held.Position);
 
-                // One that holds a field shows the field's value, and is measured by what it holds.
+                // One that holds a field is measured as any other, by its tag in a space, as AutoCAD 2021 measures it.
                 var fielded = new DxfAttributeDefinition(P(20, 40), "M1", "MID", "Mid", null) { Height = 5 };
                 db.ModelSpace.AppendEntity(fielded);
                 fielded.SetField(new DxfField("%<\\AcExpr (1)>%", true));
-                fielded.TextString = "M1";
                 fielded.HorizontalMode = DxfTextHorizontalMode.TextMid;
                 fielded.AlignmentPoint = P(20, 40);
-                Is(value.Position, fielded.Position);
+                DxfDBText word = Fitted("MID");
+                word.HorizontalMode = DxfTextHorizontalMode.TextMid;
+                word.WidthFactor = 1;
+                word.AlignmentPoint = P(20, 40);
+                Is(word.Position, fielded.Position);
             });
+        }
+
+        [Theory]
+        [InlineData("clone")]
+        [InlineData("wblockclone")]
+        [InlineData("insert")]
+        [InlineData("explode")]
+        [InlineData("handover")]
+        public void AnAttributeDefinitionThatChangesTheKindOfItsOwner_IsPlacedAgain(string path)
+        {
+            InFolder(folder =>
+            {
+                // AutoCAD 2021 places a definition by its tag in a space and by its value in a block, and again when it goes from
+                // one to the other; a copy within one kind keeps its place. A is middle centre at (20, 40), B fitted over 60.
+                DxfDatabase db = Drawing(folder);
+
+                DxfAttributeDefinition[] Made(DxfBlockTableRecord owner)
+                {
+                    var a = new DxfAttributeDefinition(P(20, 40), "M1", "MIDDLETAG", "p", null) { Height = 5 };
+                    owner.AppendEntity(a);
+                    a.HorizontalMode = DxfTextHorizontalMode.TextMid;
+                    a.AlignmentPoint = P(20, 40);
+                    var b = new DxfAttributeDefinition(P(0, 0), "I", "FITTAG", "p", null) { Height = 5 };
+                    b.HorizontalMode = DxfTextHorizontalMode.TextFit;
+                    b.AlignmentPoint = P(60, 0);
+                    owner.AppendEntity(b);
+                    b.Position = P(0, 0);
+                    b.Tag = "FITTAG2";
+                    b.Tag = "FITTAG";
+                    b.TextString = "IM";
+                    return new[] { a, b };
+                }
+
+                DxfBlockTableRecord Block(DxfDatabase drawing, string name)
+                {
+                    var block = new DxfBlockTableRecord { Name = name, Origin = P(0, 0) };
+                    drawing.BlockTable.Add(block);
+                    return block;
+                }
+
+                DxfAttributeDefinition[] inSpace = Made(db.ModelSpace);
+                DxfAttributeDefinition[] inBlock = Made(Block(db, "GH_SOURCE"));
+                Assert.NotEqual(inSpace[0].Position.X, inBlock[0].Position.X);
+                Assert.NotEqual(inSpace[1].WidthFactor, inBlock[1].WidthFactor);
+
+                void Same(DxfAttributeDefinition[] expected, IEnumerable<DxfEntity> actual)
+                {
+                    DxfAttributeDefinition[] got = actual.OfType<DxfAttributeDefinition>().ToArray();
+                    Assert.Equal(2, got.Length);
+                    Is(expected[0].Position, got[0].Position);
+                    Assert.Equal(expected[1].WidthFactor, got[1].WidthFactor, 9);
+                }
+
+                // A copy in no file is measured as its original.
+                Assert.Equal(inSpace[0].GeometricExtents.Max.X, inSpace[0].Clone().GeometricExtents.Max.X, 9);
+                Assert.Equal(inBlock[0].GeometricExtents.Max.X, inBlock[0].Clone().Clone().GeometricExtents.Max.X, 9);
+
+                List<DxfEntity> Copied(DxfAttributeDefinition[] source, DxfBlockTableRecord owner)
+                {
+                    DxfDatabase drawing = (DxfDatabase)db;
+
+                    switch (path)
+                    {
+                        case "clone":
+                            return source
+                                .Select(d =>
+                                {
+                                    DxfEntity copy = d.Clone();
+                                    owner.AppendEntity(copy);
+                                    return copy;
+                                })
+                                .ToList();
+                        case "handover":
+                            return source
+                                .Select(d =>
+                                {
+                                    var line = new DxfLine(P(0, 0), P(1, 0));
+                                    owner.AppendEntity(line);
+                                    DxfEntity copy = d.Clone();
+                                    line.HandOverTo(copy, false, false);
+                                    return copy;
+                                })
+                                .ToList();
+                        default:
+                            return drawing.WblockCloneObjects(source, owner).ToList();
+                    }
+                }
+
+                if (path == "insert")
+                {
+                    DxfDatabase from = Drawing(folder);
+                    Made(from.ModelSpace);
+                    Same(inBlock, db.Insert("GH_INSERTED", from, true));
+                    return;
+                }
+
+                if (path == "explode")
+                {
+                    var reference = new DxfBlockReference(P(0, 0), db.BlockTable["GH_SOURCE"]);
+                    db.ModelSpace.AppendEntity(reference);
+                    var before = new HashSet<string>(db.ModelSpace.Select(e => e.Handle));
+                    reference.ExplodeToOwnerSpace();
+                    Same(inSpace, db.ModelSpace.Where(e => !before.Contains(e.Handle)));
+                    return;
+                }
+
+                Same(inBlock, Copied(inSpace, Block(db, "GH_TARGET")));
+                Same(inSpace, Copied(inBlock, db.ModelSpace));
+
+                // Within one kind a copy keeps the place it has, whatever that is.
+                inBlock[0].Position = P(1, 2);
+                Same(inBlock, Copied(inBlock, Block(db, "GH_AGAIN")));
+            });
+        }
+
+        [Fact]
+        public void AnAttributeDefinitionCopiedWhereNoFontMeasuresIt_KeepsItsPlace()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "GH_NOFONT", Origin = P(0, 0) };
+            db.BlockTable.Add(block);
+            var definition = new DxfAttributeDefinition(P(20, 40), "M1", "MIDDLETAG", "p", null) { Height = 5 };
+            db.ModelSpace.AppendEntity(definition);
+            DxfEntity copy = definition.Clone();
+            block.AppendEntity(copy);
+
+            Is(definition.Position, ((DxfAttributeDefinition)copy).Position);
         }
 
         // ---- attribute definitions in a flip (check F1b) -------------------------------------------------------------------------

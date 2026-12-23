@@ -582,6 +582,22 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// Whether a copy in no file of an ATTDEF was placed in model space or paper space, where it is fitted by its tag, or
+        /// in a block, where by its value; null for any other item.
+        /// </summary>
+        internal bool? PlacedInSpace
+        {
+            get => _extras == null ? null : _extras.PlacedInSpace;
+            set
+            {
+                if (value != null || _extras != null)
+                {
+                    Extra().PlacedInSpace = value;
+                }
+            }
+        }
+
         /// <summary>The records the entity's own, once it is changed or added; null for an entity as the file was read.</summary>
         internal DxfFile.Piece Piece
         {
@@ -770,6 +786,7 @@ namespace GeometryHelper.Dxf
             internal DxfFileBlock OriginBlock;
             internal List<KeyValuePair<string, DxfItem>> CopiedContexts;
             internal string KeptImageDef;
+            internal bool? PlacedInSpace;
             internal DxfFile.Piece Piece;
             internal DxfItem After;
             internal bool AfterKnown;

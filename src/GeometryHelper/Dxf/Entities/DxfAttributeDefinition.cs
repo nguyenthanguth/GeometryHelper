@@ -246,6 +246,21 @@ namespace GeometryHelper.Dxf
         }
 
         /// <inheritdoc/>
+        private protected override void Copied(DxfEntity original)
+        {
+            base.Copied(original);
+            var source = (DxfAttributeDefinition)original;
+            Item.PlacedInSpace = source.PlacedInSpace;
+        }
+
+        // Whether it is placed as a definition of model space or paper space is; a copy in no file, as its original was.
+        internal bool? PlacedInSpace => Owner is DxfBlockTableRecord owner ? owner.IsLayout : Item.PlacedInSpace;
+
+        // Whether this copy in no file was placed for the other kind of owner than the one given, and so is to be placed again.
+        internal bool CrossesTo(DxfBlockTableRecord owner) =>
+            Item.PlacedInSpace is bool space && owner != null && space != owner.IsLayout;
+
+        /// <inheritdoc/>
         private protected override IReadOnlyList<int> GroupOrder => Order;
 
         /// <inheritdoc/>
