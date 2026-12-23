@@ -332,7 +332,7 @@ namespace GeometryHelper.Dwg
         /// <summary>One override of the table's own, of its slot: 3 and 4 the margins, 5 to 22 the looks of 93, 100 on the lines.</summary>
         private void TableOverride(DwgTableContent content, DwgCellStyle[] kinds, int slot, string text)
         {
-            if (slot == 3 || slot == 4)
+            if (slot >= 2 && slot <= 4)
             {
                 DwgCellStyle table = content.Style;
 
@@ -346,6 +346,14 @@ namespace GeometryHelper.Dwg
                         Height = 0.18,
                     };
                     table.Margins = new[] { 0.06, 0.06, 0.06, 0.06, 0.18, 0.18 };
+                }
+
+                // The flow: 70 is 1 from bottom to top.
+                if (slot == 2)
+                {
+                    table.Overrides |= 0x10000;
+                    table.Merge |= DwgRecord.Int(text) != 0 ? 0x10000 : 0;
+                    return;
                 }
 
                 double margin = DwgRecord.Double(text);

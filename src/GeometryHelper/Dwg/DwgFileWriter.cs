@@ -223,7 +223,68 @@ namespace GeometryHelper.Dwg
             writer = new DwgFileWriter(drawing, version);
             writer.RefuseHandlesWithoutRoom();
             writer.EnsureRequiredTables();
+            writer.RegisterApplications();
             return writer.WriteBody(progress);
+        }
+
+        // The applications the extended data of the drawing names and the APPID table lacks get a record, as AutoCAD's AUDIT
+        // gives them one: the data of an application with none cannot be written.
+        private void RegisterApplications()
+        {
+            DwgRecord table = _drawing.Table("APPID");
+
+            if (table == null)
+            {
+                return;
+            }
+
+            List<string> lacking = null;
+
+            foreach (DwgRecord record in _drawing.All)
+            {
+                foreach (KeyValuePair<int, string> group in record.XData)
+                {
+                    if (group.Key != 1001)
+                    {
+                        continue;
+                    }
+
+                    string name = group.Value.Trim();
+
+                    if (
+                        name.Length > 0
+                        && _drawing.HandleOf("APPID", name) == 0
+                        && !(lacking?.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) ?? false)
+                    )
+                    {
+                        (lacking ?? (lacking = new List<string>())).Add(name);
+                    }
+                }
+            }
+
+            if (lacking == null)
+            {
+                return;
+            }
+
+            PastEveryHandle();
+
+            foreach (string name in lacking)
+            {
+                var application = new DwgRecord
+                {
+                    Type = "APPID",
+                    Handle = ++_handseed,
+                    Owner = table.Handle,
+                };
+                application.Body.Add(new KeyValuePair<int, string>(100, "AcDbSymbolTableRecord"));
+                application.Body.Add(new KeyValuePair<int, string>(100, "AcDbRegAppTableRecord"));
+                application.Body.Add(new KeyValuePair<int, string>(2, name));
+                application.Body.Add(new KeyValuePair<int, string>(70, "0"));
+                table.Records.Add(application);
+                _drawing.RegisterRecord(application);
+                _drawing.RegisterName("APPID", name, application.Handle);
+            }
         }
 
         /// <summary>Writes <paramref name="drawing"/> without synthesising missing tables, for testing byte-equality when synthesis does not trigger.</summary>
@@ -766,6 +827,89 @@ namespace GeometryHelper.Dwg
                 table.Records.Add(header);
                 records.Add(header);
             }
+        }
+
+        // An object kept as it was read is written only under the owner it had: not where the owner is left out or gone, nor
+        // where the dictionary that owned it no longer names it. Nor where its own data names an object that is not written
+        // by a hard handle: AutoCAD refuses a file whose ACSH_HISTORY_CLASS names an evaluation graph that is not there.
+        private void LeaveOutOrphans(List<DwgRecord> records)
+        {
+            var entries = new Dictionary<ulong, HashSet<ulong>>();
+            bool left = true;
+
+            while (left)
+            {
+                left = false;
+
+                foreach (DwgRecord record in records)
+                {
+                    if (
+                        record.Raw != null
+                        && _written.Contains(record.Handle)
+                        && (IsOrphan(record, entries) || LacksWhatItHolds(record.Raw))
+                    )
+                    {
+                        _written.Remove(record.Handle);
+                        _left.TryGetValue(record.Type, out int count);
+                        _left[record.Type] = count + 1;
+                        left = true;
+                    }
+                }
+            }
+
+            records.RemoveAll(record => !_written.Contains(record.Handle));
+        }
+
+        // Whether a handle of hard ownership (code 3) or of a hard pointer (5) among the class's own names an object that is not
+        // written. A handle given as a distance from the object's own does not say its kind and is not looked at.
+        private bool LacksWhatItHolds(DwgRawObject raw)
+        {
+            var handles = new DwgBitReader(raw.Bytes, raw.HandlesAt, raw.HandlesAt + raw.HandleBits);
+
+            while (handles.Remaining >= 8)
+            {
+                ulong target = handles.Handle(raw.Handle, out int code);
+
+                if ((code == 3 || code == 5) && target != 0 && !_written.Contains(target))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsOrphan(DwgRecord record, Dictionary<ulong, HashSet<ulong>> entries)
+        {
+            if (record.Owner == 0 || !_written.Contains(record.Owner))
+            {
+                return true;
+            }
+
+            DwgRecord owner = _drawing.Find(record.Owner);
+
+            if (owner == null || (owner.Type != "DICTIONARY" && owner.Type != "ACDBDICTIONARYWDFLT"))
+            {
+                return false;
+            }
+
+            // The entries of each dictionary are read once: one may hold 100 000 of the records of vlax-ldata-put.
+            if (!entries.TryGetValue(owner.Handle, out HashSet<ulong> named))
+            {
+                named = new HashSet<ulong>();
+
+                foreach (KeyValuePair<int, string> group in owner.Body)
+                {
+                    if (group.Key == 350 || group.Key == 360)
+                    {
+                        named.Add(DwgRecord.Hex(group.Value));
+                    }
+                }
+
+                entries[owner.Handle] = named;
+            }
+
+            return !named.Contains(record.Handle);
         }
 
         private bool IsWritten(ulong handle) => handle == 0 || _written.Contains(handle);
@@ -1510,6 +1654,8 @@ namespace GeometryHelper.Dwg
 
                 records.RemoveAll(record => !_written.Contains(record.Handle));
             }
+
+            LeaveOutOrphans(records);
 
             if (_number < 1024)
             {

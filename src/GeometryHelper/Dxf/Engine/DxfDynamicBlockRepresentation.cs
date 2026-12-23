@@ -1030,12 +1030,19 @@ namespace GeometryHelper.Dxf
         /// and held by an action) are made anew from it as the new block holds it, their words kept: their place, height,
         /// rotation, colour and the rest are the definition's again, whatever the user gave them, and an ATTDEF added or erased
         /// makes or takes away none; the others are left as they were (plugin GhFm2f, a panel whose TAG ATTDEF was taller, turned
-        /// and moved, and whose NOTE ATTDEF was moved and made oblique).
+        /// and moved, and whose NOTE ATTDEF was moved and made oblique). The entities added since the block was made dynamic
+        /// are tagged first, as AutoCAD's Block Editor tags them when it saves: AutoCAD 2021 opens a block with an entity left
+        /// untagged, but a property set there then no longer draws it anew.
         /// </summary>
         /// <returns>The names of the anonymous blocks made, in the order of the table of those they take the place of.</returns>
         /// <exception cref="NotSupportedException">Thrown when the block is one the library does not work out.</exception>
         internal static List<string> UpdateAnonymous(DxfBlockTableRecord dynamic)
         {
+            if (dynamic.IsDynamicBlock)
+            {
+                DxfDynamicBlockWriter.Tag(dynamic);
+            }
+
             var made = new List<string>();
             IReadOnlyList<DxfBlockTableRecord> anonymousBlocks = dynamic.GetAnonymousBlocks();
             var placing = new Dictionary<string, List<DxfBlockReference>>(StringComparer.OrdinalIgnoreCase);
@@ -1135,6 +1142,45 @@ namespace GeometryHelper.Dxf
             }
 
             return made;
+        }
+
+        /// <summary>
+        /// Gives the INSERTs of a block that is dynamic no more the block itself again: every INSERT that places one of its
+        /// anonymous *U blocks places it, and each INSERT of it gives up the values it saved; its attributes are kept. They
+        /// follow the block from then on, as the INSERTs of a plain block do.
+        /// </summary>
+        /// <param name="block">The block, its evaluation graph taken out.</param>
+        internal static void Release(DxfBlockTableRecord block)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { block.Name };
+
+            foreach (DxfBlockTableRecord anonymous in block.GetAnonymousBlocks())
+            {
+                names.Add(anonymous.Name);
+            }
+
+            foreach (DxfBlockTableRecord owner in block.Item.File.Database.BlockTable)
+            {
+                foreach (DxfEntity entity in owner)
+                {
+                    if (!(entity is DxfBlockReference insert) || insert.IsErased || !names.Contains(insert.Name))
+                    {
+                        continue;
+                    }
+
+                    if (!string.Equals(insert.Name, block.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        insert.BlockTableRecord = block;
+                    }
+
+                    DxfDBDictionary extension = insert.ExtensionDictionary;
+
+                    if (extension != null && extension.Contains("AcDbBlockRepresentation"))
+                    {
+                        extension.Remove("AcDbBlockRepresentation");
+                    }
+                }
+            }
         }
 
         /// <summary>

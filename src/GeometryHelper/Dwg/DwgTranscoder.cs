@@ -434,7 +434,15 @@ namespace GeometryHelper.Dwg
         )
         {
             progress?.Stage(0.0, 0.05);
-            return Transcode(DwgContainer.Read(file, stop), supportFolders, progress, stop, out currentColor, out _)
+            return Transcode(
+                    DwgContainer.Read(file, stop),
+                    supportFolders,
+                    progress,
+                    stop,
+                    out currentColor,
+                    out _,
+                    out _
+                )
                 .ToArray();
         }
 
@@ -450,18 +458,20 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, out _, supportFolders, progress, stop);
 
         /// <summary>
         /// The DXF of the DWG in <paramref name="file"/> as <see cref="ToDxfBuffer(byte[], out int, IList{string}, ProgressSteps, CancellationToken)"/>
         /// makes it, also returning the true-colour <c>CECOLOR</c> and the handles of objects the file held whose types are not
-        /// decoded yet so that <see cref="Dxf.DxfDatabase.Audit"/> treats dictionary pointers to them as live.
+        /// decoded yet so that <see cref="Dxf.DxfDatabase.Audit"/> treats dictionary pointers to them as live; those of them a
+        /// DWG saved of the drawing writes again are given in <paramref name="rawObjects"/>, null for none.
         /// </summary>
         internal static byte[] ToDxfBuffer(
             byte[] file,
             out int length,
             out Dxf.DxfColor currentColor,
             out HashSet<ulong> skippedHandles,
+            out List<DwgRawObject> rawObjects,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
@@ -474,7 +484,8 @@ namespace GeometryHelper.Dwg
                     progress,
                     stop,
                     out currentColor,
-                    out skippedHandles
+                    out skippedHandles,
+                    out rawObjects
                 )
                 .Take(out length);
         }
@@ -487,7 +498,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => Transcode(container, supportFolders, progress, stop, out _, out skippedHandles).Take(out length);
+        ) => Transcode(container, supportFolders, progress, stop, out _, out skippedHandles, out _).Take(out length);
 
         /// <summary>
         /// The DXF of the DWG whose parts <paramref name="container"/> holds, as
@@ -498,7 +509,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => Transcode(container, supportFolders, progress, stop, out _, out _).ToArray();
+        ) => Transcode(container, supportFolders, progress, stop, out _, out _, out _).ToArray();
 
         private static DwgDxfWriter Transcode(
             DwgContainer container,
@@ -506,7 +517,8 @@ namespace GeometryHelper.Dwg
             ProgressSteps progress,
             CancellationToken stop,
             out Dxf.DxfColor currentColor,
-            out HashSet<ulong> skippedHandles
+            out HashSet<ulong> skippedHandles,
+            out List<DwgRawObject> rawObjects
         )
         {
             var transcoder = new DwgTranscoder(container, progress, stop) { _supportFolders = supportFolders };
@@ -521,6 +533,7 @@ namespace GeometryHelper.Dwg
             transcoder._dxf.Write(0, "EOF");
             transcoder.LogSummary();
             skippedHandles = transcoder.SkippedHandles();
+            rawObjects = transcoder.RawObjects();
             progress?.Report(1.0);
             currentColor = transcoder.CurrentTrueColor();
             return transcoder._dxf;
@@ -568,6 +581,22 @@ namespace GeometryHelper.Dwg
             }
 
             return handles;
+        }
+
+        /// <summary>The objects not read that are kept as the file holds them, in the order of the object map; null for none.</summary>
+        private List<DwgRawObject> RawObjects()
+        {
+            List<DwgRawObject> raw = null;
+
+            foreach (DwgObject one in _objects)
+            {
+                if (one.Raw != null)
+                {
+                    (raw ?? (raw = new List<DwgRawObject>())).Add(one.Raw);
+                }
+            }
+
+            return raw;
         }
 
         /// <summary>

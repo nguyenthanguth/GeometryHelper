@@ -554,6 +554,20 @@ namespace GeometryHelper.Dxf
             List<Pair> pairs = PairsOf(head);
             int data = DataAt(head, pairs);
 
+            // The records that follow the entity, the ATTRIBs of an INSERT, have extended data of their own.
+            for (int r = 1; r < records.Count; r++)
+            {
+                var walk = new GroupWalk(records[r]);
+
+                while (walk.Next(out int code, out int start, out int end))
+                {
+                    if (code == 1001)
+                    {
+                        applications.Add(source.Text(records[r], start, end).Trim());
+                    }
+                }
+            }
+
             for (int i = 1; i < pairs.Count; i++)
             {
                 string value = source.Text(head, pairs[i]);
@@ -8133,6 +8147,200 @@ namespace GeometryHelper.Dxf
                         + name
                         + " was not in the table of applications, so an APPID record was added for it."
                 );
+            }
+        }
+
+        /// <summary>
+        /// The applications that extended data of the file names and the table of applications does not list, in the order
+        /// they are met, those of the file as read first; null where there is none, or no table of applications to add one to.
+        /// The records as read are looked at once for a file, after that only those changed or added since, so that a save after
+        /// an edit does not walk the whole file. Only where one of those names is lacking are the records that still stand walked,
+        /// so that an application whose data were erased and whose record was purged is not given one again.
+        /// </summary>
+        internal List<string> UnregisteredApplications()
+        {
+            EndBulkPlace();
+
+            if (_namedByOriginals == null)
+            {
+                _namedByOriginals = new ApplicationNames(this);
+
+                foreach (Section section in NamingSections())
+                {
+                    for (int i = section.First; i <= section.Last; i++)
+                    {
+                        _namedByOriginals.Look(Original(i));
+                    }
+                }
+            }
+
+            ApplicationNames changed = null;
+
+            if (_slots != null)
+            {
+                foreach (Section section in NamingSections())
+                {
+                    for (int i = section.First; i <= section.Last; i++)
+                    {
+                        if (_slots[i] == null)
+                        {
+                            continue;
+                        }
+
+                        foreach (Piece piece in _slots[i])
+                        {
+                            foreach (Rec record in piece.Records)
+                            {
+                                (changed ?? (changed = new ApplicationNames(this))).Look(record);
+                            }
+                        }
+                    }
+                }
+            }
+
+            List<string> lacking = null;
+
+            void Ask(ApplicationNames names)
+            {
+                foreach (string name in names.Names)
+                {
+                    if (
+                        TableRecord("APPID", name, false) == null
+                        && !(lacking?.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) ?? false)
+                    )
+                    {
+                        (lacking ?? (lacking = new List<string>())).Add(name);
+                    }
+                }
+            }
+
+            Ask(_namedByOriginals);
+
+            if (changed != null)
+            {
+                Ask(changed);
+            }
+
+            return HasTables && lacking != null ? StillNamed(lacking) : null;
+        }
+
+        // Of the names given, those a record that still stands names: one erased or changed since it was read names nothing any
+        // more. The records are walked only where the table lacks a name, and no further than the last of the names is met.
+        private List<string> StillNamed(List<string> names)
+        {
+            var standing = new ApplicationNames(this);
+            int left = names.Count;
+
+            foreach (Section section in NamingSections())
+            {
+                for (int i = section.First; i <= section.Last && left > 0; i++)
+                {
+                    List<Piece> slot = _slots?[i];
+
+                    if (slot == null)
+                    {
+                        Look(Original(i));
+                        continue;
+                    }
+
+                    foreach (Piece piece in slot)
+                    {
+                        foreach (Rec record in piece.Records)
+                        {
+                            Look(record);
+                        }
+                    }
+                }
+            }
+
+            List<string> still = names.FindAll(standing.Contains);
+            return still.Count > 0 ? still : null;
+
+            void Look(Rec record)
+            {
+                int met = standing.Names.Count;
+                standing.Look(record);
+
+                for (int n = met; n < standing.Names.Count; n++)
+                {
+                    if (
+                        names.Exists(name => string.Equals(name, standing.Names[n], StringComparison.OrdinalIgnoreCase))
+                    )
+                    {
+                        left--;
+                    }
+                }
+            }
+        }
+
+        // The applications the records name as the file was read, found at the first asking.
+        private ApplicationNames _namedByOriginals;
+
+        // The sections whose records can carry extended data.
+        private IEnumerable<Section> NamingSections() =>
+            _sections.Where(s =>
+                s.Name == "TABLES" || s.Name == "BLOCKS" || s.Name == "ENTITIES" || s.Name == "OBJECTS"
+            );
+
+        /// <summary>The names the groups 1001 of the records looked at give, each once, in the order they were met.</summary>
+        private sealed class ApplicationNames
+        {
+            private readonly DxfFile _file;
+            private readonly HashSet<string> _seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // The bytes of the latest name, so that a drawing whose entities all carry the same data makes no text of each.
+            private byte[] _bytes;
+            private int _from;
+            private int _length = -1;
+
+            public bool Contains(string name) => _seen.Contains(name);
+
+            public ApplicationNames(DxfFile file)
+            {
+                _file = file;
+            }
+
+            public List<string> Names { get; } = new List<string>();
+
+            public void Look(Rec record)
+            {
+                var walk = new GroupWalk(record);
+
+                while (walk.Next(out int code, out int start, out int end))
+                {
+                    if (code != 1001 || IsLatest(record.Bytes, start, end - start))
+                    {
+                        continue;
+                    }
+
+                    _bytes = record.Bytes;
+                    _from = start;
+                    _length = end - start;
+                    string name = _file.Text(record, start, end).Trim();
+
+                    if (name.Length > 0 && _seen.Add(name))
+                    {
+                        Names.Add(name);
+                    }
+                }
+            }
+
+            private bool IsLatest(byte[] other, int start, int count)
+            {
+                if (count != _length)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < count; i++)
+                {
+                    if (other[start + i] != _bytes[_from + i])
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
             }
         }
 

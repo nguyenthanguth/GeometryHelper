@@ -390,7 +390,9 @@ dictionary out once it is empty. `SetBinaryDataForKey("GH_BIN", bytes)` keeps by
 every depth, and an object erased takes its extension dictionary with everything in it.
 
 Extended data is `XData`, a list of [`DxfTypedValue`](xref:GeometryHelper.Dxf.DxfTypedValue)s set application by application as AutoCAD sets it, each application
-named in the groups given having its data replaced and one the table of applications does not list registered:
+named in the groups given having its data replaced and one the table of applications does not list registered (and a file
+read whose data name an application it does not list is given the record when it is saved, as AutoCAD's AUDIT gives it; a
+DXF saved of a file that has no table of applications at all is left as it is, a DWG gets the table):
 `line.XData = new[] { new DxfTypedValue(1001, "GH"), new DxfTypedValue(1000, "B-12") }`. `GetXDataForApplication("GH")`
 gives one application's. Setting `XData` checks that every group uses a valid DXF extended-data code (`1000`–`1005`,
 `1010`–`1013`, `1020`–`1023`, `1030`–`1033`, `1040`–`1042`, `1070`, `1071`), that each changed or added `1001`

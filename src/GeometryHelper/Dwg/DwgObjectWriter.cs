@@ -171,6 +171,11 @@ namespace GeometryHelper.Dwg
                 return 0x47;
             }
 
+            if (record.Raw != null)
+            {
+                return record.Raw.IsWrittenIn(_version) && _classes.TryGetValue(type, out int kept) ? kept : -1;
+            }
+
             if (_classes.TryGetValue(type, out int number) && Encoder(type) != null)
             {
                 return
@@ -636,7 +641,16 @@ namespace GeometryHelper.Dwg
             }
 
             _data.Handle(0, record.Handle);
-            WriteExtendedData();
+
+            if (record.Raw != null)
+            {
+                WriteExtendedData(record.Raw);
+            }
+            else
+            {
+                WriteExtendedData();
+            }
+
             // An object of a class says whether it is an entity by group 281 in CLASSES; a fixed type says it by its number.
             bool entity = IsEntity(type, record);
 
@@ -662,8 +676,43 @@ namespace GeometryHelper.Dwg
                 WriteReactors();
             }
 
-            WriteBody(type);
+            if (record.Raw != null)
+            {
+                WriteRaw(record.Raw);
+            }
+            else
+            {
+                WriteBody(type);
+            }
+
             return Finish();
+        }
+
+        // The extended data of an object kept as it was read, block by block; one of an application that is not written is left out.
+        private void WriteExtendedData(DwgRawObject raw)
+        {
+            if (raw.ExtendedData != null)
+            {
+                foreach (KeyValuePair<ulong, byte[]> block in raw.ExtendedData)
+                {
+                    if (_written.Contains(block.Key))
+                    {
+                        _data.BitShort(block.Value.Length);
+                        _data.Handle(5, block.Key);
+                        _data.Bytes(block.Value);
+                    }
+                }
+            }
+
+            _data.BitShort(0);
+        }
+
+        // The data, the texts and the handles of the class, bit for bit.
+        private void WriteRaw(DwgRawObject raw)
+        {
+            _data.Append(raw.Bytes, raw.DataAt, raw.DataBits);
+            _strings.Append(raw.Bytes, raw.StringsAt, raw.StringBits);
+            _handles.Append(raw.Bytes, raw.HandlesAt, raw.HandleBits);
         }
 
         private bool IsEntity(int type, DwgRecord record)

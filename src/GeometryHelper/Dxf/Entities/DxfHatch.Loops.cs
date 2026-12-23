@@ -26,7 +26,9 @@ namespace GeometryHelper.Dxf
         /// its lines (<see cref="GeoLine3"/>), arcs (<see cref="GeoArc3"/>, a <see cref="GeoCircle3"/> for a whole turn),
         /// ellipses (<see cref="GeoEllipse3"/> for a whole one, the <see cref="GeoSpline3"/> that is exactly the part of one) and
         /// splines (<see cref="GeoSpline3"/>), each running the way the loop runs; an arc edge whose two angles (50 and 51) are the
-        /// same is a whole circle.
+        /// same is a whole circle. The corners of a loop of a polyline are those the file has, two 0.0005 apart both of them; only
+        /// one within 1E-9 of the one before it, which rounding alone sets apart, is left out. A caller that wants near corners
+        /// joined makes a <see cref="GeoPolygonArc3"/> of the vertices with the tolerance it wants.
         /// </summary>
         /// <param name="loopIndex">The index of the loop, from nought.</param>
         /// <returns>The loop.</returns>
@@ -1280,7 +1282,11 @@ namespace GeometryHelper.Dxf
         /// <summary>The shape of a loop of a polyline in the world: a loop of its vertices and bulges, else the chain of them.</summary>
         private static object PolylineShape(LoopData loop, GeoVector3 normal, double elevation)
         {
-            Tolerance tolerance = Tolerance.Default;
+            // The corners are the file's: none joins the one beside it, however near, so that an edit loses none. A loop 100 long
+            // and 0.0005 thick has its four. Only two that rounding alone sets apart are one: on a tilted plane a corner repeated
+            // to close the loop comes back a few 1E-13 off itself.
+            Tolerance standard = Tolerance.Default;
+            var tolerance = new Tolerance(1e-9, standard.EqualVector, standard.EqualAngleRad, standard.EqualPlanar);
             var points = new List<GeoPoint2>();
             var bulges = new List<double>();
 

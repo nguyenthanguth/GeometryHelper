@@ -528,6 +528,24 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        /// <summary>The <paramref name="count"/> bits of <paramref name="bytes"/> from the bit at <paramref name="start"/>, as they stand.</summary>
+        public void Append(byte[] bytes, long start, long count)
+        {
+            var reader = new DwgBitReader(bytes, start, start + count);
+
+            while (reader.Remaining >= 8)
+            {
+                RawChar(reader.RawChar());
+            }
+
+            int left = (int)reader.Remaining;
+
+            if (left > 0)
+            {
+                Bits(reader.Bits(left), left);
+            }
+        }
+
         /// <summary>Bits up to the next whole byte: zeros, or ones where <paramref name="ones"/> is set, as AutoCAD ends an object.</summary>
         public void PadToByte(bool ones = false)
         {
