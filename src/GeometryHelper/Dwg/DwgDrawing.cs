@@ -818,6 +818,44 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// Whether <paramref name="record"/> belongs to model space or a paper space, its owners followed up to the block
+        /// record. The constraints and associations of a drawing are there, and AutoCAD 2021 keeps them in every version;
+        /// those of a dynamic block's definition need what R2007 and later alone hold.
+        /// </summary>
+        public bool IsOfALayout(DwgRecord record)
+        {
+            for (int up = 0; up < 8 && record != null; up++)
+            {
+                if (record.Type == "BLOCK_RECORD")
+                {
+                    string name = (record.Body.Find(g => g.Key == 2).Value ?? string.Empty).Trim();
+                    return name.StartsWith("*Model_Space", StringComparison.OrdinalIgnoreCase)
+                        || name.StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase);
+                }
+
+                record = Find(record.Owner);
+            }
+
+            return false;
+        }
+
+        // Gives a kept network back its name in the dictionary of a layout that owns it, which the DXF left out with it.
+        private void Name(DwgRecord record, DwgRawObject raw)
+        {
+            DwgRecord dictionary = raw.Entry == null ? null : Find(raw.Owner);
+
+            if (dictionary == null || dictionary.Type != "DICTIONARY" || !IsOfALayout(record))
+            {
+                return;
+            }
+
+            dictionary.Body.Add(new KeyValuePair<int, string>(3, raw.Entry));
+            dictionary.Body.Add(
+                new KeyValuePair<int, string>(350, raw.Handle.ToString("X", CultureInfo.InvariantCulture))
+            );
+        }
+
+        /// <summary>
         /// Adds to the objects those a DWG read kept without reading them, each under its handle; one whose handle a record of
         /// the drawing has is not added.
         /// </summary>
@@ -849,6 +887,8 @@ namespace GeometryHelper.Dwg
                 {
                     record.Reactors.AddRange(raw.Reactors);
                 }
+
+                Name(record, raw);
 
                 Objects.Add(record);
                 RegisterRecord(record);

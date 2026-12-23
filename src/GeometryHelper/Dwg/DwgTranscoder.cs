@@ -596,7 +596,8 @@ namespace GeometryHelper.Dwg
 
             foreach (DwgObject one in _objects)
             {
-                DwgRawObject kept = one.Raw;
+                // One that is read is in the DXF, and may be erased from it: its bytes are not to bring it back.
+                DwgRawObject kept = one.Decoded ? null : one.Raw;
 
                 if (one.IsEntity && !one.Decoded && one.Handle != 0)
                 {
@@ -946,6 +947,14 @@ namespace GeometryHelper.Dwg
                         && dropped.Contains(target)
                     )
                     {
+                        DwgRawObject kept = Find(target)?.Raw;
+
+                        if (kept != null)
+                        {
+                            object name = one.Body[i].Value;
+                            kept.Entry = name is byte[] bytes ? Encoding.UTF8.GetString(bytes) : name as string;
+                        }
+
                         one.Body.RemoveRange(i, 2);
                     }
                 }

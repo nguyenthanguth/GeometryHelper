@@ -19,18 +19,24 @@ namespace GeometryHelper.Dxf
         /// bytes) and, on each dimension of the constraints of a dynamic block, <c>ISDYNAMIC</c> with a 1. Such a dimension is
         /// made invisible and loses its text, as AutoCAD does; the record brings it back. The constraint groups of the drawing
         /// need both to be kept in a DWG of R2007 (see <c>DwgObjectWriter</c>). A polyline whose identifiers are all 0, and a
-        /// dimension that is not of the constraints, are not given a record.
+        /// dimension that is not of the constraints, are not given a record. A drawing going down to R2000 or R2004, which have
+        /// no identifier in a LWPOLYLINE either, is given the first record on each polyline an association works on, as
+        /// AutoCAD 2021 keeps it there: without it AUDIT finds an error in each dependency on an edge of the polyline.
         /// </summary>
         private void RoundTripOf2007()
         {
-            if (_target != 1021 || _source <= 1021)
+            bool earlier = _target == 1015 || _target == 1018;
+
+            if ((_target != 1021 && !earlier) || _source <= 1021)
             {
                 return;
             }
 
             foreach (string name in new[] { "BLOCKS", "ENTITIES" })
             {
-                Section section = Find(name);
+                // R2000 and R2004 are given the record in model space and the paper space of ENTITIES, where the
+                // associations of a drawing are; those of a dynamic block's definition are not saved there.
+                Section section = earlier && name == "BLOCKS" ? null : Find(name);
 
                 if (section == null)
                 {
@@ -48,9 +54,12 @@ namespace GeometryHelper.Dxf
 
                     if (type == "LWPOLYLINE")
                     {
-                        VertexIdentifiers(record);
+                        if (!earlier || IsReactedByAssociation(record))
+                        {
+                            VertexIdentifiers(record);
+                        }
                     }
-                    else if (type == "DIMENSION")
+                    else if (type == "DIMENSION" && !earlier)
                     {
                         DynamicDimension(record);
                     }

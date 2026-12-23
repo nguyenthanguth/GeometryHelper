@@ -81,6 +81,11 @@ namespace GeometryHelper.Dwg
                 _data.BitShort(90);
                 _data.BitLong(Whole(groups, ref at, 90));
             }
+            else if (code == 70)
+            {
+                _data.BitShort(70);
+                _data.BitShort(Whole(groups, ref at, 70));
+            }
             else
             {
                 _data.BitShort(-9999);
@@ -224,14 +229,18 @@ namespace GeometryHelper.Dwg
             {
                 // From R2013 the class of the way an edge is named is a flag and a number of a short.
                 _data.Bit(false);
-                _data.BitShort(name == "AcDbAssocEdgePersSubentId" ? 3 : 1);
+                _data.BitShort(
+                    name == "AcDbAssocEdgePersSubentId" ? 3
+                    : name == "AcDbAssocAsmBasedEntityPersSubentId" ? 5
+                    : 1
+                );
             }
             else
             {
                 T(name);
             }
 
-            if (name == "AcDbAssocEdgePersSubentId")
+            if (name == "AcDbAssocEdgePersSubentId" || name == "AcDbAssocAsmBasedEntityPersSubentId")
             {
                 for (int i = 0; i < 3; i++)
                 {
@@ -957,6 +966,55 @@ namespace GeometryHelper.Dwg
                     WriteAssocEdgeCurve(groups, ref at);
                 }
             }
+            else if (curveType == 11 || curveType == 17)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    _data.Point3(Point(groups, ref at, 10));
+                }
+
+                for (int i = curveType == 11 ? 3 : 4; i > 0; i--)
+                {
+                    _data.BitDouble(Real(groups, ref at, 40));
+                }
+
+                // The real AutoCAD 2013 and later write after them: a DXF of an older version has none, and one before
+                // AutoCAD 2013 has no room for it.
+                double last = at < groups.Count && groups[at].Key == 40 ? Real(groups, ref at, 40) : 0.0;
+
+                if (R2013Plus)
+                {
+                    _data.BitDouble(last);
+                }
+            }
+            else if (curveType == 42)
+            {
+                _data.Bit(Whole(groups, ref at, 70) != 0);
+                _data.Bit(Whole(groups, ref at, 70) != 0);
+                _data.BitLong(Whole(groups, ref at, 90));
+                _data.BitDouble(Real(groups, ref at, 40));
+
+                // Knots, weights and control points.
+                for (int array = 0; array < 3; array++)
+                {
+                    int count = Math.Max(0, Whole(groups, ref at, 90));
+                    _data.BitLong(count);
+                    _data.BitLong(Whole(groups, ref at, 90));
+                    _data.BitLong(Whole(groups, ref at, 90));
+
+                    for (int i = 0; i < count && at < groups.Count; i++)
+                    {
+                        if (array < 2)
+                        {
+                            _data.BitDouble(Real(groups, ref at, 40));
+                        }
+                        else
+                        {
+                            _data.Point3(Point(groups, ref at, 10));
+                        }
+                    }
+                }
+            }
             else
             {
                 _data.Point3(Point(groups, ref at, 10));
@@ -1024,6 +1082,60 @@ namespace GeometryHelper.Dwg
             {
                 Point(groups, ref at, 10);
                 Point(groups, ref at, 10);
+                return true;
+            }
+
+            if (curveType == 11 || curveType == 17)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    Point(groups, ref at, 10);
+                }
+
+                for (int i = curveType == 11 ? 3 : 4; i > 0; i--)
+                {
+                    Real(groups, ref at, 40);
+                }
+
+                if (at < groups.Count && groups[at].Key == 40)
+                {
+                    at++;
+                }
+
+                return true;
+            }
+
+            if (curveType == 42)
+            {
+                Whole(groups, ref at, 70);
+                Whole(groups, ref at, 70);
+                Whole(groups, ref at, 90);
+                Real(groups, ref at, 40);
+
+                for (int array = 0; array < 3; array++)
+                {
+                    int count = Whole(groups, ref at, 90);
+                    Whole(groups, ref at, 90);
+                    Whole(groups, ref at, 90);
+
+                    if (count < 0 || count > groups.Count - at)
+                    {
+                        return false;
+                    }
+
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (array < 2)
+                        {
+                            Real(groups, ref at, 40);
+                        }
+                        else
+                        {
+                            Point(groups, ref at, 10);
+                        }
+                    }
+                }
+
                 return true;
             }
 

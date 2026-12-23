@@ -25,6 +25,9 @@ namespace GeometryHelper.Dwg
         /// <summary>The handles of the persistent reactors; null for none.</summary>
         public List<ulong> Reactors;
 
+        /// <summary>The name its owner dictionary gave it, where the DXF leaves the entry out; null else.</summary>
+        public string Entry;
+
         /// <summary>The handle of the extension dictionary; 0 for none.</summary>
         public ulong XDictionary;
 

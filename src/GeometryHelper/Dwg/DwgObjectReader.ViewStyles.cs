@@ -202,11 +202,21 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        // Whether the next two bits are 00, those of a BitDouble written whole.
+        private bool NextIsAWholeDouble()
+        {
+            long at = _data.Position;
+            bool whole = _data.Remaining > 2 && !_data.Bit() && !_data.Bit();
+            _data.Position = at;
+            return whole;
+        }
+
         /// <summary>
         /// An ACDBASSOCPERSSUBENTMANAGER, which AutoCAD keeps beside solids: whole numbers to the end of its data, among them
         /// the count of the identifiers given out and those identifiers, then a yes or no. AutoCAD's DXF of a drawing it opened
         /// gives them all. In the session that made the solids it gives a count of 0 and no identifiers where the two numbers
-        /// that follow them (from its version 2, R2013) are 0, and so does the reader.
+        /// that follow them (from its version 2, R2013) are 0, and so does the reader. The manager of a filleted surface holds reals
+        /// too, the radius held negative, among the whole numbers; they come under group 40 where they stand.
         /// </summary>
         private void ReadAssocPersSubentManager()
         {
@@ -228,10 +238,27 @@ namespace GeometryHelper.Dwg
 
             // What follows differs with what the solids hold: as many numbers as there are, the last bit the yes or no.
             var rest = new List<int>();
+            var reals = new Dictionary<int, double[]>();
 
             while (_data.Remaining > 1)
             {
                 rest.Add(_data.BitLong());
+
+                // After 1000000000, the tag 1001 and a count may come reals (a filleted surface's radius, held negative, and a
+                // second one) or whole numbers. A real's code is 00, which no small whole number is written with.
+                int count = rest.Count;
+
+                if (count >= 3 && rest[count - 3] == 1000000000 && rest[count - 2] == 1001 && NextIsAWholeDouble())
+                {
+                    var values = new double[Count(rest[count - 1])];
+
+                    for (int i = 0; i < values.Length; i++)
+                    {
+                        values[i] = _data.BitDouble();
+                    }
+
+                    reals.Add(count, values);
+                }
             }
 
             if (version >= 2 && rest.Count == 2 && rest[0] == 0 && rest[1] == 0)
@@ -246,9 +273,17 @@ namespace GeometryHelper.Dwg
                 _object.Add(90, identifier);
             }
 
-            foreach (int number in rest)
+            for (int i = 0; i < rest.Count; i++)
             {
-                _object.Add(90, number);
+                _object.Add(90, rest[i]);
+
+                if (reals.TryGetValue(i + 1, out double[] values))
+                {
+                    foreach (double value in values)
+                    {
+                        _object.Add(40, value);
+                    }
+                }
             }
 
             _object.Add(290, _data.Bit() ? 1 : 0);
