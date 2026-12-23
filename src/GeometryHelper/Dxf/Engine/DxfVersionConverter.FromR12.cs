@@ -142,6 +142,10 @@ namespace GeometryHelper.Dxf
             private readonly Dictionary<string, List<Record>> _rows = new Dictionary<string, List<Record>>(
                 StringComparer.Ordinal
             );
+
+            // The names of a space an INSERT names, whose ordinary blocks are still to be made.
+            private readonly HashSet<string> _insertedSpaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             private readonly Dictionary<string, string> _blocks = new Dictionary<string, string>(
                 StringComparer.OrdinalIgnoreCase
             );
@@ -196,6 +200,19 @@ namespace GeometryHelper.Dxf
                     .Groups.First(g => g.Code == 390)
                     .Value;
 
+                // AutoCAD keeps an ordinary block of a space's name, empty, for an INSERT that names a space.
+                foreach (
+                    Record record in (entities?.Records ?? new List<Record>()).Concat(
+                        blocks?.Records ?? new List<Record>()
+                    )
+                )
+                {
+                    if (record.Type == "INSERT" && First(record, 2) is string named && IsSpaceBlockOfR12(named))
+                    {
+                        _insertedSpaces.Add(named);
+                    }
+                }
+
                 List<(Record Head, List<Record> Content, Record End)> defined = PicturesFirst(Blocks(blocks));
                 Names(tables, blocks, entities);
                 Tables(tables, defined);
@@ -226,6 +243,13 @@ namespace GeometryHelper.Dxf
                     {
                         // What the blocks of the spaces hold is of the spaces, in ENTITIES from R13 on.
                         Entities(content, model ? _modelRecord : _paperRecord, paper, madeEntities.Records);
+
+                        if (_blocks.TryGetValue(name, out string inserted) && _insertedSpaces.Remove(name))
+                        {
+                            madeBlocks.Records.Add(BlockHead(head, inserted));
+                            madeBlocks.Records.Add(BlockEnd(end, head, inserted));
+                        }
+
                         continue;
                     }
 
@@ -495,6 +519,11 @@ namespace GeometryHelper.Dxf
                 && (name[0] == '$' || name[0] == '*')
                 && name.EndsWith(space, StringComparison.OrdinalIgnoreCase);
 
+            // $MODEL_SPACE or $PAPER_SPACE, the names R12 gives the blocks of the spaces.
+            private static bool IsSpaceBlockOfR12(string name) =>
+                name.StartsWith("$", StringComparison.Ordinal)
+                && (IsSpace(name, "MODEL_SPACE") || IsSpace(name, "PAPER_SPACE"));
+
             private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
             private string TableRecord(string table, string name)
@@ -600,6 +629,10 @@ namespace GeometryHelper.Dxf
                         return;
                     }
 
+                    _blocks.Add(name, New());
+                }
+                else if (_insertedSpaces.Contains(name) && !_blocks.ContainsKey(name))
+                {
                     _blocks.Add(name, New());
                 }
 
@@ -753,11 +786,13 @@ namespace GeometryHelper.Dxf
                             {
                                 Record model = records.First(r => r.Type == "BLOCK_RECORD");
 
+                                var recorded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
                                 foreach ((Record block, _, _) in blocks)
                                 {
                                     string name = DxfVersionConverter.Name(block) ?? string.Empty;
 
-                                    if (_blocks.TryGetValue(name, out string handle))
+                                    if (_blocks.TryGetValue(name, out string handle) && recorded.Add(name))
                                     {
                                         records.Add(BlockRecord(model, name, handle, owner));
                                         count++;

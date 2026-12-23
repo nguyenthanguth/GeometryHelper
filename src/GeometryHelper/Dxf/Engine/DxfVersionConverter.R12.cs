@@ -299,6 +299,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private const int R12AppIdLength = 31;
 
+        // The ordinary blocks left out because R12 gives their names to the spaces, by name, each with how many entities it held.
+        private readonly List<KeyValuePair<string, int>> _ofSpaceName = new List<KeyValuePair<string, int>>();
+
         /// <summary>
         /// A symbol's name as AutoCAD 2021 writes it into R12: in capitals, a character that is no letter, digit, <c>$</c>, <c>-</c> or
         /// <c>_</c> made an underscore (a <c>*</c> first, as an anonymous block has it, kept), the name cut to 26 characters
@@ -1184,6 +1187,12 @@ namespace GeometryHelper.Dxf
         {
             var made = new List<Record>(section.Records.Count);
             bool skipping = false;
+            string lost = null;
+            int lostEntities = 0;
+            var spaces = new HashSet<string>(
+                section.Records.Where(r => r.Type == "BLOCK").Select(r => SpaceName(Name(r))).Where(n => n != null),
+                StringComparer.Ordinal
+            );
             bool paper = false;
             Record owner = null;
             int widthsFrom = -1;
@@ -1215,6 +1224,24 @@ namespace GeometryHelper.Dxf
                 {
                     // The block of another layout goes to its end: R12 has the one paper space.
                     skipping = type != "ENDBLK";
+
+                    if (lost != null)
+                    {
+                        if (!skipping)
+                        {
+                            if (lostEntities > 0)
+                            {
+                                _ofSpaceName.Add(new KeyValuePair<string, int>(lost, lostEntities));
+                            }
+
+                            lost = null;
+                        }
+                        else if (type != "VERTEX" && type != "SEQEND" && type != "ATTRIB")
+                        {
+                            lostEntities++;
+                        }
+                    }
+
                     continue;
                 }
 
@@ -1227,11 +1254,22 @@ namespace GeometryHelper.Dxf
                         skipping = true;
                         continue;
                     }
+
+                    // AutoCAD discards a file of R12 with two blocks of one name. An ordinary block whose name comes to that of
+                    // a space ($MODEL_SPACE, $Model Space) is left out with what it holds, as AutoCAD 2021 leaves it out; an
+                    // INSERT of it names the space's block.
+                    if (SpaceName(name) == null && spaces.Contains(R12Name(name, "BLOCK")))
+                    {
+                        skipping = true;
+                        lost = name;
+                        lostEntities = 0;
+                        continue;
+                    }
                 }
 
-                if (handle != null && _plan.Left.TryGetValue(handle, out string lost))
+                if (handle != null && _plan.Left.TryGetValue(handle, out string left))
                 {
-                    _left[lost] = _left.TryGetValue(lost, out int count) ? count + 1 : 1;
+                    _left[left] = _left.TryGetValue(left, out int count) ? count + 1 : 1;
                     continue;
                 }
 
@@ -1878,13 +1916,12 @@ namespace GeometryHelper.Dxf
             Number(Value(90, "0"), out int status);
             Number(Value(72, "1000"), out int circle);
 
-            // The hidden lines are left out of a plot where the shade plot (170) says hidden, or says nothing and 0x800 of the
-            // status is set; a wireframe or a rendered plot is neither.
+            // Whether the hidden lines are left out of a plot, as AutoCAD 2021 writes it: 0x800 of the status; from R2004 on, for
+            // a viewport that is on (68 not 0 and no 0x20000), only where the shade plot (170) is hidden as well.
             Number(Value(170, "0"), out int shade);
-            int hidden =
-                shade == 2 ? 1
-                : shade == 0 ? (status >> 11) & 1
-                : 0;
+            Number(Value(68, "1"), out int on);
+            bool off = on == 0 || (status & 0x20000) != 0;
+            int hidden = _source < 1018 || off || shade == 2 ? (status >> 11) & 1 : 0;
             int icon = ((status >> 5) & 1) | (((status >> 6) & 1) << 1);
 
             made.Groups.Add(new Group(1001, "ACAD"));

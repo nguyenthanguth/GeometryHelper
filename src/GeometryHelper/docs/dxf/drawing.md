@@ -54,7 +54,8 @@ made.Save("new.dxf");
 - A 2D polyline is made a LWPOLYLINE with the same handle; one that is curve or spline fitted, or has extended data on
   a vertex, stays a POLYLINE, as do 3D polylines, meshes and polyface meshes.
 - Model space and paper space hold what `$MODEL_SPACE` and `$PAPER_SPACE` held, in the layouts Model and Layout1;
-  block names, the anonymous ones too, are kept.
+  block names, the anonymous ones too, are kept. Where an INSERT names `$MODEL_SPACE` or `$PAPER_SPACE`, an empty
+  ordinary block of that name is kept for it, as AutoCAD 2021 keeps one.
 - The header keeps what the file says; a variable R12 files leave out reads as AutoCAD 2021 gives it (`$TEXTSIZE` 0.2,
   `$MEASUREMENT` 0, `$INSUNITS` 0, limits 12 by 9).
 - A layer, linetype or application the entities name and no table holds is added; a text of a style not defined is
@@ -67,6 +68,16 @@ made.Save("new.dxf");
   block, and one without a measurement gets -1, both as AutoCAD 2021 does.
 - A handle above FFFFFFFF00000000 leaves no room for the handles a later version needs and throws `OverflowException`;
   `Recover` gives it a new one.
+
+Saving as R12 gives model space and paper space the names `$MODEL_SPACE` and `$PAPER_SPACE`. An ordinary block whose
+name comes to one of them (`$MODEL_SPACE`, as AutoCAD 2021's own R2018 of a drawing of R12 holds it, `$Model Space`) is
+left out with what it holds, as AutoCAD 2021 leaves it out, and an INSERT of it shows nothing: the save logs the block
+and how many entities went with it where it held any. A second block that comes to the name is numbered
+(`$MODEL_SPACE0`) and kept.
+
+A viewport saved as R12 has its hidden lines left out of a plot where flag `0x800` is set, and, from R2004 on for a
+viewport that is on, its shade plot (170) is hidden too. `HiddenLinesRemoved` and `ShadePlot` of a viewport set the two
+together.
 
 A drawing that AutoCAD 2021 would crash on or discard for what it lacks is saved with it put in: a file of a HEADER and one LINE in ENTITIES, which crashes AutoCAD, comes out with the six sections, the nine symbol tables, their records and the root dictionary, and opens there with the one LINE. The drawing in the memory is not changed, and a file AutoCAD opens is written byte for byte while nothing is changed, but for a `$HANDSEED` that is not past every handle, which is raised, and a file without version or HEADER, which is completed though AutoCAD may open it. A name AutoCAD does not take, such as `A/B`, gets no record: in the file saved what names it names layer `0`, `ByLayer` or `Standard`. `Save(path, version)` returns a sentence where something was put in. Only `Save` does this: `ToText` gives the drawing's own text, so a text written to a file by hand may lack what AutoCAD demands.
 

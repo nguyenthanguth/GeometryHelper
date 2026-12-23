@@ -277,26 +277,107 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Null(Value(Records(older, "VIEWPORT").Single(r => Value(r, "69")?.Trim() == "2"), "170"));
         }
 
-        [Theory]
-        [InlineData(false, DxfShadePlotType.AsDisplayed, false)]
-        [InlineData(true, DxfShadePlotType.AsDisplayed, true)]
-        [InlineData(false, DxfShadePlotType.Hidden, true)]
-        [InlineData(true, DxfShadePlotType.Hidden, true)]
-        [InlineData(true, DxfShadePlotType.Wireframe, false)]
-        [InlineData(true, DxfShadePlotType.Rendered, false)]
-        public void WhetherR12PlotsWithoutHiddenLinesFollowsTheShadePlot(bool flag, DxfShadePlotType shade, bool hidden)
+        // A drawing of a version with the only viewport's flag 0x800 of group 90 and its group 170 (none for null) as given,
+        // on or off (68 = 0 and flag 0x20000).
+        private static string WithViewport(string version, bool flag, int? shade, bool on)
         {
-            DxfDatabase db = Read(Viewport(0, 0)).ConvertR12("AC1032", out _);
-            DxfViewport viewport = OnlyViewport(db);
-            viewport.HiddenLinesRemoved = flag;
-            viewport.ShadePlot = shade;
+            byte[] up = Saved(Read(Viewport(0, 0, on: on ? 1 : 0)).ConvertR12(version, out _), version);
+            List<string> lines = Encoding.UTF8.GetString(up).Replace("\r\n", "\n").Split('\n').ToList();
+            int at = lines.IndexOf("VIEWPORT") + 1;
 
-            byte[] down = Saved(db, "AC1009");
+            while (lines[at].Trim() != "90")
+            {
+                at += 2;
+            }
+
+            int status = int.Parse(lines[at + 1], CultureInfo.InvariantCulture) & ~0x800;
+            lines[at + 1] = (status | (flag ? 0x800 : 0)).ToString(CultureInfo.InvariantCulture);
+
+            if (shade != null)
+            {
+                lines.InsertRange(at + 2, new[] { "170", shade.Value.ToString(CultureInfo.InvariantCulture) });
+            }
+
+            return string.Join("\n", lines);
+        }
+
+        // What AutoCAD 2021 writes into the MVIEW of R12 for each. A file of R2000 has no group 170: 0x800 says it. From
+        // R2004 on, a viewport that is on has its hidden lines left out where 0x800 is set and 170 is 2, one that is off where
+        // 0x800 is set.
+        [Theory]
+        [InlineData("AC1015", true, null, true, true)]
+        [InlineData("AC1015", false, null, true, false)]
+        [InlineData("AC1015", true, null, false, true)]
+        [InlineData("AC1018", true, 2, true, true)]
+        [InlineData("AC1018", true, null, true, false)]
+        [InlineData("AC1018", true, 0, true, false)]
+        [InlineData("AC1018", false, 2, true, false)]
+        [InlineData("AC1018", true, 0, false, true)]
+        [InlineData("AC1018", true, 1, false, true)]
+        [InlineData("AC1018", true, 3, false, true)]
+        [InlineData("AC1018", false, 2, false, false)]
+        [InlineData("AC1032", true, 2, true, true)]
+        [InlineData("AC1032", true, null, true, false)]
+        [InlineData("AC1032", true, 1, true, false)]
+        [InlineData("AC1032", true, 3, true, false)]
+        [InlineData("AC1032", false, 2, true, false)]
+        [InlineData("AC1032", true, null, false, true)]
+        public void TheHiddenPlotOfAViewportGoesIntoR12AsAutoCadWritesIt(
+            string version,
+            bool flag,
+            int? shade,
+            bool on,
+            bool hidden
+        )
+        {
+            byte[] down = Saved(Read(WithViewport(version, flag, shade, on)), "AC1009");
 
             Assert.Equal(hidden, OnlyViewport(Read(down)).HiddenLinesRemoved);
-            DxfViewport again = OnlyViewport(Read(down).ConvertR12("AC1032", out _));
-            Assert.Equal(hidden, again.HiddenLinesRemoved);
-            Assert.Equal(hidden ? DxfShadePlotType.Hidden : DxfShadePlotType.AsDisplayed, again.ShadePlot);
+        }
+
+        [Theory]
+        [InlineData("AC1032", true)]
+        [InlineData("AC1018", true)]
+        [InlineData("AC1015", true)]
+        [InlineData("AC1032", false)]
+        public void AViewportMadeHiddenByTheLibraryIsHiddenInR12(string version, bool on)
+        {
+            var db = new DxfDatabase(version);
+            var viewport = new DxfViewport();
+            db.PaperSpace.AppendEntity(viewport);
+            viewport.On = on;
+            viewport.HiddenLinesRemoved = true;
+
+            Assert.True(viewport.HiddenLinesRemoved);
+            Assert.Equal(
+                version == "AC1015" ? DxfShadePlotType.AsDisplayed : DxfShadePlotType.Hidden,
+                viewport.ShadePlot
+            );
+            Assert.True(OnlyViewport(Read(Saved(db, "AC1009"))).HiddenLinesRemoved);
+
+            viewport.HiddenLinesRemoved = false;
+
+            Assert.Equal(DxfShadePlotType.AsDisplayed, viewport.ShadePlot);
+            Assert.False(OnlyViewport(Read(Saved(db, "AC1009"))).HiddenLinesRemoved);
+        }
+
+        [Fact]
+        public void TheShadePlotAndTheFlagOfHiddenLinesGoTogether()
+        {
+            var db = new DxfDatabase("AC1032");
+            var viewport = new DxfViewport();
+            db.PaperSpace.AppendEntity(viewport);
+            viewport.On = true;
+
+            viewport.ShadePlot = DxfShadePlotType.Hidden;
+
+            Assert.True(viewport.HiddenLinesRemoved);
+            Assert.True(OnlyViewport(Read(Saved(db, "AC1009"))).HiddenLinesRemoved);
+
+            viewport.ShadePlot = DxfShadePlotType.Wireframe;
+
+            Assert.False(viewport.HiddenLinesRemoved);
+            Assert.False(OnlyViewport(Read(Saved(db, "AC1009"))).HiddenLinesRemoved);
         }
 
         // A DWG keeps whether a viewport is on in the flag 0x20000 of its status, not in group 68.
@@ -419,6 +500,122 @@ namespace GeometryHelper.UnitTest.Dxf
             source.WblockCloneObjects(new[] { copied }, target.ModelSpace);
 
             Assert.Equal(1, target.LayerTable["Nowhere"].ColorIndex);
+        }
+
+        // A drawing of R2018 with ordinary blocks beside the two spaces, their names replacing ZZ1, ZZ2 ... in the text, each
+        // with a line at y = 1, 2 ... and inserted in model space. The library takes no such name by its API: AutoCAD 2021's
+        // own R2018 of a drawing of R12 holds $MODEL_SPACE and $PAPER_SPACE so, empty.
+        private static string WithBlocks(params string[] names)
+        {
+            var db = new DxfDatabase("AC1032");
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 100, 0), new GeoPoint3(10, 100, 0)));
+
+            for (int i = 0; i < names.Length; i++)
+            {
+                var block = new DxfBlockTableRecord { Name = "ZZ" + (i + 1) };
+                db.BlockTable.Add(block);
+                block.AppendEntity(new DxfLine(new GeoPoint3(0, i + 1, 0), new GeoPoint3(10, i + 1, 0)));
+                db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(20 * i, 0, 0), block));
+            }
+
+            string text = db.ToText();
+
+            for (int i = 0; i < names.Length; i++)
+            {
+                text = text.Replace("ZZ" + (i + 1), names[i]);
+            }
+
+            return text;
+        }
+
+        // Each BLOCK of a text with the y of each line it holds.
+        private static List<string> Blocks(byte[] file)
+        {
+            string[] lines = Encoding.UTF8.GetString(file).Replace("\r\n", "\n").Split('\n');
+            var blocks = new List<string>();
+            string type = null;
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                string code = lines[i].Trim();
+
+                if (code == "0")
+                {
+                    type = lines[i + 1];
+
+                    if (type == "BLOCK")
+                    {
+                        blocks.Add(string.Empty);
+                    }
+                    else if (type == "ENDSEC" && blocks.Count > 0)
+                    {
+                        break;
+                    }
+                }
+                else if (type == "BLOCK" && code == "2")
+                {
+                    blocks[blocks.Count - 1] = lines[i + 1];
+                }
+                else if (type == "LINE" && code == "20" && blocks.Count > 0)
+                {
+                    blocks[blocks.Count - 1] += " " + double.Parse(lines[i + 1], CultureInfo.InvariantCulture);
+                }
+            }
+
+            return blocks;
+        }
+
+        private static IEnumerable<string> Inserts(byte[] file) => Records(file, "INSERT").Select(r => Value(r, "2"));
+
+        // AutoCAD 2021 discards a file of R12 with two blocks of one name. It leaves out the ordinary block whose name comes to
+        // that of a space, with what it holds, and its INSERT names the space's.
+        [Theory]
+        [InlineData("$MODEL_SPACE", "$PAPER_SPACE")]
+        [InlineData("$Model_Space", "$paper_space")]
+        [InlineData("$Model Space", "$PAPER{SPACE")]
+        public void ABlockOfTheNameOfASpaceIsLeftOutOfR12(string model, string paper)
+        {
+            var said = new List<string>();
+
+            byte[] saved = Encoding.UTF8.GetBytes(DxfVersionConverter.Convert(WithBlocks(model, paper), 1009, said));
+
+            Assert.Equal(new[] { "$MODEL_SPACE", "$PAPER_SPACE" }, Blocks(saved));
+            Assert.Equal(new[] { "$MODEL_SPACE", "$PAPER_SPACE" }, Inserts(saved));
+            Assert.Single(said, s => s.Contains(model) && s.Contains("1 entity"));
+            Assert.Single(said, s => s.Contains(paper) && s.Contains("1 entity"));
+        }
+
+        // Where a block is of the name already, one that only comes to it is numbered and kept, as AutoCAD 2021 keeps it.
+        [Fact]
+        public void ABlockThatComesToTheNameOfASpaceAfterAnotherIsNumbered()
+        {
+            byte[] saved = Saved(Read(WithBlocks("$Model Space", "$MODEL_SPACE")), "AC1009");
+
+            Assert.Equal(new[] { "$MODEL_SPACE", "$PAPER_SPACE", "$MODEL_SPACE0 1" }, Blocks(saved));
+            Assert.Equal(new[] { "$MODEL_SPACE0", "$MODEL_SPACE" }, Inserts(saved));
+        }
+
+        // AutoCAD 2021 keeps an ordinary block of the name, empty, for an INSERT of R12 that names a space, and its AUDIT finds
+        // "BTR Id invalid" where the block is not there.
+        [Fact]
+        public void AnInsertOfASpaceInR12NamesABlockThatIsThere()
+        {
+            byte[] old = Saved(Read(WithBlocks("$MODEL_SPACE", "$PAPER_SPACE")), "AC1009");
+
+            byte[] up = Saved(Read(old).ConvertR12("AC1032", out _), "AC1032");
+
+            List<string> blocks = Blocks(up);
+            Assert.Contains("$MODEL_SPACE", blocks);
+            Assert.Contains("$PAPER_SPACE", blocks);
+            Assert.Contains(Records(up, "BLOCK_RECORD"), r => Value(r, "2") == "$MODEL_SPACE");
+            Assert.Equal(new[] { "$MODEL_SPACE", "$PAPER_SPACE" }, Inserts(up));
+
+            // With no INSERT of them the spaces' blocks are the spaces alone, as before.
+            byte[] empty = Saved(
+                Read(Saved(new DxfDatabase("AC1032"), "AC1009")).ConvertR12("AC1032", out _),
+                "AC1032"
+            );
+            Assert.DoesNotContain("$MODEL_SPACE", Blocks(empty));
         }
     }
 }
