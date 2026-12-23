@@ -269,10 +269,64 @@ namespace GeometryHelper.Dxf
             state.Name = to.Trim();
             Write(model);
 
+            // The lookup tables take the new name, its case too.
+            if (!string.Equals(was, state.Name, StringComparison.Ordinal))
+            {
+                RenameInLookups(block, was, state.Name);
+            }
+
             // AutoCAD 2021 sends an INSERT that showed the renamed state to the first one (measured in BEDIT and BSAVE).
             if (!string.Equals(was, state.Name, StringComparison.OrdinalIgnoreCase))
             {
                 DxfDynamicProperties.Restate(block, was, model.States[0].Name);
+            }
+        }
+
+        /// <summary>Writes the new name of a state in the cells of the lookup tables that name it.</summary>
+        private static void RenameInLookups(DxfBlockTableRecord block, string was, string now)
+        {
+            foreach (DxfBlockElement action in DxfBlockAuthoring.Elements(block))
+            {
+                if (action.Kind != DxfBlockElementKind.LookupAction)
+                {
+                    continue;
+                }
+
+                DxfBlockLookupGrid grid;
+
+                try
+                {
+                    grid = DxfDynamicBlockWriter.LookupGridOf(action);
+                }
+                catch (ArgumentException)
+                {
+                    // A table that cannot be read whole is left as it is.
+                    continue;
+                }
+
+                bool changed = false;
+
+                for (int c = 0; c < grid.Columns.Count; c++)
+                {
+                    if (grid.Columns[c].Connection != "VisibilityState")
+                    {
+                        continue;
+                    }
+
+                    foreach (string[] row in grid.Rows)
+                    {
+                        if (string.Equals(row[c].Trim(), was, StringComparison.OrdinalIgnoreCase))
+                        {
+                            row[c] = now;
+                            changed = true;
+                        }
+                    }
+                }
+
+                if (changed)
+                {
+                    DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+                }
             }
         }
 
@@ -448,6 +502,25 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Whether an entity is construction geometry of its block (AutoCAD's BCONSTRUCTION): extended data ACAD_BCONSTRUCTION
+        /// with a 1070 of 1. It stays invisible whatever a visibility state says.
+        /// </summary>
+        internal static bool IsConstruction(DxfEntity entity)
+        {
+            IReadOnlyList<DxfTypedValue> data = entity.GetXDataForApplication("ACAD_BCONSTRUCTION");
+
+            foreach (DxfTypedValue group in data ?? new DxfTypedValue[0])
+            {
+                if (group.TypeCode == 1070 && group.Value?.Trim() == "1")
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Keeps the block in the state its first state shows, as AutoCAD keeps it: a governed entity the first state does not show
         /// is made invisible and the rest visible.
         /// </summary>
@@ -466,7 +539,7 @@ namespace GeometryHelper.Dxf
             {
                 if (Has(model.Governed, entity.Handle))
                 {
-                    bool shown = Has(first, entity.Handle);
+                    bool shown = Has(first, entity.Handle) && !IsConstruction(entity);
 
                     if (entity.Visible != shown)
                     {

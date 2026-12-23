@@ -884,8 +884,8 @@ namespace GeometryHelper.Dxf
             /// <summary>The number of columns the table says it has (93); 0 where it says none.</summary>
             internal int Width { get; set; }
 
-            /// <summary>Whether the table holds what it says: rows and columns, a description for each column, and a cell for each row of each.</summary>
-            internal bool IsWhole => Rows > 0 && Width > 0 && Width == Columns.Count && Cells.Count == Rows * Width;
+            /// <summary>Whether the table holds what it says: a description for each column, and a cell for each row of each; a table of no rows too.</summary>
+            internal bool IsWhole => Width == Columns.Count && Cells.Count == Rows * Width;
         }
 
         /// <summary>
@@ -992,6 +992,23 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // A parameter no lookup action is added to shows an empty text, read only, as AutoCAD 2021 gave Spare.
+            if (table == null && id != null)
+            {
+                properties.Add(
+                    new DxfDynamicBlockReferenceProperty(
+                        Name(own, 303),
+                        Words(own, 304),
+                        string.Empty,
+                        5,
+                        DxfDynamicBlockReferencePropertyUnitsType.NoUnits,
+                        true,
+                        None
+                    )
+                );
+                return;
+            }
+
             if (
                 table == null
                 || id == null
@@ -1033,7 +1050,7 @@ namespace GeometryHelper.Dxf
                 ?? (
                     inputs ? Matched(cells, columns, width, column, nodes, saved) ?? unmatched
                     : allowed.Count > 0 ? (string)allowed[0]
-                    : string.Empty
+                    : unmatched
                 );
 
             bool readOnly = !columns[column].ReverseLookup;
@@ -1144,6 +1161,18 @@ namespace GeometryHelper.Dxf
                     inputs.Add(new KeyValuePair<int, double>(c, (double)turned[0].Value));
                     angles.Add(c);
                 }
+                else if (parameter?.Type == "BLOCKFLIPPARAMETER" && connection == "UpdatedFlip")
+                {
+                    var flipped = new List<DxfDynamicBlockReferenceProperty>();
+                    Flip(parameter.Groups, cache, flipped);
+
+                    if (flipped.Count == 0)
+                    {
+                        return null;
+                    }
+
+                    inputs.Add(new KeyValuePair<int, double>(c, Convert.ToDouble(flipped[0].Value)));
+                }
                 else if (parameter?.Type == "BLOCKVISIBILITYPARAMETER" && connection == "VisibilityState")
                 {
                     var shown = new List<DxfDynamicBlockReferenceProperty>();
@@ -1178,9 +1207,11 @@ namespace GeometryHelper.Dxf
             {
                 if (
                     inputs.TrueForAll(i =>
-                        Number(cells[row + i.Key], out double cell)
-                        && Math.Abs(cell - i.Value)
-                            <= (angles.Contains(i.Key) ? Tolerance.Default.EqualVector : Tolerance.Default.EqualPoint)
+                        DxfBlockLookupGridColumn.Holds(
+                            cells[row + i.Key],
+                            i.Value,
+                            angles.Contains(i.Key) ? Tolerance.Default.EqualVector : Tolerance.Default.EqualPoint
+                        )
                     ) && states.TrueForAll(s => string.Equals(cells[row + s.Key], s.Value, StringComparison.Ordinal))
                 )
                 {

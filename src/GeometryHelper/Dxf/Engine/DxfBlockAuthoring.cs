@@ -709,6 +709,17 @@ namespace GeometryHelper.Dxf
 
         // ----- editing in place -----
 
+        /// <summary>Sets the labels of the two states of a flip parameter (307 not flipped, 308 flipped), as its Properties rows name them.</summary>
+        internal static void SetFlipLabels(DxfBlockElement flip, string notFlipped, string flipped)
+        {
+            Set(flip.Item, "AcDbBlockFlipParameter", 307, notFlipped);
+            Set(flip.Item, "AcDbBlockFlipParameter", 308, flipped);
+        }
+
+        /// <summary>Names the lookup action of a lookup parameter by its node's id (94); -1 for none.</summary>
+        internal static void SetLookupAction(DxfBlockElement parameter, int action) =>
+            Set(parameter.Item, "AcDbBlockLookUpParameter", 94, action.ToString(CultureInfo.InvariantCulture));
+
         /// <summary>Where a group of a code stands among the groups of an object, counted as the file counts them, in the subclass of a marker; -1 where it has none.</summary>
         private static int IndexOf(DxfItem item, string marker, int code, int occurrence = 0)
         {

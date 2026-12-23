@@ -2267,11 +2267,12 @@ namespace GeometryHelper.Dxf
         /// moved, a MULTILEADER or an ACAD_TABLE under a placing it does not hold; and the entities of a DWG kept as it held
         /// them. An INSERT that stays one keeps what its block has. An entity that makes nothing for having nothing to show, as
         /// an empty TEXT, is not counted. Empty where exploding loses nothing. An explode is made and thrown away where the
-        /// block, or one it places, holds anything that could be lost.
+        /// block, or one it places, holds anything that could be lost. A test given leaves out of the count the entities of the
+        /// block it turns down, as <see cref="ExplodeKeeping"/> leaves them out of the pieces.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown as <see cref="Explode"/> throws it.</exception>
         /// <exception cref="InvalidOperationException">Thrown as <see cref="Explode"/> throws it.</exception>
-        internal SortedDictionary<string, int> LostByExplode()
+        internal SortedDictionary<string, int> LostByExplode(Func<DxfEntity, GeoTransform3, bool> keep = null)
         {
             var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
 
@@ -2281,7 +2282,7 @@ namespace GeometryHelper.Dxf
             }
 
             var lost = new List<string>();
-            Parts(Item.File, 0, null, lost);
+            Parts(Item.File, 0, keep, lost);
 
             foreach (string name in lost)
             {

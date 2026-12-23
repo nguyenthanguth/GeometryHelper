@@ -6,7 +6,7 @@ namespace GeometryHelper.Dxf
     /// <summary>
     /// A row of the table of a lookup parameter of a dynamic block, AutoCAD's row of its Lookup Table: the label the lookup
     /// property shows, and the value of each input column of the table, in the order of the columns. See
-    /// <see cref="DxfBlockTableRecord.AddLookupParameter"/>.
+    /// <see cref="DxfBlockTableRecord.AddLookupParameter(string, string, Geometry.GeoPoint3, System.Collections.Generic.IEnumerable{DxfBlockLookupInput}, System.Collections.Generic.IEnumerable{DxfBlockLookupRow})"/>.
     /// </summary>
     /// <remarks>
     /// <c>new DxfBlockLookupRow("Large", 200, 80)</c>, in a table of the columns Width and Height, sets Width to 200 and Height
