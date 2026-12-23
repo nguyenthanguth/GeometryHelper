@@ -1078,6 +1078,45 @@ namespace GeometryHelper.Dwg
             WriteOwnedHandles(OwnedEntities());
         }
 
+        /// <summary>
+        /// Fills <paramref name="ids"/> from the XRECORD <c>VERTEXIDENTIFIER</c> of the polyline's extension dictionary
+        /// (<c>ACAD_XREC_ROUNDTRIP</c>): the count of the numbers, itself one, then each identifier, as bytes. False where
+        /// there is none for as many vertices.
+        /// </summary>
+        private bool RoundTripVertexIds(List<int> ids)
+        {
+            DwgRecord record = FindExtensionDictionaryEntry(_record, "ACAD_XREC_ROUNDTRIP");
+
+            if (record == null || !record.Body.Exists(g => g.Key == 102 && g.Value.Trim() == "VERTEXIDENTIFIER"))
+            {
+                return false;
+            }
+
+            var bytes = new List<byte>();
+
+            foreach (KeyValuePair<int, string> group in record.Body)
+            {
+                if (group.Key == 310)
+                {
+                    bytes.AddRange(Unhex(group.Value.Trim()));
+                }
+            }
+
+            if (bytes.Count != (ids.Count + 1) * 4)
+            {
+                return false;
+            }
+
+            byte[] held = bytes.ToArray();
+
+            for (int i = 0; i < ids.Count; i++)
+            {
+                ids[i] = BitConverter.ToInt32(held, (i + 1) * 4);
+            }
+
+            return true;
+        }
+
         private void WriteLwPolyline()
         {
             DwgGroups polyline = _record.Of("AcDbPolyline");
@@ -1123,6 +1162,13 @@ namespace GeometryHelper.Dwg
                         anyBulge |= bulges[bulges.Count - 1] != 0.0;
                         break;
                 }
+            }
+
+            // A polyline of a drawing of R2000 to R2007 keeps its vertex ids in a record, which the dependencies on its edges
+            // need back where the file has room for them.
+            if (R2010Plus && !anyId)
+            {
+                anyId = RoundTripVertexIds(ids);
             }
 
             double width = polyline.Double(43);

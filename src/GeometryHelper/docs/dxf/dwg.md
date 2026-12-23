@@ -311,7 +311,12 @@ drawing in the memory: it is not drawn, selected or erased. A layer, linetype or
 object names (its layer, linetype, material and plot style, the styles, blocks and applications its own data and its
 extended data name) is in use: it is not erased or purged while the block that owns the entity is there, and a block or a
 layout erased takes it. Its place in the draw order stays where other entities are moved: it follows the entity it followed.
-A surface comes back without its associativity. A dynamic block's anonymous copy, made when a reference's properties are
+A surface read from a DWG keeps its associativity where the drawing is written as a DWG of the version read, or of R2013
+or R2018 for one of the two: the actions, parameters and dependencies the DXF does not hold are written back from their
+bytes, and the dictionary entries that name them with them (the surfaces of a drawing of AutoCAD 2000 to 2018 written
+so: nothing left out, `AUDIT` finds 0 errors, and a source curve scaled changes the surfaces as in the original). Saved
+as DXF, read from a DXF, or written as a DWG of another version, a surface comes without its associativity, and `leftOut`
+of the DWG writer names the records that were not written. A dynamic block's anonymous copy, made when a reference's properties are
 changed, holds none of those of the dynamic block.
 
 Every entity that is not read is named where the drawing is saved without it, with its count: in `leftOut` of the DWG
@@ -622,7 +627,15 @@ and 25 dimensions of Architectural - Metric, each record equal to AutoCAD's own 
 samples with a dynamic block), and the writer keeps the groups where the drawing holds either record: in the first files the groups were
 left out where there was none, and with them the evaluation graph and the 60 dependencies of the Mechanical samples, which have no
 vertex identifiers but 56 and 12 dimensions of constraints. A drawing that holds neither, as the text of R2010 given to the writer
-as it is does, has its groups left out as before. The 167 drawings of AutoCAD 2021's samples and of the tests, each written as R2007
+as it is does, has the groups of its blocks left out as before.
+
+The groups, variables and dependencies of constraints and dimension associations in model or paper space are written in
+every version, R2000 and R2004 included, as AutoCAD writes them: there a parameter set to another value moves the
+geometry and an associative dimension follows it. A polyline one of them holds keeps its vertex identifiers in
+`VERTEXIDENTIFIER` in a DXF or DWG of R2000 and R2004 as well (in model space and every paper space), and a DWG of R2010 or later takes them back from it. Arrays along lines, arcs,
+ellipses, splines and polylines keep their actions in every version: drawings of arrays written as DWG of R2000 to R2018,
+from DXF and from DWG, have their items changed by `ARRAYEDIT` as in AutoCAD's own file. The history of a solid is still
+left out of a drawing read from a DXF. The 167 drawings of AutoCAD 2021's samples and of the tests, each written as R2007
 and opened in AutoCAD 2021 with `AUDIT`: all 167 open, 160 with 0 errors, the other 7 with the errors of their originals (24, 24, 2,
 2, 32, 32 and 10), and the 4 tables that had 6 each have none; the files of R2000, R2013 and R2018 are the same bytes as before
 (501 of 501).
@@ -812,6 +825,10 @@ with it. A record that has no handle (a DXF of AutoCAD 12 has none) cannot be na
 way, counted under its type. Left out so far: a REGION, 3DSOLID or BODY
 of a SAT whose records the grammars do not place, and of R2000 one that is not ACIS 4.00 (see below), a SHAPE
 given by its name, and the surfaces. A new drawing of AutoCAD 2018 is written whole: nothing of it is left out.
+
+The text style of a file of shapes has no name in the DXF read of a DWG, as in AutoCAD's own DXF: the style of a
+reference's file of shapes is stored as `SHAPE|REF`, and AutoCAD refused a DXF that said so (`Invalid textstyle name for
+shapeFile`).
 
 A SHAPE is written where its DXF gives its number: under group 70, as the reader gives a shape whose file of shapes it
 does not find, or as the name, `2 130`. A name is not looked up, and a SHAPE given by its name alone, as AutoCAD's DXF
@@ -1024,7 +1041,7 @@ R2018, which AutoCAD 2021 reads from every version. Where a record is left out o
 going before R2013), a pointer to it becomes 0 in the data of the records AutoCAD reads by the place of their groups (the
 associative records, the parameters and actions of a dynamic block, a dimension association, an xrecord, the history of a
 solid) and in extended data (1005), and is taken away elsewhere, as before. A DWG holds of these records only those the
-library writes: the surfaces' actions are not among them, and before R2010 nor are the groups of constraints.
+library writes, or those kept from a DWG of that version: the actions of surfaces read from a DXF are not among them.
 
 A concentric constraint (`AcConcentricConstraint`), an ellipse (`AcConstrainedEllipse`) and an ellipse with its end points
 (`AcConstrainedBoundedEllipse`) are known as the other nodes are, in the DXF and in the DWG. A concentric constraint holds what a tangent one

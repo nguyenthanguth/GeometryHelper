@@ -277,16 +277,25 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// An ACDBASSOCPERSSUBENTMANAGER: its whole numbers (90) in their order, then its yes or no (290), as its DXF gives
-        /// them; where the DXF gives a count of 0 and no identifiers, none are written.
+        /// An ACDBASSOCPERSSUBENTMANAGER: its whole numbers (90) and reals (40) in their order, then its yes or no (290), as
+        /// its DXF gives them; where the DXF gives a count of 0 and no identifiers, none are written.
         /// </summary>
         private void WriteAssocPersSubentManager()
         {
             DwgGroups manager = _record.Of("AcDbAssocPersSubentManager");
 
-            foreach (string value in manager.Each(90))
+            // A trimmed surface keeps two reals among the numbers: a file without them is refused by AutoCAD 2021
+            // (ErrorStatus=53).
+            foreach (KeyValuePair<int, string> group in manager.All)
             {
-                _data.BitLong(DwgRecord.Int(value));
+                if (group.Key == 90)
+                {
+                    _data.BitLong(DwgRecord.Int(group.Value));
+                }
+                else if (group.Key == 40)
+                {
+                    _data.BitDouble(DwgRecord.Double(group.Value));
+                }
             }
 
             _data.Bit(manager.Int(290) != 0);
