@@ -1030,12 +1030,19 @@ namespace GeometryHelper.Dxf
         /// and held by an action) are made anew from it as the new block holds it, their words kept: their place, height,
         /// rotation, colour and the rest are the definition's again, whatever the user gave them, and an ATTDEF added or erased
         /// makes or takes away none; the others are left as they were (plugin GhFm2f, a panel whose TAG ATTDEF was taller, turned
-        /// and moved, and whose NOTE ATTDEF was moved and made oblique).
+        /// and moved, and whose NOTE ATTDEF was moved and made oblique). The entities added since the block was made dynamic
+        /// are tagged first, as AutoCAD's Block Editor tags them when it saves: AutoCAD 2021 opens a block with an entity left
+        /// untagged, but a property set there then no longer draws it anew.
         /// </summary>
         /// <returns>The names of the anonymous blocks made, in the order of the table of those they take the place of.</returns>
         /// <exception cref="NotSupportedException">Thrown when the block is one the library does not work out.</exception>
         internal static List<string> UpdateAnonymous(DxfBlockTableRecord dynamic)
         {
+            if (dynamic.IsDynamicBlock)
+            {
+                DxfDynamicBlockWriter.Tag(dynamic);
+            }
+
             var made = new List<string>();
             IReadOnlyList<DxfBlockTableRecord> anonymousBlocks = dynamic.GetAnonymousBlocks();
             var placing = new Dictionary<string, List<DxfBlockReference>>(StringComparer.OrdinalIgnoreCase);

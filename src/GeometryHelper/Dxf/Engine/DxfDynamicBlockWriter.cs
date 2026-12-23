@@ -2065,6 +2065,9 @@ namespace GeometryHelper.Dxf
 
         private static string Int(int value) => value.ToString(CultureInfo.InvariantCulture);
 
+        /// <summary>Tags the entities of a dynamic block that have no tag of their own, as AutoCAD's Block Editor does when it saves.</summary>
+        internal static void Tag(DxfBlockTableRecord block) => Graph.Tag(block);
+
         /// <summary>
         /// The evaluation graph of a dynamic block, its nodes and edges as its record holds them, to which nodes and edges are
         /// added and the record written anew: the four links of each node (its first and last edge in, its first and last edge
@@ -2160,18 +2163,30 @@ namespace GeometryHelper.Dxf
             /// <summary>
             /// The extended data of the dynamic block on its BLOCK_RECORD, and a tag on each of its entities that has none: the
             /// application AcDbBlockRepETag with 1070 1, the tag (1071) and the entity's own handle (1005), as AutoCAD tags them;
-            /// the record's 1071 the tag after the last.
+            /// the record's 1071 the tag after the last. A copy that still holds the tag of the entity it was copied from is
+            /// given one of its own.
             /// </summary>
-            private static void Tag(DxfBlockTableRecord block)
+            internal static void Tag(DxfBlockTableRecord block)
             {
                 int next = Tagged(block.GetXDataForApplication("AcDbBlockRepETag"));
                 var untagged = new List<DxfEntity>();
+                var own = new HashSet<int>();
 
                 foreach (DxfEntity entity in block)
                 {
                     IReadOnlyList<DxfTypedValue> tag = entity.GetXDataForApplication("AcDbBlockRepETag");
 
-                    if (tag == null)
+                    if (tag != null && HoldsHandle(tag, entity.Handle))
+                    {
+                        own.Add(Tagged(tag));
+                    }
+                }
+
+                foreach (DxfEntity entity in block)
+                {
+                    IReadOnlyList<DxfTypedValue> tag = entity.GetXDataForApplication("AcDbBlockRepETag");
+
+                    if (tag == null || !HoldsHandle(tag, entity.Handle) && !own.Add(Tagged(tag)))
                     {
                         untagged.Add(entity);
                     }
@@ -2215,6 +2230,11 @@ namespace GeometryHelper.Dxf
                 data.Add(new DxfTypedValue(1070, "1"));
                 data.Add(new DxfTypedValue(1071, Int(next)));
                 block.WriteXData(data, false);
+            }
+
+            private static bool HoldsHandle(IReadOnlyList<DxfTypedValue> tag, string handle)
+            {
+                return tag.Any(g => g.TypeCode == 1005 && DxfDatabase.SameHandle(g.Value?.Trim(), handle));
             }
 
             /// <summary>The tag of an application's data of AcDbBlockRepETag (its 1071); nought where it has none.</summary>
