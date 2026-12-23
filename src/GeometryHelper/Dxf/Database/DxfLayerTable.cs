@@ -1024,6 +1024,22 @@ namespace GeometryHelper.Dxf
             Item.File.RemoveTableRecord(Item, "LAYER");
         }
 
+        /// <summary>
+        /// Erases a layer whose entities are gone or moved, as AutoCAD's LAYDEL and LAYMRG do: as <see cref="Erase"/>, but a
+        /// layer that only what is kept of a DWG names, as a layer named in extended data, goes too.
+        /// </summary>
+        internal void EraseEmptied()
+        {
+            CheckErasable();
+
+            if (Item.File.PointedAtByRecords(Handle) || FrozenByName())
+            {
+                throw Pointed();
+            }
+
+            Item.File.RemoveTableRecord(Item, "LAYER");
+        }
+
         /// <summary>The refusals of <see cref="Erase"/> that need no reading of the objects of the file: a layer in no file or erased already, one AutoCAD keeps, one an entity is on.</summary>
         internal void CheckErasable()
         {

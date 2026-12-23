@@ -2260,6 +2260,79 @@ namespace GeometryHelper.Dxf
             return Parts(Item.File, 0, keep).AsReadOnly();
         }
 
+        /// <summary>
+        /// What exploding would leave out, counted by DXF name: the entities that cannot be placed as the INSERT places its
+        /// block, such as a 3DSOLID, a SHAPE or a REGION in a block scaled more one way than another, and the entities of a
+        /// DWG the library does not read, in the block and in the blocks of it that are exploded in their turn; an INSERT that
+        /// stays one keeps what its block has. Empty where exploding loses nothing. An explode is made and thrown away where
+        /// the block, or one it places, holds anything that could be lost.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown as <see cref="Explode"/> throws it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown as <see cref="Explode"/> throws it.</exception>
+        internal SortedDictionary<string, int> LostByExplode()
+        {
+            var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+            if (!MayLose(TryBlockToExplode(Item.File), new HashSet<string>(StringComparer.OrdinalIgnoreCase)))
+            {
+                return counts;
+            }
+
+            var lost = new List<string>();
+            Parts(Item.File, 0, null, lost);
+
+            foreach (string name in lost)
+            {
+                counts.TryGetValue(name, out int count);
+                counts[name] = count + 1;
+            }
+
+            return counts;
+        }
+
+        // The solids, the shapes and the surfaces: what an explode cannot place is lost with them.
+        private static readonly HashSet<string> Solids = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "3DSOLID",
+            "BODY",
+            "REGION",
+            "SHAPE",
+            "SURFACE",
+            "PLANESURFACE",
+            "EXTRUDEDSURFACE",
+            "LOFTEDSURFACE",
+            "REVOLVEDSURFACE",
+            "SWEPTSURFACE",
+            "NURBSURFACE",
+        };
+
+        // Whether the block, or one it places, holds what an explode can leave out.
+        private static bool MayLose(DxfBlockTableRecord block, HashSet<string> seen)
+        {
+            if (block == null || !seen.Add(block.Name))
+            {
+                return false;
+            }
+
+            if (block.Item.File.UnreadEntityNames(block.Handle) != null)
+            {
+                return true;
+            }
+
+            foreach (DxfEntity entity in block)
+            {
+                if (
+                    Solids.Contains(entity.Item.Type)
+                    || entity is DxfBlockReference nested && MayLose(nested.TryBlockToExplode(nested.Item.File), seen)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>The entities of the block placed in every cell the INSERT has, as a box is measured round them: those of its one cell, a MINSERT's of each.</summary>
         private protected virtual IReadOnlyList<DxfEntity> EveryCell() => FirstCell();
 
@@ -3078,7 +3151,12 @@ namespace GeometryHelper.Dxf
         /// The entities of the INSERT's block placed where it puts them, its ATTDEFs among them, as <see cref="Explode"/> gives
         /// them: its block found in a file where the INSERT is a copy in none.
         /// </summary>
-        private List<DxfEntity> Parts(DxfFile file, int depth, Func<DxfEntity, GeoTransform3, bool> keep = null)
+        private List<DxfEntity> Parts(
+            DxfFile file,
+            int depth,
+            Func<DxfEntity, GeoTransform3, bool> keep = null,
+            List<string> lost = null
+        )
         {
             DxfBlockTableRecord block = BlockToExplode(file);
             var parts = new List<DxfEntity>();
@@ -3097,7 +3175,8 @@ namespace GeometryHelper.Dxf
 
             // The entities a test left out count as the block holds them, so that a nest the bound refuses is refused as it is by Explode.
             walk?.Spend(left);
-            PlaceParts(entities, block.Origin, file ?? block.File, depth, parts, walk);
+            lost?.AddRange(block.Item.File.UnreadEntityNames(block.Handle) ?? new List<string>());
+            PlaceParts(entities, block.Origin, file ?? block.File, depth, parts, walk, lost);
             return parts;
         }
 
@@ -3135,7 +3214,8 @@ namespace GeometryHelper.Dxf
             DxfFile file,
             int depth,
             List<DxfEntity> into,
-            Walk walk = null
+            Walk walk = null,
+            List<string> lost = null
         )
         {
             GeoTransform3 placing = PlacedFrom(origin);
@@ -3229,7 +3309,7 @@ namespace GeometryHelper.Dxf
 
                 if (slot is IReadOnlyList<DxfEntity> parts)
                 {
-                    PlaceParts(parts, origin, file, depth + 1, into);
+                    PlaceParts(parts, origin, file, depth + 1, into, lost: lost);
                     continue;
                 }
 
@@ -3237,9 +3317,11 @@ namespace GeometryHelper.Dxf
 
                 if (at < 0)
                 {
-                    PlaceShearedNested(exploded[~at], placing, origin, file, depth + 1, into);
+                    PlaceShearedNested(exploded[~at], placing, origin, file, depth + 1, into, lost);
                     continue;
                 }
+
+                int before = into.Count;
 
                 foreach (DxfShape shape in shapes[at])
                 {
@@ -3249,6 +3331,12 @@ namespace GeometryHelper.Dxf
                     {
                         into.Add(part);
                     }
+                }
+
+                // What else makes nothing, as an empty TEXT, has nothing to lose.
+                if (into.Count == before && Solids.Contains(pending[at].Item.Type))
+                {
+                    lost?.Add(pending[at].Item.Type);
                 }
             }
         }
@@ -3290,10 +3378,12 @@ namespace GeometryHelper.Dxf
             GeoPoint3 outerOrigin,
             DxfFile file,
             int depth,
-            List<DxfEntity> into
+            List<DxfEntity> into,
+            List<string> lost
         )
         {
             DxfBlockTableRecord innerBlock = nested.BlockToExplode(file);
+            lost?.AddRange(innerBlock.Item.File.UnreadEntityNames(innerBlock.Handle) ?? new List<string>());
             DxfFile innerFile = file ?? innerBlock.File;
             GeoTransform3 placed = nested.PlacedFrom(innerBlock.Origin);
 
@@ -3313,7 +3403,7 @@ namespace GeometryHelper.Dxf
                     }
 
                     var innerParts = new List<DxfEntity>();
-                    nested.PlaceParts(others, innerBlock.Origin, innerFile, depth, innerParts);
+                    nested.PlaceParts(others, innerBlock.Origin, innerFile, depth, innerParts, lost: lost);
 
                     if (moved)
                     {
@@ -3323,7 +3413,7 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
-                    PlaceParts(innerParts, outerOrigin, file, depth, into);
+                    PlaceParts(innerParts, outerOrigin, file, depth, into, lost: lost);
                     others.Clear();
                 }
 

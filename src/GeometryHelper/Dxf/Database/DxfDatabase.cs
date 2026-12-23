@@ -349,6 +349,28 @@ namespace GeometryHelper.Dxf
             ChangeUnread(raw => raw.Entity != null && raw.Owner == owner ? null : raw);
         }
 
+        /// <summary>
+        /// Gives a block the entities not read of another whose entities it takes, as when a layout takes the block of another:
+        /// those it had go with what it held.
+        /// </summary>
+        internal void MoveUnreadOf(DxfBlockTableRecord from, DxfBlockTableRecord to)
+        {
+            ulong source = Convert.ToUInt64(from.Handle, 16);
+            ulong target = Convert.ToUInt64(to.Handle, 16);
+
+            if (source == target)
+            {
+                return;
+            }
+
+            ChangeUnread(raw =>
+                raw.Entity == null ? raw
+                : raw.Owner == source ? raw.OwnedBy(target)
+                : raw.Owner == target ? null
+                : raw
+            );
+        }
+
         /// <summary>Drops the entities not read that are on the layer, as AutoCAD's LAYDEL erases what is on it.</summary>
         internal void DropUnreadOnLayer(string layer)
         {

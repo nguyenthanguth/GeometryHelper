@@ -52,6 +52,14 @@ namespace GeometryHelper.Dwg
         /// </summary>
         public DwgRawEntity Entity;
 
+        /// <summary>The same object owned by another record, as an entity that goes to another block.</summary>
+        internal DwgRawObject OwnedBy(ulong owner)
+        {
+            var copy = (DwgRawObject)MemberwiseClone();
+            copy.Owner = owner;
+            return copy;
+        }
+
         /// <summary>The same entity on the layer of the handle <paramref name="layer"/>, everything else shared.</summary>
         public DwgRawObject OnLayer(ulong layer)
         {

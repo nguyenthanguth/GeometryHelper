@@ -23,6 +23,8 @@ namespace GeometryHelper.Dxf
                 _rawObjects = value;
                 _skippedNotKept = null;
                 _unreadUses = null;
+                _unreadNamed = null;
+                _unreadLayers = null;
                 _layersDrawnOnAt = -1;
             }
         }
@@ -65,6 +67,73 @@ namespace GeometryHelper.Dxf
 
         private HashSet<ulong> _unreadUses;
         private int _unreadUsesAt = -1;
+
+        // What the whole list names and the layers its entities are on, whoever owns them: made once for a list, which is
+        // never changed in place.
+        private HashSet<ulong> _unreadNamed;
+        private HashSet<ulong> _unreadLayers;
+
+        /// <summary>
+        /// Whether anything kept names the handle, its owner there or not: what <see cref="UnreadUses"/> can hold. It reads
+        /// nothing of the file, so that a question asked of thousands of records, one erased after another, walks no records.
+        /// </summary>
+        internal bool NamedByUnread(ulong handle)
+        {
+            if (_rawObjects == null)
+            {
+                return false;
+            }
+
+            if (_unreadNamed == null)
+            {
+                var named = new HashSet<ulong>();
+
+                foreach (Dwg.DwgRawObject kept in _rawObjects)
+                {
+                    kept.AddNamedHandles(named);
+                }
+
+                named.Remove(0);
+                _unreadNamed = named;
+            }
+
+            return _unreadNamed.Contains(handle);
+        }
+
+        /// <summary>
+        /// The handles of the layers the entities kept are on, of those whose block the file still has: what a layer has on it
+        /// beside the entities of the drawing. Empty where nothing is kept.
+        /// </summary>
+        internal HashSet<ulong> UnreadEntityLayers()
+        {
+            if (_unreadLayers == null)
+            {
+                _unreadLayers = new HashSet<ulong>();
+
+                foreach (Dwg.DwgRawObject kept in _rawObjects ?? new List<Dwg.DwgRawObject>())
+                {
+                    if (kept.Entity != null)
+                    {
+                        _unreadLayers.Add(kept.Entity.Layer);
+                    }
+                }
+            }
+
+            var there = new HashSet<ulong>();
+
+            if (_unreadLayers.Count > 0)
+            {
+                foreach (Dwg.DwgRawObject kept in Standing(_rawObjects))
+                {
+                    if (kept.Entity != null)
+                    {
+                        there.Add(kept.Entity.Layer);
+                    }
+                }
+            }
+
+            return there;
+        }
 
         /// <summary>
         /// The handles the objects and entities kept as a DWG held them name, of those whose owner the file still has: a
@@ -148,6 +217,27 @@ namespace GeometryHelper.Dxf
             }
 
             return handles;
+        }
+
+        /// <summary>The DXF names of the entities the block of the record <paramref name="block"/> keeps as a DWG held them; null for none.</summary>
+        internal List<string> UnreadEntityNames(string block)
+        {
+            if (_rawObjects == null || !TryHex(block?.Trim(), out ulong owner))
+            {
+                return null;
+            }
+
+            List<string> names = null;
+
+            foreach (Dwg.DwgRawObject one in _rawObjects)
+            {
+                if (one.Entity != null && one.Owner == owner)
+                {
+                    (names ?? (names = new List<string>())).Add(one.Name);
+                }
+            }
+
+            return names;
         }
 
         /// <summary>Records handles of unread object types left out when transcoding a DWG so audit treats pointers to them as live.</summary>

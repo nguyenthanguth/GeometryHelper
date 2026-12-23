@@ -400,6 +400,101 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Contains("340\n" + line.Handle + "\n", written);
         }
 
+        [Fact]
+        public void TheDrawOrderGivenBack_ChangesNothing_AndEachKeptFollowsTheLineItFollowed()
+        {
+            DxfDatabase database = Reopened(WithKeptEntity(), "AC1032", out _);
+            DxfEntity[] lines = database.ModelSpace.ToArray();
+            DxfDrawOrderTable table = database.ModelSpace.CreateDrawOrderTable();
+
+            // The kept entity, with no sort handle of its own, is drawn by its handle, over both lines; the first line brought
+            // to the front leaves it following the second.
+            table.MoveToTop(new[] { lines[0] });
+            ulong[] before = { Hex(lines[1].Handle), Kept, Hex(lines[0].Handle) };
+            Assert.Equal(before, Drawn(table));
+
+            table.SetFullDrawOrder(table.GetFullDrawOrder());
+            Assert.Equal(before, Drawn(table));
+
+            table.SetFullDrawOrder(new[] { lines[0], lines[1] });
+            Assert.Equal(new[] { Hex(lines[0].Handle), Hex(lines[1].Handle), Kept }, Drawn(table));
+        }
+
+        [Fact]
+        public void ErasingManyBlocks_OfADrawingThatKeepsSomething_WalksItOnce()
+        {
+            DxfDatabase database = WithKeptEntity();
+
+            for (int i = 0; i < 20000; i++)
+            {
+                database.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(i, 0, 0), new GeoPoint3(i, 5, 0)));
+            }
+
+            var blocks = new List<DxfBlockTableRecord>();
+
+            for (int i = 0; i < 2000; i++)
+            {
+                var block = new DxfBlockTableRecord { Name = "B" + i.ToString(CultureInfo.InvariantCulture) };
+                database.BlockTable.Add(block);
+                blocks.Add(block);
+            }
+
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            foreach (DxfBlockTableRecord block in blocks)
+            {
+                block.Erase();
+            }
+
+            // A tenth of a second; with the whole drawing walked for each block, twenty.
+            Assert.True(watch.Elapsed.TotalSeconds < 8.0, watch.Elapsed.ToString());
+        }
+
+        [Fact]
+        public void WhatAnExplodeWouldLose_IsCountedByName()
+        {
+            DxfDatabase database = Reopened(WithKeptEntity(), "AC1032", out _);
+            var part = new DxfBlockTableRecord { Name = "PART", Origin = new GeoPoint3(0, 0, 0) };
+            database.BlockTable.Add(part);
+            part.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(9, 0, 0)));
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), part);
+            database.ModelSpace.AppendEntity(insert);
+
+            Assert.Empty(insert.LostByExplode());
+
+            // The kept entity put among those of the block.
+            DwgRawObject raw = database.File.RawObjects[0].OwnedBy(Hex(part.Handle));
+            database.File.RawObjects = new List<DwgRawObject> { raw };
+
+            KeyValuePair<string, int> lost = Assert.Single(insert.LostByExplode());
+            Assert.Equal(Name, lost.Key);
+            Assert.Equal(1, lost.Value);
+        }
+
+        [Theory]
+        [InlineData(1.0, 1.0, 0.0)]
+        [InlineData(2.0, 1.0, 30.0)]
+        public void ASolidInTheBlock_IsLostByExploding(double x, double y, double degrees)
+        {
+            DxfDatabase database = DxfDatabase.Parse(
+                "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n8\n0\n2\nB\n70\n0\n10\n0\n20\n0\n"
+                    + "0\n3DSOLID\n8\n0\n100\nAcDbModelerGeometry\n70\n1\n"
+                    + "0\nLINE\n8\n0\n10\n0\n20\n0\n11\n9\n21\n0\n"
+                    + "0\nTEXT\n8\n0\n10\n0\n20\n0\n40\n2.5\n1\n\n"
+                    + "0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nINSERT\n8\n0\n2\nB\n10\n0\n20\n0\n0\nENDSEC\n0\nEOF\n"
+            );
+            DxfBlockReference insert = database.ModelSpace.OfType<DxfBlockReference>().Single();
+            insert.ScaleFactors = new GeoVector3(x, y, 1.0);
+            insert.Rotation = degrees * Math.PI / 180.0;
+
+            KeyValuePair<string, int> lost = Assert.Single(insert.LostByExplode());
+
+            Assert.Equal("3DSOLID", lost.Key);
+            Assert.Equal(1, lost.Value);
+        }
+
+        private static ulong[] Drawn(DxfDrawOrderTable table) => table.DrawnHandles().Select(Hex).ToArray();
+
         private static ulong Hex(string handle) =>
             ulong.Parse(handle, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
 

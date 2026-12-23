@@ -310,8 +310,9 @@ among the other entities. It is written in the version read, and one of R2013 or
 drawing in the memory: it is not drawn, selected or erased. A layer, linetype or material renamed stays its own. What a kept entity or
 object names (its layer, linetype, material and plot style, the styles, blocks and applications its own data and its
 extended data name) is in use: it is not erased or purged while the block that owns the entity is there, and a block or a
-layout erased takes it. Its place in the draw order stays where other entities are moved. A surface comes back without
-its associativity.
+layout erased takes it. Its place in the draw order stays where other entities are moved: it follows the entity it followed.
+A surface comes back without its associativity. A dynamic block's anonymous copy, made when a reference's properties are
+changed, holds none of those of the dynamic block.
 
 Every entity that is not read is named where the drawing is saved without it, with its count: in `leftOut` of the DWG
 writer, and in what `Save` tells for a DXF, which holds none of them (a Warn line where no version is given).
