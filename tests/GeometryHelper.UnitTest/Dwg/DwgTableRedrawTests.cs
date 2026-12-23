@@ -348,6 +348,8 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("another number")]
         [InlineData("a number of another kind")]
         [InlineData("words for a number")]
+        [InlineData("no words")]
+        [InlineData("no number")]
         [InlineData("alignment")]
         [InlineData("fill")]
         [InlineData("colour")]
@@ -370,6 +372,12 @@ namespace GeometryHelper.UnitTest.Dwg
                     break;
                 case "words for a number":
                     table.SetTextString(1, 0, "seven");
+                    break;
+                case "no words":
+                    table.SetTextString(1, 1, string.Empty);
+                    break;
+                case "no number":
+                    table.SetTextString(1, 0, string.Empty);
                     break;
                 case "alignment":
                     table.SetAlignment(2, 0, DxfCellAlignment.BottomRight);
@@ -397,8 +405,102 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Theory]
+        [InlineData("AC1021")]
+        [InlineData("AC1032")]
+        public void TheWordsACellGivesTheAttributesOfItsBlockAreInADwg(string version)
+        {
+            DxfDatabase db = Kept();
+            var block = new DxfBlockTableRecord { Name = "TAG" };
+            db.BlockTable.Add(block);
+            var definition = new DxfAttributeDefinition
+            {
+                Tag = "NUMBER",
+                Prompt = "Number",
+                TextString = "1",
+                Height = 2.5,
+            };
+            block.AppendEntity(definition);
+            Single(db).SetBlockTableRecord(3, 2, block, false);
+            Single(db).SetBlockAttributeValue(3, 2, definition, "6");
+
+            DxfDatabase read = RereadDatabase(db, version);
+
+            DxfAttributeDefinition held = read.BlockTable["TAG"].OfType<DxfAttributeDefinition>().Single();
+            Assert.Equal("6", Single(read).GetBlockAttributeValue(3, 2, held));
+        }
+
+        [Theory]
+        [InlineData("AC1015", "42")]
+        [InlineData("AC1015", "seven")]
+        [InlineData("AC1015", "")]
+        [InlineData("AC1018", "42")]
+        [InlineData("AC1018", "seven")]
+        [InlineData("AC1018", "")]
+        public void ANumberChangedInADxfIsNotTheOldOneInADwgBeforeR2007(string version, string words)
+        {
+            // Its value in the content of these versions shows no words: the checksum kept beside it tells it was 7.
+            DxfDatabase db = RereadDatabase(Kept(), "AC1032");
+            string before = Content(RereadDatabase(db, version));
+
+            if (words == "42")
+            {
+                Single(db).SetValue(1, 0, 42);
+            }
+            else
+            {
+                Single(db).SetTextString(1, 0, words);
+            }
+
+            string saved = Content(RereadDatabase(Saved(db), version));
+
+            Assert.NotEqual(before, saved);
+            Assert.Equal(Content(RereadDatabase(db, version)), saved);
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1021")]
+        [InlineData("AC1032")]
+        public void TheAlignmentAndFillTakenBackAreNotGivenAgainByTheContentKept(string version)
+        {
+            DxfDatabase plain = RereadDatabase(Kept(), "AC1021");
+            Single(plain).SetTextString(1, 1, "changed");
+            DxfDatabase made = Kept();
+            Single(made).SetAlignment(2, 0, DxfCellAlignment.BottomRight);
+            Single(made).SetBackgroundColor(2, 0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3));
+            DxfDatabase db = RereadDatabase(made, "AC1021");
+            Single(db).SetTextString(1, 1, "changed");
+            Assert.NotEqual(
+                Looks(Content(RereadDatabase(plain, version))),
+                Looks(Content(RereadDatabase(db, version)))
+            );
+
+            Single(db).RemoveAllOverrides(2, 0);
+
+            Assert.Equal(Looks(Content(RereadDatabase(plain, version))), Looks(Content(RereadDatabase(db, version))));
+            Assert.Equal(
+                Looks(Content(RereadDatabase(plain, version))),
+                Looks(Content(RereadDatabase(Saved(db), version)))
+            );
+        }
+
+        /// <summary>The overrides of each cell style of a content: the 91 after each <c>TABLEFORMAT_BEGIN</c>.</summary>
+        private static string Looks(string content)
+        {
+            string[] lines = content.Split('\n');
+            return string.Join(
+                " ",
+                lines
+                    .Select((line, i) => line == "1 TABLEFORMAT_BEGIN" ? lines[i + 3].Trim() : null)
+                    .Where(l => l != null)
+            );
+        }
+
+        [Theory]
         [InlineData("colour")]
         [InlineData("turn")]
+        [InlineData("alignment")]
+        [InlineData("fill")]
         public void ALookTakenBackAndSavedInADxfIsNotGivenAgainByTheContentKept(string look)
         {
             // The content made for the changed table gives the cell its red or turned words.
@@ -408,6 +510,14 @@ namespace GeometryHelper.UnitTest.Dwg
             {
                 Single(made).SetContentColor(2, 0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 1));
             }
+            else if (look == "alignment")
+            {
+                Single(made).SetAlignment(2, 0, DxfCellAlignment.BottomRight);
+            }
+            else if (look == "fill")
+            {
+                Single(made).SetBackgroundColor(2, 0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3));
+            }
             else
             {
                 Single(made).SetTextRotation(2, 0, DxfRotationAngle.Degrees090);
@@ -415,7 +525,7 @@ namespace GeometryHelper.UnitTest.Dwg
 
             DxfDatabase db = RereadDatabase(made, "AC1032");
 
-            if (look == "colour")
+            if (look != "turn")
             {
                 Single(db).RemoveAllOverrides(2, 0);
             }

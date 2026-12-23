@@ -636,6 +636,17 @@ namespace GeometryHelper.Dwg
             {
                 _object.Add(340, content.Handle);
                 _object.Add(144, content.Format?.Scale ?? 1.0);
+
+                if (content.Attributes.Count > 0)
+                {
+                    _object.Add(179, content.Attributes.Count);
+
+                    foreach (object[] attribute in content.Attributes)
+                    {
+                        _object.Add(331, (ulong)attribute[0]);
+                        _object.Add(300, attribute[1]);
+                    }
+                }
             }
             else if (field)
             {

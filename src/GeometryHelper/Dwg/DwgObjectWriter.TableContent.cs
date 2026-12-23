@@ -223,9 +223,11 @@ namespace GeometryHelper.Dwg
                     DwgTableCell was = kept.Rows[r].Cells[c];
                     cell.StyleId = Held(was.StyleId, held) ? was.StyleId : 0;
 
+                    // The alignment and the fill are in the groups wherever a cell has them; what the groups have not was taken back.
                     if (!cell.Style.HasData)
                     {
                         cell.Style = was.Style;
+                        cell.Style.Overrides &= ~0x210;
                     }
 
                     // The link to data is not in the groups of R2007; a field's looks are the content format it kept.
@@ -528,6 +530,8 @@ namespace GeometryHelper.Dwg
             double rotation = table.Double(145);
             ulong block = table.Handle(340);
             double scale = table.Double(144, 1.0);
+            var attributes = new List<object[]>();
+            AttributesOf(table, attributes);
             ulong field = table.Handle(344);
             lookFlags |= OwnOverrides(table, cell, looks);
 
@@ -538,6 +542,7 @@ namespace GeometryHelper.Dwg
             {
                 block = table.Handle(340);
                 scale = table.Double(144, scale);
+                AttributesOf(table, attributes);
             }
 
             // A table of a DXF before AutoCAD 2007 gives a cell's words in group 1 (with 3 chunks before it past 250 chars), with no CELL_VALUE.
@@ -618,14 +623,14 @@ namespace GeometryHelper.Dwg
 
             if (type == 2 && block != 0)
             {
-                cell.Contents.Add(
-                    new DwgCellContent
-                    {
-                        Type = 4,
-                        Handle = block,
-                        Format = format,
-                    }
-                );
+                var held = new DwgCellContent
+                {
+                    Type = 4,
+                    Handle = block,
+                    Format = format,
+                };
+                held.Attributes.AddRange(attributes);
+                cell.Contents.Add(held);
             }
             else if (field != 0)
             {
@@ -683,6 +688,17 @@ namespace GeometryHelper.Dwg
             }
 
             return cell;
+        }
+
+        /// <summary>The words a block cell gives the attributes of its block (179, then a 331 and a 300 each): ATTDEF, words, number from 1.</summary>
+        private static void AttributesOf(Cursor table, List<object[]> attributes)
+        {
+            table.Int(179);
+
+            while (table.At(331))
+            {
+                attributes.Add(new object[] { table.Handle(331), table.Words(300), attributes.Count + 1 });
+            }
         }
 
         /// <summary>
@@ -852,7 +868,15 @@ namespace GeometryHelper.Dwg
                     H(5, content.Handle);
                 }
 
-                _data.BitLong(0);
+                _data.BitLong(content.Attributes.Count);
+
+                foreach (object[] attribute in content.Attributes)
+                {
+                    H(4, (ulong)attribute[0]);
+                    T((string)attribute[1]);
+                    _data.BitLong((int)attribute[2]);
+                }
+
                 _data.BitShort(content.Format != null ? 1 : 0);
 
                 if (content.Format != null)
@@ -920,6 +944,9 @@ namespace GeometryHelper.Dwg
                     {
                         cell.Items.AddRange(items[at++]);
                     }
+
+                    // A TABLECONTENT with the words of attributes is one the reader leaves out whole.
+                    cell.Contents.ForEach(one => one.Attributes.Clear());
                 }
             }
 
@@ -1004,15 +1031,15 @@ namespace GeometryHelper.Dwg
                 return false;
             }
 
-            // A cell of nothing stands otherwise in the two.
+            // A cell of nothing stands otherwise in the two: with no content, or with a value of no words.
+            if (cell.Contents.TrueForAll(now => now.Type == 1 && WordsOf(now.Value).Length == 0))
+            {
+                return kept.Contents.TrueForAll(was => was.Type == 1 && ShowsWords(kept, was.Value, ""));
+            }
+
             for (int i = 0; i < cell.Contents.Count; i++)
             {
                 DwgCellContent now = cell.Contents[i];
-
-                if (now.Type == 1 && WordsOf(now.Value).Length == 0)
-                {
-                    continue;
-                }
 
                 if (i >= kept.Contents.Count || kept.Contents[i].Type != now.Type)
                 {
@@ -1022,7 +1049,7 @@ namespace GeometryHelper.Dwg
                 DwgCellContent was = kept.Contents[i];
 
                 // A field of the content is its own, not the one the groups name.
-                if (now.Type != 1 ? now.Type == 4 && was.Handle != now.Handle : !SameValue(was.Value, now.Value))
+                if (now.Type != 1 ? now.Type == 4 && was.Handle != now.Handle : !SameValue(kept, was.Value, now.Value))
                 {
                     return false;
                 }
@@ -1033,17 +1060,33 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// Whether a value of the content is that of the groups. Where the groups hold a text, the words shown are compared: in
-        /// a drawing written as an older one a number or a date is a text there, and its value in the content shows no words to
-        /// compare. Else the type and the value are.
+        /// a drawing written as an older one a number or a date is a text there. Else the type and the value are.
         /// </summary>
-        private static bool SameValue(DwgCellValue was, DwgCellValue now) =>
+        private static bool SameValue(DwgTableCell kept, DwgCellValue was, DwgCellValue now) =>
             IsText(now)
-                ? (!IsText(was) && WordsOf(was).Length == 0) || WordsOf(was) == WordsOf(now)
+                ? ShowsWords(kept, was, WordsOf(now))
                 : was.Type == now.Type
                     && was.Long == now.Long
                     && was.Double.Equals(now.Double)
                     && was.Point.SequenceEqual(now.Point)
                     && (was.Bytes ?? Array.Empty<byte>()).SequenceEqual(now.Bytes ?? Array.Empty<byte>());
+
+        /// <summary>
+        /// Whether a value of a cell of the content shows some words. A number or a date in the form before R2007 holds none to
+        /// compare: the checksum of its words, which AutoCAD keeps beside it to know a cell changed since, tells.
+        /// </summary>
+        private static bool ShowsWords(DwgTableCell kept, DwgCellValue was, string words)
+        {
+            string shown = WordsOf(was);
+
+            if (shown.Length > 0 || IsText(was) || was.Type == 0)
+            {
+                return shown == words;
+            }
+
+            int sum = kept.Items.FindIndex(item => item.Key == "ACAD_ROUNDTRIP_2008_CELL_CHECKSUM");
+            return sum < 0 || kept.Items[sum].Value.Double == DxfField.Checksum(words);
+        }
 
         /// <summary>
         /// Whether the alignment, fill, colour, text style, text height, turn and block's scale a cell gives in the groups are the
@@ -1072,6 +1115,7 @@ namespace GeometryHelper.Dwg
             DwgCellStyle own = cell.Style;
             DwgContentFormat look = cell.Contents.Count > 0 ? cell.Contents[0].Format ?? own.Format : own.Format;
             return (had == null || (had.Overrides & ~look.Overrides & 0xEC) == 0)
+                && (kept.Style.Overrides & ~own.Overrides & 0x210) == 0
                 && ((look.Overrides & 4) == 0 || formats.Exists(f => Near(f.Rotation, look.Rotation)))
                 && ((look.Overrides & 8) == 0 || formats.Exists(f => Near(f.Scale, look.Scale)))
                 && (
