@@ -2568,9 +2568,9 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                double x = double.Parse(groups[i].Value, CultureInfo.InvariantCulture),
-                    y = double.Parse(groups[i + 1].Value, CultureInfo.InvariantCulture),
-                    z = double.Parse(groups[i + 2].Value, CultureInfo.InvariantCulture);
+                double x = Numbers.Parse(groups[i].Value),
+                    y = Numbers.Parse(groups[i + 1].Value),
+                    z = Numbers.Parse(groups[i + 2].Value);
 
                 if (point++ == 2)
                 {

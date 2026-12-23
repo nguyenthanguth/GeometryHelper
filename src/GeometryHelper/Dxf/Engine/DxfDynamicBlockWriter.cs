@@ -1618,10 +1618,8 @@ namespace GeometryHelper.Dxf
 
                 if (own != null)
                 {
-                    double.TryParse(
-                        DxfDynamicProperties.Text(DxfDynamicProperties.Section(node.Groups, own), 141)?.Trim(),
-                        NumberStyles.Float,
-                        CultureInfo.InvariantCulture,
+                    Numbers.TryRead(
+                        DxfDynamicProperties.Text(DxfDynamicProperties.Section(node.Groups, own), 141),
                         out angle
                     );
                 }
