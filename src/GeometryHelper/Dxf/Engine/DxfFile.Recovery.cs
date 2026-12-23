@@ -11,6 +11,50 @@ namespace GeometryHelper.Dxf
         // Handles of objects present in a source DWG whose types DwgReader does not decode yet; treated as live by audit.
         private HashSet<ulong> _skippedHandles;
 
+        /// <summary>The objects of a source DWG that are not read and are kept as that file holds them, for a DWG saved of the drawing; null for none.</summary>
+        internal List<Dwg.DwgRawObject> RawObjects
+        {
+            get => _rawObjects;
+            set
+            {
+                _rawObjects = value;
+                _skippedNotKept = null;
+            }
+        }
+
+        private List<Dwg.DwgRawObject> _rawObjects;
+
+        /// <summary>
+        /// The handles of <see cref="SkippedHandles"/> that are of no kept object, whose pointers a step of an undo list leaves
+        /// out as every save does; null where none were skipped. Made once, as the two lists are set once.
+        /// </summary>
+        internal HashSet<ulong> SkippedNotKept
+        {
+            get
+            {
+                if (_skippedHandles == null || _rawObjects == null)
+                {
+                    return _skippedHandles;
+                }
+
+                if (_skippedNotKept == null)
+                {
+                    var rest = new HashSet<ulong>(_skippedHandles);
+
+                    foreach (Dwg.DwgRawObject kept in _rawObjects)
+                    {
+                        rest.Remove(kept.Handle);
+                    }
+
+                    _skippedNotKept = rest;
+                }
+
+                return _skippedNotKept;
+            }
+        }
+
+        private HashSet<ulong> _skippedNotKept;
+
         /// <summary>Records handles of unread object types left out when transcoding a DWG so audit treats pointers to them as live.</summary>
         internal void SetSkippedHandles(HashSet<ulong> handles)
         {
@@ -18,6 +62,7 @@ namespace GeometryHelper.Dxf
             {
                 _skippedHandles = handles;
                 _skippedOriginals = null;
+                _skippedNotKept = null;
             }
         }
 

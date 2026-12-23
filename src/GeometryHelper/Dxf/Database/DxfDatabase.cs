@@ -242,6 +242,49 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Writes the drawing to a stream as a step of an undo list keeps it: as <see cref="Save(Stream)"/>, but the pointers to
+        /// the objects kept as a DWG held them stay, so that the drawing read back from it, given those objects again by
+        /// <see cref="CarryUnread"/>, saves a DWG that holds them still.
+        /// </summary>
+        /// <param name="stream">The stream; it is written to and left open.</param>
+        internal void SaveState(Stream stream)
+        {
+            if (stream == null)
+            {
+                throw new ArgumentNullException(nameof(stream));
+            }
+
+            DxfFile file = Completed(0, true) ?? File;
+            HashSet<ulong> left = File.SkippedNotKept;
+
+            if (left != null && left.Count > 0)
+            {
+                file.SaveWithoutSkipped(stream, left);
+            }
+            else
+            {
+                file.Save(stream);
+            }
+        }
+
+        /// <summary>
+        /// Gives this drawing, read from a state <see cref="SaveState"/> wrote of <paramref name="from"/>, what that drawing holds
+        /// of the DWG it was opened from and its DXF does not: the objects kept as the file holds them and the handles of those
+        /// not read. No edit changes either, so they are shared, not copied.
+        /// </summary>
+        /// <param name="from">The drawing the state is of.</param>
+        internal void CarryUnread(DxfDatabase from)
+        {
+            if (from == null)
+            {
+                throw new ArgumentNullException(nameof(from));
+            }
+
+            File.RawObjects = from.File.RawObjects;
+            File.SetSkippedHandles(from.File.SkippedHandles);
+        }
+
+        /// <summary>
         /// Saves the drawing to a path in a version of AutoCAD, as AutoCAD's <c>SaveAs(path, version)</c> does, replacing whatever
         /// is there: R12 (AC1009), R2000 (AC1015), R2004 (AC1018), R2007 (AC1021), R2010 (AC1024), R2013 (AC1027) or R2018
         /// (AC1032). The drawing
@@ -429,10 +472,10 @@ namespace GeometryHelper.Dxf
             if (source == target)
             {
                 filterSkipped = target != DxfVersions.R12 && File.HasSkippedHandles;
-                return target == DxfVersions.R12 ? null : Completed(target);
+                return Completed(target);
             }
 
-            DxfFile completed = target == DxfVersions.R12 ? null : Completed(1032);
+            DxfFile completed = Completed(target == DxfVersions.R12 ? target : 1032);
             DxfFile input = completed ?? File;
             string inputText =
                 target != DxfVersions.R12 && File.HasSkippedHandles
