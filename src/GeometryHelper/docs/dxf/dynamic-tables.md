@@ -79,10 +79,10 @@ each with its row and column, without changing anything:
 
 | Fault | What it is |
 |---|---|
-| `InvalidCell` | an empty cell of a parameter or of the visibility state, a text for a number or a number for a text |
+| `InvalidCell` | an empty cell of a parameter or of the visibility state, a text for a number or a number for a text, a polar or a constraint parameter's distance of 0, a row of more or fewer values than there are columns |
 | `NotInValueSet` | a number outside its parameter's value set, a distance below 0, an angle below 0 or above a full turn, the name of no visibility state |
 | `DuplicateRow` | a row the same as one before it: numbers 9.9E-8 apart are the same, 1E-7 apart are not, and angles of 0 and of a full turn are two |
-| `InvalidUnmatchedValue` | a value of no match of another kind than its column |
+| `InvalidUnmatchedValue` | a value of no match of another kind than its column, or one its parameter cannot take, as `NotInValueSet` says of a cell |
 | `NoMatchingRow` | for a table the block must match, no row holding the block's own values |
 
 A linear and an XY parameter's distance may be 0, as AutoCAD takes it; a polar parameter's may not, as AutoCAD passed one
@@ -93,7 +93,11 @@ refuses a table with a fault, the message naming the row, and `AddBlockPropertie
 rows. A column read from another drawing is refused. User parameters are read, and their columns kept and changed; the
 library does not make new ones.
 
-A visibility state renamed is renamed in the table's rows, and one that rows name is not deleted. An attribute definition
+Where a property of a column is set to what no row holds, the columns of the other parameters take their values of no
+match, as AutoCAD takes them: with 130 the value of Width, a DX set off the rows gives Width 130. A property of no column
+leaves them, and so does a table the block must match.
+
+A visibility state renamed is renamed in the table's rows, and one that rows or the value of no match name is not deleted. An attribute definition
 erased leaves its column, and the rows are worked out by the other columns.
 
 ## Constraint parameters

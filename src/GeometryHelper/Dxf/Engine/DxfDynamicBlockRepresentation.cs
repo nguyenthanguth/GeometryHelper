@@ -382,6 +382,15 @@ namespace GeometryHelper.Dxf
                 block.Sheet.Match(node, part, values);
             }
 
+            // A property set leaving no row of the table matched gives each column of another parameter its value of no match, as
+            // AutoCAD 2021 read Spaces Custom once Width was set off the rows of its Parking sample (plugin D26); a user parameter
+            // set keeps the value given. A constraint parameter of no column leaves them, as AutoCAD 2021 kept Size 1 of its Hex
+            // Head Bolt sample at Length 80, and read Size Custom at DIA 12, DIA a column (plugin D27).
+            if (block.Sheet != null && !row && given == null && !(asked is Dimensional && !block.Sheet.Holds(node)))
+            {
+                block.Sheet.Unmatch(values, users, node, matched, ref state);
+            }
+
             // A table that changes a constraint parameter is not worked out: AutoCAD 2021 left the constraints of its Hex Head
             // Bolt sample as they were when a row set its DIA from 10 to 6, though it solved them at DIA 6 set alone (plugin
             // D27), so the library was not shown what a row does to them.
@@ -399,15 +408,6 @@ namespace GeometryHelper.Dxf
                             + " sets a constraint parameter, which AutoCAD 2021 did not work the block's constraints out for: the library sets a constraint parameter by itself."
                     );
                 }
-            }
-
-            // A property set leaving no row of the table matched gives each user parameter of a column its value of no match, as
-            // AutoCAD 2021 read Spaces Custom once Width was set off the rows of its Parking sample (plugin D26); a user parameter
-            // set keeps the value given. A constraint parameter of no column leaves them, as AutoCAD 2021 kept Size 1 of its Hex
-            // Head Bolt sample at Length 80, and read Size Custom at DIA 12, DIA a column (plugin D27).
-            if (block.Sheet != null && !row && given == null && !(asked is Dimensional && !block.Sheet.Holds(node)))
-            {
-                block.Sheet.Unmatch(values, users, state);
             }
 
             // Each lookup shows the label of the first row of the values now, or its label of no match, the lookup set too, as
@@ -6130,8 +6130,19 @@ namespace GeometryHelper.Dxf
             /// <summary>Whether the table has a column of a user parameter or of the visibility state, which a table to match does not work out.</summary>
             internal bool HasUsers => _users.Contains(true) || _states.Contains(true);
 
-            /// <summary>Gives each user parameter of a column its value of no match where no row holds the values given.</summary>
-            internal void Unmatch(Dictionary<string, double[]> values, Dictionary<string, object> users, string state)
+            /// <summary>
+            /// Gives each column its value of no match where no row holds the values given: a user parameter's, and, of a table
+            /// that need not match, a parameter's and the visibility state's, but for those of the parameter set and where the
+            /// one set has no column. DX set to 11, off the rows, AutoCAD 2021 took Width to its 130 and left DY, the same
+            /// parameter's, though it had a value of no match.
+            /// </summary>
+            internal void Unmatch(
+                Dictionary<string, double[]> values,
+                Dictionary<string, object> users,
+                string node,
+                bool matched,
+                ref string state
+            )
             {
                 if (Row(values, users, state) >= 0)
                 {
@@ -6150,6 +6161,18 @@ namespace GeometryHelper.Dxf
                     )
                     {
                         users[_nodes[c]] = unmatched;
+                    }
+                    else if (matched || _nodes[c] == node || !Holds(node))
+                    {
+                        continue;
+                    }
+                    else if (_states[c])
+                    {
+                        state = unmatched as string ?? state;
+                    }
+                    else if (!_users[c] && _tags[c] == null && unmatched is double number)
+                    {
+                        values[_nodes[c]][_parts[c]] = _angles[c] ? Normal(number) : number;
                     }
                 }
             }

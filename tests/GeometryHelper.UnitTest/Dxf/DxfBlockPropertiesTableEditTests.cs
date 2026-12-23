@@ -1065,5 +1065,127 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             Assert.Equal(before, db.ToText());
         }
+
+        // ---- the value of no match ----------------------------------------------------------------------------------------------
+
+        private static DxfBlockPropertiesTable Unmatched(DxfBlockTableRecord block, params object[] values)
+        {
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+            block.SetBlockPropertiesTable(
+                table.Name,
+                null,
+                false,
+                table.Columns.Select((c, i) => c.WithUnmatchedValue(values[i])),
+                table.Rows
+            );
+            return block.BlockPropertiesTable;
+        }
+
+        [Fact]
+        public void AValueOfNoMatchTheParameterCannotTake_IsRefused()
+        {
+            DxfDatabase db = Doors(out DxfBlockTableRecord block);
+            string before = db.ToText();
+
+            foreach (object[] values in new[] { new object[] { -5.0, null }, new object[] { null, "Ajar" } })
+            {
+                var refused = Assert.Throws<ArgumentException>(() => Unmatched(block, values));
+                Assert.StartsWith("The value of no match gives ", refused.Message, StringComparison.Ordinal);
+                Assert.Equal(before, db.ToText());
+            }
+
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+            DxfBlockPropertiesTableFault fault = Assert.Single(
+                block.AuditBlockPropertiesTable(
+                    new[] { table.Columns[0], table.Columns[1].WithUnmatchedValue("Ajar") },
+                    table.Rows,
+                    false
+                )
+            );
+            Assert.Equal(DxfBlockPropertiesTableFaultKind.InvalidUnmatchedValue, fault.Kind);
+            Assert.Equal(-1, fault.Row);
+            Assert.Equal(1, fault.Column);
+        }
+
+        [Fact]
+        public void AStateTheValueOfNoMatchNames_IsNotDeleted()
+        {
+            DxfDatabase db = Doors(out DxfBlockTableRecord block);
+            DxfBlockPropertiesTable table = Unmatched(block, null, "Closed");
+            block.SetBlockPropertiesTable(table.Name, null, false, table.Columns, new[] { table.Rows[0] });
+            string before = db.ToText();
+
+            var refused = Assert.Throws<InvalidOperationException>(() => DxfBlockVisibility.Delete(block, "Closed"));
+
+            Assert.Contains("the value of no match", refused.Message, StringComparison.Ordinal);
+            Assert.Equal(before, db.ToText());
+        }
+
+        // AutoCAD 2021 set Width to 170, off the rows, showed the state of no match, and left Width; the state set, it took
+        // Width to its own; a property of no column left both.
+        [Fact]
+        public void AValueOffTheRows_GivesTheOtherParametersTheirValuesOfNoMatch()
+        {
+            DxfDatabase db = Doors(out DxfBlockTableRecord block);
+            block.AddPointParameter("Tag", null, new GeoPoint3(80, 20, 0));
+            Unmatched(block, 130.0, "Closed");
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+
+            DxfDynamicBlockReferenceProperty Of(string name) =>
+                insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == name);
+
+            SetRow(insert, 0);
+            Of("Width").Value = 170.0;
+            Assert.Equal(-1, RowOf(insert));
+            Assert.Equal("Closed", Of("Look").Value);
+            Assert.Equal(170.0, (double)Of("Width").Value, 9);
+
+            Of("Tag X").Value = 90.0;
+            Assert.Equal(170.0, (double)Of("Width").Value, 9);
+
+            Of("Look").Value = "Open";
+            Assert.Equal("Open", Of("Look").Value);
+            Assert.Equal(130.0, (double)Of("Width").Value, 9);
+        }
+
+        [Fact]
+        public void TwoErasedDefinitionsColumns_AreHandedBack_AfterADwg()
+        {
+            DxfDatabase db = Plate(
+                out DxfBlockTableRecord block,
+                out DxfBlockLinearParameter width,
+                out _,
+                out DxfAttributeDefinition mark
+            );
+            var other = new DxfAttributeDefinition(new GeoPoint3(5, 5, 0), "x", "OTHER", "Other", null) { Height = 5 };
+            block.AppendEntity(other);
+            block.RemoveBlockPropertiesTable();
+            block.AddBlockPropertiesTable(
+                new GeoPoint3(0, -20, 0),
+                new[]
+                {
+                    DxfBlockPropertiesTableColumn.Distance(width),
+                    DxfBlockPropertiesTableColumn.Attribute(mark),
+                    DxfBlockPropertiesTableColumn.Attribute(other),
+                },
+                new[]
+                {
+                    new DxfBlockPropertiesTableRow(100.0, "a", "b"),
+                    new DxfBlockPropertiesTableRow(200.0, "c", "d"),
+                }
+            );
+            mark.Erase();
+            other.Erase();
+            var dwg = new MemoryStream();
+            GeometryHelper.Dwg.DwgWriter.Write(db, dwg, "AC1032");
+            DxfBlockTableRecord back = GeometryHelper.Dwg.DwgReader.Open(new MemoryStream(dwg.ToArray())).BlockTable[
+                "PLATE"
+            ];
+
+            Set(back, back.BlockPropertiesTable);
+
+            Assert.Equal(new[] { "100|a|b", "200|c|d" }, Cells(back.BlockPropertiesTable));
+        }
     }
 }

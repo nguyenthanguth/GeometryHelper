@@ -3187,7 +3187,9 @@ namespace GeometryHelper.Dxf
                     throw new ArgumentNullException(nameof(columns), "A column of a block properties table is null.");
                 }
 
-                if (given.Exists(c => Alike(c, column)))
+                // Those of attribute definitions erased name nothing once the drawing is saved as a DWG or copied: their
+                // handles are 0 alike.
+                if (!DxfDatabase.SameHandle(column.Handle, "0") && given.Exists(c => Alike(c, column)))
                 {
                     throw new ArgumentException("The column " + column.Name + " is given twice.", nameof(columns));
                 }
@@ -3214,7 +3216,11 @@ namespace GeometryHelper.Dxf
             )
             {
                 throw new ArgumentException(
-                    "The column " + column.Name + " is of another block or drawing than the block " + Name + "'s.",
+                    "The column "
+                        + column.Name
+                        + " is of another block or drawing than the block "
+                        + Name
+                        + "'s; read its table again.",
                     "columns"
                 );
             }

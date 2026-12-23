@@ -202,6 +202,22 @@ namespace GeometryHelper.Dxf
                         )
                     );
                 }
+                else if (value != null)
+                {
+                    // AutoCAD 2021 took the property of the table off every INSERT where it was a state the block has not, a
+                    // distance below nought, an angle of 7 or a number not of the value set.
+                    int at = c;
+                    Cell(column, value, (_, what) =>
+                        faults.Add(
+                            new DxfBlockPropertiesTableFault(
+                                DxfBlockPropertiesTableFaultKind.InvalidUnmatchedValue,
+                                -1,
+                                at,
+                                "The value of no match" + what
+                            )
+                        )
+                    );
+                }
             }
 
             for (int r = 0; r < rows.Count; r++)

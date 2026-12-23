@@ -373,7 +373,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Takes a state out; the entities only it showed stay governed, hidden in every state that is left.</summary>
         /// <exception cref="InvalidOperationException">Thrown when the block has no visibility parameter, has no such state, the state
-        /// is the last, or rows of the block properties table name it.</exception>
+        /// is the last, or rows of the block properties table or its value of no match name it.</exception>
         internal static void Delete(DxfBlockTableRecord block, string name)
         {
             Model model = Needed(block);
@@ -403,6 +403,23 @@ namespace GeometryHelper.Dxf
             if (table == null)
             {
                 return;
+            }
+
+            if (
+                table.Columns.Any(c =>
+                    c.Kind == DxfBlockPropertiesTableColumnKind.Visibility
+                    && c.UnmatchedValue is string unmatched
+                    && string.Equals(unmatched.Trim(), state, StringComparison.OrdinalIgnoreCase)
+                )
+            )
+            {
+                throw new InvalidOperationException(
+                    "The visibility state "
+                        + state
+                        + " is the value of no match of the block properties table "
+                        + table.Name
+                        + "; change the table first."
+                );
             }
 
             List<string> rows = Enumerable

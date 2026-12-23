@@ -19,7 +19,10 @@ namespace GeometryHelper.Dxf
         /// <summary>A row the same as a row before it. AutoCAD's <c>DuplicateRows</c>.</summary>
         DuplicateRow,
 
-        /// <summary>A value where no row matches that is not of its column's kind. AutoCAD's <c>InvalidUnmatchedValue</c>.</summary>
+        /// <summary>
+        /// A value where no row matches that is not of its column's kind, or that the column's parameter cannot take, as a
+        /// cell cannot be. AutoCAD's <c>InvalidUnmatchedValue</c>.
+        /// </summary>
         InvalidUnmatchedValue,
 
         /// <summary>

@@ -10,7 +10,9 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A visibility state renamed is renamed in the rows of the block properties table too. The rows kept the old name, and AutoCAD 2021 took the property of the table off every INSERT once a row was set.
 
-**FIXED.** A visibility state that rows of a block properties table name is not deleted (`InvalidOperationException` naming the rows). AutoCAD 2021 takes the property of the table off every INSERT of a table with a row of no state.
+**FIXED.** A property of a block properties table's column set to what no row holds gives the columns of the other parameters their values of no match, as AutoCAD 2021 does; only user parameters took them.
+
+**FIXED.** A visibility state that rows of a block properties table, or its value of no match, name is not deleted (`InvalidOperationException` naming the rows). AutoCAD 2021 takes the property of the table off every INSERT of a table with a row of no state.
 
 **FIXED.** A dynamic block whose block properties table has a column of an attribute definition erased since works its rows out by the other columns, as AutoCAD 2021 does, instead of refusing the table.
 
