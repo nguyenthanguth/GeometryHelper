@@ -3,13 +3,14 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using GeometryHelper.Dwg;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
     /// <content>
     /// A REGION: made from its shape, as AutoCAD 2021 writes it, read back from the ACIS data it holds, and moved by writing the
-    /// data of the body it becomes.
+    /// data of the body it becomes. And every entity of ACIS data: copied, turned into another version, and moved.
     /// </content>
     public sealed partial class DxfUnknownEntity
     {
@@ -410,20 +411,92 @@ namespace GeometryHelper.Dxf
         private string RegionVersion => IsResident ? Item.File.Version : _madeFor;
 
         /// <summary>
-        /// Moves a REGION by writing the data of the body it becomes: every edge and plane moved, the loops kept in their order, the
-        /// data written as the drawing's version writes it, in place of the old (the SAT groups, or the record of the data store).
+        /// Moves an entity of ACIS data. A REGION of flat faces the library reads is written anew: every edge and plane moved,
+        /// the loops kept in their order, the data written as the drawing's version writes it, in place of the old (the SAT groups,
+        /// or the record of the data store). Every other body, a REGION with a spline among them, keeps its records and is moved by
+        /// its transform record (<see cref="DwgSat"/>), in the form and the version its data has; a 3DSOLID with its history
+        /// pointer made nought. The four surfaces built from a profile are refused: AutoCAD moves the matrices and the profile
+        /// their entity keeps with them.
         /// </summary>
-        private void TransformRegion(GeoTransform3 transform)
+        private void TransformBody(GeoTransform3 transform)
         {
-            AcisBody body = ReadBody();
-
-            if (body == null)
+            if (DxfOcsTransform.IsIdentity(transform))
             {
-                throw new NotSupportedException(NotReadable());
+                return;
             }
 
-            WriteRegion(body.Transformed(transform), FormatToWrite(), false);
+            switch (DxfName)
+            {
+                case "EXTRUDEDSURFACE":
+                case "LOFTEDSURFACE":
+                case "REVOLVEDSURFACE":
+                case "SWEPTSURFACE":
+                    throw new NotSupportedException(
+                        (DxfName == "EXTRUDEDSURFACE" ? "An " : "A ")
+                            + DxfName
+                            + " is not moved by the library yet: AutoCAD moves with its body the profile it was made from, which the entity keeps and the library does not rewrite. Move it in AutoCAD."
+                    );
+                case "REGION":
+                    AcisBody body = ReadBody();
+
+                    if (body != null)
+                    {
+                        WriteRegion(body.Transformed(transform), FormatToWrite(), false);
+                        return;
+                    }
+
+                    break;
+            }
+
+            if (!DxfOcsTransform.IsUniform3D(transform))
+            {
+                throw new NotSupportedException(
+                    "A "
+                        + DxfName
+                        + " is moved by a transformation that scales alike in every direction, as AutoCAD moves one (eCannotScaleNonUniformly): this one scales more one way than another or shears."
+                );
+            }
+
+            List<string> lines = SatLines(out bool binary);
+
+            if (binary)
+            {
+                byte[] sab = DwgSat.Moved(SabOfRegion(), transform) ?? throw NotMoved();
+
+                if (!IsResident)
+                {
+                    _pendingSab = sab;
+                }
+                else if (!Item.File.SetAcisData(Handle, sab))
+                {
+                    throw NotMoved();
+                }
+            }
+            else
+            {
+                var groups = new List<KeyValuePair<int, string>> { new KeyValuePair<int, string>(70, "1") };
+                groups.AddRange(SatGroups(DwgSat.Moved(lines, transform) ?? throw NotMoved()));
+                ReplaceModelerGroups(groups, null);
+            }
+
+            _madeShape = null;
+
+            // AutoCAD 2021 moves the history of a solid with it; the library leaves it out, a pointer of nought being what a solid
+            // of no history has.
+            if (DxfName == "3DSOLID" && GetOwnGroups(0).Any(g => g.TypeCode == 350 && g.Value != "0"))
+            {
+                ReplaceGroups(0, new[] { 350 }, new KeyValuePair<int, string>(350, "0"));
+            }
         }
+
+        private NotSupportedException NotMoved() =>
+            new NotSupportedException(
+                "The "
+                    + DxfName
+                    + " "
+                    + (Handle ?? string.Empty)
+                    + " has no ACIS data the library can move: none at all, or a body that is sheared or written before AutoCAD 2000."
+            );
 
         /// <summary>
         /// Writes the ACIS data of a body in the place of the entity's own, in a format of the drawing it is, or is made for. Where

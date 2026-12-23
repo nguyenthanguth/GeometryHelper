@@ -117,7 +117,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
         [Theory]
         [MemberData(nameof(EveryVersion))]
-        public void ARegionMirroredAcrossX50_HasItsNormalDown_AndItsLoopInTheSameOrder_AsAutoCadLeavesIt(string version)
+        public void ARegionMirroredAcrossX50_KeepsItsNormalUp_AsAutoCadLeavesIt(string version)
         {
             var database = new DxfDatabase(version);
             DxfUnknownEntity region = Notch(database);
@@ -126,16 +126,28 @@ namespace GeometryHelper.UnitTest.Dxf
 
             DxfUnknownEntity seen = Saved(database);
             DxfRegionShape shape = seen.GetRegionShape();
-            Assert.Equal(-1.0, shape.Normal.Z, 12);
+            Assert.Equal(1.0, shape.Normal.Z, 12);
             Assert.Equal(1042.920367321, shape.Area, 6);
             DxfArc arc = ArcOf(seen);
             Assert.Equal(60.0, arc.Center.X, 9);
-            Assert.Equal(-1.0, arc.Normal.Z, 12);
-            Assert.Equal(Math.PI / 2.0, arc.StartAngle, 6);
-            Assert.Equal(3.0 * Math.PI / 2.0, arc.EndAngle, 6);
-            DxfLine first = shape.Loops[0].Curves.OfType<DxfLine>().First();
-            Assert.Equal(60.0, first.StartPoint.X, 9);
-            Assert.Equal(25.0, first.StartPoint.Y, 9);
+            Assert.Equal(1.0, arc.Normal.Z, 12);
+            Assert.Equal(3.0 * Math.PI / 2.0, arc.StartAngle, 6);
+            Assert.Equal(Math.PI / 2.0, arc.EndAngle, 6);
+        }
+
+        [Theory]
+        [MemberData(nameof(EveryVersion))]
+        public void ARegionMirroredAcrossALevelPlane_HasItsNormalDown_AsAutoCadLeavesIt(string version)
+        {
+            var database = new DxfDatabase(version);
+            DxfUnknownEntity region = Notch(database);
+
+            region.TransformBy(GeoTransform3.Mirror(new GeoPlane3(new GeoPoint3(0, 0, 7), new GeoVector3(0, 0, 1))));
+
+            DxfRegionShape shape = Saved(database).GetRegionShape();
+            Assert.Equal(-1.0, shape.Normal.Z, 12);
+            Assert.Equal(1042.920367321, shape.Area, 6);
+            Assert.All(shape.Loops[0].Curves.OfType<DxfLine>(), l => Assert.Equal(14.0, l.StartPoint.Z, 9));
         }
 
         [Theory]

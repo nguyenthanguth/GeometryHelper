@@ -19,11 +19,15 @@ namespace GeometryHelper.Dxf
         /// bytes) and, on each dimension of the constraints of a dynamic block, <c>ISDYNAMIC</c> with a 1. Such a dimension is
         /// made invisible and loses its text, as AutoCAD does; the record brings it back. The constraint groups of the drawing
         /// need both to be kept in a DWG of R2007 (see <c>DwgObjectWriter</c>). A polyline whose identifiers are all 0, and a
-        /// dimension that is not of the constraints, are not given a record.
+        /// dimension that is not of the constraints, are not given a record. A drawing going down to R2000 or R2004, which have
+        /// no identifier in a LWPOLYLINE either, is given the first record on each polyline an association works on, as
+        /// AutoCAD 2021 keeps it there: without it AUDIT finds an error in each dependency on an edge of the polyline.
         /// </summary>
         private void RoundTripOf2007()
         {
-            if (_target != 1021 || _source <= 1021)
+            bool earlier = _target == 1015 || _target == 1018;
+
+            if ((_target != 1021 && !earlier) || _source <= 1021)
             {
                 return;
             }
@@ -37,6 +41,10 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                // R2000 and R2004 are given the record in model space and the paper spaces, where the associations of a
+                // drawing are; those of a dynamic block's definition are not saved there.
+                bool ofALayout = name == "ENTITIES";
+
                 foreach (Record record in section.Records)
                 {
                     if (record.Dropped)
@@ -46,11 +54,23 @@ namespace GeometryHelper.Dxf
 
                     string type = record.Type;
 
-                    if (type == "LWPOLYLINE")
+                    if (type == "BLOCK")
                     {
-                        VertexIdentifiers(record);
+                        string block = record.Groups.Find(g => g.Code == 2).Value ?? string.Empty;
+                        ofALayout = block.Trim().StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase);
                     }
-                    else if (type == "DIMENSION")
+                    else if (earlier && !ofALayout)
+                    {
+                        continue;
+                    }
+                    else if (type == "LWPOLYLINE")
+                    {
+                        if (!earlier || IsReactedByAssociation(record))
+                        {
+                            VertexIdentifiers(record);
+                        }
+                    }
+                    else if (type == "DIMENSION" && !earlier)
                     {
                         DynamicDimension(record);
                     }
@@ -238,8 +258,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Puts an XRECORD with <paramref name="data"/> into the extension dictionary of <paramref name="entity"/> under
-        /// <c>ACAD_XREC_ROUNDTRIP</c>, the dictionary made where the entity has none; nothing where the entity holds that entry
-        /// already, or the drawing has no handle seed.
+        /// <c>ACAD_XREC_ROUNDTRIP</c>, the dictionary made where the entity has none; where the entity holds that entry already,
+        /// vertex identifiers replace those the record has (a polyline edited since has others). Nothing where the drawing has
+        /// no handle seed.
         /// </summary>
         private void RoundTripRecord(Record entity, List<Group> data)
         {
@@ -254,14 +275,28 @@ namespace GeometryHelper.Dxf
 
             if (at >= 0)
             {
-                // The entity has an extension dictionary: its round trip joins it, unless it keeps one already.
+                // The entity has an extension dictionary: its round trip joins it.
                 if (
                     at + 1 >= entity.Groups.Count
                     || entity.Groups[at + 1].Code != 360
                     || !ObjectsByHandle().TryGetValue(entity.Groups[at + 1].Value.Trim(), out dictionary)
-                    || dictionary.Groups.Exists(g => g.Code == 3 && g.Value == "ACAD_XREC_ROUNDTRIP")
                 )
                 {
+                    return;
+                }
+
+                int entry = dictionary.Groups.FindIndex(g => g.Code == 3 && g.Value == "ACAD_XREC_ROUNDTRIP");
+
+                if (entry >= 0)
+                {
+                    if (
+                        entry + 1 < dictionary.Groups.Count
+                        && ObjectsByHandle().TryGetValue(dictionary.Groups[entry + 1].Value.Trim(), out Record kept)
+                    )
+                    {
+                        ReplaceIdentifiers(kept, data);
+                    }
+
                     return;
                 }
             }
@@ -314,6 +349,27 @@ namespace GeometryHelper.Dxf
             _added.Add(made);
             ObjectsByHandle()[dictionaryHandle] = made;
             AttachExtensionDictionary(entity, dictionaryHandle);
+        }
+
+        // Puts the identifiers in the place of those the record has; one of another kind stays as it is.
+        private static void ReplaceIdentifiers(Record kept, List<Group> data)
+        {
+            int at = kept.Groups.FindIndex(g => g.Code == 102 && g.Value == "VERTEXIDENTIFIER");
+
+            if (at < 0 || data[0].Value != "VERTEXIDENTIFIER")
+            {
+                return;
+            }
+
+            int end = at + 1;
+
+            while (end < kept.Groups.Count && kept.Groups[end].Code == 310)
+            {
+                end++;
+            }
+
+            kept.Groups.RemoveRange(at, end - at);
+            kept.Groups.InsertRange(at, data);
         }
 
         #endregion

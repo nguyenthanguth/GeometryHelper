@@ -53,8 +53,11 @@ namespace GeometryHelper.Dxf
         /// <para>
         /// Every entity is checked before anything is written, its copy and its copy moved, so that a drawing this one cannot
         /// hold, a SPLINE into one of R12 or an INSERT the transformation would shear, changes nothing; nor does a drawing whose
-        /// model space holds an entity of a type the library has no class for (<see cref="DxfUnknownEntity"/>, as a SHAPE or
-        /// a REGION), by any transformation but the identity, nor one holding an OLE2FRAME by one that would turn it. The
+        /// model space holds an entity of a type the library has no class for and does not move
+        /// (<see cref="DxfUnknownEntity"/>, as a SHAPE or a SWEPTSURFACE), by any transformation but the identity, nor one
+        /// holding a 3DSOLID, a REGION, a BODY or a surface by one that scales unlike along its axes or shears, nor one
+        /// holding an OLE2FRAME by one that would turn it. A 3DSOLID moved by a move, a turn, a mirror and a scale alike keeps
+        /// its body where the rest is put. The
         /// extents of the header grow by the entities where they are moved to. The other drawing is left as it is. A 3DSOLID,
         /// REGION, BODY or surface this drawing's version cannot be given is left out and the rest inserted, as a save in that
         /// version leaves it out; <see cref="CopyWarnings"/> says which.
@@ -73,7 +76,8 @@ namespace GeometryHelper.Dxf
         /// before anything is written: this drawing's P holding an INSERT of M, the other's A a line and M an INSERT of P,
         /// neither A nor M is merged.</exception>
         /// <exception cref="NotSupportedException">Thrown when the transformation is not the identity and model space holds an
-        /// entity of a type the library has no class for; nothing is written then.</exception>
+        /// entity of a type the library does not move, or a body of ACIS data the transformation cannot be given (see
+        /// <see cref="DxfEntity.TransformBy(GeoTransform3)"/>); nothing is written then.</exception>
         public void Insert(GeoTransform3 transform, DxfDatabase dataBase, bool preserveSourceDatabase)
         {
             CopyWarnings = new string[0];
