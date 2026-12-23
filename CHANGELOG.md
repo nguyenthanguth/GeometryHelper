@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A DWG is written with one block of extended data for each application of an object. A drawing that holds an application twice on one object, as OpenCAD2D 3.0.0 to 4.1.0 wrote on hatches, was written as a DWG that AutoCAD 2021 refused (ErrorStatus=53), while it opens the DXF. Of a hatch the first copy is the one kept, the one those versions changed when the user edited the hatch: the later copies are dropped as the DXF or DWG is read, so that the drawing saves as a DXF AutoCAD reads the same way, and a DWG AutoCAD refused is cured by opening and saving it. Of any other object the DWG holds what AutoCAD reads from that DXF: the last copy that can be written, after the other applications, and nothing where the last is empty. A drawing with nothing doubled is saved as before. Setting or removing an application with `DxfDBObject.XData` takes out every copy of it; before, the later copies stayed.
+
 **FIXED.** A copy of a bound external reference is an ordinary block with its content and origin. After `BindXref`, copying an INSERT of the block into another drawing (`WblockCloneObjects`) wrote the block as a reference still (70 = 4), so that AutoCAD 2021 and a DWG lost what was in it, a dimension among it.
 
 **FIXED.** `DxfLeader.Annotation = null` takes the handle of an erased note out of the leader (group 340, and 73 = 3). It did nothing, as the getter already read none, and AutoCAD 2021's AUDIT found 2 errors in the saved file.

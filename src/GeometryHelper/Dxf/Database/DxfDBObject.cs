@@ -1004,11 +1004,7 @@ namespace GeometryHelper.Dxf
                         );
                     }
 
-                    if (at >= 0)
-                    {
-                        merged.RemoveAt(at);
-                    }
-
+                    merged.RemoveAll(a => string.Equals(a.Key, application.Key, StringComparison.OrdinalIgnoreCase));
                     set.RemoveAll(a => string.Equals(a.Key, application.Key, StringComparison.OrdinalIgnoreCase));
                 }
                 else
@@ -1029,6 +1025,15 @@ namespace GeometryHelper.Dxf
                     if (at >= 0)
                     {
                         merged[at] = application;
+
+                        // A file may hold the application again further on, a copy AutoCAD would take in the place of this one.
+                        for (int k = merged.Count - 1; k > at; k--)
+                        {
+                            if (string.Equals(merged[k].Key, application.Key, StringComparison.OrdinalIgnoreCase))
+                            {
+                                merged.RemoveAt(k);
+                            }
+                        }
                     }
                     else
                     {
