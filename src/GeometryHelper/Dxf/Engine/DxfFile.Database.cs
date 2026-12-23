@@ -1731,12 +1731,17 @@ namespace GeometryHelper.Dxf
 
                     if (
                         root != null
+                        && origin.ObjectItem(pointer) is DxfItem style
                         && !(
                             root.Contains(dictionary)
                             && root.GetAt(dictionary) is DxfDBDictionary styles
                             && styles.Contains(entry)
+                            && !(
+                                MlineStyles != null
+                                && string.Equals(dictionary, MlineStyleDictionary, StringComparison.OrdinalIgnoreCase)
+                                && MlineStyleNameHere(styles, entry, style) != entry
+                            )
                         )
-                        && origin.ObjectItem(pointer) is DxfItem style
                     )
                     {
                         NeedsOfDefinition(origin, style, needs, blocks, new HashSet<DxfItem>());
@@ -3005,6 +3010,15 @@ namespace GeometryHelper.Dxf
             bool cells = false;
             bool unannotated = false;
 
+            // An MLINE whose style comes under another name names it so (2) and points at it (340).
+            string mlineStyle = null;
+            string mlineStyleName = null;
+
+            if (record.Type == "MLINE" && target.MlineStyles != null)
+            {
+                target.RenamedMlineStyle(origin, record, pairs, data, out mlineStyle, out mlineStyleName);
+            }
+
             for (int i = 1; i < pairs.Count; i++)
             {
                 Pair pair = pairs[i];
@@ -3060,6 +3074,13 @@ namespace GeometryHelper.Dxf
                     }
 
                     i++;
+                    continue;
+                }
+
+                if (mlineStyle != null && i < data && !braced && (code == 2 || code == 340))
+                {
+                    b.Group(code, code == 2 ? mlineStyleName : mlineStyle);
+                    changed = true;
                     continue;
                 }
 

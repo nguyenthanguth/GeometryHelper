@@ -19,7 +19,7 @@ namespace GeometryHelper.Dwg
             + "B 170 0;BS 171 2;B 172 0;B 173 0;B 174 0;B 175 0;CMC 176 0;CMC 177 0;CMC 178 0;"
             + "BS 179 0;BS 271 4;BS 272 4;BS 273 2;BS 274 2;BS 275 0;BS 276 0;BS 277 2;BS 278 46;BS 279 0;"
             + "BS 280 0;B 281 0;B 282 0;BS 283 1;BS 284 0;BS 285 0;BS 286 0;B 288 0;BS 289 3;B 290 0 1021;"
-            + "B 294 0 1024;BD 0 100 1024;TV 0 0 1024;BD 0 100 1024;TV 0 0 1024;BS 371 -2;BS 372 -2";
+            + "B 294 0 1024;BD 295 100 1024;TV 296 0 1024;BD 297 100 1024;TV 298 0 1024;BS 371 -2;BS 372 -2";
 
         /// <summary>The name a DWG keeps for a block: <c>*U</c> or <c>*D</c> alone for an anonymous block, <c>*Paper_Space</c> for that of every layout.</summary>
         private static string StoredBlockName(string name, int flags)
@@ -576,10 +576,92 @@ namespace GeometryHelper.Dwg
             H(5, 0);
         }
 
+        /// <summary>
+        /// The sub-units (codes 295 to 298) the list DSTYLE of the data of ACAD of a dimension style holds, by their codes,
+        /// and where they stand in the data, each the index of its 1070.
+        /// </summary>
+        private static Dictionary<int, string> SubUnitsOf(List<KeyValuePair<int, string>> data, out List<int> places)
+        {
+            var units = new Dictionary<int, string>();
+            places = new List<int>();
+            bool acad = false;
+            bool list = false;
+
+            for (int i = 0; i < data.Count; i++)
+            {
+                if (data[i].Key == 1001)
+                {
+                    acad = string.Equals(data[i].Value.Trim(), "ACAD", StringComparison.OrdinalIgnoreCase);
+                    list = false;
+                }
+                else if (acad && data[i].Key == 1002)
+                {
+                    list = data[i].Value.Trim() == "{" && i > 0 && data[i - 1].Value.Trim() == "DSTYLE";
+                }
+                else if (list && data[i].Key == 1070 && i + 1 < data.Count)
+                {
+                    int code = DwgRecord.Int(data[i].Value);
+
+                    if (code >= 295 && code <= 298)
+                    {
+                        units[code] = data[i + 1].Value;
+                        places.Add(i);
+                    }
+
+                    i++;
+                }
+            }
+
+            return units;
+        }
+
+        /// <summary>The data of a dimension style without its sub-units, without the list DSTYLE and ACAD where nothing else is left.</summary>
+        private static List<KeyValuePair<int, string>> WithoutSubUnits(List<KeyValuePair<int, string>> data)
+        {
+            SubUnitsOf(data, out List<int> places);
+
+            if (places.Count == 0)
+            {
+                return data;
+            }
+
+            var left = new List<KeyValuePair<int, string>>(data);
+
+            for (int k = places.Count - 1; k >= 0; k--)
+            {
+                left.RemoveRange(places[k], 2);
+            }
+
+            for (int i = left.Count - 1; i >= 2; i--)
+            {
+                // An empty list: its 1000 DSTYLE, { and }.
+                if (
+                    left[i].Key == 1002
+                    && left[i].Value.Trim() == "}"
+                    && left[i - 1].Value.Trim() == "{"
+                    && left[i - 2].Value.Trim() == "DSTYLE"
+                )
+                {
+                    left.RemoveRange(i - 2, 3);
+                    int at = i - 3;
+
+                    if (at >= 0 && left[at].Key == 1001 && (at + 1 >= left.Count || left[at + 1].Key == 1001))
+                    {
+                        left.RemoveAt(at);
+                    }
+
+                    break;
+                }
+            }
+
+            return left;
+        }
+
         private void WriteDimStyle()
         {
             DwgGroups style = _record.Of("AcDbDimStyleTableRecord");
             WriteRecordHead(style.Text(2), style.Int(70));
+            Dictionary<int, string> units = SubUnitsOf(_record.XData, out _);
 
             foreach (string entry in DimStyleValues.Split(';'))
             {
@@ -592,6 +674,23 @@ namespace GeometryHelper.Dwg
                 }
 
                 bool given = code != 0 && style.Has(code);
+
+                // The sub-units are kept in the record's data of ACAD, not in groups of its own.
+                if (code >= 295 && code <= 298)
+                {
+                    bool kept = units.TryGetValue(code, out string text);
+
+                    if (parts[0] == "TV")
+                    {
+                        T(kept ? text : string.Empty);
+                    }
+                    else
+                    {
+                        _data.BitDouble(kept ? DwgRecord.Double(text) : Numbers.Parse(parts[2]));
+                    }
+
+                    continue;
+                }
 
                 switch (parts[0])
                 {

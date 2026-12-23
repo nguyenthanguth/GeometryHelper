@@ -10,7 +10,8 @@ namespace GeometryHelper.Dxf
     /// DIMRND, DIMLUNIT, DIMDEC, DIMZIN, DIMDSEP, DIMFRAC and DIMPOST, with tolerances or limits by DIMTOL, DIMLIM, DIMTP,
     /// DIMTM, DIMTOLJ, DIMTDEC, DIMTZIN, DIMTFAC, DIMTXT and DIMSCALE, and its alternate units after it in brackets where
     /// DIMALT is on (with DIMALTTD and DIMALTTZ for alternate tolerances and limits); an angle by DIMAUNIT, DIMADEC,
-    /// DIMAZIN, DIMDSEP and DIMPOST.
+    /// DIMAZIN, DIMDSEP and DIMPOST. A length under one is written in sub-units by DIMMZF and DIMMZS (DIMALTMZF and DIMALTMZS
+    /// in alternate units), and DIMTALN lines tolerances up at their decimal separators.
     /// </summary>
     /// <remarks>
     /// A number is rounded as a .NET decimal of its 15 significant figures, half away from nought for decimal places (so that
@@ -95,6 +96,8 @@ namespace GeometryHelper.Dxf
             double tolHeight = textHeight * tfac;
             bool symmetric = tol && Math.Abs(tp - tm) <= 1E-12;
             bool stacked = lim || (tol && !symmetric);
+            // DIMTALN stacks tolerances at their decimal separators (\S+0.2~.-0.1;), where 0 or 2 stacks them at their signs.
+            string sign = (tol || lim) && (int)value("Dimtaln") == 1 ? "~" + separator : "^";
             string primary;
             string alternate = null;
 
@@ -122,7 +125,8 @@ namespace GeometryHelper.Dxf
                     tolHeight,
                     post,
                     "<>",
-                    prefix
+                    prefix,
+                    sign
                 );
             }
             else
@@ -135,6 +139,18 @@ namespace GeometryHelper.Dxf
                 int fraction = (int)value("Dimfrac");
                 int tdec = tol || lim ? (int)value("Dimtdec") : dec;
                 int tzin = tol || lim ? (int)value("Dimtzin") : zin;
+                string suffixed = post;
+                string under = (string)value("Dimmzs");
+
+                // Sub-units, as AutoCAD 2021 writes them: a decimal length under one, its leading zeros left out by DIMZIN, is
+                // multiplied by DIMMZF before DIMRND rounds it, and DIMMZS takes the place of the suffix of DIMPOST. The
+                // tolerances are not multiplied; limits are added to the length in sub-units.
+                if (InSubUnits(under, lunit, zin, rounded, (double)value("Dimmzf")))
+                {
+                    rounded = Round(length * (double)value("Dimmzf"), (double)value("Dimrnd"));
+                    suffixed = Suffixed(post, "<>", under);
+                }
+
                 primary = FormatWithTolerance(
                     v => Length(v, lunit, dec, zin, separator, fraction, tfac),
                     v => Length(v, lunit, tdec, tzin, separator, 2, tfac),
@@ -146,9 +162,10 @@ namespace GeometryHelper.Dxf
                     symmetric,
                     tfac,
                     tolHeight,
-                    post,
+                    suffixed,
                     "<>",
-                    prefix
+                    prefix,
+                    sign
                 );
 
                 if ((bool)value("Dimalt"))
@@ -171,6 +188,19 @@ namespace GeometryHelper.Dxf
                     int altz = (int)value("Dimaltz");
                     int alttd = tol || lim ? (int)value("Dimalttd") : altd;
                     int alttz = tol || lim ? (int)value("Dimalttz") : altz;
+                    string alternatePost = (string)value("Dimapost");
+                    string alternateUnder = (string)value("Dimaltmzs");
+                    double alternateFactor = (double)value("Dimaltmzf");
+
+                    // AutoCAD 2021 multiplies an alternate length in sub-units by DIMALTMZF twice, before DIMALTRND rounds it
+                    // and after: 0.508 with a factor of 7 is written 24.89.
+                    if (InSubUnits(alternateUnder, units, altz, size, alternateFactor))
+                    {
+                        size =
+                            Round(length * altFactor * alternateFactor, (double)value("Dimaltrnd")) * alternateFactor;
+                        alternatePost = Suffixed(alternatePost, "[]", alternateUnder);
+                    }
+
                     alternate = FormatWithTolerance(
                         v => Length(v, units, altd, altz, separator, alternateFraction, tfac),
                         v => Length(v, units, alttd, alttz, separator, 2, tfac),
@@ -182,9 +212,10 @@ namespace GeometryHelper.Dxf
                         symmetric,
                         tfac,
                         tolHeight,
-                        (string)value("Dimapost"),
+                        alternatePost,
                         "[]",
-                        prefix
+                        prefix,
+                        sign
                     );
                 }
             }
@@ -288,7 +319,8 @@ namespace GeometryHelper.Dxf
             double tolHeight,
             string post,
             string mark,
-            string prefix
+            string prefix,
+            string sign
         )
         {
             bool hasMark = !string.IsNullOrEmpty(post) && post.IndexOf(mark, StringComparison.Ordinal) >= 0;
@@ -307,14 +339,14 @@ namespace GeometryHelper.Dxf
                 {
                     string upper = (tp < 0.0 ? "-" : "+") + formatTol(Math.Abs(tp)) + suffix;
                     string lower = (tm < 0.0 ? "+" : "-") + formatTol(Math.Abs(tm)) + suffix;
-                    body = main + Scaled("\\S" + EscapeStack(upper) + "^" + EscapeStack(lower) + ";", tfac, tolHeight);
+                    body = main + Scaled("\\S" + EscapeStack(upper) + sign + EscapeStack(lower) + ";", tfac, tolHeight);
                 }
             }
             else if (lim)
             {
                 string upper = formatTol(baseValue + tp) + suffix;
                 string lower = formatTol(baseValue - tm) + suffix;
-                body = Scaled("\\S" + EscapeStack(upper) + "^" + EscapeStack(lower) + ";", tfac, tolHeight);
+                body = Scaled("\\S" + EscapeStack(upper) + sign + EscapeStack(lower) + ";", tfac, tolHeight);
             }
             else
             {
@@ -327,6 +359,24 @@ namespace GeometryHelper.Dxf
             }
 
             return hasMark ? Post(body, post, mark) : body;
+        }
+
+        /// <summary>
+        /// Whether a length is written in sub-units: with a suffix for them and a factor other than nought, in decimal or
+        /// desktop units, the leading zeros left out (4), and under one as rounded.
+        /// </summary>
+        private static bool InSubUnits(string suffix, int units, int zin, double rounded, double factor) =>
+            !string.IsNullOrEmpty(suffix)
+            && factor != 0.0
+            && (units == 2 || units == 6)
+            && (zin & 4) != 0
+            && Math.Abs(rounded) < 1.0;
+
+        /// <summary>A prefix and suffix with another suffix: what stands before the mark kept, the rest given up.</summary>
+        private static string Suffixed(string post, string mark, string suffix)
+        {
+            int at = string.IsNullOrEmpty(post) ? -1 : post.IndexOf(mark, StringComparison.Ordinal);
+            return at < 0 ? suffix : post.Substring(0, at + mark.Length) + suffix;
         }
 
         /// <summary>Wraps a tolerance or limits fragment in an MTEXT absolute-height override when DIMTFAC differs from 1.</summary>

@@ -874,6 +874,12 @@ namespace GeometryHelper.Dwg
                 };
             }
 
+            // From R2010 the sub-units of a dimension style are fields of its own, and leave its data.
+            if (_record.Type == "DIMSTYLE" && _version >= 1024)
+            {
+                groups = WithoutSubUnits(groups);
+            }
+
             RoundTripColour kept = R2004Plus ? RoundTripColourOf(_record) : null;
 
             if (kept != null)

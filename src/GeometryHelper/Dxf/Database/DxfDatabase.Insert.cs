@@ -33,6 +33,12 @@ namespace GeometryHelper.Dxf
         /// The other's M holding a line and an INSERT of Z, which it has not, gives this drawing M with its INSERT of Z.
         /// </para>
         /// <para>
+        /// Every style of multilines of the other drawing comes, used or not, in the order of their names. One that differs
+        /// from this drawing's of its name comes under the name and the first free number, as AutoCAD's <c>Insert</c> brings it:
+        /// ST1 as ST11, or ST12 where ST11 is taken. STANDARD is this drawing's own. A drawing whose ST1 has its elements 0.5
+        /// from the line, inserted into one whose ST1 has them 0.25 away, gives it ST11, by which the MLINE inserted draws.
+        /// </para>
+        /// <para>
         /// A dynamic block stays dynamic, as AutoCAD's own insert keeps it: its record's extended data
         /// (<c>AcDbDynamicBlockTrueName</c>, <c>AcDbDynamicBlockGUID</c>, <c>AcDbBlockRepETag</c>) and the evaluation graph and
         /// purge preventer of its extension dictionary come with it, each anonymous block standing for it keeps its
@@ -96,6 +102,7 @@ namespace GeometryHelper.Dxf
                 File.CopiesDangling = true;
                 keeping = File.KeepAnonymousNames(dataBase.File, CheckCopies(dataBase, entities, null));
                 File.Copies = copied;
+                File.MlineStyles = new DxfFile.MlineStyleCopies(true);
                 MergeTables(dataBase);
                 least = File.HeaderOf("$EXTMIN");
                 most = File.HeaderOf("$EXTMAX");
@@ -105,6 +112,7 @@ namespace GeometryHelper.Dxf
             finally
             {
                 File.Copies = null;
+                File.MlineStyles = null;
                 File.CopiesDangling = false;
 
                 if (keeping)
@@ -164,9 +172,10 @@ namespace GeometryHelper.Dxf
         /// Makes a block of another drawing's model space, as AutoCAD's <c>Insert(blockName, dataBase,
         /// preserveSourceDatabase)</c>: a new block of the name given, its origin the other drawing's base point
         /// (<c>$INSBASE</c>) and its units the other drawing's (<c>$INSUNITS</c>, from R2007), holding a copy of every entity of
-        /// that model space, as <see cref="WblockCloneObjects"/> copies entities together; and the records of the tables and the
-        /// named blocks merged by name as <see cref="Insert(GeoTransform3, DxfDatabase, bool)"/> merges them. An INSERT of the
-        /// block then places the drawing, as AutoCAD's INSERT of a drawing file does.
+        /// that model space, as <see cref="WblockCloneObjects"/> copies entities together; and the records of the tables, the
+        /// named blocks and the styles of multilines merged as <see cref="Insert(GeoTransform3, DxfDatabase, bool)"/> merges
+        /// them. Each group of that model space comes into the block as an anonymous group, as AutoCAD brings it. An INSERT of
+        /// the block then places the drawing, as AutoCAD's INSERT of a drawing file does.
         /// </summary>
         /// <remarks>
         /// A drawing of a circle of radius 5 about (20, 0), its base point (20, 0, 0), made the block PLATE, gives this drawing
@@ -217,7 +226,8 @@ namespace GeometryHelper.Dxf
             }
 
             var entities = new List<DxfEntity>(dataBase.ModelSpace);
-            DxfBlockTableRecord block = CopyIntoBlock(dataBase, entities, blockName, null, () =>
+            var styles = new DxfFile.MlineStyleCopies(true);
+            DxfBlockTableRecord block = CopyIntoBlock(dataBase, entities, blockName, styles, null, () =>
             {
                 var made = new DxfBlockTableRecord { Name = blockName, Origin = dataBase.Insbase };
 
@@ -249,6 +259,7 @@ namespace GeometryHelper.Dxf
             DxfDatabase dataBase,
             List<DxfEntity> entities,
             string blockName,
+            DxfFile.MlineStyleCopies styles,
             Action checkedFirst,
             Func<DxfBlockTableRecord> block
         )
@@ -264,13 +275,15 @@ namespace GeometryHelper.Dxf
                 keeping = File.KeepAnonymousNames(dataBase.File, CheckCopies(dataBase, entities, blockName));
                 checkedFirst?.Invoke();
                 File.Copies = copied;
+                File.MlineStyles = styles;
                 MergeTables(dataBase);
                 made = block();
-                dataBase.WblockCloneObjects(entities, made);
+                dataBase.CloneObjects(entities, made, true);
             }
             finally
             {
                 File.Copies = null;
+                File.MlineStyles = null;
                 File.CopiesDangling = false;
 
                 if (keeping)
@@ -384,6 +397,12 @@ namespace GeometryHelper.Dxf
             File.CopyTableRecords(source.File, "STYLE", Missing(source.TextStyleTable, TextStyleTable));
             File.CopyTableRecords(source.File, "LTYPE", Missing(source.LinetypeTable, LinetypeTable));
             File.CopyTableRecords(source.File, "LAYER", Missing(source.LayerTable, LayerTable));
+
+            // Insert brings the styles of multilines before the blocks; -XREF Insert as the entities name them.
+            if (File.MlineStyles.Inserting)
+            {
+                File.InsertMlineStyles(source.File);
+            }
 
             // The blocks found to reach none merged, kept for the rest of the merge, so that 3 000 nested blocks are each walked
             // once to find a round, not once for each block merged above them.

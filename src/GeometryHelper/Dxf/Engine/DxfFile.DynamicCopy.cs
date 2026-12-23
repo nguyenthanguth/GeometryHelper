@@ -491,9 +491,21 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            if (to.Contains(name))
+            // A style of multilines that differs from the one of its name here comes under another, as AutoCAD 2021 brings it.
+            string entry = name;
+
+            if (
+                MlineStyles != null
+                && string.Equals(dictionary, MlineStyleDictionary, StringComparison.OrdinalIgnoreCase)
+            )
             {
-                return to.GetAt(name)?.Handle;
+                entry = MlineStyleNameHere(to, name, definition);
+                MlineStyles.Names[definition] = entry;
+            }
+
+            if (to.Contains(entry))
+            {
+                return to.GetAt(entry)?.Handle;
             }
 
             var unit = new Unit(null, definition, null);
@@ -534,8 +546,24 @@ namespace GeometryHelper.Dxf
                 new List<Unit> { unit },
                 out _
             );
-            to.AddEntry(name, made);
+            to.AddEntry(entry, made);
             _objects = null;
+
+            if (
+                entry != name
+                && ObjectItem(made) is DxfItem renamed
+                && DxfDBObject.OfObject(renamed) is DxfMlineStyle style
+            )
+            {
+                style.Rename(entry);
+                GeometryHelperLog.Info(
+                    "DxfFile: the multiline style "
+                        + name
+                        + " differs from this drawing's and was brought as "
+                        + entry
+                        + "."
+                );
+            }
 
             foreach (string handle in waiting)
             {

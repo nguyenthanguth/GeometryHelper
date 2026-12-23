@@ -142,7 +142,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Copies entities together as <see cref="WblockCloneObjects"/> does; with <paramref name="groups"/>, as
         /// <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/> copies a drawing, every GROUP of this drawing all of whose
-        /// entities are copied into model space or a layout comes too, as <see cref="CopyGroups"/> says.
+        /// entities are copied comes too, as <see cref="CopyGroups"/> says.
         /// </summary>
         internal IReadOnlyList<DxfEntity> CloneObjects(
             IEnumerable<DxfEntity> source,
@@ -234,6 +234,7 @@ namespace GeometryHelper.Dxf
             target.HoldTableNames();
             bool keeping = false;
             bool bulk = false;
+            bool renaming = false;
 
             // The blocks the walks of the INSERTs find to insert nothing of the owner are kept for the call, as Insert keeps them
             // while it merges blocks, so that a block of 400 lines is walked once for the 2 000 INSERTs of it, not once for each.
@@ -286,6 +287,14 @@ namespace GeometryHelper.Dxf
                 // the block are moved once and not once for each copy.
                 bulk = target.BeginBulkPlace(owner.EntitySpace?.Block);
 
+                // From here the copies are written: a style of multilines of another drawing that differs from the one of its
+                // name there comes under a name of its own, once for the whole copy.
+                if (target != File && target.MlineStyles == null)
+                {
+                    target.MlineStyles = new DxfFile.MlineStyleCopies(false);
+                    renaming = true;
+                }
+
                 // A border polyline brought into R2018 is left out of the drawing: its copy stays in no block.
                 left = target != File ? BordersOf(entities, target) : null;
 
@@ -318,6 +327,11 @@ namespace GeometryHelper.Dxf
                     }
 
                     target.BroughtEntities = null;
+
+                    if (renaming)
+                    {
+                        target.MlineStyles = null;
+                    }
 
                     if (keeping)
                     {
@@ -662,13 +676,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Copies each GROUP of this drawing whose entities were all copied into model space or a layout of paper space into the
-        /// group dictionary of the drawing they were copied into: in the order of the dictionary, a group with no entity left
-        /// out; none where they were copied into a block that is no layout, whose entities a group does not hold (as ezdxf's
-        /// recover drops a group that holds one), nor into a drawing with no group dictionary, as one of R12. Its entities'
-        /// copies in its order, its description and selectability kept, under its own name, or that name and <c>_1</c>,
-        /// <c>_2</c> and on, the first the dictionary has not, where it has a group of the name; an anonymous group as the next
-        /// <c>*A1</c>, <c>*A2</c> and on.
+        /// Copies each GROUP of this drawing whose entities were all copied into the group dictionary of the drawing they were
+        /// copied into: in the order of the dictionary, a group with no entity left out; none into a drawing with no group
+        /// dictionary, as one of R12. Its entities' copies in its order, its description and selectability kept. Into model
+        /// space or a layout it comes under its own name, or that name and <c>_1</c>, <c>_2</c> and on, the first the
+        /// dictionary has not, where it has a group of the name; an anonymous group as the next <c>*A1</c>, <c>*A2</c> and on.
+        /// Into a block that is no layout, as INSERT and -XREF Bind copy a drawing, every group comes anonymous, as AutoCAD
+        /// 2021 brings them.
         /// </summary>
         private void CopyGroups(
             DxfFile target,
@@ -716,29 +730,26 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                if (into == null || !layout)
+                if (into == null)
                 {
                     GeometryHelperLog.Debug(
                         "DxfDatabase: the group "
                             + entry.Key
-                            + " was not copied, "
-                            + (
-                                into == null
-                                    ? "the drawing copied into having no group dictionary."
-                                    : "its entities' copies being in a block, which a group does not hold entities of."
-                            )
+                            + " was not copied, the drawing copied into having no group dictionary."
                     );
                     continue;
                 }
 
+                // Into a block, as INSERT and -XREF Bind copy a drawing, AutoCAD 2021 brings every group as an anonymous one.
+                bool anonymous = group.IsAnonymous || !layout;
                 var copied = new DxfGroup(group.Description, group.Selectable);
 
-                if (group.IsAnonymous)
+                if (anonymous)
                 {
                     copied.SetAnonymous();
                 }
 
-                into.SetAt(group.IsAnonymous ? "*" : FreeGroupName(into, entry.Key), copied);
+                into.SetAt(anonymous ? "*" : FreeGroupName(into, entry.Key), copied);
                 copied.Append(made);
             }
         }

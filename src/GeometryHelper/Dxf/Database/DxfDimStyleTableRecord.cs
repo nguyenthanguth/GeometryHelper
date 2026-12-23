@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 
 namespace GeometryHelper.Dxf
@@ -93,6 +94,52 @@ namespace GeometryHelper.Dxf
         {
             get => (double)Get(V("Dimaltf"));
             set => Set(V("Dimaltf"), value);
+        }
+
+        /// <summary>Gets or sets the factor a measurement in alternate units under one is multiplied by where <see cref="Dimaltmzs"/> is given and DIMALTZ leaves out leading zeros; 100 where none is given. AutoCAD 2021 applies it twice, once before DIMALTRND and once after: 0.508 with a factor of 7 is written 24.89 (code 295 in a DWG), as AutoCAD's <c>Dimaltmzf</c>. A record keeps it in its data of ACAD, as a DXF file of AutoCAD has no group for it.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style's file is older than R2010 (AC1024), or the style is erased.</exception>
+        public double Dimaltmzf
+        {
+            get => (double)Get(V("Dimaltmzf"));
+            set => Set(V("Dimaltmzf"), value);
+        }
+
+        /// <summary>Gets or sets the suffix of a measurement in alternate units under one, shown in sub-units (<c>cm</c> where the unit is the metre); empty, no sub-units, where none is given (code 296 in a DWG), as AutoCAD's <c>Dimaltmzs</c>. A record keeps it in its data of ACAD, as a DXF file of AutoCAD has no group for it.</summary>
+        /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style's file is older than R2010 (AC1024), or the style is erased.</exception>
+        public string Dimaltmzs
+        {
+            get => (string)Get(V("Dimaltmzs"));
+            set => Set(V("Dimaltmzs"), value);
+        }
+
+        /// <summary>Gets or sets the factor a measurement under one is multiplied by where <see cref="Dimmzs"/> is given and DIMZIN leaves out leading zeros, 0.5 written 50cm with 100 and <c>cm</c>; 100 where none is given (code 297 in a DWG), as AutoCAD's <c>Dimmzf</c>. A record keeps it in its data of ACAD, as a DXF file of AutoCAD has no group for it.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style's file is older than R2010 (AC1024), or the style is erased.</exception>
+        public double Dimmzf
+        {
+            get => (double)Get(V("Dimmzf"));
+            set => Set(V("Dimmzf"), value);
+        }
+
+        /// <summary>Gets or sets the suffix of a measurement under one, shown in sub-units (<c>cm</c> where the unit is the metre), in place of the suffix of DIMPOST; empty, no sub-units, where none is given (code 298 in a DWG), as AutoCAD's <c>Dimmzs</c>. A record keeps it in its data of ACAD, as a DXF file of AutoCAD has no group for it.</summary>
+        /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the style's file is older than R2010 (AC1024), or the style is erased.</exception>
+        public string Dimmzs
+        {
+            get => (string)Get(V("Dimmzs"));
+            set => Set(V("Dimmzs"), value);
+        }
+
+        /// <summary>Gets or sets DIMTALN, how tolerances are lined up, as AutoCAD's <c>ToleranceAlignment</c>: 0 at their signs, 1 at their decimal separators (<c>\S+0.2~.-0.1;</c> where 0 writes <c>\S+0.2^ -0.1;</c>); 0 where the record gives none. Kept in the record's data of <c>ACAD_DSTYLE_DIMTALN</c>.</summary>
+        /// <exception cref="InvalidOperationException">Thrown when the style is erased, or its file is older than R2000.</exception>
+        public int Dimtaln
+        {
+            get => (int)Get(DxfDimVariable.Alignment);
+            set => Set(DxfDimVariable.Alignment, value);
         }
 
         /// <summary>Gets or sets what alternate units are rounded to (group 148), as AutoCAD's <c>Dimaltrnd</c>; 0 where the record gives none.</summary>
@@ -992,6 +1039,11 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
+            if (variable.InData)
+            {
+                return variable.IsAlignment ? DxfDimension.AlignmentOf(this) : DxfDimension.Listed(this, variable.Code);
+            }
+
             DxfDimGroups groups = Read();
 
             if (variable.Second)
@@ -1071,6 +1123,13 @@ namespace GeometryHelper.Dxf
             string text = variable.IsReference
                 ? Reference(file, variable, (DxfDBObject)value, r12, nameof(value))
                 : variable.Write(value);
+
+            if (variable.InData)
+            {
+                WriteData(variable, text);
+                return;
+            }
+
             var groups = new DxfDimGroups(Item);
 
             if (variable.Second)
@@ -1095,6 +1154,18 @@ namespace GeometryHelper.Dxf
             }
 
             groups.Write(DxfDimVariable.StyleOrder);
+        }
+
+        private void WriteData(DxfDimVariable variable, string text)
+        {
+            if (variable.IsAlignment)
+            {
+                DxfDimension.WriteAlignment(this, text);
+            }
+            else
+            {
+                DxfDimension.WriteListed(this, variable, text, false);
+            }
         }
 
         /// <summary>
@@ -1227,7 +1298,13 @@ namespace GeometryHelper.Dxf
             DxfFile file = entity.Item.File;
             bool r12 = allowNonResidentReference && !file.HasMarkers;
 
-            foreach (DxfDimVariable variable in DxfDimVariable.All)
+            // DIMTALN is a variable of a dimension alone: a leader and a tolerance write no tolerances of their own.
+            IEnumerable<DxfDimVariable> variables =
+                entity is DxfDimension
+                    ? DxfDimVariable.All.Concat(new[] { DxfDimVariable.Alignment })
+                    : DxfDimVariable.All;
+
+            foreach (DxfDimVariable variable in variables)
             {
                 object value = style.Get(variable);
 
@@ -1400,6 +1477,15 @@ namespace GeometryHelper.Dxf
                     {
                         Set(variable, target);
                     }
+                }
+            }
+
+            // What a record keeps in its extended data, not in a group, where it is not AutoCAD's own.
+            foreach (DxfDimVariable variable in DxfDimVariable.All.Concat(new[] { DxfDimVariable.Alignment }))
+            {
+                if (variable.InData && file.Supports(variable.Since) && values.TryGetValue(variable, out object kept))
+                {
+                    Set(variable, kept);
                 }
             }
 

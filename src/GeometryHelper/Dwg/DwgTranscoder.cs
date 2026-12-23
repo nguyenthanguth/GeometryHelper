@@ -34,7 +34,8 @@ namespace GeometryHelper.Dwg
             + "DIMTDEC 70;DIMALTU 70;DIMALTTD 70;DIMTXSTY 7;DIMAUNIT 70;DIMADEC 70;DIMALTRND 40;DIMAZIN 70;DIMDSEP 70;"
             + "DIMATFIT 70;DIMFRAC 70;DIMLDRBLK 1;DIMLUNIT 70;DIMLWD 70;DIMLWE 70;DIMTMOVE 70;DIMFXL 40 1021;"
             + "DIMFXLON 70 1021;DIMJOGANG 40 1021;DIMTFILL 70 1021;DIMTFILLCLR 70 1021;DIMARCSYM 70 1021;DIMLTYPE 6 1021;"
-            + "DIMLTEX1 6 1021;DIMLTEX2 6 1021;DIMTXTDIRECTION 70 1024;LUNITS 70;LUPREC 70;SKETCHINC 40;FILLETRAD 40;"
+            + "DIMLTEX1 6 1021;DIMLTEX2 6 1021;DIMTXTDIRECTION 70 1024;DIMALTMZF 40 1024;DIMALTMZS 1 1024;DIMMZF 40 1024;"
+            + "DIMMZS 1 1024;LUNITS 70;LUPREC 70;SKETCHINC 40;FILLETRAD 40;"
             + "AUNITS 70;AUPREC 70;MENU 1;ELEVATION 40;PELEVATION 40;THICKNESS 40;LIMCHECK 70;CHAMFERA 40;CHAMFERB 40;"
             + "CHAMFERC 40;CHAMFERD 40;SKPOLY 70;TDUCREATE 40;TDUUPDATE 40;TDINDWG 40;TDUSRTIMER 40;USRTIMER 70;"
             + "ANGBASE 50;ANGDIR 70;PDMODE 70;PDSIZE 40;PLINEWID 40;SPLFRAME 70;SPLINETYPE 70;SPLINESEGS 70;HANDSEED 5;"
@@ -1383,6 +1384,79 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        /// <summary>
+        /// Moves the sub-units of a dimension style, fields of a DWG (codes 295 to 298), into the list DSTYLE of its data of
+        /// ACAD, where the library keeps them: AutoCAD 2021 refuses them as groups of a DIMSTYLE record of a DXF file. A field
+        /// takes the place of what the list already holds.
+        /// </summary>
+        private void KeepSubUnitsInData(DwgObject record)
+        {
+            List<DwgGroup> units = record.BodyIfAny?.FindAll(g => g.Code >= 295 && g.Code <= 298);
+
+            if (units == null || units.Count == 0)
+            {
+                return;
+            }
+
+            record.Body.RemoveAll(g => g.Code >= 295 && g.Code <= 298);
+            List<DwgGroup> data = record.XData;
+            int application = data.FindIndex(g => g.Code == 1001 && IsAcad(g.Value));
+
+            if (application < 0)
+            {
+                application = data.Count;
+                data.Add(new DwgGroup(1001, Encoding.ASCII.GetBytes("ACAD")));
+            }
+
+            int end = data.FindIndex(application + 1, g => g.Code == 1001);
+            end = end < 0 ? data.Count : end;
+            int close = data.FindIndex(application + 1, end - application - 1, g =>
+                g.Code == 1002 && IsText(g.Value, "}")
+            );
+
+            if (close < 0)
+            {
+                close = end;
+                data.InsertRange(
+                    close,
+                    new[]
+                    {
+                        new DwgGroup(1000, Encoding.ASCII.GetBytes("DSTYLE")),
+                        new DwgGroup(1002, "{"),
+                        new DwgGroup(1002, "}"),
+                    }
+                );
+                close += 2;
+            }
+
+            foreach (DwgGroup unit in units)
+            {
+                string code = unit.Code.ToString(CultureInfo.InvariantCulture);
+                int at = data.FindIndex(application + 1, close - application - 1, g =>
+                    g.Code == 1070 && IsText(g.Value, code)
+                );
+                var value = new DwgGroup(unit.Value is double ? 1040 : 1000, unit.Value);
+
+                if (at >= 0)
+                {
+                    data[at + 1] = value;
+                }
+                else
+                {
+                    data.Insert(close++, new DwgGroup(1070, (int)unit.Code));
+                    data.Insert(close++, value);
+                }
+            }
+        }
+
+        private bool IsAcad(object application) =>
+            application is DwgName name && IsText(NameOf(name.Handle), "ACAD") || IsText(application, "ACAD");
+
+        private static bool IsText(object value, string text) =>
+            value is byte[] bytes
+                ? Encoding.ASCII.GetString(bytes) == text
+                : Convert.ToString(value, CultureInfo.InvariantCulture) == text;
+
         [MethodImpl(DwgJit.Hot)]
         private void Write(List<DwgGroup> groups)
         {
@@ -1416,6 +1490,14 @@ namespace GeometryHelper.Dwg
                     return new byte[0];
             }
         }
+
+        /// <summary>
+        /// Whether a sub-unit of the header is AutoCAD's own, which is left out: AutoCAD's DXF has none of the four.
+        /// </summary>
+        private static bool IsSubUnitLeftOut(string name, object value) =>
+            (name == "DIMMZF" || name == "DIMALTMZF")
+                ? value is double factor && factor == 100.0
+                : (name == "DIMMZS" || name == "DIMALTMZS") && value is byte[] text && text.Length == 0;
 
         private void WriteHeader()
         {
@@ -1498,7 +1580,7 @@ namespace GeometryHelper.Dwg
                         break;
                 }
 
-                if (value == null)
+                if (value == null || IsSubUnitLeftOut(name, value))
                 {
                     continue;
                 }
@@ -1696,6 +1778,12 @@ namespace GeometryHelper.Dwg
                 {
                     WriteHead(record, table[0], control.Handle, table[0] == "DIMSTYLE" ? 105 : 5);
                     _dxf.Write(100, "AcDbSymbolTableRecord");
+
+                    if (table[0] == "DIMSTYLE")
+                    {
+                        KeepSubUnitsInData(record);
+                    }
+
                     Write(record.Body);
                     Write(record.XData);
                 }

@@ -934,8 +934,9 @@ namespace GeometryHelper.Dxf
         /// <summary>The words of a stack, <c>\S1/2;</c>: the numerator above, the denominator below, and the sign between them, <c>/</c> for a bar, <c>#</c> for a slash, <c>^</c> for none, nought where the stack has no sign.</summary>
         internal sealed class StackWords
         {
-            internal StackWords(string numerator, string denominator, char kind)
+            internal StackWords(string numerator, string denominator, char kind, char separator)
             {
+                Separator = separator;
                 Numerator = numerator;
                 Denominator = denominator;
                 Kind = kind;
@@ -947,14 +948,17 @@ namespace GeometryHelper.Dxf
             /// <summary>The words below; none where the stack has no sign.</summary>
             internal string Denominator { get; }
 
-            /// <summary>The sign between them: <c>/</c>, <c>#</c>, <c>^</c>, or nought.</summary>
+            /// <summary>The sign between them: <c>/</c>, <c>#</c>, <c>^</c>, <c>~</c>, or nought.</summary>
             internal char Kind { get; }
+
+            /// <summary>Of a stack of <c>~</c>, the letter its halves are lined up at, the point of <c>~.</c>; else nought.</summary>
+            internal char Separator { get; }
         }
 
         /// <summary>
         /// The words of a stack read from a place up to its <c>;</c> (up to the end of the words where it has none): the words
-        /// before the first sign (<c>/</c>, <c>#</c> or <c>^</c>) are the numerator and those after it the denominator, a
-        /// backslash taking the letter after it as it is, so that <c>\S1\2;</c> is the numerator 12 and no denominator.
+        /// before the first sign (<c>/</c>, <c>#</c>, <c>^</c>, or <c>~</c> and the decimal separator after it) are the
+        /// numerator and those after it the denominator, a backslash taking the letter after it as it is, so that <c>\S1\2;</c> is the numerator 12 and no denominator.
         /// </summary>
         private static StackWords ReadStack(string words, int from, out int end)
         {
@@ -962,6 +966,7 @@ namespace GeometryHelper.Dxf
             var denominator = new StringBuilder();
             StringBuilder now = numerator;
             char kind = '\0';
+            char separator = '\0';
             int k = from;
 
             for (; k < words.Length && words[k] != ';'; k++)
@@ -977,6 +982,12 @@ namespace GeometryHelper.Dxf
                     kind = c;
                     now = denominator;
                 }
+                else if (kind == '\0' && c == '~' && k + 1 < words.Length && words[k + 1] != ';')
+                {
+                    kind = c;
+                    separator = words[++k];
+                    now = denominator;
+                }
                 else
                 {
                     now.Append(c);
@@ -984,7 +995,7 @@ namespace GeometryHelper.Dxf
             }
 
             end = k < words.Length ? k + 1 : k;
-            return new StackWords(numerator.ToString(), denominator.ToString(), kind);
+            return new StackWords(numerator.ToString(), denominator.ToString(), kind, separator);
         }
 
         /// <summary>The words of one half of a stack measured as a line in a font at the stack's width, height and spread; null where a letter is not measured.</summary>

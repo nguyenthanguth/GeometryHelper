@@ -391,6 +391,11 @@ tolerances and limits in the same unit). Decimal places are rounded half away fr
 below it and ezdxf's `format_text`, rounding that double, gives 2.67. The arc symbol and the R or diameter sign before a
 radius are not part of the text.
 
+A length under one is written in sub-units where `Dimmzs` names them and DIMZIN leaves out leading zeros: with `Dimmzf` 100
+and `Dimmzs` "cm", a length of 0.5 is "50.0000cm" (".5000" without the suffix), the suffix of DIMPOST given up for it and
+the tolerances left as they are. An alternate length under one is multiplied by `Dimaltmzf` twice, as AutoCAD 2021 does.
+`Dimtaln` 1 writes tolerances as `\S+0.2~.-0.1;`, the points one over the other.
+
 ### The block that draws a dimension
 
 What draws a dimension is the block AutoCAD drew for it, `DimBlock` (`*D7`), placed at `DimBlockPosition`: the library

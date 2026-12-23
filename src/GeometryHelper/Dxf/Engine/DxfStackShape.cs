@@ -152,6 +152,35 @@ namespace GeometryHelper.Dxf
                 shape.Ink = wide;
                 shape.Top = shape.NumeratorY + highUp;
                 shape.HasLine = centred;
+
+                // A stack of ~ (DIMTALN's) has no bar, and the half with less before the separator moves right until the two
+                // separators stand one over the other, as AutoCAD 2021 explodes it; a half with no separator stays at the left.
+                if (words.Kind == '~')
+                {
+                    int above = words.Numerator.IndexOf(words.Separator);
+                    int below = words.Denominator.IndexOf(words.Separator);
+
+                    if (above >= 0 && below >= 0)
+                    {
+                        DxfTextLine before = DxfFonts.StackLine(font, words.Numerator.Substring(0, above), letter, big);
+                        DxfTextLine after = DxfFonts.StackLine(
+                            font,
+                            words.Denominator.Substring(0, below),
+                            letter,
+                            big
+                        );
+
+                        if (before != null && after != null)
+                        {
+                            double shift = after.Advance - before.Advance;
+                            shape.NumeratorX += Math.Max(shift, 0.0);
+                            shape.DenominatorX += Math.Max(-shift, 0.0);
+                            wide = Math.Max(wideUp + Math.Max(shift, 0.0), wideDown + Math.Max(-shift, 0.0));
+                            shape.Ink = wide;
+                        }
+                    }
+                }
+
                 shape.LineX0 = 0.0;
                 shape.LineX1 = wide;
                 shape.LineY0 = shape.LineY1 = highDown + (h / 6.0);
