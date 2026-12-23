@@ -319,6 +319,30 @@ namespace GeometryHelper.Dwg
 
         private static int DimensionType(DwgRecord record)
         {
+            // A dimension of R12 carries no subclass markers: the low bits of its 70 say what it is.
+            if (!record.Body.Exists(g => g.Key == 100))
+            {
+                switch (record.Of(null).Int(70) & 7)
+                {
+                    case 0:
+                        return 0x15;
+                    case 1:
+                        return 0x16;
+                    case 2:
+                        return 0x18;
+                    case 3:
+                        return 0x1A;
+                    case 4:
+                        return 0x19;
+                    case 5:
+                        return 0x17;
+                    case 6:
+                        return 0x14;
+                    default:
+                        return -1;
+                }
+            }
+
             foreach (KeyValuePair<int, string> group in record.Body)
             {
                 if (group.Key != 100)

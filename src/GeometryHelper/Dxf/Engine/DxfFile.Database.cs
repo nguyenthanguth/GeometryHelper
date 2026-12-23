@@ -1005,15 +1005,23 @@ namespace GeometryHelper.Dxf
                     IsAnonymous(block.Name) || origin.Database == null || !origin.Database.BlockTable.Has(block.Name)
                         ? null
                         : origin.Database.BlockTable[block.Name];
-                bool xref = (block.Flags & 4) != 0 && block.Head != null;
-                int flags = block.Flags & (xref ? 15 : 3);
+                // As the block is now, not as it was read: bound since, it is no reference, and its origin may have changed.
+                int has =
+                    own == null
+                        ? block.Flags
+                        : (own.HasAttributeDefinitions ? 2 : 0)
+                            | (own.IsFromExternalReference ? 4 : 0)
+                            | (own.IsFromOverlayReference ? 8 : 0);
+                GeoPoint3 basePoint = own?.Origin ?? block.BasePoint;
+                bool xref = (has & 4) != 0 && block.Head != null;
+                int flags = has & (xref ? 15 : 3);
                 string path = xref ? origin.ValueOf(block.Head, 1) ?? string.Empty : null;
                 DxfItem record;
                 DxfFileBlock made =
                     own == null
                         ? AddBlock(
                             _blockCopies[block],
-                            block.BasePoint,
+                            basePoint,
                             0,
                             true,
                             false,
@@ -1024,7 +1032,7 @@ namespace GeometryHelper.Dxf
                         )
                         : AddBlock(
                             _blockCopies[block],
-                            block.BasePoint,
+                            basePoint,
                             (int)own.Units,
                             own.Explodable,
                             own.BlockScaling == DxfBlockScaling.Uniform,

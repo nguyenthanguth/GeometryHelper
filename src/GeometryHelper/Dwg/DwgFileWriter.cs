@@ -939,6 +939,10 @@ namespace GeometryHelper.Dwg
 
             EnsureNamedRecord(_drawing.Table("VPORT"), "VPORT", "*Active", Blank, handleMap);
 
+            // Every drawing of AutoCAD's has these two; a drawing of R12 with empty tables has neither.
+            EnsureNamedRecord(_drawing.Table("APPID"), "APPID", "ACAD", Blank, handleMap);
+            EnsureNamedRecord(_drawing.Table("STYLE"), "STYLE", "Standard", Blank, handleMap);
+
             DwgRecord ltypeTable = _drawing.Table("LTYPE");
             EnsureNamedRecord(ltypeTable, "LTYPE", "ByBlock", Blank, handleMap);
             EnsureNamedRecord(ltypeTable, "LTYPE", "ByLayer", Blank, handleMap);
@@ -1067,6 +1071,10 @@ namespace GeometryHelper.Dwg
                     _drawing.RegisterRecord(record);
                     _drawing.RegisterName(record.Type, record.Of(null).Text(2), record.Handle);
                     _drawing.DecrementWithoutHandle(record.Type);
+                }
+                else if (record.Owner == 0)
+                {
+                    record.Owner = table.Handle;
                 }
             }
 

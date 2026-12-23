@@ -1260,7 +1260,8 @@ namespace GeometryHelper.Dwg
             _data.BitShort(dimension.Int(71, 5));
             _data.BitShort(dimension.Int(72, 1));
             _data.BitDouble(dimension.Double(41, 1.0));
-            _data.BitDouble(dimension.Double(42));
+            // A dimension of R12 that gives no measurement is read by AutoCAD as -1, and written so.
+            _data.BitDouble(dimension.Double(42, _record.Body.Exists(g => g.Key == 100) ? 0.0 : -1.0));
 
             if (R2007Plus)
             {

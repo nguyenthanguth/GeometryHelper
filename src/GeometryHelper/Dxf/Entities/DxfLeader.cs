@@ -801,7 +801,8 @@ namespace GeometryHelper.Dxf
             {
                 DxfEntity was = Annotation;
 
-                if (ReferenceEquals(value, was))
+                // None is set on a leader whose note was erased too: it reads none, and keeps the handle until told.
+                if (ReferenceEquals(value, was) && (value != null || GetString(340) == null))
                 {
                     return;
                 }
@@ -845,6 +846,19 @@ namespace GeometryHelper.Dxf
                 React(value, true);
             }
         }
+
+        /// <summary>
+        /// The handle of the annotation as the record gives it (group 340), whether the drawing has an entity of it or not; null
+        /// for none. Read from the record alone, where <see cref="Annotation"/> walks the drawing's blocks for the entity.
+        /// </summary>
+        internal string AnnotationHandle => GetString(340)?.Trim();
+
+        /// <summary>
+        /// Takes the annotation out of the record (340, and 73 = 3) and leaves the reactors of the entity it named as they are:
+        /// for a leader that entity does not list, as a copy, or one whose annotation is erased.
+        /// </summary>
+        internal void PointToNone() =>
+            SetGroups(new KeyValuePair<int, string>(340, null), new KeyValuePair<int, string>(73, "3"));
 
         /// <summary>Puts the leader among the reactors of an annotation (102 <c>{ACAD_REACTORS</c>), or takes it out, as AutoCAD keeps it there; nothing for none.</summary>
         private void React(DxfEntity annotation, bool present)
