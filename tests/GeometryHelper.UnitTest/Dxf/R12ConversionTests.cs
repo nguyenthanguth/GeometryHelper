@@ -87,6 +87,124 @@ namespace GeometryHelper.UnitTest.Dxf
         // it, and writes -1 as the measurement of a dimension of R12 that gives none.
         // A dimension style of a later version copied into a drawing of R12 with its dimension has every value R12 asks of one:
         // AutoCAD 2021 refuses the file where one is missing ("Omitted group 40").
+        // AutoCAD 2021 writes a hatch of R12 as a block with its pattern in extended data, where a 1021 and a 1031 stand on
+        // their own after a point; it drops them as it reads, and discards a drawing of a later version that holds them.
+        [Fact]
+        public void AnOrdinateOfExtendedDataThatFollowsNoPoint_IsLeftOut()
+        {
+            string data =
+                "|1001|ACAD|1000|ASC_SEEDPOINT|1011|1.0|1021|2.0|1031|3.0|1021|0.0|1031|0.0|1021|0.0|1031|0.0"
+                + "|1010|4|1020|5|1030|6|1020|7|1012|8|1022|9|1032|10|1032|11|1013|1|1023|1|1033|1|1000|end";
+            string text = File(
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                Pairs("0|LINE|5|A0|8|0|10|0|20|0|11|1|21|0" + data)
+            );
+
+            DxfTypedValue[] held = Converted(text).ModelSpace.Single().GetXDataForApplication("ACAD").ToArray();
+
+            Assert.Equal(
+                new[] { 1001, 1000, 1011, 1021, 1031, 1010, 1020, 1030, 1012, 1022, 1032, 1013, 1023, 1033, 1000 },
+                held.Select(v => (int)v.TypeCode)
+            );
+        }
+
+        // AutoCAD 2021 writes NAN for some of those in the hatch patterns of R12, and discards a drawing of a later version
+        // that holds it in extended data.
+        [Fact]
+        public void ANumberOfExtendedDataThatIsNone_IsNought()
+        {
+            string data =
+                "|1001|ACAD|1000|R14_HATCH_DATA|1011|1.0|1021|2.0|1031|NAN|1040|-Infinity|1010|4|1020|nan|1030|6|1000|NAN";
+            string text = File(
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                Pairs("0|LINE|5|A0|8|0|10|0|20|0|11|1|21|0" + data)
+            );
+
+            DxfTypedValue[] held = Converted(text).ModelSpace.Single().GetXDataForApplication("ACAD").ToArray();
+
+            foreach (int code in new[] { 1031, 1040, 1020 })
+            {
+                Assert.Equal(
+                    0.0,
+                    Convert.ToDouble(
+                        held.Single(v => v.TypeCode == code).Value,
+                        System.Globalization.CultureInfo.InvariantCulture
+                    )
+                );
+            }
+
+            Assert.Equal((object)"NAN", held.Last().Value);
+        }
+
+        // AutoCAD 2021 writes a block that holds dimensions before the pictures they name, which it reads in R12 and not
+        // in a drawing of a later version ("Invalid Block Name:*D2").
+        [Fact]
+        public void ThePictureOfADimensionInABlock_IsDefinedBeforeThatBlock()
+        {
+            string Block(string name, int flags, string held) =>
+                "0|BLOCK|8|0|2|" + name + "|70|" + flags + "|10|0|20|0|3|" + name + held + "|0|ENDBLK|8|0";
+            string dimension = "|0|DIMENSION|8|0|2|*D2|10|0|20|5|11|5|21|5|70|0|13|0|23|0|14|10|24|0";
+            string text = File(
+                string.Empty,
+                string.Empty,
+                Pairs(Block("B", 0, dimension) + "|" + Block("*D2", 1, string.Empty)),
+                Pairs("0|INSERT|5|A0|8|0|2|B|10|0|20|0")
+            );
+
+            byte[] saved;
+
+            using (var stream = new MemoryStream())
+            {
+                Converted(text).Save(stream);
+                saved = stream.ToArray();
+            }
+
+            List<string> names = UnitTest
+                .Dwg.DwgAnswerKey.Parse(saved)
+                .Where(r => r.Section == "BLOCKS" && r.Type == "BLOCK")
+                .Select(r => r.Groups.First(g => g.Key == 2).Value)
+                .ToList();
+
+            Assert.InRange(names.IndexOf("*D2"), 0, names.IndexOf("B") - 1);
+        }
+
+        // AutoCAD 2021 gives the vertices of a 3D polyline that name no colour the polyline's as it reads R12, and its
+        // AUDIT of a drawing of a later version counts each that has another.
+        [Fact]
+        public void AVertexOfA3dPolyline_TakesThePolylinesColour()
+        {
+            string text = File(
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                Pairs(
+                    "0|POLYLINE|5|A0|8|0|62|179|66|1|10|0|20|0|30|0|70|8"
+                        + "|0|VERTEX|5|A1|8|0|10|0|20|0|30|0|70|32|0|VERTEX|5|A2|8|0|62|3|10|1|20|1|30|1|70|32"
+                        + "|0|SEQEND|5|A3|8|0"
+                )
+            );
+
+            byte[] saved;
+
+            using (var stream = new MemoryStream())
+            {
+                Converted(text).Save(stream);
+                saved = stream.ToArray();
+            }
+
+            Assert.Equal(
+                new[] { "179", "3" },
+                UnitTest
+                    .Dwg.DwgAnswerKey.Parse(saved)
+                    .Where(r => r.Type == "VERTEX")
+                    .Select(r => r.Groups.Single(g => g.Key == 62).Value.Trim())
+            );
+        }
+
         [Fact]
         public void ADimensionStyleCopiedIntoR12HasEveryValue()
         {

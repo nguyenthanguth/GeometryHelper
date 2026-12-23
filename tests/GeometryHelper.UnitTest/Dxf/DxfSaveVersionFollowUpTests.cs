@@ -646,5 +646,61 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         #endregion
+
+        #region Proxies
+
+        // A proxy object and a proxy entity as AutoCAD 2021 writes them: the format of the drawing they came from is one
+        // group 95 up to R2013, 97 * 65536 + 71, and two groups, 71 and 97, in R2018.
+        private static string Proxies(string version, string format)
+        {
+            using (var stream = new MemoryStream())
+            {
+                new DxfDatabase(version).Save(stream);
+                string text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+                string entity =
+                    "0\nACAD_PROXY_ENTITY\n5\nF001\n100\nAcDbEntity\n8\n0\n100\nAcDbProxyEntity\n90\n498\n91\n500\n"
+                    + format
+                    + "70\n0\n93\n0\n94\n0\n";
+                string held =
+                    "0\nACAD_PROXY_OBJECT\n5\nF002\n330\nC\n100\nAcDbProxyObject\n90\n499\n91\n501\n"
+                    + format
+                    + "70\n0\n93\n0\n94\n0\n";
+                text = text.Replace("2\nENTITIES\n", "2\nENTITIES\n" + entity);
+                int objects = text.IndexOf("2\nOBJECTS\n", StringComparison.Ordinal);
+                int end = text.IndexOf("0\nENDSEC\n", objects, StringComparison.Ordinal);
+                return text.Insert(text.LastIndexOf('\n', end) + 1, held);
+            }
+        }
+
+        [Theory]
+        [InlineData("AC1032", "71\n27\n97\n50\n", "AC1027", "95=3276827")]
+        [InlineData("AC1032", "71\n27\n97\n50\n", "AC1015", "95=3276827")]
+        [InlineData("AC1027", "95\n3276827\n", "AC1032", "71=27 97=50")]
+        [InlineData("AC1027", "95\n3276827\n", "AC1024", "95=3276827")]
+        public void AProxy_HoldsTheFormatOfItsDrawing_AsTheVersionSavedWritesIt(
+            string from,
+            string format,
+            string to,
+            string expected
+        )
+        {
+            byte[] saved = Saved(Encoding.UTF8.GetBytes(Proxies(from, format)), to);
+
+            foreach (
+                DwgAnswerKey.Record proxy in Of(saved, "ENTITIES", "ACAD_PROXY_ENTITY")
+                    .Concat(Of(saved, "OBJECTS", "ACAD_PROXY_OBJECT"))
+            )
+            {
+                Assert.Equal(
+                    expected,
+                    Show(Body(proxy).Where(g => g.Key == 71 || g.Key == 95 || g.Key == 97).ToList())
+                );
+            }
+
+            Assert.Single(Of(saved, "ENTITIES", "ACAD_PROXY_ENTITY"));
+            Assert.Single(Of(saved, "OBJECTS", "ACAD_PROXY_OBJECT"));
+        }
+
+        #endregion
     }
 }
