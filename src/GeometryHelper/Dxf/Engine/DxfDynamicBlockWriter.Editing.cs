@@ -182,6 +182,7 @@ namespace GeometryHelper.Dxf
             foreach (int slot in wanted.Where(s => !ids.ContainsKey(s)))
             {
                 ids[slot] = AddGrip(graph, parameter, slot);
+                graph.ShowWith(ids[slot], parameter.Node);
             }
 
             Connect(graph, parameter, ids);
