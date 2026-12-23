@@ -1274,6 +1274,8 @@ namespace GeometryHelper.Dxf
             // kept; kept, it stands for the copy's, as AutoCAD 2021 writes it (check D35d).
             List<KeyValuePair<int, List<KeyValuePair<string, DxfItem>>>> carried = made.TakeCopiedContexts(file);
             DxfFile origin = made.Item.File.Origin;
+            bool crossed =
+                made is DxfAttributeDefinition definition && definition.CrossesTo(entity.Owner as DxfBlockTableRecord);
             DxfItem item = _item;
             DxfItem snapshot = file.CopyOf(item);
             file.HandOver(item, made.Item, keepXData, keepExtensionDictionary);
@@ -1285,6 +1287,12 @@ namespace GeometryHelper.Dxf
             {
                 WriteCopiedContexts(item, carried, origin);
             }
+
+            if (crossed)
+            {
+                ((DxfDBText)made).Realign();
+            }
+
             GeometryHelperLog.Info(
                 "DxfDatabase: the "
                     + item.Type

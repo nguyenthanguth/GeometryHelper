@@ -2844,6 +2844,25 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Makes the block dynamic, where it is not, and gives it a lookup parameter with no lookup action, as AutoCAD's
+        /// BPARAMETER leaves it: an INSERT shows no property of it until an action is added.
+        /// </summary>
+        /// <param name="name">The label of the parameter, the name its property will have, as Size.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="location">Where the parameter's grip stands, in the block's coordinates.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the name is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the name is empty, the name or the description holds a line break, or
+        /// a coordinate of the location is not a finite number. Nothing is written then.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see cref="AddLinearParameter"/> says.</exception>
+        public void AddLookupParameter(string name, string description, GeoPoint3 location)
+        {
+            description = Labelled(name, description);
+            Placed(location, nameof(location));
+            Dynamic("be given a parameter");
+            DxfDynamicBlockWriter.AddLookupAlone(this, name.Trim(), description, location);
+        }
+
+        /// <summary>
         /// Makes the block dynamic, where it is not, and gives it a block properties table: rows of values, each setting several
         /// properties of the block's parameters and attributes at once, which each INSERT of the block shows as the dynamic
         /// property Block Table1, the index of its row, AutoCAD's Block Properties Table as its Block Editor makes one. Set to a
@@ -5301,6 +5320,7 @@ namespace GeometryHelper.Dxf
             List<KeyValuePair<int, List<KeyValuePair<string, DxfItem>>>> carried = entity.TakeCopiedContexts(_file);
             DxfFile origin = entity.Item.File.Origin;
             bool madeInCode = entity.Item.File.IsMadeInCode;
+            bool crossed = entity is DxfAttributeDefinition definition && definition.CrossesTo(this);
             entity.Bind(_file.Adopt(space, entity.Item));
             DxfDBObject.WriteCopiedContexts(entity.Item, carried, origin);
             entity.Appended(madeInCode);
@@ -5313,8 +5333,10 @@ namespace GeometryHelper.Dxf
                 MarkHasAttributeDefinitions();
             }
 
-            // A text made in code is placed about its second point by the drawing's fonts, where it has them; a copy keeps its place.
-            if (madeInCode && entity is DxfDBText placed)
+            // A text made in code is placed about its second point by the drawing's fonts, where it has them; a copy keeps its
+            // place, but for an attribute definition that goes from a space into a block or out of one, which is fitted by
+            // other words there: AutoCAD 2021 places it again (-BLOCK, EXPLODE).
+            if ((madeInCode || crossed) && entity is DxfDBText placed)
             {
                 placed.Realign();
             }

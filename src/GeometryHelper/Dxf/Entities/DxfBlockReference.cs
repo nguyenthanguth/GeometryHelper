@@ -1297,7 +1297,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            IReadOnlyList<DxfEntity> parts = FirstCell();
+            IReadOnlyList<DxfEntity> parts = FirstCell(IntoSpace);
             var appended = new List<DxfEntity>(parts.Count);
 
             try
@@ -1493,6 +1493,11 @@ namespace GeometryHelper.Dxf
         /// which has no such type.
         /// </para>
         /// <para>
+        /// An attribute definition of the block that comes out of an INSERT of model space or paper space is placed by its tag
+        /// before it is moved, where the drawing has its fonts, as AutoCAD 2021 does: held by the right at -20 and inserted at a
+        /// scale of -1, 1, it comes out held at 20 and reads from there on.
+        /// </para>
+        /// <para>
         /// What exploding makes is counted before any INSERT of the block is exploded in its turn, and held to the bound the reader
         /// holds the INSERTs it places to, <see cref="DxfReadOptions.MaxPlacedEntities"/>'s 2 000 000: each entity given, and each
         /// INSERT moved or exploded on the way through the nest; past it, nothing is given. A block of 100 INSERTs, each turned by 20 degrees, of a block of 100 INSERTs turned by 10
@@ -1507,7 +1512,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when exploding would make more than 2 000 000 entities, the bound of
         /// <see cref="DxfReadOptions.MaxPlacedEntities"/>.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the drawing has no block of the INSERT's name.</exception>
-        public override IReadOnlyList<DxfEntity> Explode() => FirstCell();
+        public override IReadOnlyList<DxfEntity> Explode() => FirstCell(IntoSpace);
 
         /// <summary>
         /// Moves, turns, scales or mirrors the INSERT, as AutoCAD's <c>TransformBy</c> does, and as ezdxf's <c>transform()</c>
@@ -2238,7 +2243,11 @@ namespace GeometryHelper.Dxf
         private protected virtual int CellCount => 1;
 
         /// <summary>The entities of the block placed where the INSERT puts its first cell, as <see cref="Explode"/> gives those of an INSERT.</summary>
-        private protected IReadOnlyList<DxfEntity> FirstCell() => Parts(Item.File, 0).AsReadOnly();
+        private protected IReadOnlyList<DxfEntity> FirstCell(bool intoSpace = false) =>
+            Parts(Item.File, 0, intoSpace: intoSpace).AsReadOnly();
+
+        // The parts of an INSERT of a space are meant for that space: its attribute definitions are placed for it first.
+        private bool IntoSpace => IsResident && Owner is DxfBlockTableRecord { IsLayout: true };
 
         /// <summary>
         /// The entities <see cref="Explode"/> gives of an INSERT, but only of those entities of its block that a test keeps, so
@@ -2250,14 +2259,17 @@ namespace GeometryHelper.Dxf
         /// A block of 20 000 lines of which the test keeps 12 gives those 12 lines, each as
         /// <see cref="Explode"/> gives it among the 20 000.
         /// </summary>
-        internal IReadOnlyList<DxfEntity> ExplodeKeeping(Func<DxfEntity, GeoTransform3, bool> keep)
+        internal IReadOnlyList<DxfEntity> ExplodeKeeping(
+            Func<DxfEntity, GeoTransform3, bool> keep,
+            bool intoSpace = false
+        )
         {
             if (keep == null)
             {
                 throw new ArgumentNullException(nameof(keep));
             }
 
-            return Parts(Item.File, 0, keep).AsReadOnly();
+            return Parts(Item.File, 0, keep, intoSpace: intoSpace).AsReadOnly();
         }
 
         /// <summary>
@@ -2267,11 +2279,12 @@ namespace GeometryHelper.Dxf
         /// moved, a MULTILEADER or an ACAD_TABLE under a placing it does not hold; and the entities of a DWG kept as it held
         /// them. An INSERT that stays one keeps what its block has. An entity that makes nothing for having nothing to show, as
         /// an empty TEXT, is not counted. Empty where exploding loses nothing. An explode is made and thrown away where the
-        /// block, or one it places, holds anything that could be lost.
+        /// block, or one it places, holds anything that could be lost. A test given leaves out of the count the entities of the
+        /// block it turns down, as <see cref="ExplodeKeeping"/> leaves them out of the pieces.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown as <see cref="Explode"/> throws it.</exception>
         /// <exception cref="InvalidOperationException">Thrown as <see cref="Explode"/> throws it.</exception>
-        internal SortedDictionary<string, int> LostByExplode()
+        internal SortedDictionary<string, int> LostByExplode(Func<DxfEntity, GeoTransform3, bool> keep = null)
         {
             var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
 
@@ -2281,7 +2294,7 @@ namespace GeometryHelper.Dxf
             }
 
             var lost = new List<string>();
-            Parts(Item.File, 0, null, lost);
+            Parts(Item.File, 0, keep, lost);
 
             foreach (string name in lost)
             {
@@ -3146,7 +3159,8 @@ namespace GeometryHelper.Dxf
             DxfFile file,
             int depth,
             Func<DxfEntity, GeoTransform3, bool> keep = null,
-            List<string> lost = null
+            List<string> lost = null,
+            bool intoSpace = false
         )
         {
             DxfBlockTableRecord block = BlockToExplode(file);
@@ -3167,7 +3181,7 @@ namespace GeometryHelper.Dxf
             // The entities a test left out count as the block holds them, so that a nest the bound refuses is refused as it is by Explode.
             walk?.Spend(left);
             lost?.AddRange(block.Item.File.UnreadEntityNames(block.Handle) ?? new List<string>());
-            PlaceParts(entities, block.Origin, file ?? block.File, depth, parts, walk, lost);
+            PlaceParts(entities, block.Origin, file ?? block.File, depth, parts, walk, lost, intoSpace);
             return parts;
         }
 
@@ -3206,7 +3220,8 @@ namespace GeometryHelper.Dxf
             int depth,
             List<DxfEntity> into,
             Walk walk = null,
-            List<string> lost = null
+            List<string> lost = null,
+            bool intoSpace = false
         )
         {
             GeoTransform3 placing = PlacedFrom(origin);
@@ -3222,7 +3237,7 @@ namespace GeometryHelper.Dxf
                 {
                     try
                     {
-                        slots.Add(TransformExploded(entity, placing));
+                        slots.Add(TransformExploded(entity, placing, intoSpace));
                         continue;
                     }
                     catch (Exception e)
@@ -3302,7 +3317,7 @@ namespace GeometryHelper.Dxf
 
                 if (slot is IReadOnlyList<DxfEntity> parts)
                 {
-                    PlaceParts(parts, origin, file, depth + 1, into, lost: lost);
+                    PlaceParts(parts, origin, file, depth + 1, into, lost: lost, intoSpace: intoSpace);
                     continue;
                 }
 
@@ -3310,7 +3325,7 @@ namespace GeometryHelper.Dxf
 
                 if (at < 0)
                 {
-                    PlaceShearedNested(exploded[~at], placing, origin, file, depth + 1, into, lost);
+                    PlaceShearedNested(exploded[~at], placing, origin, file, depth + 1, into, lost, intoSpace);
                     continue;
                 }
 
@@ -3339,9 +3354,9 @@ namespace GeometryHelper.Dxf
         /// to 0 on non-ordinate dimensions exploded from a 3D-uniform insert, matching AutoCAD 2021, and unlinks any MTEXT
         /// columns.
         /// </summary>
-        private static DxfEntity TransformExploded(DxfEntity entity, GeoTransform3 placing)
+        private static DxfEntity TransformExploded(DxfEntity entity, GeoTransform3 placing, bool intoSpace)
         {
-            DxfEntity copy = entity.TransformedCopy(placing, false);
+            DxfEntity copy = entity.TransformedCopy(placing, false, intoSpace ? true : (bool?)null);
 
             if (
                 copy is DxfDimension dimension
@@ -3372,7 +3387,8 @@ namespace GeometryHelper.Dxf
             DxfFile file,
             int depth,
             List<DxfEntity> into,
-            List<string> lost
+            List<string> lost,
+            bool intoSpace
         )
         {
             DxfBlockTableRecord innerBlock = nested.BlockToExplode(file);
@@ -3396,7 +3412,15 @@ namespace GeometryHelper.Dxf
                     }
 
                     var innerParts = new List<DxfEntity>();
-                    nested.PlaceParts(others, innerBlock.Origin, innerFile, depth, innerParts, lost: lost);
+                    nested.PlaceParts(
+                        others,
+                        innerBlock.Origin,
+                        innerFile,
+                        depth,
+                        innerParts,
+                        lost: lost,
+                        intoSpace: intoSpace
+                    );
 
                     if (moved)
                     {
@@ -3406,7 +3430,7 @@ namespace GeometryHelper.Dxf
                         }
                     }
 
-                    PlaceParts(innerParts, outerOrigin, file, depth, into, lost: lost);
+                    PlaceParts(innerParts, outerOrigin, file, depth, into, lost: lost, intoSpace: intoSpace);
                     others.Clear();
                 }
 
@@ -3419,7 +3443,7 @@ namespace GeometryHelper.Dxf
                     {
                         try
                         {
-                            DxfEntity copy = TransformExploded(inner, combined);
+                            DxfEntity copy = TransformExploded(inner, combined, intoSpace);
                             FlushOthers();
                             into.Add(copy);
                             continue;

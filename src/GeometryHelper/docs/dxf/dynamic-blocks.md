@@ -296,6 +296,14 @@ it. The place, the scale and the ATTRIBs stay where they are, and the anonymous 
 `DxfBlockVisibilityState` of its name and the entities it shows: SIGN reads Cross (the cross), Tick (the tick) and Blank
 (none), the frame in no state, shown in all three.
 
+## Lookup tables of lists, flips and states
+
+A lookup table's cell of a distance, an angle or a position may be a list of numbers parted by commas. A panel whose table
+has the row "150,200" shows its label at Width 150 and at 200, and choosing the label sets 150. A flip is an input of 0
+(not flipped) or 1, and the visibility state one of its name. A range such as [600,900] is not worked out: a table
+holding one broke the properties of an INSERT in AutoCAD 2021, in every form tried. A lookup parameter with no action
+(`AddLookupParameter` of a name, a description and a location) shows an empty text, read only.
+
 ## See also
 
 - [Parameters and actions](dynamic-actions.md): move, scale, point, rotation, flip, XY, arrays, polar parameters and value sets.

@@ -203,6 +203,35 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(before, target.GroupDictionary.Select(e => e.Key).ToArray());
         }
 
+        [Theory]
+        [InlineData("2F1")]
+        [InlineData("0")]
+        public void ASolidCopiedIntoAnotherDrawing_KeepsItsHistoryGroup_OfNone(string history)
+        {
+            // AutoCAD 2021 discards a whole DXF in which a 3DSOLID of R2007 or later has its subclass AcDb3dSolid and no 350.
+            DxfDatabase source = new DxfDatabase("AC1032");
+            string text = source
+                .ToText()
+                .Replace(
+                    "2\nENTITIES\n",
+                    "2\nENTITIES\n0\n3DSOLID\n5\nF001\n330\n"
+                        + source.ModelSpace.Handle
+                        + "\n100\nAcDbEntity\n8\n0\n100\nAcDbModelerGeometry\n290\n1\n100\nAcDb3dSolid\n350\n"
+                        + history
+                        + "\n"
+                );
+            source = DxfDatabase.Parse(text);
+            DxfDatabase target = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(source.ModelSpace, target.ModelSpace);
+
+            Assert.Contains(
+                "100\nAcDb3dSolid\n350\n0\n",
+                target.ToText().Replace("\r\n", "\n"),
+                StringComparison.Ordinal
+            );
+        }
+
         [Fact]
         public void ASetTheDrawingCannotHold_IsRefusedWhole_AndTheDrawingIsLeftAsItWas()
         {
