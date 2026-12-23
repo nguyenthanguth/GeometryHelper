@@ -3145,18 +3145,42 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfEntity entity in entities)
             {
-                // An OLE2FRAME is copied where the placing keeps it upright, and left out, as AutoCAD cannot turn it, where not.
-                if (!(entity is DxfUnknownEntity))
+                // An OLE2FRAME is copied where the placing keeps it upright, and left out, as AutoCAD cannot turn it, where not. Of
+                // the types the library keeps as they are, an MLINE and a REGION are moved, as AutoCAD keeps them.
+                if (!(entity is DxfUnknownEntity) || entity.Item.Type == "MLINE" || entity.Item.Type == "REGION")
                 {
                     try
                     {
                         slots.Add(TransformExploded(entity, placing));
                         continue;
                     }
-                    catch (Exception e) when (e is ArgumentException || e is NotSupportedException)
+                    catch (Exception e)
+                        when (e is ArgumentException
+                            || e is NotSupportedException
+                            || (e is InvalidOperationException && entity is DxfUnknownEntity)
+                        )
                     {
                         // The class cannot hold its entity so placed.
                     }
+                }
+
+                // An MLINE that cannot be moved, its block scaled more one way than another, is placed as its lines and arcs.
+                if (entity.Item.Type == "MLINE" && entity is DxfUnknownEntity mline && depth < 64)
+                {
+                    IReadOnlyList<DxfEntity> drawn;
+
+                    try
+                    {
+                        drawn = mline.Explode();
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // No style of its handle or name to draw it by.
+                        continue;
+                    }
+
+                    slots.Add(drawn);
+                    continue;
                 }
 
                 // A MULTILEADER that cannot hold the placing is left out, as it was before the reader read it, not drawn as the
@@ -3200,6 +3224,12 @@ namespace GeometryHelper.Dxf
                 if (slot is DxfEntity made)
                 {
                     into.Add(made);
+                    continue;
+                }
+
+                if (slot is IReadOnlyList<DxfEntity> parts)
+                {
+                    PlaceParts(parts, origin, file, depth + 1, into);
                     continue;
                 }
 

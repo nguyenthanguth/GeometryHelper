@@ -43,6 +43,17 @@ namespace GeometryHelper.Dxf
 
         private readonly List<GeoPoint3> _points = new List<GeoPoint3>();
 
+        // The direction of a closed multiline's closing segment where it is not the way from its last point to its first, and
+        // those two points: AutoCAD 2021 moves the first point on a new scale or justification and keeps the direction.
+        private double[] _closing;
+        private GeoPoint3 _closingFrom;
+        private GeoPoint3 _closingTo;
+
+        // The start point of the record (group 10) where it is not the first vertex, and that vertex: AutoCAD 2021 leaves the
+        // start point where the first vertex stood before the last new scale or justification.
+        private GeoPoint3? _start;
+        private GeoPoint3 _startOf;
+
         // For each vertex and each element, the parameters after the first (the offset): the stretches of the segment the vertex starts.
         private readonly List<List<List<double>>> _tails = new List<List<List<double>>>();
 
@@ -127,6 +138,46 @@ namespace GeometryHelper.Dxf
 
                 _tails.Add(tails);
             }
+
+            var start = new GeoPoint3(
+                Number(DxfFollowers.Text(groups, 10), 0.0),
+                Number(DxfFollowers.Text(groups, 20), 0.0),
+                Number(DxfFollowers.Text(groups, 30), 0.0)
+            );
+
+            if (_points.Count > 0 && start.DistanceTo(_points[0]) > Tolerance.Default.EqualPoint)
+            {
+                _start = start;
+                _startOf = _points[0];
+            }
+
+            int last = _points.Count - 1;
+
+            if (IsClosed && last > 1 && _points[last].DistanceTo(_points[0]) > Tolerance.Default.EqualPoint)
+            {
+                double[] kept = record.Vertices[last].Along;
+                double[] way = Along(last);
+                double turned = Math.Sqrt(
+                    (kept[0] - way[0]) * (kept[0] - way[0])
+                        + (kept[1] - way[1]) * (kept[1] - way[1])
+                        + (kept[2] - way[2]) * (kept[2] - way[2])
+                );
+
+                if (turned > Tolerance.Default.EqualVector)
+                {
+                    KeepClosing((double[])kept.Clone(), _points[last], _points[0]);
+                }
+            }
+        }
+
+        // The start point the record writes (group 10).
+        private GeoPoint3 StartPoint => _start.HasValue && _points[0].Equals(_startOf) ? _start.Value : _points[0];
+
+        private void KeepClosing(double[] along, GeoPoint3 from, GeoPoint3 to)
+        {
+            _closing = along;
+            _closingFrom = from;
+            _closingTo = to;
         }
 
         /// <summary>
@@ -169,9 +220,14 @@ namespace GeometryHelper.Dxf
         /// at its top at scale 2, its second segment cut from 30 to 60, holds 0, 33 and 63 there for its third element, and 0,
         /// 37.5 and 67.5 at scale 5. The lists of the first segment are measured anew, as AutoCAD measures them, from where
         /// the element on the justification line starts: a cut from the first vertex to 35 along a straight end, held as 35,
-        /// comes out as nought, and is gone. AutoCAD differs in three places: it leaves out the stop of a cut that runs into the
-        /// last but one vertex of an open multiline, where this keeps it; it draws elements turned inside out by a large scale
-        /// with fewer numbers; and on a closed multiline a number after the first of a list can differ, by more the larger the scale.
+        /// comes out as nought, and is gone. As AutoCAD does, the change moves the first vertex along the first segment to
+        /// where that measuring starts, so <see cref="Points"/> answers the moved point: a multiline from (0, 0) to (200, 0)
+        /// of elements 0, -2 and -3, its top element starting at 10 and the others at -35, is one from (10, 0) at scale 5,
+        /// and the record's start point (group 10) stays where the first vertex stood before the change. The last vertex
+        /// comes back where the measuring element is cut from a place to the end of the segment before it, and a closed
+        /// multiline keeps the direction of its closing segment. The first vertex is never moved backward. Not every multiline
+        /// comes out as AutoCAD's: of 22 950 restylings of random cut ones of ten styles at scales from -2 to 20, 493 draw
+        /// differently, most of them hairpins.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown when the scale set is not a finite number.</exception>
         public double Scale
@@ -390,18 +446,25 @@ namespace GeometryHelper.Dxf
 
             GeoPoint3[] oldPoints = _points.ToArray();
             change();
+            _closing = null;
 
-            // The elements whose list of the first segment starts below nought already, as a change before this one left it.
+            double from0 = 0.0;
+            int by = -1;
+
+            // The elements whose list of the first segment starts below nought already, as a change before this one left it, and
+            // those whose list starts at a cut.
             var wasBehind = new bool[count];
+            var startsAtCut = new bool[count];
 
             if (restyled)
             {
                 for (int e = 0; e < count; e++)
                 {
                     wasBehind[e] = kept[0][e].Count > 0 && kept[0][e][0] < 0.0;
+                    startsAtCut[e] = kept[0][e].Count > 0 && kept[0][e][0] > Tolerance.Default.EqualPoint;
                 }
 
-                MeasureFirstSegmentAnew(kept[0]);
+                from0 = MeasureFirstSegmentAnew(kept[0], out by);
             }
 
             // Whether each element is drawn at the end of each segment: a stretch list of an odd length leaves it drawn.
@@ -486,7 +549,10 @@ namespace GeometryHelper.Dxf
                         // change; else no further than its start, so that no stretch runs backwards.
                         double floor = 0.0;
 
-                        if (restyled && tail.Count > 0 && tail[0] < 0.0)
+                        // So too the numbers of the element the first segment was measured by, whose list now starts at nought.
+                        bool measuredBy = restyled && i == 0 && e == by && tail.Count > 0 && tail[0] == 0.0;
+
+                        if (measuredBy || (restyled && tail.Count > 0 && tail[0] < 0.0))
                         {
                             floor = i == 0 && !wasBehind[e] ? double.NegativeInfinity : tail[0];
                         }
@@ -532,6 +598,21 @@ namespace GeometryHelper.Dxf
                         readAgain[e] = true;
                     }
 
+                    // An element cut at its start and then turned inside out, its end behind its start, is not drawn on the first
+                    // segment measured anew. One that is whole stays, as AutoCAD keeps it.
+                    if (
+                        restyled
+                        && startsAtCut[e]
+                        && i == 0
+                        && tail.Count == 1
+                        && ElementPoint(0, e).GetVectorTo(ElementPoint(1 % n, e)).DotProduct(way)
+                            <= Tolerance.Default.EqualPoint
+                    )
+                    {
+                        tail.Clear();
+                        readAgain[e] = true;
+                    }
+
                     // A last start that now lies at or past the end of the element draws nothing, and AutoCAD leaves it out; on a
                     // closed multiline, a last stop or start (odd list or even) that now lies at or past the end is left out as well.
                     if (
@@ -545,9 +626,21 @@ namespace GeometryHelper.Dxf
                             .GetVectorTo(ElementPoint((i + 1) % n, e))
                             .DotProduct(way);
 
+                        // An open multiline keeps the stop past the end of an element turned inside out, as AutoCAD 2021 keeps it.
+                        bool insideOut =
+                            !IsClosed
+                            && restyled
+                            && tail.Count % 2 == 0
+                            && lengthOfElement <= Tolerance.Default.EqualPoint;
+
                         if (tail[tail.Count - 1] >= lengthOfElement - Tolerance.Default.EqualPoint)
                         {
-                            tail.RemoveAt(tail.Count - 1);
+                            // The end of the points holds nothing for it either way.
+                            if (!insideOut)
+                            {
+                                tail.RemoveAt(tail.Count - 1);
+                            }
+
                             readAgain[e] = true;
                         }
                     }
@@ -563,21 +656,149 @@ namespace GeometryHelper.Dxf
                     kept[places - 1][e] = new List<double>();
                 }
             }
+
+            GeoPoint3 first = _points[0];
+            GeoPoint3 end = _points[n - 1];
+            GeoPoint3 movedEnd = restyled ? EndCutBack(kept, by, from0) : end;
+            GeoPoint3 movedFirst = restyled ? FirstMoved(from0, movedEnd) : first;
+
+            // The direction of the closing segment is kept as it was before the points moved.
+            double[] closing = IsClosed && (!movedFirst.Equals(first) || !movedEnd.Equals(end)) ? Along(n - 1) : null;
+
+            // The record's start point is where the first vertex stood before this change, not where it stood at first.
+            if (restyled)
+            {
+                _start = movedFirst.Equals(first) ? (GeoPoint3?)null : first;
+                _startOf = movedFirst;
+            }
+
+            _points[0] = movedFirst;
+            _points[n - 1] = movedEnd;
+
+            if (closing != null)
+            {
+                KeepClosing(closing, movedEnd, movedFirst);
+            }
+        }
+
+        /// <summary>
+        /// Where the last point goes on a new scale or justification, as AutoCAD 2021 moves it: back to the stop of the element
+        /// the first segment was measured by, where that element is cut from there to the end of the segment before the last
+        /// point. The elements that ran to the end are given the stop they had, so that they stay as they were. A multiline
+        /// from (0, 0) to (200, 0) justified to that element, cut from 50 on, is one to (50, 0), its other elements still drawn
+        /// to 200. The last point where nothing is to move.
+        /// </summary>
+        private GeoPoint3 EndCutBack(List<List<List<double>>> kept, int by, double from0)
+        {
+            int n = _points.Count;
+            GeoPoint3 end = _points[n - 1];
+
+            // Only an element that stands on the justification line takes the last point with it.
+            if (by < 0 || Math.Abs(ElementShift(by)) > Tolerance.Default.EqualPoint)
+            {
+                return end;
+            }
+
+            int segment = n - 2;
+            List<double> tail = kept[segment][by];
+
+            if (tail.Count == 0 || tail.Count % 2 == 1)
+            {
+                return end;
+            }
+
+            GeoVector3 way = SegmentDirection(segment);
+            double tolerance = Tolerance.Default.EqualPoint;
+
+            // How far each element reaches along the segment from where it starts; on the first segment from where the first
+            // point is moved to.
+            double LengthOf(int e) =>
+                ElementPoint(segment, e).GetVectorTo(ElementPoint(segment + 1, e)).DotProduct(way)
+                - (segment == 0 ? from0 : 0.0);
+
+            double back = tail[tail.Count - 1] - LengthOf(by);
+            double left = _points[segment].DistanceTo(end) - (segment == 0 ? from0 : 0.0) + back;
+
+            if (back >= -tolerance || left <= tolerance)
+            {
+                return end;
+            }
+
+            for (int e = 0; e < kept[segment].Count; e++)
+            {
+                List<double> stretches = kept[segment][e];
+                double length = LengthOf(e);
+                double shortened = length + back;
+
+                if (stretches.Count % 2 == 1)
+                {
+                    stretches.Add(length);
+                }
+                else if (stretches.Count > 0 && Math.Abs(stretches[stretches.Count - 1] - shortened) <= tolerance)
+                {
+                    stretches.RemoveAt(stretches.Count - 1);
+                }
+
+                // The last point of an open multiline holds nothing for an element that stops there or before it.
+                if (
+                    !IsClosed
+                    && (
+                        e == by
+                        || (
+                            stretches.Count % 2 == 0
+                            && stretches.Count > 0
+                            && stretches[stretches.Count - 1] <= shortened
+                        )
+                    )
+                )
+                {
+                    kept[n - 1][e] = new List<double>();
+                }
+            }
+
+            return new GeoPoint3(end.X + way.X * back, end.Y + way.Y * back, end.Z + way.Z * back);
+        }
+
+        /// <summary>
+        /// Where the first point goes on a new scale or justification: along the first segment by what the numbers of that
+        /// segment were measured from, as AutoCAD 2021 moves it, so that the elements stay where they started. A multiline from
+        /// (0, 0) to (200, 0) of elements 0, -2 and -3, its top element starting at 10 and the others at -35, is at scale 5 one
+        /// from (10, 0), with 0, -10 and -10. The first point where nothing is to move.
+        /// </summary>
+        private GeoPoint3 FirstMoved(double from, GeoPoint3 next)
+        {
+            GeoPoint3 at = _points[0];
+
+            if (Math.Abs(from) <= Tolerance.Default.EqualPoint)
+            {
+                return at;
+            }
+
+            GeoVector3 way = SegmentDirection(0);
+            var moved = new GeoPoint3(at.X + way.X * from, at.Y + way.Y * from, at.Z + way.Z * from);
+
+            // A first segment moved to nothing has no multiline to write.
+            GeoPoint3 to = _points.Count == 2 ? next : _points[1];
+            return moved.DistanceTo(to) > Tolerance.Default.EqualPoint ? moved : at;
         }
 
         /// <summary>
         /// AutoCAD 2021 measures the lists of the first segment anew when the scale or the justification changes: every number
         /// below nought is taken as nought, then from every one is taken the first number of one element and how far that
         /// element now starts along the segment from the first vertex: the element that then stands on the justification line,
-        /// or where none does (STANDARD justified at its middle) the one with the greatest first number, the style's first of
-        /// equals. So a list of -35 beside an element's 10 comes out -10, and beside an element's 0 comes out 0.
+        /// or where none does (STANDARD justified at its middle) the one whose first number lies furthest along the segment, the
+        /// style's first of equals. So a list of -35 beside an element's 10 comes out -10, and beside an element's 0 comes out 0. Returns what
+        /// was taken from the numbers, and that element in <paramref name="by"/>.
         /// </summary>
-        private void MeasureFirstSegmentAnew(List<List<double>> first)
+        private double MeasureFirstSegmentAnew(List<List<double>> first, out int by)
         {
             double At(int e) => first[e].Count == 0 ? 0.0 : Math.Max(0.0, first[e][0]);
 
-            int by = -1;
+            // Where an element's first number lies along the segment, from the first vertex.
+            double From(int e) => At(e) + _points[0].GetVectorTo(ElementPoint(0, e)).DotProduct(SegmentDirection(0));
+
             int greatest = 0;
+            by = -1;
 
             for (int e = 0; e < first.Count; e++)
             {
@@ -586,7 +807,7 @@ namespace GeometryHelper.Dxf
                     by = e;
                 }
 
-                if (At(e) > At(greatest))
+                if (From(e) > From(greatest) + Tolerance.Default.EqualPoint)
                 {
                     greatest = e;
                 }
@@ -596,10 +817,10 @@ namespace GeometryHelper.Dxf
 
             if (first[by].Count == 0)
             {
-                return;
+                return 0.0;
             }
 
-            double from = At(by) + _points[0].GetVectorTo(ElementPoint(0, by)).DotProduct(SegmentDirection(0));
+            double from = Math.Max(0.0, From(by));
 
             foreach (List<double> tail in first)
             {
@@ -608,6 +829,8 @@ namespace GeometryHelper.Dxf
                     tail[k] = Math.Max(0.0, tail[k]) - from;
                 }
             }
+
+            return from;
         }
 
         /// <summary>
@@ -666,7 +889,8 @@ namespace GeometryHelper.Dxf
             groups.Add(Whole(71, flags));
             groups.Add(Whole(72, n));
             groups.Add(Whole(73, count));
-            AddPoint(groups, 10, _points[0].X, _points[0].Y, _points[0].Z);
+            GeoPoint3 start = StartPoint;
+            AddPoint(groups, 10, start.X, start.Y, start.Z);
             double length = _normal.Length;
             AddPoint(groups, 210, _normal.X / length, _normal.Y / length, _normal.Z / length);
 
@@ -781,6 +1005,18 @@ namespace GeometryHelper.Dxf
         {
             GeoPoint3 from = _points[segment];
             GeoPoint3 to = _points[(segment + 1) % _points.Count];
+
+            if (
+                _closing != null
+                && IsClosed
+                && segment == _points.Count - 1
+                && from.Equals(_closingFrom)
+                && to.Equals(_closingTo)
+            )
+            {
+                return (double[])_closing.Clone();
+            }
+
             double dx = to.X - from.X;
             double dy = to.Y - from.Y;
             double dz = to.Z - from.Z;

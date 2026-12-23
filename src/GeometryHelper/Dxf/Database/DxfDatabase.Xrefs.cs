@@ -182,7 +182,14 @@ namespace GeometryHelper.Dxf
         /// a multileader style under <c>Xref$0$</c> and its own, as AutoCAD names it, STANDARD kept as this drawing's; a
         /// material by its own name. Inserted, each is merged by name, this drawing's own kept: an image of the drawing
         /// referenced then shows this drawing's file of the name, as after AutoCAD's Insert. The styles of multilines and of
-        /// tables and the materials come whether anything draws by them or not. Groups do not come.
+        /// tables and the materials come whether anything draws by them or not.
+        /// </para>
+        /// <para>
+        /// A style of multilines that differs from this drawing's of its name comes, inserted, under the name and a number,
+        /// ST1 as ST11 (or ST12 where ST11 is taken), and its multilines draw by that: STANDARD too, as STANDARD1. It differs
+        /// by its fill, caps, joints, end angles or an element's offset, colour or linetype, not by its description. The groups
+        /// of the drawing whose entities are all in its model space come into the block as anonymous groups, G1 as <c>*A2</c>
+        /// with its description and selectability, as after -XREF Bind.
         /// </para>
         /// <para>
         /// A drawing of a line on WALL, its base point (100, 50, 0), bound as GRID gives the block GRID drawn about (100, 50, 0)
@@ -280,6 +287,7 @@ namespace GeometryHelper.Dxf
                 source,
                 entities,
                 name,
+                new DxfFile.MlineStyleCopies(false),
                 () => TakeDependents(name, insertBind, renamed),
                 () =>
                 {

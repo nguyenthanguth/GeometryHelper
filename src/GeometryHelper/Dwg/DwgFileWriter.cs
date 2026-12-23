@@ -128,10 +128,6 @@ namespace GeometryHelper.Dwg
             { "?15", 1295003696 },
             { "?16", 486539264 },
             { "?17", 808464432 },
-            { "?18", 100.0 },
-            { "?19", string.Empty },
-            { "?20", 100.0 },
-            { "?21", string.Empty },
             { "?22", 0UL },
             { "?23", 0 },
             { "?24", 10 },
@@ -148,7 +144,7 @@ namespace GeometryHelper.Dwg
             + "TREEDEPTH=3020;LUNITS=2;LUPREC=4;ATTMODE=1;SPLINESEGS=8;SURFU=6;SURFV=6;SURFTYPE=6;SURFTAB1=6;SURFTAB2=6;"
             + "SPLINETYPE=6;SHADEDGE=3;SHADEDIF=70;MAXACTVP=64;ISOLINES=8;TEXTQLTY=50;LTSCALE=1;TEXTSIZE=0.2;TRACEWID=0.05;"
             + "SKETCHINC=0.1;FACETRES=0.5;CMLSCALE=1;CELTSCALE=1;CECOLOR=256;DIMSCALE=1;DIMASZ=0.18;DIMEXO=0.0625;DIMDLI=0.38;"
-            + "DIMEXE=0.18;DIMFXL=1;DIMJOGANG=0.78539816339744828;DIMTIH=1;DIMTOH=1;DIMTXT=0.18;DIMCEN=0.09;DIMALTF=25.4;"
+            + "DIMEXE=0.18;DIMFXL=1;DIMALTMZF=100;DIMMZF=100;DIMJOGANG=0.78539816339744828;DIMTIH=1;DIMTOH=1;DIMTXT=0.18;DIMCEN=0.09;DIMALTF=25.4;"
             + "DIMLFAC=1;DIMTFAC=1;DIMGAP=0.09;DIMALTD=2;DIMDEC=4;DIMTDEC=4;DIMALTU=2;DIMALTTD=2;DIMLUNIT=2;DIMDSEP=46;"
             + "DIMTOLJ=1;DIMATFIT=3;DIMLWD=-2;DIMLWE=-2;TSTACKALIGN=1;TSTACKSIZE=70;SORTENTS=127;HIDETEXT=1;XCLIPFRAME=2;"
             + "DIMASSOC=2;OBSCOLOR=257;INTERSECTIONCOLOR=257;STEPSPERSEC=2;STEPSIZE=6;3DDWFPREC=2;LENSLENGTH=50;SHOWHIST=1;"
@@ -1535,6 +1531,30 @@ namespace GeometryHelper.Dwg
             return copy;
         }
 
+        private void LeaveOutSubUnits(List<DwgRecord> records)
+        {
+            foreach (string name in new[] { "DIMMZF", "DIMALTMZF", "DIMMZS", "DIMALTMZS" })
+            {
+                List<KeyValuePair<int, string>> groups = _drawing.Header(name);
+
+                if (
+                    groups != null
+                    && groups.Count > 0
+                    && (groups[0].Key == 40 ? DwgRecord.Double(groups[0].Value) != 100.0 : groups[0].Value.Length > 0)
+                )
+                {
+                    _left["HEADER SUB-UNITS"] = 1;
+                }
+            }
+
+            int styles = records.FindAll(one => one.Type == "DIMSTYLE" && DwgObjectWriter.HasSubUnits(one)).Count;
+
+            if (styles > 0)
+            {
+                _left["DIMSTYLE SUB-UNITS"] = styles;
+            }
+        }
+
         private byte[] WriteBody(ProgressSteps progress)
         {
             ListClassesOfFields();
@@ -1586,6 +1606,12 @@ namespace GeometryHelper.Dwg
                 records.Add(record);
                 _written.Add(record.Handle);
                 _handseed = Math.Max(_handseed, record.Handle);
+            }
+
+            // A DWG before R2010 has no field for the sub-units of the header or of a dimension style.
+            if (_number < 1024)
+            {
+                LeaveOutSubUnits(records);
             }
 
             // Vertices, attributes and SEQENDs whose owner is left out go with it.

@@ -21,7 +21,7 @@ namespace GeometryHelper.Dwg
             + "B 170 0;BS 171 2;B 172 0;B 173 0;B 174 0;B 175 0;CMC 176 0;CMC 177 0;CMC 178 0;"
             + "BS 179 0;BS 271 4;BS 272 4;BS 273 2;BS 274 2;BS 275 0;BS 276 0;BS 277 2;BS 278 46;BS 279 0;"
             + "BS 280 0;B 281 0;B 282 0;BS 283 1;BS 284 0;BS 285 0;BS 286 0;B 288 0;BS 289 3;B 290 0 1021;"
-            + "B 294 0 1024;BD 0 0 1024;TV 0 0 1024;BD 0 0 1024;TV 0 0 1024;BS 371 -2;BS 372 -2";
+            + "B 294 0 1024;BD 295 100 1024;TV 296 0 1024;BD 297 100 1024;TV 298 0 1024;BS 371 -2;BS 372 -2";
 
         /// <summary>The name and the flags every table record starts with; returns the flags of group 70.</summary>
         private int ReadRecordHead(string subclass)

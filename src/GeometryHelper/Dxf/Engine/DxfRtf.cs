@@ -247,7 +247,7 @@ namespace GeometryHelper.Dxf
             switch (code)
             {
                 case 'S':
-                    foreach (char c in argument.Replace('^', '/').Replace('#', '/'))
+                    foreach (char c in DxfFonts.StackWordsRead(argument))
                     {
                         Letter(body, c);
                     }

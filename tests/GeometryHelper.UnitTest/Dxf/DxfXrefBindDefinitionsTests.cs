@@ -300,7 +300,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(folder + "/sheet.dwf", UnderlayFile(db, x, "DWF"));
             Assert.Equal(folder + "/model.dgn", UnderlayFile(db, x, "DGN"));
             Assert.Equal(new[] { "plan - 1" }, Entries(db, "ACAD_PDFDEFINITIONS"));
-            Assert.Equal("XM", Named(db, "ACAD_MLINESTYLE", Unknown(x, "MLINE").Handle, 340));
+            // A multiline style unlike the drawing's own of that name comes under the first free one, as AutoCAD 2021 brings it.
+            Assert.Equal(drawn ? "XM1" : "XM", Named(db, "ACAD_MLINESTYLE", Unknown(x, "MLINE").Handle, 340));
             Assert.Equal("XL", Single<DxfMLeader>(x).MLeaderStyle);
             Assert.Equal("XT", Single<DxfTable>(x).TableStyleName);
             Assert.Contains("UNUSED", Entries(db, "ACAD_MLINESTYLE"));
