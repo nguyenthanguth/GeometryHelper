@@ -142,6 +142,10 @@ namespace GeometryHelper.Dxf
             private readonly Dictionary<string, List<Record>> _rows = new Dictionary<string, List<Record>>(
                 StringComparer.Ordinal
             );
+
+            // The names of a space an INSERT names, whose ordinary blocks are still to be made.
+            private readonly HashSet<string> _insertedSpaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             private readonly Dictionary<string, string> _blocks = new Dictionary<string, string>(
                 StringComparer.OrdinalIgnoreCase
             );
@@ -196,6 +200,19 @@ namespace GeometryHelper.Dxf
                     .Groups.First(g => g.Code == 390)
                     .Value;
 
+                // AutoCAD keeps an ordinary block of a space's name, empty, for an INSERT that names a space.
+                foreach (
+                    Record record in (entities?.Records ?? new List<Record>()).Concat(
+                        blocks?.Records ?? new List<Record>()
+                    )
+                )
+                {
+                    if (record.Type == "INSERT" && First(record, 2) is string named && IsSpaceBlockOfR12(named))
+                    {
+                        _insertedSpaces.Add(named);
+                    }
+                }
+
                 List<(Record Head, List<Record> Content, Record End)> defined = PicturesFirst(Blocks(blocks));
                 Names(tables, blocks, entities);
                 Tables(tables, defined);
@@ -226,6 +243,13 @@ namespace GeometryHelper.Dxf
                     {
                         // What the blocks of the spaces hold is of the spaces, in ENTITIES from R13 on.
                         Entities(content, model ? _modelRecord : _paperRecord, paper, madeEntities.Records);
+
+                        if (_blocks.TryGetValue(name, out string inserted) && _insertedSpaces.Remove(name))
+                        {
+                            madeBlocks.Records.Add(BlockHead(head, inserted));
+                            madeBlocks.Records.Add(BlockEnd(end, head, inserted));
+                        }
+
                         continue;
                     }
 
@@ -495,6 +519,11 @@ namespace GeometryHelper.Dxf
                 && (name[0] == '$' || name[0] == '*')
                 && name.EndsWith(space, StringComparison.OrdinalIgnoreCase);
 
+            // $MODEL_SPACE or $PAPER_SPACE, the names R12 gives the blocks of the spaces.
+            private static bool IsSpaceBlockOfR12(string name) =>
+                name.StartsWith("$", StringComparison.Ordinal)
+                && (IsSpace(name, "MODEL_SPACE") || IsSpace(name, "PAPER_SPACE"));
+
             private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
             private string TableRecord(string table, string name)
@@ -600,6 +629,10 @@ namespace GeometryHelper.Dxf
                         return;
                     }
 
+                    _blocks.Add(name, New());
+                }
+                else if (_insertedSpaces.Contains(name) && !_blocks.ContainsKey(name))
+                {
                     _blocks.Add(name, New());
                 }
 
@@ -753,11 +786,13 @@ namespace GeometryHelper.Dxf
                             {
                                 Record model = records.First(r => r.Type == "BLOCK_RECORD");
 
+                                var recorded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
                                 foreach ((Record block, _, _) in blocks)
                                 {
                                     string name = DxfVersionConverter.Name(block) ?? string.Empty;
 
-                                    if (_blocks.TryGetValue(name, out string handle))
+                                    if (_blocks.TryGetValue(name, out string handle) && recorded.Add(name))
                                     {
                                         records.Add(BlockRecord(model, name, handle, owner));
                                         count++;
@@ -1581,6 +1616,7 @@ namespace GeometryHelper.Dxf
             }
 
             // A viewport of R12 keeps its view in its extended data (ACAD MVIEW): from R2000 on it is in its groups as well.
+            // A DWG keeps a viewport that is off (68 = 0) by the flag 0x20000 of its status, so the flag is set for one.
             private Record ViewportUp(Record source, string owner, bool paper)
             {
                 Record made = Head(source, "VIEWPORT", owner, paper);
@@ -1597,6 +1633,7 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
+                int off = Number(First(source, 68) ?? "1", out int on) && on == 0 ? 0x20000 : 0;
                 var reals = new List<string>();
                 var points = new List<string>();
                 var wholes = new List<int>();
@@ -1633,7 +1670,7 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                // 1070: the version, then mode, circle zoom, fast zoom, icon, snap, grid, snap style, isopair, hidden.
+                // 1070: the version, then mode, circle zoom, fast zoom, icon, snap, grid, snap style, isopair, hidden plot.
                 // 1040: twist, height, centre x and y, lens, front, back, snap angle, snap base, snap and grid spacing.
                 if (points.Count >= 6 && reals.Count >= 14 && wholes.Count >= 9)
                 {
@@ -1656,8 +1693,9 @@ namespace GeometryHelper.Dxf
                     Add(43, reals[5]);
                     Add(44, reals[6]);
                     Add(45, reals[1]);
-                    Add(50, reals[7]);
-                    Add(51, reals[0]);
+                    // MVIEW holds the two angles in radians, the groups in degrees.
+                    Add(50, Turned(reals[7], 180.0, Math.PI));
+                    Add(51, Turned(reals[0], 180.0, Math.PI));
                     Add(72, wholes[2].ToString(CultureInfo.InvariantCulture));
 
                     foreach (string name in frozen)
@@ -1676,12 +1714,25 @@ namespace GeometryHelper.Dxf
                         | (((icon >> 1) & 1) << 6)
                         | ((wholes[5] & 1) << 8)
                         | ((wholes[6] & 1) << 9)
-                        | ((wholes[7] & 1) << 10);
+                        | ((wholes[7] & 1) << 10)
+                        | (
+                            wholes[8] == 1 ? 0x1000
+                            : wholes[8] == 2 ? 0x2000
+                            : 0
+                        )
+                        | (wholes.Count > 9 ? (wholes[9] & 1) << 11 : 0)
+                        | off;
                     Add(90, status.ToString(CultureInfo.InvariantCulture));
                     Add(1, string.Empty);
                     Add(281, "0");
                     Add(71, "0");
                     Add(74, "0");
+
+                    // The hidden lines left out of a plot: AutoCAD goes by the shade plot (170, from R2004), not by 0x800 alone.
+                    if ((status & 0x800) != 0 && _to._target >= 1018)
+                    {
+                        Add(170, "2");
+                    }
                 }
                 else
                 {
@@ -1695,10 +1746,58 @@ namespace GeometryHelper.Dxf
                     groups.Add(new Group(26, "0.0"));
                     groups.Add(new Group(36, "1.0"));
                     groups.Add(new Group(45, First(source, 45) ?? First(source, 41) ?? "1.0"));
+
+                    if (off != 0)
+                    {
+                        groups.Add(new Group(90, off.ToString(CultureInfo.InvariantCulture)));
+                    }
                 }
 
                 Data(source, made);
+
+                // The view stands in the groups now. Left in the extended data, it is what AutoCAD 2021 writes back into R12,
+                // whatever was changed in the groups since.
+                if (view && points.Count >= 6 && reals.Count >= 14 && wholes.Count >= 9)
+                {
+                    RemoveView(groups);
+                }
+
                 return made;
+            }
+
+            // Takes the view out of the extended data of ACAD: its MVIEW and the braces after it, and the application's name
+            // where no other data of it is left.
+            private static void RemoveView(List<Group> groups)
+            {
+                int start = groups.FindIndex(g => g.Code == 1000 && g.Value == "MVIEW");
+
+                if (start < 0)
+                {
+                    return;
+                }
+
+                int end = start + 1;
+
+                for (int depth = 0; end < groups.Count && groups[end].Code != 1001; end++)
+                {
+                    if (groups[end].Code == 1002)
+                    {
+                        depth += groups[end].Value.Trim() == "{" ? 1 : -1;
+
+                        if (depth == 0)
+                        {
+                            end++;
+                            break;
+                        }
+                    }
+                }
+
+                groups.RemoveRange(start, end - start);
+
+                if (groups[start - 1].Code == 1001 && (start == groups.Count || groups[start].Code == 1001))
+                {
+                    groups.RemoveAt(start - 1);
+                }
             }
 
             #endregion

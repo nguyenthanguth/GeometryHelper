@@ -341,6 +341,19 @@ namespace GeometryHelper.Dxf
                     EnsureApplication(application);
                 }
 
+                foreach (Rec record in records)
+                {
+                    var walk = new GroupWalk(record);
+
+                    while (walk.Next(out int code, out int start, out int end))
+                    {
+                        if (code == 1003)
+                        {
+                            EnsureDataLayer(source.Text(record, start, end));
+                        }
+                    }
+                }
+
                 if (blocks != null && blocks.Count > 0)
                 {
                     CopyBlocks(origin, blocks);
@@ -1722,6 +1735,18 @@ namespace GeometryHelper.Dxf
             {
                 DxfReader.Record read = origin.Record(record);
                 Need(origin, "LAYER", read.Text(8), needs, blocks);
+
+                // A layer named by extended data alone (1003) is copied as it is, as AutoCAD's WBLOCK brings it.
+                var walk = new GroupWalk(record);
+
+                while (walk.Next(out int code, out int start, out int end))
+                {
+                    if (code == 1003)
+                    {
+                        Need(origin, "LAYER", origin.Text(record, start, end), needs, blocks);
+                    }
+                }
+
                 Need(origin, "LTYPE", read.Text(6), needs, blocks);
 
                 switch (record.Type)
@@ -8045,6 +8070,10 @@ namespace GeometryHelper.Dxf
                 {
                     EnsureApplication(group.Value.Trim());
                 }
+                else if (group.TypeCode == 1003)
+                {
+                    EnsureDataLayer(group.Value);
+                }
             }
 
             records[0] = changed;
@@ -8180,6 +8209,18 @@ namespace GeometryHelper.Dxf
         #endregion
 
         #region Tables
+
+        /// <summary>
+        /// Adds a layer that extended data names (1003) to the table of layers where it does not list it: AutoCAD 2021
+        /// discards a drawing whose data names a layer it has not. A name AutoCAD takes for no layer is left as it is.
+        /// </summary>
+        private void EnsureDataLayer(string name)
+        {
+            if (IsLayerName(DxfReader.NameOf(name)))
+            {
+                EnsureLayer(name);
+            }
+        }
 
         /// <summary>
         /// Adds an application to the table of applications (APPID) where it does not list it, letters of either case the

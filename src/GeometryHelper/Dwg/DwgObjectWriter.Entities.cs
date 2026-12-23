@@ -391,16 +391,17 @@ namespace GeometryHelper.Dwg
 
             if (kind == 0)
             {
-                // A TEXT names its subclass twice; its vertical alignment is in the second.
+                // A TEXT names its subclass twice; its vertical alignment is in the second. One of R12 names none, and its
+                // alignment stands among the other groups.
                 int first = _record.Body.FindIndex(g => g.Key == 100 && g.Value.Trim() == "AcDbText");
                 int again =
                     first < 0
                         ? -1
                         : _record.Body.FindIndex(first + 1, g => g.Key == 100 && g.Value.Trim() == "AcDbText");
                 second =
-                    again < 0
-                        ? second
-                        : new DwgGroups(_record.Body.GetRange(again + 1, _record.Body.Count - again - 1), null);
+                    again >= 0 ? new DwgGroups(_record.Body.GetRange(again + 1, _record.Body.Count - again - 1), null)
+                    : first < 0 ? text
+                    : second;
             }
 
             double[] insertion = text.Point(10);

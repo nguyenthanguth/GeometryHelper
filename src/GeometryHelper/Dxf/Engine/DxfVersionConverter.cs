@@ -1805,6 +1805,20 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            foreach (KeyValuePair<string, int> block in _ofSpaceName.OrderBy(b => b.Key, StringComparer.Ordinal))
+            {
+                said.Add(
+                    "The block "
+                        + block.Key
+                        + ", whose name "
+                        + DxfVersions.Name(_target)
+                        + " gives to a space, was left out with its "
+                        + block.Value.ToString(CultureInfo.InvariantCulture)
+                        + (block.Value == 1 ? " entity" : " entities")
+                        + ", as AutoCAD leaves it out: an INSERT of it shows nothing."
+                );
+            }
+
             if (_broken.Count > 0)
             {
                 said.Add(
