@@ -371,7 +371,7 @@ namespace GeometryHelper.Dwg
                                 groups.Add(
                                     kind == 0 ? new DwgGroup(lineColours[line], IndexOf(border.Colour))
                                     : kind == 1 ? new DwgGroup(274 + line, border.LineWeight)
-                                    : new DwgGroup(284 + line, border.Invisible)
+                                    : new DwgGroup(284 + line, border.Invisible != 0 ? 0 : 1)
                                 );
                             }
 
@@ -427,7 +427,7 @@ namespace GeometryHelper.Dwg
         private static int[] RangeOf(DwgTableContent content, int r, int c) =>
             content.Covering.Find(range => r >= range[0] && r <= range[2] && c >= range[1] && c <= range[3]);
 
-        /// <summary>Whether a cell overrides borders, and each it overrides is BYBLOCK of lineweight -2.</summary>
+        /// <summary>Whether a cell overrides borders, and each it overrides is drawn, BYBLOCK of lineweight -2.</summary>
         private static bool BordersByBlock(DwgTableCell cell)
         {
             if (!cell.Style.HasData)
@@ -437,7 +437,11 @@ namespace GeometryHelper.Dwg
 
             List<DwgCellBorder> own = cell.Style.Borders.FindAll(border => border.Overrides != 0);
             return own.Count > 0
-                && own.TrueForAll(border => border.LineWeight == -2 && ((border.Colour >> 24) & 0xFF) == 0xC1);
+                && own.TrueForAll(border =>
+                    border.LineWeight == -2
+                    && ((border.Colour >> 24) & 0xFF) == 0xC1
+                    && ((border.Overrides & 0x10) == 0 || border.Invisible == 0)
+                );
         }
 
         /// <summary>
@@ -661,8 +665,8 @@ namespace GeometryHelper.Dwg
             style.HasData ? style.Borders.Find(b => b.Edge == edge && b.Overrides != 0) : null;
 
         /// <summary>
-        /// The bottom border of the style of the cell above where it is not the default and not the top border of the
-        /// cell's own style, a style of a kind of row, as AutoCAD writes the line under a title of lineweight 0.35 on each
+        /// The bottom border of the style of the cell above where it is not the default and the top border of the
+        /// cell's own style, a style of a kind of row, is, as AutoCAD writes the line under a title of lineweight 0.35 on each
         /// cell of the header below; null where there is none to write.
         /// </summary>
         private static DwgCellBorder Boundary(
@@ -688,16 +692,7 @@ namespace GeometryHelper.Dwg
             DwgCellBorder bottom = upper.Borders.Find(b => b.Edge == 4);
             DwgCellBorder top = lower.Borders.Find(b => b.Edge == 1);
 
-            if (
-                bottom == null
-                || (bottom.LineWeight == -2 && bottom.Colour == unchecked((int)0xC1000000) && bottom.Invisible == 0)
-                || (
-                    top != null
-                    && top.LineWeight == bottom.LineWeight
-                    && top.Colour == bottom.Colour
-                    && top.Invisible == bottom.Invisible
-                )
-            )
+            if (bottom == null || IsDefault(bottom) || (top != null && !IsDefault(top)))
             {
                 return null;
             }
@@ -705,10 +700,16 @@ namespace GeometryHelper.Dwg
             return new DwgCellBorder
             {
                 Edge = 1,
+                Overrides = bottom.Invisible != 0 ? 0x10 : 0,
                 Colour = bottom.Colour,
                 LineWeight = bottom.LineWeight,
+                Invisible = bottom.Invisible,
             };
         }
+
+        /// <summary>Whether a border of a cell style is drawn, BYBLOCK of lineweight -2.</summary>
+        private static bool IsDefault(DwgCellBorder border) =>
+            border.LineWeight == -2 && border.Colour == unchecked((int)0xC1000000) && border.Invisible == 0;
 
         /// <summary>A value in DXF, after the group that names it: its flags, type, the value, unit, format and text.</summary>
         private void AddValue(DwgCellValue value) => AddFieldValue(value);

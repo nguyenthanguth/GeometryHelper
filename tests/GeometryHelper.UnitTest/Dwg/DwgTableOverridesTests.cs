@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -25,11 +26,11 @@ namespace GeometryHelper.UnitTest.Dwg
         /// <summary>The types of AutoCAD's new drawing of R2018 that the reader and the writer still leave out.</summary>
         private static readonly string[] StillLeftOut = { "CLASS CELLSTYLEMAP" };
 
-        private static byte[] Written(DxfDatabase database)
+        private static byte[] Written(DxfDatabase database, string version = "AC1032")
         {
             using (var stream = new MemoryStream())
             {
-                DwgWriter.Write(database, stream);
+                DwgWriter.Write(database, stream, version);
                 return stream.ToArray();
             }
         }
@@ -41,11 +42,12 @@ namespace GeometryHelper.UnitTest.Dwg
             DwgReader.Open(new MemoryStream(dwg, false)).ModelSpace.OfType<DxfTable>().Single();
 
         /// <summary>
-        /// AutoCAD's DXF of a DWG with the showing of its cells' edges (285, 286, 288, 289) turned over. AutoCAD 2021's DXFOUT
-        /// writes the DWG's bit, 1 hidden, but its DXFIN reads 0 as hidden and 1 as drawn, so that its own round trip draws a
-        /// hidden border (measured); the reader writes what DXFIN reads, and every other group is compared as it is.
+        /// AutoCAD's DXF of a DWG with the showing of the table's own lines (284 to 289 before the cells) and, where
+        /// <paramref name="ofCells"/>, of its cells' edges (285, 286, 288, 289) turned over. AutoCAD 2021's DXFOUT writes the
+        /// DWG's bit, 1 hidden, but its DXFIN reads 0 as hidden and 1 as drawn, so that its own round trip draws a hidden
+        /// border (measured); the reader writes what DXFIN reads, and every other group is compared as it is.
         /// </summary>
-        private static byte[] AsAutoCadReadsBack(byte[] dxf)
+        internal static byte[] AsAutoCadReadsBack(byte[] dxf, bool ofCells = true)
         {
             // Latin 1 takes every byte to one letter and back.
             Encoding bytes = Encoding.GetEncoding(28591);
@@ -65,7 +67,9 @@ namespace GeometryHelper.UnitTest.Dwg
 
                 cells |= table && code == "171";
 
-                if (cells && (code == "285" || code == "286" || code == "288" || code == "289"))
+                bool edge = code == "285" || code == "286" || code == "288" || code == "289";
+
+                if (table && (cells ? ofCells && edge : edge || code == "284" || code == "287"))
                 {
                     string turned = lines[i + 1].Trim() == "0" ? "     1" : "     0";
                     lines[i + 1] =
@@ -99,6 +103,66 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Theory]
+        [InlineData("tborders_AC1021")]
+        [InlineData("tborders_AC1032")]
+        public void TheBordersOfAutoCadsDwg_AreDrawnAsAutoCadDrewThem_AndReadTheSameOnceSaved(string name)
+        {
+            // Tables made in AutoCAD 2021 with borders hidden or coloured on merged cells, by styles and by the table itself:
+            // each holds the block AutoCAD drew of it.
+            DxfDatabase db = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg(name), false));
+            var dxf = new MemoryStream();
+            db.Save(dxf);
+            DxfDatabase[] each =
+            {
+                db,
+                DxfDatabase.Open(new MemoryStream(dxf.ToArray(), false)),
+                DwgReader.Open(new MemoryStream(Written(db, name.Substring("tborders_".Length)), false)),
+            };
+
+            foreach (DxfDatabase one in each)
+            {
+                DxfTable[] tables = one.ModelSpace.OfType<DxfTable>().OrderBy(t => t.Position.X).ToArray();
+                Assert.Equal(9, tables.Length);
+
+                for (int i = 0; i < tables.Length; i++)
+                {
+                    string[] drawn = Borders(tables[i]);
+                    tables[i].RecomputeTableBlock();
+                    Assert.Equal(
+                        i + ": " + string.Join(" | ", drawn),
+                        i + ": " + string.Join(" | ", Borders(tables[i]))
+                    );
+                }
+            }
+        }
+
+        /// <summary>The lines of a table's block, each its ends, whether hidden, its colour and width, in one order.</summary>
+        private static string[] Borders(DxfTable table) =>
+            table
+                .BlockTableRecord.OfType<DxfLine>()
+                .Select(l =>
+                {
+                    double[] ends = { l.StartPoint.X, l.StartPoint.Y, l.EndPoint.X, l.EndPoint.Y };
+
+                    if (ends[0] > ends[2] + 1E-6 || (Math.Abs(ends[0] - ends[2]) < 1E-6 && ends[1] > ends[3]))
+                    {
+                        ends = new[] { ends[2], ends[3], ends[0], ends[1] };
+                    }
+
+                    return string.Join(
+                            " ",
+                            ends.Select(v => (Math.Round(v, 4) + 0.0).ToString(CultureInfo.InvariantCulture))
+                        )
+                        + (l.Layer == "Defpoints" ? " hidden" : " shown")
+                        + " c"
+                        + l.ColorIndex
+                        + " w"
+                        + (int)l.LineWeight;
+                })
+                .OrderBy(said => said, StringComparer.Ordinal)
+                .ToArray();
+
+        [Theory]
         [InlineData("tcell_AC1032")]
         [InlineData("ttable_AC1032")]
         [InlineData("tstyles_AC1032")]
@@ -124,8 +188,10 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("tall_AC1032")]
         public void ATableOfOverrides_WrittenAsDwg_ReadsBackToTheSameRecords(string name)
         {
+            // The table's own showing is written from the TABLECONTENT AutoCAD keeps, as hidden as AutoCAD made it, not from
+            // the head's digits; the cells' from their groups, as AutoCAD's DXFIN reads them.
             DwgAnswerKey.Result result = DwgAnswerKey.Compare(
-                DwgAnswerKey.Key(name),
+                AsAutoCadReadsBack(DwgAnswerKey.Key(name), false),
                 DwgReader.ToDxf(Written(Source(name)))
             );
 

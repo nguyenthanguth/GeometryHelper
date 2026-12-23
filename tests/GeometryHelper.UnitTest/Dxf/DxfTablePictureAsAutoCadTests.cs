@@ -215,5 +215,143 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfBlockReference insert = Assert.Single(table.BlockTableRecord.OfType<DxfBlockReference>());
             Assert.Equal(1.0, insert.ScaleFactors.X, 9);
         }
+
+        [Fact]
+        public void ADrawingWithNoContinuousRecordAndNoDefpoints_IsDrawnAllTheSame()
+        {
+            DxfDatabase db = Metric();
+            Table(db, 3, 2);
+
+            // The table drew its picture as it was appended: both records are taken out of the text again.
+            string text = WithoutRecord(db.ToText().Replace("\r\n", "\n"), "LTYPE", "Continuous");
+            DxfDatabase read = DxfDatabase.Parse(WithoutRecord(text, "LAYER", "Defpoints"));
+            DxfTable back = read.ModelSpace.OfType<DxfTable>().Single();
+            Assert.False(read.LinetypeTable.Has("Continuous"));
+            Assert.False(read.LayerTable.Has("Defpoints"));
+            back.RecomputeTableBlock();
+
+            Assert.NotEmpty(Lines(back));
+            Assert.True(read.LinetypeTable.Has("Continuous"));
+            Assert.True(read.LayerTable.Has("Defpoints"));
+        }
+
+        [Fact]
+        public void ADrawingWithNoTables_IsDrawnAllTheSame()
+        {
+            DxfDatabase db = Metric();
+            Table(db, 3, 2);
+
+            string text = db.ToText().Replace("\r\n", "\n");
+            int from = text.IndexOf("  0\nSECTION\n  2\nTABLES\n", StringComparison.Ordinal);
+            int to = text.IndexOf("\n  0\nENDSEC\n", from, StringComparison.Ordinal) + "\n  0\nENDSEC\n".Length;
+            DxfDatabase read = DxfDatabase.Parse(text.Remove(from, to - from));
+            DxfTable back = read.ModelSpace.OfType<DxfTable>().Single();
+            back.RecomputeTableBlock();
+
+            Assert.NotEmpty(Lines(back));
+        }
+
+        /// <summary>A DXF without the record of a table of one name.</summary>
+        private static string WithoutRecord(string text, string table, string record)
+        {
+            for (int from = 0; ; )
+            {
+                from = text.IndexOf("\n  0\n" + table + "\n", from + 1, StringComparison.Ordinal);
+                int to = text.IndexOf("\n  0\n", from + 1, StringComparison.Ordinal);
+
+                if (text.Substring(from, to - from).Contains("\n  2\n" + record + "\n"))
+                {
+                    return text.Remove(from, to - from);
+                }
+            }
+        }
+
+        [Fact]
+        public void TheTopOfARowMergedAfterItsFirstCellWasGivenALook_IsThatLookAllAlong()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 3, 4);
+            table.SetGridVisibility(2, 0, DxfGridLineType.HorizontalTop, false);
+            table.MergeCells(new DxfCellRange(2, 0, 2, 3));
+            table.RecomputeTableBlock();
+
+            Assert.Single(Lines(table), l => At(l, 0.0, -20.0, 120.0, -20.0) && l.Layer == "Defpoints");
+        }
+
+        [Fact]
+        public void TheTopAndLeftOfAMergedBlock_AreThoseOfItsFirstCellAllAlong()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 6, 5);
+            table.SetGridColor(2, 1, DxfGridLineType.HorizontalTop, DxfColor.OfIndex(1));
+            table.SetGridColor(2, 1, DxfGridLineType.VerticalLeft, DxfColor.OfIndex(3));
+            table.SetGridColor(2, 1, DxfGridLineType.HorizontalBottom, DxfColor.OfIndex(5));
+            table.SetGridColor(2, 1, DxfGridLineType.VerticalRight, DxfColor.OfIndex(6));
+            table.MergeCells(new DxfCellRange(2, 1, 4, 3));
+            table.RecomputeTableBlock();
+
+            // The first cell's bottom and right lie inside the block, and give the block's far sides nothing.
+            Assert.DoesNotContain(Lines(table), l => l.ColorIndex == 5 || l.ColorIndex == 6);
+
+            Assert.Single(Lines(table), l => At(l, 30.0, -20.0, 120.0, -20.0) && l.ColorIndex == 1);
+            Assert.Single(Lines(table), l => At(l, 30.0, -20.0, 30.0, -50.0) && l.ColorIndex == 3);
+        }
+
+        [Theory]
+        [InlineData(DxfRowType.HeaderRow, DxfGridLineType.HorizontalBottom)]
+        [InlineData(DxfRowType.DataRow, DxfGridLineType.HorizontalTop)]
+        public void TheLineBetweenTwoKindsOfRow_IsHiddenWhereEitherStyleHidesIt_UnlessACellShowsIt(
+            DxfRowType kind,
+            DxfGridLineType side
+        )
+        {
+            DxfDatabase db = Metric();
+            var style = new DxfTableStyle();
+            db.TableStyleDictionary.SetAt("H", style);
+            style.SetGridVisibility(false, side, kind);
+            DxfTable table = Table(db, 4, 2);
+            table.TableStyle = style;
+            table.SetGridVisibility(2, 1, DxfGridLineType.HorizontalTop, true);
+            table.RecomputeTableBlock();
+
+            Assert.Single(Lines(table), l => At(l, 0.0, -20.0, 30.0, -20.0) && l.Layer == "Defpoints");
+            Assert.Single(Lines(table), l => At(l, 30.0, -20.0, 60.0, -20.0) && l.Layer == "0");
+        }
+
+        [Fact]
+        public void TheTablesOwnLineInside_IsDrawnOnlyWithAnOuterOneBesideIt()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 4, 2);
+            table.SetGridVisibility(false, DxfGridLineType.HorizontalInside, DxfRowType.DataRow);
+            table.SetGridColor(DxfColor.OfIndex(4), DxfGridLineType.VerticalInside, DxfRowType.DataRow);
+            table.RecomputeTableBlock();
+
+            Assert.DoesNotContain(Lines(table).Take(Lines(table).Length - 1), l => l.Layer == "Defpoints");
+            Assert.DoesNotContain(Lines(table), l => l.ColorIndex == 4);
+
+            table.SetGridColor(DxfColor.OfIndex(4), DxfGridLineType.VerticalLeft, DxfRowType.DataRow);
+            table.RecomputeTableBlock();
+
+            Assert.Single(Lines(table), l => At(l, 30.0, -20.0, 30.0, -40.0) && l.ColorIndex == 4);
+        }
+
+        [Fact]
+        public void TheWordsOfAFieldInACell_AreEscapedAsMText()
+        {
+            DxfDatabase db = Metric();
+            DxfTable table = Table(db, 3, 2);
+            table.SetTextString(2, 0, "B-12");
+            table.SetFieldCode(2, 0, 0, "%<\\AcVar Lastsavedby>%");
+
+            string text = db.ToText().Replace("\r\n", "\n");
+            text = text.Replace("  1\nB-12\n", "  1\n\n").Replace("302\nB-12\n", "302\n\n");
+            text = text.Replace("304\nACVALUE_END\n301\n\n", "304\nACVALUE_END\n301\nC:\\{a}\n");
+            DxfDatabase read = DxfDatabase.Parse(text);
+            DxfTable back = read.ModelSpace.OfType<DxfTable>().Single();
+            back.RecomputeTableBlock();
+
+            Assert.Equal("C:\\\\\\{a\\}", Assert.Single(back.BlockTableRecord.OfType<DxfMText>()).Contents);
+        }
     }
 }

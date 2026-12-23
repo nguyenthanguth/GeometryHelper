@@ -256,7 +256,7 @@ namespace GeometryHelper.Dwg
         /// in the table's own cell style, the looks and lines of a kind of row in the cell style of each row of that kind.
         /// The groups are read as AutoCAD writes them, each group of a code taking the next flag of that code: those of 93
         /// first (64 the colours of the rows, 63 their fills), then the lines' colours (94), lineweights (95) and showing
-        /// (96, 1 hidden), each line of a kind of row in the order top, inside horizontal, bottom, left, inside vertical,
+        /// (96, 0 hidden), each line of a kind of row in the order top, inside horizontal, bottom, left, inside vertical,
         /// right.
         /// </summary>
         private void TableOverrides(DwgTableContent content, int[] flags, List<KeyValuePair<int, string>> own)
@@ -447,7 +447,7 @@ namespace GeometryHelper.Dwg
             return border;
         }
 
-        /// <summary>One property of a border from a group of R2007: its colour (0), lineweight (1) or whether hidden (2, 1 hidden).</summary>
+        /// <summary>One property of a border from a group of R2007: its colour (0), lineweight (1) or showing (2, 0 hidden).</summary>
         private static void SetBorder(DwgCellBorder border, int kind, string text)
         {
             int value = DwgRecord.Int(text);
@@ -463,8 +463,9 @@ namespace GeometryHelper.Dwg
                     border.LineWeight = value;
                     break;
                 default:
+                    // Showing is 1 drawn and 0 hidden in DXF; the border keeps whether it is hidden.
                     border.Overrides |= 0x10;
-                    border.Invisible = value != 0 ? 1 : 0;
+                    border.Invisible = value == 0 ? 1 : 0;
                     break;
             }
         }
@@ -681,8 +682,6 @@ namespace GeometryHelper.Dwg
 
                     if (kind == 2 || (kind == 0 && value != 0) || (kind == 1 && value != -2))
                     {
-                        // A cell's showing is 1 drawn and 0 hidden in DXF; the border keeps whether it is hidden.
-                        text = kind == 2 ? (value == 0 ? "1" : "0") : text;
                         SetBorder(BorderOf(KindOf(cell.Style), edges[edge % 4]), kind, text);
                     }
                 }

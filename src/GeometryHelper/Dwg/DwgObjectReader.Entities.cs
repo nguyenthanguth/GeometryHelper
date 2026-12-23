@@ -2468,7 +2468,15 @@ namespace GeometryHelper.Dwg
                     kind == 0 ? colourCodes[i % 6]
                     : kind == 1 ? 274 + (i % 6)
                     : 284 + (i % 6);
-                ReadFlagged(groups, flags, 1 << i, code, kind == 0 ? 'C' : 'S');
+                ReadFlagged(
+                    groups,
+                    flags,
+                    1 << i,
+                    code,
+                    kind == 0 ? 'C'
+                        : kind == 2 ? 'V'
+                        : 'S'
+                );
             }
 
             return flags;

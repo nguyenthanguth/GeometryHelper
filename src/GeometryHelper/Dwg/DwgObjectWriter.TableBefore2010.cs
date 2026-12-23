@@ -463,7 +463,12 @@ namespace GeometryHelper.Dwg
                             kind == 0 ? colourCodes[i % 6]
                             : kind == 1 ? 274 + (i % 6)
                             : 284 + (i % 6);
-                        WriteFlagged(kind == 0 ? 'C' : 'S', Next(code));
+                        WriteFlagged(
+                            kind == 0 ? 'C'
+                                : kind == 2 ? 'V'
+                                : 'S',
+                            Next(code)
+                        );
                     }
                 }
             }

@@ -48,7 +48,9 @@ namespace GeometryHelper.Dxf
         /// AutoCAD 2021 draws them. Words of a turned cell are turned and as wide as the cell is high less its margins; a cell
         /// with a field and no text of its own shows what the field last showed. A block flat one way is not fitted. Double lines,
         /// the linetypes and the margins of single cells, which AutoCAD 2021 keeps in the table's TABLECONTENT, are not drawn:
-        /// every grid line is one line by block, and every cell has the table's margins. Each look is the cell's own, else the table's own of its kind of row, else its table
+        /// every grid line is one line by block, and every cell has the table's margins. The line between two cells takes what either says of it, else is hidden where the style of either
+        /// hides it; a block of merged cells takes its first cell's top and left all along; the table's own line inside is drawn
+        /// only with an outer one beside it. Each look is the cell's own, else the table's own of its kind of row, else its table
         /// style's (<see cref="DxfTableStyle"/>), else AutoCAD's Standard's. A table that names no block of the drawing, or one
         /// another entity names too, is given a block of its own. The table of rows 10, 8 and 8 high and columns 40 and 30 wide,
         /// its title merged across, is drawn with 7 lines, the last of no length, and 4 texts.
@@ -94,16 +96,28 @@ namespace GeometryHelper.Dxf
                 g.Write(Order);
             }
 
+            // All that can fail comes before the parts the block holds are erased.
+            List<DxfEntity> parts = Picture();
+
+            // A drawing with no tables of layers and linetypes takes no record: AutoCAD makes the layer of the lines itself.
+            if (
+                !database.LayerTable.Has(Defpoints)
+                && Item.File.TableItem("LAYER") != null
+                && Item.File.TableItem("LTYPE") != null
+            )
+            {
+                // A layer's linetype must be in the file, which may lack Continuous, as a save would give it.
+                if (!database.LinetypeTable.Has("Continuous"))
+                {
+                    database.LinetypeTable.Add(new DxfLinetypeTableRecord { Name = "Continuous" });
+                }
+
+                database.LayerTable.Add(new DxfLayerTableRecord { Name = Defpoints });
+            }
+
             foreach (DxfEntity old in picture.ToList())
             {
                 old.Erase();
-            }
-
-            List<DxfEntity> parts = Picture();
-
-            if (!database.LayerTable.Has(Defpoints))
-            {
-                database.LayerTable.Add(new DxfLayerTableRecord { Name = Defpoints });
             }
 
             foreach (DxfEntity part in parts)
@@ -467,7 +481,14 @@ namespace GeometryHelper.Dxf
                 {
                     for (int line = 0; line < 6; line++)
                     {
-                        lines[kind][part][line] = TableLine(part, line, kind) ?? lines[kind][part][line];
+                        // AutoCAD 2021 draws the table's own line inside (1 across, 4 down) only where the table says the
+                        // same of an outer line beside it (top or bottom, left or right); alone it is not drawn.
+                        bool alone =
+                            (line == 1 || line == 4)
+                            && TableLine(part, line == 1 ? 0 : 3, kind) == null
+                            && TableLine(part, line == 1 ? 2 : 5, kind) == null;
+                        lines[kind][part][line] = (alone ? null : TableLine(part, line, kind))
+                            ?? lines[kind][part][line];
                     }
                 }
             }
@@ -755,9 +776,13 @@ namespace GeometryHelper.Dxf
                 {
                     words = words.Replace(
                         "%<\\_FldIdx " + i.ToString(CultureInfo.InvariantCulture) + ">%",
-                        children[i]?.ShownValue() ?? string.Empty
+                        DxfDBText.AsContents(children[i]?.ShownValue() ?? string.Empty)
                     );
                 }
+            }
+            else if (!field.IsTextField)
+            {
+                words = DxfDBText.AsContents(words);
             }
 
             return DxfReader.Decode(DxfReader.Carets(words));
@@ -1104,10 +1129,10 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The lines of the grid: along each line across between rows (and down between columns), the run of cells' edges of one
-        /// look drawn as one LINE, an edge inside a block of merged cells not drawn. The edge between two cells is the lower (or
-        /// right) cell's top (or left) where that is drawn, else the other's bottom (or right), and where neither is drawn a line
-        /// on Defpoints; each the cell's own where it holds
-        /// one, else the table's own of its row's kind, else its style's: a row's top line where it is the first of its kind, its
+        /// look drawn as one LINE, an edge inside a block of merged cells not drawn. The edge between two cells takes the lower (or
+        /// right) cell's own top (or left), else the other's own bottom (or right), the top and left of a merged block being its
+        /// first cell's all along; else the table's own of the lower cell's row kind, else its style's. A line no cell says of is not drawn, and
+        /// lies on Defpoints, where the style of either cell hides it. The line of a style is: a row's top line where it is the first of its kind, its
         /// bottom where the last, else its line inside; a column's left at the table's left, its right at its right.
         /// </summary>
         private IEnumerable<DxfEntity> GridLines(
@@ -1146,9 +1171,17 @@ namespace GeometryHelper.Dxf
             }
 
             // The own text of a part of an edge of a cell, as EdgeOverride reads it: the line between two cells is the edge of
-            // the one below or right of it where that holds it, else the other's.
+            // the one below or right of it where that holds it, else the other's. The top and left of a merged block are its
+            // first cell's all along, as AutoCAD 2021 draws them, its bottom and right those of each cell along them.
             string Held(int row, int column, int edge, int part)
             {
+                if (edge == 0 || edge == 3)
+                {
+                    int block = owner[row * columns + column];
+                    row = block / columns;
+                    column = block % columns;
+                }
+
                 int r =
                     row
                     + (
@@ -1165,6 +1198,12 @@ namespace GeometryHelper.Dxf
                     );
                 int own = row * columns + column;
                 int beside = r >= 0 && r < rows && c >= 0 && c < columns ? r * columns + c : -1;
+
+                // A cell covered by another block speaks for that block through its first cell, not through itself.
+                if (beside >= 0 && owner[beside] != beside && owner[beside] != owner[own])
+                {
+                    beside = -1;
+                }
                 bool ownFirst = edge == 0 || edge == 3;
                 int first = ownFirst ? own : beside;
                 int then = ownFirst ? beside : own;
@@ -1184,21 +1223,78 @@ namespace GeometryHelper.Dxf
                     );
             }
 
-            // An edge's look: drawn or not, its colour index and its lineweight.
-            Edge Of(int row, int column, int edge)
+            // The line style of an edge of a cell: of its row's kind, the line along the top, bottom, left or right, else inside.
+            int LineOfEdge(int row, int column, int edge)
             {
                 int kind = kinds[row];
-                int line =
-                    edge == 0 ? (row == 0 || kinds[row - 1] != kind ? 0 : 1)
+                return edge == 0 ? (row == 0 || kinds[row - 1] != kind ? 0 : 1)
                     : edge == 2 ? (row == rows - 1 || kinds[row + 1] != kind ? 2 : 1)
                     : edge == 3 ? (column == 0 ? 3 : 4)
                     : (column == columns - 1 ? 5 : 4);
-                string Part(int part) => Held(row, column, edge, part) ?? style[kind][part][line];
+            }
+
+            // The look of the line on an edge of a cell, drawn or not, its colour index and lineweight: that of the override
+            // either cell on it holds, else the style's of this cell; hidden where no override says and the style of either
+            // cell hides it, as AutoCAD 2021 hides the line between a header and data whichever of the two styles does.
+            Edge Of(int row, int column, int edge)
+            {
+                int kind = kinds[row];
+                int line = LineOfEdge(row, column, edge);
+                string Part(int part) =>
+                    Held(row, column, edge, part) ?? Across(row, column, edge, part) ?? style[kind][part][line];
+                string shown = Held(row, column, edge, 2) ?? Across(row, column, edge, 2);
+
+                if (shown == null)
+                {
+                    int r =
+                        row
+                        + (
+                            edge == 0 ? -1
+                            : edge == 2 ? 1
+                            : 0
+                        );
+                    int c =
+                        column
+                        + (
+                            edge == 3 ? -1
+                            : edge == 1 ? 1
+                            : 0
+                        );
+                    bool hidden = WholeOf(style[kind][2][line], 1) == 0;
+
+                    if (r >= 0 && r < rows && c >= 0 && c < columns)
+                    {
+                        hidden |= WholeOf(style[kinds[r]][2][LineOfEdge(r, c, (edge + 2) % 4)], 1) == 0;
+                    }
+
+                    shown = hidden ? "0" : "1";
+                }
+
                 // A line that is not drawn is drawn all the same as AutoCAD 2021 draws it, to be seen and not plotted: all of one
                 // look, on the layer Defpoints.
-                return WholeOf(Part(2), 1) == 0
+                return WholeOf(shown, 1) == 0
                     ? new Edge(false, 8, 0)
                     : new Edge(true, WholeOf(Part(0), 0), WholeOf(Part(1), (int)DxfLineWeight.ByBlock));
+            }
+
+            // The override the cell across an edge holds of it, where a merged block's first cell gives it for the block.
+            string Across(int row, int column, int edge, int part)
+            {
+                int r =
+                    row
+                    + (
+                        edge == 0 ? -1
+                        : edge == 2 ? 1
+                        : 0
+                    );
+                int c =
+                    column
+                    + (
+                        edge == 3 ? -1
+                        : edge == 1 ? 1
+                        : 0
+                    );
+                return r >= 0 && r < rows && c >= 0 && c < columns ? Held(r, c, (edge + 2) % 4, part) : null;
             }
 
             // Across: between row r - 1 and row r, column by column.
@@ -1213,13 +1309,7 @@ namespace GeometryHelper.Dxf
 
                     if (c < columns && !(r > 0 && r < rows && owner[(r - 1) * columns + c] == owner[r * columns + c]))
                     {
-                        Edge below = r < rows ? Of(r, c, 0) : default;
-                        Edge above = r > 0 ? Of(r - 1, c, 2) : default;
-                        here =
-                            r < rows && below.Shown ? below
-                            : r > 0 && above.Shown ? above
-                            : r < rows ? below
-                            : above;
+                        here = r < rows ? Of(r, c, 0) : Of(r - 1, c, 2);
                     }
 
                     if (run.HasValue && (!here.HasValue || !run.Value.Equals(here.Value)))
@@ -1248,13 +1338,7 @@ namespace GeometryHelper.Dxf
 
                     if (r < rows && !(c > 0 && c < columns && owner[r * columns + c - 1] == owner[r * columns + c]))
                     {
-                        Edge right = c < columns ? Of(r, c, 3) : default;
-                        Edge left = c > 0 ? Of(r, c - 1, 1) : default;
-                        here =
-                            c < columns && right.Shown ? right
-                            : c > 0 && left.Shown ? left
-                            : c < columns ? right
-                            : left;
+                        here = c < columns ? Of(r, c, 3) : Of(r, c - 1, 1);
                     }
 
                     if (run.HasValue && (!here.HasValue || !run.Value.Equals(here.Value)))

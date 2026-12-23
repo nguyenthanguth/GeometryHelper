@@ -219,7 +219,11 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.DoesNotContain("DATALINK", leftOut.Keys);
             Assert.DoesNotContain("TABLECONTENT", leftOut.Keys);
             byte[] back = DwgReader.ToDxf(dwg);
-            result = DwgAnswerKey.Compare(Encoding.UTF8.GetBytes(text), back);
+            // The table's own showing of its lines is written as hidden as AutoCAD made it, not as the head's digits say.
+            result = DwgAnswerKey.Compare(
+                DwgTableOverridesTests.AsAutoCadReadsBack(Encoding.UTF8.GetBytes(text), false),
+                back
+            );
             return Encoding.UTF8.GetString(back).Replace("\r\n", "\n");
         }
 

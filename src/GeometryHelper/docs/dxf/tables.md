@@ -70,6 +70,12 @@ margins. A cell of a field that holds no text of its own shows what the field la
 out. A table style's flow (`BottomToTop`) holds for a table that gives none. A block flat one way, such as one line, keeps its
 scale when its cell is fitted.
 
+The line between two cells takes what either cell says of it. Where neither says whether it is drawn, it is hidden if the style of
+either hides it, so that a style that hides the bottom of the header, or the top of the data, hides the line between them. A block
+of merged cells takes the top and left of its first cell all along, and its bottom and right from each cell along them. The
+table's own line inside, across or down (`SetGridVisibility(false, DxfGridLineType.HorizontalInside, DxfRowType.DataRow)`), is
+drawn only where the table says the same of an outer line beside it (top or bottom, left or right).
+
 Not drawn, so that a table that has them looks other than AutoCAD draws it: double lines, the linetypes of grid lines and the
 margins of single cells, all kept by AutoCAD in the TABLECONTENT, which the block is not drawn from; in a DWG of R2018, the looks
 of a named cell style (`_TITLE`, `_HEADER`) on a single cell; and the place of turned words in an inline TrueType font (`\f`),
