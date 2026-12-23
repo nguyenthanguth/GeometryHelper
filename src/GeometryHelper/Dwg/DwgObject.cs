@@ -324,7 +324,10 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        /// <summary>Of an object of a class that is not read, what a DWG saved of the drawing writes of it; null for any other.</summary>
+        /// <summary>Whether the data of an entity kept as the file holds it are in the data store.</summary>
+        public bool EntityInStore;
+
+        /// <summary>Of an object or entity of a class that is not read, what a DWG saved of the drawing writes of it; null for any other.</summary>
         public DwgRawObject Raw
         {
             get => _extra?.Raw;
