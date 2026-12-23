@@ -301,7 +301,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 return DxfBlockPropertiesTableColumn.Read(
-                    null,
+                    block,
                     0,
                     column.Handle,
                     definition?.Tag ?? string.Empty,

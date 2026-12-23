@@ -1255,12 +1255,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Reads the values an INSERT has now, by the node of each parameter, into the values of its block's own: lengths and
-        /// positions in the block's own units (the INSERT's divided by its scale), angles and flip states; the labels of its
-        /// lookups and the values of its user parameters too.
-        /// </summary>
-        /// <returns>The name of the visibility state it shows; null where it names none.</returns>
-        /// <summary>
         /// Whether a row of columns and rows holds the values the block itself has, its parameters where the block has them,
         /// its user parameters' own values and its first visibility state; attribute definitions' columns are not matched.
         /// Null where the block is not one the library works out.
@@ -1323,6 +1317,12 @@ namespace GeometryHelper.Dxf
             );
         }
 
+        /// <summary>
+        /// Reads the values an INSERT has now, by the node of each parameter, into the values of its block's own: lengths and
+        /// positions in the block's own units (the INSERT's divided by its scale), angles and flip states; the labels of its
+        /// lookups and the values of its user parameters too.
+        /// </summary>
+        /// <returns>The name of the visibility state it shows; null where it names none.</returns>
         private static string ReadNow(
             DxfBlockReference insert,
             DxfBlockTableRecord dynamic,
@@ -5910,31 +5910,33 @@ namespace GeometryHelper.Dxf
 
                     if (column.IsAttribute)
                     {
+                        // One erased since gives nothing: its column's tag is empty, and the rows are worked out by the other
+                        // columns, as AutoCAD 2021 works them out.
                         tag =
                             entities.TryGetValue(column.Handle, out DxfEntity entity)
                             && entity is DxfAttributeDefinition definition
                                 ? definition.Tag ?? string.Empty
-                                : null;
+                                : string.Empty;
                     }
                     else if (connection == "UserVariable")
                     {
                         user = block.Users.Exists(u => u.Id == column.Node);
                     }
 
-                    bool known = column.IsAttribute
-                        ? tag != null
-                        : user
-                            || shown
-                            || (
-                                (parameter is Linear || parameter is Polar || parameter is Dimensional)
-                                && connection == "UpdatedDistance"
-                            )
-                            || (parameter is Spot && (connection == "UpdatedX" || connection == "UpdatedY"))
-                            || (
-                                parameter is Planar
-                                && (connection == "UpdatedDistanceX" || connection == "UpdatedDistanceY")
-                            )
-                            || ((parameter is Polar || parameter is Turning) && connection == "UpdatedAngle");
+                    bool known =
+                        column.IsAttribute
+                        || user
+                        || shown
+                        || (
+                            (parameter is Linear || parameter is Polar || parameter is Dimensional)
+                            && connection == "UpdatedDistance"
+                        )
+                        || (parameter is Spot && (connection == "UpdatedX" || connection == "UpdatedY"))
+                        || (
+                            parameter is Planar
+                            && (connection == "UpdatedDistanceX" || connection == "UpdatedDistanceY")
+                        )
+                        || ((parameter is Polar || parameter is Turning) && connection == "UpdatedAngle");
 
                     if (!known)
                     {

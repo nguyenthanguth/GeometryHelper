@@ -7,7 +7,8 @@ namespace GeometryHelper.Dxf
     /// <summary>
     /// A column of the block properties table of a dynamic block, AutoCAD's column of its Block Properties Table: the
     /// property of a parameter of the block that a row sets, the distance of a linear parameter, the distance along x or
-    /// along y of an XY parameter, the distance or the angle of a polar parameter, the angle of a rotation parameter or the
+    /// along y of an XY parameter, the x or the y of a point parameter, the distance or the angle of a polar parameter, the
+    /// angle of a rotation parameter or the
     /// state of the visibility parameter; or an attribute definition of the block, whose attribute a row fills in. See
     /// <see cref="DxfBlockTableRecord.AddBlockPropertiesTable"/>.
     /// </summary>
@@ -61,6 +62,9 @@ namespace GeometryHelper.Dxf
         /// and for a polar parameter's angle, 0 otherwise. AutoCAD 2021 takes the property by this, not by the connection.
         /// </summary>
         internal int Part { get; private set; }
+
+        /// <summary>Whether the column's parameter is a polar parameter, whose distance of nought AutoCAD 2021 did not apply.</summary>
+        internal bool IsPolar { get; private set; }
 
         /// <summary>The values a distance or an angle may take; null for an attribute, or a distance or an angle of any value.</summary>
         internal DxfBlockParameterValueSet ValueSet { get; }
@@ -165,6 +169,7 @@ namespace GeometryHelper.Dxf
                     || (connection == "UpdatedAngle" && isPolar)
                         ? 1
                         : 0,
+                IsPolar = isPolar,
                 UnmatchedValue = unmatched,
                 IsText = isText,
                 IsConstraint = isConstraint,
@@ -178,7 +183,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Makes the column of the distance of a linear parameter, its connection UpdatedDistance as AutoCAD writes it: each row
-        /// gives the distance, above the point tolerance and of the parameter's value set where it has one.
+        /// gives the distance, of nought or more and of the parameter's value set where it has one.
         /// </summary>
         /// <param name="parameter">The linear parameter.</param>
         /// <returns>The column.</returns>
@@ -204,7 +209,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Makes the column of the distance along x of an XY parameter, its connection UpdatedDistanceX as AutoCAD's Parking
-        /// sample writes it: each row gives the distance, above the point tolerance and of the parameter's set along x where
+        /// sample writes it: each row gives the distance, of nought or more and of the parameter's set along x where
         /// it has one.
         /// </summary>
         /// <param name="parameter">The XY parameter.</param>
@@ -231,7 +236,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Makes the column of the distance along y of an XY parameter, its connection UpdatedDistanceY: each row gives the
-        /// distance, above the point tolerance and of the parameter's set along y where it has one.
+        /// distance, of nought or more and of the parameter's set along y where it has one.
         /// </summary>
         /// <param name="parameter">The XY parameter.</param>
         /// <returns>The column.</returns>
@@ -259,8 +264,64 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Makes the column of the x of a point parameter, its connection UpdatedX as a lookup table's: each row gives the
+        /// x, of any sign, as the property X of an INSERT reads it.
+        /// </summary>
+        /// <param name="parameter">The point parameter.</param>
+        /// <returns>The column.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
+        public static DxfBlockPropertiesTableColumn X(DxfBlockPointParameter parameter)
+        {
+            if (parameter == null)
+            {
+                throw new ArgumentNullException(nameof(parameter));
+            }
+
+            return new DxfBlockPropertiesTableColumn(
+                parameter.Block,
+                parameter.Node,
+                parameter.Handle,
+                parameter.Name + " X",
+                "UpdatedX",
+                null,
+                false,
+                null
+            );
+        }
+
+        /// <summary>
+        /// Makes the column of the y of a point parameter, its connection UpdatedY as a lookup table's: each row gives the
+        /// y, of any sign, as the property Y of an INSERT reads it.
+        /// </summary>
+        /// <param name="parameter">The point parameter.</param>
+        /// <returns>The column.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
+        public static DxfBlockPropertiesTableColumn Y(DxfBlockPointParameter parameter)
+        {
+            if (parameter == null)
+            {
+                throw new ArgumentNullException(nameof(parameter));
+            }
+
+            return new DxfBlockPropertiesTableColumn(
+                parameter.Block,
+                parameter.Node,
+                parameter.Handle,
+                parameter.Name + " Y",
+                "UpdatedY",
+                null,
+                false,
+                null
+            )
+            {
+                Part = 1,
+            };
+        }
+
+        /// <summary>
         /// Makes the column of the distance of a polar parameter, its connection UpdatedDistance as a linear parameter's: each
-        /// row gives the distance, above the point tolerance and of the parameter's distance set where it has one.
+        /// row gives the distance, above the point tolerance (AutoCAD 2021 did not apply a polar parameter's nought) and of the
+        /// parameter's distance set where it has one.
         /// </summary>
         /// <param name="parameter">The polar parameter.</param>
         /// <returns>The column.</returns>
@@ -281,7 +342,10 @@ namespace GeometryHelper.Dxf
                 parameter.DistanceValueSet,
                 false,
                 null
-            );
+            )
+            {
+                IsPolar = true,
+            };
         }
 
         /// <summary>
@@ -309,6 +373,7 @@ namespace GeometryHelper.Dxf
                 null
             )
             {
+                IsPolar = true,
                 Part = 1,
             };
         }

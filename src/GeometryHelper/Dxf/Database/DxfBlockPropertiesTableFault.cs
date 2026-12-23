@@ -3,28 +3,29 @@ namespace GeometryHelper.Dxf
     /// <summary>The kinds of fault the Audit button of AutoCAD's Block Properties Table names.</summary>
     public enum DxfBlockPropertiesTableFaultKind
     {
-        /// <summary>A row with every cell empty.</summary>
-        EmptyRow,
-
-        /// <summary>An empty cell of a parameter's or of the visibility state's column.</summary>
-        EmptyCell,
-
         /// <summary>
-        /// A cell its column does not take: a text for a number or a number for a text, a distance not above the point
-        /// tolerance, a text naming no visibility state, or a row of more or fewer cells than there are columns.
+        /// A cell that is empty, of a parameter's or the visibility state's column, or not of its column's kind: a text for a
+        /// number or a number for a text; a polar or a constraint parameter's distance within the point tolerance of nought;
+        /// or a row of another number of values than there are columns. AutoCAD's <c>InvalidCell</c>.
         /// </summary>
         InvalidCell,
 
-        /// <summary>A number the value set of the column's parameter does not hold.</summary>
+        /// <summary>
+        /// A number the column's parameter cannot take: not of its value set, a distance below nought, an angle below 0 or
+        /// above a full turn; or the name of no state of the visibility parameter. AutoCAD's <c>NotInValueSet</c>.
+        /// </summary>
         NotInValueSet,
 
-        /// <summary>A row the same as a row before it.</summary>
+        /// <summary>A row the same as a row before it. AutoCAD's <c>DuplicateRows</c>.</summary>
         DuplicateRow,
 
-        /// <summary>A value where no row matches that is not of its column's kind.</summary>
+        /// <summary>A value where no row matches that is not of its column's kind. AutoCAD's <c>InvalidUnmatchedValue</c>.</summary>
         InvalidUnmatchedValue,
 
-        /// <summary>A table the block's properties must match, of no row that holds the block's own values.</summary>
+        /// <summary>
+        /// A table the block's properties must match, of no row that holds the block's own values. AutoCAD's
+        /// <c>NoMatchingRow</c>.
+        /// </summary>
         NoMatchingRow,
     }
 

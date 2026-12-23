@@ -129,6 +129,13 @@ namespace GeometryHelper.Dxf
 
                 var slice = new List<KeyValuePair<int, string>>(kept[k]);
 
+                if (column.Part == 1 && slice[1].Value.Trim() == "0")
+                {
+                    // A y or a polar angle of place 0 is of a table the library wrote before it wrote places: AutoCAD puts
+                    // its cells into the x or the distance.
+                    slice[1] = Pair2(170, "1");
+                }
+
                 if (!Equals(old.Columns[k].Unmatched, column.UnmatchedValue))
                 {
                     // 340, 170, 171, 300, 301, 90, the default value, then the value of no match.

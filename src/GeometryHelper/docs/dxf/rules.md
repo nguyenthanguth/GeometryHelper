@@ -73,7 +73,16 @@ hatch, a dimension) refuses a transformation that flattens that plane:
 | [`DxfViewport`](xref:GeometryHelper.Dxf.DxfViewport) | a move and a scale alike, on its sheet, its view kept | a turn, a mirror or a stretch |
 | [`DxfRasterImage`](xref:GeometryHelper.Dxf.DxfRasterImage), [`DxfWipeout`](xref:GeometryHelper.Dxf.DxfWipeout) | any, as AutoCAD 2021's `TransformBy` takes it: the corner moved, the pixel across and up turned and scaled, a shear leaning the sides and a mirror showing the image from behind; `GetTransformedCopy` of a wipeout refuses an uneven scale and a shear, as AutoCAD answers eCannotScaleNonUniformly | one that takes a side to no length, or the two onto one line |
 | [`DxfOle2Frame`](xref:GeometryHelper.Dxf.DxfOle2Frame) | a move, a scale by one factor and a mirror about a line along x or y, the corners written into the head of its binary that AutoCAD reads; mirrored, the box of its corners, the picture not turned over, as AutoCAD 2021 mirrors one | a turn, a shear, a stretch or a move out of the plane xy, with `ArgumentException`: AutoCAD 2021 keeps a frame upright |
-| [`DxfUnknownEntity`](xref:GeometryHelper.Dxf.DxfUnknownEntity) | nothing | everything, with `NotSupportedException`: its geometry is kept as the file has it |
+| a 3DSOLID, a BODY, a REGION, a SURFACE, a PLANESURFACE and a NURBSURFACE (`DxfUnknownEntity`) | a move, a turn, a mirror and a scale alike in every direction, as AutoCAD 2021 moves one, by the `transform` record of its ACIS data (see below) | a scale unlike along its axes or a shear, as AutoCAD answers eCannotScaleNonUniformly; a body with no ACIS data, or, but for a REGION of flat faces, data written before AutoCAD 2000 |
+| an EXTRUDEDSURFACE, a REVOLVEDSURFACE, a LOFTEDSURFACE and a SWEPTSURFACE (`DxfUnknownEntity`) | the identity | everything else, with `NotSupportedException`: AutoCAD moves with the body the profile it was made from, which the entity keeps and the library does not rewrite |
+| any other [`DxfUnknownEntity`](xref:GeometryHelper.Dxf.DxfUnknownEntity) but an MLINE | nothing | everything, with `NotSupportedException`: its geometry is kept as the file has it |
+
+A body of ACIS data is moved in SAT and SAB, in every version, from DXF and DWG: the transformation is composed into the
+`transform` record of each of its bodies, one added where a body has none, and nothing else of the data is written anew, so
+that a body moved a thousand times there and back holds one record and stands where it did to 1E-9. A REGION of flat faces
+of lines and arcs is written anew, as before. A 3DSOLID that had a history (group 350) has none once moved, where AutoCAD
+moves the history with it. The associations of an associative surface are left as they are, as AutoCAD leaves them when the
+surface alone is moved.
 
 ### Exploding
 
@@ -107,8 +116,10 @@ drawing has no block of the name it is drawn by, and an MLINE whose drawing has 
 `InvalidOperationException`.
 
 An MLINE of the block scaled alike stays an MLINE and a REGION a REGION, as AutoCAD keeps them; an MLINE scaled more one way
-than another is placed as the lines and arcs it breaks into. A 3DSOLID, a BODY, a surface, a HELIX, a MESH and a SHAPE of a block
-are left out, as the library cannot move them, and so is a REGION that the INSERT scales more one way than another.
+than another is placed as the lines and arcs it breaks into. A 3DSOLID, a BODY, a REGION, a SURFACE, a PLANESURFACE and a
+NURBSURFACE are moved with the rest and left out where the INSERT scales more one way than another, as AutoCAD 2021's
+EXPLODE leaves them out. An extruded, revolved, lofted or swept surface (but where the INSERT moves nothing), a HELIX, a MESH
+and a SHAPE of a block are left out, as the library cannot move them.
 
 An INSERT inside the block that cannot hold the placing is exploded in its turn, a MINSERT in each of its cells (a circle in 3
 columns by 2 rows turned 30 degrees, in a block inserted at twice its width, comes out as six ellipses, and AutoCAD 2021 refuses

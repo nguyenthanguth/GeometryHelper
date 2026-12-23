@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
@@ -269,10 +270,11 @@ namespace GeometryHelper.Dxf
             state.Name = to.Trim();
             Write(model);
 
-            // The lookup tables take the new name, its case too.
+            // The lookup tables and the block properties table take the new name, its case too.
             if (!string.Equals(was, state.Name, StringComparison.Ordinal))
             {
                 RenameInLookups(block, was, state.Name);
+                RenameInPropertiesTable(block, was, state.Name);
             }
 
             // AutoCAD 2021 sends an INSERT that showed the renamed state to the first one (measured in BEDIT and BSAVE).
@@ -280,6 +282,45 @@ namespace GeometryHelper.Dxf
             {
                 DxfDynamicProperties.Restate(block, was, model.States[0].Name);
             }
+        }
+
+        /// <summary>
+        /// Writes the new name of a state in the cells of the block properties table that name it: AutoCAD 2021 takes the
+        /// property of a table with a row of no state off an INSERT.
+        /// </summary>
+        private static void RenameInPropertiesTable(DxfBlockTableRecord block, string was, string now)
+        {
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+            int at =
+                table == null
+                    ? -1
+                    : table.Columns.ToList().FindIndex(c => c.Kind == DxfBlockPropertiesTableColumnKind.Visibility);
+
+            if (at < 0)
+            {
+                return;
+            }
+
+            object Renamed(object value) =>
+                value is string name && string.Equals(name.Trim(), was, StringComparison.OrdinalIgnoreCase)
+                    ? now
+                    : value;
+
+            DxfDynamicBlockWriter.SetPropertiesTable(
+                block,
+                table.Name,
+                table.Description,
+                table.MustMatch,
+                table.Columns.Select((c, i) => i == at ? c.WithUnmatchedValue(Renamed(c.UnmatchedValue)) : c).ToList(),
+                table
+                    .Rows.Select(r =>
+                        DxfBlockPropertiesTableRow.Read(
+                            r.Values.Select((v, i) => i == at ? Renamed(v) : v).ToArray(),
+                            r.Id
+                        )
+                    )
+                    .ToList()
+            );
         }
 
         /// <summary>Writes the new name of a state in the cells of the lookup tables that name it.</summary>
@@ -331,7 +372,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Takes a state out; the entities only it showed stay governed, hidden in every state that is left.</summary>
-        /// <exception cref="InvalidOperationException">Thrown when the block has no visibility parameter, has no such state, or the state is the last.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block has no visibility parameter, has no such state, the state
+        /// is the last, or rows of the block properties table name it.</exception>
         internal static void Delete(DxfBlockTableRecord block, string name)
         {
             Model model = Needed(block);
@@ -343,10 +385,56 @@ namespace GeometryHelper.Dxf
                 throw new InvalidOperationException("Only one visibility state defined for block.");
             }
 
+            Unnamed(block, state.Name);
             model.States.Remove(state);
             Write(model);
             KeepFirstState(block);
             DxfDynamicProperties.Restate(block, state.Name, model.States[0].Name);
+        }
+
+        /// <summary>
+        /// Refuses to delete a state that rows of the block properties table name: AutoCAD 2021 takes the property of a table
+        /// with a row of no state off every INSERT.
+        /// </summary>
+        private static void Unnamed(DxfBlockTableRecord block, string state)
+        {
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+
+            if (table == null)
+            {
+                return;
+            }
+
+            List<string> rows = Enumerable
+                .Range(0, table.Rows.Count)
+                .Where(r =>
+                    table
+                        .Columns.Select((c, i) => (c, i))
+                        .Any(x =>
+                            x.c.Kind == DxfBlockPropertiesTableColumnKind.Visibility
+                            && table.Rows[r].Values[x.i] is string name
+                            && string.Equals(name.Trim(), state, StringComparison.OrdinalIgnoreCase)
+                        )
+                )
+                .Select(r => r.ToString(CultureInfo.InvariantCulture))
+                .ToList();
+
+            if (rows.Count > 0)
+            {
+                string named =
+                    rows.Count == 1
+                        ? "the row " + rows[0]
+                        : "the rows " + string.Join(", ", rows.Take(rows.Count - 1)) + " and " + rows[rows.Count - 1];
+                throw new InvalidOperationException(
+                    "The visibility state "
+                        + state
+                        + " is named by "
+                        + named
+                        + " of the block properties table "
+                        + table.Name
+                        + "; change the table first."
+                );
+            }
         }
 
         /// <summary>Moves a state up or down the list by a number of places, kept within it.</summary>

@@ -45,8 +45,8 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// A value an association keeps (an AcDbEvalVariant): a kind (none, a text, a real of 40 or a whole number of 90) and
-        /// the value under the code that names its kind, left out for none.
+        /// A value an association keeps (an AcDbEvalVariant): a kind (none, a text, a real of 40, a whole number of 90 or a
+        /// short one of 70) and the value under the code that names its kind, left out for none.
         /// </summary>
         private void ReadAssocValue(int textCode)
         {
@@ -64,6 +64,9 @@ namespace GeometryHelper.Dwg
                     break;
                 case 90:
                     _object.Add(90, _data.BitLong());
+                    break;
+                case 70:
+                    _object.Add(70, _data.BitShort());
                     break;
                 default:
                     throw new FormatException("An association holds a value of a kind the reader does not know.");
@@ -166,7 +169,7 @@ namespace GeometryHelper.Dwg
             byte[] name = EdgeName();
             _object.Add(1, name);
 
-            if (Is(name, "AcDbAssocEdgePersSubentId"))
+            if (Is(name, "AcDbAssocEdgePersSubentId") || Is(name, "AcDbAssocAsmBasedEntityPersSubentId"))
             {
                 _object.Add(90, _data.BitLong());
                 _object.Add(90, _data.BitLong());
@@ -182,7 +185,8 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// The class of the way a dependency names an edge: its name as a text, and from R2013 a flag and a number of a short, 1
-        /// for <c>AcDbAssocSingleEdgePersSubentId</c> and 3 for <c>AcDbAssocEdgePersSubentId</c>.
+        /// for <c>AcDbAssocSingleEdgePersSubentId</c>, 3 for <c>AcDbAssocEdgePersSubentId</c> and 5 for
+        /// <c>AcDbAssocAsmBasedEntityPersSubentId</c> (a surface's), which names it as the second does.
         /// </summary>
         private byte[] EdgeName()
         {
@@ -202,6 +206,8 @@ namespace GeometryHelper.Dwg
                     return Encoding.ASCII.GetBytes("AcDbAssocSingleEdgePersSubentId");
                 case 3:
                     return Encoding.ASCII.GetBytes("AcDbAssocEdgePersSubentId");
+                case 5:
+                    return Encoding.ASCII.GetBytes("AcDbAssocAsmBasedEntityPersSubentId");
                 default:
                     throw new FormatException(
                         "A dependency on geometry names an edge in a way the reader does not know."
@@ -752,12 +758,77 @@ namespace GeometryHelper.Dwg
                 _object.AddPoint(10, _data.Point3());
                 _object.AddPoint(10, _data.Point3());
             }
+            else if (curveType == 11 || curveType == 17)
+            {
+                // A circular arc: its centre, normal and reference direction, then radius, start and end angle. An elliptic
+                // arc: its centre and two axis directions, then the two radii and the two angles.
+                for (int i = 0; i < 3; i++)
+                {
+                    _object.AddPoint(10, _data.Point3());
+                }
+
+                for (int i = curveType == 11 ? 3 : 4; i > 0; i--)
+                {
+                    _object.Add(40, _data.BitDouble());
+                }
+
+                // AutoCAD 2013 and later write one real more after them.
+                if (R2013Plus)
+                {
+                    _object.Add(40, _data.BitDouble());
+                }
+            }
+            else if (curveType == 42)
+            {
+                ReadAssocEdgeSpline();
+            }
             else
             {
                 throw new FormatException(
                     "An associative edge action parameter holds an unsupported curve kind " + curveType + "."
                 );
             }
+        }
+
+        /// <summary>
+        /// A NURBS curve of an edge action parameter: two flags, the degree, the knot tolerance, then the knots, the weights
+        /// and the control points, each with its count, the room made for it and the step it grows by.
+        /// </summary>
+        private void ReadAssocEdgeSpline()
+        {
+            _object.Add(70, _data.Bit() ? 1 : 0);
+            _object.Add(70, _data.Bit() ? 1 : 0);
+            _object.Add(90, _data.BitLong());
+            _object.Add(40, _data.BitDouble());
+            int knots = ReadAssocArraySize();
+
+            for (int i = 0; i < knots; i++)
+            {
+                _object.Add(40, _data.BitDouble());
+            }
+
+            int weights = ReadAssocArraySize();
+
+            for (int i = 0; i < weights; i++)
+            {
+                _object.Add(40, _data.BitDouble());
+            }
+
+            int points = ReadAssocArraySize();
+
+            for (int i = 0; i < points; i++)
+            {
+                _object.AddPoint(10, _data.Point3());
+            }
+        }
+
+        private int ReadAssocArraySize()
+        {
+            int count = Count(_data.BitLong());
+            _object.Add(90, count);
+            _object.Add(90, _data.BitLong());
+            _object.Add(90, _data.BitLong());
+            return count;
         }
     }
 }

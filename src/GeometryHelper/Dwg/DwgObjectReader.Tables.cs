@@ -220,6 +220,16 @@ namespace GeometryHelper.Dwg
             int flags = ReadRecordHead("AcDbTextStyleTableRecord");
             flags |= _data.Bit() ? 1 : 0;
             flags |= _data.Bit() ? 4 : 0;
+
+            // A style of a shape file has no name in AutoCAD's DXF, though one of a reference keeps one here
+            // (SHAPE|REF), which AutoCAD 2021 refuses in a DXF: "Invalid textstyle name for shapeFile".
+            int named = (flags & 1) != 0 ? _object.Body.FindIndex(g => g.Code == 2) : -1;
+
+            if (named >= 0)
+            {
+                _object.Body[named] = new DwgGroup(2, (object)new byte[0]);
+            }
+
             _object.Add(70, flags);
             _object.Add(40, _data.BitDouble());
             _object.Add(41, _data.BitDouble());

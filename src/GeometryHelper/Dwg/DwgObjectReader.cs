@@ -414,11 +414,25 @@ namespace GeometryHelper.Dwg
             long dataAt = _data.Position;
             long stringsAt = _strings?.Position ?? 0;
             long handlesFrom = _handles.Position;
-            _object.Decoded = ReadBody(type);
+            bool associative =
+                _object.Name.StartsWith("ACDBASSOC", StringComparison.Ordinal)
+                || _object.Name == "ASSOCDIMDEPENDENCYBODY";
+
+            try
+            {
+                _object.Decoded = ReadBody(type);
+            }
+            catch (FormatException) when (associative && keepable)
+            {
+                // A layout not met: the object is kept as the file holds it, as one of a class not read.
+                _object.Decoded = false;
+            }
 
             // Data kept in the data store are not in the object, so such an object is left out; those of an entity are the
-            // SAB of its record there, which the transcoder gives it.
-            if (!_object.Decoded && keepable && (_object.IsEntity || !inDataStore))
+            // SAB of its record there, which the transcoder gives it. A network or an action that is read is kept so too:
+            // where it names an object of a class not read, such as the action body of a surface, the DXF leaves it out and
+            // a DWG of the same layout holds it again.
+            if ((!_object.Decoded || associative) && keepable && (_object.IsEntity || !inDataStore))
             {
                 long first = offset * 8;
                 // One whose handles cannot be read again is damaged: it is only named where the drawing is saved.

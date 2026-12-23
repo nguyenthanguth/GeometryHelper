@@ -338,7 +338,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 block.AddBlockPropertiesTable(
                     new GeoPoint3(0, 0, 0),
                     columns,
-                    new[] { new DxfBlockPropertiesTableRow(0.0, 50.0, "P") }
+                    new[] { new DxfBlockPropertiesTableRow(-1.0, 50.0, "P") }
                 )
             );
             Assert.Throws<ArgumentException>(() =>

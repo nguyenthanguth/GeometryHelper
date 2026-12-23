@@ -2905,9 +2905,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentException">Thrown when a coordinate of the location is not a finite number, there are no
         /// columns or no rows, a column is of another block or given twice, an attribute definition is erased or constant, a
         /// row has not one value for each column or a value not of its column's kind (an empty cell outside an attribute
-        /// definition's column, a text naming no state of the visibility parameter among them), a distance is not above the point
-        /// tolerance of <see cref="Tolerance.Default"/> or not of its parameter's value set, an angle is not of its parameter's
-        /// value set, or two rows are the same. Nothing is written then.</exception>
+        /// definition's column, a text naming no state of the visibility parameter among them), a distance is below nought (a polar
+        /// parameter's not above the point tolerance of <see cref="Tolerance.Default"/>) or not of its parameter's value set, an angle is below 0, above a full
+        /// turn or not of its parameter's value set, or two rows are the same. Nothing is written then.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the block has a block properties table already, as AutoCAD's
         /// Block Editor gives a block one, or cannot be dynamic, as <see cref="AddLinearParameter"/> says.</exception>
         public void AddBlockPropertiesTable(
@@ -2961,10 +2961,11 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Lists the faults of columns and rows of a block properties table, as the Audit button of AutoCAD's Block Properties
-        /// Table names them: an empty row, an empty cell of a parameter's or the visibility state's column, a cell not of its
-        /// column's kind, a number its parameter's value set does not hold, a row the same as one before it, a value where
-        /// no row matches that is not of its column's kind, and, for a table to be matched, no row of the block's own values.
-        /// Nothing is changed: the columns, rows and flag are those of
+        /// Table names them: a cell that is empty, of a parameter's or the visibility state's column, or not of its column's
+        /// kind; a number its parameter's value set does not hold, a distance below nought, an angle below 0 or above a full
+        /// turn, or a name of no visibility state; a row the same as one before it, a value where no row matches that is not of its column's kind, and, for a
+        /// table to be matched, no row of the block's own values. Nothing is changed: the columns, rows and flag are
+        /// those of
         /// <see cref="BlockPropertiesTable"/>, or those to be given to <see cref="SetBlockPropertiesTable"/>, which refuses
         /// any fault listed here.
         /// </summary>
@@ -2975,8 +2976,8 @@ namespace GeometryHelper.Dxf
         /// empty for none. Whether a row holds the block's own values is not said for a block the library cannot work
         /// out.</returns>
         /// <remarks>
-        /// Of the columns Width and Height, the rows (100, 50), (null, -7) and (100, 50) give an empty cell at row 1 column 0,
-        /// an invalid one at row 1 column 1 and a duplicate at row 2. An empty cell of a user parameter's or of an attribute
+        /// Of the columns Width and Height, the rows (100, 50), (null, -7) and (100, 50) give an invalid cell at row 1 column 0,
+        /// a value out of the set at row 1 column 1 and a duplicate at row 2. An empty cell of a user parameter's or of an attribute
         /// definition's column is no fault: AutoCAD 2021 found none in a user parameter's.
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the columns, the rows or one of them is null.</exception>
@@ -2986,7 +2987,7 @@ namespace GeometryHelper.Dxf
             bool mustMatch
         )
         {
-            List<DxfBlockPropertiesTableColumn> given = Listed(columns, nameof(columns));
+            List<DxfBlockPropertiesTableColumn> given = AsHeld(Listed(columns, nameof(columns)), BlockPropertiesTable);
             List<DxfBlockPropertiesTableRow> table = Listed(rows, nameof(rows));
             List<DxfBlockPropertiesTableFault> faults = DxfPropertiesTable.Audit(given, table);
 
@@ -3074,6 +3075,8 @@ namespace GeometryHelper.Dxf
             }
 
             List<DxfBlockPropertiesTableColumn> given = Distinct(columns);
+            given.ForEach(Here);
+            given = AsHeld(given, now);
 
             // A column the table has is kept as it is, whatever its kind; another is checked as a new table's.
             List<DxfBlockElement> elements = DxfBlockAuthoring.Elements(this);
@@ -3160,6 +3163,18 @@ namespace GeometryHelper.Dxf
         private static bool Alike(DxfBlockPropertiesTableColumn a, DxfBlockPropertiesTableColumn b) =>
             DxfDatabase.SameHandle(a.Handle, b.Handle) && a.Connection == b.Connection;
 
+        /// <summary>
+        /// Columns given, each the table has as it is now, with the value of no match given: its states or its value set may
+        /// have changed since the column was read.
+        /// </summary>
+        private static List<DxfBlockPropertiesTableColumn> AsHeld(
+            List<DxfBlockPropertiesTableColumn> given,
+            DxfBlockPropertiesTable now
+        ) =>
+            given.ConvertAll(column =>
+                now?.Columns.FirstOrDefault(c => Alike(c, column))?.WithUnmatchedValue(column.UnmatchedValue) ?? column
+            );
+
         /// <summary>The columns of a block properties table given, one at least and each once.</summary>
         private static List<DxfBlockPropertiesTableColumn> Distinct(IEnumerable<DxfBlockPropertiesTableColumn> columns)
         {
@@ -3183,6 +3198,26 @@ namespace GeometryHelper.Dxf
             return given.Count > 0
                 ? given
                 : throw new ArgumentException("A block properties table has one column at least.", nameof(columns));
+        }
+
+        /// <summary>
+        /// Refuses a column of another block or drawing, though its handle and connection be those of one here: one read
+        /// from another, or of another's attribute definition.
+        /// </summary>
+        private void Here(DxfBlockPropertiesTableColumn column)
+        {
+            DxfAttributeDefinition definition = column.Definition;
+
+            if (
+                (column.Block != null && column.Block != this)
+                || (definition != null && !definition.IsErased && !this.Any(e => ReferenceEquals(e, definition)))
+            )
+            {
+                throw new ArgumentException(
+                    "The column " + column.Name + " is of another block or drawing than the block " + Name + "'s.",
+                    "columns"
+                );
+            }
         }
 
         /// <summary>Refuses a column that is not of this block, or of an attribute definition that takes no value from a row.</summary>

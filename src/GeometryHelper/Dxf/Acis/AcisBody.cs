@@ -78,9 +78,10 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The body moved by a transformation that scales alike in every direction (a move, a turn, a scale, a mirror), as
-        /// AutoCAD moves a region: every edge moved, each face's normal moved with them. A mirror turns the normal over, so that
-        /// the outer loop still runs counter-clockwise about it: a region lying flat on the XY plane and mirrored across a
-        /// vertical plane has the normal (0, 0, -1), as AutoCAD's does, and its loops keep their order.
+        /// AutoCAD moves a region: every edge moved, each face's normal moved with them. The normal goes
+        /// where the transformation takes it, and a mirror runs the loops back, so that the outer loop still runs
+        /// counter-clockwise about it: a region lying flat on the XY plane keeps the normal (0, 0, 1) mirrored across a
+        /// vertical plane, and has (0, 0, -1) mirrored across a level one, as AutoCAD's does.
         /// </summary>
         /// <exception cref="NotSupportedException">Thrown when the transformation scales more one way than another, or shears.</exception>
         internal AcisBody Transformed(GeoTransform3 transform)
@@ -94,13 +95,20 @@ namespace GeometryHelper.Dxf
 
                 foreach (AcisLoop loop in face.Loops)
                 {
-                    loops.Add(
-                        new AcisLoop(loop.Curves.Select(c => c.Transformed(transform, mirrors)).ToList(), loop.IsHole)
-                    );
+                    List<AcisCurve> curves = loop.Curves.Select(c => c.Transformed(transform, mirrors)).ToList();
+
+                    // A mirror turns the way round over: the loop is run back, so that it still goes about the normal.
+                    if (mirrors)
+                    {
+                        curves.Reverse();
+                        curves = curves.ConvertAll(c => c.Reversed());
+                    }
+
+                    loops.Add(new AcisLoop(curves, loop.IsHole));
                 }
 
                 AcisVec normal = AcisCurve.Turned(transform, face.Normal).Unit;
-                faces.Add(new AcisFace(AcisCurve.Moved(transform, face.Origin), mirrors ? -normal : normal, loops));
+                faces.Add(new AcisFace(AcisCurve.Moved(transform, face.Origin), normal, loops));
             }
 
             return new AcisBody(faces);

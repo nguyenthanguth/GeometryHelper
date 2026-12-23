@@ -172,7 +172,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The faults of columns and rows, as <see cref="DxfBlockTableRecord.AuditBlockPropertiesTable"/> lists them: the
         /// columns' values of no match, then each row's cells and whether it is a row before it again. AutoCAD 2021's
-        /// <c>Audit</c> faulted its Parking sample's table with an empty distance, an empty row, a text for a distance, a real
+        /// <c>Audit</c> faulted its Parking sample's table with an empty distance (an empty row is its empty cells), a text for a distance, a real
         /// for a text, a negative distance, two rows the same and a real as the value of no match of a user parameter of text,
         /// and passed an empty cell of that user parameter.
         /// </summary>
@@ -222,18 +222,6 @@ namespace GeometryHelper.Dxf
                             + " values for "
                             + columns.Count.ToString(CultureInfo.InvariantCulture)
                             + " columns."
-                    );
-                    continue;
-                }
-
-                if (
-                    cells.All(v => v == null) && columns.Any(c => c.Kind != DxfBlockPropertiesTableColumnKind.Attribute)
-                )
-                {
-                    Fault(
-                        DxfBlockPropertiesTableFaultKind.EmptyRow,
-                        -1,
-                        " leaves every column empty, which AutoCAD's audit of a table refuses."
                     );
                     continue;
                 }
@@ -290,7 +278,7 @@ namespace GeometryHelper.Dxf
                 if (!(value is string state) || column.States == null || !column.States.Contains(state))
                 {
                     fault(
-                        value == null ? DxfBlockPropertiesTableFaultKind.EmptyCell : invalid,
+                        value is string ? DxfBlockPropertiesTableFaultKind.NotInValueSet : invalid,
                         " gives the visibility parameter " + column.Name + " no name of one of its states."
                     );
                 }
@@ -307,10 +295,7 @@ namespace GeometryHelper.Dxf
             }
             else if (value == null)
             {
-                fault(
-                    DxfBlockPropertiesTableFaultKind.EmptyCell,
-                    " leaves " + column.Name + " empty, which AutoCAD's audit of a table refuses."
-                );
+                fault(invalid, " leaves " + column.Name + " empty, which AutoCAD's audit of a table refuses.");
             }
             else if (!(value is double number))
             {
@@ -318,7 +303,18 @@ namespace GeometryHelper.Dxf
             }
             else if (column.IsAngle)
             {
-                if (column.ValueSet != null && !DxfBlockTableRecord.HoldsAngle(column.ValueSet, number))
+                // With no tolerance, as AutoCAD 2021's Audit: it faulted -1E-15 and a full turn and 4E-15, passed a full turn,
+                // and took the property of a table with such an angle off an INSERT once a row was set.
+                if (number < 0.0 || number > 2.0 * Math.PI)
+                {
+                    fault(
+                        DxfBlockPropertiesTableFaultKind.NotInValueSet,
+                        " gives "
+                            + column.Name
+                            + " an angle not from 0 to a full turn, which AutoCAD's audit of a table refuses."
+                    );
+                }
+                else if (column.ValueSet != null && !DxfBlockTableRecord.HoldsAngle(column.ValueSet, number))
                 {
                     fault(
                         DxfBlockPropertiesTableFaultKind.NotInValueSet,
@@ -328,19 +324,29 @@ namespace GeometryHelper.Dxf
             }
             else if (column.Connection.StartsWith("UpdatedDistance", StringComparison.Ordinal))
             {
-                bool above = number > Tolerance.Default.EqualPoint;
+                // AutoCAD 2021 took a linear and an XY parameter's distance of nought, and refused -1E-12; a polar
+                // parameter's nought it passed and did not apply.
+                bool nought = column.Connection != "UpdatedDistance" || (!column.IsPolar && !column.IsConstraint);
 
-                if (!above || (column.ValueSet != null && !column.ValueSet.Holds(number)))
+                if (number < 0.0 || (column.ValueSet != null && !column.ValueSet.Holds(number)))
                 {
                     fault(
-                        above ? DxfBlockPropertiesTableFaultKind.NotInValueSet : invalid,
-                        " gives " + column.Name + " a distance not above the point tolerance, or not of its value set."
+                        DxfBlockPropertiesTableFaultKind.NotInValueSet,
+                        " gives " + column.Name + " a distance below nought, or not of its value set."
                     );
+                }
+                else if (!nought && !(number > Tolerance.Default.EqualPoint))
+                {
+                    fault(invalid, " gives " + column.Name + " a distance not above the point tolerance.");
                 }
             }
         }
 
-        /// <summary>Whether two rows of a block properties table give each column the same: numbers within the tolerance of their kind, texts alike, empty cells alike.</summary>
+        /// <summary>
+        /// Whether two rows of a block properties table give each column the same: numbers within <see cref="Held"/>, as
+        /// AutoCAD 2021's <c>Audit</c>, which took rows 9.9E-8 apart for one and rows 1E-7 apart for two, an angle of nought
+        /// and one of a full turn for two; texts and empty cells alike.
+        /// </summary>
         private static bool Alike(
             DxfBlockPropertiesTableRow a,
             DxfBlockPropertiesTableRow b,
@@ -356,10 +362,7 @@ namespace GeometryHelper.Dxf
                         return false;
                     }
                 }
-                else if (
-                    Math.Abs(x - y)
-                    > (columns[i].IsAngle ? Tolerance.Default.EqualVector : Tolerance.Default.EqualPoint)
-                )
+                else if (Math.Abs(x - y) > (columns[i].IsAngle ? Held.EqualVector : Held.EqualPoint))
                 {
                     return false;
                 }
