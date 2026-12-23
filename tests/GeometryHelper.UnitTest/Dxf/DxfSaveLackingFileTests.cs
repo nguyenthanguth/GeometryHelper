@@ -755,10 +755,13 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("8|A:B;C?D", 8, "0")]
         [InlineData("8|A*B", 8, "0")]
         [InlineData("8|A^IB", 8, "0")]
-        [InlineData("8| WALLS", 8, "0")]
-        [InlineData("8|WALLS ", 8, "0")]
+        [InlineData("8| WALLS", 8, "WALLS")]
+        [InlineData("8|WALLS ", 8, "WALLS")]
         [InlineData("8|*A/B", 8, "0")]
-        [InlineData("8|XR~WALL", 8, "0")]
+        [InlineData("8|A^B", 8, "0")]
+        [InlineData("8|~W", 8, "0")]
+        [InlineData("8|XR~", 8, "0")]
+        [InlineData("8|A\u007fB", 8, "0")]
         [InlineData("6|*AB", 6, "ByLayer")]
         [InlineData("6|XR~DASHED", 6, "ByLayer")]
         [InlineData("1001|MY,APP|1000|x|1070|1", 1001, null)]
@@ -1230,6 +1233,211 @@ namespace GeometryHelper.UnitTest.Dxf
             // The height of the view is the viewport's, its centre the viewport's.
             List<string> reals = viewport.Skip(at).Where(p => p.Code == 1040).Select(p => p.Value).ToList();
             Assert.Equal(new[] { "4", "5", "6" }, new[] { reals[1], reals[2], reals[3] });
+        }
+
+        // AutoCAD 2021 opens a drawing whose $HANDSEED lies past every handle, however great: only one it has no room after
+        // is written anew. It crashes from FFFFFFFFFFFFFFFF down to FFFFFFFFFFFFFFFB, and opens FFFFFFFFFFFFFF00.
+        [Theory]
+        [InlineData("B8", 0x8000000000000000UL)]
+        [InlineData("B8", 0xFFFFFFFF00000070UL)]
+        [InlineData("FFFFFFFF00000002", 0xFFFFFFFF00000070UL)]
+        public void ASeedPastEveryHandle_IsLeft(string handle, ulong seed)
+        {
+            string text = Seeded(WithLineOfHandle(handle), seed);
+
+            Assert.Equal(text, Saved(Open(text)));
+        }
+
+        [Fact]
+        public void HandlesPastASeed_AreAllPassedByTheNewOne()
+        {
+            string text = Seeded(WithLineOfHandle("FFFFFFFF00000002"), 0x1000);
+
+            Assert.Equal("FFFFFFFF00000003", OnlySeedWritten(text, Saved(Open(text))));
+        }
+
+        [Fact]
+        public void ADrawingCompleted_KeepsASeedPastEveryHandle()
+        {
+            string text = HeaderAndEntities("AC1032", true, true)
+                .Replace("AC1032\n", "AC1032\n9\n$HANDSEED\n5\nFFFFFFFF00000070\n");
+
+            string saved = Saved(Open(text));
+
+            AssertWhole(saved);
+            Assert.Contains("$HANDSEED\n5\nFFFFFFFF00000070\n", saved);
+        }
+
+        // AutoCAD 2021 takes off the ordinary space alone: a no-break or an ideographic space at an end is part of a name.
+        [Theory]
+        [InlineData("WALL\u00a0")]
+        [InlineData("\u3000WALL")]
+        public void ANameWithAUnicodeSpaceAtAnEnd_IsKeptByACompletion(string name)
+        {
+            List<List<Pair>> records = Records(Complete("AC1032"));
+            List<Pair> row = records.Single(r => r[0].Value == "LAYER" && First(r, 2) == "WALLS");
+            row.Find(p => p.Code == 2).Value = name;
+            records.First(r => r[0].Value == "CIRCLE").Find(p => p.Code == 8).Value = name;
+            // A table taken out, so that the save completes the drawing.
+            records.RemoveAll(r => r.Any(p => p.Value == "APPID"));
+
+            List<List<Pair>> saved = Records(Saved(Open(Text(records))));
+
+            Assert.Equal(name, First(Section(saved, "ENTITIES").Single(r => r[0].Value == "CIRCLE"), 8));
+        }
+
+        // "^ " is how a DXF writes a caret: any other character after ^ makes a control character, or a name refused.
+        [Theory]
+        [InlineData("A^ B", false)]
+        [InlineData("A^IB", true)]
+        [InlineData("A^B", true)]
+        [InlineData("AB^", true)]
+        [InlineData("A\u007fB", true)]
+        [InlineData("AB\u00a0", false)]
+        public void ACaretAndADelete_AreRefusedInAName(string name, bool refused) =>
+            Assert.Equal(refused, DxfVersionConverter.RefusedName("LAYER", name));
+
+        // AutoCAD 2021 opens a file whose MTEXT, leader or tolerance names what it refuses elsewhere, and one with a layer
+        // of a reference that is not there: not edited, it is written as it stands.
+        [Theory]
+        [InlineData("MTEXT", 7, "XR~S")]
+        [InlineData("MTEXT", 7, "A/S")]
+        [InlineData("LEADER", 3, "XR~D")]
+        [InlineData("TOLERANCE", 3, "XR~D")]
+        [InlineData("LINE", 8, "XR~WALL")]
+        [InlineData("LINE", 1003, "XR~WALL")]
+        public void WhatAutoCadOpens_IsNotWrittenAnewUnedited(string type, int code, string name)
+        {
+            string value = name.Replace('~', '|');
+            string line =
+                "  0|" + type + "|5|F00|100|AcDbEntity|8|0|100|AcDbLine|10|0|20|0|11|1|21|1|".Replace('|', '\n');
+            line = line.Replace('|', '\n');
+            line =
+                code == 8 ? line.Replace("8\n0\n", "8\n" + value + "\n")
+                : code == 1003 ? line + "1001\nACAD\n1000\nx\n1002\n{\n1003\n" + value + "\n1002\n}\n"
+                : line + code + "\n" + value + "\n";
+            string text = Complete("AC1032");
+            int from = text.IndexOf("ENTITIES\n", StringComparison.Ordinal);
+            text = text.Insert(text.IndexOf("  0\nENDSEC", from, StringComparison.Ordinal), line);
+            text = Seeded(text, 0x1000);
+
+            DxfDatabase db = Open(text);
+
+            Assert.Equal(text, Saved(db));
+        }
+
+        // AutoCAD 2021 reads "WALLS " as no name of a layer: what names it, and its record, are given the name without.
+        [Fact]
+        public void ARecordAndWhatNamesIt_BothWithASpace_AreBothTrimmed()
+        {
+            string text = WithLine("8|WALLS ").Replace("2\nWALLS\n", "2\nWALLS \n");
+            Assert.Contains("2\nWALLS \n", text);
+
+            List<List<Pair>> records = Records(Saved(Open(text)));
+
+            Assert.Equal(new[] { "0", "WALLS" }, Names(records, "LAYER"));
+            Assert.Equal("WALLS", First(Section(records, "ENTITIES").Single(r => First(r, 5) == "F00"), 8));
+        }
+
+        // AutoCAD 2021 faults on listing the entities of a drawing whose table names a style that is not there.
+        [Fact]
+        public void ATableWhoseStyleIsLost_IsGivenTheStandardStyle()
+        {
+            string text = Complete("AC1032");
+            string line =
+                "  0|ACAD_TABLE|5|F00|100|AcDbEntity|8|0|100|AcDbBlockReference|2|B1|10|0|20|0|100|AcDbTable|342|E09|".Replace(
+                    '|',
+                    '\n'
+                );
+            int from = text.IndexOf("ENTITIES\n", StringComparison.Ordinal);
+            text = text.Insert(text.IndexOf("  0\nENDSEC", from, StringComparison.Ordinal), line);
+            int objects = text.IndexOf("  0\nSECTION\n  2\nOBJECTS", StringComparison.Ordinal);
+            int to = text.IndexOf("ENDSEC\n", objects, StringComparison.Ordinal) + "ENDSEC\n".Length;
+            text = text.Remove(objects, to - objects);
+
+            List<List<Pair>> records = Records(Saved(Open(text)));
+
+            string style = First(Section(records, "ENTITIES").Single(r => r[0].Value == "ACAD_TABLE"), 342).Trim();
+            List<List<Pair>> made = Section(records, "OBJECTS");
+            Assert.Equal("TABLESTYLE", made.Single(r => First(r, 5) == style)[0].Value);
+        }
+
+        // A seed of FFFFFFFFFFFFFFFF says nothing of the handles there are: an edit finds its own.
+        [Theory]
+        [InlineData(0xFFFFFFFFFFFFFFFFUL)]
+        [InlineData(0xFFFFFFFFFFFFFFFEUL)]
+        public void AnEditOfADrawingWithNoRoomAfterItsSeed_FindsAHandle(ulong seed)
+        {
+            string text = Complete("AC1032");
+            ulong highest = Highest(text);
+            DxfDatabase db = Open(Seeded(text, seed));
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0));
+
+            db.ModelSpace.AppendEntity(line);
+
+            Assert.True(Convert.ToUInt64(line.Handle, 16) > highest);
+            Assert.True(Convert.ToUInt64(line.Handle, 16) < 0x10000);
+            AssertWhole(Saved(db));
+        }
+
+        // A name written with \U+ escapes is that of its record: no second one is made, which AutoCAD 2021 discards.
+        [Fact]
+        public void AnApplicationWrittenWithEscapes_IsGivenNoSecondRecord()
+        {
+            string line =
+                "  0|LINE|5|F00|100|AcDbEntity|8|0|100|AcDbLine|10|0|20|0|11|1|21|1|1001|APPE|1000|x|".Replace(
+                    '|',
+                    '\n'
+                );
+            string text = Complete("AC1032");
+            int from = text.IndexOf("ENTITIES\n", StringComparison.Ordinal);
+            text = text.Insert(text.IndexOf("  0\nENDSEC", from, StringComparison.Ordinal), line);
+            // A save gives the application its record; both are then written with the escape.
+            text = Saved(Open(text)).Replace("\nAPPE\n", "\nAPP\\U+0045\n");
+            Assert.Contains("APP\\U+0045", Names(Records(text), "APPID"));
+
+            Assert.Equal(text, Saved(Open(text)));
+        }
+
+        // AutoCAD 2021 reads the handles of a drawing of R12 by its $HANDSEED: with none it gives new ones, and what names a
+        // handle names another, or nothing.
+        [Theory]
+        [InlineData("")]
+        [InlineData("9|$HANDLING|70|1|")]
+        public void AnR12FileWithoutASeed_IsSavedWithOneOnceChanged(string header)
+        {
+            string text = R12(header, "0|LINE|5|1A|8|0|10|0|20|0|11|1|21|0|");
+            Assert.Equal(text, Saved(Open(text)));
+            DxfDatabase db = Open(text);
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0));
+            db.ModelSpace.AppendEntity(line);
+
+            List<List<Pair>> records = Records(Saved(db));
+
+            List<Pair> head = records.Single(r => r[0].Value == "SECTION" && First(r, 2) == "HEADER");
+            ulong seed = Convert.ToUInt64(head[head.FindIndex(p => p.Value == "$HANDSEED") + 1].Value.Trim(), 16);
+            Assert.True(seed > Convert.ToUInt64(line.Handle, 16));
+            Assert.True(seed > 0x1A);
+            Assert.Equal("1", head[head.FindIndex(p => p.Value == "$HANDLING") + 1].Value.Trim());
+        }
+
+        // Given $HANDSEED, AutoCAD 2021 discards a drawing with an entity that has no handle.
+        [Fact]
+        public void AnR12FileWithAnEntityWithoutAHandle_IsGivenNoSeed()
+        {
+            DxfDatabase db = Open(R12("", "0|LINE|5|1A|8|0|10|0|20|0|11|1|21|0|0|LINE|8|0|10|0|20|0|11|1|21|0|"));
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0)));
+
+            Assert.DoesNotContain("$HANDSEED", Saved(db));
+        }
+
+        [Fact]
+        public void AnR12FileWithHandlingOff_IsGivenNoSeed()
+        {
+            DxfDatabase db = Open(R12("9|$HANDLING|70|0|", "0|LINE|5|1A|8|0|10|0|20|0|11|1|21|0|"));
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0)));
+
+            Assert.DoesNotContain("$HANDSEED", Saved(db));
         }
 
         [Theory]

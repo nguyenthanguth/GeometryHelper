@@ -2949,7 +2949,8 @@ namespace GeometryHelper.Dxf
                 return _mostHandle > 0 || _seed > 0;
             }
 
-            // A file of R12 that does not say $HANDLING has handles where its records carry them, as AutoCAD 2021 reads it.
+            // A file of R12 that does not say $HANDLING has handles where its records carry them. AutoCAD 2021 reads them by
+            // $HANDSEED alone, which a save of a changed drawing therefore writes (RepairR12).
             return HeaderWhole("$HANDLING") is int handling ? handling == 1 : _mostHandle > 0;
         }
 
@@ -2984,7 +2985,9 @@ namespace GeometryHelper.Dxf
                 && TryHex(seed[0].Value, out ulong read)
                     ? read
                     : 0;
-            ulong highest = Math.Max(Math.Max(_seed > 0 ? _seed - 1 : 0, _mostHandle), mostPointed);
+            // A seed with no room after it, FFFFFFFFFFFFFFFF say, tells nothing of the handles there are.
+            ulong given = _seed > 0 && _seed <= LastSeed ? _seed - 1 : 0;
+            ulong highest = Math.Max(Math.Max(given, _mostHandle), mostPointed);
             _nextHandle = highest == ulong.MaxValue ? 0 : highest + 1;
             _handlesKnown = true;
         }

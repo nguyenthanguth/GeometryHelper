@@ -100,9 +100,7 @@ namespace GeometryHelper.Dxf
 
             // A handle at or past $HANDSEED may be one AutoCAD takes for itself.
             AutoCadLacks lacks =
-                next == 0 || next > Dwg.DwgFileWriter.LastHandle || GreatestHandle() >= next
-                    ? AutoCadLacks.Seed
-                    : AutoCadLacks.Nothing;
+                next == 0 || next > LastSeed || GreatestHandle() >= next ? AutoCadLacks.Seed : AutoCadLacks.Nothing;
 
             // R2000 brought the plot styles; AutoCAD opens a file without their dictionary, and AUDIT finds that of every
             // layer invalid.
@@ -155,7 +153,6 @@ namespace GeometryHelper.Dxf
             }
 
             var blocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var references = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (Section section in _sections)
             {
@@ -168,15 +165,7 @@ namespace GeometryHelper.Dxf
                 {
                     if (record.Type == "BLOCK")
                     {
-                        DxfReader.Record block = Record(record);
-                        string name = DxfReader.NameOf(block.Text(2) ?? string.Empty);
-                        blocks.Add(name);
-
-                        // An external reference, or one laid over (70 with 4 or 8).
-                        if (int.TryParse(block.Text(70)?.Trim(), out int flags) && (flags & (4 | 8)) != 0)
-                        {
-                            references.Add(name);
-                        }
+                        blocks.Add(DxfReader.NameOf(Record(record).Text(2) ?? string.Empty));
                     }
                 }
             }
@@ -191,24 +180,33 @@ namespace GeometryHelper.Dxf
             }
 
             // A name with a record is the file's own, and is not judged: what a reference since bound or lost has left.
+            // A table that ends in ~ is that of a name AutoCAD opens a file with, whatever it is: that of an MTEXT, a leader
+            // or a tolerance.
             foreach ((string table, string word) in _walkedSuspects)
             {
-                if (
-                    !DxfVersionConverter.HasRecord(names[table], word)
-                    && DxfVersionConverter.RefusedName(table, word, references.Contains)
-                )
+                bool tolerated = table[table.Length - 1] == '~';
+                string kind = tolerated ? table.Substring(0, table.Length - 1) : table;
+
+                if (!DxfVersionConverter.HasRecord(names[kind], word) && DxfVersionConverter.RefusedName(kind, word))
                 {
-                    return AutoCadLacks.Refused;
+                    if (!tolerated)
+                    {
+                        return AutoCadLacks.Refused;
+                    }
+
+                    lacks |= AutoCadLacks.Tolerated;
                 }
             }
 
             // What AutoCAD makes itself, or reads without a record: the layer of an entity, ByLayer, ByBlock and Continuous,
-            // the styles Standard. A name that ends in ~ is one AutoCAD opens a file with and no record of it.
+            // the styles Standard. It opens a file, too, that lacks a record a name in ~ speaks of, or one of a layer of a
+            // reference.
             foreach ((string table, string word) in _walkedNames)
             {
                 bool tolerated = table[table.Length - 1] == '~';
                 string kind = tolerated ? table.Substring(0, table.Length - 1) : table;
                 string name = DxfReader.NameOf(word);
+                tolerated |= kind == "LAYER" && name.IndexOf('|') >= 0;
 
                 if (name.Length > 0 && !NeedsNoRecord(kind, name) && !names[kind].Contains(name))
                 {
@@ -224,11 +222,16 @@ namespace GeometryHelper.Dxf
             return lacks;
         }
 
-        // The greatest handle of a record that a seed can lie past: AutoCAD 2021 crashes on a $HANDSEED of
-        // FFFFFFFFFFFFFFFF, so one beyond the last handle a drawing can have reached is passed over.
+        /// <summary>
+        /// The greatest <c>$HANDSEED</c> that is kept: AutoCAD 2021 opens a drawing of FFFFFFFFFFFFFF00 and crashes on
+        /// ones from FFFFFFFFFFFFFFFB on, having no handle left for what it makes.
+        /// </summary>
+        internal const ulong LastSeed = 0xFFFFFFFFFFFFFF00;
+
+        // The greatest handle of a record that a seed can lie past: one so great that no seed follows it is passed over.
         private ulong GreatestHandle()
         {
-            if (_walkedHandle <= Dwg.DwgFileWriter.LastHandle)
+            if (_walkedHandle < LastSeed)
             {
                 return _walkedHandle;
             }
@@ -242,12 +245,7 @@ namespace GeometryHelper.Dxf
                     DxfReader.Record record = Record(Original(i));
                     string text = record.Type == "DIMSTYLE" ? record.Text(105) : record.Text(5);
 
-                    if (
-                        text != null
-                        && TryHex(text.Trim(), out ulong handle)
-                        && handle > greatest
-                        && handle <= Dwg.DwgFileWriter.LastHandle
-                    )
+                    if (text != null && TryHex(text.Trim(), out ulong handle) && handle > greatest && handle < LastSeed)
                     {
                         greatest = handle;
                     }

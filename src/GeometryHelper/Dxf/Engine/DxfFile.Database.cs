@@ -8131,7 +8131,8 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            if (TableRecord("APPID", name, false) != null)
+            // The record's name is read with its \U+ escapes taken in: so is the one asked for.
+            if (TableRecord("APPID", DxfReader.NameOf(name), false) != null)
             {
                 return;
             }
@@ -8205,8 +8206,17 @@ namespace GeometryHelper.Dxf
                 foreach (string name in names.Names)
                 {
                     if (
-                        TableRecord("APPID", name, false) == null
-                        && !(lacking?.Exists(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) ?? false)
+                        TableRecord("APPID", DxfReader.NameOf(name), false) == null
+                        && !(
+                            lacking?.Exists(n =>
+                                string.Equals(
+                                    DxfReader.NameOf(n),
+                                    DxfReader.NameOf(name),
+                                    StringComparison.OrdinalIgnoreCase
+                                )
+                            )
+                            ?? false
+                        )
                     )
                     {
                         (lacking ?? (lacking = new List<string>())).Add(name);

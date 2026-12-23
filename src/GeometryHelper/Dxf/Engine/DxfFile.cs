@@ -1897,6 +1897,7 @@ namespace GeometryHelper.Dxf
                     byte b = bytes[i];
                     suspect =
                         b < 0x20
+                        || b == 0x7F
                         || (
                             b < 0x80
                             && (b == '<' || b == '>' || b == '/' || b == '\\' || b == '"' || b == ':' || b == ';')
@@ -2009,7 +2010,7 @@ namespace GeometryHelper.Dxf
                                     break;
                                 case 7 when kind == "MTEXT":
                                     Name("STYLE~", valueStart, valueEnd);
-                                    Suspect(bytes, "STYLE", valueStart, valueEnd);
+                                    Suspect(bytes, "STYLE~", valueStart, valueEnd);
                                     break;
                                 case 3 when kind == "DIMENSION":
                                     Name("DIMSTYLE", valueStart, valueEnd);
@@ -2017,7 +2018,7 @@ namespace GeometryHelper.Dxf
                                     break;
                                 case 3 when kind == "LEADER" || kind == "TOLERANCE":
                                     Name("DIMSTYLE~", valueStart, valueEnd);
-                                    Suspect(bytes, "DIMSTYLE", valueStart, valueEnd);
+                                    Suspect(bytes, "DIMSTYLE~", valueStart, valueEnd);
                                     break;
                                 case 1000 when kind == "VIEWPORT":
                                     viewed |= Word(valueStart, valueEnd) == "MVIEW";

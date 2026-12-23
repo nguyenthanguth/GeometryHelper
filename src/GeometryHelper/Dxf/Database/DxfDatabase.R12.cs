@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 
 namespace GeometryHelper.Dxf
@@ -75,6 +76,17 @@ namespace GeometryHelper.Dxf
             );
             empty.TakeLeftOutDimensions(new DxfDimStyleTableRecord());
             return empty.File.ToText();
+        }
+
+        /// <summary>The text of an empty drawing given the table style Standard.</summary>
+        internal static string WithTableStyle(string skeleton)
+        {
+            DxfDatabase empty = Parse(skeleton);
+            empty.NamedObjectsDictionary.SetAt("ACAD_TABLESTYLE", new DxfDBDictionary());
+            empty.TableStyleDictionary.SetAt("Standard", new DxfTableStyle());
+            var stream = new MemoryStream();
+            empty.Save(stream);
+            return Encoding.UTF8.GetString(stream.ToArray());
         }
 
         /// <summary>Whether the drawing is of R12: one that says AC1009, or that says no version and is not of R13 or later.</summary>
