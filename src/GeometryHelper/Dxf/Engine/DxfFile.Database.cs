@@ -8133,7 +8133,8 @@ namespace GeometryHelper.Dxf
         /// The applications that extended data of the file names and the table of applications does not list, in the order
         /// they are met, those of the file as read first; null where there is none, or no table of applications to add one to.
         /// The records as read are looked at once for a file, after that only those changed or added since, so that a save after
-        /// an edit does not walk the whole file.
+        /// an edit does not walk the whole file. Only where one of those names is lacking are the records that still stand walked,
+        /// so that an application whose data were erased and whose record was purged is not given one again.
         /// </summary>
         internal List<string> UnregisteredApplications()
         {
@@ -8199,7 +8200,56 @@ namespace GeometryHelper.Dxf
                 Ask(changed);
             }
 
-            return HasTables ? lacking : null;
+            return HasTables && lacking != null ? StillNamed(lacking) : null;
+        }
+
+        // Of the names given, those a record that still stands names: one erased or changed since it was read names nothing any
+        // more. The records are walked only where the table lacks a name, and no further than the last of the names is met.
+        private List<string> StillNamed(List<string> names)
+        {
+            var standing = new ApplicationNames(this);
+            int left = names.Count;
+
+            foreach (Section section in NamingSections())
+            {
+                for (int i = section.First; i <= section.Last && left > 0; i++)
+                {
+                    List<Piece> slot = _slots?[i];
+
+                    if (slot == null)
+                    {
+                        Look(Original(i));
+                        continue;
+                    }
+
+                    foreach (Piece piece in slot)
+                    {
+                        foreach (Rec record in piece.Records)
+                        {
+                            Look(record);
+                        }
+                    }
+                }
+            }
+
+            List<string> still = names.FindAll(standing.Contains);
+            return still.Count > 0 ? still : null;
+
+            void Look(Rec record)
+            {
+                int met = standing.Names.Count;
+                standing.Look(record);
+
+                for (int n = met; n < standing.Names.Count; n++)
+                {
+                    if (
+                        names.Exists(name => string.Equals(name, standing.Names[n], StringComparison.OrdinalIgnoreCase))
+                    )
+                    {
+                        left--;
+                    }
+                }
+            }
         }
 
         // The applications the records name as the file was read, found at the first asking.
@@ -8221,6 +8271,8 @@ namespace GeometryHelper.Dxf
             private byte[] _bytes;
             private int _from;
             private int _length = -1;
+
+            public bool Contains(string name) => _seen.Contains(name);
 
             public ApplicationNames(DxfFile file)
             {

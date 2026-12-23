@@ -81,6 +81,47 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.True(Lists(DxfDatabase.Open(new MemoryStream(again.ToArray(), false))));
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AnApplicationPurgedWithWhatNamedIt_DoesNotComeBack(bool savedBefore)
+        {
+            DxfDatabase database = DxfDatabase.Parse(WithAttribute().ToText());
+
+            if (savedBefore)
+            {
+                database.Save(new MemoryStream());
+            }
+
+            database.ModelSpace.OfType<DxfBlockReference>().Single().Erase();
+            database.File.RemoveTableRecord(
+                database.File.TableItems("APPID").Single(item => NameOf(item) == App),
+                "APPID"
+            );
+            var saved = new MemoryStream();
+
+            database.Save(saved);
+
+            Assert.False(Lists(DxfDatabase.Open(new MemoryStream(saved.ToArray(), false))));
+        }
+
+        [Fact]
+        public void AnApplicationNotListed_WhoseDataWasErased_IsNotAdded()
+        {
+            DxfDatabase database = Unregistered();
+            database.Save(new MemoryStream());
+            database.ModelSpace.OfType<DxfBlockReference>().Single().Erase();
+            var saved = new MemoryStream();
+
+            database.Save(saved);
+
+            Assert.False(Lists(DxfDatabase.Open(new MemoryStream(saved.ToArray(), false))));
+        }
+
+        // The name a record of a table gives.
+        private static string NameOf(DxfItem record) =>
+            record.Groups.First(group => group.TypeCode == 2).Value.ToString();
+
         // Whether the table of applications has a record of MYAPP; a file of R12 gives it no handle.
         private static bool Lists(DxfDatabase database)
         {
