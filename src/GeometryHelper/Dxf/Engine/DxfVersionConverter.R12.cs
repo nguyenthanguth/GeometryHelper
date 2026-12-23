@@ -16,6 +16,9 @@ namespace GeometryHelper.Dxf
         private DxfR12Explosion.Plan _plan;
 
         // What the entities broken were, by kind.
+        // How many dimensions had no picture block and were given an empty one.
+        private int _pictureless;
+
         private readonly SortedDictionary<string, int> _broken = new SortedDictionary<string, int>(
             StringComparer.Ordinal
         );
@@ -1362,8 +1365,9 @@ namespace GeometryHelper.Dxf
         private void EmptyPicture(Record dimension, string handle)
         {
             dimension.Groups.RemoveAll(g => g.Code == 2);
+            _pictureless++;
             int at = dimension.Groups.FindIndex(g => g.Code == 10);
-            dimension.Groups.Insert(at < 0 ? dimension.Groups.Count : at, new Group(2, string.Empty));
+            dimension.Groups.Insert(at < 0 ? DataPlace(dimension) : at, new Group(2, string.Empty));
             var end = new Record();
             end.Groups.Add(new Group(0, "ENDBLK"));
             end.Groups.Add(new Group(8, "0"));
@@ -1384,13 +1388,21 @@ namespace GeometryHelper.Dxf
         // supplied"), which later versions may leave out: nought stands there, as in its own dimensions of constraints.
         private static void NoTextPoint(Record dimension)
         {
-            int at = dimension.Groups.FindIndex(g => g.Code == 30);
-            at = at < 0 ? dimension.Groups.Count : at + 1;
+            int data = DataPlace(dimension);
+            int last = dimension.Groups.FindLastIndex(data - 1, g => g.Code == 10 || g.Code == 20 || g.Code == 30);
+            int at = last < 0 ? data : last + 1;
 
             foreach (int code in new[] { 11, 21, 31 })
             {
                 dimension.Groups.Insert(at++, new Group(code, "0.0"));
             }
+        }
+
+        // Where the extended data of a record starts: its end where it has none.
+        private static int DataPlace(Record record)
+        {
+            int at = record.Groups.FindIndex(g => g.Code == 1001);
+            return at < 0 ? record.Groups.Count : at;
         }
 
         /// <summary>Gives a vertex or an end of a polyline the linetype (6) and colour (62) the polyline has and it has not, after its layer.</summary>

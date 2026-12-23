@@ -273,36 +273,73 @@ namespace GeometryHelper.Dxf
                 return record.Groups.Count;
             }
 
-            // A point of extended data is 1010 to 1013, its y ten above and its z twenty above, in that order. AutoCAD 2021
-            // writes the hatch patterns of R12 with a y and a z on their own after a point: it drops them as it reads, and
-            // discards a drawing of a later version that holds them ("Premature end of object"). It writes NAN for some
-            // of their numbers too, which a later version may not hold either: nought stands there.
+            // A point of extended data is 1010 to 1013, its y ten above and its z twenty above. AutoCAD 2021 writes a world
+            // position, displacement or direction of R12 as x, a y and a z that count for nothing, then its y and z; as it
+            // reads, each later y or z of a point replaces the one before, whatever the last digit of its code, and one with
+            // no point before it is nothing it takes. Each point is kept as the three groups AutoCAD then holds: a drawing
+            // of a later version with more is discarded ("Premature end of object"). It writes NAN for some numbers too,
+            // which a later version may not hold either: nought stands there.
             private static void CleanExtendedData(Record record)
             {
-                int last = 0;
+                int start = DataStart(record);
 
-                for (int i = DataStart(record); i < record.Groups.Count; i++)
+                if (start == record.Groups.Count)
                 {
-                    int code = record.Groups[i].Code;
+                    return;
+                }
 
-                    if (code >= 1020 && code <= 1033 && (code % 10) <= 3 && last != code - 10)
+                List<Group> source = record.Groups;
+                var kept = new List<Group>(source.Count);
+                kept.AddRange(source.GetRange(0, start));
+
+                for (int i = start; i < source.Count; i++)
+                {
+                    int code = source[i].Code;
+
+                    if (IsOrdinate(code))
                     {
-                        record.Groups.RemoveAt(i--);
                         continue;
                     }
 
-                    last = code;
-
-                    if (
-                        code >= 1010
-                        && code <= 1042
-                        && GeometryHelper.Export.Numbers.TryReadNotFinite(record.Groups[i].Value, out double _)
-                    )
+                    if (code < 1010 || code > 1013)
                     {
-                        record.Groups[i] = new Group(code, "0.0");
+                        kept.Add(code >= 1040 && code <= 1042 ? Finite(source[i]) : source[i]);
+                        continue;
                     }
+
+                    Group x = source[i];
+                    var y = new Group(code + 10, "0.0");
+                    var z = new Group(code + 20, "0.0");
+
+                    while (i + 1 < source.Count && IsOrdinate(source[i + 1].Code))
+                    {
+                        Group next = source[++i];
+
+                        if (next.Code < 1030)
+                        {
+                            y = new Group(y.Code, next.Value);
+                        }
+                        else
+                        {
+                            z = new Group(z.Code, next.Value);
+                        }
+                    }
+
+                    kept.Add(Finite(x));
+                    kept.Add(Finite(y));
+                    kept.Add(Finite(z));
                 }
+
+                record.Groups = kept;
             }
+
+            // The y (1020 to 1023) or z (1030 to 1033) of a point of extended data.
+            private static bool IsOrdinate(int code) => code >= 1020 && code <= 1033 && code % 10 <= 3;
+
+            private static Group Finite(Group group) =>
+                GeometryHelper.Export.Numbers.TryReadNotFinite(group.Value, out double _)
+                    ? new Group(group.Code, "0.0")
+                    : group;
 
             private static int HandleCode(Record record) => record.Type == "DIMSTYLE" ? 105 : 5;
 
