@@ -28,6 +28,37 @@ ezdxf 1.4.5 on its drawings of R12, R2000, R2007 and R2018, recover and audit fi
 ezdxf reads each value as set, and every untouched record keeps its bytes (186, 306, 359 and 361 of them; of the two
 more the header has, `$PEXTMIN` and `$PEXTMAX`, which ezdxf leaves empty, grow to hold what the edits draw in paper space).
 
+### A drawing of R12 brought to a later version
+
+A file of R12 has no subclass markers, owners, block records or layouts, so it takes nothing a later version brought.
+`db.ConvertR12("AC1032", out said)` gives a new drawing of R2000 (`AC1015`) to R2018 (`AC1032`) holding what it holds,
+as AutoCAD 2021 converts one on opening it; `db` stays as it was.
+
+```csharp
+DxfDatabase db = DxfDatabase.Open("old.dxf");              // Version "AC1009"
+DxfDatabase made = db.ConvertR12("AC1032", out IReadOnlyList<string> said);
+made.Save("new.dxf");
+```
+
+- Every entity keeps its handle, layer, colour, linetype, extended data and place; table records get handles of their
+  own above those of the file, and a file with no handles is given them.
+- A 2D polyline is made a LWPOLYLINE with the same handle; one that is curve or spline fitted, or has extended data on
+  a vertex, stays a POLYLINE, as do 3D polylines, meshes and polyface meshes.
+- Model space and paper space hold what `$MODEL_SPACE` and `$PAPER_SPACE` held, in the layouts Model and Layout1;
+  block names, the anonymous ones too, are kept.
+- The header keeps what the file says; a variable R12 files leave out reads as AutoCAD 2021 gives it (`$TEXTSIZE` 0.2,
+  `$MEASUREMENT` 0, `$INSUNITS` 0, limits 12 by 9).
+- A layer, linetype or application the entities name and no table holds is added; a text of a style not defined is
+  given Standard, and `said` says so.
+- An override of a dimension naming a text style or block by a handle no record has is left out, and `said` says so:
+  AutoCAD 2021 keeps it and its AUDIT then reports "XData Handle Unknown" for it.
+- A record R12 has not, such as a LWPOLYLINE put into an R12 file by another program, throws `NotSupportedException`
+  naming it; nothing is left out.
+- A dimension whose picture block no other dimension draws gets bit 32 of its group 70, so that moving it moves the
+  block, and one without a measurement gets -1, both as AutoCAD 2021 does.
+- A handle above FFFFFFFF00000000 leaves no room for the handles a later version needs and throws `OverflowException`;
+  `Recover` gives it a new one.
+
 ## Damaged files
 
 `DxfDatabase.Recover(path, out report)`, or `Recover(stream, out report)`, opens a damaged file as AutoCAD's RECOVER does: what can be read, repaired, with a [`DxfRepairReport`](xref:GeometryHelper.Dxf.DxfRepairReport) of what was found, each a [`DxfRepair`](xref:GeometryHelper.Dxf.DxfRepair) of a `DxfRepairKind`, a sentence with its line or handle, fixed or not. A sound file is opened as `Open` opens it, every byte kept, and the report is empty: an architectural drawing of AutoCAD 2010 of 21.8 MB and 36 112 entities gives "No errors found." in 0.25 s on .NET 10 and 0.36 s on .NET Framework. The file is read as pairs of lines whatever is wrong with them, a line that is not a group code left out and the next read as the code; a file cut short is closed with its ENDSEC and EOF; sections are closed and put in order; a number that is no number is read as the number it begins with (`500mm` as 500), or nought; an entity with a number that is not finite is left out; the counts of a LWPOLYLINE and a HATCH are set to their parts; a handle two records have, or one missing, is given a new one, and an owner that names nothing is pointed at the block, table or polyline the record stands in. Layers, linetypes, text styles and dimension styles the entities name and the tables lack are added, and broken or dangling dictionary entries (pointing at no handle, zero or a handle no live record holds, while treating handles of unread DWG object types left out by `DwgReader` as live for both dictionary entries and record owners) are removed by both `Recover` and `Audit(true)`; when a drawing opened from a DWG is saved as DXF, dictionary entries and persistent reactor entries (`330` inside `{ACAD_REACTORS`, dropping the brace group when empty; extended-data `1005` handles are kept) pointing at those skipped DWG handles are streamed out without copying or changing the in-memory drawing, so the saved file holds no dangling entries or reactors. An INSERT of a block not defined, a type unknown, an orphan object with no known owner, and a missing TABLES, BLOCKS or OBJECTS section are reported and left. `Audit(fix)` checks an open drawing the same way and, with `true`, fixes handles, owners, `$HANDSEED`, entity numbers/counts, missing table names, non-finite entities (erased and counted in `DxfRepairReport.ErasedCount`) and broken or dangling dictionary entries in place (a record given a new handle is found by it afterwards, by `GetObject`, on the drawing audited), exposing each finding's `DxfRepairAction`, `IsFixable`, `ObjectType`, `EntryName` and `TargetHandle`. In the presenter, RECOVER and AUDIT are commands, and a file that cannot be read as it is opens as `<name> (recovered)`, unsaved.

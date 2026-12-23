@@ -6,6 +6,20 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfDatabase.ConvertR12(version, out said)` brings a drawing of R12 to R2000 or later, as AutoCAD 2021 brings one on opening it: a new drawing whose entities keep their handles, layers, colours, linetypes, extended data and places and get the subclass markers and owners the version has, with the block records, OBJECTS section and the layouts Model and Layout1; a 2D polyline that is neither curve nor spline fitted and has no extended data on a vertex is made a LWPOLYLINE. The commands of a later version, the copying of a DIMENSION and `Save(path, "AC1032")` work on the result; the drawing it was made from stays as it was. An entity R12 has not stops the conversion with `NotSupportedException`, naming it: nothing is left out. The drawings converted from R12 files of AutoCAD 2021 audit with 0 errors in AutoCAD 2021 as DXF, and as DWG of R2018 but for two known cases: a viewport of R12 on a layer other than 0, and a centred TEXT whose two points (10 and 11) are the same; an override naming a text style by a handle no R12 record has, 7 of which AutoCAD keeps in its own conversion and reports 14 errors for, is left out and said.
+
+**NEW.** An entity copied from a later drawing into one of R12 takes its linetype with it, as SAVEAS to R12 writes it (a complex linetype as its plain dashes); it was refused.
+
+**FIXED.** Objects linked by extended data, copied into a drawing with `$HANDLING` off, no longer stop the copy with `ArgumentNullException`: the link is "0".
+
+**CHANGED.** A save as AC1009 (R12) says which names it writes otherwise than the drawing has them, as `My layer (1) as MY_LAYER__1_`; a change of capitals alone is not said.
+
+**FIXED.** A DWG is no longer written that cannot be read again: a `$HANDSEED` of FFFFFFFFFFFFFFFF is passed over, and a drawing holding a handle beyond what there is room to count past is refused with a message naming it. A handle up to FFFFFFFF00000000 is taken; `Recover` gives one above it a new one and says so.
+
+**FIXED.** A dimension style copied with its dimension into a drawing of R12 has every value: a sparse one, as a metric template writes, made a file AutoCAD 2021 refused ("Omitted group 40").
+
+**CHANGED.** A dimension of R12 brought to a later version has bit 32 of its group 70 where no other dimension draws its picture block, so that moving it moves the block, and -1 as its measurement (42) where R12 gives none, both as AutoCAD 2021 does.
+
 **FIXED.** A table of a DWG that lists a merged range reaching outside its cells opens. It was left out of the drawing whole, so that saving lost it: a table made by AutoCAD 2021's `-TABLE` held the range row 4, columns 3 to 5 in a table of 4 rows and 3 columns, which AutoCAD shows nothing of and keeps. A range that starts outside the cells merges nothing and one that starts inside spans as far as it says, as in AutoCAD's own DXF of the table, and a warning names the table. A negative or reversed range is refused as before.
 
 **FIXED.** A merged block of a table that reaches past its last row or column ends there: `DxfTable.GetMergeRange`, `IsMergedCell` and the block drawn and written from them took the spans (175, 176) as they stand, so that editing such a table, read from a DXF or a DWG, threw `ArgumentOutOfRangeException`. A table of 5 rows with a span of 8 rows from row 2 gives rows 2 to 4; a span of 2147483647 is cut the same way. The spans are written back as read.

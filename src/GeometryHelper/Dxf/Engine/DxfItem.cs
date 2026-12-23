@@ -220,6 +220,9 @@ namespace GeometryHelper.Dxf
             set => _file.SetLayer(this, value);
         }
 
+        /// <summary>Sets the layer of the entity, and of those of its parts that are on the layer it was on.</summary>
+        internal void SetLayerOfHead(string value) => _file.SetLayer(this, value, true);
+
         /// <summary>
         /// Gets or sets the colour of the entity (group 62) as its record writes it: an AutoCAD colour index from 1 to 255, 0
         /// for BYBLOCK and 256 for BYLAYER, below nought for a colour turned off; null where the record gives none, or one that

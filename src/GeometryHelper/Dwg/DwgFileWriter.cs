@@ -225,6 +225,7 @@ namespace GeometryHelper.Dwg
         public static byte[] Write(DwgDrawing drawing, string version, out DwgFileWriter writer, ProgressSteps progress)
         {
             writer = new DwgFileWriter(drawing, version);
+            writer.RefuseHandlesWithoutRoom();
             writer.EnsureRequiredTables();
             return writer.WriteBody(progress);
         }
@@ -262,13 +263,42 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        // The greatest handle a file of R12 or a file recovered may bring: four thousand million are left above it. Past the
+        // last handle of all the count would come round to nought, and the file could not be read again.
+        internal const ulong LastHandle = 0xFFFFFFFF00000000;
+
+        // The greatest handle written: what a conversion or a session gave past LastHandle still has its room.
+        private const ulong LastHandleWritten = LastHandle + 0x80000000;
+
+        private void RefuseHandlesWithoutRoom()
+        {
+            foreach (DwgRecord record in _drawing.All)
+            {
+                if (record.Handle > LastHandleWritten)
+                {
+                    throw new NotSupportedException(
+                        "The drawing holds the handle "
+                            + record.Handle.ToString("X", CultureInfo.InvariantCulture)
+                            + ", which leaves no room for the handles a DWG needs."
+                    );
+                }
+            }
+        }
+
+        // $HANDSEED as the header gives it; nought where it leaves no room, as no drawing has given out that many handles.
+        private ulong HeaderSeed()
+        {
+            ulong seed = DwgRecord.Hex(_drawing.HeaderText("HANDSEED", "0"));
+            return seed > LastHandleWritten ? 0 : seed;
+        }
+
         /// <summary>
         /// Moves the next handle past every handle the drawing names, left out ones too, for a dictionary entry that names a
         /// record left out must not find an object of ours under its handle.
         /// </summary>
         private void PastEveryHandle()
         {
-            ulong seed = DwgRecord.Hex(_drawing.HeaderText("HANDSEED", "0"));
+            ulong seed = HeaderSeed();
             _handseed = Math.Max(_handseed, seed > 0 ? seed - 1 : 0);
 
             foreach (DwgRecord record in _drawing.All)
@@ -1479,7 +1509,7 @@ namespace GeometryHelper.Dwg
             }
 
             progress?.Stage(0.95, 1.0);
-            ulong seed = DwgRecord.Hex(_drawing.HeaderText("HANDSEED", "0"));
+            ulong seed = HeaderSeed();
             _handseed = Math.Max(_handseed + 1, seed);
             int codePage = CodePageNumber(_drawing.HeaderText("DWGCODEPAGE", "ANSI_1252").Trim());
             // The maintenance release AutoCAD 2021 names in a file of each version: 104 for R2004, 226 for R2010, 125 for R2013 and
