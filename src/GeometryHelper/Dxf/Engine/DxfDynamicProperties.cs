@@ -884,8 +884,8 @@ namespace GeometryHelper.Dxf
             /// <summary>The number of columns the table says it has (93); 0 where it says none.</summary>
             internal int Width { get; set; }
 
-            /// <summary>Whether the table holds what it says: rows and columns, a description for each column, and a cell for each row of each.</summary>
-            internal bool IsWhole => Rows > 0 && Width > 0 && Width == Columns.Count && Cells.Count == Rows * Width;
+            /// <summary>Whether the table holds what it says: a description for each column, and a cell for each row of each; a table of no rows too.</summary>
+            internal bool IsWhole => Width == Columns.Count && Cells.Count == Rows * Width;
         }
 
         /// <summary>
@@ -1050,7 +1050,7 @@ namespace GeometryHelper.Dxf
                 ?? (
                     inputs ? Matched(cells, columns, width, column, nodes, saved) ?? unmatched
                     : allowed.Count > 0 ? (string)allowed[0]
-                    : string.Empty
+                    : unmatched
                 );
 
             bool readOnly = !columns[column].ReverseLookup;

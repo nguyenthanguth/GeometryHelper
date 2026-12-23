@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -597,7 +598,8 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    bool acting = marker != null && marker.EndsWith("Action", StringComparison.Ordinal);
+                    // AcDbBlockActionWithBasePt, a scale's and a rotate's base, is an action's subclass too.
+                    bool acting = marker != null && marker.Contains("Action");
 
                     if (code == 100)
                     {
@@ -612,13 +614,9 @@ namespace GeometryHelper.Dxf
                         value = name;
                     }
                     else if (
-                        // A connection is the node of its parameter followed by the name of what is read of it.
+                        // A connection is the node of its parameter and the name of what is read of it.
                         acting
-                        && code >= 92
-                        && code <= 97
-                        && i + 1 < groups.Count
-                        && groups[i + 1].TypeCode >= 301
-                        && groups[i + 1].TypeCode <= 309
+                        && NamesANode(groups, i)
                         && int.TryParse(value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int node)
                         && nodes.TryGetValue(node, out int copied)
                     )
@@ -656,6 +654,22 @@ namespace GeometryHelper.Dxf
             return id;
         }
 
+        // The nodes of an action's connections stand in a run, their names after the last: 92 93 94 95 301 302 303 304.
+        private static bool NamesANode(List<DxfTypedValue> groups, int index)
+        {
+            int after = index;
+
+            while (after < groups.Count && groups[after].TypeCode >= 92 && groups[after].TypeCode <= 97)
+            {
+                after++;
+            }
+
+            return after > index
+                && after < groups.Count
+                && groups[after].TypeCode >= 301
+                && groups[after].TypeCode <= 309;
+        }
+
         /// <summary>Moves a stretch's frame with it, for a stretch moved together with its parameter; nothing for another action.</summary>
         internal static void MoveFrame(DxfBlockElement action, GeoVector3 by)
         {
@@ -678,11 +692,7 @@ namespace GeometryHelper.Dxf
 
                 if (offset != 0.0)
                 {
-                    item.File.SetValueAt(
-                        item,
-                        i,
-                        Real(double.Parse(groups[i].Value.Trim(), CultureInfo.InvariantCulture) + offset)
-                    );
+                    item.File.SetValueAt(item, i, Real(Numbers.Parse(groups[i].Value.Trim()) + offset));
                 }
             }
         }

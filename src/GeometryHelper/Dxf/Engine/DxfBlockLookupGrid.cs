@@ -79,7 +79,7 @@ namespace GeometryHelper.Dxf
             foreach (string part in (cell ?? string.Empty).Split(','))
             {
                 if (
-                    !double.TryParse(part.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+                    !Export.Numbers.TryRead(part.Trim(), out double value)
                     || double.IsNaN(value)
                     || double.IsInfinity(value)
                 )

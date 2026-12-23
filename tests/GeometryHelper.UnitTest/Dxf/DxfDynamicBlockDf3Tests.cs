@@ -103,6 +103,192 @@ namespace GeometryHelper.UnitTest.Dxf
             return db;
         }
 
+        // A rectangle 100 by 50 with one parameter and its action, of the kind named.
+        private static DxfDatabase Acting(string kind, out DxfBlockTableRecord block, out List<DxfLine> sides)
+        {
+            var db = new DxfDatabase("AC1032") { Insunits = DxfUnits.Millimeters };
+            block = new DxfBlockTableRecord
+            {
+                Name = "B",
+                Origin = new GeoPoint3(0, 0, 0),
+                Units = DxfUnits.Millimeters,
+            };
+            db.BlockTable.Add(block);
+            var corners = new[]
+            {
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(100, 0, 0),
+                new GeoPoint3(100, 50, 0),
+                new GeoPoint3(0, 50, 0),
+            };
+            sides = new List<DxfLine>();
+
+            for (int i = 0; i < 4; i++)
+            {
+                sides.Add(new DxfLine(corners[i], corners[(i + 1) % 4]));
+                block.AppendEntity(sides[i]);
+            }
+
+            GeoPoint3 o = corners[0],
+                x = corners[1],
+                far = corners[2];
+            var from = new GeoPoint2(90, -10);
+            var to = new GeoPoint2(110, 60);
+            DxfEntity[] three = sides.Take(3).ToArray<DxfEntity>();
+            DxfEntity[] one = { sides[1] };
+
+            DxfBlockLinearParameter Linear(DxfBlockTableRecord b) => b.AddLinearParameter("P", "", o, x, -20, null);
+            DxfBlockPolarParameter Polar(DxfBlockTableRecord b) =>
+                b.AddPolarParameter("P", "", "PA", "", o, x, -20, null, null);
+
+            switch (kind)
+            {
+                case "linear stretch":
+                    block.AddStretchAction(Linear(block), from, to, three);
+                    break;
+                case "linear move":
+                    block.AddMoveAction(Linear(block), one);
+                    break;
+                case "linear array":
+                    block.AddArrayAction(Linear(block), one, 20);
+                    break;
+                case "linear scale":
+                    block.AddScaleAction(Linear(block), sides);
+                    break;
+                case "XY array":
+                    block.AddArrayAction(block.AddXYParameter("P", "", "PY", "", o, far), one, 30, 40);
+                    break;
+                case "polar stretch":
+                    block.AddPolarStretchAction(Polar(block), from, to, three, new DxfEntity[] { sides[3] });
+                    break;
+                case "rotate":
+                    block.AddRotateAction(
+                        block.AddRotationParameter("P", "", o, 60, 0),
+                        sides.Take(2).ToArray<DxfEntity>()
+                    );
+                    break;
+                default:
+                    block.AddFlipAction(
+                        block.AddFlipParameter("P", "", new GeoPoint3(0, -20, 0), new GeoPoint3(100, -20, 0)),
+                        sides.Take(2).ToArray<DxfEntity>()
+                    );
+                    break;
+            }
+
+            return db;
+        }
+
+        // The lines the reference shows below, or from, a height of 300, each brought down by the height given.
+        private static string[] Shown(DxfDatabase db, bool high, double down) =>
+            (Insert(db).AnonymousBlockTableRecord ?? Insert(db).BlockTableRecord)
+                .OfType<DxfLine>()
+                .Where(l => l.Visible && l.StartPoint.Y > 300 == high)
+                .Select(l =>
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0:0.###},{1:0.###} {2:0.###},{3:0.###}",
+                        l.StartPoint.X + 0.0,
+                        Math.Round(l.StartPoint.Y - down, 3) + 0.0,
+                        l.EndPoint.X + 0.0,
+                        Math.Round(l.EndPoint.Y - down, 3) + 0.0
+                    )
+                )
+                .OrderBy(t => t, StringComparer.Ordinal)
+                .ToArray();
+
+        [Theory]
+        [InlineData("linear stretch")]
+        [InlineData("linear move")]
+        [InlineData("linear array")]
+        [InlineData("linear scale")]
+        [InlineData("XY array")]
+        [InlineData("polar stretch")]
+        [InlineData("rotate")]
+        [InlineData("flip")]
+        public void AnActionCopiedWithItsParameter_DoesToTheCopiesWhatTheOriginalDoes(string kind)
+        {
+            DxfDatabase db = Acting(kind, out DxfBlockTableRecord block, out List<DxfLine> sides);
+            var by = new GeoVector3(0, 500, 0);
+            var copies = new Dictionary<string, string>();
+
+            foreach (DxfLine side in sides)
+            {
+                var copy = new DxfLine(side.StartPoint + by, side.EndPoint + by);
+                block.AppendEntity(copy);
+                copies.Add(side.Handle, copy.Handle);
+            }
+
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            string[] mine = Insert(db)
+                .DynamicBlockReferencePropertyCollection.Select(p => p.PropertyName)
+                .Where(n => n != "Origin")
+                .ToArray();
+            DxfBlockElement parameter = DxfBlockAuthoring.Elements(block).Single(e => e.IsParameter);
+            int made = DxfDynamicBlockWriter.CopyParameter(parameter, by);
+            DxfDynamicBlockWriter.CopyAction(
+                DxfBlockAuthoring.Elements(block).Single(e => !e.IsParameter),
+                by,
+                new Dictionary<int, int> { { parameter.Node, made } },
+                copies
+            );
+            string text = db.ToText();
+
+            db = DxfDatabase.Parse(text);
+            string[] theirs = Insert(db)
+                .DynamicBlockReferencePropertyCollection.Select(p => p.PropertyName)
+                .Where(n => n != "Origin" && !mine.Contains(n))
+                .ToArray();
+            Assert.Equal(mine.Length, theirs.Length);
+            object ValueFor(string name) =>
+                kind == "flip" ? (object)(short)1
+                : kind == "rotate" ? 0.5
+                : name.StartsWith("PA", StringComparison.Ordinal) ? 0.7
+                : 150.0;
+
+            // The original first, then the copy: each value moves its own side, and both end alike.
+            string[] still = Shown(db = DxfDatabase.Parse(text), false, 0);
+
+            foreach (string name in mine)
+            {
+                Set(db, name, ValueFor(name), name);
+            }
+
+            string[] changed = Shown(db, false, 0);
+            Assert.NotEqual(still, changed);
+
+            // An array never set is drawn at its value once any other is set, as the library has drawn arrays since it
+            // evaluates them: AutoCAD 2021 draws it once its own parameter was set, as it is below.
+            bool arrays = kind.EndsWith("array", StringComparison.Ordinal);
+
+            if (!arrays)
+            {
+                Assert.Equal(still, Shown(db, true, 500));
+            }
+
+            foreach (string name in theirs)
+            {
+                Set(db, name, ValueFor(name), name);
+            }
+
+            Assert.Equal(changed, Shown(db, true, 500));
+            Assert.Equal(changed, Shown(db, false, 0));
+
+            // And the copy alone, from the block as it was.
+            db = DxfDatabase.Parse(text);
+
+            foreach (string name in theirs)
+            {
+                Set(db, name, ValueFor(name), name);
+            }
+
+            Assert.Equal(changed, Shown(db, true, 500));
+
+            if (!arrays)
+            {
+                Assert.Equal(still, Shown(db, false, 0));
+            }
+        }
+
         [Fact]
         public void ALookupParameterAlone_ShowsAnEmptyTextReadOnly_AndTakesItsActionLater()
         {
@@ -126,6 +312,43 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<ArgumentException>(() =>
                 DxfDynamicBlockWriter.AddLookupAction(Labelled(block, "Spare"), new GeoPoint3(0, 0, 0))
             );
+        }
+
+        /// <summary>AutoCAD 2021 showed Custom and set every other property of each of the three.</summary>
+        [Theory]
+        [InlineData("the lookup column alone")]
+        [InlineData("an input column with no rows")]
+        [InlineData("every row deleted")]
+        public void ALookupTableWithNoRows_ShowsCustom_AndLocksNoProperty(string of)
+        {
+            DxfDatabase db = Panel(out DxfBlockTableRecord block);
+            block.AddLookupParameter("Size", null, new GeoPoint3(50, -40, 0));
+            DxfDynamicBlockWriter.AddLookupAction(Labelled(block, "Size"), new GeoPoint3(60, -50, 0));
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+
+            if (of != "the lookup column alone")
+            {
+                DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+                List<DxfBlockLookupInput> inputs = DxfDynamicBlockWriter.LookupInputs(block);
+                grid.Columns.Insert(0, DxfBlockLookupGridColumn.Of(inputs.Single(i => i.Name == "Width")));
+
+                if (of == "every row deleted")
+                {
+                    grid.Rows.Add(new[] { "150", "Mid" });
+                    DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+                    grid = DxfDynamicBlockWriter.LookupGridOf(action);
+                    grid.Rows.Clear();
+                }
+
+                DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+            }
+
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            db = DxfDatabase.Parse(db.ToText());
+
+            Assert.Equal("Custom", Value(db, "Size"));
+            Assert.Equal("150 Custom", Set(db, "Width", 150.0, "Width", "Size"));
+            Assert.Equal("70 Custom", Set(db, "Height", 70.0, "Height", "Size"));
         }
 
         [Theory]
