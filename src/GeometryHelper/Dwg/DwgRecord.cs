@@ -62,6 +62,7 @@ namespace GeometryHelper.Dwg
         {
             int i = 0;
             bool inHead = true;
+            bool marked = false;
 
             for (; i < Groups.Count && inHead; i++)
             {
@@ -106,6 +107,7 @@ namespace GeometryHelper.Dwg
                         break;
                     case 100:
                     case 1001:
+                        marked = group.Key == 100;
                         inHead = false;
                         i--;
                         break;
@@ -115,8 +117,8 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            // A record with no subclass marker, a CLASS, is data from its first group.
-            int start = inHead ? 0 : Math.Min(i, Groups.Count);
+            // A record with no subclass marker, a CLASS or one of R12, is data from its first group, its extended data or not.
+            int start = marked ? Math.Min(i, Groups.Count) : 0;
             int end = Groups.FindIndex(start, group => group.Key == 1001);
 
             if (end < 0)

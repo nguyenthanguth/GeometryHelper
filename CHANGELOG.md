@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A copy of a bound external reference is an ordinary block with its content and origin. After `BindXref`, copying an INSERT of the block into another drawing (`WblockCloneObjects`) wrote the block as a reference still (70 = 4), so that AutoCAD 2021 and a DWG lost what was in it, a dimension among it.
+
+**FIXED.** `DxfLeader.Annotation = null` takes the handle of an erased note out of the leader (group 340, and 73 = 3). It did nothing, as the getter already read none, and AutoCAD 2021's AUDIT found 2 errors in the saved file.
+
+**FIXED.** A drawing of R12 written as a DWG keeps its dimensions, and passes AutoCAD 2021's AUDIT. The dimensions were left out; an INSERT with extended data lost its block and place (BTR Id invalid); empty tables gave no ACAD application and no Standard text style, and a layer added since had no owner (1 to 8 errors). A dimension that gives no measurement has -1 (group 42), as AutoCAD reads it, not 0. A drawing AutoCAD 2021 saved as R12 now writes the same number of each kind of object as AutoCAD's own save of it.
+
 **FIXED.** A table of a DWG that lists a merged range reaching outside its cells opens. It was left out of the drawing whole, so that saving lost it: a table made by AutoCAD 2021's `-TABLE` held the range row 4, columns 3 to 5 in a table of 4 rows and 3 columns, which AutoCAD shows nothing of and keeps. A range that starts outside the cells merges nothing and one that starts inside spans as far as it says, as in AutoCAD's own DXF of the table, and a warning names the table. A negative or reversed range is refused as before.
 
 **FIXED.** A merged block of a table that reaches past its last row or column ends there: `DxfTable.GetMergeRange`, `IsMergedCell` and the block drawn and written from them took the spans (175, 176) as they stand, so that editing such a table, read from a DXF or a DWG, threw `ArgumentOutOfRangeException`. A table of 5 rows with a span of 8 rows from row 2 gives rows 2 to 4; a span of 2147483647 is cut the same way. The spans are written back as read.
