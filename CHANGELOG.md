@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A drawing saved as R12 (AC1009) with a dimension that has no picture block (such as one of a dynamic constraint) or no text middle point (one made in code with no `TextPosition`) opens in AutoCAD 2021, which refused it ("Required group 2 not supplied", "Required group 11 not supplied"): the first is given an empty `*D` block, as AutoCAD's own export gives it, the second the point 0,0,0.
+
 **FIXED.** A drawing of R12 that AutoCAD 2021 wrote, brought to a later version (`ConvertR12`) and saved, opens there and audits as AutoCAD's own: a hatch pattern's 1021 and 1031 with no 1011 before them are left out and its NAN is written as nought ("Premature end of object"); the pictures of the dimensions a block holds are defined before that block ("Invalid Block Name:*D33", of symbols with dynamic constraints); and the vertices of a 3D polyline that name no colour take the polyline's (AUDIT counted each, 18 447 in one of AutoCAD's samples).
 
 **FIXED.** A region, solid or body put or changed in a drawing that holds sheet previews and no body before (an R2018 DXF that AutoCAD 2021 saved) opens in AutoCAD 2021: its data names the number of the schema added for it, where it named 0, the previews' ("Xdata wasn't read"), and the schema stands before the records of data.

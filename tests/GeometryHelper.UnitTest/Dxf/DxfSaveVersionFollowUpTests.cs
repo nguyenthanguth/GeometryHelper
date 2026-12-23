@@ -647,6 +647,81 @@ namespace GeometryHelper.UnitTest.Dxf
 
         #endregion
 
+        #region R12
+
+        // A dimension with no picture, such as that of a dynamic constraint in AutoCAD's samples: AutoCAD 2021 discards a
+        // drawing of R12 whose dimension names no block ("Required group 2 not supplied"), and writes an empty one there.
+        [Fact]
+        public void ADimensionWithNoPicture_IsGivenAnEmptyBlockInR12()
+        {
+            string text;
+
+            using (var stream = new MemoryStream())
+            {
+                new DxfDatabase("AC1032").Save(stream);
+                text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+            }
+
+            string Dimension(string handle, int y) =>
+                "0\nDIMENSION\n5\n"
+                + handle
+                + "\n100\nAcDbEntity\n8\n0\n100\nAcDbDimension\n280\n0\n10\n10\n20\n"
+                + (y + 5)
+                + "\n30\n0\n11\n5\n21\n"
+                + (y + 5)
+                + "\n31\n0\n70\n33\n100\nAcDbAlignedDimension\n13\n0\n23\n"
+                + y
+                + "\n33\n0\n14\n10\n24\n"
+                + y
+                + "\n34\n0\n";
+            text = text.Replace("2\nENTITIES\n", "2\nENTITIES\n" + Dimension("F001", 0) + Dimension("F002", 30));
+            byte[] saved = Saved(Encoding.UTF8.GetBytes(text), "AC1009");
+
+            string[] named = Of(saved, "ENTITIES", "DIMENSION")
+                .Select(d => d.Groups.Single(g => g.Key == 2).Value.Trim())
+                .ToArray();
+
+            Assert.Equal(new[] { "*D1", "*D2" }, named);
+            Assert.Equal(
+                named,
+                Of(saved, "BLOCKS", "BLOCK")
+                    .Select(b => b.Groups.First(g => g.Key == 2).Value.Trim())
+                    .Where(n => n.StartsWith("*D", StringComparison.Ordinal))
+            );
+            Assert.Equal(Of(saved, "BLOCKS", "BLOCK").Count, Of(saved, "BLOCKS", "ENDBLK").Count);
+        }
+
+        // A dimension made here names no text middle point (11) until one is set; AutoCAD 2021 discards a drawing of R12
+        // without it ("Required group 11 not supplied").
+        [Fact]
+        public void ADimensionWithNoTextPoint_HasOneInR12()
+        {
+            var db = new DxfDatabase("AC1032");
+            var picture = new DxfBlockTableRecord { Name = "*D" };
+            db.BlockTable.Add(picture);
+            picture.AppendEntity(new DxfLine(new GeometryHelper.Geometry.GeoPoint3(0, 0, 0), new(1, 1, 0)));
+            db.ModelSpace.AppendEntity(
+                new DxfAlignedDimension(new(0, 0, 0), new(10, 0, 0), new(5, 5, 0), null, null) { DimBlock = picture }
+            );
+
+            byte[] saved;
+
+            using (var stream = new MemoryStream())
+            {
+                db.Save(stream, "AC1009");
+                saved = stream.ToArray();
+            }
+
+            DwgAnswerKey.Record dimension = Of(saved, "ENTITIES", "DIMENSION").Single();
+
+            Assert.Equal("0.0 0.0 0.0", Point(11, 21, 31));
+
+            string Point(params int[] codes) =>
+                string.Join(" ", codes.Select(code => dimension.Groups.Single(g => g.Key == code).Value.Trim()));
+        }
+
+        #endregion
+
         #region Proxies
 
         // A proxy object and a proxy entity as AutoCAD 2021 writes them: the format of the drawing they came from is one
