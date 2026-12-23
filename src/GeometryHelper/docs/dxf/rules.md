@@ -165,6 +165,13 @@ material. A copy brings what it names that the drawing has not, and uses what th
   to the copy of its attribute; and the block of an ACAD_TABLE's cell, which the table copied alone brings though its `*T`
   does not insert it.
 
+A 3DSOLID, a REGION, a BODY and a surface keep their bodies however they are copied, alone or in a block that comes with
+an INSERT: the SAB of R2013 and later, held in the section ACDSDATA under the entity's handle, goes to the copy's handle, and
+into a drawing of another version the body is turned into that version's form as a save turns it. Where it cannot be turned,
+a NURBS surface going between R2018 and an older version, the copy is refused with an `ArgumentException` and nothing is
+written. An erased body's record is left out of the file saved, and `UneraseObjects` brings it back. A surface a DWG holds is
+not among the drawing's entities, so it goes to no other drawing; `GeometryHelperLog` says how many stay behind.
+
 What the entities of a block copied point to among themselves, a LEADER to its MTEXT or a HATCH to its boundary, is kept
 between their copies whichever comes first in the block, each listed among the reactors of what it points to, as AutoCAD
 translates its map of ids once every object is copied. A MULTILEADER of a block copied places the copy of its block, and draws

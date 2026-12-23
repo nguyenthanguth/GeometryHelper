@@ -873,6 +873,12 @@ namespace GeometryHelper.Dxf
                     if (texts == null)
                     {
                         CheckAdoptable(origin, own, out _, out _, origin);
+
+                        // A body this drawing cannot be given the data of is refused now, before anything is written.
+                        if (origin.Version != Version && DxfUnknownEntity.IsAcisBody(item.Type))
+                        {
+                            ((DxfUnknownEntity)DxfEntity.Of(item).Clone()).Retarget(Version);
+                        }
                     }
 
                     foreach (DxfEntity text in texts ?? new List<DxfEntity>())
@@ -1015,6 +1021,15 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            if (origin.Database != null)
+            {
+                origin.Database.WarnOfUnreadNotCopied(
+                    blocks
+                        .Where(block => origin.Database.BlockTable.Has(block.Name))
+                        .Select(block => origin.Database.BlockTable[block.Name])
+                );
+            }
+
             foreach (DxfFileBlock block in blocks)
             {
                 // A named block keeps what its record says of it; one AutoCAD names itself is written as before. An external
@@ -1095,7 +1110,9 @@ namespace GeometryHelper.Dxf
                     }
 
                     // A HATCH keeps the handles of its boundary, which comes with it in the block, to follow its copies.
-                    DxfItem copy = Adopt(made.Items, origin.CopyOf(item, true));
+                    DxfItem copy = DxfUnknownEntity.IsAcisBody(item.Type)
+                        ? AdoptBody(made.Items, item)
+                        : Adopt(made.Items, origin.CopyOf(item, true));
 
                     // Its frame and mask in the form of this drawing's version.
                     if (copy != null && copy.Type == "MTEXT" && DxfEntity.Of(copy) is DxfMText words)
@@ -1144,6 +1161,18 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+        }
+
+        // A body in a block brought is copied as one copied alone is, and added as one: its data turned where this drawing is of
+        // another version, and its SAB put into the data store under its new handle. Copied record by record, it came with
+        // nothing but the GUID of its data, and AutoCAD 2021 had no body to read.
+        private DxfItem AdoptBody(DxfSpace space, DxfItem item)
+        {
+            var copy = (DxfUnknownEntity)DxfEntity.Of(item).Clone();
+            copy.Retarget(Version);
+            copy.Bind(Adopt(space, copy.Item));
+            copy.Appended(false);
+            return copy.Item;
         }
 
         /// <summary>

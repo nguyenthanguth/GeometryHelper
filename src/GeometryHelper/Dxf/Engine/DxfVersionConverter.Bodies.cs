@@ -135,42 +135,25 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            List<string> made = null;
             byte[] bytes = null;
+            List<string> made = null;
 
-            if (to.Binary)
+            if (!to.Binary)
             {
-                // A SAT cannot stay: a file of R2013 or later whose entity holds text is read as no drawing.
-                // The date of the SAT's own head, as the SAT gives it (AutoCAD writes none in it): the save of a drawing is not
-                // dated by the clock, so that the same drawing saved twice is the same bytes.
-                bytes = handle == null ? null : DwgSat.ToSab(lines, to, null);
+                TurnBody(sab, lines, text, out _, out made);
+            }
+            else
+            {
+                if (handle != null)
+                {
+                    TurnBody(null, lines, to, out bytes, out _);
+                }
 
+                // A SAT cannot stay: a file of R2013 or later whose entity holds text is read as no drawing.
                 if (bytes == null)
                 {
                     Drop(record, _left);
                     return;
-                }
-            }
-            else
-            {
-                string sat = null;
-
-                if (sab != null)
-                {
-                    // A body ACIS 4.00 cannot hold (a swept spline surface), or R2004 and R2007 (a lofted surface, a surface swept along a
-                    // spline), goes as the text of R2010, which AutoCAD reads there.
-                    sat = DwgSat.ToSat(sab, text)
-                        ?? (_target < 1024 ? DwgSat.ToSat(sab, AcisFormat.For("AC1024")) : null);
-                }
-                else if (!IsVersionOf(lines, text.Version))
-                {
-                    sat = DwgSat.ToSat(lines, text);
-                }
-
-                if (sat != null)
-                {
-                    made = new List<string>(sat.Split('\n'));
-                    made.RemoveAt(made.Count - 1);
                 }
             }
 
@@ -215,6 +198,57 @@ namespace GeometryHelper.Dxf
                     next < 0 ? record.Groups.Count : next,
                     new[] { new Group(100, "AcDb3dSolid"), new Group(350, "0") }
                 );
+            }
+        }
+
+        /// <summary>
+        /// The ACIS data of a body in another form, its records turned one for one: the SAB of the SAT lines where the form is
+        /// binary, else the SAT lines of the SAB or of the SAT of another version of the modeler. Both are null where the
+        /// records cannot be placed, and the lines too where they are of the form's version already. A save in another version
+        /// and a copy into a drawing of another turn a body so.
+        /// </summary>
+        /// <param name="sab">The SAB of the body, or null for one in text.</param>
+        /// <param name="lines">The SAT lines of a body in text.</param>
+        /// <param name="to">The form asked for.</param>
+        /// <param name="bytes">The SAB, where the form is binary.</param>
+        /// <param name="made">The SAT lines, where the form is text.</param>
+        internal static void TurnBody(
+            byte[] sab,
+            List<string> lines,
+            AcisFormat to,
+            out byte[] bytes,
+            out List<string> made
+        )
+        {
+            bytes = null;
+            made = null;
+
+            if (to.Binary)
+            {
+                // The date of the SAT's own head, as the SAT gives it (AutoCAD writes none in it): the save of a drawing is not
+                // dated by the clock, so that the same drawing saved twice is the same bytes.
+                bytes = DwgSat.ToSab(lines, to, null);
+                return;
+            }
+
+            string sat = null;
+
+            if (sab != null)
+            {
+                // A body ACIS 4.00 cannot hold (a swept spline surface), or R2004 and R2007 (a lofted surface, a surface swept
+                // along a spline), goes as the text of R2010, which AutoCAD reads there.
+                sat = DwgSat.ToSat(sab, to)
+                    ?? (to.Version < 21500 ? DwgSat.ToSat(sab, AcisFormat.For("AC1024")) : null);
+            }
+            else if (!IsVersionOf(lines, to.Version))
+            {
+                sat = DwgSat.ToSat(lines, to);
+            }
+
+            if (sat != null)
+            {
+                made = new List<string>(sat.Split('\n'));
+                made.RemoveAt(made.Count - 1);
             }
         }
 

@@ -287,6 +287,18 @@ namespace GeometryHelper.Dxf
             return named == null ? null : "Entities of the DWG that are not read are not copied: " + named + ".";
         }
 
+        /// <summary>
+        /// Warns of what a copy of these blocks of this drawing leaves behind: the entities of a DWG kept and not read, such as
+        /// its surfaces, which the drawing copied into does not hold.
+        /// </summary>
+        internal void WarnOfUnreadNotCopied(IEnumerable<DxfBlockTableRecord> blocks)
+        {
+            if (UnreadEntitiesNotCopied(blocks) is string said)
+            {
+                GeometryHelperLog.Warn("DxfDatabase: " + said);
+            }
+        }
+
         /// <summary>How many entities not read the block keeps: they are not among its entities.</summary>
         internal int UnreadEntityCount(DxfBlockTableRecord block) => File.UnreadEntityHandles(block.Handle)?.Count ?? 0;
 

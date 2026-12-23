@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -81,6 +82,7 @@ namespace GeometryHelper.Dxf
             CheckSource(dataBase);
             bool moved = !DxfOcsTransform.IsIdentity(transform);
             var entities = new List<DxfEntity>(dataBase.ModelSpace);
+            List<DxfBlockTableRecord> taken = ModelAndBlocksToMerge(dataBase);
 
             foreach (DxfEntity entity in entities)
             {
@@ -161,6 +163,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            dataBase.WarnOfUnreadNotCopied(taken);
             GeometryHelperLog.Info(
                 "DxfDatabase: a drawing of "
                     + entities.Count.ToString(CultureInfo.InvariantCulture)
@@ -227,6 +230,7 @@ namespace GeometryHelper.Dxf
 
             var entities = new List<DxfEntity>(dataBase.ModelSpace);
             var styles = new DxfFile.MlineStyleCopies(true);
+            List<DxfBlockTableRecord> taken = ModelAndBlocksToMerge(dataBase);
             DxfBlockTableRecord block = CopyIntoBlock(dataBase, entities, blockName, styles, null, () =>
             {
                 var made = new DxfBlockTableRecord { Name = blockName, Origin = dataBase.Insbase };
@@ -239,6 +243,7 @@ namespace GeometryHelper.Dxf
                 BlockTable.Add(made);
                 return made;
             });
+            dataBase.WarnOfUnreadNotCopied(taken);
             GeometryHelperLog.Info(
                 "DxfDatabase: a drawing of "
                     + entities.Count.ToString(CultureInfo.InvariantCulture)
@@ -455,6 +460,14 @@ namespace GeometryHelper.Dxf
             }
 
             File.CopyTableRecords(source.File, "DIMSTYLE", Missing(source.DimStyleTable, DimStyleTable));
+        }
+
+        // What an insert takes of the other drawing: its model space, and the blocks to be merged, as they are before it.
+        private List<DxfBlockTableRecord> ModelAndBlocksToMerge(DxfDatabase source)
+        {
+            List<DxfBlockTableRecord> blocks = BlocksToMerge(source);
+            blocks.AddRange(source.BlockTable.Where(block => DxfBlockTableRecord.IsModelName(block.Name)));
+            return blocks;
         }
 
         /// <summary>The named blocks of the other drawing this one has none of the name of: not of a layout, not one AutoCAD names itself, no external reference and none it brought.</summary>

@@ -1258,10 +1258,21 @@ namespace GeometryHelper.Dxf
                 made is DxfAttributeDefinition definition && definition.CrossesTo(entity.Owner as DxfBlockTableRecord);
             DxfItem item = _item;
             DxfItem snapshot = file.CopyOf(item);
+            // The data of a body is under the handle, which goes to the other: this object keeps it for a place of its own.
+            byte[] sab = (this as DxfUnknownEntity)?.StoredSab();
             file.HandOver(item, made.Item, keepXData, keepExtensionDictionary);
             item.ReplaceWrapper(made);
             made.Bind(item);
             Bind(snapshot);
+
+            if (sab != null)
+            {
+                file.TakeAcisData(item.Handle);
+
+                ((DxfUnknownEntity)this).Carry(sab, file.Version);
+            }
+
+            (made as DxfUnknownEntity)?.Appended(false);
 
             if (!keepExtensionDictionary)
             {

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using GeometryHelper.Geometry;
 
@@ -328,14 +329,38 @@ namespace GeometryHelper.Dxf
         private T ReadAcis<T>(Func<byte[], T> fromSab, Func<IReadOnlyList<string>, T> fromSat)
             where T : class
         {
-            IReadOnlyList<DxfTypedValue> groups = GetOwnGroups(0);
+            List<string> lines = SatLines(out bool binary);
+
+            if (binary)
+            {
+                byte[] sab = SabOfRegion();
+                return sab == null ? null : fromSab(sab);
+            }
+
+            return lines.Count == 0 ? null : fromSat(lines);
+        }
+
+        /// <summary>The SAB of the data store under the handle of a body in a drawing; null for any other entity, and a body in text.</summary>
+        internal byte[] StoredSab() => IsAcisBody(DxfName) ? SabOfRegion() : null;
+
+        /// <summary>Gives a body taken out of its place the SAB it had there, to be written where it is added next.</summary>
+        internal void Carry(byte[] sab, string version)
+        {
+            _pendingSab = sab;
+            _madeFor = version;
+            _copied = true;
+        }
+
+        // The SAT lines of the modeler's data, deciphered, or none and binary where the record names data of the store (2).
+        private List<string> SatLines(out bool binary)
+        {
             var lines = new List<string>();
             var line = new StringBuilder();
-            bool binary = false;
+            binary = false;
             bool hasMarker = false;
             bool inModeler = false;
 
-            foreach (DxfTypedValue group in groups)
+            foreach (DxfTypedValue group in GetOwnGroups(0))
             {
                 if (group.TypeCode == 100)
                 {
@@ -365,13 +390,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (binary)
-            {
-                byte[] sab = SabOfRegion();
-                return sab == null ? null : fromSab(sab);
-            }
-
-            return lines.Count == 0 ? null : fromSat(lines);
+            return lines;
         }
 
         /// <summary>The SAB of a region of R2013 or R2018: from the data store of its file, or kept with it while it is in none.</summary>
@@ -526,32 +545,185 @@ namespace GeometryHelper.Dxf
             + when.ToString(" HH:mm:ss yyyy", CultureInfo.InvariantCulture);
 
         /// <summary>
-        /// Refuses a region made for another version of drawing than the block's; a region copied from a drawing of another
-        /// version is given the data of the block's version instead, written from the body the copy holds.
+        /// Refuses a region made for another version of drawing than the block's; a body copied from a drawing of another
+        /// version is given the data of the block's version instead (<see cref="Retarget"/>).
         /// </summary>
-        internal override void Appending(DxfBlockTableRecord owner)
+        internal override void Appending(DxfBlockTableRecord owner) => Retarget(owner.File.Version);
+
+        /// <summary>
+        /// Gives a body in no file the ACIS data of a version of drawing: a REGION written from the flat faces the copy holds,
+        /// any other body (and a REGION of other faces) turned record for record, as a save in that version turns it: a
+        /// cylinder of R2010 copied into a drawing of R2018 is given its binary data, the same 50 high and 30 in radius.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown where the data cannot be that version's: the entity was made in code for
+        /// another, its records cannot be turned, or the version has no ACIS data the library writes (R14 and before).</exception>
+        internal void Retarget(string version)
         {
-            if (_madeFor == null || string.Equals(_madeFor, owner.File.Version, StringComparison.Ordinal))
+            if (_madeFor == null || string.Equals(_madeFor, version, StringComparison.Ordinal))
             {
                 return;
             }
 
-            AcisFormat format = _copied ? AcisFormat.For(owner.File.Version) : null;
-            AcisBody body = format == null ? null : ReadBody();
+            AcisFormat format = _copied ? AcisFormat.For(version) : null;
+            bool region = DxfName == "REGION";
 
-            if (body == null)
+            if (
+                format == null
+                || !((region ? Rewritten(format) || Turned(format) : Turned(format) || Rewritten(format)))
+            )
             {
                 throw new ArgumentException(
-                    "The region was made for a drawing of "
+                    "The "
+                        + (region ? "region" : DxfName)
+                        + " "
+                        + (region ? "was made" : "was copied")
+                        + " for a drawing of "
                         + _madeFor
                         + ", whose ACIS data is not that of "
-                        + (owner.File.Version ?? "this drawing")
-                        + ": make it for the drawing it is added to."
+                        + (version ?? "this drawing")
+                        + (region ? ": make it for the drawing it is added to." : ", and cannot be turned into it.")
                 );
             }
 
+            _madeFor = version;
+        }
+
+        // The data written anew from the body, where it is flat faces the library reads.
+        private bool Rewritten(AcisFormat format)
+        {
+            AcisBody body = ReadBody();
+
+            if (body == null)
+            {
+                return false;
+            }
+
             WriteRegion(body, format, true);
-            _madeFor = owner.File.Version;
+            return true;
+        }
+
+        // The groups of AcDbModelerGeometry written anew (those given; none keeps what is there), a surface's own groups after
+        // it left as they are, though they use the same codes. A solid (history not null) is given its history, 0 for none, as
+        // a save from R2007 writes it, or has the subclass taken out: AutoCAD 2021 reads no R2004 solid with it.
+        private void ReplaceModelerGroups(List<KeyValuePair<int, string>> groups, bool? history)
+        {
+            IReadOnlyList<DxfTypedValue> own = GetOwnGroups(0);
+            int marker = 0;
+
+            while (marker < own.Count && !(own[marker].TypeCode == 100 && own[marker].Value == "AcDbModelerGeometry"))
+            {
+                marker++;
+            }
+
+            int end = marker + 1;
+
+            while (end < own.Count && own[end].TypeCode != 100)
+            {
+                end++;
+            }
+
+            bool held = own.Any(g => g.TypeCode == 100 && g.Value == "AcDb3dSolid");
+            bool add = history == true && !held;
+            bool take = history == false && held;
+
+            if (marker >= own.Count || (groups.Count == 0 && !add && !take))
+            {
+                return;
+            }
+
+            var written = new List<KeyValuePair<int, string>>(groups);
+            var codes = new HashSet<int>();
+            bool solid = false;
+
+            for (int i = marker + 1; i < own.Count; i++)
+            {
+                codes.Add(own[i].TypeCode);
+
+                if (i >= end)
+                {
+                    solid = own[i].TypeCode == 100 ? own[i].Value == "AcDb3dSolid" : solid;
+                }
+
+                if ((i >= end || groups.Count == 0) && !(take && solid))
+                {
+                    written.Add(new KeyValuePair<int, string>(own[i].TypeCode, own[i].Value));
+                }
+            }
+
+            if (add)
+            {
+                int at = groups.Count > 0 ? groups.Count : end - marker - 1;
+                written.Insert(at, new KeyValuePair<int, string>(100, "AcDb3dSolid"));
+                written.Insert(at + 1, new KeyValuePair<int, string>(350, "0"));
+                codes.Add(100);
+                codes.Add(350);
+            }
+
+            ReplaceGroups(0, codes, written.ToArray());
+        }
+
+        // The data turned record for record, the entity's marker and lines, or GUID, written for the form; false where the
+        // records cannot be turned. Text of another version that stays as it is, a newer drawing reads.
+        private bool Turned(AcisFormat format)
+        {
+            byte[] sab = null;
+            List<string> lines = SatLines(out bool binary);
+
+            if (binary)
+            {
+                sab = SabOfRegion();
+
+                if (sab == null)
+                {
+                    return false;
+                }
+            }
+            else if (lines.Count == 0)
+            {
+                return false;
+            }
+
+            var groups = new List<KeyValuePair<int, string>>();
+
+            if (format.Binary)
+            {
+                if (!binary)
+                {
+                    DxfVersionConverter.TurnBody(null, lines, format, out sab, out _);
+
+                    if (sab == null)
+                    {
+                        return false;
+                    }
+
+                    groups.Add(new KeyValuePair<int, string>(290, "1"));
+                    groups.Add(new KeyValuePair<int, string>(2, Guid.NewGuid().ToString("B")));
+                }
+
+                // The SAB of R2013 and R2018 stays as it is, as a save between them keeps it.
+                _pendingSab = sab;
+            }
+            else
+            {
+                DxfVersionConverter.TurnBody(sab, lines, format, out _, out List<string> made);
+
+                if (made == null && binary)
+                {
+                    return false;
+                }
+
+                if (made != null)
+                {
+                    groups.Add(new KeyValuePair<int, string>(70, "1"));
+                    groups.AddRange(SatGroups(made));
+                }
+
+                _pendingSab = null;
+            }
+
+            ReplaceModelerGroups(groups, DxfName == "3DSOLID" ? format.Version >= 21200 : (bool?)null);
+            _madeShape = null;
+            return true;
         }
 
         /// <summary>A region of R2013 or R2018 is given its record in the data store of the file, under its handle.</summary>
