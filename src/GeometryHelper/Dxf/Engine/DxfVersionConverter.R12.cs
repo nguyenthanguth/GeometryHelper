@@ -15,10 +15,10 @@ namespace GeometryHelper.Dxf
     {
         private DxfR12Explosion.Plan _plan;
 
-        // What the entities broken were, by kind.
         // How many dimensions had no picture block and were given an empty one.
         private int _pictureless;
 
+        // What the entities broken were, by kind.
         private readonly SortedDictionary<string, int> _broken = new SortedDictionary<string, int>(
             StringComparer.Ordinal
         );
