@@ -305,7 +305,7 @@ goes so where its evaluation graph is not written.
 
 Not kept are entities of such classes, the proxy objects of AutoCAD's own type, an object whose data lie in the data store of
 R2013, and the indexes of layers and of space (LAYER_INDEX, SPATIAL_INDEX), which AutoCAD makes again. A save to DXF does
-not hold the objects, and a copy into another drawing, WBLOCK among them, does not take them.
+not hold the objects, and a copy of entities or blocks into another drawing does not take them.
 
 ## What is not read yet
 

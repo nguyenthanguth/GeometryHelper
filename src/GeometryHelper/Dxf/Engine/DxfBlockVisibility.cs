@@ -265,8 +265,15 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            string was = state.Name;
             state.Name = to.Trim();
             Write(model);
+
+            // AutoCAD 2021 sends an INSERT that showed the renamed state to the first one (measured in BEDIT and BSAVE).
+            if (!string.Equals(was, state.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                DxfDynamicProperties.Restate(block, was, model.States[0].Name);
+            }
         }
 
         /// <summary>Takes a state out; the entities only it showed stay governed, hidden in every state that is left.</summary>
@@ -285,6 +292,7 @@ namespace GeometryHelper.Dxf
             model.States.Remove(state);
             Write(model);
             KeepFirstState(block);
+            DxfDynamicProperties.Restate(block, state.Name, model.States[0].Name);
         }
 
         /// <summary>Moves a state up or down the list by a number of places, kept within it.</summary>
