@@ -96,8 +96,13 @@ namespace GeometryHelper.Dxf
                 g.Write(Order);
             }
 
+            // A field of a cell's words is held by the words the block shows it with: given on to those drawn anew, or
+            // erased with the old ones it would leave the cell with none, here and in AutoCAD.
+            Dictionary<string, DxfEntity> holders = FieldHolders(picture);
+            var moves = new List<KeyValuePair<DxfEntity, DxfEntity>>();
+
             // All that can fail comes before the parts the block holds are erased.
-            List<DxfEntity> parts = Picture();
+            List<DxfEntity> parts = Picture(holders: holders, moves: moves);
 
             // A drawing with no tables of layers and linetypes takes no record: AutoCAD makes the layer of the lines itself.
             if (
@@ -115,15 +120,38 @@ namespace GeometryHelper.Dxf
                 database.LayerTable.Add(new DxfLayerTableRecord { Name = Defpoints });
             }
 
-            foreach (DxfEntity old in picture.ToList())
-            {
-                old.Erase();
-            }
+            List<DxfEntity> drawn = picture.ToList();
 
             foreach (DxfEntity part in parts)
             {
                 picture.AppendEntity(part);
             }
+
+            foreach (KeyValuePair<DxfEntity, DxfEntity> move in moves)
+            {
+                move.Key.MoveExtensionDictionaryTo(move.Value);
+            }
+
+            foreach (DxfEntity old in drawn)
+            {
+                old.Erase();
+            }
+        }
+
+        /// <summary>The words of the block that hold a field, by the field's handle: the first where two name one.</summary>
+        private static Dictionary<string, DxfEntity> FieldHolders(DxfBlockTableRecord picture)
+        {
+            var holders = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfEntity entity in picture)
+            {
+                if (entity is DxfMText && entity.GetField() is DxfField field && !holders.ContainsKey(field.Handle))
+                {
+                    holders.Add(field.Handle, entity);
+                }
+            }
+
+            return holders;
         }
 
         /// <summary>
@@ -386,9 +414,17 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The entities the table is drawn with, in no file, in the system of the block placed at the table's point: fills, then
         /// lines, then texts and blocks; where heights are given, with those for the rows', and with the words of the cell
-        /// (<paramref name="skipRow"/>, <paramref name="skipColumn"/>) left out.
+        /// (<paramref name="skipRow"/>, <paramref name="skipColumn"/>) left out. A cell whose field one of
+        /// <paramref name="holders"/> holds is drawn with words, empty or not, and the pair is added to
+        /// <paramref name="moves"/>.
         /// </summary>
-        private List<DxfEntity> Picture(IReadOnlyList<double> heights = null, int skipRow = -1, int skipColumn = -1)
+        private List<DxfEntity> Picture(
+            IReadOnlyList<double> heights = null,
+            int skipRow = -1,
+            int skipColumn = -1,
+            Dictionary<string, DxfEntity> holders = null,
+            List<KeyValuePair<DxfEntity, DxfEntity>> moves = null
+        )
         {
             Layout layout = Read();
             DxfDatabase database = Item.File.Database;
@@ -637,7 +673,15 @@ namespace GeometryHelper.Dxf
                     words = FieldWords(cell.Head(344));
                 }
 
-                if (words.Length == 0 || (r0 == skipRow && c0 == skipColumn))
+                DxfEntity holder = null;
+                string fieldHandle = cell.Head(344)?.Trim();
+
+                if (fieldHandle != null && holders != null && holders.TryGetValue(fieldHandle, out holder))
+                {
+                    holders.Remove(fieldHandle);
+                }
+
+                if ((words.Length == 0 && holder == null) || (r0 == skipRow && c0 == skipColumn))
                 {
                     continue;
                 }
@@ -706,6 +750,11 @@ namespace GeometryHelper.Dxf
                 if (turn + spin != 0.0)
                 {
                     mtext.Rotation = turn + spin;
+                }
+
+                if (holder != null)
+                {
+                    moves.Add(new KeyValuePair<DxfEntity, DxfEntity>(holder, mtext));
                 }
 
                 texts.Add(mtext);

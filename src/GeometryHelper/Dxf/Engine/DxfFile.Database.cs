@@ -30,6 +30,9 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether the file holds entities made in code, not yet in a file, rather than copies of a drawing's.</summary>
         internal bool IsMadeInCode => ReferenceEquals(_origin, Template);
 
+        /// <summary>The tables changed here, whose content a DWG writer makes anew.</summary>
+        internal HashSet<DxfItem> ChangedTables { get; } = new HashSet<DxfItem>();
+
         /// <summary>
         /// A file that holds entities not yet in a file of their own: made in code, or copied from another. It shares the bytes
         /// and style of the file it is made from, writes no handles and no owners, adds no layer, takes any linetype and grows
@@ -7536,6 +7539,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal PendingCells BeginPending(DxfItem item, int[] from, Action<Rec, int[]> settled)
         {
+            NoteChanged(item);
             var pending = new PendingCells(item.Piece.Records[0], from, settled);
             item.Piece.Defer(pending);
             return pending;

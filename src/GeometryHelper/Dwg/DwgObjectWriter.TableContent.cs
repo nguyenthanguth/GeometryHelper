@@ -470,6 +470,31 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        /// <summary>The groups a cell's overrides begin with, and its value or the next cell does.</summary>
+        private static readonly int[] CellOverrideOrValue =
+        {
+            171,
+            301,
+            170,
+            7,
+            63,
+            64,
+            283,
+            140,
+            69,
+            65,
+            66,
+            68,
+            279,
+            275,
+            276,
+            278,
+            289,
+            285,
+            286,
+            288,
+        };
+
         /// <summary>One cell from its groups of R2007, 171 to <c>304 ACVALUE_END</c>, its merging added to the ranges.</summary>
         private DwgTableCell TableCellOf(Cursor table, DwgTableContent content, int r, int c)
         {
@@ -493,13 +518,17 @@ namespace GeometryHelper.Dwg
             }
 
             int flags = table.Int(91);
+
+            // A cell read from a DWG of before R2010 has its overrides here, before its turn; one of AutoCAD's DXF after it.
+            var looks = new DwgContentFormat();
+            table.SkipTo(145, CellOverrideOrValue);
+            int lookFlags = OwnOverrides(table, cell, looks);
             table.SkipTo(145, 171, 301);
             double rotation = table.Double(145);
             ulong block = table.Handle(340);
             double scale = table.Double(144, 1.0);
             ulong field = table.Handle(344);
-            var looks = new DwgContentFormat();
-            int lookFlags = OwnOverrides(table, cell, looks);
+            lookFlags |= OwnOverrides(table, cell, looks);
 
             // A block cell of AutoCAD 2021's DXF gives its block after its overrides and its 92: 92 0, 340, 144, 179, then each attribute's 331 and 300.
             table.Int(92);
@@ -543,6 +572,11 @@ namespace GeometryHelper.Dwg
                 table.SkipTo(304, 171);
                 table.Text(304);
             }
+
+            // A look the library copies to a cell, as InsertRowsAndInherit does, stands after its value, where AutoCAD reads it
+            // too: left unread, the cell after it was taken for an empty one and every cell from there on was a place late.
+            lookFlags |= OwnOverrides(table, cell, looks);
+            table.SkipTo(171);
 
             DwgContentFormat format =
                 (flags & 0x40000) == 0
@@ -809,19 +843,14 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// A TABLECONTENT of the round-trip data of a table (its extension dictionary's ACAD_XREC_ROUNDTRIP, an XRECORD
-        /// naming it): the content of that table, made of the table's own groups as its ACAD_TABLE is.
+        /// naming it). The content the drawing keeps is written as it stands where its table is as it was; where the table
+        /// has been changed, one is made of the table's own groups as its ACAD_TABLE is: AutoCAD 2021 draws a table of a DWG
+        /// anew from this content, so that a word changed in the groups alone was lost.
         /// </summary>
         private void WriteTableContentObject()
         {
-            // Its own groups where they are in AutoCAD's order: the content as it was, cell styles and borders with it.
+            // Null where it holds what no test drawing has shown.
             DwgTableContent parsed = ContentOfDxf(_record, !R2007Plus);
-
-            if (parsed != null)
-            {
-                WriteTableContent(WithoutOwnStyles(parsed, OwnStyleIdsOf(parsed.TableStyle)));
-                return;
-            }
-
             DwgRecord table = _drawing.Find(_record.Owner);
 
             for (int up = 0; up < 3 && table != null && table.Type != "ACAD_TABLE"; up++)
@@ -829,21 +858,33 @@ namespace GeometryHelper.Dwg
                 table = _drawing.Find(table.Owner);
             }
 
-            if (table == null)
+            DwgTableContent content = null;
+
+            if (table != null)
+            {
+                DwgRecord own = _record;
+                _record = table;
+                var groups = new Cursor(table.Of("AcDbTable"));
+                groups.Int(280);
+                ulong style = groups.Handle(342);
+                groups.SkipTo(91);
+                content = TableContentOf(groups, style);
+                _record = own;
+            }
+
+            if (parsed != null && (content == null || (!_drawing.IsChanged(table) && Shows(parsed, content))))
+            {
+                WriteTableContent(WithoutOwnStyles(parsed, OwnStyleIdsOf(parsed.TableStyle)));
+                return;
+            }
+
+            if (content == null)
             {
                 WriteTableContent(new DwgTableContent());
                 return;
             }
 
-            DwgRecord own = _record;
-            _record = table;
-            var groups = new Cursor(table.Of("AcDbTable"));
-            groups.Int(280);
-            ulong style = groups.Handle(342);
-            groups.SkipTo(91);
-            DwgTableContent content = TableContentOf(groups, style);
-            _record = own;
-            List<List<KeyValuePair<string, DwgCellValue>>> items = CellItemsOf(own);
+            List<List<KeyValuePair<string, DwgCellValue>>> items = CellItemsOf(_record);
             int at = 0;
 
             foreach (DwgTableLine row in content.Rows)
@@ -859,6 +900,115 @@ namespace GeometryHelper.Dwg
 
             WriteTableContent(content);
         }
+
+        /// <summary>
+        /// Whether a content shows a table as its groups have it: its rows and columns and their sizes, its merged cells and
+        /// the words, field or block of each cell. A drawing changed and saved as a DXF is read again with no table marked as
+        /// changed, its content as it was before the change.
+        /// </summary>
+        private static bool Shows(DwgTableContent kept, DwgTableContent table)
+        {
+            if (
+                kept.Rows.Count != table.Rows.Count
+                || kept.Columns.Count != table.Columns.Count
+                || !SameSizes(kept.Rows, table.Rows)
+                || !SameSizes(kept.Columns, table.Columns)
+                || !Ranges(kept).SetEquals(Ranges(table))
+            )
+            {
+                return false;
+            }
+
+            var covered = new HashSet<(int, int)>();
+
+            foreach (int[] m in table.Merged)
+            {
+                for (int r = Math.Max(0, m[0]); r <= m[2] && r < table.Rows.Count; r++)
+                {
+                    for (int c = Math.Max(0, m[1]); c <= m[3] && c < table.Columns.Count; c++)
+                    {
+                        if (r > m[0] || c > m[1])
+                        {
+                            covered.Add((r, c));
+                        }
+                    }
+                }
+            }
+
+            for (int r = 0; r < table.Rows.Count; r++)
+            {
+                if (kept.Rows[r].Cells.Count != table.Rows[r].Cells.Count)
+                {
+                    return false;
+                }
+
+                for (int c = 0; c < table.Rows[r].Cells.Count; c++)
+                {
+                    if (!covered.Contains((r, c)) && !Shows(kept.Rows[r].Cells[c], table.Rows[r].Cells[c]))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static bool SameSizes(List<DwgTableLine> a, List<DwgTableLine> b)
+        {
+            for (int i = 0; i < a.Count; i++)
+            {
+                if (Math.Abs(a[i].Size - b[i].Size) > Tolerance.Default.EqualPoint)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static HashSet<(int, int, int, int)> Ranges(DwgTableContent content) =>
+            new HashSet<(int, int, int, int)>(content.Merged.ConvertAll(m => (m[0], m[1], m[2], m[3])));
+
+        private static bool Shows(DwgTableCell kept, DwgTableCell cell)
+        {
+            // Texts, fields and blocks alone: a number, a date and a cell of nothing stand otherwise in the two, and in a
+            // drawing written as an older one a number or a date is a text in the groups.
+            for (int i = 0; i < cell.Contents.Count; i++)
+            {
+                DwgCellContent now = cell.Contents[i];
+
+                if (now.Type == 1 && WordsOf(now.Value).Length == 0)
+                {
+                    continue;
+                }
+
+                if (i >= kept.Contents.Count || kept.Contents[i].Type != now.Type)
+                {
+                    return false;
+                }
+
+                DwgCellContent was = kept.Contents[i];
+
+                // A field of the content is its own, not the one the groups name.
+                if (
+                    now.Type != 1
+                        ? now.Type == 4 && was.Handle != now.Handle
+                        : IsText(now.Value) && IsText(was.Value) && WordsOf(was.Value) != WordsOf(now.Value)
+                )
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsText(DwgCellValue value) => value.Type == 4 || value.Type == 512;
+
+        /// <summary>The words a value shows: its text where it holds one, else the text it was last shown as.</summary>
+        private static string WordsOf(DwgCellValue value) =>
+            !string.IsNullOrEmpty(value.Text) ? value.Text : value.Shown ?? string.Empty;
 
         /// <summary>
         /// The custom data of each cell of a TABLECONTENT in DXF, in the order of its cells: between

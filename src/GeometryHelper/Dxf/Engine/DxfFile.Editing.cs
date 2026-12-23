@@ -1114,13 +1114,24 @@ namespace GeometryHelper.Dxf
         #region Changing an entity
 
         /// <summary>An entity removed is not changed.</summary>
-        private static void Editable(DxfItem item)
+        private void Editable(DxfItem item)
         {
             if (item.IsRemoved)
             {
                 throw new InvalidOperationException(
                     "The " + item.Type + " was removed from its space, and is not changed."
                 );
+            }
+
+            NoteChanged(item);
+        }
+
+        /// <summary>Notes a table that is changed: a DWG writer makes its content anew.</summary>
+        private void NoteChanged(DxfItem item)
+        {
+            if (item.Type == "ACAD_TABLE")
+            {
+                ChangedTables.Add(item);
             }
         }
 

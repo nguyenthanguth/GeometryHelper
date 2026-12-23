@@ -6,6 +6,18 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A table of a DWG edited here keeps its words and fields when AutoCAD 2021 draws it anew. Drawing the table's block again erased the MTEXT that held a cell's field (a cover sheet of 33 words was left with 3), and a DWG was saved with the content AutoCAD keeps for the table as it was read, stale after an edit. A cell's looks copied by `InsertRowsAndInherit` no longer move the words after it by a cell in an R2000 to R2018 DWG.
+
+**FIXED.** A table of R2000 or R2004 with a field stays a table as it is saved in a later version, where it became the INSERT of its block.
+
+**FIXED.** A drawing with no TABLES section keeps its entities as it is saved as a DWG: each named an owner the drawing lacks and was left out.
+
+**FIXED.** A table of an R2000 to R2007 DWG keeps its cells' own looks and border overrides as it is saved as an R2010 or later DWG.
+
+**FIXED.** A cell of an R2010 or later DWG that overrides one property of a line is read with its table style's others, where it was given by block and lineweight -2; a line of a merged cell only set to be shown is no longer dropped.
+
+**FIXED.** A cell's hidden bottom or left line stays hidden in a DWG saved as R2000 or R2004.
+
 **NEW.** `AddLookupParameter(name, description, location)` adds a lookup parameter with no action, as AutoCAD's BPARAMETER leaves it; an INSERT shows it as an empty text, read only, as AutoCAD 2021 does, where setting a property of such a block was refused.
 
 **NEW.** A lookup table AutoCAD or the library made is worked out with lists of values ("150,200": the row holds for each, and choosing it sets the first), a flip and the visibility state as inputs, and several looked-up columns, as AutoCAD 2021 set them.

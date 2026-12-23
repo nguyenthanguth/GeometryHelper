@@ -295,6 +295,7 @@ namespace GeometryHelper.Dwg
         {
             DwgDrawing drawing = RecordsOf(file, named, steps);
             drawing.AddRawObjects(file.RawObjects);
+            drawing.ChangedTables = file.ChangedTables.Select(item => item.Handle);
             return drawing;
         }
 

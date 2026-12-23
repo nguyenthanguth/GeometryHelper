@@ -427,7 +427,10 @@ namespace GeometryHelper.Dwg
         private static int[] RangeOf(DwgTableContent content, int r, int c) =>
             content.Covering.Find(range => r >= range[0] && r <= range[2] && c >= range[1] && c <= range[3]);
 
-        /// <summary>Whether a cell overrides borders, and each it overrides is drawn, BYBLOCK of lineweight -2.</summary>
+        /// <summary>
+        /// Whether a cell overrides borders, and each it overrides is drawn, BYBLOCK of lineweight -2; a line it only says is
+        /// shown overrides neither its colour nor its lineweight and is none of these.
+        /// </summary>
         private static bool BordersByBlock(DwgTableCell cell)
         {
             if (!cell.Style.HasData)
@@ -438,7 +441,8 @@ namespace GeometryHelper.Dwg
             List<DwgCellBorder> own = cell.Style.Borders.FindAll(border => border.Overrides != 0);
             return own.Count > 0
                 && own.TrueForAll(border =>
-                    border.LineWeight == -2
+                    border.Overrides != 0x10
+                    && border.LineWeight == -2
                     && ((border.Colour >> 24) & 0xFF) == 0xC1
                     && ((border.Overrides & 0x10) == 0 || border.Invisible == 0)
                 );
@@ -595,14 +599,24 @@ namespace GeometryHelper.Dwg
 
                 edges |= edgeBits[i];
                 flags |= flagBits[i] | (flagBits[i] << 4) | (flagBits[i] << 8);
-                groups.Add(new DwgGroup(270 + codes[i], border.LineWeight));
+
+                // AutoCAD 2021 writes all three of a line a cell overrides one of: the others are the table style's, which the
+                // cell would lose to by block and -2 written for them.
+                DwgCellBorder under = Under(table, styles, r, c, i);
+                bool weighs = (border.Overrides & 2) != 0;
+                groups.Add(
+                    new DwgGroup(270 + codes[i], weighs || under == null ? border.LineWeight : under.LineWeight)
+                );
 
                 if ((border.Overrides & 0x10) != 0)
                 {
                     groups.Add(new DwgGroup(280 + codes[i], border.Invisible != 0 ? 0 : 1));
                 }
 
-                groups.Add(new DwgGroup(60 + codes[i], IndexOf(border.Colour)));
+                bool coloured = (border.Overrides & 8) != 0;
+                groups.Add(
+                    new DwgGroup(60 + codes[i], IndexOf(coloured || under == null ? border.Colour : under.Colour))
+                );
             }
 
             _object.Add(171, block ? 2 : 1);
@@ -636,6 +650,39 @@ namespace GeometryHelper.Dwg
                 : new DwgCellValue { Flags = 7 };
             _object.Add(301, "CELL_VALUE");
             AddValue(value);
+        }
+
+        /// <summary>
+        /// The line of a side of a cell (right, bottom, left, top) as it is with nothing of the cell's own: of the cell style the
+        /// cell takes, an inside line where the cell beyond takes the same, else an outer one; null where the style has none.
+        /// </summary>
+        private static DwgCellBorder Under(
+            DwgTableContent table,
+            Dictionary<int, DwgCellStyle> styles,
+            int r,
+            int c,
+            int side
+        )
+        {
+            int own = OwnStyleOf(table, r, c);
+
+            if (!styles.TryGetValue(own, out DwgCellStyle style))
+            {
+                return null;
+            }
+
+            bool inside =
+                side == 0 ? c < table.Columns.Count - 1
+                : side == 2 ? c > 0
+                : side == 1 ? r < table.Rows.Count - 1 && OwnStyleOf(table, r + 1, c) == own
+                : r > 0 && OwnStyleOf(table, r - 1, c) == own;
+            int edge =
+                inside ? (side == 0 || side == 2 ? 0x10 : 0x20)
+                : side == 0 ? 2
+                : side == 1 ? 4
+                : side == 2 ? 8
+                : 1;
+            return style.Borders.Find(border => border.Edge == edge);
         }
 
         /// <summary>The cell of a row and column; an empty one where the row holds fewer cells.</summary>
@@ -700,7 +747,8 @@ namespace GeometryHelper.Dwg
             return new DwgCellBorder
             {
                 Edge = 1,
-                Overrides = bottom.Invisible != 0 ? 0x10 : 0,
+                // Its colour and lineweight, and that it is hidden where it is.
+                Overrides = 8 | 2 | (bottom.Invisible != 0 ? 0x10 : 0),
                 Colour = bottom.Colour,
                 LineWeight = bottom.LineWeight,
                 Invisible = bottom.Invisible,

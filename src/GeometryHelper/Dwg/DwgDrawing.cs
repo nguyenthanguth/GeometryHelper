@@ -1077,16 +1077,33 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// Assigns handles to ownerless ENTITIES records that lack one (and any nested vertices, attributes and
-        /// SEQENDs) and attaches every ownerless ENTITIES record to model or paper space.
+        /// SEQENDs) and attaches every ownerless ENTITIES record to model or paper space. A record naming an owner the drawing
+        /// lacks is ownerless: the block record a drawing with no TABLES section names.
         /// </summary>
         public void EnsureEntityHandlesAndOwners(ulong modelSpace, ulong paperSpace, Func<ulong> nextHandle)
         {
-            if (!Owned.TryGetValue(0, out List<DwgRecord> orphans) || orphans.Count == 0)
+            var lacking = new List<ulong>();
+
+            foreach (ulong owner in Owned.Keys)
             {
-                return;
+                if (owner != 0 && Find(owner) == null)
+                {
+                    lacking.Add(owner);
+                }
             }
 
-            Owned.Remove(0);
+            lacking.Sort();
+            lacking.Insert(0, 0);
+            var orphans = new List<DwgRecord>();
+
+            foreach (ulong owner in lacking)
+            {
+                if (Owned.TryGetValue(owner, out List<DwgRecord> list))
+                {
+                    orphans.AddRange(list);
+                    Owned.Remove(owner);
+                }
+            }
 
             foreach (DwgRecord entity in orphans)
             {
