@@ -2065,6 +2065,241 @@ namespace GeometryHelper.Dxf
 
         private static string Int(int value) => value.ToString(CultureInfo.InvariantCulture);
 
+        /// <summary>
+        /// Gives an action of a dynamic block other entities, and a stretch another frame, in its record itself, as the Block
+        /// Editor's Modify Selection Set of an action does: its node, name, place, offsets, multiplier, independent base, the
+        /// parameters and actions it carries and the attribute definitions it holds stay as they were. Nothing is written where
+        /// the entities are those the action holds and the frame is not asked for.
+        /// </summary>
+        /// <param name="block">The block.</param>
+        /// <param name="node">The id of the action's node.</param>
+        /// <param name="entities">The handles of the entities it is to hold, attribute definitions not among them.</param>
+        /// <param name="written">The same action written anew on a copy of the drawing over those entities (and the frame), for
+        /// the points a stretch holds of each and the frame's points; null where nothing is added and no frame is asked.</param>
+        /// <param name="frame">Whether the frame of <paramref name="written"/> is taken, with the points it holds.</param>
+        /// <exception cref="NotSupportedException">Thrown when what is asked cannot be patched without losing what the action
+        /// holds; nothing is changed then.</exception>
+        internal static void Reselect(
+            DxfBlockTableRecord block,
+            int node,
+            IReadOnlyList<string> entities,
+            DxfItem written,
+            bool frame
+        )
+        {
+            DxfItem action = Nodes(block).First(n => NodeId(n) == node);
+            DxfFile file = block.File;
+            var attributes = new HashSet<string>(
+                block.Where(e => e is DxfAttributeDefinition).Select(e => e.Handle),
+                StringComparer.OrdinalIgnoreCase
+            );
+            var wanted = new HashSet<string>(entities, StringComparer.OrdinalIgnoreCase);
+            List<DxfTypedValue> groups = file.TailOf(action, 0);
+            int start = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlockAction");
+            int count = groups.FindIndex(start + 1, g => g.TypeCode == 71);
+            int after = count + 1;
+
+            while (after < groups.Count && groups[after].TypeCode == 330)
+            {
+                after++;
+            }
+
+            List<string> held = groups.GetRange(count + 1, after - count - 1).ConvertAll(g => g.Value?.Trim());
+            bool Plain(string handle) => file.ObjectItem(handle) == null && !attributes.Contains(handle);
+            bool Stays(string handle) =>
+                file.ObjectItem(handle) != null || attributes.Contains(handle) || wanted.Contains(handle);
+            var kept = held.Where(Stays).ToList();
+            var has = new HashSet<string>(held, StringComparer.OrdinalIgnoreCase);
+            List<string> added = entities.Where(h => !has.Contains(h)).ToList();
+
+            if (added.Count == 0 && kept.Count == held.Count && !frame)
+            {
+                return;
+            }
+
+            var result = new List<KeyValuePair<int, string>>();
+
+            for (int i = start + 1; i < count; i++)
+            {
+                result.Add(new KeyValuePair<int, string>(groups[i].TypeCode, groups[i].Value));
+            }
+
+            result.Add(new KeyValuePair<int, string>(71, Int(kept.Count + added.Count)));
+            kept.Concat(added).ToList().ForEach(h => result.Add(new KeyValuePair<int, string>(330, h)));
+            List<DxfTypedValue> rest = groups.GetRange(after, groups.Count - after);
+
+            if (action.Type == "BLOCKSTRETCHACTION")
+            {
+                rest = Stretched(
+                    rest,
+                    "AcDbBlockStretchAction",
+                    72,
+                    73,
+                    331,
+                    74,
+                    94,
+                    75,
+                    written,
+                    added,
+                    frame,
+                    Stays,
+                    Plain
+                );
+            }
+            else if (action.Type == "BLOCKPOLARSTRETCHACTION")
+            {
+                var turned = new HashSet<string>(
+                    DxfDynamicProperties
+                        .Section(action.Groups, "AcDbBlockPolarStretchAction")
+                        .Where(g => g.TypeCode == 331)
+                        .Select(g => g.Value?.Trim()),
+                    StringComparer.OrdinalIgnoreCase
+                );
+
+                if (added.Exists(turned.Contains))
+                {
+                    throw new NotSupportedException(
+                        "The polar stretch turns an entity given to it without stretching it: it is not stretched as well."
+                    );
+                }
+
+                rest = Stretched(
+                    rest,
+                    "AcDbBlockPolarStretchAction",
+                    73,
+                    74,
+                    332,
+                    75,
+                    76,
+                    78,
+                    written,
+                    added,
+                    frame,
+                    Stays,
+                    Plain
+                );
+            }
+
+            rest.ForEach(g => result.Add(new KeyValuePair<int, string>(g.TypeCode, g.Value)));
+            Graph graph = Graph.Of(block);
+            file.ReplaceTail(action, start + 1, result);
+            graph.Write();
+        }
+
+        /// <summary>
+        /// The part of a stretch or a polar stretch after the 330s with the entries of its entities (the handle, the count of
+        /// its points and their numbers) those of the entities kept, as they were, and of the entities added; with another frame
+        /// the frame and every entry are those of the action written anew.
+        /// </summary>
+        private static List<DxfTypedValue> Stretched(
+            List<DxfTypedValue> rest,
+            string marker,
+            int frameCount,
+            int entryCount,
+            int handleCode,
+            int pointCount,
+            int pointCode,
+            int carriedCount,
+            DxfItem written,
+            List<string> added,
+            bool frame,
+            Func<string, bool> stays,
+            Func<string, bool> plain
+        )
+        {
+            // The entries: from the count of them, a handle each, followed by the count of its points and their numbers.
+            (int At, int End, List<List<DxfTypedValue>> Each) Entries(List<DxfTypedValue> of)
+            {
+                int section = of.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == marker);
+                int at = of.FindIndex(section + 1, g => g.TypeCode == entryCount);
+                var each = new List<List<DxfTypedValue>>();
+                int i = at + 1;
+
+                while (i < of.Count && of[i].TypeCode == handleCode)
+                {
+                    int end = i + 1;
+
+                    while (end < of.Count && (of[end].TypeCode == pointCount || of[end].TypeCode == pointCode))
+                    {
+                        end++;
+                    }
+
+                    each.Add(of.GetRange(i, end - i));
+                    i = end;
+                }
+
+                return (at, i, each);
+            }
+
+            var old = Entries(rest);
+            var entries = new List<List<DxfTypedValue>>();
+            List<List<DxfTypedValue>> fresh = null;
+            List<DxfTypedValue> anew = null;
+
+            if (written != null)
+            {
+                anew = written.Groups.ToList();
+                fresh = Entries(anew).Each;
+            }
+
+            if (frame)
+            {
+                // What the old frame holds of a part carried, an attribute definition or a grip is not worked out here.
+                if (
+                    rest.Any(g => g.TypeCode == carriedCount && g.Value?.Trim() != "0")
+                    || old.Each.Any(e => !plain(e[0].Value?.Trim()))
+                )
+                {
+                    throw new NotSupportedException(
+                        "The action stretches an attribute definition, a grip or a part of what it carries: its frame is not changed in place."
+                    );
+                }
+
+                entries = fresh;
+            }
+            else
+            {
+                entries.AddRange(old.Each.Where(e => stays(e[0].Value?.Trim())));
+
+                if (fresh != null)
+                {
+                    var more = new HashSet<string>(added, StringComparer.OrdinalIgnoreCase);
+                    entries.AddRange(fresh.Where(e => more.Contains(e[0].Value?.Trim())));
+                }
+            }
+
+            var result = rest.GetRange(0, old.At);
+            result.Add(new DxfTypedValue(entryCount, Int(entries.Count)));
+            entries.ForEach(result.AddRange);
+            result.AddRange(rest.GetRange(old.End, rest.Count - old.End));
+
+            if (frame)
+            {
+                // The frame: its count and the points after it, up to the next group of another code.
+                List<DxfTypedValue> Frame(List<DxfTypedValue> of, out int at, out int length)
+                {
+                    int section = of.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == marker);
+                    at = of.FindIndex(section + 1, g => g.TypeCode == frameCount);
+                    int end = at + 1;
+
+                    while (end < of.Count && (of[end].TypeCode == 1011 || of[end].TypeCode == 1021))
+                    {
+                        end++;
+                    }
+
+                    length = end - at;
+                    return of.GetRange(at, length);
+                }
+
+                List<DxfTypedValue> points = Frame(anew, out _, out _);
+                Frame(result, out int from, out int was);
+                result.RemoveRange(from, was);
+                result.InsertRange(from, points);
+            }
+
+            return result;
+        }
+
         /// <summary>Tags the entities of a dynamic block that have no tag of their own, as AutoCAD's Block Editor does when it saves.</summary>
         internal static void Tag(DxfBlockTableRecord block) => Graph.Tag(block);
 
@@ -2170,6 +2405,7 @@ namespace GeometryHelper.Dxf
             {
                 int next = Tagged(block.GetXDataForApplication("AcDbBlockRepETag"));
                 var untagged = new List<DxfEntity>();
+                var stale = new List<DxfEntity>();
                 var own = new HashSet<int>();
 
                 foreach (DxfEntity entity in block)
@@ -2193,7 +2429,25 @@ namespace GeometryHelper.Dxf
                     else
                     {
                         next = Math.Max(next, Tagged(tag) + 1);
+
+                        if (!HoldsHandle(tag, entity.Handle))
+                        {
+                            stale.Add(entity);
+                        }
                     }
+                }
+
+                // A tag no other entity holds that names another handle, as a copy whose source was erased in the editor: the
+                // number is kept and the handle is the entity's own, else AutoCAD 2021's AUDIT finds "XData Handle Unknown".
+                foreach (DxfEntity entity in stale)
+                {
+                    entity.XData = new[]
+                    {
+                        new DxfTypedValue(1001, "AcDbBlockRepETag"),
+                        new DxfTypedValue(1070, "1"),
+                        new DxfTypedValue(1071, Int(Tagged(entity.GetXDataForApplication("AcDbBlockRepETag")))),
+                        new DxfTypedValue(1005, entity.Handle),
+                    };
                 }
 
                 foreach (DxfEntity entity in untagged)

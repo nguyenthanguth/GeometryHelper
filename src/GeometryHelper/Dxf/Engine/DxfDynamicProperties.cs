@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -1371,6 +1372,43 @@ namespace GeometryHelper.Dxf
             }
 
             return saved;
+        }
+
+        /// <summary>
+        /// Gives the INSERTs of a dynamic block that saved a visibility state under a name it has given up the name it has
+        /// instead: the new one of a state renamed, the first state's for one deleted.
+        /// </summary>
+        /// <param name="block">The dynamic block, its visibility parameter written already.</param>
+        /// <param name="was">The name the INSERTs saved.</param>
+        /// <param name="now">The name they are given.</param>
+        internal static void Restate(DxfBlockTableRecord block, string was, string now)
+        {
+            DxfItem node = DxfDynamicBlockWriter.NodeOf(block, "BLOCKVISIBILITYPARAMETER");
+            string id = node == null ? null : Text(Section(node.Groups, "AcDbEvalExpr"), 90)?.Trim();
+
+            if (id == null)
+            {
+                return;
+            }
+
+            foreach (DxfBlockTableRecord owner in block.Item.File.Database.BlockTable)
+            {
+                foreach (DxfEntity entity in owner)
+                {
+                    if (
+                        !(entity is DxfBlockReference insert)
+                        || insert.IsErased
+                        || !DxfDatabase.SameHandle(insert.DynamicBlockTableRecord?.Handle, block.Handle)
+                        || !Saved(insert).TryGetValue(id, out DxfXrecord record)
+                        || !string.Equals(Saved(record.Data), was, StringComparison.OrdinalIgnoreCase)
+                    )
+                    {
+                        continue;
+                    }
+
+                    record.SetKept(record.Data.Select(g => g.TypeCode == 1 ? new DxfTypedValue(1, now) : g).ToList());
+                }
+            }
         }
 
         /// <summary>

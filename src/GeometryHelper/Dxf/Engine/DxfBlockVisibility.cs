@@ -265,8 +265,10 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            string was = state.Name;
             state.Name = to.Trim();
             Write(model);
+            DxfDynamicProperties.Restate(block, was, state.Name);
         }
 
         /// <summary>Takes a state out; the entities only it showed stay governed, hidden in every state that is left.</summary>
@@ -285,6 +287,7 @@ namespace GeometryHelper.Dxf
             model.States.Remove(state);
             Write(model);
             KeepFirstState(block);
+            DxfDynamicProperties.Restate(block, state.Name, model.States[0].Name);
         }
 
         /// <summary>Moves a state up or down the list by a number of places, kept within it.</summary>

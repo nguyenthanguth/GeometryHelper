@@ -1145,6 +1145,45 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Gives the INSERTs of a block that is dynamic no more the block itself again: every INSERT that places one of its
+        /// anonymous *U blocks places it, and each INSERT of it gives up the values it saved; its attributes are kept. They
+        /// follow the block from then on, as the INSERTs of a plain block do.
+        /// </summary>
+        /// <param name="block">The block, its evaluation graph taken out.</param>
+        internal static void Release(DxfBlockTableRecord block)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { block.Name };
+
+            foreach (DxfBlockTableRecord anonymous in block.GetAnonymousBlocks())
+            {
+                names.Add(anonymous.Name);
+            }
+
+            foreach (DxfBlockTableRecord owner in block.Item.File.Database.BlockTable)
+            {
+                foreach (DxfEntity entity in owner)
+                {
+                    if (!(entity is DxfBlockReference insert) || insert.IsErased || !names.Contains(insert.Name))
+                    {
+                        continue;
+                    }
+
+                    if (!string.Equals(insert.Name, block.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        insert.BlockTableRecord = block;
+                    }
+
+                    DxfDBDictionary extension = insert.ExtensionDictionary;
+
+                    if (extension != null && extension.Contains("AcDbBlockRepresentation"))
+                    {
+                        extension.Remove("AcDbBlockRepresentation");
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// Makes anew from the definitions of the block the INSERT places now the ATTRIBs whose tag an ATTDEF of the dynamic block
         /// holds locked and an action works on, as <see cref="DxfAttributeReference.SetAttributeFromBlock(GeoTransform3)"/>
         /// does, their words kept.
