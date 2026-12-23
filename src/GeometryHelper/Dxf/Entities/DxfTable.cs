@@ -3011,6 +3011,15 @@ namespace GeometryHelper.Dxf
             {
                 var marked = new bool[Groups.List.Count];
                 MarkOverrides(mask, marked);
+                int before = 0;
+
+                for (int i = From; i < ValueFrom; i++)
+                {
+                    before += marked[i] ? 1 : 0;
+                }
+
+                ValueFrom -= before;
+                ValueTo -= before;
                 To -= Groups.RemoveMarked(marked);
             }
 

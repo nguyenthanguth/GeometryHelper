@@ -241,6 +241,17 @@ namespace GeometryHelper.Dxf
             Func<string, List<Group>> fieldValue
         )
         {
+            int rotation = cell.FindIndex(g => g.Code == 145);
+
+            if (rotation > NewCellHead.Length - 1)
+            {
+                var ordered = new List<Group>(cell.GetRange(0, NewCellHead.Length - 1));
+                ordered.Add(cell[rotation]);
+                ordered.AddRange(cell.GetRange(NewCellHead.Length - 1, rotation - (NewCellHead.Length - 1)));
+                ordered.AddRange(cell.GetRange(rotation + 1, cell.Count - rotation - 1));
+                cell = ordered;
+            }
+
             if (!Has(cell, NewCellHead))
             {
                 return false;
@@ -307,7 +318,7 @@ namespace GeometryHelper.Dxf
 
             if (
                 !Value(cell, at + 1, end, out int type, text, out string whole, out List<Group> kept)
-                || (!block && field < 0 && type != 0 && type != 4 && kept == null)
+                || (!block && field < 0 && type != 0 && type != 4 && type != 512 && kept == null)
             )
             {
                 return false;
@@ -321,6 +332,20 @@ namespace GeometryHelper.Dxf
             for (int g = 0; g < 6; g++)
             {
                 made.Add(cell[g]);
+            }
+
+            // The flags of R2004 and before are a short, without the showing of the bottom (0x10000) and left (0x20000) lines: that
+            // of each is told by the flag of its lineweight (0x1000, 0x2000), which a cell that only hides the line lacks. It is
+            // given it, by block (-2), or the line is drawn again.
+            var weighed = new List<Group>(2);
+
+            for (int side = 0; side < 2; side++)
+            {
+                if ((flags & (0x10000 << side)) != 0 && (flags & (0x1000 << side)) == 0)
+                {
+                    flags |= 0x1000 << side;
+                    weighed.Add(wholeGroup(side == 0 ? 276 : 278, -2));
+                }
             }
 
             made.Add(wholeGroup(177, (short)(flags & 0xFFFF)));
@@ -349,6 +374,8 @@ namespace GeometryHelper.Dxf
                     made.Add(new Group(1, string.Empty));
                 }
             }
+
+            made.AddRange(weighed);
 
             for (int i = NewCellHead.Length; i < at; i++)
             {
@@ -381,9 +408,9 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives one cell of the old form its new form, written to <paramref name="made"/>. False where the cell has an override the
-        /// new form is not known to flag (a border's), a group that is none of those of a text or a block cell, or text in several
-        /// groups.
+        /// Gives one cell of the old form its new form, written to <paramref name="made"/>: a cell of a field keeps the field's
+        /// handle (344). False where the cell has an override the new form is not known to flag (a border's), a group that is none
+        /// of those of a text, a field or a block cell, or text in several groups.
         /// </summary>
         private bool CellUp(List<Group> cell, List<Group> made)
         {
@@ -415,8 +442,20 @@ namespace GeometryHelper.Dxf
             bool block = cell[0].Value.Trim() == "2";
             int from = OldCellHead.Length;
             string text = string.Empty;
+            string field = null;
 
-            if (!block)
+            if (!block && from < cell.Count && cell[from].Code == 344)
+            {
+                // A cell that shows a field has the field's handle where its words would stand (see CellDown). A field the
+                // drawing does not hold is none: the cell then has no words, as on the way down.
+                if (ObjectAt(cell[from].Value)?.Type == "FIELD")
+                {
+                    field = cell[from].Value;
+                }
+
+                from++;
+            }
+            else if (!block)
             {
                 // A text longer than 250 characters is cut into chunks in 3 and a last part in 1.
                 var all = new StringBuilder();
@@ -454,22 +493,30 @@ namespace GeometryHelper.Dxf
             // attribute value or without), and a cell with a border of its own on the right has it too, text or none. The top border's
             // flag has no copy four bits up (that bit is the content's), nor the cell with only a top border: 17 472 stays 17 472.
             flags &= 0xFFFF;
-            bool content = (!block && text.Length > 0) || (flags & 0x8800) != 0;
+            bool content = (!block && (text.Length > 0 || field != null)) || (flags & 0x8800) != 0;
             made.Add(Whole(91, flags | (content ? ContentBit : 0) | ((flags & 0x3000) << 4)));
             made.Add(cell[7]);
             made.Add(cell[8]);
+
+            if (field != null)
+            {
+                made.Add(new Group(344, field));
+            }
+
             made.AddRange(cell.GetRange(from, cell.Count - from));
             made.Add(Whole(92, 0));
             made.Add(new Group(301, "CELL_VALUE"));
+
+            // AutoCAD 2021 writes the value of a field cell as that of a block cell, 93 1 and 90 4, with no words.
             made.Add(
                 Whole(
                     93,
-                    block ? 1
+                    block || field != null ? 1
                         : has ? 6
                         : 7
                 )
             );
-            made.Add(Whole(90, has ? 4 : 0));
+            made.Add(Whole(90, has || field != null ? 4 : 0));
 
             if (!block && has)
             {

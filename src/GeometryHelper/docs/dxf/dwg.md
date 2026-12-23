@@ -350,7 +350,8 @@ call.
   left out of an R2018 any more (18 were, in the `Architectural`, `Civil`, `Electrical`, `Mechanical` and `Structural`
   drawings); a group of version 2 is written to a DWG of R2010 and R2007 in the first layout (see below).
   A TABLECONTENT that holds the attributes of a block or a cell's cached geometry is left out too, with its ACAD_TABLE;
-  no sample drawing has one. A table of fields and links is read: the cell of a field gives it in group 344 and the
+  no sample drawing has one (the wall tags of `A-01`, saved by AutoCAD as R2018, have their words in the ACAD_TABLE, which
+  is read and written with them). A table of fields and links is read: the cell of a field gives it in group 344 and the
   TABLECONTENT lists the fields the table owns (92 and 360), a cell linked to a data link gives the link, its rows and
   its columns (92, 340, 93, 94, 96). The five tables of AutoCAD 2021's sample drawings that hold them (`Cover Sheet`,
   `Title Sheet`, `T-01`, `Mechanical - Data Links`, `Data Extraction and Multileaders Sample`) were left out before,

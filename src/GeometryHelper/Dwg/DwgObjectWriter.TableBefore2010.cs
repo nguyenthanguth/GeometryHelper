@@ -231,6 +231,14 @@ namespace GeometryHelper.Dwg
             // The value of a cell from R2007 starts at 301; what is before it is the cell's own groups.
             int valueAt = cell.FindIndex(g => g.Key == 301);
             List<KeyValuePair<int, string>> own = valueAt < 0 ? cell : cell.GetRange(0, valueAt);
+            // And what is after it: a look the library copies to a cell, as InsertRowsAndInherit does, stands there.
+            int valueEnd = valueAt < 0 ? -1 : cell.FindIndex(valueAt, g => g.Key == 304);
+
+            if (valueEnd >= 0)
+            {
+                own.AddRange(cell.GetRange(valueEnd + 1, cell.Count - valueEnd - 1));
+            }
+
             var at = new Cursor(own);
             int type = at.Int(171, 1);
             int edges = at.Int(172);

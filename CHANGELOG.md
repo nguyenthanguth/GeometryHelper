@@ -24,6 +24,28 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** Erasing a block properties table from a dynamic block takes it off the reactors of the parameters and attribute definitions of its columns.
 
+**FIXED.** A table of a DWG edited here keeps its words and fields when AutoCAD 2021 draws it anew. Drawing the table's block again erased the MTEXT that held a cell's field (a cover sheet of 33 words was left with 3), and a DWG was saved with the content AutoCAD keeps for the table as it was read, stale after an edit. A cell's looks copied by `InsertRowsAndInherit` no longer move the words after it by a cell in an R2000 to R2018 DWG.
+
+**FIXED.** The content a DWG keeps for an edited table says what the edit left. A word turned or a block scaled keeps its turn and scale in an R2010 or later DWG, where AutoCAD drew them upright and at scale 1; a changed table saved as R2000 or R2004 keeps its cells' looks and locks; and a number, words, an alignment, a fill, a colour, a text style, a text height, a turn or a block's scale changed or taken away, saved in a DXF and then as a DWG, is no longer undone by the content kept from before; nor is an alignment or a fill taken back with `RemoveAllOverrides`. Borders changed that way still are.
+
+**FIXED.** The words a cell gives the attributes of its block are kept in an R2010 or later DWG, read and written: AutoCAD drew the table anew with the words of the block's own definition (of the 9 wall numbers of one of its samples, 1 in every cell).
+
+**FIXED.** Writing a large table with such content as a DWG takes a time that grows with its cells, not with their square: a changed table of 200 rows by 20 columns is written in 0.17 s on .NET Framework 4.8, where it took 3.4 s.
+
+**FIXED.** A table of R2007 or later stays a table in a drawing saved as R2000 or R2004 where a cell gives its looks before its turn, or its words as a general value, as AutoCAD writes them: such a table became the INSERT of its block (of the 26 tables of AutoCAD's samples, 5 stayed tables in R2000; all 26 do now).
+
+**FIXED.** A value given to a cell with lines of its own, in a table read from a DWG, is kept as the table's block is drawn: 42.5 saved as a DXF was read as 0.
+
+**FIXED.** A table of R2000 or R2004 with a field stays a table as it is saved in a later version, where it became the INSERT of its block.
+
+**FIXED.** A drawing with no TABLES section keeps its entities as it is saved as a DWG: each named an owner the drawing lacks and was left out.
+
+**FIXED.** A table of an R2000 to R2007 DWG keeps its cells' own looks and border overrides as it is saved as an R2010 or later DWG.
+
+**FIXED.** A cell of an R2010 or later DWG that overrides one property of a line is read with its table style's others, where it was given by block and lineweight -2; a line of a merged cell only set to be shown is no longer dropped.
+
+**FIXED.** A cell's hidden bottom or left line stays hidden in a DWG saved as R2000 or R2004.
+
 **FIXED.** A DWG saved here keeps the associative records of arrays, constraints and dimension associations. Path arrays and others whose edges are arcs, ellipses or splines were left out whole (of a drawing of path arrays, 8 actions and 30 dependencies), and a DWG of R2000 or R2004 lost the constraint groups, variables and dependencies of model space. A drawing with such records makes a larger DWG, and takes longer to write (the path arrays: 58 KB and 8 ms before, 112 KB and 14 ms now, .NET Framework 4.8).
 
 **FIXED.** AutoCAD 2021 opens a DWG written of a drawing with associative surfaces: the reals the manager of persistent subentity names holds for a trimmed surface were dropped or misread, and AutoCAD refused the file (`ErrorStatus` 53).
