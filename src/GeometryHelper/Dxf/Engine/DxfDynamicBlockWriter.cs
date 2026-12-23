@@ -2430,7 +2430,8 @@ namespace GeometryHelper.Dxf
                     {
                         next = Math.Max(next, Tagged(tag) + 1);
 
-                        if (!HoldsHandle(tag, entity.Handle))
+                        // AutoCAD writes a null 1005 for an attribute definition: a tag that names nothing stays.
+                        if (!HoldsHandle(tag, entity.Handle) && !HoldsHandle(tag, "0"))
                         {
                             stale.Add(entity);
                         }

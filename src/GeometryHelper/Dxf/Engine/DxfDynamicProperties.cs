@@ -1375,8 +1375,8 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives the INSERTs of a dynamic block that saved a visibility state under a name it has given up the name it has
-        /// instead: the new one of a state renamed, the first state's for one deleted.
+        /// Gives the INSERTs of a dynamic block that saved a visibility state under a name it has given up, renamed or
+        /// deleted, the first state instead, as AutoCAD 2021's BEDIT leaves them.
         /// </summary>
         /// <param name="block">The dynamic block, its visibility parameter written already.</param>
         /// <param name="was">The name the INSERTs saved.</param>
