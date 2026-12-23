@@ -65,7 +65,7 @@ namespace GeometryHelper.Dxf
                         wire.Curve?.Transformed(transform, mirrors),
                         AcisCurve.Moved(transform, wire.Point),
                         wire.IsPlanar,
-                        wire.IsPlanar && mirrors ? -normal : normal
+                        normal
                     )
                 );
             }

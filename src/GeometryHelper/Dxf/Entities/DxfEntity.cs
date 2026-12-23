@@ -843,7 +843,8 @@ namespace GeometryHelper.Dxf
         /// shear it; nothing is written then.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the entity is erased.</exception>
         /// <exception cref="NotSupportedException">Thrown for an entity whose type the library keeps as it is, a
-        /// <see cref="DxfUnknownEntity"/> (an MLINE or a REGION is moved by a transformation that scales alike).</exception>
+        /// <see cref="DxfUnknownEntity"/> (an MLINE, a REGION, a 3DSOLID, a BODY, a SURFACE, a PLANESURFACE and a NURBSURFACE
+        /// are moved by a transformation that scales alike).</exception>
         public void TransformBy(GeoTransform3 transform)
         {
             if (transform == null)
@@ -921,8 +922,8 @@ namespace GeometryHelper.Dxf
         /// MTEXT or an INSERT. The identity, to the bit, gives the entity's <see cref="Clone"/>, of any class.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the entity is erased, as AutoCAD refuses an erased object.</exception>
-        /// <exception cref="NotSupportedException">Thrown for a <see cref="DxfUnknownEntity"/> other than an MLINE or a REGION given another transformation
-        /// than the identity.</exception>
+        /// <exception cref="NotSupportedException">Thrown for a <see cref="DxfUnknownEntity"/> given another transformation than
+        /// the identity, where <see cref="TransformBy"/> refuses it.</exception>
         public DxfEntity GetTransformedCopy(GeoTransform3 transform) => TransformedCopy(transform, true);
 
         /// <summary>
