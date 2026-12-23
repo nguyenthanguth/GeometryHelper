@@ -122,7 +122,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
             to.Insert(GeoTransform3.Identity, from, false);
 
-            var copied = (DxfGroup)to.GroupDictionary.GetAt("G");
+            var copied = (DxfGroup)Assert.Single(to.GroupDictionary).Value;
             Assert.Equal(2, copied.GetAllEntityIds().Length);
         }
 

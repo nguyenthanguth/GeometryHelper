@@ -20,6 +20,9 @@ namespace GeometryHelper.Dxf
         private double _wordsLeft;
         private double _wordsRight;
 
+        // How far the halves of the stacks of ~ before the pen moved it past their widths, which the width of the line leaves out.
+        private double _overhang;
+
         // The ink from the first letter that is no space to the last, the spaces between them counted, for the height of an
         // MTEXT of a TrueType font, which leaves the spaces before and after them out; and that of the spaces since the last.
         private bool _wordsHigh;
@@ -189,7 +192,7 @@ namespace GeometryHelper.Dxf
             {
                 _wordsInked = true;
                 _wordsLeft = InkLeft;
-                _wordsRight = InkRight;
+                _wordsRight = InkRight - _overhang;
             }
 
             if (_font is DxfTrueTypeFont && glyph.HasInk)
@@ -239,11 +242,13 @@ namespace GeometryHelper.Dxf
             Dot(Advance, 0.0);
             Dot(Advance + shape.Ink, shape.Top);
             _fitLeft = _fitInked ? Math.Min(_fitLeft, Advance) : Advance;
-            _fitRight = _fitInked ? Math.Max(_fitRight, Advance + shape.Ink) : Advance + shape.Ink;
+            double reach = Advance + shape.Ink + shape.Overhang;
+            _fitRight = _fitInked ? Math.Max(_fitRight, reach) : reach;
             _fitInked = true;
             _wordsInked = true;
             _wordsLeft = InkLeft;
-            _wordsRight = InkRight;
+            _wordsRight = InkRight - _overhang;
+            _overhang += shape.Overhang;
 
             // A TrueType line is as high as the ink of its words: the stack's reaches as high as the stack does.
             if (_font is DxfTrueTypeFont)

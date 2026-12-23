@@ -92,6 +92,26 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void ALimitBelowNoughtOnAHalf_IsRoundedTowardsNought_AndAToleranceAwayFromIt()
+        {
+            DxfRotatedDimension dim = Linear(out _);
+            dim.Dimdec = 2;
+            dim.Dimtdec = 2;
+            dim.Dimlim = true;
+            dim.Dimtp = -100.375;
+            dim.Dimtm = 100.385;
+
+            Assert.Contains("\\S-0.37^-0.38;", dim.FormatMeasurement(100.0, string.Empty));
+
+            dim.Dimlim = false;
+            dim.Dimtol = true;
+            dim.Dimtp = -0.375;
+            dim.Dimtm = 0.385;
+
+            Assert.Contains("\\S-0.38^-0.39;", dim.FormatMeasurement(100.0, string.Empty));
+        }
+
+        [Fact]
         public void EngineeringLeadingSuppressionOnZeroAndWholeFeet_MatchesAutoCad2021()
         {
             DxfRotatedDimension dim = Linear(out _);

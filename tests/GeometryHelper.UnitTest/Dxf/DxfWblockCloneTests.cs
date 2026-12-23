@@ -149,23 +149,37 @@ namespace GeometryHelper.UnitTest.Dxf
             source.WblockCloneObjects(new[] { hatch, boundary }, target.ModelSpace);
             Assert.Equal(before, target.GroupDictionary.Select(e => e.Key).ToArray());
 
-            // The drawing inserted whole brings them: PLATE as PLATE_1, MIXED, all of whose entities come too, and the anonymous one.
+            // The drawing inserted whole brings them, each as an anonymous group, as AutoCAD 2021's Database.Insert does: PLATE,
+            // MIXED, all of whose entities come too, the anonymous one, and the group the drawing already had.
             DxfDatabase into = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
             var own = new DxfGroup();
             into.GroupDictionary.SetAt("PLATE", own);
             own.Append(into.ModelSpace.First());
+            int loose0 = into.GroupDictionary.Select(e => e.Value).OfType<DxfGroup>().Count(g => g.IsAnonymous);
             HashSet<DxfEntity> was = new HashSet<DxfEntity>(into.ModelSpace);
             into.Insert(GeoTransform3.Identity, source, true);
 
-            var copied = (DxfGroup)into.GroupDictionary.GetAt("PLATE_1");
-            Assert.Equal("Plate P1", copied.Description);
+            DxfGroup copied = into
+                .GroupDictionary.Select(e => e.Value)
+                .OfType<DxfGroup>()
+                .Single(g => g.Description == "Plate P1");
+            Assert.True(copied.IsAnonymous);
             Assert.False(copied.Selectable);
             Assert.Equal(2, copied.NumEntities);
             Assert.All(copied.GetAllEntityIds(), e => Assert.DoesNotContain(e, was));
-            Assert.True(into.GroupDictionary.Contains("MIXED"));
-            Assert.Single(into.GroupDictionary.Select(e => e.Value).OfType<DxfGroup>(), g => g.IsAnonymous);
+            Assert.False(into.GroupDictionary.Contains("MIXED"));
+            Assert.Equal(
+                loose0 + 4,
+                into.GroupDictionary.Select(e => e.Value).OfType<DxfGroup>().Count(g => g.IsAnonymous)
+            );
             DxfDatabase read = DxfDatabase.Parse(into.ToText());
-            Assert.Equal(2, ((DxfGroup)read.GroupDictionary.GetAt("PLATE_1")).NumEntities);
+            Assert.Equal(
+                2,
+                read.GroupDictionary.Select(e => e.Value)
+                    .OfType<DxfGroup>()
+                    .Single(g => g.Description == "Plate P1")
+                    .NumEntities
+            );
         }
 
         [Fact]

@@ -983,14 +983,7 @@ namespace GeometryHelper.Dxf
                 {
                     for (int i = 0; i + 1 < miters.Count; i++)
                     {
-                        Pieces(
-                            miters[i][k],
-                            miters[i + 1][k],
-                            mline.Vertices[i].Parameters[k],
-                            k,
-                            Line,
-                            i == 0 && !closed
-                        );
+                        Pieces(miters[i][k], miters[i + 1][k], mline.Vertices[i], k, Line);
                     }
                 }
             }
@@ -1002,7 +995,7 @@ namespace GeometryHelper.Dxf
 
                     for (int k = 0; k < count; k++)
                     {
-                        Pieces(miters[i][k], miters[i + 1][k], vertex.Parameters[k], k, Line, i == 0 && !closed);
+                        Pieces(miters[i][k], miters[i + 1][k], vertex, k, Line);
                     }
                 }
             }
@@ -1067,17 +1060,19 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The pieces of an element along a segment, from where it stands at the vertex the segment starts to where it stands at
         /// the next: the whole of it where its parameters say no more than its offset and a start of nought, else each piece from
-        /// a start to the stop after it, the last to the end, measured along the segment from where it stands.
+        /// a start to the stop after it, the last to the next vertex, measured from where it stands along the direction the vertex
+        /// keeps, as AutoCAD 2021 measures them.
         /// </summary>
         private static void Pieces(
             GeoPoint3 start,
             GeoPoint3 end,
-            List<double> parameters,
+            DxfMline.Vertex vertex,
             int element,
-            Action<GeoPoint3, GeoPoint3, int> line,
-            bool startsBefore
+            Action<GeoPoint3, GeoPoint3, int> line
         )
         {
+            List<double> parameters = vertex.Parameters[element];
+
             if (parameters.Count <= 1)
             {
                 return;
@@ -1098,16 +1093,42 @@ namespace GeometryHelper.Dxf
 
             GeoVector3 along = start.GetVectorTo(end).Multiply(1.0 / length);
 
+            // The stops are measured along the direction the vertex keeps, which a restyled MLINE may leave off the line between the two
+            // miters: the closing segment of a closed one, its first vertex moved, and an element turned inside out, the next miter
+            // behind this one. AutoCAD 2021 goes along the direction there, and the last piece still ends at the next miter.
+            var direction = new GeoVector3(vertex.Along[0], vertex.Along[1], vertex.Along[2]);
+            double unit = direction.Length;
+            bool insideOut = false;
+
+            if (unit > Tolerance.Default.EqualVector)
+            {
+                direction = direction.Multiply(1.0 / unit);
+                double reach = start.GetVectorTo(end).DotProduct(direction);
+                insideOut = reach <= 0.0;
+
+                if (insideOut || start.Add(direction.Multiply(reach)).DistanceTo(end) > Tolerance.Default.EqualPoint)
+                {
+                    along = direction;
+                    length = reach;
+                }
+            }
+
+            // The stops are taken as they stand: a first one below nought draws from before the vertex, as a restyling and MLEDIT
+            // leave it, and a stop past the next vertex draws that far.
             for (int i = 1; i < parameters.Count; i += 2)
             {
-                // The first piece of an open MLINE may start before its first vertex, as MLEDIT leaves an element that a corner joint
-                // or a tee runs back past the vertex it moved to.
-                double least = startsBefore && i == 1 ? double.NegativeInfinity : 0.0;
-                double from = Math.Max(least, Math.Min(length, parameters[i]));
-                double to = i + 1 < parameters.Count ? Math.Max(from, Math.Min(length, parameters[i + 1])) : length;
+                double from = parameters[i];
+                bool last = i + 1 >= parameters.Count;
+                double to = last ? length : Math.Max(from, parameters[i + 1]);
+
+                if (last && !insideOut && from >= length)
+                {
+                    continue;
+                }
+
                 line(
                     from == 0.0 ? start : start.Add(along.Multiply(from)),
-                    to == length ? end : start.Add(along.Multiply(to)),
+                    last ? end : start.Add(along.Multiply(to)),
                     element
                 );
             }
