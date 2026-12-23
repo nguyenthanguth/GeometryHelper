@@ -144,15 +144,20 @@ namespace GeometryHelper.UnitTest.Dwg
             );
         }
 
-        // ---- the persistent names beside a filleted surface ----
+        // ---- the persistent names beside a trimmed surface ----
 
-        [Fact]
-        public void TheRealsOfAPersistentSubentityManager_StayAmongItsNumbers()
+        [Theory]
+        [InlineData("40=-10|40=0")]
+        [InlineData("40=0|40=-5")]
+        public void TheRealsOfAPersistentSubentityManager_StayAmongItsNumbers(string reals)
         {
-            // As AutoCAD 2021's DXF gives them where surfaces were filleted with a radius of 10: two reals follow the tag 1001 and its count.
-            const string groups =
+            // As AutoCAD 2021's DXF gives them where a surface is trimmed, by a circle of radius 10 and by a line: two reals
+            // follow the tag 1001 and its count.
+            string groups =
                 "100=AcDbAssocPersSubentManager|90=2|90=3|90=0|90=2|90=4|90=1|90=2|90=7|90=8|90=1|90=1000000000"
-                + "|90=1001|90=2|40=-10|40=0|90=16|90=1|290=0";
+                + "|90=1001|90=2|"
+                + reals
+                + "|90=16|90=1|290=0";
             string text = Drawing(root => Object("ACDBASSOCPERSSUBENTMANAGER", "F001", root, groups));
 
             byte[] dwg = DwgWriter.ToDwg(text, "AC1032");
@@ -267,6 +272,75 @@ namespace GeometryHelper.UnitTest.Dwg
             );
         }
 
+        /// <summary>The bytes of the one record of vertex identifiers of a DWG, as hexadecimal digits.</summary>
+        private static string Identifiers(byte[] dwg)
+        {
+            DwgAnswerKey.Record record = Assert.Single(DwgAnswerKey.Parse(DwgReader.ToDxf(dwg)), r =>
+                r.Type == "XRECORD" && r.Groups.Any(g => g.Value.Trim() == "VERTEXIDENTIFIER")
+            );
+            return record.Groups.First(g => g.Key == 310).Value.Trim();
+        }
+
+        [Fact]
+        public void TheVertexIdentifiersOfALayoutThatIsNotCurrent_AreKeptBeforeR2010()
+        {
+            // The polyline stands in the block of a second layout, which the DXF gives in BLOCKS.
+            string text = PolylineWithIdentifiers();
+            int at = text.IndexOf("  0\nLWPOLYLINE", StringComparison.Ordinal);
+            int end = text.IndexOf("  0\nENDSEC", at, StringComparison.Ordinal);
+            string polyline = text.Substring(at, end - at);
+            text = text.Remove(at, end - at);
+            int owner = polyline.IndexOf("330\n", StringComparison.Ordinal) + 4;
+            polyline = polyline.Substring(0, owner) + "E001" + polyline.Substring(polyline.IndexOf('\n', owner));
+            at = text.IndexOf(
+                "  0\nENDTAB",
+                text.IndexOf("  2\nBLOCK_RECORD\n", StringComparison.Ordinal),
+                StringComparison.Ordinal
+            );
+            text = text.Insert(
+                at,
+                "  0\nBLOCK_RECORD\n  5\nE001\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbBlockTableRecord\n  2\n*Paper_Space0\n"
+                    + "340\n0\n 70\n0\n280\n1\n281\n0\n"
+            );
+            at = text.IndexOf(
+                "  0\nENDSEC",
+                text.IndexOf("  2\nBLOCKS\n", StringComparison.Ordinal),
+                StringComparison.Ordinal
+            );
+            text = text.Insert(
+                at,
+                "  0\nBLOCK\n  5\nE002\n330\nE001\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockBegin\n  2\n*Paper_Space0\n 70\n0\n"
+                    + " 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\n*Paper_Space0\n  1\n\n"
+                    + polyline
+                    + "  0\nENDBLK\n  5\nE003\n330\nE001\n100\nAcDbEntity\n  8\n0\n100\nAcDbBlockEnd\n"
+            );
+
+            Assert.Equal("030000000300000001000000", Identifiers(DwgWriter.ToDwg(text, "AC1015")));
+        }
+
+        [Fact]
+        public void TheVertexIdentifiersOfAPolylineEditedSince_ReplaceThoseOfTheRecord()
+        {
+            // The record a file of R2000 had, of three vertices, beside the polyline of two it is now.
+            string text = PolylineWithIdentifiers();
+            int at = text.IndexOf("102\n{ACAD_REACTORS\n330\nF001", StringComparison.Ordinal);
+            string polyline = Records(text).Single(r => r.Type == "LWPOLYLINE").Key.Split(':')[1];
+            text = text.Insert(at, "102\n{ACAD_XDICTIONARY\n360\nF002\n102\n}\n");
+            at = text.IndexOf("  0\nACDBASSOCGEOMDEPENDENCY\n  5\n", StringComparison.Ordinal);
+            text = text.Insert(
+                at,
+                Object("DICTIONARY", "F002", polyline, "100=AcDbDictionary|280=1|281=1|3=ACAD_XREC_ROUNDTRIP|360=F003")
+                    + Object(
+                        "XRECORD",
+                        "F003",
+                        "F002",
+                        "100=AcDbXrecord|280=1|102=VERTEXIDENTIFIER|310=04000000030000000200000001000000"
+                    )
+            );
+
+            Assert.Equal("030000000300000001000000", Identifiers(DwgWriter.ToDwg(text, "AC1015")));
+        }
+
         // ---- the shape file's style of a reference ----
 
         [Fact]
@@ -306,6 +380,47 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Contains("ACDBASSOCEXTRUDEDSURFACEACTIONBODY", names);
             Assert.Contains("ACDBASSOCOFFSETSURFACEACTIONBODY", names);
             Assert.Contains("ACDBASSOCACTION", names);
+        }
+
+        [Fact]
+        public void ANetworkMadeSince_HasItsNameAlone_AndTheActionsOfTheSurfacesAreSaidToBeLeftOut()
+        {
+            DxfDatabase db = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("assocsurface_AC1032")));
+            var held = (DxfDBDictionary)db.ModelSpace.ExtensionDictionary["ACAD_ASSOCNETWORK"];
+            Assert.False(held.Contains("ACAD_ASSOCNETWORK"));
+            string made = held.Add("ACAD_ASSOCNETWORK", "ACDBASSOCNETWORK", b =>
+            {
+                b.Group(100, "AcDbAssocAction");
+
+                foreach (string value in new[] { "2", "0" })
+                {
+                    b.Group(90, value);
+                }
+
+                b.Group(330, "0");
+                b.Group(360, "0");
+
+                foreach (string value in new[] { "1", "0", "0", "0", "0", "0", "0" })
+                {
+                    b.Group(90, value);
+                }
+
+                b.Group(100, "AcDbAssocNetwork");
+
+                for (int i = 0; i < 4; i++)
+                {
+                    b.Group(90, "0");
+                }
+            }).Handle;
+
+            byte[] dwg = DwgWriter.ToDwg(db, "AC1032", out IDictionary<string, int> leftOut);
+
+            Assert.Equal(1, leftOut["ACDBASSOCNETWORK"]);
+            Assert.True(leftOut.ContainsKey("ACDBASSOCEXTRUDEDSURFACEACTIONBODY"));
+            DxfDatabase back = DwgReader.Open(new MemoryStream(dwg));
+            var again = (DxfDBDictionary)back.ModelSpace.ExtensionDictionary["ACAD_ASSOCNETWORK"];
+            Assert.Equal(made, again["ACAD_ASSOCNETWORK"].Handle);
+            Assert.DoesNotContain(back.File.RawObjects, o => o.Name.StartsWith("ACDBASSOC", StringComparison.Ordinal));
         }
     }
 }

@@ -202,21 +202,21 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        // Whether the next two bits are 00, those of a BitDouble written whole.
-        private bool NextIsAWholeDouble()
+        // Whether the next bits are those of the whole number 1: the code 01 and a byte. A real of 1 has the code alone.
+        private bool NextIsAWholeOne()
         {
             long at = _data.Position;
-            bool whole = _data.Remaining > 2 && !_data.Bit() && !_data.Bit();
+            bool one = _data.Remaining > 10 && _data.Bits(2) == 1 && _data.Bits(8) == 1;
             _data.Position = at;
-            return whole;
+            return one;
         }
 
         /// <summary>
         /// An ACDBASSOCPERSSUBENTMANAGER, which AutoCAD keeps beside solids: whole numbers to the end of its data, among them
         /// the count of the identifiers given out and those identifiers, then a yes or no. AutoCAD's DXF of a drawing it opened
         /// gives them all. In the session that made the solids it gives a count of 0 and no identifiers where the two numbers
-        /// that follow them (from its version 2, R2013) are 0, and so does the reader. The manager of a filleted surface holds reals
-        /// too, the radius held negative, among the whole numbers; they come under group 40 where they stand.
+        /// that follow them (from its version 2, R2013) are 0, and so does the reader. The manager of a trimmed surface holds reals
+        /// too among the whole numbers; they come under group 40 where they stand.
         /// </summary>
         private void ReadAssocPersSubentManager()
         {
@@ -244,11 +244,12 @@ namespace GeometryHelper.Dwg
             {
                 rest.Add(_data.BitLong());
 
-                // After 1000000000, the tag 1001 and a count may come reals (a filleted surface's radius, held negative, and a
-                // second one) or whole numbers. A real's code is 00, which no small whole number is written with.
+                // After 1000000000, the tag 1001 and a count come that many reals, of a surface trimmed: -7 and 0 where a circle
+                // of radius 7 trims it, 0 and -5 where a line does. Of an offset surface of a solid whole numbers go on there, the
+                // first a 1.
                 int count = rest.Count;
 
-                if (count >= 3 && rest[count - 3] == 1000000000 && rest[count - 2] == 1001 && NextIsAWholeDouble())
+                if (count >= 3 && rest[count - 3] == 1000000000 && rest[count - 2] == 1001 && !NextIsAWholeOne())
                 {
                     var values = new double[Count(rest[count - 1])];
 

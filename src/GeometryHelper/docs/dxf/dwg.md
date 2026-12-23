@@ -632,8 +632,7 @@ as it is does, has the groups of its blocks left out as before.
 The groups, variables and dependencies of constraints and dimension associations in model or paper space are written in
 every version, R2000 and R2004 included, as AutoCAD writes them: there a parameter set to another value moves the
 geometry and an associative dimension follows it. A polyline one of them holds keeps its vertex identifiers in
-`VERTEXIDENTIFIER` in a DXF or DWG of R2000 and R2004 as well (entities of model space and the active paper space;
-those of the other paper spaces have none), and a DWG of R2010 or later takes them back from it. Arrays along lines, arcs,
+`VERTEXIDENTIFIER` in a DXF or DWG of R2000 and R2004 as well (in model space and every paper space), and a DWG of R2010 or later takes them back from it. Arrays along lines, arcs,
 ellipses, splines and polylines keep their actions in every version: drawings of arrays written as DWG of R2000 to R2018,
 from DXF and from DWG, have their items changed by `ARRAYEDIT` as in AutoCAD's own file. The history of a solid is still
 left out of a drawing read from a DXF. The 167 drawings of AutoCAD 2021's samples and of the tests, each written as R2007

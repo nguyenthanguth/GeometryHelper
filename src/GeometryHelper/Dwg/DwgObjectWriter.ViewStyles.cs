@@ -284,7 +284,7 @@ namespace GeometryHelper.Dwg
         {
             DwgGroups manager = _record.Of("AcDbAssocPersSubentManager");
 
-            // A filleted surface keeps two reals among the numbers: a file without them is refused by AutoCAD 2021
+            // A trimmed surface keeps two reals among the numbers: a file without them is refused by AutoCAD 2021
             // (ErrorStatus=53).
             foreach (KeyValuePair<int, string> group in manager.All)
             {

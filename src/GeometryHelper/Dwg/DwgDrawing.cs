@@ -839,12 +839,18 @@ namespace GeometryHelper.Dwg
             return false;
         }
 
-        // Gives a kept network back its name in the dictionary of a layout that owns it, which the DXF left out with it.
+        // Gives a kept network back its name in the dictionary of a layout that owns it, which the DXF left out with it. Not where
+        // a network made since has the name: the kept one, which nothing names then, is left out.
         private void Name(DwgRecord record, DwgRawObject raw)
         {
             DwgRecord dictionary = raw.Entry == null ? null : Find(raw.Owner);
 
-            if (dictionary == null || dictionary.Type != "DICTIONARY" || !IsOfALayout(record))
+            if (
+                dictionary == null
+                || dictionary.Type != "DICTIONARY"
+                || !IsOfALayout(record)
+                || dictionary.Body.Exists(g => g.Key == 3 && g.Value.Trim() == raw.Entry)
+            )
             {
                 return;
             }

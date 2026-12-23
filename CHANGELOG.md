@@ -8,9 +8,9 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A DWG saved here keeps the associative records of arrays, constraints and dimension associations. Path arrays and others whose edges are arcs, ellipses or splines were left out whole (of a drawing of path arrays, 8 actions and 30 dependencies), and a DWG of R2000 or R2004 lost the constraint groups, variables and dependencies of model space. A drawing with such records makes a larger DWG, and takes longer to write (the path arrays: 58 KB and 8 ms before, 112 KB and 14 ms now, .NET Framework 4.8).
 
-**FIXED.** AutoCAD 2021 opens a DWG written of a drawing with associative surfaces: the reals the manager of persistent subentity names holds for a filleted surface were dropped, and AutoCAD refused the file (`ErrorStatus` 53).
+**FIXED.** AutoCAD 2021 opens a DWG written of a drawing with associative surfaces: the reals the manager of persistent subentity names holds for a trimmed surface were dropped or misread, and AutoCAD refused the file (`ErrorStatus` 53).
 
-**FIXED.** A DWG of surfaces written again in its own version (or R2013 or R2018 for one of the two) keeps their associativity. Surfaces read from a DXF, or written in another version, still lose it, and `leftOut` names the records.
+**FIXED.** A DWG of surfaces written again in its own version (or R2013 or R2018 for one of the two) keeps their associativity. Surfaces read from a DXF, or written in another version, still lose it, and `leftOut` names the records, as it does where a network was made here since (a drawing holds one of a space).
 
 **FIXED.** A polyline that dimensions or constraints are associated with keeps its vertex identifiers in a DXF or DWG saved as R2000 or R2004, in the extended record AutoCAD keeps them in; without them AUDIT found errors in a drawing of path arrays saved back into a later version.
 
