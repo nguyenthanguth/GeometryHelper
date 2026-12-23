@@ -26,10 +26,17 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                DxfTextLine line = Words(Height, WidthFactor, out _, out _, out bool verticalStyle);
+                DxfTextLine line = Words(Height, WidthFactor, out _, out _, out bool verticalStyle, FittedWords);
                 return line == null ? base.GeometricExtents : ExtentsOf(line, verticalStyle);
             }
         }
+
+        // The words a text is fitted, aligned and boxed by. An attribute definition in model space or paper space is drawn as
+        // its tag, and AutoCAD 2021 measures that, a constant one too; one in a block it measures by its default value, as an
+        // INSERT draws a constant one: MC of "M1" tagged MID in txt.shx 5 high at 20 stands at 14.17 in model space and at
+        // 16.67 once -BLOCK has taken it, one that holds a field no differently. A copy in no file is measured as its original.
+        private string FittedWords =>
+            this is DxfAttributeDefinition { PlacedInSpace: true } definition ? definition.Tag : TextString;
 
         /// <summary>
         /// The box the words <paramref name="line"/> holds fill as the text stands, as <see cref="GeometricExtents"/> gives it:
@@ -80,6 +87,9 @@ namespace GeometryHelper.Dxf
             return new GeoAabb3(new GeoPoint3(minX, minY, minZ), new GeoPoint3(maxX, maxY, maxZ));
         }
 
+        /// <summary>Whether the text has fonts to be measured by: its drawing's, or those of the drawing it was copied from.</summary>
+        private protected bool HasFonts => DrawingFonts != null;
+
         /// <summary>The font resolver of the drawing holding this text (or the drawing it was copied from).</summary>
         private DxfFonts DrawingFonts => (IsResident ? Item.File : Item.File.Origin)?.Database?.Fonts;
 
@@ -125,7 +135,8 @@ namespace GeometryHelper.Dxf
             double widthFactor,
             out DxfFont font,
             out DxfFonts.Big big,
-            out bool verticalStyle
+            out bool verticalStyle,
+            string text = null
         )
         {
             font = null;
@@ -154,7 +165,7 @@ namespace GeometryHelper.Dxf
             double slant = verticalStyle ? Math.Tan(Oblique) : 0.0;
             return font == null
                 ? null
-                : DxfFonts.Text(font, big, TextString, height, widthFactor, verticalStyle, slant);
+                : DxfFonts.Text(font, big, text ?? TextString, height, widthFactor, verticalStyle, slant);
         }
 
         /// <summary>
@@ -168,19 +179,22 @@ namespace GeometryHelper.Dxf
         /// so too, by its own second point, height, turn and horizontal mode. An aligned text (72 of 3) is given the height,
         /// and a fitted one (5) the width factor, its two points apart over the box's right gives the one it has.
         /// </summary>
-        internal void Realign()
+        // A copy in no file is placed only where the library asks, measured in the fonts of the drawing it was copied from.
+        internal void Realign(bool inNoFile = false)
         {
-            if (_realigning || !IsResident || Item.File.Database?.Fonts == null)
+            if (_realigning || (!IsResident && !inNoFile) || DrawingFonts == null)
             {
                 return;
             }
 
+            string text = FittedWords;
             DxfTextLine words = Words(
                 Height,
                 WidthFactor,
                 out DxfFont font,
                 out DxfFonts.Big big,
-                out bool verticalStyle
+                out bool verticalStyle,
+                text
             );
 
             if (words == null)
@@ -201,11 +215,10 @@ namespace GeometryHelper.Dxf
 
                 if ((horizontal == 3 || horizontal == 5) && vertical == 0)
                 {
-                    Fit(font, big, horizontal, height, widthFactor, first, second, verticalStyle);
+                    Fit(font, big, text, horizontal, height, widthFactor, first, second, verticalStyle);
                     return;
                 }
 
-                string text = TextString;
                 double[] placed = Placed(
                     font,
                     big,
@@ -657,6 +670,7 @@ namespace GeometryHelper.Dxf
         private void Fit(
             DxfFont font,
             DxfFonts.Big big,
+            string text,
             int horizontal,
             double height,
             double widthFactor,
@@ -670,7 +684,7 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            DxfTextLine line = DxfFonts.Text(font, big, TextString, height, widthFactor, verticalStyle);
+            DxfTextLine line = DxfFonts.Text(font, big, text, height, widthFactor, verticalStyle);
             double apart = Math.Sqrt(
                 ((second.X - first.X) * (second.X - first.X)) + ((second.Y - first.Y) * (second.Y - first.Y))
             );

@@ -931,7 +931,7 @@ namespace GeometryHelper.Dxf
         /// <see cref="TransformBy"/> moves them, for the copies the library places itself: an INSERT's parts, a drawing inserted.
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when the transformation is null.</exception>
-        internal DxfEntity TransformedCopy(GeoTransform3 transform, bool shownAlone)
+        internal DxfEntity TransformedCopy(GeoTransform3 transform, bool shownAlone, bool? intoSpace = null)
         {
             if (transform == null)
             {
@@ -939,6 +939,14 @@ namespace GeometryHelper.Dxf
             }
 
             DxfEntity copy = Copy();
+
+            // Where the caller knows the kind of owner the copy goes into, an attribute definition is placed for it first.
+            DxfAttributeDefinition placed =
+                intoSpace is bool space
+                && copy is DxfAttributeDefinition definition
+                && definition.PlaceBeforeMoving(space)
+                    ? definition
+                    : null;
 
             if (!DxfOcsTransform.IsIdentity(transform))
             {
@@ -950,6 +958,13 @@ namespace GeometryHelper.Dxf
                 {
                     copy.TransformBy(transform);
                 }
+            }
+
+            // One held by its middle is placed again where it then stands: AutoCAD 2021 explodes such a one (72 of 4) through a
+            // mirror with its first point about the second mirrored, not where the mirror takes the first.
+            if (placed?.HorizontalMode == DxfTextHorizontalMode.TextMid)
+            {
+                placed.Realign(true);
             }
 
             return copy;

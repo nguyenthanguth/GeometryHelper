@@ -360,6 +360,46 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void ASolidWhoseHistoryWasLeftOut_IsSavedWithNoHistory()
+        {
+            // A DWG keeps the history of a 3DSOLID (ACSH_HISTORY_CLASS), which the DXF of it lacks: AutoCAD 2021 took a solid
+            // that still named it out of its block on EXPLODE and gave nothing, and reads 350 of 0 as it reads its own.
+            string text = Drawing();
+            string solids = Solid("300", "F001") + Solid("301", "1F0") + Solid("302", "F004") + Solid("303", "0");
+            text = text.Replace("2\nENTITIES\n", "2\nENTITIES\n" + solids);
+            DxfDatabase db = DxfDatabase.Parse(text);
+            db.File.SetSkippedHandles(Skipped);
+
+            AssertHistories(db, "untouched");
+
+            db.ModelSpace.First(e => e.Handle == "300").Color = DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2);
+            AssertHistories(db, "after an edit");
+
+            void AssertHistories(DxfDatabase drawing, string step)
+            {
+                string saved = Normal(Encoding.UTF8.GetString(SavedByDatabase(drawing)));
+                Assert.Equal(saved, Saved(drawing.File, Skipped));
+                Assert.Equal(saved, Normal(drawing.File.ToTextWithoutSkipped(Skipped)));
+                string[] histories = saved
+                    .Split(new[] { "100\nAcDb3dSolid\n350\n" }, StringSplitOptions.None)
+                    .Skip(1)
+                    .Select(part => part.Substring(0, part.IndexOf('\n')))
+                    .ToArray();
+                Assert.True(
+                    histories.SequenceEqual(new[] { "0", "1F0", "F004", "0" }),
+                    step + ": " + string.Join(" ", histories)
+                );
+            }
+        }
+
+        private static string Solid(string handle, string history) =>
+            "0\n3DSOLID\n5\n"
+            + handle
+            + "\n330\n1F\n100\nAcDbEntity\n8\n0\n100\nAcDbModelerGeometry\n290\n1\n100\nAcDb3dSolid\n350\n"
+            + history
+            + "\n";
+
+        [Fact]
         public void SkippedHandlesSetAgain_AreTheOnesTheNextSaveLeavesOut()
         {
             DxfDatabase db = DxfDatabase.Parse(Drawing());

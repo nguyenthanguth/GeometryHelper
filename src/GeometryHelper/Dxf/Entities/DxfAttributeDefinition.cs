@@ -104,7 +104,17 @@ namespace GeometryHelper.Dxf
         public string Tag
         {
             get => TagValue;
-            set => SetTag(value);
+            set
+            {
+                string was = TagValue;
+                SetTag(value);
+
+                // In a space it is drawn as its tag and fitted by it: a new tag places it again, as AutoCAD 2021 places it.
+                if (!string.Equals(was, value, StringComparison.Ordinal))
+                {
+                    Realign();
+                }
+            }
         }
 
         /// <summary>Gets or sets what an INSERT of the block is asked for the attribute (group 3), as AutoCAD's <c>Prompt</c>; empty where the record gives none.</summary>
@@ -234,6 +244,36 @@ namespace GeometryHelper.Dxf
 
             base.Appending(owner);
         }
+
+        /// <inheritdoc/>
+        private protected override void Copied(DxfEntity original)
+        {
+            base.Copied(original);
+            var source = (DxfAttributeDefinition)original;
+            Item.PlacedInSpace = source.PlacedInSpace;
+        }
+
+        // Whether it is placed as a definition of model space or paper space is; a copy in no file, as its original was.
+        internal bool? PlacedInSpace => Owner is DxfBlockTableRecord owner ? owner.IsLayout : Item.PlacedInSpace;
+
+        // Places a copy in no file for the kind of owner it is to go into, before a transformation moves it: a mirror turns
+        // a text over by the points its words give it, so AutoCAD 2021's place for one comes of placing it first and mirroring
+        // after. An annotative one is left for AppendEntity, which places its contexts too; so is one with no fonts to measure by.
+        internal bool PlaceBeforeMoving(bool space)
+        {
+            if (PlacedInSpace == space || Item.CopiedContexts != null || !HasFonts)
+            {
+                return false;
+            }
+
+            Item.PlacedInSpace = space;
+            Realign(true);
+            return true;
+        }
+
+        // Whether this copy in no file was placed for the other kind of owner than the one given, and so is to be placed again.
+        internal bool CrossesTo(DxfBlockTableRecord owner) =>
+            Item.PlacedInSpace is bool space && owner != null && space != owner.IsLayout;
 
         /// <inheritdoc/>
         private protected override IReadOnlyList<int> GroupOrder => Order;

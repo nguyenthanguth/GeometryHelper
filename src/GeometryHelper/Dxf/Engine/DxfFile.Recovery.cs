@@ -539,15 +539,19 @@ namespace GeometryHelper.Dxf
 
         private readonly struct ByteRange
         {
-            internal ByteRange(int start, int end)
+            internal ByteRange(int start, int end, bool zero = false)
             {
                 Start = start;
                 End = end;
+                Zero = zero;
             }
 
             internal int Start { get; }
 
             internal int End { get; }
+
+            /// <summary>Whether a 0, the handle of nothing, is written where the bytes left out stood.</summary>
+            internal bool Zero { get; }
         }
 
         /// <summary>
@@ -988,16 +992,19 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Finds the exact byte ranges of pairs to omit from <paramref name="record"/>: paired dictionary entries
         /// (name 3 + pointer 350/360) in OBJECTS and <c>330</c> reactor entries inside <c>{ACAD_REACTORS</c> (plus the
-        /// opening and closing 102 lines when emptied) pointing at handles in <paramref name="absent"/>. Stops at group
+        /// opening and closing 102 lines when emptied) pointing at handles in <paramref name="absent"/>, and the value of the
+        /// history pointer (350) of a 3DSOLID that names one, which is written as 0: AutoCAD reads no solid without the group,
+        /// and EXPLODE of a block gave nothing for one that named a history the file lacked. Stops at group
         /// 1001 so extended data (including 1005 handles) is never altered.
         /// </summary>
         private bool CollectSkippedDrops(Rec record, bool inObjects, HashSet<ulong> absent, ref List<ByteRange> drops)
         {
             bool isDict = inObjects && IsDictionaryRecord(record);
             bool isGroup = inObjects && record.Type == "GROUP";
+            bool isSolid = record.Type == "3DSOLID";
             bool hasReactors = ContainsAcadReactors(record.Bytes, record.Start, record.End);
 
-            if (!isDict && !isGroup && !hasReactors)
+            if (!isDict && !isGroup && !isSolid && !hasReactors)
             {
                 return false;
             }
@@ -1110,6 +1117,24 @@ namespace GeometryHelper.Dxf
                     (drops ?? (drops = new List<ByteRange>())).Add(new ByteRange(pairStart, pairEnd));
                 }
 
+                if (isSolid)
+                {
+                    if (code == 100)
+                    {
+                        own = ValueIs(record, new Pair(code, pairStart, valueStart, valueEnd, pairEnd), "AcDb3dSolid");
+                    }
+                    else if (
+                        own
+                        && code == 350
+                        && TryHex(bytes, valueStart, valueEnd, out ulong history)
+                        && history != 0
+                        && absent.Contains(history)
+                    )
+                    {
+                        (drops ?? (drops = new List<ByteRange>())).Add(new ByteRange(valueStart, valueEnd, true));
+                    }
+                }
+
                 if (isDict)
                 {
                     if (code == 100)
@@ -1163,6 +1188,8 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
+        private static readonly byte[] NoHandle = { (byte)'0' };
+
         private static void EmitWithoutDrops(Rec record, List<ByteRange> drops, Action<byte[], int, int> take)
         {
             int pos = record.Start;
@@ -1174,6 +1201,11 @@ namespace GeometryHelper.Dxf
                 if (drop.Start > pos)
                 {
                     take(record.Bytes, pos, drop.Start - pos);
+                }
+
+                if (drop.Zero)
+                {
+                    take(NoHandle, 0, NoHandle.Length);
                 }
 
                 if (drop.End > pos)

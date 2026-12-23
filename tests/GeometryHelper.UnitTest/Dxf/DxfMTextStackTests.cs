@@ -159,6 +159,28 @@ namespace GeometryHelper.UnitTest.Dxf
             });
 
         [Fact]
+        public void AStackLinedUpAtItsSeparators_BreaksTheLinesAsAToleranceStackDoes() =>
+            InFolder(folder =>
+            {
+                // AutoCAD 2021 breaks the lines of an MTEXT of ~ stacks as if their halves had not moved: as the same words with
+                // ^ in place of ~. break.
+                const string Words1 = "AA BB \\S111.1~.1.111; CC DD \\S2~.111.1; EE";
+                string twin = Words1.Replace("~.", "^");
+
+                List<double> Baselines(string contents, double width)
+                {
+                    DxfMText mtext = Words(Drawing(folder), contents, 6);
+                    mtext.Width = width;
+                    return mtext.Explode().Cast<DxfDBText>().Select(t => Math.Round(t.Position.Y, 6)).ToList();
+                }
+
+                for (double width = 10; width <= 200; width += 0.25)
+                {
+                    Assert.Equal(Baselines(twin, width), Baselines(Words1, width));
+                }
+            });
+
+        [Fact]
         public void AStackWithABar_IsTheNumeratorABarAndTheDenominator_EachTheHeightOfTheLetters()
         {
             InFolder(folder =>
