@@ -2548,6 +2548,38 @@ namespace GeometryHelper.Dxf
             internal IEnumerable<int> Ids => _nodes.ConvertAll(n => n[1]);
 
             /// <summary>Gives the nodes copied the edges among the nodes they are copies of, by ids.</summary>
+            /// <summary>
+            /// The edges of an action given to its copy, the other end the copy of a parameter where
+            /// <paramref name="nodes"/> names one.
+            /// </summary>
+            internal void CopyEdgesOf(int action, int copy, IReadOnlyDictionary<int, int> nodes)
+            {
+                int count = _edges.Count;
+
+                for (int k = 0; k < count; k++)
+                {
+                    int[] edge = _edges[k];
+                    int from = _nodes[edge[2]][1],
+                        to = _nodes[edge[3]][1];
+
+                    if (from != action && to != action)
+                    {
+                        continue;
+                    }
+
+                    Link(
+                        from == action ? copy
+                            : nodes.TryGetValue(from, out int of) ? of
+                            : from,
+                        to == action ? copy
+                            : nodes.TryGetValue(to, out int at) ? at
+                            : to,
+                        edge[1]
+                    );
+                    _edges[_edges.Count - 1][0] = edge[0];
+                }
+            }
+
             internal void CopyEdges(Dictionary<int, int> copies)
             {
                 int count = _edges.Count;

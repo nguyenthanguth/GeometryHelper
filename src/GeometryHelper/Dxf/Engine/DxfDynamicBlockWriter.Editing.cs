@@ -469,7 +469,7 @@ namespace GeometryHelper.Dxf
 
                 if (source == parameter.Node)
                 {
-                    name = graph.FreeName(parameter.Name);
+                    name = graph.FreeName(Stem(parameter.Name));
                 }
 
                 string marker = null;
@@ -527,10 +527,12 @@ namespace GeometryHelper.Dxf
             for (int which = 0; which < element.Labels.Count; which++)
             {
                 string label = element.Labels[which];
+                // Distance1 copied is Distance2, not Distance11.
+                string stem = label.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
 
                 for (int i = 1; !DxfBlockAuthoring.IsFreeLabel(block, element, which, label); i++)
                 {
-                    label = element.Labels[which] + i.ToString(CultureInfo.InvariantCulture);
+                    label = stem + i.ToString(CultureInfo.InvariantCulture);
                 }
 
                 if (label != element.Labels[which])
@@ -542,6 +544,147 @@ namespace GeometryHelper.Dxf
 
             Move(element, by);
             return made;
+        }
+
+        // Distance1 copied is Distance2 and Stretch1 is Stretch2, not Distance11 and Stretch11.
+        private static string Stem(string name) => name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+
+        /// <summary>
+        /// Copies an action under the next free name, as AutoCAD's COPY: it follows the copy of its parameter where
+        /// <paramref name="nodes"/> names one, else the same parameter, and works on the copies of its objects that
+        /// <paramref name="entities"/> names, else the same objects. Its bar is moved by the vector; its stretch frame too where
+        /// its parameter was copied with it.
+        /// </summary>
+        /// <param name="action">The action.</param>
+        /// <param name="by">How far the copy's bar stands from the action's.</param>
+        /// <param name="nodes">The node ids of the parameters copied, each to its copy's.</param>
+        /// <param name="entities">The handles of the objects copied, each to its copy's.</param>
+        /// <returns>The id of the new action's node.</returns>
+        /// <exception cref="ArgumentException">Thrown when the element is a parameter, a lookup action or a kind unknown.</exception>
+        internal static int CopyAction(
+            DxfBlockElement action,
+            GeoVector3 by,
+            IReadOnlyDictionary<int, int> nodes,
+            IReadOnlyDictionary<string, string> entities
+        )
+        {
+            Guard.Argument(
+                !action.IsParameter
+                    && action.Kind != DxfBlockElementKind.LookupAction
+                    && action.Kind != DxfBlockElementKind.OtherAction,
+                nameof(action),
+                "A " + action.Kind + " is not copied."
+            );
+            DxfBlockTableRecord block = action.Block;
+            Graph graph = Graph.Of(block);
+            DxfFile file = graph.File;
+            DxfItem item = file.ObjectItem(graph.HandleOf(action.Node));
+            List<DxfTypedValue> groups = file.TailOf(item, 0);
+            int id = graph.NextId;
+            string name = graph.FreeName(Stem(action.Name));
+            bool follows = nodes.ContainsKey(action.ParameterNode);
+            string marker = null;
+            DxfItem copy = file.AddObject(item.Type, null, b =>
+            {
+                for (int i = 0; i < groups.Count && groups[i].TypeCode != 1001; i++)
+                {
+                    int code = groups[i].TypeCode;
+                    string value = groups[i].Value;
+
+                    // The copy is given a handle of its own.
+                    if (code == 5)
+                    {
+                        continue;
+                    }
+
+                    bool acting = marker != null && marker.EndsWith("Action", StringComparison.Ordinal);
+
+                    if (code == 100)
+                    {
+                        marker = value?.Trim();
+                    }
+                    else if (marker == "AcDbEvalExpr" && code == 90)
+                    {
+                        value = Int(id);
+                    }
+                    else if (marker == "AcDbBlockElement" && code == 300)
+                    {
+                        value = name;
+                    }
+                    else if (
+                        // A connection is the node of its parameter followed by the name of what is read of it.
+                        acting
+                        && code >= 92
+                        && code <= 97
+                        && i + 1 < groups.Count
+                        && groups[i + 1].TypeCode >= 301
+                        && groups[i + 1].TypeCode <= 309
+                        && int.TryParse(value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int node)
+                        && nodes.TryGetValue(node, out int copied)
+                    )
+                    {
+                        value = Int(copied);
+                    }
+                    else if (acting && code >= 330 && code <= 333 && entities.TryGetValue(value.Trim(), out string of))
+                    {
+                        value = of;
+                    }
+
+                    b.Group(code, value);
+                }
+            });
+
+            if (action.At.HasValue)
+            {
+                Shift(copy, "AcDbBlockAction", by, 1010);
+
+                if (DxfDBObject.OfObject(item).GetXDataForApplication("ACAUTHENVIRON") != null)
+                {
+                    Environ(copy, action.At.Value + by);
+                }
+            }
+
+            if (follows)
+            {
+                ShiftAll(copy, "AcDbBlockStretchAction", by, 1011);
+                ShiftAll(copy, "AcDbBlockPolarStretchAction", by, 1011);
+            }
+
+            graph.Add(id, copy.Handle);
+            graph.CopyEdgesOf(action.Node, id, nodes);
+            graph.Write();
+            return id;
+        }
+
+        /// <summary>Moves a stretch's frame with it, for a stretch moved together with its parameter; nothing for another action.</summary>
+        internal static void MoveFrame(DxfBlockElement action, GeoVector3 by)
+        {
+            ShiftAll(action.Item, "AcDbBlockStretchAction", by, 1011);
+            ShiftAll(action.Item, "AcDbBlockPolarStretchAction", by, 1011);
+        }
+
+        // Every point of a code in a subclass, as the corners of a stretch frame.
+        private static void ShiftAll(DxfItem item, string marker, GeoVector3 by, int code)
+        {
+            List<DxfTypedValue> groups = item.File.TailOf(item, 0);
+            int start = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == marker);
+
+            for (int i = start + 1; start >= 0 && i < groups.Count && groups[i].TypeCode != 100; i++)
+            {
+                double offset =
+                    groups[i].TypeCode == code ? by.X
+                    : groups[i].TypeCode == code + 10 ? by.Y
+                    : 0.0;
+
+                if (offset != 0.0)
+                {
+                    item.File.SetValueAt(
+                        item,
+                        i,
+                        Real(double.Parse(groups[i].Value.Trim(), CultureInfo.InvariantCulture) + offset)
+                    );
+                }
+            }
         }
 
         /// <summary>Whether a group of a code in a subclass names a node of the graph.</summary>

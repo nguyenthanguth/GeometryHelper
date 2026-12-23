@@ -342,20 +342,23 @@ namespace GeometryHelper.UnitTest.Dxf
 
         /// <summary>A state that still listed the grip taken out made AutoCAD 2021 read no property of the DXF.</summary>
         [Fact]
-        public void TheGripOfAVisibilityParameterTakenOut_IsListedByNoState()
+        public void AGripTakenOut_IsListedByNoVisibilityState()
         {
             DxfDatabase db = Panel(out DxfBlockTableRecord block);
             DxfEntity[] entities = block.ToArray();
+            // A parameter made before the visibility one: its grip is among what each state lists.
+            block.AddLinearParameter("Span", null, new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0), -20, null);
             block.AddVisibilityParameter(
                 "Kind",
                 null,
                 new GeoPoint3(60, 80, 0),
                 new[] { new DxfBlockVisibilityState("One", entities), new DxfBlockVisibilityState("Two", entities) }
             );
-            DxfBlockElement kind = Element(block, DxfBlockElementKind.Visibility);
-            string grip = DxfDynamicBlockWriter.GripsOf(kind).Single().Item.Handle;
+            DxfBlockElement span = Element(block, DxfBlockElementKind.Linear);
+            string grip = DxfDynamicBlockWriter.GripsOf(span).First().Item.Handle;
+            Assert.Contains(Element(block, DxfBlockElementKind.Visibility).Item.Groups, g => g.Value.Trim() == grip);
 
-            DxfDynamicBlockWriter.SetGripCount(kind, 0);
+            DxfDynamicBlockWriter.SetGripCount(span, 0);
 
             Assert.DoesNotContain(Element(block, DxfBlockElementKind.Visibility).Item.Groups, g =>
                 (g.TypeCode == 333 || g.TypeCode == 332) && g.Value.Trim() == grip

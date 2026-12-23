@@ -83,11 +83,7 @@ namespace GeometryHelper.Dxf
 
             DxfBlockTableRecord block = parameter.Block;
 
-            if (
-                DxfBlockAuthoring
-                    .Elements(block)
-                    .Any(e => e.Kind == DxfBlockElementKind.LookupAction && e.Node == LookupActionOf(parameter.Item))
-            )
+            if (LookupActionHeld(parameter))
             {
                 throw new ArgumentException(
                     "The lookup parameter " + parameter.Name + " has a lookup action already.",
@@ -114,6 +110,15 @@ namespace GeometryHelper.Dxf
             graph.Write();
             DxfBlockAuthoring.SetLookupAction(parameter, id);
             graph.File.AddClass("BLOCKLOOKUPACTION", "AcDbBlockLookupAction", 1153);
+        }
+
+        /// <summary>Whether a lookup parameter has a lookup action, which <see cref="AddLookupAction"/> would refuse.</summary>
+        internal static bool LookupActionHeld(DxfBlockElement parameter)
+        {
+            int action = LookupActionOf(parameter.Item);
+            return DxfBlockAuthoring
+                .Elements(parameter.Block)
+                .Any(e => e.Kind == DxfBlockElementKind.LookupAction && e.Node == action);
         }
 
         private static int LookupActionOf(DxfItem parameter) =>
