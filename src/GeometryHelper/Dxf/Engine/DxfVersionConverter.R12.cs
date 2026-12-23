@@ -233,7 +233,7 @@ namespace GeometryHelper.Dxf
             ["SEQEND"] = Codes(R12Common),
             ["DIMENSION"] = Codes(
                 R12Common,
-                "1 2 10 20 30 11 21 31 12 22 32 13 23 33 14 24 34 15 25 35 16 26 36 40 50 51 52 53 70"
+                "1 2 3 10 20 30 11 21 31 12 22 32 13 23 33 14 24 34 15 25 35 16 26 36 40 50 51 52 53 70"
             ),
             ["BLOCK"] = Codes("8 2 70 10 20 30 3 1 67 62"),
             ["ENDBLK"] = Codes(R12Common),
@@ -287,7 +287,7 @@ namespace GeometryHelper.Dxf
             || code == 6
             || code == 7
             || (code == 2 && type != "SHAPE" && type != "ATTDEF" && type != "ATTRIB")
-            || (code == 3 && type == "BLOCK");
+            || (code == 3 && (type == "BLOCK" || type == "DIMENSION"));
 
         /// <summary>The longest name of a symbol R12 holds, as AutoCAD 2021 cuts it.</summary>
         private const int R12NameLength = 26;
@@ -438,7 +438,7 @@ namespace GeometryHelper.Dxf
                 ? unique
                 : CleanedR12Name(name, kind);
 
-        /// <summary>The kind of symbol a group names in a record: LAYER for 8, LTYPE for 6, STYLE for 7 (BLOCK for 5, 6 and 7 of a DIMSTYLE), and for 2 and 3 that of the record; null for none.</summary>
+        /// <summary>The kind of symbol a group names in a record: LAYER for 8, LTYPE for 6, STYLE for 7 (BLOCK for 5, 6 and 7 of a DIMSTYLE), and for 2 and 3 that of the record (DIMSTYLE for 3 of a DIMENSION, whose 2 names its block); null for none.</summary>
         private static string NameKind(string type, int code)
         {
             switch (code)
@@ -454,6 +454,11 @@ namespace GeometryHelper.Dxf
                         : "STYLE";
                 case 2:
                 case 3:
+                    if (code == 3 && type == "DIMENSION")
+                    {
+                        return "DIMSTYLE";
+                    }
+
                     switch (type)
                     {
                         case "LAYER":
@@ -1889,7 +1894,16 @@ namespace GeometryHelper.Dxf
             made.Groups.Add(Whole(1070, (status >> 8) & 1));
             made.Groups.Add(Whole(1070, (status >> 9) & 1));
             made.Groups.Add(Whole(1070, (status >> 10) & 1));
-            made.Groups.Add(Whole(1070, 0));
+
+            // The isopair: 1 the top (0x1000 of the status), 2 the right (0x2000), else the left.
+            made.Groups.Add(
+                Whole(
+                    1070,
+                    (status & 0x1000) != 0 ? 1
+                        : (status & 0x2000) != 0 ? 2
+                        : 0
+                )
+            );
 
             foreach (int code in new[] { 50, 13, 23, 14, 24, 15, 25 })
             {
@@ -1898,7 +1912,8 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            made.Groups.Add(Whole(1070, 0));
+            // Whether the hidden lines are left out of a plot (0x800 of the status).
+            made.Groups.Add(Whole(1070, (status >> 11) & 1));
             made.Groups.Add(new Group(1002, "{"));
 
             foreach (Group frozen in source.Groups.Where(g => g.Code == 331 || g.Code == 341))

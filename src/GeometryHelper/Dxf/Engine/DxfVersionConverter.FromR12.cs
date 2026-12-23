@@ -1633,7 +1633,7 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                // 1070: the version, then mode, circle zoom, fast zoom, icon, snap, grid, snap style, isopair, hidden.
+                // 1070: the version, then mode, circle zoom, fast zoom, icon, snap, grid, snap style, isopair, hidden plot.
                 // 1040: twist, height, centre x and y, lens, front, back, snap angle, snap base, snap and grid spacing.
                 if (points.Count >= 6 && reals.Count >= 14 && wholes.Count >= 9)
                 {
@@ -1676,7 +1676,13 @@ namespace GeometryHelper.Dxf
                         | (((icon >> 1) & 1) << 6)
                         | ((wholes[5] & 1) << 8)
                         | ((wholes[6] & 1) << 9)
-                        | ((wholes[7] & 1) << 10);
+                        | ((wholes[7] & 1) << 10)
+                        | (
+                            wholes[8] == 1 ? 0x1000
+                            : wholes[8] == 2 ? 0x2000
+                            : 0
+                        )
+                        | (wholes.Count > 9 ? (wholes[9] & 1) << 11 : 0);
                     Add(90, status.ToString(CultureInfo.InvariantCulture));
                     Add(1, string.Empty);
                     Add(281, "0");
@@ -1698,7 +1704,50 @@ namespace GeometryHelper.Dxf
                 }
 
                 Data(source, made);
+
+                // The view stands in the groups now. Left in the extended data, it is what AutoCAD 2021 writes back into R12,
+                // whatever was changed in the groups since.
+                if (view && points.Count >= 6 && reals.Count >= 14 && wholes.Count >= 9)
+                {
+                    RemoveView(groups);
+                }
+
                 return made;
+            }
+
+            // Takes the view out of the extended data of ACAD: its MVIEW and the braces after it, and the application's name
+            // where no other data of it is left.
+            private static void RemoveView(List<Group> groups)
+            {
+                int start = groups.FindIndex(g => g.Code == 1000 && g.Value == "MVIEW");
+
+                if (start < 0)
+                {
+                    return;
+                }
+
+                int end = start + 1;
+
+                for (int depth = 0; end < groups.Count && groups[end].Code != 1001; end++)
+                {
+                    if (groups[end].Code == 1002)
+                    {
+                        depth += groups[end].Value.Trim() == "{" ? 1 : -1;
+
+                        if (depth == 0)
+                        {
+                            end++;
+                            break;
+                        }
+                    }
+                }
+
+                groups.RemoveRange(start, end - start);
+
+                if (groups[start - 1].Code == 1001 && (start == groups.Count || groups[start].Code == 1001))
+                {
+                    groups.RemoveAt(start - 1);
+                }
             }
 
             #endregion

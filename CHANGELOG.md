@@ -6,6 +6,16 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A drawing saved as R12 (AC1009) keeps the dimension style of each dimension (group 3), under the name its table has there (`My style` as `MY_STYLE`), where every dimension came back in `STANDARD`. AutoCAD 2021's own export leaves the name out of many dimensions and reads them as `STANDARD`.
+
+**FIXED.** A viewport of R12 brought to a later version (`ConvertR12`) keeps its view in its groups alone: the extended data of ACAD MVIEW is taken out, which AutoCAD 2021 wrote back into R12 in the place of a view changed since. Its isometric pair and its hidden-line plot go up into group 90 and down again.
+
+**FIXED.** A drawing saved as DWG keeps the vertical alignment (73) of a TEXT of R12, which was written on the baseline.
+
+**FIXED.** Extended data that names a layer (1003) the drawing has not, set or brought by a copy, adds the layer: AutoCAD 2021 discards a drawing without it.
+
+**FIXED.** An entity added to a drawing of R12 that has a `$HANDSEED`, no `$HANDLING` and no entity yet is given a handle: AutoCAD 2021 discards the drawing otherwise.
+
 **FIXED.** A drawing of R12 moved, turned or scaled, or saved as DWG, keeps the y and z of the positions of its extended data: the numbers R12 writes before them, which count for nothing, were taken for them.
 
 **FIXED.** A drawing saved as R12 (AC1009) with a dimension that has no picture block or no text middle point (one made in code with no `TextPosition`) opens in AutoCAD 2021, which refused it ("Required group 2 not supplied", "Required group 11 not supplied"). A dimension with no picture is given an empty `*D` block, so it shows nothing until it is drawn anew, and `Save` says how many there were; for a dynamic constraint, which shows none either, that is what AutoCAD's own export does. A dimension with no text point is given the point 0,0,0.

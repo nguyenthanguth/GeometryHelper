@@ -74,6 +74,9 @@ namespace GeometryHelper.Dxf
         private ulong _seed;
         private ulong _mostHandle;
 
+        // Whether a drawing of R12 had a $HANDSEED and no entity when its handles were first asked for.
+        private bool _seedOfAnEmpty;
+
         // What the walk over the records found of handles, outside the HEADER: the greatest a record has and the greatest a group
         // points to; the file's own, as it was read.
         private ulong _walkedHandle;
@@ -2950,8 +2953,9 @@ namespace GeometryHelper.Dxf
             }
 
             // A file of R12 that does not say $HANDLING has handles where its records carry them. AutoCAD 2021 reads them by
-            // $HANDSEED alone, which a save of a changed drawing therefore writes (RepairR12).
-            return HeaderWhole("$HANDLING") is int handling ? handling == 1 : _mostHandle > 0;
+            // $HANDSEED alone, which a save of a changed drawing therefore writes (RepairR12). Where no record is there to carry
+            // one, the seed alone says so: AutoCAD discards the drawing for an entity added to it without a handle.
+            return HeaderWhole("$HANDLING") is int handling ? handling == 1 : _mostHandle > 0 || _seedOfAnEmpty;
         }
 
         /// <summary>Whether a record added to the file is given a handle, as <see cref="UsesHandles"/> says.</summary>
@@ -2989,6 +2993,13 @@ namespace GeometryHelper.Dxf
             ulong given = _seed > 0 && _seed <= LastSeed ? _seed - 1 : 0;
             ulong highest = Math.Max(Math.Max(given, _mostHandle), mostPointed);
             _nextHandle = highest == ulong.MaxValue ? 0 : highest + 1;
+            _seedOfAnEmpty =
+                !Style.Markers
+                && _seed > 0
+                && !Array.Exists(_sections, section =>
+                    (section.Name == "BLOCKS" || section.Name == "ENTITIES")
+                    && Inside(section).Exists(record => record.Type != "BLOCK" && record.Type != "ENDBLK")
+                );
             _handlesKnown = true;
         }
 

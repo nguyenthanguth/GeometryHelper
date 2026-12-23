@@ -547,7 +547,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Equal(source.First(2).ToUpperInvariant(), record.First(2));
             Assert.Equal(0, int.Parse(record.First(70), CultureInfo.InvariantCulture) & 32);
-            Assert.False(record.Has(3));
+
+            // The style is named: AutoCAD 2021's own export leaves it out and reads the dimension back in STANDARD.
+            Assert.Equal(source.First(3).ToUpperInvariant(), record.First(3));
             Assert.False(record.Has(71));
         }
 
