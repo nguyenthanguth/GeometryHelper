@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -31,6 +32,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The rows, each a value for each column: a <see cref="double"/>, a <see cref="string"/>, or null where the cell is empty.</summary>
         internal List<object[]> Rows { get; } = new List<object[]>();
+
+        /// <summary>The number each row is kept by (its 90), as AutoCAD numbers them: not their places once rows are taken out.</summary>
+        internal List<int> RowIds { get; } = new List<int>();
 
         /// <summary>Whether the block's properties must match a row (the table's 290), as AutoCAD's <c>MustMatch</c>.</summary>
         internal bool MustMatch { get; private set; }
@@ -98,10 +102,12 @@ namespace GeometryHelper.Dxf
             {
                 var row = new object[columns];
 
-                if (!Next(own, ref at, 90, out _))
+                if (!Count(own, ref at, 90, out int id))
                 {
                     return null;
                 }
+
+                table.RowIds.Add(id);
 
                 for (int c = 0; c < columns; c++)
                 {
@@ -161,6 +167,205 @@ namespace GeometryHelper.Dxf
             }
 
             return -1;
+        }
+
+        /// <summary>
+        /// The faults of columns and rows, as <see cref="DxfBlockTableRecord.AuditBlockPropertiesTable"/> lists them: the
+        /// columns' values of no match, then each row's cells and whether it is a row before it again. AutoCAD 2021's
+        /// <c>Audit</c> faulted its Parking sample's table with an empty distance, an empty row, a text for a distance, a real
+        /// for a text, a negative distance, two rows the same and a real as the value of no match of a user parameter of text,
+        /// and passed an empty cell of that user parameter.
+        /// </summary>
+        internal static List<DxfBlockPropertiesTableFault> Audit(
+            List<DxfBlockPropertiesTableColumn> columns,
+            List<DxfBlockPropertiesTableRow> rows
+        )
+        {
+            var faults = new List<DxfBlockPropertiesTableFault>();
+
+            for (int c = 0; c < columns.Count; c++)
+            {
+                DxfBlockPropertiesTableColumn column = columns[c];
+                object value = column.UnmatchedValue;
+
+                if (value != null && value is string != IsText(column))
+                {
+                    faults.Add(
+                        new DxfBlockPropertiesTableFault(
+                            DxfBlockPropertiesTableFaultKind.InvalidUnmatchedValue,
+                            -1,
+                            c,
+                            "The column "
+                                + column.Name
+                                + " has a value of no match that is not "
+                                + (IsText(column) ? "a text." : "a number.")
+                        )
+                    );
+                }
+            }
+
+            for (int r = 0; r < rows.Count; r++)
+            {
+                IReadOnlyList<object> cells = rows[r].Values;
+                string at = "The row " + r.ToString(CultureInfo.InvariantCulture);
+
+                void Fault(DxfBlockPropertiesTableFaultKind kind, int column, string what) =>
+                    faults.Add(new DxfBlockPropertiesTableFault(kind, r, column, at + what));
+
+                if (cells.Count != columns.Count)
+                {
+                    Fault(
+                        DxfBlockPropertiesTableFaultKind.InvalidCell,
+                        -1,
+                        " has "
+                            + cells.Count.ToString(CultureInfo.InvariantCulture)
+                            + " values for "
+                            + columns.Count.ToString(CultureInfo.InvariantCulture)
+                            + " columns."
+                    );
+                    continue;
+                }
+
+                if (
+                    cells.All(v => v == null) && columns.Any(c => c.Kind != DxfBlockPropertiesTableColumnKind.Attribute)
+                )
+                {
+                    Fault(
+                        DxfBlockPropertiesTableFaultKind.EmptyRow,
+                        -1,
+                        " leaves every column empty, which AutoCAD's audit of a table refuses."
+                    );
+                    continue;
+                }
+
+                for (int c = 0; c < columns.Count; c++)
+                {
+                    Cell(columns[c], cells[c], (kind, what) => Fault(kind, c, what));
+                }
+
+                for (int before = 0; before < r; before++)
+                {
+                    if (rows[before].Values.Count == columns.Count && Alike(rows[before], rows[r], columns))
+                    {
+                        Fault(DxfBlockPropertiesTableFaultKind.DuplicateRow, -1, " is the same as a row before it.");
+                        break;
+                    }
+                }
+            }
+
+            return faults;
+        }
+
+        private static bool IsText(DxfBlockPropertiesTableColumn column)
+        {
+            switch (column.Kind)
+            {
+                case DxfBlockPropertiesTableColumnKind.Attribute:
+                case DxfBlockPropertiesTableColumnKind.Visibility:
+                    return true;
+                case DxfBlockPropertiesTableColumnKind.UserParameter:
+                    return column.IsText;
+                default:
+                    return false;
+            }
+        }
+
+        private static void Cell(
+            DxfBlockPropertiesTableColumn column,
+            object value,
+            Action<DxfBlockPropertiesTableFaultKind, string> fault
+        )
+        {
+            const DxfBlockPropertiesTableFaultKind invalid = DxfBlockPropertiesTableFaultKind.InvalidCell;
+
+            if (column.Kind == DxfBlockPropertiesTableColumnKind.Attribute)
+            {
+                if (value is double)
+                {
+                    fault(invalid, " gives the attribute " + column.Name + " a number, not a text.");
+                }
+            }
+            else if (column.Kind == DxfBlockPropertiesTableColumnKind.Visibility)
+            {
+                if (!(value is string state) || column.States == null || !column.States.Contains(state))
+                {
+                    fault(
+                        value == null ? DxfBlockPropertiesTableFaultKind.EmptyCell : invalid,
+                        " gives the visibility parameter " + column.Name + " no name of one of its states."
+                    );
+                }
+            }
+            else if (column.Kind == DxfBlockPropertiesTableColumnKind.UserParameter)
+            {
+                if (value != null && value is string != column.IsText)
+                {
+                    fault(
+                        invalid,
+                        " gives " + column.Name + (column.IsText ? " a number, not a text." : " a text, not a number.")
+                    );
+                }
+            }
+            else if (value == null)
+            {
+                fault(
+                    DxfBlockPropertiesTableFaultKind.EmptyCell,
+                    " leaves " + column.Name + " empty, which AutoCAD's audit of a table refuses."
+                );
+            }
+            else if (!(value is double number))
+            {
+                fault(invalid, " gives " + column.Name + " a text, not a number.");
+            }
+            else if (column.IsAngle)
+            {
+                if (column.ValueSet != null && !DxfBlockTableRecord.HoldsAngle(column.ValueSet, number))
+                {
+                    fault(
+                        DxfBlockPropertiesTableFaultKind.NotInValueSet,
+                        " gives " + column.Name + " an angle not of its value set."
+                    );
+                }
+            }
+            else if (column.Connection.StartsWith("UpdatedDistance", StringComparison.Ordinal))
+            {
+                bool above = number > Tolerance.Default.EqualPoint;
+
+                if (!above || (column.ValueSet != null && !column.ValueSet.Holds(number)))
+                {
+                    fault(
+                        above ? DxfBlockPropertiesTableFaultKind.NotInValueSet : invalid,
+                        " gives " + column.Name + " a distance not above the point tolerance, or not of its value set."
+                    );
+                }
+            }
+        }
+
+        /// <summary>Whether two rows of a block properties table give each column the same: numbers within the tolerance of their kind, texts alike, empty cells alike.</summary>
+        private static bool Alike(
+            DxfBlockPropertiesTableRow a,
+            DxfBlockPropertiesTableRow b,
+            List<DxfBlockPropertiesTableColumn> columns
+        )
+        {
+            for (int i = 0; i < columns.Count; i++)
+            {
+                if (!(a.Values[i] is double x) || !(b.Values[i] is double y))
+                {
+                    if (!Equals(a.Values[i], b.Values[i]))
+                    {
+                        return false;
+                    }
+                }
+                else if (
+                    Math.Abs(x - y)
+                    > (columns[i].IsAngle ? Tolerance.Default.EqualVector : Tolerance.Default.EqualPoint)
+                )
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>Whether a cell holds a value: numbers within <see cref="Held"/>, texts alike; an empty cell holds nothing.</summary>

@@ -36,11 +36,7 @@ namespace GeometryHelper.Dxf
 
             foreach (object value in values)
             {
-                if (
-                    value != null
-                    && !(value is double number && Guard.IsFinite(number))
-                    && !(value is string text && text.IndexOfAny(LineBreaks) < 0)
-                )
+                if (!IsCell(value))
                 {
                     throw new ArgumentException(
                         "A value of a row of a block properties table is a finite double or a string of one line; a "
@@ -57,14 +53,24 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>A row read from a table, its values kept as read, an empty cell as null.</summary>
-        private DxfBlockPropertiesTableRow(List<object> values)
+        private DxfBlockPropertiesTableRow(List<object> values, int id)
         {
             _values = values.ToArray();
+            Id = id;
         }
 
         /// <summary>A row read from a table, its values kept as read, an empty cell as null.</summary>
-        internal static DxfBlockPropertiesTableRow Read(object[] values) =>
-            new DxfBlockPropertiesTableRow(new List<object>(values));
+        internal static DxfBlockPropertiesTableRow Read(object[] values, int id) =>
+            new DxfBlockPropertiesTableRow(new List<object>(values), id);
+
+        /// <summary>The number the table keeps the row by (the row's 90); -1 for a row not read from one.</summary>
+        internal int Id { get; } = -1;
+
+        /// <summary>Whether a value is one a cell may hold: null, a finite double or a string of one line.</summary>
+        internal static bool IsCell(object value) =>
+            value == null
+            || (value is double number && Guard.IsFinite(number))
+            || (value is string text && text.IndexOfAny(LineBreaks) < 0);
 
         /// <summary>
         /// Gets the value of each column, in the order of the columns: a <see cref="double"/> or a <see cref="string"/>; null for

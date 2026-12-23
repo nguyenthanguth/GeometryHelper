@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -1259,6 +1260,69 @@ namespace GeometryHelper.Dxf
         /// lookups and the values of its user parameters too.
         /// </summary>
         /// <returns>The name of the visibility state it shows; null where it names none.</returns>
+        /// <summary>
+        /// Whether a row of columns and rows holds the values the block itself has, its parameters where the block has them,
+        /// its user parameters' own values and its first visibility state; attribute definitions' columns are not matched.
+        /// Null where the block is not one the library works out.
+        /// </summary>
+        internal static bool? HoldsOwnValues(
+            DxfBlockTableRecord dynamic,
+            List<DxfBlockPropertiesTableColumn> columns,
+            List<DxfBlockPropertiesTableRow> rows
+        )
+        {
+            Block block;
+
+            try
+            {
+                block = Block.Of(dynamic);
+            }
+            catch (NotSupportedException)
+            {
+                return null;
+            }
+
+            var own = new object[columns.Count];
+
+            for (int c = 0; c < columns.Count; c++)
+            {
+                DxfBlockPropertiesTableColumn column = columns[c];
+                string id = column.Node.ToString(CultureInfo.InvariantCulture);
+
+                switch (column.Kind)
+                {
+                    case DxfBlockPropertiesTableColumnKind.Attribute:
+                        continue;
+                    case DxfBlockPropertiesTableColumnKind.Visibility:
+                        own[c] = block.Visibility?.States.FirstOrDefault()?.Name;
+                        break;
+                    case DxfBlockPropertiesTableColumnKind.UserParameter:
+                        own[c] = block.Users.Find(u => u.Id == id)?.Own;
+                        break;
+                    default:
+                        Param parameter = block.Parameters.Find(p => p.Id == id);
+                        double[] values = parameter?.Fresh();
+                        own[c] = values != null && column.Part < values.Length ? (object)values[column.Part] : null;
+                        break;
+                }
+
+                if (own[c] == null)
+                {
+                    return null;
+                }
+            }
+
+            return rows.Exists(row =>
+                row.Values.Count == columns.Count
+                && Enumerable
+                    .Range(0, columns.Count)
+                    .All(c =>
+                        columns[c].Kind == DxfBlockPropertiesTableColumnKind.Attribute
+                        || DxfPropertiesTable.Same(row.Values[c], own[c], columns[c].IsAngle)
+                    )
+            );
+        }
+
         private static string ReadNow(
             DxfBlockReference insert,
             DxfBlockTableRecord dynamic,

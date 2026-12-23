@@ -52,6 +52,38 @@ INSERT of its thirteen sample drawings. A row that would change a constraint par
 constraints of its Hex Head Bolt as they were when a row set DIA from 10 to 6, though it solved them at DIA 6 set alone
 (check D27).
 
+## Changing and removing a table
+
+The block's `BlockPropertiesTable` also gives the `Description` and the `Columns`, each saying what it sets
+([`Kind`](xref:GeometryHelper.Dxf.DxfBlockPropertiesTableColumnKind): a distance, along x or y, an angle, the visibility
+state, a user parameter, an attribute, or another property as a constraint parameter's distance), its `Name`, the
+`Handle` of its parameter or attribute definition and its `UnmatchedValue`, the value where no row matches.
+`SetBlockPropertiesTable` changes the name, the description, must match, the columns and the rows at once: give it what
+was read, changed as wanted. A column read is kept as the drawing holds it, a constraint parameter's too; new columns are
+made as for a new table, and `WithUnmatchedValue` gives one a value of no match. Given back as read, the table leaves the
+drawing byte for byte as it was; a row read keeps the number the table knows it by. The grip stays where it is, the
+table is tied to the parameters of its new columns, and an INSERT already placed reads its row of the new table from the
+values it shows. `RemoveBlockPropertiesTable` takes the table and its grip away and leaves the parameters.
+
+```csharp
+DxfBlockTableRecord plate = db.BlockTable["PLATE"];
+DxfBlockPropertiesTable table = plate.BlockPropertiesTable;
+var rows = table.Rows.ToList();
+rows.Add(new DxfBlockPropertiesTableRow(300.0, 90.0, "P300"));   // Width, Height and MARK
+plate.SetBlockPropertiesTable(table.Name, table.Description, table.MustMatch, table.Columns, rows);
+```
+
+`AuditBlockPropertiesTable` lists the faults of columns, rows and must match as AutoCAD's Audit button names them, each
+with its row and column, without changing anything: an empty row, an empty cell of a parameter or of the visibility state,
+a cell not of its column's kind, a distance not above the point tolerance, a number outside its parameter's value set, two
+rows the same, a value of no match of another kind, and, for a table the block must match, no row holding the block's own
+values. AutoCAD 2021's audit, run on tables of its sample drawings and of the library's, faulted the same, but for a
+distance of 0 in a column of no value set, which it passed and the library refuses; it passed an empty cell of a user
+parameter, as the library does. Made to match, the thirteen tables of its samples faulted in both alike: two fluorescent
+fittings' passed, and the other eleven, whose blocks stand at no row, did not. `SetBlockPropertiesTable` refuses a table
+with a fault, the message naming the row, and `AddBlockPropertiesTable` the faults of its columns and rows. User
+parameters are read, and their columns kept and changed; the library does not make new ones.
+
 ## Constraint parameters
 
 A horizontal, a vertical or a radial constraint parameter is set by solving the block's constraints, which AutoCAD keeps in

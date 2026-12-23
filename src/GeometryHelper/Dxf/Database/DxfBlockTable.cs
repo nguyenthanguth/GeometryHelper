@@ -2040,7 +2040,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Whether a value set of an angle holds an angle, taken into a turn, a whole turn either way, within the vector tolerance of <see cref="Tolerance.Default"/>.</summary>
-        private static bool HoldsAngle(DxfBlockParameterValueSet set, double angle)
+        internal static bool HoldsAngle(DxfBlockParameterValueSet set, double angle)
         {
             const double turn = 2.0 * Math.PI;
             double slack = Tolerance.Default.EqualVector;
@@ -2928,188 +2928,10 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(rows));
             }
 
-            var given = new List<DxfBlockPropertiesTableColumn>();
+            List<DxfBlockPropertiesTableColumn> given = Distinct(columns);
+            given.ForEach(Own);
 
-            foreach (DxfBlockPropertiesTableColumn column in columns)
-            {
-                if (column == null)
-                {
-                    throw new ArgumentNullException(nameof(columns), "A column of a block properties table is null.");
-                }
-
-                if (column.Definition != null)
-                {
-                    DxfAttributeDefinition definition = column.Definition;
-
-                    if (
-                        definition.IsErased
-                        || definition.Handle == null
-                        || !DxfDatabase.SameHandle(definition.OwnerHandle, Handle)
-                    )
-                    {
-                        throw new ArgumentException(
-                            "The attribute definition "
-                                + column.Name
-                                + " is not of the block "
-                                + Name
-                                + ", or is erased.",
-                            nameof(columns)
-                        );
-                    }
-
-                    if (definition.Constant)
-                    {
-                        throw new ArgumentException(
-                            "The attribute definition "
-                                + column.Name
-                                + " is constant, and its attribute takes no value from a row.",
-                            nameof(columns)
-                        );
-                    }
-                }
-                else if (column.Block != this)
-                {
-                    throw new ArgumentException(
-                        "The column "
-                            + column.Name
-                            + " is of the block "
-                            + column.Block.Name
-                            + ", not of "
-                            + Name
-                            + ".",
-                        nameof(columns)
-                    );
-                }
-
-                if (
-                    given.Exists(c =>
-                        DxfDatabase.SameHandle(c.Handle, column.Handle) && c.Connection == column.Connection
-                    )
-                )
-                {
-                    throw new ArgumentException("The column " + column.Name + " is given twice.", nameof(columns));
-                }
-
-                given.Add(column);
-            }
-
-            if (given.Count == 0)
-            {
-                throw new ArgumentException("A block properties table has one column at least.", nameof(columns));
-            }
-
-            var table = new List<DxfBlockPropertiesTableRow>();
-
-            foreach (DxfBlockPropertiesTableRow row in rows)
-            {
-                if (row == null)
-                {
-                    throw new ArgumentNullException(nameof(rows), "A row of a block properties table is null.");
-                }
-
-                string at = "The row " + table.Count.ToString(CultureInfo.InvariantCulture);
-
-                if (row.Values.Count != given.Count)
-                {
-                    throw new ArgumentException(
-                        at
-                            + " has "
-                            + row.Values.Count.ToString(CultureInfo.InvariantCulture)
-                            + " values for "
-                            + given.Count.ToString(CultureInfo.InvariantCulture)
-                            + " columns.",
-                        nameof(rows)
-                    );
-                }
-
-                for (int i = 0; i < given.Count; i++)
-                {
-                    DxfBlockPropertiesTableColumn column = given[i];
-                    object value = row.Values[i];
-
-                    if (column.Definition != null)
-                    {
-                        if (value is double)
-                        {
-                            throw new ArgumentException(
-                                at + " gives the attribute " + column.Name + " a number, not a text.",
-                                nameof(rows)
-                            );
-                        }
-
-                        continue;
-                    }
-
-                    if (column.States != null)
-                    {
-                        if (!(value is string state) || !new List<string>(column.States).Contains(state))
-                        {
-                            throw new ArgumentException(
-                                at
-                                    + " gives the visibility parameter "
-                                    + column.Name
-                                    + " no name of one of its states.",
-                                nameof(rows)
-                            );
-                        }
-
-                        continue;
-                    }
-
-                    if (value == null)
-                    {
-                        throw new ArgumentException(
-                            at + " leaves " + column.Name + " empty, which AutoCAD's audit of a table refuses.",
-                            nameof(rows)
-                        );
-                    }
-
-                    if (!(value is double number))
-                    {
-                        throw new ArgumentException(
-                            at + " gives " + column.Name + " a text, not a number.",
-                            nameof(rows)
-                        );
-                    }
-
-                    if (
-                        !column.IsAngle
-                        && (
-                            !(number > Tolerance.Default.EqualPoint)
-                            || (column.ValueSet != null && !column.ValueSet.Holds(number))
-                        )
-                    )
-                    {
-                        throw new ArgumentException(
-                            at
-                                + " gives "
-                                + column.Name
-                                + " a distance not above the point tolerance, or not of its value set.",
-                            nameof(rows)
-                        );
-                    }
-
-                    if (column.IsAngle && column.ValueSet != null && !HoldsAngle(column.ValueSet, number))
-                    {
-                        throw new ArgumentException(
-                            at + " gives " + column.Name + " an angle not of its value set.",
-                            nameof(rows)
-                        );
-                    }
-                }
-
-                if (table.Exists(r => Same(r, row, given)))
-                {
-                    throw new ArgumentException(at + " is the same as a row before it.", nameof(rows));
-                }
-
-                table.Add(row);
-            }
-
-            if (table.Count == 0)
-            {
-                throw new ArgumentException("A block properties table has one row at least.", nameof(rows));
-            }
+            List<DxfBlockPropertiesTableRow> table = Checked(given, rows);
 
             if (DxfDynamicBlockWriter.Has(this, type => type == "BLOCKPROPERTIESTABLE"))
             {
@@ -3138,6 +2960,298 @@ namespace GeometryHelper.Dxf
             _file == null || Item == null || IsErased ? null : DxfDynamicProperties.Table(this);
 
         /// <summary>
+        /// Lists the faults of columns and rows of a block properties table, as the Audit button of AutoCAD's Block Properties
+        /// Table names them: an empty row, an empty cell of a parameter's or the visibility state's column, a cell not of its
+        /// column's kind, a number its parameter's value set does not hold, a row the same as one before it, a value where
+        /// no row matches that is not of its column's kind, and, for a table to be matched, no row of the block's own values.
+        /// Nothing is changed: the columns, rows and flag are those of
+        /// <see cref="BlockPropertiesTable"/>, or those to be given to <see cref="SetBlockPropertiesTable"/>, which refuses
+        /// any fault listed here.
+        /// </summary>
+        /// <param name="columns">The columns.</param>
+        /// <param name="rows">The rows.</param>
+        /// <param name="mustMatch">Whether the block's properties must match a row.</param>
+        /// <returns>The faults, those of the columns first, then row by row and column by column, then that of no matching row;
+        /// empty for none. Whether a row holds the block's own values is not said for a block the library cannot work
+        /// out.</returns>
+        /// <remarks>
+        /// Of the columns Width and Height, the rows (100, 50), (null, -7) and (100, 50) give an empty cell at row 1 column 0,
+        /// an invalid one at row 1 column 1 and a duplicate at row 2. An empty cell of a user parameter's or of an attribute
+        /// definition's column is no fault: AutoCAD 2021 found none in a user parameter's.
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">Thrown when the columns, the rows or one of them is null.</exception>
+        public IReadOnlyList<DxfBlockPropertiesTableFault> AuditBlockPropertiesTable(
+            IEnumerable<DxfBlockPropertiesTableColumn> columns,
+            IEnumerable<DxfBlockPropertiesTableRow> rows,
+            bool mustMatch
+        )
+        {
+            List<DxfBlockPropertiesTableColumn> given = Listed(columns, nameof(columns));
+            List<DxfBlockPropertiesTableRow> table = Listed(rows, nameof(rows));
+            List<DxfBlockPropertiesTableFault> faults = DxfPropertiesTable.Audit(given, table);
+
+            if (mustMatch && Unmatched(given, table) is DxfBlockPropertiesTableFault fault)
+            {
+                faults.Add(fault);
+            }
+
+            return faults.AsReadOnly();
+        }
+
+        /// <summary>
+        /// The fault of a table to be matched of no row that holds the block's own values, as AutoCAD 2021's <c>Audit</c>
+        /// faulted its I Beam sample's table made to match, whose parameters stand at no row; null where a row holds them, or
+        /// the block is not one the library works out.
+        /// </summary>
+        private DxfBlockPropertiesTableFault Unmatched(
+            List<DxfBlockPropertiesTableColumn> columns,
+            List<DxfBlockPropertiesTableRow> rows
+        ) =>
+            _file != null
+            && Item != null
+            && !IsErased
+            && DxfDynamicBlockRepresentation.HoldsOwnValues(this, columns, rows) == false
+                ? new DxfBlockPropertiesTableFault(
+                    DxfBlockPropertiesTableFaultKind.NoMatchingRow,
+                    -1,
+                    -1,
+                    "The block's properties must match a row, and no row holds the block's own values."
+                )
+                : null;
+
+        /// <summary>
+        /// Changes the block properties table of the dynamic block, as AutoCAD's BTABLE does: its name, its description,
+        /// whether the block's properties must match a row, its columns and its rows. Its grip, its place and the parameters
+        /// stay, the table is tied to the parameters and attribute definitions of its new columns, and every INSERT reads its
+        /// row of the new table from the values it shows.
+        /// </summary>
+        /// <param name="name">The name of the property an INSERT shows the table by, of one line, no other property's label.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="mustMatch">Whether the block's properties must match a row (<see cref="DxfBlockPropertiesTable.MustMatch"/>).</param>
+        /// <param name="columns">The columns, in their order: those <see cref="BlockPropertiesTable"/> gave, kept as the drawing
+        /// holds them (a constraint parameter's among them), and new ones, as <see cref="AddBlockPropertiesTable"/> takes
+        /// them.</param>
+        /// <param name="rows">The rows, each a value for each column; a row <see cref="BlockPropertiesTable"/> gave keeps the
+        /// number the table knows it by.</param>
+        /// <remarks>
+        /// The table of the plate of Width, Height and MARK read and given back with a fourth row (300, 90, "P300") has four
+        /// rows; given back as read it leaves the drawing byte for byte as it was.
+        /// </remarks>
+        /// <exception cref="ArgumentNullException">Thrown when the name, the columns, the rows or one of them is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the name is empty, another property's or of more than a line, the
+        /// description is of more than a line, there are no columns or no rows, a column is of another block or given twice, or
+        /// <see cref="AuditBlockPropertiesTable"/> finds a fault; the message names its row and column. Nothing is written
+        /// then.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block has no block properties table the library can read
+        /// whole.</exception>
+        public void SetBlockPropertiesTable(
+            string name,
+            string description,
+            bool mustMatch,
+            IEnumerable<DxfBlockPropertiesTableColumn> columns,
+            IEnumerable<DxfBlockPropertiesTableRow> rows
+        )
+        {
+            description = Labelled(name, description);
+
+            if (columns == null)
+            {
+                throw new ArgumentNullException(nameof(columns));
+            }
+
+            if (rows == null)
+            {
+                throw new ArgumentNullException(nameof(rows));
+            }
+
+            DxfBlockPropertiesTable now = BlockPropertiesTable;
+
+            if (now == null)
+            {
+                throw new InvalidOperationException(
+                    "The block " + Name + " has no block properties table the library can read whole."
+                );
+            }
+
+            List<DxfBlockPropertiesTableColumn> given = Distinct(columns);
+
+            // A column the table has is kept as it is, whatever its kind; another is checked as a new table's.
+            List<DxfBlockElement> elements = DxfBlockAuthoring.Elements(this);
+
+            foreach (DxfBlockPropertiesTableColumn column in given)
+            {
+                if (now.Columns.Any(c => Alike(c, column)))
+                {
+                    continue;
+                }
+
+                Own(column);
+
+                if (
+                    column.Kind != DxfBlockPropertiesTableColumnKind.Attribute
+                    && !elements.Exists(e => e.Node == column.Node && DxfDatabase.SameHandle(e.Handle, column.Handle))
+                )
+                {
+                    throw new ArgumentException(
+                        "The parameter "
+                            + column.Name
+                            + " is no longer in the evaluation graph of the block "
+                            + Name
+                            + ".",
+                        nameof(columns)
+                    );
+                }
+            }
+
+            List<DxfBlockPropertiesTableRow> table = Checked(given, rows);
+            name = name.Trim();
+
+            if (mustMatch && Unmatched(given, table) is DxfBlockPropertiesTableFault unmatched)
+            {
+                throw new ArgumentException(unmatched.Message, nameof(rows));
+            }
+
+            if (
+                !string.Equals(name, now.Name, StringComparison.OrdinalIgnoreCase)
+                && elements.Any(e => e.Labels.Any(l => string.Equals(l, name, StringComparison.OrdinalIgnoreCase)))
+            )
+            {
+                throw new ArgumentException(
+                    "A property of the block " + Name + " is named " + name + " already.",
+                    nameof(name)
+                );
+            }
+
+            DxfDynamicBlockWriter.SetPropertiesTable(this, name, description, mustMatch, given, table);
+        }
+
+        /// <summary>
+        /// Removes the block properties table of the dynamic block, with its grip and their nodes of the evaluation graph; the
+        /// parameters, the actions and the attribute definitions stay.
+        /// </summary>
+        /// <returns>Whether the block had one.</returns>
+        public bool RemoveBlockPropertiesTable()
+        {
+            if (_file == null || Item == null || IsErased)
+            {
+                return false;
+            }
+
+            DxfBlockElement table = DxfBlockAuthoring
+                .Elements(this)
+                .Find(e => e.Kind == DxfBlockElementKind.BlockTable);
+
+            if (table == null)
+            {
+                return false;
+            }
+
+            DxfDynamicBlockWriter.Erase(this, table.Node);
+            return true;
+        }
+
+        private static List<T> Listed<T>(IEnumerable<T> items, string name)
+            where T : class
+        {
+            var list = items?.ToList() ?? throw new ArgumentNullException(name);
+            return list.Contains(null) ? throw new ArgumentNullException(name, "One of them is null.") : list;
+        }
+
+        private static bool Alike(DxfBlockPropertiesTableColumn a, DxfBlockPropertiesTableColumn b) =>
+            DxfDatabase.SameHandle(a.Handle, b.Handle) && a.Connection == b.Connection;
+
+        /// <summary>The columns of a block properties table given, one at least and each once.</summary>
+        private static List<DxfBlockPropertiesTableColumn> Distinct(IEnumerable<DxfBlockPropertiesTableColumn> columns)
+        {
+            var given = new List<DxfBlockPropertiesTableColumn>();
+
+            foreach (DxfBlockPropertiesTableColumn column in columns)
+            {
+                if (column == null)
+                {
+                    throw new ArgumentNullException(nameof(columns), "A column of a block properties table is null.");
+                }
+
+                if (given.Exists(c => Alike(c, column)))
+                {
+                    throw new ArgumentException("The column " + column.Name + " is given twice.", nameof(columns));
+                }
+
+                given.Add(column);
+            }
+
+            return given.Count > 0
+                ? given
+                : throw new ArgumentException("A block properties table has one column at least.", nameof(columns));
+        }
+
+        /// <summary>Refuses a column that is not of this block, or of an attribute definition that takes no value from a row.</summary>
+        private void Own(DxfBlockPropertiesTableColumn column)
+        {
+            if (column.Kind == DxfBlockPropertiesTableColumnKind.Attribute)
+            {
+                DxfAttributeDefinition definition = column.Definition;
+
+                if (
+                    definition == null
+                    || definition.IsErased
+                    || definition.Handle == null
+                    || !DxfDatabase.SameHandle(definition.OwnerHandle, Handle)
+                )
+                {
+                    throw new ArgumentException(
+                        "The attribute definition " + column.Name + " is not of the block " + Name + ", or is erased.",
+                        "columns"
+                    );
+                }
+
+                if (definition.Constant)
+                {
+                    throw new ArgumentException(
+                        "The attribute definition "
+                            + column.Name
+                            + " is constant, and its attribute takes no value from a row.",
+                        "columns"
+                    );
+                }
+            }
+            else if (column.Block != this)
+            {
+                throw new ArgumentException(
+                    "The column " + column.Name + " is of the block " + column.Block.Name + ", not of " + Name + ".",
+                    "columns"
+                );
+            }
+        }
+
+        /// <summary>The rows of a block properties table given, one at least, refused at the first fault of the audit.</summary>
+        private static List<DxfBlockPropertiesTableRow> Checked(
+            List<DxfBlockPropertiesTableColumn> columns,
+            IEnumerable<DxfBlockPropertiesTableRow> rows
+        )
+        {
+            var table = new List<DxfBlockPropertiesTableRow>();
+
+            foreach (DxfBlockPropertiesTableRow row in rows)
+            {
+                table.Add(
+                    row ?? throw new ArgumentNullException(nameof(rows), "A row of a block properties table is null.")
+                );
+            }
+
+            List<DxfBlockPropertiesTableFault> faults = DxfPropertiesTable.Audit(columns, table);
+
+            if (faults.Count > 0)
+            {
+                throw new ArgumentException(faults[0].Message, faults[0].Row < 0 ? nameof(columns) : nameof(rows));
+            }
+
+            return table.Count > 0
+                ? table
+                : throw new ArgumentException("A block properties table has one row at least.", nameof(rows));
+        }
+
+        /// <summary>
         /// Gets the visibility states of the dynamic block, as AutoCAD's Block Editor lists them in its Visibility State box:
         /// each by its name, in the order of the block's visibility parameter, with the entities of the block it shows, in the
         /// order the parameter lists them; read anew on each call.
@@ -3154,34 +3268,6 @@ namespace GeometryHelper.Dxf
             _file == null || Item == null || IsErased
                 ? new List<DxfBlockVisibilityState>().AsReadOnly()
                 : DxfDynamicProperties.VisibilityStates(this);
-
-        /// <summary>Whether two rows of a block properties table give each column the same: numbers within the tolerance of their kind, texts alike, empty cells alike.</summary>
-        private static bool Same(
-            DxfBlockPropertiesTableRow a,
-            DxfBlockPropertiesTableRow b,
-            List<DxfBlockPropertiesTableColumn> columns
-        )
-        {
-            for (int i = 0; i < columns.Count; i++)
-            {
-                if (!(a.Values[i] is double) || !(b.Values[i] is double))
-                {
-                    if (!string.Equals(a.Values[i] as string, b.Values[i] as string, StringComparison.Ordinal))
-                    {
-                        return false;
-                    }
-                }
-                else if (
-                    Math.Abs((double)a.Values[i] - (double)b.Values[i])
-                    > (columns[i].IsAngle ? Tolerance.Default.EqualVector : Tolerance.Default.EqualPoint)
-                )
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
 
         /// <summary>
         /// Makes the block dynamic, where it is not, and gives it an alignment parameter, AutoCAD's Alignment parameter as its

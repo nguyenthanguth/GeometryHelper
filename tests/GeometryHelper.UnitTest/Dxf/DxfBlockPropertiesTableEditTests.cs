@@ -1,0 +1,676 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
+using Xunit;
+
+namespace GeometryHelper.UnitTest.Dxf
+{
+    /// <summary>
+    /// A block properties table read, changed, audited and removed, as AutoCAD 2021's BTABLE does. The faults of the audit
+    /// are those AutoCAD 2021's <c>Audit</c> found on faulty copies of the table of its Parking sample.
+    /// </summary>
+    public class DxfBlockPropertiesTableEditTests
+    {
+        private static DxfDatabase Reopened(DxfDatabase db) => DxfDatabase.Parse(db.ToText());
+
+        private static DxfDatabase Plate(
+            out DxfBlockTableRecord block,
+            out DxfBlockLinearParameter width,
+            out DxfBlockLinearParameter height,
+            out DxfAttributeDefinition mark
+        ) => DxfDynamicBlockD26Tests.Plate(true, out block, out width, out height, out mark);
+
+        private static List<DxfItem> Nodes(DxfBlockTableRecord block)
+        {
+            DxfDBObject graph = block.ExtensionDictionary.GetAt("ACAD_ENHANCEDBLOCK");
+            return graph
+                .Item.Groups.Where(g => g.TypeCode == 360)
+                .Select(g => graph.Item.File.ObjectItem(g.Value))
+                .ToList();
+        }
+
+        private static DxfItem TableNode(DxfBlockTableRecord block) =>
+            Nodes(block).Single(n => n.Type == "BLOCKPROPERTIESTABLE");
+
+        private static bool HasReactor(DxfItem target, DxfItem table) =>
+            target.Groups.Any(g => g.TypeCode == 330 && DxfDatabase.SameHandle(g.Value.Trim(), table.Handle));
+
+        private static DxfItem Item(DxfBlockTableRecord block, string handle) => block.File.ObjectItem(handle);
+
+        private static void Set(DxfBlockTableRecord block, DxfBlockPropertiesTable table) =>
+            block.SetBlockPropertiesTable(table.Name, table.Description, table.MustMatch, table.Columns, table.Rows);
+
+        private static List<string> Cells(DxfBlockPropertiesTable table) =>
+            table.Rows.Select(r => string.Join("|", r.Values.Select(v => v ?? "-"))).ToList();
+
+        private static short RowOf(DxfBlockReference insert, string name = "Block Table1") =>
+            (short)insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == name).Value;
+
+        private static void SetRow(DxfBlockReference insert, int row) =>
+            insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Block Table1").Value =
+                (short)row;
+
+        private static DxfBlockReference Insert(DxfDatabase db) => db.ModelSpace.OfType<DxfBlockReference>().First();
+
+        // ---- 1. what a column is ------------------------------------------------------------------------------------------------
+
+        [Fact]
+        public void ATableRead_SaysWhatEachColumnSets()
+        {
+            DxfDatabase db = Plate(
+                out _,
+                out DxfBlockLinearParameter width,
+                out DxfBlockLinearParameter height,
+                out DxfAttributeDefinition mark
+            );
+            DxfBlockPropertiesTable table = Reopened(db).BlockTable["PLATE"].BlockPropertiesTable;
+
+            Assert.Equal(
+                new[]
+                {
+                    DxfBlockPropertiesTableColumnKind.Distance,
+                    DxfBlockPropertiesTableColumnKind.Distance,
+                    DxfBlockPropertiesTableColumnKind.Attribute,
+                },
+                table.Columns.Select(c => c.Kind)
+            );
+            Assert.Equal(new[] { "Width", "Height", "MARK" }, table.Columns.Select(c => c.Name));
+            Assert.Equal(new[] { width.Handle, height.Handle, mark.Handle }, table.Columns.Select(c => c.Handle));
+            Assert.Equal(string.Empty, table.Description);
+            Assert.All(table.Columns, c => Assert.Null(c.UnmatchedValue));
+        }
+
+        [Fact]
+        public void ATableHandedBackAsRead_LeavesTheFileAsItWas()
+        {
+            DxfDatabase db = Reopened(Plate(out _, out _, out _, out _));
+            DxfBlockTableRecord block = db.BlockTable["PLATE"];
+            string before = db.ToText();
+
+            Set(block, block.BlockPropertiesTable);
+
+            Assert.Equal(before, db.ToText());
+        }
+
+        [Fact]
+        public void AColumnOfAConstraintParameter_IsKeptWhileTheRestChanges()
+        {
+            DxfDatabase db = DxfDynamicBlockD27Tests.Rectangle(table: true);
+            DxfBlockTableRecord block = db.BlockTable["RECT"];
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+
+            Assert.All(table.Columns, c => Assert.Equal(DxfBlockPropertiesTableColumnKind.Other, c.Kind));
+            string before = db.ToText();
+            Set(block, table);
+            Assert.Equal(before, db.ToText());
+
+            var rows = table.Rows.ToList();
+            rows.Add(new DxfBlockPropertiesTableRow(300.0, 90.0));
+            block.SetBlockPropertiesTable(
+                table.Name,
+                table.Description,
+                table.MustMatch,
+                table.Columns.Reverse(),
+                rows.Select(r => new DxfBlockPropertiesTableRow(r.Values.Reverse().ToArray()))
+            );
+
+            DxfBlockPropertiesTable changed = Reopened(db).BlockTable["RECT"].BlockPropertiesTable;
+            Assert.Equal(table.ColumnNames.Reverse(), changed.ColumnNames);
+            Assert.Equal("90|300", Cells(changed).Last());
+        }
+
+        // ---- 2. changing -------------------------------------------------------------------------------------------------------
+
+        [Fact]
+        public void TheRowsChanged_AreReadBack_AndAPlacedInsertReadsItsRowAnew()
+        {
+            DxfDatabase db = Plate(out DxfBlockTableRecord block, out _, out _, out _);
+            SetRow(Insert(db), 1);
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+
+            block.SetBlockPropertiesTable(
+                table.Name,
+                table.Description,
+                false,
+                table.Columns,
+                new[] { table.Rows[1], table.Rows[0], new DxfBlockPropertiesTableRow(300.0, 90.0, "P300") }
+            );
+
+            Assert.Equal(new[] { "200|80|P200", "100|50|P100", "300|90|P300" }, Cells(block.BlockPropertiesTable));
+            Assert.Equal((short)0, RowOf(Insert(db)));
+            DxfDatabase again = Reopened(db);
+            Assert.Equal((short)0, RowOf(Insert(again)));
+            SetRow(Insert(again), 2);
+            Assert.Equal("P300", Insert(again).AttributeCollection.Cast<DxfAttributeReference>().Single().TextString);
+        }
+
+        [Fact]
+        public void ARowsIdentifier_StaysWithTheRow_AndTheNextOneIsOneAboveTheLast()
+        {
+            Plate(out DxfBlockTableRecord block, out _, out _, out _);
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+
+            block.SetBlockPropertiesTable(
+                table.Name,
+                table.Description,
+                false,
+                table.Columns,
+                new[] { table.Rows[2], new DxfBlockPropertiesTableRow(300.0, 90.0, "P300"), table.Rows[0] }
+            );
+
+            List<DxfTypedValue> own = TableNode(block)
+                .Groups.SkipWhile(g => !(g.TypeCode == 100 && g.Value == "AcDbBlockPropertiesTable"))
+                .ToList();
+            List<string> after92 = own.SkipWhile(g => g.TypeCode != 92)
+                .Where(g => g.TypeCode == 90 || g.TypeCode == 93)
+                .Select(g => g.TypeCode + ":" + g.Value.Trim())
+                .ToList();
+            Assert.Equal(new[] { "90:2", "90:3", "90:0", "93:4" }, after92);
+        }
+
+        [Fact]
+        public void AColumnTakenOut_TakesItsTiesWithIt_AndTheParameterCanThenBeErased()
+        {
+            DxfDatabase db = Plate(
+                out DxfBlockTableRecord block,
+                out DxfBlockLinearParameter width,
+                out DxfBlockLinearParameter height,
+                out DxfAttributeDefinition mark
+            );
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+            Assert.True(HasReactor(Item(block, width.Handle), TableNode(block)));
+
+            block.SetBlockPropertiesTable(
+                table.Name,
+                table.Description,
+                false,
+                new[] { table.Columns[1] },
+                new[] { new DxfBlockPropertiesTableRow(50.0), new DxfBlockPropertiesTableRow(80.0) }
+            );
+
+            Assert.False(HasReactor(Item(block, width.Handle), TableNode(block)));
+            Assert.True(HasReactor(Item(block, height.Handle), TableNode(block)));
+            Assert.False(HasReactor(mark.Item, TableNode(block)));
+            Assert.Equal(new[] { "Height" }, Reopened(db).BlockTable["PLATE"].BlockPropertiesTable.ColumnNames);
+            DxfDynamicBlockWriter.Erase(block, width.Node);
+            Assert.Throws<NotSupportedException>(() => DxfDynamicBlockWriter.Erase(block, height.Node));
+        }
+
+        [Fact]
+        public void ColumnsAddedAndReordered_TieTheTableToItsParameters_AsATableWrittenSo()
+        {
+            DxfDatabase db = Plate(
+                out DxfBlockTableRecord block,
+                out DxfBlockLinearParameter width,
+                out DxfBlockLinearParameter height,
+                out DxfAttributeDefinition mark
+            );
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+            block.SetBlockPropertiesTable(
+                table.Name,
+                table.Description,
+                false,
+                new[] { table.Columns[1] },
+                new[] { new DxfBlockPropertiesTableRow(50.0) }
+            );
+
+            block.SetBlockPropertiesTable(
+                table.Name,
+                table.Description,
+                false,
+                new[]
+                {
+                    DxfBlockPropertiesTableColumn.Attribute(mark),
+                    DxfBlockPropertiesTableColumn.Distance(height),
+                    DxfBlockPropertiesTableColumn.Distance(width),
+                },
+                new[]
+                {
+                    new DxfBlockPropertiesTableRow("A", 50.0, 100.0),
+                    new DxfBlockPropertiesTableRow("B", 80.0, 200.0),
+                }
+            );
+
+            Assert.True(HasReactor(Item(block, width.Handle), TableNode(block)));
+            Assert.True(HasReactor(mark.Item, TableNode(block)));
+            DxfDatabase again = Reopened(db);
+            DxfBlockReference insert = Insert(again);
+            SetRow(insert, 1);
+            Assert.Equal((short)1, RowOf(insert));
+            Assert.Equal("B", insert.AttributeCollection.Cast<DxfAttributeReference>().Single().TextString);
+            Assert.Equal(
+                200.0,
+                (double)insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Width").Value,
+                9
+            );
+        }
+
+        [Fact]
+        public void TheNameTheDescriptionMustMatchAndTheValueOfNoMatch_AreChanged()
+        {
+            DxfDatabase db = DxfDynamicBlockD27Tests.Rectangle(table: true);
+            DxfBlockTableRecord block = db.BlockTable["RECT"];
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+
+            block.SetBlockPropertiesTable(
+                "Sizes",
+                "The sizes we make",
+                true,
+                new[] { table.Columns[0].WithUnmatchedValue(123.0), table.Columns[1] },
+                table.Rows
+            );
+
+            DxfBlockPropertiesTable read = Reopened(db).BlockTable["RECT"].BlockPropertiesTable;
+            Assert.Equal("Sizes", read.Name);
+            Assert.Equal("The sizes we make", read.Description);
+            Assert.True(read.MustMatch);
+            Assert.Equal(123.0, read.Columns[0].UnmatchedValue);
+            Assert.Null(read.Columns[1].UnmatchedValue);
+
+            block.SetBlockPropertiesTable(read.Name, read.Description, false, read.Columns, read.Rows);
+            Assert.False(block.BlockPropertiesTable.MustMatch);
+        }
+
+        [Fact]
+        public void AChangeTakenBack_GivesTheFileByteForByte()
+        {
+            DxfDatabase db = Reopened(Plate(out _, out _, out _, out _));
+            DxfBlockTableRecord block = db.BlockTable["PLATE"];
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+            string before = db.ToText();
+
+            block.SetBlockPropertiesTable(
+                "Sizes",
+                "d",
+                true,
+                table.Columns,
+                new[] { table.Rows[0], new DxfBlockPropertiesTableRow(300.0, 90.0, "P300") }
+            );
+            Assert.NotEqual(before, db.ToText());
+            Set(block, table);
+
+            Assert.Equal(before, db.ToText());
+        }
+
+        [Fact]
+        public void AStateOfTheUndoList_GivesTheFileByteForByte()
+        {
+            DxfDatabase db = Reopened(Plate(out _, out _, out _, out _));
+            var state = new MemoryStream();
+            db.SaveState(state);
+            DxfBlockTableRecord block = db.BlockTable["PLATE"];
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+
+            block.SetBlockPropertiesTable("Sizes", null, false, new[] { table.Columns[0] }, Rows(100, 200));
+            var changed = new MemoryStream();
+            db.SaveState(changed);
+            Assert.NotEqual(state.ToArray(), changed.ToArray());
+
+            DxfDatabase back = DxfDatabase.Open(new MemoryStream(state.ToArray()));
+            var again = new MemoryStream();
+            back.SaveState(again);
+            Assert.Equal(state.ToArray(), again.ToArray());
+        }
+
+        private static DxfBlockPropertiesTableRow[] Rows(params double[] values) =>
+            values.Select(v => new DxfBlockPropertiesTableRow(v)).ToArray();
+
+        [Fact]
+        public void AChangeRefused_NamesTheRowAndTheColumn_AndWritesNothing()
+        {
+            DxfDatabase db = Plate(out DxfBlockTableRecord block, out _, out _, out _);
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+            string before = db.ToText();
+
+            ArgumentException refused = Assert.Throws<ArgumentException>(() =>
+                block.SetBlockPropertiesTable(
+                    table.Name,
+                    table.Description,
+                    false,
+                    table.Columns,
+                    new[] { table.Rows[0], new DxfBlockPropertiesTableRow(200.0, "tall", "P") }
+                )
+            );
+            Assert.Contains("The row 1 gives Height a text, not a number.", refused.Message);
+            Assert.Throws<ArgumentException>(() =>
+                block.SetBlockPropertiesTable(table.Name, null, false, table.Columns, new DxfBlockPropertiesTableRow[0])
+            );
+            Assert.Throws<ArgumentException>(() =>
+                block.SetBlockPropertiesTable(
+                    table.Name,
+                    null,
+                    false,
+                    new[] { table.Columns[0], table.Columns[0] },
+                    new[] { new DxfBlockPropertiesTableRow(1.0, 1.0) }
+                )
+            );
+            Assert.Throws<ArgumentException>(() =>
+                block.SetBlockPropertiesTable("Width", null, false, table.Columns, table.Rows)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                block.SetBlockPropertiesTable(" ", null, false, table.Columns, table.Rows)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                block.SetBlockPropertiesTable(
+                    table.Name,
+                    null,
+                    false,
+                    new[] { table.Columns[0].WithUnmatchedValue("x"), table.Columns[1], table.Columns[2] },
+                    table.Rows
+                )
+            );
+            Assert.Equal(before, db.ToText());
+        }
+
+        [Fact]
+        public void AColumnOfAParameterErasedSince_IsRefused()
+        {
+            DxfDatabase db = Plate(out DxfBlockTableRecord block, out DxfBlockLinearParameter width, out _, out _);
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+            block.SetBlockPropertiesTable(table.Name, null, false, new[] { table.Columns[1] }, Rows(50));
+            DxfDynamicBlockWriter.Erase(block, width.Node);
+            string before = db.ToText();
+
+            ArgumentException refused = Assert.Throws<ArgumentException>(() =>
+                block.SetBlockPropertiesTable(table.Name, null, false, new[] { table.Columns[0] }, Rows(100))
+            );
+
+            Assert.Contains("Width is no longer in the evaluation graph", refused.Message);
+            Assert.Equal(before, db.ToText());
+        }
+
+        [Fact]
+        public void ABlockOfNoTable_IsRefusedAChange_AndRemovingSaysThereWasNone()
+        {
+            DxfDynamicBlockD26Tests.Plate(false, out DxfBlockTableRecord block, out var width, out _, out _);
+
+            Assert.False(block.RemoveBlockPropertiesTable());
+            Assert.Throws<InvalidOperationException>(() =>
+                block.SetBlockPropertiesTable(
+                    "Block Table1",
+                    null,
+                    false,
+                    new[] { DxfBlockPropertiesTableColumn.Distance(width) },
+                    Rows(100)
+                )
+            );
+        }
+
+        // ---- 5. audit ----------------------------------------------------------------------------------------------------------
+
+        [Fact]
+        public void TheAudit_ListsEachFaultByItsRowAndColumn()
+        {
+            Plate(out DxfBlockTableRecord block, out _, out _, out _);
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+
+            IReadOnlyList<DxfBlockPropertiesTableFault> faults = block.AuditBlockPropertiesTable(
+                table.Columns,
+                new[]
+                {
+                    new DxfBlockPropertiesTableRow(100.0, 50.0, "P100"),
+                    new DxfBlockPropertiesTableRow(null, null, null),
+                    new DxfBlockPropertiesTableRow(null, -7.0, 3.0),
+                    new DxfBlockPropertiesTableRow("x", 50.0, null),
+                    new DxfBlockPropertiesTableRow(100.0, 50.0, "P100"),
+                    new DxfBlockPropertiesTableRow(100.0, 50.0),
+                },
+                false
+            );
+
+            Assert.Equal(
+                new[]
+                {
+                    "EmptyRow 1 -1",
+                    "EmptyCell 2 0",
+                    "InvalidCell 2 1",
+                    "InvalidCell 2 2",
+                    "InvalidCell 3 0",
+                    "DuplicateRow 4 -1",
+                    "InvalidCell 5 -1",
+                },
+                faults.Select(f => f.Kind + " " + f.Row + " " + f.Column)
+            );
+            Assert.All(faults, f => Assert.StartsWith("The row " + f.Row + " ", f.Message));
+            Assert.Empty(block.AuditBlockPropertiesTable(table.Columns, table.Rows, false));
+        }
+
+        [Fact]
+        public void TheAudit_NamesAValueOutsideTheValueSet_AndAValueOfNoMatchOfAnotherKind()
+        {
+            DxfDatabase db = DxfDynamicBlockD27Tests.Rectangle(
+                widths: DxfBlockParameterValueSet.Increments(100, 300, 50),
+                table: false
+            );
+            DxfBlockTableRecord block = db.BlockTable["RECT"];
+            var plate = DxfDynamicBlockD26Tests.Plate(false, out DxfBlockTableRecord other, out _, out _, out _);
+            DxfBlockLinearParameter length = other.AddLinearParameter(
+                "Length",
+                null,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(100, 0, 0),
+                -30,
+                DxfBlockParameterValueSet.Increments(100, 300, 50)
+            );
+            var columns = new[] { DxfBlockPropertiesTableColumn.Distance(length).WithUnmatchedValue("x") };
+
+            IReadOnlyList<DxfBlockPropertiesTableFault> faults = other.AuditBlockPropertiesTable(
+                columns,
+                Rows(150, 170),
+                false
+            );
+
+            Assert.Equal(
+                new[] { "InvalidUnmatchedValue -1 0", "NotInValueSet 1 0" },
+                faults.Select(f => f.Kind + " " + f.Row + " " + f.Column)
+            );
+            Assert.NotNull(plate);
+            Assert.NotNull(block);
+        }
+
+        [Fact]
+        public void ATableToMatch_OfNoRowOfTheBlocksOwnValues_IsAFault_AndRefused()
+        {
+            Plate(out DxfBlockTableRecord block, out _, out _, out _);
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+            var others = new[] { table.Rows[1], table.Rows[2] };
+
+            Assert.Empty(block.AuditBlockPropertiesTable(table.Columns, table.Rows, true));
+            Assert.Empty(block.AuditBlockPropertiesTable(table.Columns, others, false));
+            DxfBlockPropertiesTableFault fault = Assert.Single(
+                block.AuditBlockPropertiesTable(table.Columns, others, true)
+            );
+            Assert.Equal(DxfBlockPropertiesTableFaultKind.NoMatchingRow, fault.Kind);
+            Assert.Equal(-1, fault.Row);
+
+            ArgumentException refused = Assert.Throws<ArgumentException>(() =>
+                block.SetBlockPropertiesTable(table.Name, null, true, table.Columns, others)
+            );
+            Assert.Contains("must match a row", refused.Message);
+        }
+
+        // ---- 3. removing -------------------------------------------------------------------------------------------------------
+
+        [Fact]
+        public void ATableRemoved_LeavesNoNodeRecordOrTie_AndAnotherCanBeAdded()
+        {
+            DxfDatabase db = Plate(
+                out DxfBlockTableRecord block,
+                out DxfBlockLinearParameter width,
+                out DxfBlockLinearParameter height,
+                out DxfAttributeDefinition mark
+            );
+            SetRow(Insert(db), 1);
+            DxfItem table = TableNode(block);
+            int nodes = Nodes(block).Count;
+
+            Assert.True(block.RemoveBlockPropertiesTable());
+
+            Assert.Null(block.BlockPropertiesTable);
+            Assert.Equal(nodes - 4, Nodes(block).Count);
+            DxfDatabase again = Reopened(db);
+            Assert.DoesNotContain(
+                "BLOCKPROPERTIESTABLE\r\n  5",
+                again.ToText().Replace("\r\n", "\n").Replace("\n", "\r\n")
+            );
+            Assert.Null(again.BlockTable["PLATE"].BlockPropertiesTable);
+            Assert.DoesNotContain(Insert(again).DynamicBlockReferencePropertyCollection, p =>
+                p.PropertyName == "Block Table1"
+            );
+
+            foreach (DxfItem target in new[] { Item(block, width.Handle), Item(block, height.Handle), mark.Item })
+            {
+                Assert.False(HasReactor(target, table));
+            }
+
+            Assert.Empty(
+                block
+                    .ExtensionDictionary.GetAt("ACAD_ENHANCEDBLOCK")
+                    .GetXDataForApplication("AcadBPTGraphNodeId")
+                    ?.Skip(1)
+                    ?? Enumerable.Empty<DxfTypedValue>()
+            );
+            block.AddBlockPropertiesTable(
+                new GeoPoint3(0, -20, 0),
+                DxfDynamicBlockD26Tests.Columns(width, height, mark),
+                DxfDynamicBlockD26Tests.Rows()
+            );
+            Assert.Equal(3, block.BlockPropertiesTable.Rows.Count);
+        }
+
+        // ---- 6. with a lookup and with a visibility state ----------------------------------------------------------------------
+
+        [Fact]
+        public void ATableBesideALookupAndAVisibilityState_IsChangedAndRemoved_AndTheyStay()
+        {
+            DxfDatabase db = Plate(
+                out DxfBlockTableRecord block,
+                out DxfBlockLinearParameter width,
+                out _,
+                out DxfAttributeDefinition mark
+            );
+            block.AddVisibilityParameter(
+                "Look",
+                null,
+                new GeoPoint3(0, 60, 0),
+                new[]
+                {
+                    new DxfBlockVisibilityState("A", new DxfEntity[] { block.OfType<DxfLine>().First() }),
+                    new DxfBlockVisibilityState("B", new DxfEntity[0]),
+                }
+            );
+            block.AddLookupParameter(
+                "Size",
+                null,
+                new GeoPoint3(0, 70, 0),
+                new[] { DxfBlockLookupInput.Distance(width) },
+                new[] { new DxfBlockLookupRow("Small", 100), new DxfBlockLookupRow("Large", 200) }
+            );
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+
+            block.SetBlockPropertiesTable(
+                table.Name,
+                null,
+                false,
+                new[] { table.Columns[0], DxfBlockPropertiesTableColumn.Visibility(block) },
+                new[] { new DxfBlockPropertiesTableRow(100.0, "A"), new DxfBlockPropertiesTableRow(200.0, "B") }
+            );
+
+            DxfDatabase again = Reopened(db);
+            DxfBlockReference insert = Insert(again);
+            SetRow(insert, 1);
+            Assert.Equal(
+                new[] { "Block Table1=1", "Look=B", "Size=Large" },
+                insert
+                    .DynamicBlockReferencePropertyCollection.Where(p =>
+                        p.PropertyName == "Block Table1" || p.PropertyName == "Look" || p.PropertyName == "Size"
+                    )
+                    .Select(p => p.PropertyName + "=" + p.Value)
+                    .OrderBy(s => s, StringComparer.Ordinal)
+            );
+            Assert.Equal(
+                new[] { DxfBlockPropertiesTableColumnKind.Distance, DxfBlockPropertiesTableColumnKind.Visibility },
+                again.BlockTable["PLATE"].BlockPropertiesTable.Columns.Select(c => c.Kind)
+            );
+
+            Assert.True(block.RemoveBlockPropertiesTable());
+
+            DxfBlockReference left = Insert(Reopened(db));
+            Assert.Contains(left.DynamicBlockReferencePropertyCollection, p => p.PropertyName == "Size");
+            Assert.Contains(left.DynamicBlockReferencePropertyCollection, p => p.PropertyName == "Look");
+        }
+
+        // AutoCAD 2021 takes a column of a parameter of two properties by its 170, the property's place, not by its
+        // connection: of 170 0 it set DX to the DY column's cell, and a polar parameter's distance to its angle column's.
+        [Fact]
+        public void AColumnOfTheSecondPropertyOfItsParameter_IsWrittenOfThatPlace()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "PEG", Origin = new GeoPoint3(0, 0, 0) };
+            db.BlockTable.Add(block);
+            var arm = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            block.AppendEntity(arm);
+            DxfBlockXYParameter xy = block.AddXYParameter(
+                "DX",
+                null,
+                "DY",
+                null,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(10, 10, 0),
+                null,
+                null
+            );
+            block.AddMoveAction(xy, new DxfEntity[] { arm });
+            DxfBlockPolarParameter polar = block.AddPolarParameter(
+                "Reach",
+                null,
+                "Swing",
+                null,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(100, 0, 0),
+                10,
+                null,
+                null
+            );
+            var columns = new[]
+            {
+                DxfBlockPropertiesTableColumn.X(xy),
+                DxfBlockPropertiesTableColumn.Y(xy),
+                DxfBlockPropertiesTableColumn.Distance(polar),
+                DxfBlockPropertiesTableColumn.Angle(polar),
+            };
+
+            block.AddBlockPropertiesTable(
+                new GeoPoint3(0, -20, 0),
+                columns,
+                new[] { new DxfBlockPropertiesTableRow(10.0, 10.0, 100.0, 0.0) }
+            );
+
+            Assert.Equal(new[] { "0", "1", "0", "1" }, Places(db));
+
+            // and of a column added again from a table read
+            DxfDatabase again = Reopened(db);
+            DxfBlockTableRecord peg = again.BlockTable["PEG"];
+            DxfBlockPropertiesTable read = peg.BlockPropertiesTable;
+            peg.RemoveBlockPropertiesTable();
+            peg.AddBlockPropertiesTable(new GeoPoint3(0, -20, 0), read.Columns, read.Rows);
+
+            Assert.Equal(new[] { "0", "1", "0", "1" }, Places(again));
+        }
+
+        // The 170 before each column's connection, as the written table has them.
+        private static string[] Places(DxfDatabase db)
+        {
+            string[] lines = db.ToText().Split('\n').Select(l => l.Trim()).ToArray();
+            return Enumerable
+                .Range(8, lines.Length - 8)
+                .Where(i => lines[i].StartsWith("Updated", StringComparison.Ordinal) && lines[i - 7] == "170")
+                .Where(i => lines[i - 9] == "340" && lines[i - 5] == "171")
+                .Select(i => lines[i - 6])
+                .ToArray();
+        }
+    }
+}

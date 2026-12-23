@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** A block properties table is read, changed, audited and removed as AutoCAD's BTABLE does. `DxfBlockPropertiesTable` gives its `Description` and its `Columns` (`Kind`, `Name`, `Handle`, `UnmatchedValue`), `SetBlockPropertiesTable` changes its name, description, must match, columns and rows (a constraint parameter's column kept as it is, a table given back as read leaving the file byte for byte), `AuditBlockPropertiesTable` lists the faults with their rows and columns, and `RemoveBlockPropertiesTable` removes it with its grip.
+
+**FIXED.** AutoCAD 2021 sets the right property from a block properties table's column of an XY parameter's distance along y and of a polar parameter's angle. They were written as the parameter's first property, so AutoCAD put a DY cell into DX and took an angle of 1.57 radians for a distance of 1.57 mm, though the library read them right. A table written so before is put right by removing it and adding it again from the columns and rows read.
+
+**FIXED.** Erasing a block properties table from a dynamic block takes it off the reactors of the parameters and attribute definitions of its columns.
+
 **FIXED.** A grip of a dynamic block's parameter that is made again (the number of grips changed) is listed only by the visibility states that list its parameter. It was listed by every state, so a bolt's length grip of size M3 was listed in the states of M4 to M14 too.
 
 **FIXED.** A drawing with associative surfaces saved into another version is opened by AutoCAD 2021: a pointer to a surface left out is written as 0 where AutoCAD reads a record by the place of its groups (it gave "Xdata wasn't read", saving lofts of R2000 to R2007 as R2013 or R2018), and in extended data (AUDIT gave 4 errors); and the parameters and values of extruded, lofted, revolved and swept surfaces and of arrays take the layout of the version, without which a save into R2000 to R2010 gave "Premature end of object". The arrays of a drawing saved so are edited and its parameters changed in AutoCAD as before. `BindXref` leaves the name of a layer AutoCAD names itself (`*ADSK_ASSOC_ENTITY_BACKUPS`, of a drawing with associative surfaces) as it is: with the reference's name in front, AutoCAD refused the file.

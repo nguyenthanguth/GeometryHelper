@@ -52,7 +52,7 @@ namespace GeometryHelper.UnitTest.Dxf
         /// and, where asked, the table of Width, Height and MARK of the rows (100, 50, P100), (200, 80, P200) and (150, 60, P150);
         /// an INSERT of an ATTRIB MARK of X1, and one scaled by 2 of none.
         /// </summary>
-        private static DxfDatabase Plate(
+        internal static DxfDatabase Plate(
             bool table,
             out DxfBlockTableRecord block,
             out DxfBlockLinearParameter width,
@@ -118,7 +118,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
         private static DxfDatabase Plate() => Plate(true, out _, out _, out _, out _);
 
-        private static DxfBlockPropertiesTableColumn[] Columns(
+        internal static DxfBlockPropertiesTableColumn[] Columns(
             DxfBlockLinearParameter width,
             DxfBlockLinearParameter height,
             DxfAttributeDefinition mark
@@ -130,7 +130,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 DxfBlockPropertiesTableColumn.Attribute(mark),
             };
 
-        private static DxfBlockPropertiesTableRow[] Rows() =>
+        internal static DxfBlockPropertiesTableRow[] Rows() =>
             new[]
             {
                 new DxfBlockPropertiesTableRow(100.0, 50.0, "P100"),
