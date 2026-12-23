@@ -60,8 +60,14 @@ namespace GeometryHelper.Dxf
         /// <summary>See <see cref="LineX0"/>.</summary>
         internal double LineY1 { get; private set; }
 
-        /// <summary>The width of the stack's ink, from its start.</summary>
+        /// <summary>The width of the stack's ink, from its start, the move of a half of <c>~</c> to its separator left out.</summary>
         internal double Ink { get; private set; }
+
+        /// <summary>
+        /// How far the half of a <c>~</c> moved to its separator reaches past <see cref="Ink"/>; nought of any other stack. The pen
+        /// passes it, the width of the text does not count it.
+        /// </summary>
+        internal double Overhang { get; private set; }
 
         /// <summary>How far the pen moves for the numerator's words: the length of the line AutoCAD draws through them when they are struck through.</summary>
         internal double NumeratorAdvance { get; private set; }
@@ -71,6 +77,35 @@ namespace GeometryHelper.Dxf
 
         /// <summary>How high the stack's ink reaches above its denominator's baseline, which is the baseline of the line it stands in.</summary>
         internal double Top { get; private set; }
+
+        // How far the separator of a half stands from where its ink begins, the spaces the half starts with left off; null
+        // where the half has no separator or is not measured.
+        private static double? SeparatorAt(
+            DxfFont font,
+            string half,
+            char separator,
+            DxfFonts.Letter letter,
+            DxfFonts.Big big
+        )
+        {
+            string words = half.TrimStart(' ');
+            int at = words.IndexOf(separator);
+
+            if (at < 0)
+            {
+                return null;
+            }
+
+            DxfTextLine whole = DxfFonts.StackLine(font, words, letter, big);
+            DxfTextLine before = DxfFonts.StackLine(font, words.Substring(0, at), letter, big);
+
+            if (whole == null || before == null)
+            {
+                return null;
+            }
+
+            return before.Advance - (font is DxfTrueTypeFont ? whole.InkLeft : whole.WordsStart);
+        }
 
         /// <summary>
         /// The shape of a stack in a font: the halves measured at the stack's own width factor, height and spread; null where a
@@ -118,6 +153,8 @@ namespace GeometryHelper.Dxf
                 NumeratorAdvance = up.Advance,
             };
 
+            double moved;
+
             if (words.Kind == '#')
             {
                 // The numerator keeps to the left and the denominator follows its pen, as far as a third of the height where there
@@ -130,6 +167,7 @@ namespace GeometryHelper.Dxf
                 shape.NumeratorY = highDown;
                 shape.DenominatorX = pen - leftDown;
                 shape.Ink = pen + wideDown;
+                moved = shape.Ink;
                 shape.Top = highDown + highUp;
                 shape.HasLine = true;
 
@@ -150,8 +188,30 @@ namespace GeometryHelper.Dxf
                 shape.DenominatorX = (centred ? (wide - wideDown) / 2.0 : 0.0) - leftDown;
                 shape.NumeratorY = highDown + (h / 3.0);
                 shape.Ink = wide;
+                moved = wide;
                 shape.Top = shape.NumeratorY + highUp;
                 shape.HasLine = centred;
+
+                // A stack of ~ (DIMTALN's) has no bar, and the half whose separator stands further left moves right until the two
+                // stand one over the other, as AutoCAD 2021 explodes it; a half with no separator stays at the left. Where a
+                // separator stands is measured without the spaces its half starts with.
+                if (words.Kind == '~')
+                {
+                    double? above = SeparatorAt(font, words.Numerator, words.Separator, letter, big);
+                    double? below = SeparatorAt(font, words.Denominator, words.Separator, letter, big);
+
+                    if (above != null && below != null)
+                    {
+                        double shift = below.Value - above.Value;
+                        shape.NumeratorX += Math.Max(shift, 0.0);
+                        shape.DenominatorX += Math.Max(-shift, 0.0);
+                        // The pen passes the half moved right, so the letters after the stack stand past it; the width of a text
+                        // held by its middle or its right leaves the move out, as AutoCAD 2021 explodes it.
+                        wide = Math.Max(wideUp + Math.Max(shift, 0.0), wideDown + Math.Max(-shift, 0.0));
+                        moved = wide;
+                    }
+                }
+
                 shape.LineX0 = 0.0;
                 shape.LineX1 = wide;
                 shape.LineY0 = shape.LineY1 = highDown + (h / 6.0);
@@ -181,7 +241,8 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            shape.Advance = shape.Ink + (trueType ? Bearing(font, letter) : h / 3.0);
+            shape.Overhang = moved - shape.Ink;
+            shape.Advance = moved + (trueType ? Bearing(font, letter) : h / 3.0);
             return shape;
         }
 

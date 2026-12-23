@@ -339,12 +339,15 @@ slant and TrueType `Font` (a [`DxfFontDescriptor`](xref:GeometryHelper.Dxf.DxfFo
 
 ### Dimension styles
 
-The dimension styles are the `DimStyleTable`, each a `DxfDimStyleTableRecord` with AutoCAD's 74 variables of a DXF file,
+The dimension styles are the `DimStyleTable`, each a `DxfDimStyleTableRecord` with AutoCAD's 78 variables,
 each read and set in its group: `Dimasz` 41, `Dimtxt` 140, `Dimdec` 271, `Dimjogang` 50 (radians; the file writes degrees),
 `Dimtfillclr` the record's second 70 (the first is its flags), `Dimtxtdirection` 294 (from R2010), the arrowheads `Dimblk`, `Dimblk1`, `Dimblk2` and `Dimldrblk`
 as the blocks they are drawn with (by handle, 342 to 344 and 341; by name, 5 to 7, in R12, ARCHTICK for the block
 _ARCHTICK; null for the closed filled one), `Dimtxsty` a [`DxfTextStyleTableRecord`](xref:GeometryHelper.Dxf.DxfTextStyleTableRecord) and `Dimltype`, `Dimltex1` and `Dimltex2`
-linetypes. A variable the record gives no group for reads as AutoCAD's own, that of acad.dwt: arrowheads 0.18 long, four
+linetypes. The four sub-units (`Dimmzf`, `Dimmzs`, `Dimaltmzf`, `Dimaltmzs`, from R2010) and `Dimtaln` have no group in a
+DIMSTYLE record of a DXF, which AutoCAD 2021 refuses: a DWG holds the four in fields of the record, and the library keeps
+them in the record's data of ACAD, which its DXF carries and AutoCAD passes over (AutoCAD's own DXF of the drawing has
+none of them). `Dimtaln` is in the data of `ACAD_DSTYLE_DIMTALN`, as AutoCAD writes it. A variable the record gives no group for reads as AutoCAD's own, that of acad.dwt: arrowheads 0.18 long, four
 decimal places. A style made in code, `new DxfDimStyleTableRecord { Name = "GH_25", Dimasz = 2.5 }`, is added whole, every
 variable its file's version has, its handle in group 105 as AutoCAD writes a DIMSTYLE's; renamed by its `Name`, the
 dimensions, leaders and tolerances drawn in it and `$DIMSTYLE` follow, while a style AutoCAD keeps for one of its kinds of
@@ -428,9 +431,11 @@ saves, each of no member.
 
 `db.Insert(transform, other, true)` inserts another drawing into model space, as AutoCAD's `Database.Insert` does: every
 entity of its model space copied, as `WblockCloneObjects` copies entities together, and moved by the transformation, and the
-records of its tables and its named blocks merged by name, this drawing's own kept where it has one of the name. A drawing
+records of its tables and its named blocks merged by name, this drawing's own kept where it has one of the name (a style of
+multilines that differs comes under the name and a number, `ST1` as `ST11`, `STANDARD` excepted). A drawing
 of a line from (0, 0, 0) to (10, 0, 0) on the layer steel, inserted by `GeoTransform3.Translation(new GeoVector3(100, 0, 0))`,
-gives this one the line from (100, 0, 0) to (110, 0, 0) and the layer steel where it had none. `db.Insert("PLATE", other,
+gives this one the line from (100, 0, 0) to (110, 0, 0) and the layer steel where it had none. A group all of whose entities
+come is anonymous here (`G1` as `*A2`, its description kept). `db.Insert("PLATE", other,
 true)` makes the other drawing's model space the block PLATE instead, drawn about its base point (`$INSBASE`), and adds
 nothing to model space; a name the other drawing has a block of is refused, as its block would come under the same name.
 Every entity is checked before anything is written, so that a SPLINE into a drawing of R12, or an INSERT the transformation
@@ -513,7 +518,12 @@ beside the drawing's own `logo`, each showing its own file, a multileader style 
 materials merged by name. A style brought brings the text styles, linetypes and blocks it names that the drawing has none
 of. The DWG reader reads no DWF or DGN underlays, so those come from a DXF reference only. Given true they are merged by
 name, the drawing's own kept, so that an image of the reference named as one of the drawing's shows the drawing's file, as
-in AutoCAD. Groups do not come.
+in AutoCAD.
+
+A style of multilines that differs from the drawing's of its name comes, inserted, under the name and the first free number,
+`ST1` as `ST11`, and its multilines draw by it; `STANDARD` too, as `STANDARD1`. It differs by its fill, caps, joints, end
+angles or an element's offset, colour or linetype, not by its description. The groups of the referenced drawing come into the
+block, bound or inserted, as anonymous groups: `G1` as `*A2`, with its description and selectability.
 
 ### Linetypes from a file
 
@@ -544,9 +554,13 @@ back, and a multiline is moved by `TransformBy` (a transformation that scales al
 Setting `Scale` or `Justification` keeps the cuts where they stand, as AutoCAD does: the numbers after the first of an
 element's list shift by the way the element's start moved along the segment, so the third element of (0, 0), (100, 0),
 (100, 100), elements 1, 0 and -0.5 at scale 2, its second segment cut from 30 to 60, holds 0, 37.5 and 67.5 at scale 5
-where it held 0, 33 and 63. The first segment is measured anew, so a cut at the first vertex goes, as in AutoCAD. AutoCAD
-differs where a cut runs into the last but one vertex of an open multiline (it leaves the stop out), where a large scale
-turns elements inside out, and at some stops after the first number on a closed multiline (by more the larger the scale).
+where it held 0, 33 and 63. The first segment is measured anew, so a cut at the first vertex goes, as in AutoCAD. As in
+AutoCAD the first vertex may move along the first segment (`Points[0]` answers the moved point, and the record's start point,
+group 10, keeps the one before the change), the last vertex comes back where the element measured from is cut from a place to
+the end of the segment before it, and a closed multiline keeps the direction of its closing segment. Not every one comes out
+as AutoCAD's: of 22 950 restylings of 1 530 random cut multilines of ten styles (short and near-parallel segments, hairpins,
+closed ones of three points, styles of sixteen elements, caps, tilted UCSs; scales from -2 to 20), 997 records differ
+from AutoCAD's and 493 multilines draw differently, about 2 in a hundred, most of them hairpins.
 `builder.MoveVertexAt(i, point)` moves a vertex as AutoCAD's `MoveVertexAt` does: a segment that keeps its way keeps its cuts
 where they were along it, one that turns is whole again (cut 30 to 60 on (100, 0)-(100, 100) at scale 20, the vertex moved to
 (100, -10), the cut is 40 to 70 from it). `db.RenameMlineStyle("WALLS", "Partitions")` renames a style, its record written

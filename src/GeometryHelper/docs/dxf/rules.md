@@ -106,6 +106,10 @@ model does not do](#what-the-model-does-not-do), among them a HATCH filled solid
 drawing has no block of the name it is drawn by, and an MLINE whose drawing has no MLINESTYLE of its handle or name, throw
 `InvalidOperationException`.
 
+An MLINE of the block scaled alike stays an MLINE and a REGION a REGION, as AutoCAD keeps them; an MLINE scaled more one way
+than another is placed as the lines and arcs it breaks into. A 3DSOLID, a BODY, a surface, a HELIX, a MESH and a SHAPE of a block
+are left out, as the library cannot move them.
+
 An INSERT inside the block that cannot hold the placing is exploded in its turn, a MINSERT in each of its cells (a circle in 3
 columns by 2 rows turned 30 degrees, in a block inserted at twice its width, comes out as six ellipses, and AutoCAD 2021 refuses
 to explode that insert at all); one of a block already being exploded further

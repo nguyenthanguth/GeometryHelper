@@ -1646,6 +1646,53 @@ namespace GeometryHelper.Dxf
             set => Set(V("Dimtxtdirection"), value);
         }
 
+        /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltmzf"/>, as AutoCAD's <c>Dimaltmzf</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010 (AC1024), or the dimension is erased.</exception>
+        public double Dimaltmzf
+        {
+            get => (double)Get(V("Dimaltmzf"));
+            set => Set(V("Dimaltmzf"), value);
+        }
+
+        /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimaltmzs"/>, as AutoCAD's <c>Dimaltmzs</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010 (AC1024), or the dimension is erased.</exception>
+        public string Dimaltmzs
+        {
+            get => (string)Get(V("Dimaltmzs"));
+            set => Set(V("Dimaltmzs"), value);
+        }
+
+        /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimmzf"/>, as AutoCAD's <c>Dimmzf</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not finite.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010 (AC1024), or the dimension is erased.</exception>
+        public double Dimmzf
+        {
+            get => (double)Get(V("Dimmzf"));
+            set => Set(V("Dimmzf"), value);
+        }
+
+        /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimmzs"/>, as AutoCAD's <c>Dimmzs</c>: its override, else its style's.</summary>
+        /// <exception cref="ArgumentNullException">Thrown when the text set is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the text set has a line break in it.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the dimension's file is older than R2010 (AC1024), or the dimension is erased.</exception>
+        public string Dimmzs
+        {
+            get => (string)Get(V("Dimmzs"));
+            set => Set(V("Dimmzs"), value);
+        }
+
+        /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtaln"/>, DIMTALN, how tolerances are lined up, as AutoCAD's <c>ToleranceAlignment</c>: 0 at their signs, 1 at their decimal separators (<c>\S+0.2~.-0.1;</c> where 0 writes <c>\S+0.2^ -0.1;</c>): its own, else its style's.</summary>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not 0 or 1.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
+        public int Dimtaln
+        {
+            get => (int)Get(DxfDimVariable.Alignment);
+            set => Set(DxfDimVariable.Alignment, value);
+        }
+
         /// <summary>Gets or sets the dimension's <see cref="DxfDimStyleTableRecord.Dimtzin"/>, as AutoCAD's <c>Dimtzin</c>: its override, else its style's.</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the number set is not from 0 to 15.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the dimension is erased, or its file is older than R2000.</exception>
@@ -1687,6 +1734,7 @@ namespace GeometryHelper.Dxf
                 data.Keep(variable, Get(variable));
             }
 
+            data.Keep(DxfDimVariable.Alignment, Get(DxfDimVariable.Alignment));
             return data;
         }
 
@@ -1748,6 +1796,12 @@ namespace GeometryHelper.Dxf
                 // The 1000 DSTYLE before the opening brace, the brace and what it holds, and the closing brace.
                 data.RemoveRange(open - 1, close - open + 2);
                 WriteXData(data, false);
+            }
+
+            if (AlignmentOf(this) != null)
+            {
+                // An application's 1001 alone takes its data away.
+                WriteXData(new[] { new DxfTypedValue(1001, DxfDimVariable.AlignmentApplication) }, false);
             }
 
             // The blocks, linetypes and text styles set while the dimension is in no drawing are overrides too.
@@ -2593,6 +2647,14 @@ namespace GeometryHelper.Dxf
 
             StyleReading read = ReadStyle();
 
+            if (variable.IsAlignment)
+            {
+                string aligned = AlignmentOf(this);
+                return aligned != null ? variable.Read(aligned)
+                    : read.Style != null ? read.Style.Get(variable)
+                    : variable.Read(null);
+            }
+
             if (read.Override(variable.CodeIn(!Item.File.HasMarkers), out string text))
             {
                 return variable.IsReference
@@ -2764,8 +2826,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            return variable.IsReference && !IsResident
-                ? _held == null || !_held.ContainsKey(variable)
+            return variable.IsReference && !IsResident ? _held == null || !_held.ContainsKey(variable)
+                : variable.IsAlignment ? AlignmentOf(this) == null
                 : !ReadStyle().Override(variable.CodeIn(r12), out _);
         }
 
@@ -2885,7 +2947,23 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void WriteOverride(DxfDimVariable variable, string text, bool r12)
         {
-            List<DxfTypedValue> data = AcadData() ?? new List<DxfTypedValue> { new DxfTypedValue(1001, Application) };
+            if (variable.IsAlignment)
+            {
+                WriteAlignment(this, text);
+                return;
+            }
+
+            WriteListed(this, variable, text, r12);
+        }
+
+        /// <summary>
+        /// Writes a variable into the list DSTYLE of the data of ACAD of a dimension, or of a dimension style, which keeps its
+        /// sub-units there.
+        /// </summary>
+        internal static void WriteListed(DxfDBObject owner, DxfDimVariable variable, string text, bool r12)
+        {
+            List<DxfTypedValue> data = AcadData(owner)
+                ?? new List<DxfTypedValue> { new DxfTypedValue(1001, Application) };
             int code = variable.CodeIn(r12);
             var pair = new[]
             {
@@ -2931,13 +3009,85 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            WriteXData(data, false);
+            owner.WriteXData(data, false);
+        }
+
+        /// <summary>The text of a variable in the list DSTYLE of the data of ACAD of an object; null where it has none.</summary>
+        internal static string Listed(DxfDBObject owner, int code)
+        {
+            List<DxfTypedValue> data = AcadData(owner);
+
+            if (data != null && Bounds(data, out int open, out int close))
+            {
+                for (int i = open + 1; i + 1 < close; i += 2)
+                {
+                    if (
+                        data[i].TypeCode == 1070
+                        && int.TryParse(
+                            data[i].Value.Trim(),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int named
+                        )
+                        && named == code
+                    )
+                    {
+                        return data[i + 1].Value;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>The DIMTALN an object holds in the data of its application, the 1070 after the 1070 that names it; null for none.</summary>
+        internal static string AlignmentOf(DxfDBObject owner)
+        {
+            IReadOnlyList<DxfTypedValue> data = owner.GetXDataForApplication(DxfDimVariable.AlignmentApplication);
+
+            if (data != null)
+            {
+                for (int i = 1; i + 1 < data.Count; i++)
+                {
+                    if (
+                        data[i].TypeCode == 1070
+                        && int.TryParse(
+                            data[i].Value.Trim(),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int named
+                        )
+                        && named == DxfDimVariable.AlignmentCode
+                    )
+                    {
+                        return data[i + 1].Value;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Writes DIMTALN into the data of its application, as AutoCAD 2021 writes it.</summary>
+        internal static void WriteAlignment(DxfDBObject owner, string text)
+        {
+            owner.WriteXData(
+                new[]
+                {
+                    new DxfTypedValue(1001, DxfDimVariable.AlignmentApplication),
+                    new DxfTypedValue(1070, DxfDimVariable.AlignmentCode.ToString(CultureInfo.InvariantCulture)),
+                    new DxfTypedValue(1070, text),
+                },
+                false
+            );
         }
 
         /// <summary>The extended data of ACAD, its 1001 first, as a list to be changed; null where the dimension has none.</summary>
-        private List<DxfTypedValue> AcadData()
+        private List<DxfTypedValue> AcadData() => AcadData(this);
+
+        private static List<DxfTypedValue> AcadData(DxfDBObject owner)
         {
-            IReadOnlyList<DxfTypedValue> data = GetXDataForApplication(Application);
+            IReadOnlyList<DxfTypedValue> data = owner.GetXDataForApplication(Application);
             return data == null ? null : new List<DxfTypedValue>(data);
         }
 
