@@ -727,10 +727,12 @@ namespace GeometryHelper.UnitTest.Dxf
 
         /// <summary>The R2018 drawing with the MTEXT F73 in three static columns of an embedded object, as ezdxf 1.4.5 writes one.</summary>
         private static string WithEmbeddedColumns() =>
-            DxfFileEzdxfDrawings.R2018.Replace(
-                "  0\nMTEXT\n  5\n73\n",
-                "  0\nMTEXT\n  5\nF73\n330\n17\n100\nAcDbEntity\n  8\n0\n100\nAcDbMText\n 10\n1\n 20\n2\n 30\n0\n 40\n2.5\n 41\n10\n 46\n5\n 71\n1\n  1\ncolumns\n101\nEmbedded Object\n 70\n1\n 10\n1\n 20\n0\n 30\n0\n 11\n1\n 21\n2\n 31\n0\n 40\n10\n 41\n5\n 42\n34\n 43\n5\n 71\n1\n 72\n3\n 44\n10\n 45\n2\n 73\n0\n 74\n0\n  0\nMTEXT\n  5\n73\n"
-            );
+            DxfFileEzdxfDrawings
+                .R2018.Replace("$HANDSEED\n  5\nA1\n", "$HANDSEED\n  5\n1000\n")
+                .Replace(
+                    "  0\nMTEXT\n  5\n73\n",
+                    "  0\nMTEXT\n  5\nF73\n330\n17\n100\nAcDbEntity\n  8\n0\n100\nAcDbMText\n 10\n1\n 20\n2\n 30\n0\n 40\n2.5\n 41\n10\n 46\n5\n 71\n1\n  1\ncolumns\n101\nEmbedded Object\n 70\n1\n 10\n1\n 20\n0\n 30\n0\n 11\n1\n 21\n2\n 31\n0\n 40\n10\n 41\n5\n 42\n34\n 43\n5\n 71\n1\n 72\n3\n 44\n10\n 45\n2\n 73\n0\n 74\n0\n  0\nMTEXT\n  5\n73\n"
+                );
 
         /// <summary>The R2000 drawing with the MTEXT 73 in three static columns 10 wide of the extended data of ACAD, as ezdxf 1.4.5 writes them.</summary>
         /// <summary>The R2000 drawing with the MTEXT 5A in three static columns linked to the MTEXTs 5B and 5C, in model space.</summary>

@@ -608,7 +608,7 @@ namespace GeometryHelper.UnitTest.Dxf
         public void TheColumnsOfAnMTextOfR2013_AreOneMTextWithAnEmbeddedObjectInR2018()
         {
             byte[] saved = Saved(
-                Encoding.GetEncoding(28591).GetBytes(TwoColumns("AC1027")),
+                Encoding.GetEncoding(28591).GetBytes(DxfSaveLackingFileTests.Whole(TwoColumns("AC1027"))),
                 "AC1032",
                 out IReadOnlyList<string> said
             );
@@ -632,7 +632,10 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void TheColumnsOfAnMTextGoingDownAndUpAgain_AreTheOnesItHad()
         {
-            byte[] r2018 = Saved(Encoding.GetEncoding(28591).GetBytes(TwoColumns("AC1027")), "AC1032");
+            byte[] r2018 = Saved(
+                Encoding.GetEncoding(28591).GetBytes(DxfSaveLackingFileTests.Whole(TwoColumns("AC1027"))),
+                "AC1032"
+            );
             byte[] down = Saved(r2018, "AC1024");
             byte[] up = Saved(down, "AC1032");
 

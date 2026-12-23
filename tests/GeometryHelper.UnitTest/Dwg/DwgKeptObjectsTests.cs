@@ -180,7 +180,7 @@ namespace GeometryHelper.UnitTest.Dwg
             return new string(bits);
         }
 
-        private static DxfDatabase Reopened(DxfDatabase database, string version, out IDictionary<string, int> leftOut)
+        internal static DxfDatabase Reopened(DxfDatabase database, string version, out IDictionary<string, int> leftOut)
         {
             byte[] dwg = DwgWriter.ToDwg(database, version, out leftOut);
 
@@ -192,7 +192,7 @@ namespace GeometryHelper.UnitTest.Dwg
 
         // A new drawing whose named object dictionary holds, under GB_LDATA, an object of the class of vlax-ldata-put with
         // 36 bits of data, 32 of texts, one handle and extended data of ACAD.
-        private static DxfDatabase WithKeptObject(
+        internal static DxfDatabase WithKeptObject(
             out ulong root,
             out ulong application,
             bool named = true,

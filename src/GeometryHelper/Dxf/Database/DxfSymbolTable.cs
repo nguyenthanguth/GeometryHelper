@@ -131,7 +131,10 @@ namespace GeometryHelper.Dxf
             return null;
         }
 
-        /// <summary>A name AutoCAD takes: not empty, no space at either end, no control character and none of &lt;&gt;/":;?*|=`.</summary>
+        /// <summary>
+        /// A name AutoCAD takes: not empty, no space at either end, no control character and none of &lt;&gt;/":;?*|=`.
+        /// AutoCAD takes no comma either, which this does not refuse.
+        /// </summary>
         /// <summary>
         /// Refuses a name of a record an external reference brings that is not one AutoCAD writes: the name of the reference
         /// and the record's own, each one AutoCAD takes, with a | between, as <c>grid|WALL</c>.

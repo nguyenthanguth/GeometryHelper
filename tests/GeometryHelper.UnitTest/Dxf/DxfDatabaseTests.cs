@@ -62,7 +62,9 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
-        private static readonly string Plain = R2000(G(0, "LINE", 5, "2A", 8, "0", 10, "0", 20, "0", 11, "1", 21, "0"));
+        private static readonly string Plain = DxfSaveLackingFileTests.Whole(
+            R2000(G(0, "LINE", 5, "2A", 8, "0", 10, "0", 20, "0", 11, "1", 21, "0"))
+        );
 
         [Fact]
         public void AFileTheReaderRefuses_IsRefusedWithTheReadersMessage()

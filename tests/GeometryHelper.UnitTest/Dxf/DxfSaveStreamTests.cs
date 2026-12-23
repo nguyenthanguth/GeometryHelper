@@ -45,7 +45,10 @@ namespace GeometryHelper.UnitTest.Dxf
             public override void Write(byte[] buffer, int offset, int count) => BytesWritten += count;
         }
 
-        private static string LargeDrawingText(string version, int count)
+        private static string LargeDrawingText(string version, int count) =>
+            DxfSaveLackingFileTests.Whole(LargeDrawingRecords(version, count));
+
+        private static string LargeDrawingRecords(string version, int count)
         {
             var text = new StringBuilder(count * 80);
             text.Append("0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\n")
@@ -188,12 +191,12 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             string BuildLargeWithSkipped(int count)
             {
-                string baseText = LargeDrawingText("AC1021", count);
+                string baseText = LargeDrawingRecords("AC1021", count);
                 string objects =
                     "0\nSECTION\n2\nOBJECTS\n"
                     + "0\nDICTIONARY\n5\nC\n330\n0\n100\nAcDbDictionary\n281\n1\n3\nSKIPPED_ONE\n350\nE0001\n"
                     + "0\nENDSEC\n";
-                return baseText.Replace("0\nEOF\n", objects + "0\nEOF\n");
+                return DxfSaveLackingFileTests.Whole(baseText.Replace("0\nEOF\n", objects + "0\nEOF\n"));
             }
 
             var skipped = new System.Collections.Generic.HashSet<ulong> { 0xE0001UL };

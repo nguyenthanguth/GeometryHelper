@@ -239,7 +239,14 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             InFolder(folder =>
             {
-                DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
+                // Without the record of DASHED the drawing of ezdxf has by hand.
+                DxfDatabase db = DxfDatabase.Parse(
+                    System.Text.RegularExpressions.Regex.Replace(
+                        DxfFileEzdxfDrawings.R2018,
+                        @"  0\nLTYPE\n  5\n[0-9A-F]+\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nDASHED\n[\s\S]*? 40\n0\.0\n",
+                        string.Empty
+                    )
+                );
                 string mln = Path.Combine(folder, "gh.mln");
 
                 // An element of GH_WALL is drawn with DASHED, which the drawing has not yet.

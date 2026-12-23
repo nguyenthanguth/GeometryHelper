@@ -60,7 +60,7 @@ namespace GeometryHelper.Dxf
             return bytes != null ? Encoding.UTF8.GetString(bytes, 0, length) : kept;
         }
 
-        private sealed class R12Upgrade
+        private sealed partial class R12Upgrade
         {
             // The variables of R12 that no later version writes, and those the converted drawing is given anew.
             private static readonly HashSet<string> NotKept = new HashSet<string>(StringComparer.Ordinal)
@@ -276,7 +276,7 @@ namespace GeometryHelper.Dxf
 
             // The first free handle is above those of the drawing and above its $HANDSEED, so that a handle its extended data
             // names that no record has stays one no record has.
-            private void NumberHandles(Section header)
+            private void NumberHandles(Section header, bool passBeyond = false)
             {
                 ulong top = 0;
 
@@ -296,7 +296,7 @@ namespace GeometryHelper.Dxf
                         {
                             if (record.Groups[i].Code == code && Hex(record.Groups[i].Value, out ulong handle))
                             {
-                                top = Math.Max(top, handle);
+                                top = passBeyond && handle > Dwg.DwgFileWriter.LastHandle ? top : Math.Max(top, handle);
                                 _given.Add(handle);
                             }
                         }
@@ -560,6 +560,11 @@ namespace GeometryHelper.Dxf
                         {
                             applications.Add(group.Value);
                         }
+                        else if (group.Code == 1003)
+                        {
+                            // AutoCAD 2021 discards a drawing whose extended data names a layer it has not.
+                            layers.Add(group.Value);
+                        }
                         else if (i < data && group.Code == 8 && record.Type != "VPORT")
                         {
                             layers.Add(group.Value);
@@ -791,7 +796,11 @@ namespace GeometryHelper.Dxf
                                 record.Groups.Add(new Group(290, "0"));
                             }
 
-                            record.Groups.Add(new Group(390, _plotStyle));
+                            // A drawing of R13 or R14 has none (DxfVersionConverter.Complete.cs).
+                            if (_plotStyle != null)
+                            {
+                                record.Groups.Add(new Group(390, _plotStyle));
+                            }
                         }
 
                         record.Groups.AddRange(data);

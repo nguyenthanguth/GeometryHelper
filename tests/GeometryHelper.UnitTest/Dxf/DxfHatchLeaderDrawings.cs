@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
@@ -9,7 +11,8 @@ namespace GeometryHelper.UnitTest.Dxf
     /// HATCH B0 of a whole ellipse filled with ANSI37 on the background colour (10, 20, 30); an MTEXT B1 with the LEADER B2
     /// pointing at it, splined, with overrides; a LEADER B3 with no arrow; a MULTILEADER B4 of words with two leaders, one of
     /// two lines; and a MULTILEADER BA of the block GKTAG (B5) with the attribute NUM 42. Each is the ezdxf drawing with the
-    /// records ezdxf wrote spliced in, its $HANDSEED BB.
+    /// records ezdxf wrote spliced in, its $HANDSEED BB. The layer steel is Continuous here and the drawing has no linetype
+    /// DASHED, which tests of these drawings add themselves.
     /// </summary>
     internal static class DxfHatchLeaderDrawings
     {
@@ -22,7 +25,11 @@ namespace GeometryHelper.UnitTest.Dxf
             Spliced(DxfFileEzdxfDrawings.R2018, R2018BlockRecord, R2018Block, R2018Entities);
 
         private static string Spliced(string text, string blockRecord, string block, string entities) =>
-            text.Replace("$HANDSEED\n  5\nA1\n", "$HANDSEED\n  5\nBB\n")
+            Regex
+                .Replace(text, @"  0\nLTYPE\n  5\n5F\n[^\0]*?(?=  0\nENDTAB\n)", string.Empty)
+                .Replace("AcDbSymbolTable\n 70\n4\n  0\nLTYPE\n", "AcDbSymbolTable\n 70\n3\n  0\nLTYPE\n")
+                .Replace("  6\nDASHED\n", "  6\nContinuous\n")
+                .Replace("$HANDSEED\n  5\nA1\n", "$HANDSEED\n  5\nBB\n")
                 .Replace(
                     "BLOCK_RECORD\n  5\n9\n330\n0\n100\nAcDbSymbolTable\n 70\n7\n",
                     "BLOCK_RECORD\n  5\n9\n330\n0\n100\nAcDbSymbolTable\n 70\n8\n" + blockRecord

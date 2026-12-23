@@ -312,7 +312,7 @@ namespace GeometryHelper.UnitTest.Dxf
             + G(0, "LINE", 5, "31", 8, "0", 62, "0", 10, "0", 20, "0", 30, "0", 11, "4", 21, "4", 31, "0")
             + G(0, "ENDBLK", 5, "32", 8, "0");
 
-        private static string MixedDrawing() => Drawing("AC1015", Mixed, Bolt);
+        private static string MixedDrawing() => DxfSaveLackingFileTests.Whole(Drawing("AC1015", Mixed, Bolt));
 
         /// <summary>The drawing of ezdxf as its bytes: its text in its encoding, each line ended as ezdxf ends it on Windows.</summary>
         private static byte[] Ezdxf(string text, Encoding encoding) => encoding.GetBytes(text.Replace("\n", "\r\n"));

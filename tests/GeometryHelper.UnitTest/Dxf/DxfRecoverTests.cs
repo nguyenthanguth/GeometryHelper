@@ -243,7 +243,7 @@ namespace GeometryHelper.UnitTest.Dxf
             );
             Assert.Equal(2, report.FixedCount);
             Assert.Equal(
-                "The file has no OBJECTS section, though its records are of R13 or later: what it held is lost.",
+                "The file has no OBJECTS section, though its records are of R13 or later: what it held is lost, and a save puts the section in with what AutoCAD needs of it.",
                 report.Repairs[2].Message
             );
             Assert.False(report.Repairs[2].IsFixed);
@@ -251,7 +251,7 @@ namespace GeometryHelper.UnitTest.Dxf
             // The last LINE stands with no point, read as a line from the origin: the two before it are whole.
             Assert.Equal(3, Model(db).OfType<DxfLine>().Count());
             Intact(db, lines: 2);
-            Rereads(db, DxfRepairKind.MissingSection);
+            Rereads(db);
         }
 
         [Fact]

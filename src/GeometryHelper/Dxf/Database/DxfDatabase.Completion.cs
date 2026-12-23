@@ -17,6 +17,19 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private DxfFile Completed(int target = 0, bool forState = false)
         {
+            // A step of an undo list is the drawing's own, whatever it lacks: nothing is made whole at every edit.
+            DxfFile whole = forState ? null : Whole();
+
+            if (whole != null)
+            {
+                // What else a save does is done to the whole file, which holds the pointers to what was not read as this one
+                // does, and is not made whole again.
+                var completed = new DxfDatabase(whole) { FontSearchPath = FontSearchPath };
+                completed.File.SetSkippedHandles(File.SkippedHandles);
+                completed._wholeAt = completed.File.EditCount;
+                return completed.Completed(target) ?? whole;
+            }
+
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
             bool needTables = effectiveTarget != DxfVersions.R12 && File.Supports(1021);
             bool mayNeedMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032;
@@ -83,6 +96,94 @@ namespace GeometryHelper.Dxf
             _completedFile = made == null ? null : new WeakReference<DxfFile>(made);
             return made;
         }
+
+        /// <summary>The sentence a save says where <see cref="Whole()"/> put something in.</summary>
+        private const string WholeSaid =
+            "The file lacked what AutoCAD needs to open it (a section, a table, a record, a handle or a marker): it was put in.";
+
+        /// <summary>
+        /// What the last <see cref="Save(string)"/> of the drawing as it stands put in that AutoCAD 2021 needs, as a sentence
+        /// for the person who saves; null where it put nothing in, or the drawing has been changed since. A save to another
+        /// version says it in its result.
+        /// </summary>
+        internal string CompletedBySave =>
+            _wholeAt == File.EditCount && _wholeFile != null && !_seedAlone ? WholeSaid : null;
+
+        /// <summary>
+        /// A copy of the drawing's file with what AutoCAD 2021 needs and it lacks put in; null where there is nothing to put
+        /// in, as for a drawing AutoCAD wrote. A file read and not changed is made whole only where AutoCAD would crash on it
+        /// or discard it. The drawing itself is not changed. Made once until the next change.
+        /// </summary>
+        private DxfFile Whole()
+        {
+            if (_wholeAt == File.EditCount)
+            {
+                if (_wholeFile == null)
+                {
+                    return null;
+                }
+
+                if (_wholeFile.TryGetTarget(out DxfFile kept))
+                {
+                    return kept;
+                }
+            }
+
+            DxfFile made = null;
+            bool changed = File.EditCount != 0;
+            _seedAlone = false;
+
+            try
+            {
+                if (IsR12)
+                {
+                    // A drawing of R12 written anew is looked at whole; one not changed only where its records say so.
+                    if (!File.IsDetached && (changed || File.LacksForAutoCadInR12()))
+                    {
+                        made = DxfVersionConverter.RepairR12(File);
+                    }
+                }
+                else
+                {
+                    AutoCadLacks lacks = File.LacksForAutoCad();
+
+                    if ((lacks & AutoCadLacks.Refused) != 0 || (changed && (lacks & AutoCadLacks.Tolerated) != 0))
+                    {
+                        // One that names no version is completed as the version what it holds speaks of.
+                        int version =
+                            File.Version != null ? DxfVersions.Number(File.Version) : File.VersionOfWhatItHolds();
+
+                        // The empty drawing of R2000 is the oldest there is: R13 and R14 are completed from it.
+                        string skeleton = R12Skeletons.GetOrAdd(DxfVersions.Name(Math.Max(1015, version)), R12Skeleton);
+                        made = DxfVersionConverter.Complete(File, version, skeleton);
+                    }
+                    else if ((lacks & AutoCadLacks.Seed) != 0)
+                    {
+                        made = DxfVersionConverter.RaiseSeed(File, File.SeedPastHandles());
+                        _seedAlone = true;
+                    }
+                }
+            }
+            catch (OverflowException e)
+            {
+                GeometryHelperLog.Warn("DxfDatabase: saved without what it lacks, no handle being left: " + e.Message);
+            }
+
+            if (made != null && !_seedAlone)
+            {
+                GeometryHelperLog.Info("DxfDatabase: " + WholeSaid);
+            }
+
+            _wholeAt = File.EditCount;
+            _wholeFile = made == null ? null : new WeakReference<DxfFile>(made);
+            return made;
+        }
+
+        private WeakReference<DxfFile> _wholeFile;
+        private int _wholeAt = -1;
+
+        // Whether what Whole made last differs in $HANDSEED alone, which no sentence is said of.
+        private bool _seedAlone;
 
         // What Completed made last, and the count of changes of the file once it had.
         private WeakReference<DxfFile> _completedFile;

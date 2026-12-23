@@ -44,7 +44,7 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             string text = DxfFileEzdxfDrawings
                 .R2018.Replace("\r\n", "\n")
-                .Replace("$HANDSEED\n  5\nA1\n", "$HANDSEED\n  5\nC00\n");
+                .Replace("$HANDSEED\n  5\nA1\n", "$HANDSEED\n  5\nD00\n");
             int end = text.IndexOf(
                 "  0\nENDSEC\n",
                 text.IndexOf("\nENTITIES\n", StringComparison.Ordinal),

@@ -134,14 +134,14 @@ namespace GeometryHelper.UnitTest.Dxf
             const string LayerHead = "  2\nLAYER\n  5\n1\n330\n0\n100\nAcDbSymbolTable\n 70\n4\n";
             const string Layer =
                 "  0\nLAYER\n  5\nF101\n330\n1\n100\nAcDbSymbolTableRecord\n100\nAcDbLayerTableRecord\n  2\nCOLUMN|steel\n 70\n48\n 62\n1\n  6\nContinuous\n";
-            const string LinetypeHead = "  2\nLTYPE\n  5\n2\n330\n0\n100\nAcDbSymbolTable\n 70\n3\n";
+            const string LinetypeHead = "  2\nLTYPE\n  5\n2\n330\n0\n100\nAcDbSymbolTable\n 70\n4\n";
             const string Linetype =
                 "  0\nLTYPE\n  5\nF102\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nCOLUMN|DASHED\n 70\n48\n  3\n\n 72\n65\n 73\n0\n 40\n0.0\n";
             string text = DxfFileEzdxfDrawings.R2018;
             Assert.Contains(LayerHead, text, StringComparison.Ordinal);
             Assert.Contains(LinetypeHead, text, StringComparison.Ordinal);
             text = text.Replace(LayerHead, LayerHead.Replace(" 70\n4\n", " 70\n5\n") + Layer)
-                .Replace(LinetypeHead, LinetypeHead.Replace(" 70\n3\n", " 70\n4\n") + Linetype);
+                .Replace(LinetypeHead, LinetypeHead.Replace(" 70\n4\n", " 70\n5\n") + Linetype);
             DxfDatabase db = DxfDatabase.Parse(text);
             Assert.True(db.LayerTable["COLUMN|steel"].IsDependent);
 
