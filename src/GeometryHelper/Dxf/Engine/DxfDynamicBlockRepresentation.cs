@@ -5589,7 +5589,7 @@ namespace GeometryHelper.Dxf
                     {
                         if (_columns[c].IsState)
                         {
-                            all = string.Equals(row[c], state, StringComparison.Ordinal);
+                            all = string.Equals(row[c], state, StringComparison.OrdinalIgnoreCase);
                         }
                         else if (!_columns[c].LookedUp)
                         {

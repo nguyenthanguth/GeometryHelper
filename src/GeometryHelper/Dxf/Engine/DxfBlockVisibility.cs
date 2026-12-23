@@ -269,10 +269,15 @@ namespace GeometryHelper.Dxf
             state.Name = to.Trim();
             Write(model);
 
+            // The lookup tables take the new name, its case too.
+            if (!string.Equals(was, state.Name, StringComparison.Ordinal))
+            {
+                RenameInLookups(block, was, state.Name);
+            }
+
             // AutoCAD 2021 sends an INSERT that showed the renamed state to the first one (measured in BEDIT and BSAVE).
             if (!string.Equals(was, state.Name, StringComparison.OrdinalIgnoreCase))
             {
-                RenameInLookups(block, was, state.Name);
                 DxfDynamicProperties.Restate(block, was, model.States[0].Name);
             }
         }

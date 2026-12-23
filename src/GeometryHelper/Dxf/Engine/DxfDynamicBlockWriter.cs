@@ -2556,6 +2556,7 @@ namespace GeometryHelper.Dxf
             internal void CopyEdgesOf(int action, int copy, IReadOnlyDictionary<int, int> nodes)
             {
                 int count = _edges.Count;
+                var made = new Dictionary<int, int>();
 
                 for (int k = 0; k < count; k++)
                 {
@@ -2583,6 +2584,7 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
+                    made[k] = _edges.Count;
                     Link(
                         from == action ? copy
                             : nodes.TryGetValue(from, out int of) ? of
@@ -2593,7 +2595,10 @@ namespace GeometryHelper.Dxf
                         edge[1]
                     );
                     _edges[_edges.Count - 1][0] = edge[0];
+                    _edges[_edges.Count - 1][4] = edge[4];
                 }
+
+                PairCopies(made);
             }
 
             internal void CopyEdges(Dictionary<int, int> copies)
@@ -2617,6 +2622,16 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
+                PairCopies(made);
+            }
+
+            /// <summary>
+            /// Makes edges copied name the copies of their pairs, by their places in the graph: a copy whose pair was not
+            /// copied names none. An action and a parameter it carries are two edges that name each other, and AutoCAD 2021
+            /// listed no property of a block whose copies of them did not.
+            /// </summary>
+            private void PairCopies(Dictionary<int, int> made)
+            {
                 foreach (int copy in made.Values)
                 {
                     int pair = _edges[copy][4];

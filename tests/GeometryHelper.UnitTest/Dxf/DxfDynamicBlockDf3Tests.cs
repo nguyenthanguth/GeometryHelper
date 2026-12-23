@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
@@ -509,6 +510,119 @@ namespace GeometryHelper.UnitTest.Dxf
             Set(db, "Q", 150.0, "Q");
             Set(db, "Q1", 150.0, "Q1");
             Assert.Equal(Side(db, 0), Side(db, 1));
+        }
+
+        /// <summary>
+        /// A rotate and a scale that carry a parameter are tied to it by two edges, each naming the other: so are their copies,
+        /// without which AutoCAD 2021 listed no property of a sample block copied whole.
+        /// </summary>
+        [Theory]
+        [InlineData("rotate")]
+        [InlineData("linear scale")]
+        public void ACopiedActionThatCarriesAParameter_KeepsItsTwoEdgesNamingEachOther(string kind)
+        {
+            Acting(kind, out DxfBlockTableRecord block, out List<DxfLine> lines);
+            block.AddLinearParameter("Q", null, new GeoPoint3(100, 50, 0), new GeoPoint3(0, 50, 0), 20, null);
+            DxfBlockElement carried = Labelled(block, "Q");
+            DxfBlockElement action = DxfBlockAuthoring.Elements(block).Single(e => !e.IsParameter);
+            DxfItem item = action.Item;
+            List<DxfTypedValue> groups = item.File.TailOf(item, 0);
+            int at = groups.FindIndex(g => g.TypeCode == 100 && g.Value.Trim() == "AcDbBlockAction");
+            int end = groups.FindIndex(at, g => g.TypeCode == 1010);
+            var held = new List<KeyValuePair<int, string>>
+            {
+                new KeyValuePair<int, string>(100, "AcDbBlockAction"),
+                new KeyValuePair<int, string>(70, "1"),
+                new KeyValuePair<int, string>(91, carried.Node.ToString(CultureInfo.InvariantCulture)),
+                new KeyValuePair<int, string>(71, "1"),
+                new KeyValuePair<int, string>(330, carried.Item.Handle),
+            };
+            held.AddRange(groups.Skip(end).Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value)));
+            item.File.ReplaceTail(item, at, held);
+
+            // The two edges of a carried parameter, made through the writer's own graph.
+            const BindingFlags Hidden = BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
+            Type graphType = typeof(DxfDynamicBlockWriter).GetNestedType("Graph", BindingFlags.NonPublic);
+            object Graph() => graphType.GetMethod("Of", Hidden).Invoke(null, new object[] { block });
+            object graph = Graph();
+            graphType.GetMethod("LinkPair", Hidden).Invoke(graph, new object[] { action.Node, carried.Node, 1 });
+            graphType.GetMethod("Write", Hidden).Invoke(graph, null);
+
+            int Paired()
+            {
+                var edges = (List<int[]>)graphType.GetField("_edges", Hidden).GetValue(Graph());
+
+                for (int k = 0; k < edges.Count; k++)
+                {
+                    if (edges[k][0] != 4)
+                    {
+                        continue;
+                    }
+
+                    int pair = edges[k][4];
+                    Assert.True(pair >= 0, "edge " + k + " names no pair");
+                    Assert.Equal(k, edges[pair][4]);
+                    Assert.Equal(edges[k][2], edges[pair][3]);
+                    Assert.Equal(edges[k][3], edges[pair][2]);
+                }
+
+                return edges.Count(e => e[0] == 4);
+            }
+
+            Assert.Equal(2, Paired());
+
+            CopyAll(
+                block,
+                lines,
+                DxfBlockAuthoring.Elements(block),
+                new GeoVector3(30, 500, 0),
+                out List<DxfLine> copiedLines,
+                out List<DxfBlockElement> copied
+            );
+
+            Assert.Equal(4, Paired());
+
+            CopyAll(block, copiedLines, copied, new GeoVector3(30, 500, 0), out _, out _);
+
+            Assert.Equal(6, Paired());
+        }
+
+        /// <summary>A state renamed only in the case of its letters is renamed in the lookup table too.</summary>
+        [Fact]
+        public void AStateRenamedInItsCaseAlone_IsRenamedInTheLookupTable()
+        {
+            DxfDatabase db = Panel(out DxfBlockTableRecord block);
+            DxfEntity[] all = block.Cast<DxfEntity>().ToArray();
+            block.AddVisibilityParameter(
+                "Kind",
+                null,
+                new GeoPoint3(130, 0, 0),
+                new[] { new DxfBlockVisibilityState("One", all), new DxfBlockVisibilityState("S1", all) }
+            );
+            block.AddLookupParameter("Size", null, new GeoPoint3(50, -40, 0));
+            DxfDynamicBlockWriter.AddLookupAction(Labelled(block, "Size"), new GeoPoint3(60, -50, 0));
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            List<DxfBlockLookupInput> inputs = DxfDynamicBlockWriter.LookupInputs(block);
+            grid.Columns.Insert(0, DxfBlockLookupGridColumn.Of(inputs.Single(i => i.Connection == "VisibilityState")));
+            grid.Rows.Add(new[] { "One", "A" });
+            grid.Rows.Add(new[] { "S1", "B" });
+            DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            string[] names = { "Kind", "Size" };
+            Assert.Equal("S1 B", Set(db, "Kind", "S1", names));
+
+            DxfBlockVisibility.Rename(block, "S1", "s1");
+
+            Assert.Equal(
+                new[] { "One", "s1" },
+                DxfDynamicBlockWriter
+                    .LookupGridOf(Element(block, DxfBlockElementKind.LookupAction))
+                    .Rows.Select(r => r[0])
+            );
+
+            // The INSERT still holds S1, and its lookup is B's whatever the case.
+            Assert.Equal("S1 B", Read(db, names));
         }
 
         [Fact]
