@@ -86,6 +86,12 @@ namespace GeometryHelper.UnitTest.Dxf
             return Encoding.UTF8.GetString(stream.ToArray());
         }
 
+        /// <summary>
+        /// The text of a fixture that leaves out what AutoCAD 2021 refuses a file without, with it put in as a save puts it:
+        /// for the tests of other things, whose drawings are ones AutoCAD opens.
+        /// </summary>
+        internal static string Whole(string text) => Saved(DxfDatabase.Parse(text));
+
         // A complete drawing with a layer, a block inserted once and a text, as the library makes it.
         private static string Complete(string version)
         {
@@ -223,7 +229,11 @@ namespace GeometryHelper.UnitTest.Dxf
 
             AssertWhole(saved);
             Assert.Equal(before, db.File.ToText());
-            Assert.Equal(saved, db.ToText());
+            // The text and the undo's state are the drawing as it is: only a save completes it.
+            Assert.Equal(before, db.ToText());
+            var state = new MemoryStream();
+            db.SaveState(state);
+            Assert.Equal(before, DxfDatabase.Open(new MemoryStream(state.ToArray())).ToText());
             DxfDatabase again = Open(saved);
             Assert.Equal(version, again.Version);
             Assert.Equal(3, again.ModelSpace.Count());
@@ -265,17 +275,7 @@ namespace GeometryHelper.UnitTest.Dxf
                     yield return new object[] { version, "record", record };
                 }
 
-                foreach (
-                    string what in new[]
-                    {
-                        "handles",
-                        "table handles",
-                        "markers",
-                        "plot styles",
-                        "plot dictionary",
-                        "seed",
-                    }
-                )
+                foreach (string what in new[] { "handles", "table handles", "markers", "plot styles", "seed" })
                 {
                     yield return new object[] { version, what, string.Empty };
                 }
@@ -362,8 +362,187 @@ namespace GeometryHelper.UnitTest.Dxf
             string saved = Saved(db);
 
             AssertWhole(saved);
-            Assert.False(Open(saved).File.LacksForAutoCad());
+            Assert.Equal(AutoCadLacks.Nothing, Open(saved).File.LacksForAutoCad());
             Assert.Equal(3, Open(saved).ModelSpace.Count());
+        }
+
+        // AutoCAD 2021 opens these, with errors at most: a file not changed keeps its bytes, and one changed is completed.
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1032")]
+        public void AFileWithoutPlotStyles_IsLeftAloneUntilItIsChanged(string version)
+        {
+            string text = Without(Complete(version), "plot dictionary", string.Empty);
+            DxfDatabase db = Open(text);
+            Assert.Equal(text, Saved(db));
+
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0)));
+
+            AssertWhole(Saved(db));
+        }
+
+        [Fact]
+        public void AnMTextOfAStyleNotThere_IsLeftAlone()
+        {
+            var db = new DxfDatabase("AC1032");
+            var notes = new DxfTextStyleTableRecord { Name = "NOTES", FileName = "romans.shx" };
+            db.TextStyleTable.Add(notes);
+            db.ModelSpace.AppendEntity(
+                new DxfMText
+                {
+                    Location = new GeoPoint3(1, 1, 0),
+                    TextHeight = 2.5,
+                    Contents = "abc",
+                    TextStyle = notes,
+                }
+            );
+            string text = Without(Saved(db), "record", "STYLE NOTES");
+            Assert.DoesNotContain("NOTES", Names(Records(text), "STYLE"));
+
+            Assert.Equal(text, Saved(Open(text)));
+        }
+
+        private static string Seeded(string text, ulong seed)
+        {
+            string[] lines = text.Split('\n');
+            int at = Array.FindIndex(lines, l => l.TrimEnd('\r') == "$HANDSEED");
+            lines[at + 2] =
+                seed.ToString("X") + (lines[at + 2].EndsWith("\r", StringComparison.Ordinal) ? "\r" : string.Empty);
+            return string.Join("\n", lines);
+        }
+
+        private static ulong Highest(string text) =>
+            Records(text)
+                .Where(r => r[0].Value != "SECTION")
+                .SelectMany(r => r.Where(p => p.Code == 5 || p.Code == 105))
+                .Max(p => Convert.ToUInt64(p.Value.Trim(), 16));
+
+        // "Bad handle: already in use": AutoCAD 2021 takes handles from $HANDSEED on as it opens a file.
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1032")]
+        public void ASeedOnAHandleInUse_IsTheOnlyThingWrittenAnew(string version)
+        {
+            string text = Complete(version);
+            ulong highest = Highest(text);
+            string low = Seeded(text, highest);
+
+            string saved = Saved(Open(low));
+
+            string[] before = low.Split('\n');
+            string[] after = saved.Split('\n');
+            Assert.Equal(before.Length, after.Length);
+            int changed = Assert.Single(Enumerable.Range(0, before.Length), i => before[i] != after[i]);
+            Assert.Equal("$HANDSEED", before[changed - 2].TrimEnd('\r'));
+            Assert.True(Convert.ToUInt64(after[changed].Trim(), 16) > highest);
+        }
+
+        [Fact]
+        public void AHandleFarAboveTheSeed_IsLeftAlone()
+        {
+            string text = Complete("AC1032");
+            int end = text.IndexOf("ENTITIES\n", StringComparison.Ordinal) + "ENTITIES\n".Length;
+            string line =
+                "  0\nLINE\n  5\nF0000\n100\nAcDbEntity\n  8\n0\n100\nAcDbLine\n 10\n0\n 20\n0\n 11\n1\n 21\n1\n";
+            text = text.Insert(end, line);
+
+            Assert.Equal(text, Saved(Open(text)));
+        }
+
+        [Fact]
+        public void AnEmptyDrawingOfHeaderAndEntities_IsLeftAlone()
+        {
+            string text =
+                "0|SECTION|2|HEADER|9|$ACADVER|1|AC1032|0|ENDSEC|0|SECTION|2|ENTITIES|0|ENDSEC|0|EOF|".Replace(
+                    '|',
+                    '\n'
+                );
+
+            Assert.Equal(text, Saved(Open(text)));
+        }
+
+        [Fact]
+        public void AnR12FileWhoseExtendedDataNamesALayerNotThere_IsSavedWithTheLayer()
+        {
+            string text = R12("", "0|LINE|8|0|10|0|20|0|11|1|21|0|1001|ACAD|1002|{|1003|NOLAYER|1002|}|");
+
+            string saved = Saved(Open(text));
+
+            Assert.Equal(new[] { "NOLAYER" }, Names(Records(saved), "LAYER"));
+            Assert.Equal(saved, Saved(Open(saved)));
+        }
+
+        // What was erased names nothing: the completion registers the applications of what is kept, and no other.
+        [Fact]
+        public void TheCompletion_RegistersNoApplicationOfAnErasedEntity()
+        {
+            string text = HeaderAndEntities("AC1032", true, true)
+                .Replace("\n100\nAcDbLine\n", "\n100\nAcDbLine\n1001\nGONEAPP\n1000\nx\n")
+                .Replace("\n1\nabc\n100\nAcDbText\n", "\n1\nabc\n100\nAcDbText\n1001\nKEPTAPP\n1000\ny\n");
+            DxfDatabase db = Open(text);
+            db.ModelSpace.OfType<DxfLine>().Single().Erase();
+
+            string saved = Saved(db);
+
+            Assert.Contains("KEPTAPP", Names(Records(saved), "APPID"));
+            Assert.DoesNotContain("GONEAPP", saved);
+            AssertWhole(saved);
+        }
+
+        // Objects kept of a DWG, a multiline attribute, an application named and not registered, and tables that are not there:
+        // the drawing as the undo of an app hands it back (its text, and what was not read carried over).
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1027")]
+        public void ADrawingOfADwgWhoseTablesAreBroken_IsSavedWhole(string version)
+        {
+            DxfDatabase drawing = Dwg.DwgKeptObjectsTests.Reopened(
+                Dwg.DwgKeptObjectsTests.WithKeptObject(out _, out _),
+                "AC1032",
+                out _
+            );
+            var block = new DxfBlockTableRecord { Name = "B1" };
+            drawing.BlockTable.Add(block);
+            var insert = new DxfBlockReference(new GeoPoint3(20, 20, 0), block);
+            drawing.ModelSpace.AppendEntity(insert);
+            var attribute = new DxfAttributeReference
+            {
+                Position = new GeoPoint3(20, 20, 0),
+                Height = 2.5,
+                Tag = "NOTE",
+                TextString = "one",
+            };
+            insert.AttributeCollection.AppendAttribute(attribute);
+            attribute.MTextAttribute = new DxfMText
+            {
+                Location = new GeoPoint3(20, 20, 0),
+                TextHeight = 2.5,
+                Contents = "one\\Ptwo",
+            };
+            drawing.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0)));
+            string text = Without(Without(drawing.ToText(), "table", "APPID"), "record", "LTYPE ByBlock");
+            List<List<Pair>> records = Records(text);
+            List<Pair> line = records.Single(r => r[0].Value == "LINE");
+            line.Add(new Pair { Code = 1001, Value = "HD1APP" });
+            line.Add(new Pair { Code = 1000, Value = "x" });
+            text = Text(records);
+            DxfDatabase db = DxfDatabase.Parse(text);
+            db.CarryUnread(drawing);
+
+            var stream = new MemoryStream();
+            db.Save(stream, version);
+            string saved = Encoding.UTF8.GetString(stream.ToArray());
+
+            AssertWhole(saved);
+            Assert.Contains("HD1APP", Names(Records(saved), "APPID"));
+            Assert.DoesNotContain("GB_LDATA", saved);
+            Assert.Equal(version == "AC1027", saved.Contains("NOTE_002"));
+            DxfDatabase again = Open(saved);
+            Assert.Equal(AutoCadLacks.Nothing, again.File.LacksForAutoCad());
+            Assert.Equal(
+                2,
+                again.ModelSpace.OfType<DxfBlockReference>().Count() + again.ModelSpace.OfType<DxfLine>().Count()
+            );
         }
 
         [Theory]
@@ -379,9 +558,9 @@ namespace GeometryHelper.UnitTest.Dxf
 
             DxfDatabase db = Open(text);
 
-            Assert.False(db.File.LacksForAutoCad());
+            Assert.Equal(AutoCadLacks.Nothing, db.File.LacksForAutoCad());
             Assert.Equal(text, Saved(db));
-            Assert.False(new DxfDatabase(version).File.LacksForAutoCad());
+            Assert.Equal(AutoCadLacks.Nothing, new DxfDatabase(version).File.LacksForAutoCad());
         }
 
         [Theory]
@@ -481,15 +660,14 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AnR12ViewportWithoutViewData_IsGivenItWhenTheDrawingIsWrittenAnew()
+        public void AnR12ViewportWithoutViewData_IsGivenItOnSave()
         {
             string text = R12("", "0|VIEWPORT|5|1A|67|1|8|0|10|5|20|6|30|0|40|8|41|4|68|1|69|1|");
             DxfDatabase db = Open(text);
-            Assert.Equal(text, Saved(db));
 
-            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0)));
             string saved = Saved(db);
 
+            Assert.Equal(text, db.ToText());
             List<Pair> viewport = Records(saved).Single(r => r[0].Value == "VIEWPORT");
             int at = viewport.FindIndex(p => p.Value == "MVIEW");
             Assert.True(at > 0);

@@ -5,7 +5,9 @@ namespace GeometryHelper.UnitTest.Dxf
     /// polyface mesh, texts, blocks with attributes, INSERTs and a layout of paper space; those of R2000 and R2018 with a
     /// MINSERT, extended data, HATCH, DIMENSION, LEADER, MLEADER, MTEXT, MESH, IMAGE, a group and an XRECORD as well, and a
     /// layer named Wand€Außen, which the file of R2000 holds in Windows-1252 and that of R2018 in UTF-8. ezdxf ends
-    /// each line with a carriage return and a line feed on Windows; the text here has the line feed alone.
+    /// each line with a carriage return and a line feed on Windows; the text here has the line feed alone. ezdxf gave the
+    /// layer steel the linetype DASHED and wrote no record of it, which AutoCAD 2021 discards the file for: the record, of a
+    /// continuous pattern, was put into the drawings of R2000 and R2018 by hand.
     /// </summary>
     internal static class DxfFileEzdxfDrawings
     {
@@ -3164,7 +3166,7 @@ LTYPE
 100
 AcDbSymbolTable
  70
-3
+4
   0
 LTYPE
   5
@@ -3221,6 +3223,28 @@ AcDbSymbolTableRecord
 AcDbLinetypeTableRecord
   2
 Continuous
+ 70
+0
+  3
+
+ 72
+65
+ 73
+0
+ 40
+0.0
+  0
+LTYPE
+  5
+5F
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+  2
+DASHED
  70
 0
   3
@@ -9118,7 +9142,7 @@ LTYPE
 100
 AcDbSymbolTable
  70
-3
+4
   0
 LTYPE
   5
@@ -9175,6 +9199,28 @@ AcDbSymbolTableRecord
 AcDbLinetypeTableRecord
   2
 Continuous
+ 70
+0
+  3
+
+ 72
+65
+ 73
+0
+ 40
+0.0
+  0
+LTYPE
+  5
+5F
+330
+2
+100
+AcDbSymbolTableRecord
+100
+AcDbLinetypeTableRecord
+  2
+DASHED
  70
 0
   3

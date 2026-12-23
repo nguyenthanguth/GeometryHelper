@@ -8,36 +8,35 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The drawing's file as it is saved when it holds tables or table styles written in this session that AutoCAD 2021 would
         /// have to build the round trip of when it reads the file, or embedded multiline attributes downgraded for pre-R2018
-        /// (<c>AC1015</c> to <c>AC1027</c>) DXF: a copy of the file with those adjustments applied. The drawing itself is not
+        /// (<c>AC1015</c> to <c>AC1027</c>) DXF, or whose extended data names an application the table of applications does not
+        /// list: a copy of the file with those adjustments applied. The drawing itself is not
         /// changed. Null (cached per <c>EditCount</c> and target version) where nothing needs to be adjusted; dictionary
-        /// entries and persistent reactors pointing at unread DWG handles are left out as the file is written.
+        /// entries and persistent reactors pointing at unread DWG handles are left out as the file is written. A step of an undo
+        /// list (<paramref name="forState"/>) is read back by the library alone: the pointers to the objects kept as the DWG
+        /// holds them stay, and no application is added.
         /// </summary>
-        private DxfFile Completed(int target = 0)
+        private DxfFile Completed(int target = 0, bool forState = false)
         {
-            DxfFile whole = Whole();
-
-            if (whole != null && IsR12)
-            {
-                return whole;
-            }
+            // A step of an undo list is the drawing's own, whatever it lacks: nothing is made whole at every edit.
+            DxfFile whole = forState ? null : Whole();
 
             if (whole != null)
             {
-                return new DxfDatabase(whole) { FontSearchPath = FontSearchPath }.Completed(target) ?? whole;
+                // What else a save does is done to the whole file, which holds the pointers to what was not read as this one
+                // does, and is not made whole again.
+                var completed = new DxfDatabase(whole) { FontSearchPath = FontSearchPath };
+                completed.File.SetSkippedHandles(File.SkippedHandles);
+                completed._wholeAt = completed.File.EditCount;
+                return completed.Completed(target) ?? whole;
             }
 
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
-            bool needTables = File.Supports(1021);
+            bool needTables = effectiveTarget != DxfVersions.R12 && File.Supports(1021);
             bool mayNeedMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032;
-
-            if (!needTables && !mayNeedMlatt)
-            {
-                return null;
-            }
 
             // A drawing saved again as it stands (to another version, say) is completed once: what was made is kept, weakly, for as
             // long as the file has had no change since.
-            if (_completedAt == File.EditCount && _completedTarget == effectiveTarget)
+            if (_completedAt == File.EditCount && _completedTarget == (forState ? -effectiveTarget : effectiveTarget))
             {
                 if (_completedFile == null)
                 {
@@ -51,11 +50,12 @@ namespace GeometryHelper.Dxf
             }
 
             bool needMlatt = mayNeedMlatt && File.HasEmbeddedMTextAttribute();
+            List<string> applications = forState ? null : File.UnregisteredApplications();
 
-            if (!needTables && !needMlatt)
+            if (!needTables && !needMlatt && applications == null)
             {
                 _completedAt = File.EditCount;
-                _completedTarget = effectiveTarget;
+                _completedTarget = forState ? -effectiveTarget : effectiveTarget;
                 _completedFile = null;
                 return null;
             }
@@ -65,9 +65,8 @@ namespace GeometryHelper.Dxf
             if (needMlatt)
             {
                 DxfFile source = made ?? File;
-                string text = File.HasSkippedHandles
-                    ? source.ToTextWithoutSkipped(File.SkippedHandles)
-                    : source.ToText();
+                HashSet<ulong> left = forState ? File.SkippedNotKept : File.SkippedHandles;
+                string text = left != null && left.Count > 0 ? source.ToTextWithoutSkipped(left) : source.ToText();
                 byte[] converted = DxfVersionConverter.ConvertToBytes(
                     text,
                     effectiveTarget,
@@ -80,8 +79,20 @@ namespace GeometryHelper.Dxf
                 made = converted != null ? DxfFile.OpenText(converted, convertedLength) : DxfFile.Parse(convertedText);
             }
 
+            // An application that extended data names and the table of applications lacks gets its record, as AutoCAD's AUDIT
+            // gives it one: AutoCAD 2021 refuses the file without ("Invalid application name in 1001 group").
+            if (applications != null)
+            {
+                made = made ?? File.CopyFromBytes() ?? DxfFile.Parse(File.ToText());
+
+                foreach (string application in applications)
+                {
+                    made.EnsureApplication(application);
+                }
+            }
+
             _completedAt = File.EditCount;
-            _completedTarget = effectiveTarget;
+            _completedTarget = forState ? -effectiveTarget : effectiveTarget;
             _completedFile = made == null ? null : new WeakReference<DxfFile>(made);
             return made;
         }
@@ -91,8 +102,9 @@ namespace GeometryHelper.Dxf
             "The file lacked what AutoCAD needs to open it (a section, a table, a record, a handle or a marker): it was put in.";
 
         /// <summary>
-        /// A copy of the drawing's file with what AutoCAD 2021 needs and it lacks put in; null where it lacks nothing, as a
-        /// drawing AutoCAD wrote does. The drawing itself is not changed. Made once until the next change.
+        /// A copy of the drawing's file with what AutoCAD 2021 needs and it lacks put in; null where there is nothing to put
+        /// in, as for a drawing AutoCAD wrote. A file read and not changed is made whole only where AutoCAD would crash on it
+        /// or discard it. The drawing itself is not changed. Made once until the next change.
         /// </summary>
         private DxfFile Whole()
         {
@@ -110,40 +122,49 @@ namespace GeometryHelper.Dxf
             }
 
             DxfFile made = null;
+            bool changed = File.EditCount != 0;
 
-            if (File.LacksForAutoCad())
+            try
             {
-                // One that names no version is completed as of R2018 where its block records have the groups R2007 brought,
-                // else as of R2000.
-                int version =
-                    File.Version != null ? DxfVersions.Number(File.Version)
-                    : File.HasBlockRecordsOf2007() ? 1032
-                    : 1015;
-
-                // The empty drawing of R2000 is the oldest there is: R13 and R14 are completed from it.
-                string skeleton = R12Skeletons.GetOrAdd(DxfVersions.Name(Math.Max(1015, version)), R12Skeleton);
-
-                try
+                if (IsR12)
                 {
-                    made = DxfVersionConverter.Complete(File, version, skeleton);
+                    // A drawing of R12 written anew is looked at whole; one not changed only where its records say so.
+                    if (!File.IsDetached && (changed || File.LacksForAutoCadInR12()))
+                    {
+                        made = DxfVersionConverter.RepairR12(File);
+                    }
                 }
-                catch (OverflowException e)
+                else
                 {
-                    GeometryHelperLog.Warn(
-                        "DxfDatabase: saved without what it lacks, no handle being left: " + e.Message
-                    );
-                }
+                    AutoCadLacks lacks = File.LacksForAutoCad();
 
-                if (made != null)
-                {
-                    GeometryHelperLog.Info("DxfDatabase: " + WholeSaid);
+                    if ((lacks & AutoCadLacks.Refused) != 0 || (changed && (lacks & AutoCadLacks.Tolerated) != 0))
+                    {
+                        // One that names no version is completed as of R2018 where its block records have the groups R2007
+                        // brought, else as of R2000.
+                        int version =
+                            File.Version != null ? DxfVersions.Number(File.Version)
+                            : File.HasBlockRecordsOf2007() ? 1032
+                            : 1015;
+
+                        // The empty drawing of R2000 is the oldest there is: R13 and R14 are completed from it.
+                        string skeleton = R12Skeletons.GetOrAdd(DxfVersions.Name(Math.Max(1015, version)), R12Skeleton);
+                        made = DxfVersionConverter.Complete(File, version, skeleton);
+                    }
+                    else if ((lacks & AutoCadLacks.Seed) != 0)
+                    {
+                        made = DxfVersionConverter.RaiseSeed(File, File.FirstFreeHandle());
+                    }
                 }
             }
-
-            // A drawing of R12 written anew: one not changed is saved with its own bytes.
-            if (IsR12 && !File.IsDetached && File.EditCount != 0)
+            catch (OverflowException e)
             {
-                made = DxfVersionConverter.WithViewData(File);
+                GeometryHelperLog.Warn("DxfDatabase: saved without what it lacks, no handle being left: " + e.Message);
+            }
+
+            if (made != null)
+            {
+                GeometryHelperLog.Info("DxfDatabase: " + WholeSaid);
             }
 
             _wholeAt = File.EditCount;

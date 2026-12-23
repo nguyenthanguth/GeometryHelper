@@ -278,7 +278,7 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// An ACDBASSOCPERSSUBENTMANAGER: its whole numbers (90) in their order, then its yes or no (290), as its DXF gives
-        /// them; of version 2 the DXF gives no identifiers, and none are written.
+        /// them; where the DXF gives a count of 0 and no identifiers, none are written.
         /// </summary>
         private void WriteAssocPersSubentManager()
         {

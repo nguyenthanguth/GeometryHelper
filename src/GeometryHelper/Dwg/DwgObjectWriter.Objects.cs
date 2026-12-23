@@ -27,7 +27,11 @@ namespace GeometryHelper.Dwg
                 {
                     ulong handle = DwgRecord.Hex(group.Value);
 
-                    if (_written.Contains(handle))
+                    // An object kept as it was read has one owner: a copy of its dictionary does not name it.
+                    if (
+                        _written.Contains(handle)
+                        && !(_drawing.Find(handle)?.Raw is DwgRawObject raw && raw.Owner != _record.Handle)
+                    )
                     {
                         names.Add(name);
                         handles.Add(handle);

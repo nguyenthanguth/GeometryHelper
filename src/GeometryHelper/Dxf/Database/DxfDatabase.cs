@@ -209,11 +209,13 @@ namespace GeometryHelper.Dxf
         /// not changed, added or erased with its own bytes where something was; a face of a polyface mesh read with AcDbVertex
         /// before its AcDbFaceRecord, as GeometryHelper 13.0.0 and 13.1.0 wrote one and AutoCAD 2021 refuses, is written with its
         /// own marker alone, and a <c>Defpoints</c> layer read from R2000 on with group 290 missing or non-zero is written with
-        /// group 290 = 0, as AutoCAD 2021 refuses a plotted Defpoints. A drawing of R13 or later that lacks what AutoCAD 2021
-        /// opens a file with (a section, a symbol table, a record a table must have or one a record names, a block, the root
-        /// dictionary, the plot style of a layer, a handle, a subclass marker, a <c>$HANDSEED</c> above every handle) is
-        /// written with it put in, changed or not, and the drawing in the memory stays as it is: a file of a HEADER and one
-        /// LINE in ENTITIES, which crashes AutoCAD, is saved with all six sections of a drawing and opens there.
+        /// group 290 = 0, as AutoCAD 2021 refuses a plotted Defpoints. A drawing that AutoCAD 2021 would crash on or discard
+        /// for what it lacks (a section, a symbol table, a record a table must have or one a record names, a block, the root
+        /// dictionary, the plot style of a layer, a handle, a subclass marker; in R12 the view data of a viewport and the
+        /// layer extended data names) is written with it put in, and the drawing in the memory stays as it is: a file of a
+        /// HEADER and one LINE in ENTITIES, which crashes AutoCAD, is saved with all six sections of a drawing and opens
+        /// there. A <c>$HANDSEED</c> at which AutoCAD would find a handle in use is written above every handle. A file AutoCAD
+        /// opens is left byte for byte while nothing is changed; changed, it is given what else it lacks.
         /// <see cref="Filename"/> is the path from then on, as AutoCAD's <c>SaveAs</c> makes it.
         /// </summary>
         /// <param name="path">The path of the file.</param>
@@ -243,6 +245,49 @@ namespace GeometryHelper.Dxf
             }
 
             SaveFile(Completed() ?? File, stream, File.HasSkippedHandles);
+        }
+
+        /// <summary>
+        /// Writes the drawing to a stream as a step of an undo list keeps it: as <see cref="Save(Stream)"/>, but the pointers to
+        /// the objects kept as a DWG held them stay, so that the drawing read back from it, given those objects again by
+        /// <see cref="CarryUnread"/>, saves a DWG that holds them still.
+        /// </summary>
+        /// <param name="stream">The stream; it is written to and left open.</param>
+        internal void SaveState(Stream stream)
+        {
+            if (stream == null)
+            {
+                throw new ArgumentNullException(nameof(stream));
+            }
+
+            DxfFile file = Completed(0, true) ?? File;
+            HashSet<ulong> left = File.SkippedNotKept;
+
+            if (left != null && left.Count > 0)
+            {
+                file.SaveWithoutSkipped(stream, left);
+            }
+            else
+            {
+                file.Save(stream);
+            }
+        }
+
+        /// <summary>
+        /// Gives this drawing, read from a state <see cref="SaveState"/> wrote of <paramref name="from"/>, what that drawing holds
+        /// of the DWG it was opened from and its DXF does not: the objects kept as the file holds them and the handles of those
+        /// not read. No edit changes either, so they are shared, not copied.
+        /// </summary>
+        /// <param name="from">The drawing the state is of.</param>
+        internal void CarryUnread(DxfDatabase from)
+        {
+            if (from == null)
+            {
+                throw new ArgumentNullException(nameof(from));
+            }
+
+            File.RawObjects = from.File.RawObjects;
+            File.SetSkippedHandles(from.File.SkippedHandles);
         }
 
         /// <summary>
@@ -439,10 +484,10 @@ namespace GeometryHelper.Dxf
                     said = new[] { WholeSaid };
                 }
 
-                return target == DxfVersions.R12 ? Whole() : Completed(target);
+                return Completed(target);
             }
 
-            DxfFile completed = target == DxfVersions.R12 ? null : Completed(1032);
+            DxfFile completed = Completed(target == DxfVersions.R12 ? target : 1032);
             DxfFile input = completed ?? File;
             string inputText =
                 target != DxfVersions.R12 && File.HasSkippedHandles
@@ -494,11 +539,11 @@ namespace GeometryHelper.Dxf
         /// This is the drawing itself, not the file <see cref="Save(string)"/> writes of it: a save adds what AutoCAD 2021 wants
         /// in a file and the drawing in the memory does not hold (the TABLECONTENT of a table made in code, a multiline attribute
         /// split into its ACAD_MLATT form before R2018) and leaves out the pointers to the objects of a DWG that were not read.
-        /// The text read again with <see cref="Parse(string)"/> is the drawing as it is, which is what a copy of it wants. One
-        /// thing a save and this text share: a drawing of R13 or later that lacks what AutoCAD 2021 opens a file with is
-        /// given it here too, as <see cref="Save(string)"/> says.
+        /// The text read again with <see cref="Parse(string)"/> is the drawing as it is, which is what a copy of it wants. A
+        /// text written to a file by hand may also lack what AutoCAD 2021 opens a file with, where the file read lacked it:
+        /// <see cref="Save(string)"/> puts that in, this does not.
         /// </remarks>
-        public string ToText() => (Whole() ?? File).ToText();
+        public string ToText() => File.ToText();
 
         #endregion
 

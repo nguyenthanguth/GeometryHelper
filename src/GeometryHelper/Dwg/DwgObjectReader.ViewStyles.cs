@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace GeometryHelper.Dwg
@@ -202,9 +203,10 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// An ACDBASSOCPERSSUBENTMANAGER, which AutoCAD keeps beside solids: whole numbers, among them a count of the
-        /// identifiers given out and those identifiers, then a yes or no. From its version 2 (R2013) DXF gives the count as 0
-        /// and leaves the identifiers out, as AutoCAD writes it.
+        /// An ACDBASSOCPERSSUBENTMANAGER, which AutoCAD keeps beside solids: whole numbers to the end of its data, among them
+        /// the count of the identifiers given out and those identifiers, then a yes or no. AutoCAD's DXF of a drawing it opened
+        /// gives them all. In the session that made the solids it gives a count of 0 and no identifiers where the two numbers
+        /// that follow them (from its version 2, R2013) are 0, and so does the reader.
         /// </summary>
         private void ReadAssocPersSubentManager()
         {
@@ -217,24 +219,36 @@ namespace GeometryHelper.Dwg
                 _object.Add(90, _data.BitLong());
             }
 
-            int count = Count(_data.BitLong());
-            _object.Add(90, version >= 2 ? 0 : count);
+            var identifiers = new int[Count(_data.BitLong())];
 
-            for (int i = 0; i < count; i++)
+            for (int i = 0; i < identifiers.Length; i++)
             {
-                int identifier = _data.BitLong();
-
-                if (version < 2)
-                {
-                    _object.Add(90, identifier);
-                }
+                identifiers[i] = _data.BitLong();
             }
 
-            _object.Add(90, _data.BitLong());
+            // What follows differs with what the solids hold: as many numbers as there are, the last bit the yes or no.
+            var rest = new List<int>();
 
-            if (version >= 2)
+            while (_data.Remaining > 1)
             {
-                _object.Add(90, _data.BitLong());
+                rest.Add(_data.BitLong());
+            }
+
+            if (version >= 2 && rest.Count == 2 && rest[0] == 0 && rest[1] == 0)
+            {
+                identifiers = Array.Empty<int>();
+            }
+
+            _object.Add(90, identifiers.Length);
+
+            foreach (int identifier in identifiers)
+            {
+                _object.Add(90, identifier);
+            }
+
+            foreach (int number in rest)
+            {
+                _object.Add(90, number);
             }
 
             _object.Add(290, _data.Bit() ? 1 : 0);

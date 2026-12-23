@@ -59,7 +59,7 @@ made.Save("new.dxf");
 - A handle above FFFFFFFF00000000 leaves no room for the handles a later version needs and throws `OverflowException`;
   `Recover` gives it a new one.
 
-A drawing of R13 or later that lacks what AutoCAD 2021 opens a file with is saved with it put in: a file of a HEADER and one LINE in ENTITIES, which crashes AutoCAD, comes out with the six sections, the nine symbol tables, their records and the root dictionary, and opens there with the one LINE. The drawing in the memory is not changed, and a complete drawing is written byte for byte.
+A drawing that AutoCAD 2021 would crash on or discard for what it lacks is saved with it put in: a file of a HEADER and one LINE in ENTITIES, which crashes AutoCAD, comes out with the six sections, the nine symbol tables, their records and the root dictionary, and opens there with the one LINE. The drawing in the memory is not changed, and a file AutoCAD opens is written byte for byte while nothing is changed. Only `Save` does this: `ToText` gives the drawing's own text, so a text written to a file by hand may lack what AutoCAD demands.
 
 ## Damaged files
 
@@ -389,7 +389,9 @@ dictionary out once it is empty. `SetBinaryDataForKey("GH_BIN", bytes)` keeps by
 every depth, and an object erased takes its extension dictionary with everything in it.
 
 Extended data is `XData`, a list of [`DxfTypedValue`](xref:GeometryHelper.Dxf.DxfTypedValue)s set application by application as AutoCAD sets it, each application
-named in the groups given having its data replaced and one the table of applications does not list registered:
+named in the groups given having its data replaced and one the table of applications does not list registered (and a file
+read whose data name an application it does not list is given the record when it is saved, as AutoCAD's AUDIT gives it; a
+DXF saved of a file that has no table of applications at all is left as it is, a DWG gets the table):
 `line.XData = new[] { new DxfTypedValue(1001, "GH"), new DxfTypedValue(1000, "B-12") }`. `GetXDataForApplication("GH")`
 gives one application's. Setting `XData` checks that every group uses a valid DXF extended-data code (`1000`–`1005`,
 `1010`–`1013`, `1020`–`1023`, `1030`–`1033`, `1040`–`1042`, `1070`, `1071`), that each changed or added `1001`

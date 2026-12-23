@@ -280,6 +280,13 @@ namespace GeometryHelper.Dwg
                 groups.Add(new DwgGroup(281, 1));
             }
 
+            // The flow of the table's own, such as the one MIRROR over a horizontal line gives: 1 from bottom to top.
+            if (table.HasData && (table.Overrides & 0x10000) != 0)
+            {
+                flags[0] |= 4;
+                groups.Add(new DwgGroup(70, (table.Merge & 0x10000) != 0 ? 1 : 0));
+            }
+
             if (table.HasData && (table.Overrides & 0x400) != 0)
             {
                 flags[0] |= 8;

@@ -22,6 +22,18 @@ namespace GeometryHelper.UnitTest.Dxf
     {
         private static DxfDatabase Ezdxf() => DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
 
+        // The drawing of ezdxf with its layer steel drawn continuous and no DASHED in its table of linetypes.
+        private static DxfDatabase SteelContinuous() =>
+            DxfDatabase.Parse(
+                System
+                    .Text.RegularExpressions.Regex.Replace(
+                        DxfFileEzdxfDrawings.R2018,
+                        @"  0\nLTYPE\n  5\n[0-9A-F]+\n330\n2\n100\nAcDbSymbolTableRecord\n100\nAcDbLinetypeTableRecord\n  2\nDASHED\n[\s\S]*? 40\n0\.0\n",
+                        string.Empty
+                    )
+                    .Replace("\n  6\nDASHED\n", "\n  6\nContinuous\n")
+            );
+
         /// <summary>The text of the drawing saved as R12 and the sentences it said.</summary>
         private static string R12(DxfDatabase database, out IReadOnlyList<string> said)
         {
@@ -160,7 +172,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void TheTablesOfR12_AreInItsOrder_WithNoBlockRecordsAndNoHandles_NamedInCapitals()
         {
-            List<Record> tables = Sections(R12(Ezdxf()))["TABLES"];
+            List<Record> tables = Sections(R12(SteelContinuous()))["TABLES"];
             string[] order = tables.Where(r => r.Type == "TABLE").Select(r => r.First(2)).ToArray();
 
             Assert.Equal(new[] { "VPORT", "LTYPE", "LAYER", "STYLE", "VIEW", "UCS", "APPID", "DIMSTYLE" }, order);

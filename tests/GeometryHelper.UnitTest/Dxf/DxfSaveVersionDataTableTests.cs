@@ -464,7 +464,11 @@ namespace GeometryHelper.UnitTest.Dxf
                 cells.Add(i == 6 ? NewCell(Long, 262144) : NewCell(null, 0));
             }
 
-            byte[] saved = Saved(Table3("AC1032", cells), "AC1015", out IReadOnlyList<string> said);
+            byte[] saved = Saved(
+                DxfSaveLackingFileTests.Whole(Table3("AC1032", cells)),
+                "AC1015",
+                out IReadOnlyList<string> said
+            );
 
             Assert.Empty(said);
             DwgAnswerKey.Record table = Assert.Single(Tables(saved));
@@ -495,7 +499,11 @@ namespace GeometryHelper.UnitTest.Dxf
                 cells.Add(i == 6 ? OldCell(Long, 0) : OldCell(string.Empty, 0));
             }
 
-            byte[] saved = Saved(Table3("AC1015", cells), "AC1032", out IReadOnlyList<string> said);
+            byte[] saved = Saved(
+                DxfSaveLackingFileTests.Whole(Table3("AC1015", cells)),
+                "AC1032",
+                out IReadOnlyList<string> said
+            );
 
             Assert.Empty(said);
             string table = Show(Assert.Single(Tables(saved)).Groups);

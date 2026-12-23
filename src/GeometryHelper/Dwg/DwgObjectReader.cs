@@ -392,7 +392,15 @@ namespace GeometryHelper.Dwg
                 _object.Name = "TYPE" + type.ToString(CultureInfo.InvariantCulture);
             }
 
-            ReadExtendedData();
+            // An object of a class may be one not read, which is kept as the file holds it.
+            // An index of layers or of space is not kept: it goes stale at the first edit, and AutoCAD makes it again.
+            bool keepable =
+                ofClass != null
+                && !_object.IsEntity
+                && _object.Name != "LAYER_INDEX"
+                && _object.Name != "SPATIAL_INDEX";
+            List<KeyValuePair<ulong, byte[]>> extended = ReadExtendedData(keepable);
+            bool inDataStore = false;
 
             if (_object.IsEntity)
             {
@@ -401,13 +409,64 @@ namespace GeometryHelper.Dwg
             else
             {
                 int reactors = Count(_data.BitLong());
-                bool noDictionary = ReadDictionaryFlags();
+                bool noDictionary = ReadDictionaryFlags(out inDataStore);
                 _object.Owner = H();
                 ReadReactors(reactors, noDictionary);
             }
 
+            long dataAt = _data.Position;
+            long stringsAt = _strings?.Position ?? 0;
+            long handlesFrom = _handles.Position;
             _object.Decoded = ReadBody(type);
+
+            // Data kept in the data store are not in the object, so such a one is left out.
+            if (!_object.Decoded && keepable && !inDataStore)
+            {
+                long first = offset * 8;
+                var bytes = new byte[(int)(start + size - offset)];
+                Array.Copy(_file, offset, bytes, 0, bytes.Length);
+                _object.Raw = new DwgRawObject
+                {
+                    Name = _object.Name,
+                    Version = _version,
+                    Handle = _object.Handle,
+                    Owner = _object.Owner,
+                    Reactors = _object.HasReactors ? _object.Reactors : null,
+                    XDictionary = _object.XDictionary,
+                    ExtendedData = extended,
+                    Bytes = bytes,
+                    DataAt = (int)(dataAt - first),
+                    DataBits = (int)(dataEnd - dataAt),
+                    StringsAt = _strings == null ? 0 : (int)(stringsAt - first),
+                    StringBits = _strings == null ? 0 : (int)(_strings.End - stringsAt),
+                    HandlesAt = (int)(handlesFrom - first),
+                    HandleBits = (int)(EndOfHandles(handlesFrom, end) - handlesFrom),
+                };
+            }
+
             return _object;
+        }
+
+        // Where the handles from a bit end: an object ends at a whole byte, and the bits that fill it up are no handle.
+        private long EndOfHandles(long from, long end)
+        {
+            var handles = new DwgBitReader(_file, from, end);
+
+            while (handles.Remaining >= 8)
+            {
+                long at = handles.Position;
+                handles.Bits(4);
+                int count = (int)handles.Bits(4);
+
+                if (count * 8 > handles.Remaining)
+                {
+                    return at;
+                }
+
+                handles.Position += count * 8;
+            }
+
+            return handles.Position;
         }
 
         /// <summary>
@@ -415,15 +474,13 @@ namespace GeometryHelper.Dwg
         /// R2013 a bit for data kept in the data store. Returns whether the extension dictionary is left out.
         /// </summary>
         [MethodImpl(DwgJit.Hot)]
-        private bool ReadDictionaryFlags()
+        private bool ReadDictionaryFlags() => ReadDictionaryFlags(out _);
+
+        [MethodImpl(DwgJit.Hot)]
+        private bool ReadDictionaryFlags(out bool inDataStore)
         {
             bool noDictionary = R2004Plus && _data.Bit();
-
-            if (R2013Plus)
-            {
-                _data.Bit();
-            }
-
+            inDataStore = R2013Plus && _data.Bit();
             return noDictionary;
         }
 
@@ -770,15 +827,17 @@ namespace GeometryHelper.Dwg
         /// and the bytes before R2007, a short of length and UTF-16 characters from R2007.
         /// </summary>
         [MethodImpl(DwgJit.Hot)]
-        private void ReadExtendedData()
+        private List<KeyValuePair<ulong, byte[]>> ReadExtendedData(bool keepBytes)
         {
+            List<KeyValuePair<ulong, byte[]>> kept = null;
+
             while (true)
             {
                 int size = _data.BitShort();
 
                 if (size == 0)
                 {
-                    return;
+                    return kept;
                 }
 
                 ulong application = _data.Handle(_object.Handle);
@@ -790,6 +849,15 @@ namespace GeometryHelper.Dwg
                 }
 
                 var values = new DwgBitReader(_file, _data.Position, end);
+
+                if (keepBytes)
+                {
+                    var bytes = new DwgBitReader(_file, _data.Position, end).Bytes(size);
+                    (kept ?? (kept = new List<KeyValuePair<ulong, byte[]>>())).Add(
+                        new KeyValuePair<ulong, byte[]>(application, bytes)
+                    );
+                }
+
                 _data.Position = end;
                 _object.XData.Add(new DwgGroup(1001, new DwgName(application)));
 

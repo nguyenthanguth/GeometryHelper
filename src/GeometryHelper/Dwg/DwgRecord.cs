@@ -39,6 +39,9 @@ namespace GeometryHelper.Dwg
         /// <summary>The extension dictionary, the group 360 between <c>{ACAD_XDICTIONARY</c> and <c>}</c>; 0 for none.</summary>
         public ulong XDictionary;
 
+        /// <summary>Of an object read from a DWG whose class is not read: what is written of it, in place of groups; null for any other.</summary>
+        public DwgRawObject Raw;
+
         /// <summary>Of a TABLE record of the TABLES section: the records of the table.</summary>
         public List<DwgRecord> Records;
 

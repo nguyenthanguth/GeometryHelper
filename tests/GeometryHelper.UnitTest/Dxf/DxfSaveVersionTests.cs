@@ -1402,35 +1402,37 @@ namespace GeometryHelper.UnitTest.Dxf
                 350,
                 "H1"
             );
-            string text = File(
-                "AC1032",
-                entities: binary
-                    + G(
-                        0,
-                        "LINE",
-                        5,
-                        "F2",
-                        330,
-                        "1F",
-                        100,
-                        "AcDbEntity",
-                        8,
-                        "0",
-                        100,
-                        "AcDbLine",
-                        10,
-                        0.0,
-                        20,
-                        0.0,
-                        30,
-                        0.0,
-                        11,
-                        1.0,
-                        21,
-                        0.0,
-                        31,
-                        0.0
-                    )
+            string text = DxfSaveLackingFileTests.Whole(
+                File(
+                    "AC1032",
+                    entities: binary
+                        + G(
+                            0,
+                            "LINE",
+                            5,
+                            "F2",
+                            330,
+                            "1F",
+                            100,
+                            "AcDbEntity",
+                            8,
+                            "0",
+                            100,
+                            "AcDbLine",
+                            10,
+                            0.0,
+                            20,
+                            0.0,
+                            30,
+                            0.0,
+                            11,
+                            1.0,
+                            21,
+                            0.0,
+                            31,
+                            0.0
+                        )
+                )
             );
 
             string as2010 = As(text, "AC1024", out IReadOnlyList<string> said);
@@ -1567,13 +1569,38 @@ namespace GeometryHelper.UnitTest.Dxf
                 0,
                 "ENDTAB"
             );
+            // The root dictionary and its layouts, which AutoCAD 2021 opens no drawing without.
             string objects = G(
+                0,
+                "DICTIONARY",
+                5,
+                "A",
+                330,
+                0,
+                100,
+                "AcDbDictionary",
+                3,
+                "ACAD_LAYOUT",
+                350,
+                "B",
+                0,
+                "DICTIONARY",
+                5,
+                "B",
+                330,
+                "A",
+                100,
+                "AcDbDictionary",
+                3,
+                "Model",
+                350,
+                "22",
                 0,
                 "LAYOUT",
                 5,
                 "22",
                 330,
-                "A",
+                "B",
                 100,
                 "AcDbPlotSettings",
                 1,

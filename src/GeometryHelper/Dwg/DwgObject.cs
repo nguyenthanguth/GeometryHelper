@@ -324,6 +324,13 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        /// <summary>Of an object of a class that is not read, what a DWG saved of the drawing writes of it; null for any other.</summary>
+        public DwgRawObject Raw
+        {
+            get => _extra?.Raw;
+            set => Extra.Raw = value;
+        }
+
         /// <summary>The name of a table record, a block or a named object, as the bytes of the file.</summary>
         public byte[] RecordName
         {
@@ -592,6 +599,8 @@ namespace GeometryHelper.Dwg
     /// <summary>What only some of the objects carry, kept by a <see cref="DwgObject"/> that has some of it.</summary>
     internal sealed class DwgObjectExtra
     {
+        public DwgRawObject Raw;
+
         public DwgObject CellStyleMap;
         public byte[] RecordName;
         public List<ulong> Entries;

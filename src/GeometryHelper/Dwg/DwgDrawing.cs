@@ -817,6 +817,43 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        /// <summary>
+        /// Adds to the objects those a DWG read kept without reading them, each under its handle; one whose handle a record of
+        /// the drawing has is not added.
+        /// </summary>
+        public void AddRawObjects(List<DwgRawObject> objects)
+        {
+            if (objects == null)
+            {
+                return;
+            }
+
+            foreach (DwgRawObject raw in objects)
+            {
+                if (ByHandle.ContainsKey(raw.Handle))
+                {
+                    continue;
+                }
+
+                var record = new DwgRecord
+                {
+                    Type = raw.Name,
+                    Handle = raw.Handle,
+                    Owner = raw.Owner,
+                    XDictionary = raw.XDictionary,
+                    Raw = raw,
+                };
+
+                if (raw.Reactors != null)
+                {
+                    record.Reactors.AddRange(raw.Reactors);
+                }
+
+                Objects.Add(record);
+                RegisterRecord(record);
+            }
+        }
+
         /// <summary>Records the handle of a table record under its table and name (first wins, case-insensitive).</summary>
         public void RegisterName(string table, string name, ulong handle)
         {

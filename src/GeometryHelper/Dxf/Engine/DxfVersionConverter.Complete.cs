@@ -37,16 +37,41 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            byte[] bytes = read.WriteBytes(out int length, out string kept, out _);
+            return read.Written();
+        }
+
+        /// <summary>
+        /// The drawing with <c>$HANDSEED</c> written as given and nothing else changed; null where the header has none.
+        /// </summary>
+        internal static DxfFile RaiseSeed(DxfFile source, ulong next)
+        {
+            var read = new DxfVersionConverter(DxfVersions.Number(source.Version), false);
+            read.Read(source, null);
+            read._lineEnd = source.LineEndText;
+            Record seed = read.Find("HEADER")
+                ?.Records.Find(r => r.Groups[0].Value == "$HANDSEED" && r.Groups.Count > 1);
+
+            if (seed == null)
+            {
+                return null;
+            }
+
+            seed.Groups[1] = new Group(5, next.ToString("X", CultureInfo.InvariantCulture));
+            return read.Written();
+        }
+
+        private DxfFile Written()
+        {
+            byte[] bytes = WriteBytes(out int length, out string kept, out _);
             return bytes != null ? DxfFile.OpenText(bytes, length) : DxfFile.Parse(kept);
         }
 
         /// <summary>
-        /// The drawing of R12 with the extended data of ACAD MVIEW given to each viewport without it, as AutoCAD 2021 crashes
-        /// opening a viewport of R12 that has none: its view is the paper it covers, seen from above at a scale of 1. Null where
-        /// every viewport has it.
+        /// The drawing of R12 with what AutoCAD 2021 refuses it without: the extended data of ACAD MVIEW given to each
+        /// viewport without it (its view the paper it covers, seen from above at a scale of 1), and a record to each layer
+        /// extended data names and the table of layers lacks. Null where nothing is lacking.
         /// </summary>
-        internal static DxfFile WithViewData(DxfFile source)
+        internal static DxfFile RepairR12(DxfFile source)
         {
             var read = new DxfVersionConverter(DxfVersions.R12, false);
             read.Read(source, null);
@@ -79,13 +104,94 @@ namespace GeometryHelper.Dxf
                 given = true;
             }
 
-            if (!given)
+            given |= read.AddNamedLayersOfR12();
+            return given ? read.Written() : null;
+        }
+
+        // A record of R12 for each layer extended data names and the table of layers lacks.
+        private bool AddNamedLayersOfR12()
+        {
+            var held = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "0" };
+            Section tables = Find("TABLES");
+
+            foreach (Record record in tables?.Records ?? new List<Record>())
             {
-                return null;
+                if (record.Type == "LAYER")
+                {
+                    held.Add(record.Groups.Find(g => g.Code == 2).Value ?? string.Empty);
+                }
             }
 
-            byte[] bytes = read.WriteBytes(out int length, out string kept, out _);
-            return bytes != null ? DxfFile.OpenText(bytes, length) : DxfFile.Parse(kept);
+            var lacking = new List<string>();
+
+            foreach (Record record in _sections.SelectMany(s => s.Records))
+            {
+                foreach (Group group in record.Groups)
+                {
+                    if (group.Code == 1003 && group.Value.Length > 0 && held.Add(group.Value))
+                    {
+                        lacking.Add(group.Value);
+                    }
+                }
+            }
+
+            if (lacking.Count == 0)
+            {
+                return false;
+            }
+
+            if (tables == null)
+            {
+                tables = new Section("TABLES");
+                int before = _sections.FindIndex(s => s.Name == "BLOCKS" || s.Name == "ENTITIES");
+                _sections.Insert(before < 0 ? _sections.Count : before, tables);
+            }
+
+            int head = tables.Records.FindIndex(r =>
+                r.Type == "TABLE" && r.Groups.Exists(g => g.Code == 2 && g.Value == "LAYER")
+            );
+
+            if (head < 0)
+            {
+                head = tables.Records.Count;
+
+                foreach ((string type, string name) in new[] { ("TABLE", "LAYER"), ("ENDTAB", null) })
+                {
+                    var record = new Record();
+                    record.Groups.Add(new Group(0, type));
+
+                    if (name != null)
+                    {
+                        record.Groups.Add(new Group(2, name));
+                        record.Groups.Add(new Group(70, "0"));
+                    }
+
+                    tables.Records.Add(record);
+                }
+            }
+
+            int end = tables.Records.FindIndex(head, r => r.Type == "ENDTAB");
+
+            foreach (string name in lacking)
+            {
+                var layer = new Record();
+                layer.Groups.Add(new Group(0, "LAYER"));
+                layer.Groups.Add(new Group(2, name));
+                layer.Groups.Add(new Group(70, "0"));
+                layer.Groups.Add(new Group(62, "7"));
+                layer.Groups.Add(new Group(6, "CONTINUOUS"));
+                tables.Records.Insert(end++, layer);
+            }
+
+            List<Group> groups = tables.Records[head].Groups;
+            int count = groups.FindIndex(g => g.Code == 70);
+
+            if (count >= 0)
+            {
+                groups[count] = new Group(70, (end - head - 1).ToString(CultureInfo.InvariantCulture));
+            }
+
+            return true;
         }
 
         // What R2000 brought to the empty drawing, taken out of it for a drawing of R13 or R14: the layouts, the plot styles
