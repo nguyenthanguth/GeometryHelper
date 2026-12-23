@@ -2261,11 +2261,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// What exploding would leave out, counted by DXF name: the entities that cannot be placed as the INSERT places its
-        /// block, such as a 3DSOLID, a SHAPE or a REGION in a block scaled more one way than another, and the entities of a
-        /// DWG the library does not read, in the block and in the blocks of it that are exploded in their turn; an INSERT that
-        /// stays one keeps what its block has. Empty where exploding loses nothing. An explode is made and thrown away where
-        /// the block, or one it places, holds anything that could be lost.
+        /// What exploding would leave out, counted by DXF name, in the block and in the blocks of it that are exploded in their
+        /// turn: what the library cannot place as the INSERT places its block, an entity it does not read, such as a HELIX, a
+        /// MESH or a 3DSOLID of a DXF, an MLINE with no style, a REGION or an OLE2FRAME turned or scaled so that it cannot be
+        /// moved, a MULTILEADER or an ACAD_TABLE under a placing it does not hold; and the entities of a DWG kept as it held
+        /// them. An INSERT that stays one keeps what its block has. An entity that makes nothing for having nothing to show, as
+        /// an empty TEXT, is not counted. Empty where exploding loses nothing. An explode is made and thrown away where the
+        /// block, or one it places, holds anything that could be lost.
         /// </summary>
         /// <exception cref="ArgumentException">Thrown as <see cref="Explode"/> throws it.</exception>
         /// <exception cref="InvalidOperationException">Thrown as <see cref="Explode"/> throws it.</exception>
@@ -2290,21 +2292,10 @@ namespace GeometryHelper.Dxf
             return counts;
         }
 
-        // The solids, the shapes and the surfaces: what an explode cannot place is lost with them.
-        private static readonly HashSet<string> Solids = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "3DSOLID",
-            "BODY",
-            "REGION",
-            "SHAPE",
-            "SURFACE",
-            "PLANESURFACE",
-            "EXTRUDEDSURFACE",
-            "LOFTEDSURFACE",
-            "REVOLVEDSURFACE",
-            "SWEPTSURFACE",
-            "NURBSURFACE",
-        };
+        // What an explode can leave out where it cannot place it: what the library does not read, and what it reads but cannot
+        // move under every placing.
+        private static bool CanBeLost(DxfEntity entity) =>
+            entity is DxfUnknownEntity || entity is DxfOle2Frame || entity is DxfMLeader || entity is DxfTable;
 
         // Whether the block, or one it places, holds what an explode can leave out.
         private static bool MayLose(DxfBlockTableRecord block, HashSet<string> seen)
@@ -2322,7 +2313,7 @@ namespace GeometryHelper.Dxf
             foreach (DxfEntity entity in block)
             {
                 if (
-                    Solids.Contains(entity.Item.Type)
+                    CanBeLost(entity)
                     || entity is DxfBlockReference nested && MayLose(nested.TryBlockToExplode(nested.Item.File), seen)
                 )
                 {
@@ -3256,6 +3247,7 @@ namespace GeometryHelper.Dxf
                     catch (InvalidOperationException)
                     {
                         // No style of its handle or name to draw it by.
+                        lost?.Add(entity.Item.Type);
                         continue;
                     }
 
@@ -3267,6 +3259,7 @@ namespace GeometryHelper.Dxf
                 // lines the reader reads of it.
                 if (entity is DxfMLeader)
                 {
+                    lost?.Add(entity.Item.Type);
                     continue;
                 }
 
@@ -3334,7 +3327,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 // What else makes nothing, as an empty TEXT, has nothing to lose.
-                if (into.Count == before && Solids.Contains(pending[at].Item.Type))
+                if (into.Count == before && CanBeLost(pending[at]))
                 {
                     lost?.Add(pending[at].Item.Type);
                 }

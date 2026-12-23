@@ -493,6 +493,58 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(1, lost.Value);
         }
 
+        [Theory]
+        [InlineData("HELIX", 1.0, 0.0)]
+        [InlineData("MESH", 2.0, 0.0)]
+        [InlineData("LIGHT", 1.0, 30.0)]
+        [InlineData("SECTIONOBJECT", 2.0, 0.0)]
+        [InlineData("MLINE", 2.0, 0.0)]
+        [InlineData("OLE2FRAME", 1.0, 30.0)]
+        public void WhatCannotBePlaced_IsLostByExploding_AndNothingElse(string type, double x, double degrees)
+        {
+            // Beside it an empty TEXT, which makes nothing and has nothing to lose.
+            DxfDatabase database = DxfDatabase.Parse(
+                "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n8\n0\n2\nB\n70\n0\n10\n0\n20\n0\n0\n"
+                    + type
+                    + "\n8\n0\n"
+                    + (
+                        // An MLINE of a style the drawing has not, and an OLE2FRAME 10 by 5.
+                        type == "MLINE"
+                            ? "100\nAcDbMline\n2\nNOSTYLE\n40\n1\n72\n2\n73\n2\n10\n0\n20\n0\n30\n0\n11\n0\n21\n0\n31\n0\n12\n1\n22\n0\n32\n0\n13\n0\n23\n1\n33\n0\n11\n9\n21\n0\n31\n0\n12\n1\n22\n0\n32\n0\n13\n0\n23\n1\n33\n0\n"
+                        : type == "OLE2FRAME" ? "100\nAcDbOle2Frame\n70\n2\n10\n0\n20\n5\n30\n0\n11\n10\n21\n0\n31\n0\n"
+                        : string.Empty
+                    )
+                    + "0\nTEXT\n8\n0\n10\n0\n20\n0\n40\n2.5\n1\n\n"
+                    + "0\nENDBLK\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nINSERT\n8\n0\n2\nB\n10\n0\n20\n0\n0\nENDSEC\n0\nEOF\n"
+            );
+            DxfBlockReference insert = database.ModelSpace.OfType<DxfBlockReference>().Single();
+            insert.ScaleFactors = new GeoVector3(x, 1.0, 1.0);
+            insert.Rotation = degrees * Math.PI / 180.0;
+
+            KeyValuePair<string, int> lost = Assert.Single(insert.LostByExplode());
+
+            Assert.Equal(type, lost.Key);
+            Assert.Equal(1, lost.Value);
+        }
+
+        [Fact]
+        public void AMultileaderScaledMoreOneWayThanAnother_IsLostByExploding()
+        {
+            var database = new DxfDatabase("AC1032");
+            database.NamedObjectsDictionary.SetAt("ACAD_MLEADERSTYLE", new DxfDBDictionary());
+            database.MLeaderStyleDictionary.SetAt("Standard", new DxfMLeaderStyle());
+            var block = new DxfBlockTableRecord { Name = "B" };
+            database.BlockTable.Add(block);
+            block.AppendEntity(new DxfMLeader());
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            database.ModelSpace.AppendEntity(insert);
+            Assert.Empty(insert.LostByExplode());
+
+            insert.ScaleFactors = new GeoVector3(2.0, 1.0, 1.0);
+
+            Assert.Equal("MULTILEADER", Assert.Single(insert.LostByExplode()).Key);
+        }
+
         private static ulong[] Drawn(DxfDrawOrderTable table) => table.DrawnHandles().Select(Hex).ToArray();
 
         private static ulong Hex(string handle) =>
