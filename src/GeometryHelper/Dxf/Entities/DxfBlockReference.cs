@@ -3083,14 +3083,14 @@ namespace GeometryHelper.Dxf
             DxfBlockTableRecord block = BlockToExplode(file);
             var parts = new List<DxfEntity>();
             List<DxfEntity> entities = block.ToList();
-            int left = 0;
+            int left = LeaveBorders(entities);
 
             if (keep != null)
             {
                 GeoTransform3 placing = PlacedFrom(block.Origin);
                 int all = entities.Count;
                 entities.RemoveAll(entity => !keep(entity, placing));
-                left = all - entities.Count;
+                left += all - entities.Count;
             }
 
             Walk walk = depth == 0 ? new Walk(Name, block.Name) : null;
@@ -3099,6 +3099,27 @@ namespace GeometryHelper.Dxf
             walk?.Spend(left);
             PlaceParts(entities, block.Origin, file ?? block.File, depth, parts, walk);
             return parts;
+        }
+
+        /// <summary>
+        /// Takes out the border polylines that the framed MTEXTs among <paramref name="entities"/> name (R2000 to R2013): part
+        /// of the text, which AutoCAD 2021 has no object for once the drawing is open. Gives how many were taken out.
+        /// </summary>
+        private static int LeaveBorders(List<DxfEntity> entities)
+        {
+            HashSet<string> named = null;
+
+            foreach (DxfEntity entity in entities)
+            {
+                if (entity is DxfMText words && words.BorderHandle() is string handle)
+                {
+                    (named = named ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(handle);
+                }
+            }
+
+            return named == null
+                ? 0
+                : entities.RemoveAll(entity => entity is DxfPolyline && named.Contains(entity.Handle ?? string.Empty));
         }
 
         /// <summary>
@@ -3276,7 +3297,10 @@ namespace GeometryHelper.Dxf
                     others.Clear();
                 }
 
-                foreach (DxfEntity inner in innerBlock)
+                List<DxfEntity> inners = innerBlock.ToList();
+                LeaveBorders(inners);
+
+                foreach (DxfEntity inner in inners)
                 {
                     if (inner is DxfDimension)
                     {

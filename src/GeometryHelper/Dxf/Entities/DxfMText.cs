@@ -2430,18 +2430,8 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            // Null, the handle keeps its place: cloned with the polyline, the copy is named the copy of it.
-            int at = Find(data, TextBorders);
-            bool forgot = false;
-
-            for (int i = at + 1; forget && at >= 0 && i < End(data, at); i++)
-            {
-                if (data[i].TypeCode == 1005 && data[i].Value.Trim() != "0")
-                {
-                    data[i] = new DxfTypedValue(1005, "0");
-                    forgot = true;
-                }
-            }
+            // The polyline stays with the original: AutoCAD 2021 draws no frame for one naming handle 0, so the naming goes.
+            bool forgot = forget && TakeOutBorderHandle(data);
 
             var mine = new List<DxfTypedValue> { new DxfTypedValue(100, "AcDbMText") };
             mine.AddRange(OwnOf(this));
@@ -4409,6 +4399,54 @@ namespace GeometryHelper.Dxf
                     .Where(g => g.TypeCode == 1005)
                     .Select(g => g.Value.Trim())
                     .FirstOrDefault(handle => handle != "0");
+        }
+
+        /// <summary>
+        /// Takes the naming of the border polyline out of the frame's extended data, the frame left as it is: AutoCAD 2021
+        /// reads a frame that names none.
+        /// </summary>
+        internal void ForgetBorder()
+        {
+            List<DxfTypedValue> data = (GetXDataForApplication("ACAD") ?? new DxfTypedValue[0]).ToList();
+
+            if (TakeOutBorderHandle(data))
+            {
+                WriteXData(data, false);
+            }
+        }
+
+        /// <summary>Names <paramref name="handle"/> as the border polyline of the frame, in the extended data that holds it.</summary>
+        internal void NameBorder(string handle)
+        {
+            List<DxfTypedValue> data = (GetXDataForApplication("ACAD") ?? new DxfTypedValue[0]).ToList();
+            int at = Find(data, TextBorders);
+
+            if (at < 0)
+            {
+                return;
+            }
+
+            TakeOutBorderHandle(data);
+            data.InsertRange(End(data, at), new[] { new DxfTypedValue(1070, "5"), new DxfTypedValue(1005, handle) });
+            WriteXData(data, false);
+        }
+
+        /// <summary>Takes the 1070 of 5 and the 1005 after it out of the frame's block of <paramref name="data"/>.</summary>
+        private static bool TakeOutBorderHandle(List<DxfTypedValue> data)
+        {
+            int at = Find(data, TextBorders);
+
+            for (int i = at + 1; at >= 0 && i < End(data, at); i++)
+            {
+                if (data[i].TypeCode == 1005)
+                {
+                    bool numbered = data[i - 1].TypeCode == 1070 && data[i - 1].Value.Trim() == "5";
+                    data.RemoveRange(numbered ? i - 1 : i, numbered ? 2 : 1);
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private void RemoveBorders()

@@ -337,6 +337,19 @@ namespace GeometryHelper.Dxf
 
                 target.Copies?.Entity(entities[i].Item, copies[i].Item);
                 MapDataHandles(entities[i], copies[i], copyOf);
+
+                // Copied with its border polyline, a framed text names the copy of it.
+                if (
+                    !target.Supports(1032)
+                    && entities[i] is DxfMText words
+                    && words.BorderHandle() is string named
+                    && ItemByHandle(named) is DxfItem drawn
+                    && copyOf.TryGetValue(drawn, out DxfEntity border)
+                    && border.IsResident
+                )
+                {
+                    ((DxfMText)copies[i]).NameBorder(border.Handle);
+                }
                 CopyFields(entities[i], copies[i]);
 
                 if (entities[i] is DxfHatch hatch && hatch.Associative)

@@ -1179,7 +1179,53 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Whether an <c>MTEXT</c>, or the text of an attribute, in BLOCKS or ENTITIES has a text frame (90, bit 16).</summary>
-        private bool HasFramedText()
+        private bool HasFramedText() => AnyDrawnRecord(MayBeFramed, IsFramed);
+
+        /// <summary>
+        /// The border polylines the framed MTEXTs of the file name in their extended data (R2000 to R2013), each by the handle
+        /// of its text; null where there is none. Read from the records, with no entity made.
+        /// </summary>
+        internal Dictionary<string, string> TextBorders()
+        {
+            Dictionary<string, string> named = null;
+            AnyDrawnRecord(
+                type => type == "MTEXT",
+                record =>
+                {
+                    var walk = new GroupWalk(record);
+                    string handle = null;
+                    bool borders = false;
+
+                    while (walk.Next(out int code, out int start, out int end))
+                    {
+                        if (code == 5 && handle == null)
+                        {
+                            handle = Text(record, start, end).Trim();
+                        }
+                        else if (code == 1000)
+                        {
+                            borders = Text(record, start, end).Trim() == "ACAD_MTEXT_TEXT_BORDERS_BEGIN";
+                        }
+                        else if (code == 1005 && borders && handle != null)
+                        {
+                            string border = Text(record, start, end).Trim();
+
+                            if (border != "0")
+                            {
+                                named = named ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                                named[handle] = border;
+                            }
+                        }
+                    }
+
+                    return false;
+                }
+            );
+            return named;
+        }
+
+        /// <summary>Whether <paramref name="found"/> says true of a record in BLOCKS or ENTITIES whose type <paramref name="wanted"/> takes.</summary>
+        private bool AnyDrawnRecord(Func<string, bool> wanted, Func<Rec, bool> found)
         {
             foreach (Section section in _sections)
             {
@@ -1194,7 +1240,7 @@ namespace GeometryHelper.Dxf
 
                     if (slot == null)
                     {
-                        if (MayBeFramed(_types[i]) && IsFramed(Original(i)))
+                        if (wanted(_types[i]) && found(Original(i)))
                         {
                             return true;
                         }
@@ -1208,7 +1254,7 @@ namespace GeometryHelper.Dxf
 
                         for (int r = 0; r < records.Count; r++)
                         {
-                            if (MayBeFramed(records[r].Type) && IsFramed(records[r]))
+                            if (wanted(records[r].Type) && found(records[r]))
                             {
                                 return true;
                             }

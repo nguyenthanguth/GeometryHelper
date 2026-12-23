@@ -1083,6 +1083,12 @@ namespace GeometryHelper.Dxf
                     if (copy != null && copy.Type == "MTEXT" && DxfEntity.Of(copy) is DxfMText words)
                     {
                         words.TakeForm(this, false);
+
+                        // Its border left behind, the naming of it goes.
+                        if (words.BorderHandle() == null)
+                        {
+                            words.ForgetBorder();
+                        }
                     }
 
                     if (copy != null)
@@ -4011,9 +4017,9 @@ namespace GeometryHelper.Dxf
                         && Text(record, pairs[i + 1]).Trim().StartsWith(DeferredMark, StringComparison.Ordinal)
                     )
                     {
-                        string arrow = BlockCopyHandle(
-                            Text(record, pairs[i + 1]).Trim().Substring(DeferredMark.Length)
-                        );
+                        // An MTEXT's pair names the border polyline of its frame, an entity; a dimension style's, a block.
+                        string was = Text(record, pairs[i + 1]).Trim().Substring(DeferredMark.Length);
+                        string arrow = record.Type == "MTEXT" ? CopyHandle(was) : BlockCopyHandle(was);
 
                         if (arrow != null)
                         {
