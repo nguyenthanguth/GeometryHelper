@@ -104,7 +104,17 @@ namespace GeometryHelper.Dxf
         public string Tag
         {
             get => TagValue;
-            set => SetTag(value);
+            set
+            {
+                string was = TagValue;
+                SetTag(value);
+
+                // In a space it is drawn as its tag and fitted by it: a new tag places it again, as AutoCAD 2021 places it.
+                if (!string.Equals(was, value, StringComparison.Ordinal))
+                {
+                    Realign();
+                }
+            }
         }
 
         /// <summary>Gets or sets what an INSERT of the block is asked for the attribute (group 3), as AutoCAD's <c>Prompt</c>; empty where the record gives none.</summary>

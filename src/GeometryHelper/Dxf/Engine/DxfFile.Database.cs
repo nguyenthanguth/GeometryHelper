@@ -3000,7 +3000,8 @@ namespace GeometryHelper.Dxf
         /// the log; in a target of R12 an arrow block's (DIMBLK, DIMBLK1, DIMBLK2) names the block by its name, a 1070 of 5, 6 or
         /// 7 then a 1000, as R12 writes it, where the target has a block of that name. A pointer to an entity copied with the one being added, as a table cell's to an attribute definition (331) of the block
         /// copied with the table, names its copy; such a pointer left out takes its value (300) with it, the cell's count (179)
-        /// made to agree. A LEADER whose annotation (340) is left out points to none (73 of 3). While blocks are being copied
+        /// made to agree. A LEADER whose annotation (340) is left out points to none (73 of 3), and a 3DSOLID whose history
+        /// (350) is left out names none (350 of 0). While blocks are being copied
         /// with an entity, a pointer to an entity of the drawing copied from, and a HATCH's handle of a boundary object (330),
         /// is held back, marked, to be taken to its copy once every entity is written (<see cref="TranslateDeferred"/>), and
         /// <paramref name="deferred"/> says so. A MULTILEADER's attribute definition (its 330 after its own marker) names the
@@ -3214,6 +3215,11 @@ namespace GeometryHelper.Dxf
                     else if (code == 340 && record.Type == "LEADER")
                     {
                         unannotated = true;
+                    }
+                    else if (code == 350 && record.Type == "3DSOLID")
+                    {
+                        // A solid's history does not come with it, and AutoCAD reads no solid without the group: 0 for none.
+                        b.Group(code, "0");
                     }
 
                     continue;

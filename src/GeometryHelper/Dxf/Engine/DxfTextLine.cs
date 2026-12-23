@@ -20,7 +20,8 @@ namespace GeometryHelper.Dxf
         private double _wordsLeft;
         private double _wordsRight;
 
-        // How far the halves of the stacks of ~ before the pen moved it past their widths, which the width of the line leaves out.
+        // How far the halves of the stacks of ~ before the pen moved it past their widths, which the width of the line leaves out,
+        // where it is held and where it wraps alike.
         private double _overhang;
 
         // The ink from the first letter that is no space to the last, the spaces between them counted, for the height of an
@@ -177,7 +178,7 @@ namespace GeometryHelper.Dxf
                 if (!EndsWithSpace)
                 {
                     _fitLeft = _fitInked ? Math.Min(_fitLeft, x) : x;
-                    _fitRight = _fitInked ? Math.Max(_fitRight, x) : x;
+                    _fitRight = _fitInked ? Math.Max(_fitRight, x - _overhang) : x - _overhang;
                     _fitInked = true;
                 }
             }
@@ -242,7 +243,7 @@ namespace GeometryHelper.Dxf
             Dot(Advance, 0.0);
             Dot(Advance + shape.Ink, shape.Top);
             _fitLeft = _fitInked ? Math.Min(_fitLeft, Advance) : Advance;
-            double reach = Advance + shape.Ink + shape.Overhang;
+            double reach = Advance + shape.Ink - _overhang;
             _fitRight = _fitInked ? Math.Max(_fitRight, reach) : reach;
             _fitInked = true;
             _wordsInked = true;

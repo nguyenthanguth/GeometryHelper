@@ -885,6 +885,82 @@ namespace GeometryHelper.UnitTest.Dxf
             });
         }
 
+        // ---- an attribute definition is measured by its tag ----------------------------------------------------------------------
+
+        [Fact]
+        public void AnAttributeDefinition_IsFittedCentredAndBoxedByItsTag_AsItIsDrawn()
+        {
+            InFolder(folder =>
+            {
+                // AutoCAD 2021 draws a definition as its tag, and fits, aligns and boxes the tag: WWWWWWWW over 60 at 5 high has
+                // the width factor 1.13761 of its own font, whatever the default value is, and a new tag fits it again.
+                DxfDatabase db = Drawing(folder);
+
+                DxfDBText Fitted(string words)
+                {
+                    var text = new DxfDBText
+                    {
+                        TextString = words,
+                        Height = 5,
+                        HorizontalMode = DxfTextHorizontalMode.TextFit,
+                        AlignmentPoint = P(60, 0),
+                        Position = P(0, 0),
+                    };
+                    db.ModelSpace.AppendEntity(text);
+                    return text;
+                }
+
+                var definition = new DxfAttributeDefinition(P(0, 0), "I", "WWWWWWWW", "p", null) { Height = 5 };
+                definition.HorizontalMode = DxfTextHorizontalMode.TextFit;
+                definition.AlignmentPoint = P(60, 0);
+                db.ModelSpace.AppendEntity(definition);
+                definition.Position = P(0, 0);
+
+                DxfDBText tag = Fitted("WWWWWWWW");
+                Assert.NotEqual(Fitted("I").WidthFactor, tag.WidthFactor);
+                Assert.Equal(tag.WidthFactor, definition.WidthFactor, 9);
+                Assert.Equal(tag.GeometricExtents.Max.X, definition.GeometricExtents.Max.X, 9);
+
+                definition.Tag = "III";
+                Assert.Equal(Fitted("III").WidthFactor, definition.WidthFactor, 9);
+
+                double factor = definition.WidthFactor;
+                definition.TextString = "WWWWWWWWWWWW";
+                Assert.Equal(factor, definition.WidthFactor);
+
+                definition.HorizontalMode = DxfTextHorizontalMode.TextMid;
+                definition.AlignmentPoint = P(30, 0);
+                DxfDBText middle = Fitted("III");
+                middle.WidthFactor = factor;
+                middle.HorizontalMode = DxfTextHorizontalMode.TextMid;
+                middle.AlignmentPoint = P(30, 0);
+                Is(middle.Position, definition.Position);
+
+                // In a block AutoCAD 2021 measures the default value: -BLOCK moves "M1" tagged MID from where "MID" stands to
+                // where "M1" does.
+                var block = new DxfBlockTableRecord { Name = "GH_TAG", Origin = P(0, 0) };
+                db.BlockTable.Add(block);
+                var held = new DxfAttributeDefinition(P(20, 40), "M1", "MID", "Mid", null) { Height = 5 };
+                block.AppendEntity(held);
+                held.HorizontalMode = DxfTextHorizontalMode.TextMid;
+                held.AlignmentPoint = P(20, 40);
+                DxfDBText value = Fitted("M1");
+                value.HorizontalMode = DxfTextHorizontalMode.TextMid;
+                value.WidthFactor = 1;
+                value.AlignmentPoint = P(20, 40);
+                Is(value.Position, held.Position);
+
+                // One that holds a field shows the field's value, and is measured by what it holds.
+                var fielded = new DxfAttributeDefinition(P(20, 40), "M1", "MID", "Mid", null) { Height = 5 };
+                db.ModelSpace.AppendEntity(fielded);
+                fielded.SetField(new DxfField("%<\\AcExpr (1)>%", true));
+                fielded.TextString = "M1";
+                fielded.HorizontalMode = DxfTextHorizontalMode.TextMid;
+                fielded.AlignmentPoint = P(20, 40);
+                Is(value.Position, fielded.Position);
+            });
+        }
+
         // ---- attribute definitions in a flip (check F1b) -------------------------------------------------------------------------
 
         [Fact]
