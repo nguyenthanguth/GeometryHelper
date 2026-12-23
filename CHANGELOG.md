@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A framed MTEXT cloned, pasted or inserted into a drawing older than R2018 without its border polyline named handle 0 as the polyline, and AutoCAD 2021 drew no frame for it (R2010 and R2013, measured); it now names none. Exploding an INSERT no longer gives the border polyline of a framed MTEXT of the block beside the text, as AutoCAD 2021, which has no such object once the drawing is open.
+
 **FIXED.** A table of a DWG that lists a merged range reaching outside its cells opens. It was left out of the drawing whole, so that saving lost it: a table made by AutoCAD 2021's `-TABLE` held the range row 4, columns 3 to 5 in a table of 4 rows and 3 columns, which AutoCAD shows nothing of and keeps. A range that starts outside the cells merges nothing and one that starts inside spans as far as it says, as in AutoCAD's own DXF of the table, and a warning names the table. A negative or reversed range is refused as before.
 
 **FIXED.** A merged block of a table that reaches past its last row or column ends there: `DxfTable.GetMergeRange`, `IsMergedCell` and the block drawn and written from them took the spans (175, 176) as they stand, so that editing such a table, read from a DXF or a DWG, threw `ArgumentOutOfRangeException`. A table of 5 rows with a span of 8 rows from row 2 gives rows 2 to 4; a span of 2147483647 is cut the same way. The spans are written back as read.
