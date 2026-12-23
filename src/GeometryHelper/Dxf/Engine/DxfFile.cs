@@ -94,7 +94,8 @@ namespace GeometryHelper.Dxf
 
             // A face of a polyface mesh with AcDbVertex before its AcDbFaceRecord, as GeometryHelper 13.0.0 and 13.1.0 wrote
             // one, which AutoCAD 2021 refuses ("Class separator for class AcDbFaceRecord expected"), is read with its own
-            // marker alone, as AutoCAD writes it, so that the file is saved so.
+            // marker alone, as AutoCAD writes it, so that the file is saved so. So are the later copies of an application that
+            // stands twice on a HATCH (see Walk.Extra).
             if (walk.Extra.Count > 0)
             {
                 _bytes = Without(bytes, length, walk.Extra, out _length);
@@ -1837,8 +1838,11 @@ namespace GeometryHelper.Dxf
             internal List<Section> Sections { get; } = new List<Section>();
 
             /// <summary>
-            /// Where a face of a polyface mesh has the marker AcDbVertex straight before its AcDbFaceRecord: the bytes of that
-            /// group, from the line of its code to the line of the next group.
+            /// The runs of bytes the file is read without, in their order, each from the line of a group's code to the line of a
+            /// later one. Where a face of a polyface mesh has the marker AcDbVertex straight before its AcDbFaceRecord: that
+            /// group. Where an application stands again in the extended data of a HATCH: that copy, to the next application or
+            /// record. OpenCAD2D 3.0.0 to 4.1.0 wrote hatches so, and an edit there changed the first copy alone, so the first
+            /// holds what the user last set; AutoCAD 2021 takes the last from a DXF and refuses the DWG.
             /// </summary>
             internal List<KeyValuePair<int, int>> Extra { get; } = new List<KeyValuePair<int, int>>();
 
@@ -1870,9 +1874,39 @@ namespace GeometryHelper.Dxf
                 bool sortents = false;
                 int wanted = 5;
                 byte[] bytes = _file._bytes;
+                bool hatch = false;
+                var applications = new List<string>();
+                int again = -1;
 
                 while (Next(out int code, out int codeStart, out int valueStart, out int valueEnd, out int line))
                 {
+                    if (hatch && (code == 0 || code == 1001))
+                    {
+                        if (again >= 0)
+                        {
+                            Extra.Add(new KeyValuePair<int, int>(again, codeStart));
+                            again = -1;
+                        }
+
+                        if (code == 1001)
+                        {
+                            string application = _file.Text(valueStart, valueEnd).Trim();
+
+                            if (
+                                applications.Exists(a =>
+                                    string.Equals(a, application, StringComparison.OrdinalIgnoreCase)
+                                )
+                            )
+                            {
+                                again = codeStart;
+                            }
+                            else
+                            {
+                                applications.Add(application);
+                            }
+                        }
+                    }
+
                     if (code != 0)
                     {
                         if (scanning)
@@ -1919,6 +1953,8 @@ namespace GeometryHelper.Dxf
                     }
 
                     string word = Word(valueStart, valueEnd);
+                    hatch = word == "HATCH";
+                    applications.Clear();
                     vertex = word == "VERTEX";
                     vertexMarker = -1;
                     handled = false;

@@ -848,7 +848,11 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// The extended data: for each application its size in bytes, the handle of its APPID and its values, each a byte of
-        /// its DXF group less 1000 and the value; then a size of 0.
+        /// its DXF group less 1000 and the value; then a size of 0. An application has one block: AutoCAD 2021 refuses a DWG
+        /// with two (ErrorStatus=53), while of a DXF with two it takes the last, after the others, so that is what is written; a
+        /// copy too long to be written takes the place of none. Of a HATCH the first is written instead: OpenCAD2D 3.0.0 to
+        /// 4.1.0 gave hatches their data twice and an edit there changed the first copy alone, so that one holds what the user
+        /// last set.
         /// </summary>
         private void WriteExtendedData()
         {
@@ -899,6 +903,7 @@ namespace GeometryHelper.Dwg
                 }
             }
 
+            var blocks = new List<KeyValuePair<ulong, byte[]>>();
             int i = 0;
 
             while (i < groups.Count)
@@ -927,21 +932,34 @@ namespace GeometryHelper.Dwg
                     continue;
                 }
 
-                byte[] bytes = values.ToArray();
+                byte[] written = values.ToArray();
+
+                if (written.Length > short.MaxValue)
+                {
+                    WarnTruncated("extended data block size", written.Length, short.MaxValue);
+                    continue;
+                }
+
+                if (_record.Type == "HATCH" && blocks.Exists(b => b.Key == application))
+                {
+                    continue;
+                }
+
+                blocks.RemoveAll(b => b.Key == application);
+                blocks.Add(new KeyValuePair<ulong, byte[]>(application, written));
+            }
+
+            foreach (KeyValuePair<ulong, byte[]> block in blocks)
+            {
+                byte[] bytes = block.Value;
 
                 if (bytes.Length == 0)
                 {
                     continue;
                 }
 
-                if (bytes.Length > short.MaxValue)
-                {
-                    WarnTruncated("extended data block size", bytes.Length, short.MaxValue);
-                    continue;
-                }
-
                 _data.BitShort(bytes.Length);
-                _data.Handle(5, application);
+                _data.Handle(5, block.Key);
                 _data.Bytes(bytes);
             }
 
