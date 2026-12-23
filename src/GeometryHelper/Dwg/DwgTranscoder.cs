@@ -582,21 +582,116 @@ namespace GeometryHelper.Dwg
             return handles;
         }
 
-        /// <summary>The objects not read that are kept as the file holds them, in the order of the object map; null for none.</summary>
+        /// <summary>
+        /// The objects not read that are kept as the file holds them, and every entity not read, one that cannot be kept
+        /// with no bytes, in the order of the object map; null for none.
+        /// </summary>
         private List<DwgRawObject> RawObjects()
         {
             List<DwgRawObject> raw = null;
+            var orders = new Dictionary<ulong, ulong[]>();
+            Dictionary<ulong, byte[]> bodies = null;
 
             foreach (DwgObject one in _objects)
             {
-                if (one.Raw != null)
+                DwgRawObject kept = one.Raw;
+
+                if (one.IsEntity && !one.Decoded && one.Handle != 0)
                 {
-                    (raw ?? (raw = new List<DwgRawObject>())).Add(one.Raw);
+                    if (kept == null)
+                    {
+                        kept = new DwgRawObject
+                        {
+                            Name = one.Name,
+                            Handle = one.Handle,
+                            Entity = new DwgRawEntity(),
+                        };
+                    }
+
+                    kept.Owner =
+                        one.EntityMode == 0 ? one.Owner
+                        : one.EntityMode == 2 ? _header.Handle("_MODELSPACE")
+                        : _header.Handle("_PAPERSPACE");
+
+                    if (!orders.TryGetValue(kept.Owner, out ulong[] order))
+                    {
+                        order = OrderOf(kept.Owner);
+                        orders.Add(kept.Owner, order);
+                    }
+
+                    kept.Entity.Order = order;
+
+                    if (one.EntityInStore)
+                    {
+                        if (bodies == null)
+                        {
+                            bodies = new Dictionary<ulong, byte[]>();
+
+                            foreach (KeyValuePair<ulong, byte[]> record in _acisRecords)
+                            {
+                                bodies[record.Key] = record.Value;
+                            }
+                        }
+
+                        // Without its record in the store the entity cannot be written again.
+                        if (!bodies.TryGetValue(one.Handle, out kept.Entity.Sab))
+                        {
+                            kept.Bytes = null;
+                        }
+                    }
+                }
+
+                if (kept != null)
+                {
+                    (raw ?? (raw = new List<DwgRawObject>())).Add(kept);
                 }
             }
 
             return raw;
         }
+
+        // The handles of the entities of a block, in their order: from R2004 its header lists them, before it each names the next.
+        private ulong[] OrderOf(ulong owner)
+        {
+            DwgObject block = Find(owner);
+
+            if (block == null)
+            {
+                return Array.Empty<ulong>();
+            }
+
+            if (block.Owned != null)
+            {
+                return block.Owned.ToArray();
+            }
+
+            var order = new List<ulong>();
+            var seen = new HashSet<ulong>();
+
+            for (ulong at = block.First; seen.Add(at); )
+            {
+                DwgObject entity = Find(at);
+
+                if (entity == null)
+                {
+                    break;
+                }
+
+                order.Add(at);
+
+                if (at == block.Last)
+                {
+                    break;
+                }
+
+                at = entity.Next;
+            }
+
+            return order.ToArray();
+        }
+
+        // The records of ACIS data of the data store, each the handle of its entity and its SAB.
+        private List<KeyValuePair<ulong, byte[]>> _acisRecords = new List<KeyValuePair<ulong, byte[]>>();
 
         /// <summary>
         /// Names the blocks a DWG keeps without their number the way DXF does. A DWG calls the block of every layout
@@ -2488,6 +2583,7 @@ namespace GeometryHelper.Dwg
                 return;
             }
 
+            _acisRecords = store.Records;
             List<KeyValuePair<ulong, byte[]>> records = store.Records.FindAll(r => _written.Contains(r.Key));
 
             if (records.Count == 0)

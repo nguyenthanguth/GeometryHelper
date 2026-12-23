@@ -303,7 +303,20 @@ owner is left out or gone, where the dictionary that owned it no longer names it
 extension dictionary with it), and where it holds an object that is not written by a hard handle: the history of a solid
 goes so where its evaluation graph is not written.
 
-Not kept are entities of such classes, the proxy objects of AutoCAD's own type, an object whose data lie in the data store of
+An entity of a class that is not read, such as a surface (PLANESURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE,
+LOFTEDSURFACE, SWEPTSURFACE, SURFACE, NURBSURFACE), a MESH, a HELIX, a LIGHT or a section plane, is kept the same way: with
+its layer, linetype, colour, material, plot style, proxy graphics and SAB data, in the block that owns it, where it stood
+among the other entities. It is written in the version read, and one of R2013 or R2018 in either. It is no part of the
+drawing in the memory: it is not drawn, selected or erased. A layer, linetype or material renamed stays its own. What a kept entity or
+object names (its layer, linetype, material and plot style, the styles, blocks and applications its own data and its
+extended data name) is in use: it is not erased or purged while the block that owns the entity is there, and a block or a
+layout erased takes it. Its place in the draw order stays where other entities are moved. A surface comes back without
+its associativity.
+
+Every entity that is not read is named where the drawing is saved without it, with its count: in `leftOut` of the DWG
+writer, and in what `Save` tells for a DXF, which holds none of them (a Warn line where no version is given).
+
+Not kept are the proxy objects of AutoCAD's own type, an object whose data lie in the data store of
 R2013, and the indexes of layers and of space (LAYER_INDEX, SPATIAL_INDEX), which AutoCAD makes again. A save to DXF does
 not hold the objects, and a copy of entities or blocks into another drawing does not take them.
 

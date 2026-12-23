@@ -47,13 +47,188 @@ namespace GeometryHelper.Dwg
             HandleBits;
 
         /// <summary>
+        /// What an entity carries that an object does not; null for an object. An entity that cannot be kept has this and
+        /// no <see cref="Bytes"/>: it is only named where a drawing is saved.
+        /// </summary>
+        public DwgRawEntity Entity;
+
+        /// <summary>The same entity on the layer of the handle <paramref name="layer"/>, everything else shared.</summary>
+        public DwgRawObject OnLayer(ulong layer)
+        {
+            var moved = (DwgRawObject)MemberwiseClone();
+            moved.Entity = Entity.OnLayer(layer);
+            return moved;
+        }
+
+        /// <summary>
+        /// Adds to <paramref name="handles"/> the handles it names: of an entity its layer, linetype, material, plot style
+        /// and colour of a book; every handle of its class; the applications of its extended data and the layers that data
+        /// name (1003). What it names so is in use.
+        /// </summary>
+        public void AddNamedHandles(HashSet<ulong> handles)
+        {
+            if (Bytes == null)
+            {
+                return;
+            }
+
+            if (Entity != null)
+            {
+                handles.Add(Entity.Layer);
+                handles.Add(Entity.Linetype);
+                handles.Add(Entity.Material);
+                handles.Add(Entity.PlotStyle);
+                handles.Add(Entity.Book);
+            }
+
+            var named = new DwgBitReader(Bytes, HandlesAt, HandlesAt + HandleBits);
+
+            while (named.Remaining >= 8)
+            {
+                handles.Add(named.Handle(Handle, out _));
+            }
+
+            if (ExtendedData == null)
+            {
+                return;
+            }
+
+            foreach (KeyValuePair<ulong, byte[]> block in ExtendedData)
+            {
+                handles.Add(block.Key);
+                AddLayersOf(block.Value, handles);
+            }
+        }
+
+        // The layers the values of extended data name, each value a byte of its kind (the DXF group less 1000) and then it,
+        // as DwgObjectReader.ReadExtendedData reads them; a value of another kind ends the reading.
+        private void AddLayersOf(byte[] values, HashSet<ulong> handles)
+        {
+            int at = 0;
+
+            while (at < values.Length)
+            {
+                int kind = values[at++];
+                int size;
+
+                switch (kind)
+                {
+                    case 0 when Version >= 1021:
+                        size = at + 1 < values.Length ? 2 + (2 * (values[at] | (values[at + 1] << 8))) : values.Length;
+                        break;
+                    case 0:
+                        size = at + 1 < values.Length ? 3 + (values[at] | (values[at + 1] << 8)) : values.Length;
+                        break;
+                    case 2:
+                        size = 1;
+                        break;
+                    case 3:
+                    case 5:
+                        size = 8;
+
+                        if (kind == 3 && at + 8 <= values.Length)
+                        {
+                            ulong layer = 0;
+
+                            for (int i = 0; i < 8; i++)
+                            {
+                                layer = (layer << 8) | values[at + i];
+                            }
+
+                            handles.Add(layer);
+                        }
+
+                        break;
+                    case 4:
+                        size = at < values.Length ? 1 + values[at] : 1;
+                        break;
+                    case 10:
+                    case 11:
+                    case 12:
+                    case 13:
+                        size = 24;
+                        break;
+                    case 40:
+                    case 41:
+                    case 42:
+                        size = 8;
+                        break;
+                    case 70:
+                        size = 2;
+                        break;
+                    case 71:
+                        size = 4;
+                        break;
+                    default:
+                        return;
+                }
+
+                at += size;
+            }
+        }
+
+        /// <summary>
         /// Whether a file of <paramref name="version"/> holds the same bits. Its own version does, and AC1027 and AC1032 (R2013
         /// and R2018) between themselves. R2010 lays several classes out otherwise (ACDBPERSSUBENTMANAGER has 54 bits where
         /// R2013 has 28); the records of <c>vlax-ldata-put</c> are the same in R2010, R2013 and R2018, and cross among them.
         /// </summary>
         public bool IsWrittenIn(int version) =>
-            version == Version
-            || (version >= 1027 && Version >= 1027)
-            || (Name == "VLO-VL_U" && version >= 1024 && Version >= 1024);
+            Bytes != null
+            && (
+                version == Version
+                || (version >= 1027 && Version >= 1027)
+                || (Name == "VLO-VL_U" && version >= 1024 && Version >= 1024)
+            );
+    }
+
+    /// <summary>
+    /// What every entity carries, of one the reader does not decode: the table records it names as handles, so that one
+    /// renamed stays with it, the rest as values, and its place in the block that owns it. An entity kept so is no part
+    /// of the drawing in the memory: it is not drawn, listed or edited, and it goes where its block goes.
+    /// </summary>
+    internal sealed class DwgRawEntity
+    {
+        /// <summary>The handles of the entities of its block as they were read, in their order; shared by those of one block.</summary>
+        public ulong[] Order;
+
+        /// <summary>Where in <see cref="DwgRawObject.Bytes"/> the colour is, in bits, and how many.</summary>
+        public int ColourAt,
+            ColourBits;
+
+        /// <summary>The handle of the layer, and of the colour of a book; 0 for no book.</summary>
+        public ulong Layer,
+            Book;
+
+        /// <summary>The scale of the linetype.</summary>
+        public double LinetypeScale;
+
+        /// <summary>The two bits of the linetype, material and plot style, 3 where a handle follows, and that handle.</summary>
+        public int LinetypeKind,
+            MaterialKind,
+            PlotStyleKind;
+
+        /// <summary>The handles of the linetype, material and plot style; 0 where the bits give none.</summary>
+        public ulong Linetype,
+            Material,
+            PlotStyle;
+
+        /// <summary>The shadow flags, the visibility and the lineweight, as the file holds them.</summary>
+        public int Shadow,
+            Invisible,
+            LineWeight;
+
+        /// <summary>The proxy graphics; null for none.</summary>
+        public byte[] Graphics;
+
+        /// <summary>The SAB of the data store of an entity of R2013 or R2018 whose ACIS data are there; null otherwise.</summary>
+        public byte[] Sab;
+
+        /// <summary>A copy of these values on the layer of the handle <paramref name="layer"/>.</summary>
+        public DwgRawEntity OnLayer(ulong layer)
+        {
+            var moved = (DwgRawEntity)MemberwiseClone();
+            moved.Layer = layer;
+            return moved;
+        }
     }
 }

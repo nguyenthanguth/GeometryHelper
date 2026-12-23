@@ -126,6 +126,12 @@ namespace GeometryHelper.Dxf
             var uses = new Uses();
             HashSet<ulong> layerStates = LayerStateRecords();
 
+            foreach (ulong named in UnreadUses())
+            {
+                uses.Handle(named);
+                uses.Pointed(named);
+            }
+
             foreach (Section section in _sections)
             {
                 if (section.Name == "HEADER")

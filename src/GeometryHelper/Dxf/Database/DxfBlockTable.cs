@@ -4472,7 +4472,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (Handle != null && usage.MayPointAt(Handle) && _file.PointedAt(Handle))
+            if (Handle != null && (usage.MayPointAt(Handle) || _file.RawObjects != null) && _file.PointedAt(Handle))
             {
                 throw new InvalidOperationException(
                     "The block "

@@ -224,6 +224,7 @@ namespace GeometryHelper.Dxf
 
             SaveFile(Completed() ?? File, path, File.HasSkippedHandles);
             _filename = Path.GetFullPath(path);
+            WarnOfUnreadEntities();
         }
 
         /// <summary>
@@ -239,6 +240,180 @@ namespace GeometryHelper.Dxf
             }
 
             SaveFile(Completed() ?? File, stream, File.HasSkippedHandles);
+            WarnOfUnreadEntities();
+        }
+
+        /// <summary>
+        /// The entities of a source DWG that are not read, counted by class, as a sentence for one who saves a DXF, which
+        /// holds none of them; null where there is none. Those of a block erased since are gone with it.
+        /// </summary>
+        internal string UnreadEntities()
+        {
+            string named = CountedUnread(null);
+            return named == null
+                ? null
+                : "Entities of the DWG that are not read are left out of the DXF: " + named + ".";
+        }
+
+        /// <summary>
+        /// The entities not read that the blocks keep, counted by class, as a sentence for one who copies the blocks into
+        /// another drawing, which takes none of them; null where they keep none.
+        /// </summary>
+        internal string UnreadEntitiesNotCopied(IEnumerable<DxfBlockTableRecord> blocks)
+        {
+            var owners = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (File.RawObjects == null)
+            {
+                return null;
+            }
+
+            foreach (DxfBlockTableRecord block in blocks)
+            {
+                // A block of a drawing without handles, as one of R12 is, keeps nothing.
+                if (block.Handle != null)
+                {
+                    owners.Add(HandleKey(block.Handle));
+                }
+            }
+
+            string named = CountedUnread(owners);
+            return named == null ? null : "Entities of the DWG that are not read are not copied: " + named + ".";
+        }
+
+        /// <summary>How many entities not read the block keeps: they are not among its entities.</summary>
+        internal int UnreadEntityCount(DxfBlockTableRecord block) => File.UnreadEntityHandles(block.Handle)?.Count ?? 0;
+
+        // The classes of the entities not read and how many of each, those of the blocks given or of every block that is there.
+        private string CountedUnread(HashSet<string> owners)
+        {
+            if (File.RawObjects == null)
+            {
+                return null;
+            }
+
+            var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+            var blocks = new Dictionary<ulong, bool>();
+
+            foreach (Dwg.DwgRawObject raw in File.RawObjects)
+            {
+                if (raw.Entity == null)
+                {
+                    continue;
+                }
+
+                if (!blocks.TryGetValue(raw.Owner, out bool there))
+                {
+                    string owner = raw.Owner.ToString("X", CultureInfo.InvariantCulture);
+                    there = owners?.Contains(owner) ?? TryGetObject(owner, out _);
+                    blocks.Add(raw.Owner, there);
+                }
+
+                if (there)
+                {
+                    counts.TryGetValue(raw.Name, out int count);
+                    counts[raw.Name] = count + 1;
+                }
+            }
+
+            if (counts.Count == 0)
+            {
+                return null;
+            }
+
+            var named = new List<string>();
+
+            foreach (KeyValuePair<string, int> pair in counts)
+            {
+                named.Add(pair.Key + " " + pair.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            return string.Join(", ", named);
+        }
+
+        /// <summary>
+        /// What the drawing keeps of its DWG without reading it, as it stands: a step of an undo list holds it beside the
+        /// bytes of <see cref="SaveState"/>, and gives it back to the drawing read from them after
+        /// <see cref="CarryUnread"/>, so that what an edit took is back with an undo. It is never changed in place.
+        /// </summary>
+        internal object UnreadState
+        {
+            get => File.RawObjects;
+            set => File.RawObjects = (List<Dwg.DwgRawObject>)value;
+        }
+
+        /// <summary>Drops the entities not read that the block keeps, which a new definition of the block replaces.</summary>
+        internal void DropUnreadOf(DxfBlockTableRecord block)
+        {
+            ulong owner = Convert.ToUInt64(block.Handle, 16);
+            ChangeUnread(raw => raw.Entity != null && raw.Owner == owner ? null : raw);
+        }
+
+        /// <summary>Drops the entities not read that are on the layer, as AutoCAD's LAYDEL erases what is on it.</summary>
+        internal void DropUnreadOnLayer(string layer)
+        {
+            ulong handle = Convert.ToUInt64(LayerTable[layer].Handle, 16);
+            ChangeUnread(raw => raw.Entity != null && raw.Entity.Layer == handle ? null : raw);
+        }
+
+        /// <summary>Puts the entities not read that are on one layer on another, as AutoCAD's LAYMRG does.</summary>
+        internal void MoveUnreadToLayer(string from, string to)
+        {
+            ulong source = Convert.ToUInt64(LayerTable[from].Handle, 16);
+            ulong target = Convert.ToUInt64(LayerTable[to].Handle, 16);
+            ChangeUnread(raw => raw.Entity != null && raw.Entity.Layer == source ? raw.OnLayer(target) : raw);
+        }
+
+        // A list of its own where anything changes, for the steps of an undo list share the one they were kept with.
+        private void ChangeUnread(Func<Dwg.DwgRawObject, Dwg.DwgRawObject> change)
+        {
+            if (File.RawObjects == null)
+            {
+                return;
+            }
+
+            var changed = new List<Dwg.DwgRawObject>(File.RawObjects.Count);
+            bool any = false;
+
+            foreach (Dwg.DwgRawObject raw in File.RawObjects)
+            {
+                Dwg.DwgRawObject now = change(raw);
+                any |= !ReferenceEquals(now, raw);
+
+                if (now != null)
+                {
+                    changed.Add(now);
+                }
+            }
+
+            if (any)
+            {
+                File.RawObjects = changed;
+            }
+        }
+
+        private void WarnOfUnreadEntities()
+        {
+            string said = UnreadEntities();
+
+            if (said != null)
+            {
+                GeometryHelperLog.Warn(said);
+            }
+        }
+
+        // What a save in a version told, with the entities left out as not read.
+        private IReadOnlyList<string> WithUnreadEntities(IReadOnlyList<string> said)
+        {
+            string unread = UnreadEntities();
+
+            if (unread == null)
+            {
+                return said;
+            }
+
+            GeometryHelperLog.Warn(unread);
+            return new List<string>(said) { unread };
         }
 
         /// <summary>
@@ -367,7 +542,7 @@ namespace GeometryHelper.Dxf
                 _filename = Path.GetFullPath(path);
             }
 
-            return said;
+            return WithUnreadEntities(said);
         }
 
         /// <summary>
@@ -403,7 +578,7 @@ namespace GeometryHelper.Dxf
                 SaveFile(converted ?? File, stream, filterSkipped);
             }
 
-            return said;
+            return WithUnreadEntities(said);
         }
 
         private void SaveFile(DxfFile file, string path, bool filterSkipped)

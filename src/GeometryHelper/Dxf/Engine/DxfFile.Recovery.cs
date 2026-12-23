@@ -11,7 +11,10 @@ namespace GeometryHelper.Dxf
         // Handles of objects present in a source DWG whose types DwgReader does not decode yet; treated as live by audit.
         private HashSet<ulong> _skippedHandles;
 
-        /// <summary>The objects of a source DWG that are not read and are kept as that file holds them, for a DWG saved of the drawing; null for none.</summary>
+        /// <summary>
+        /// The objects and entities of a source DWG that are not read: kept as that file holds them, for a DWG saved of the
+        /// drawing, or, an entity that cannot be kept, only named where the drawing is saved; null for none.
+        /// </summary>
         internal List<Dwg.DwgRawObject> RawObjects
         {
             get => _rawObjects;
@@ -19,6 +22,8 @@ namespace GeometryHelper.Dxf
             {
                 _rawObjects = value;
                 _skippedNotKept = null;
+                _unreadUses = null;
+                _layersDrawnOnAt = -1;
             }
         }
 
@@ -43,7 +48,10 @@ namespace GeometryHelper.Dxf
 
                     foreach (Dwg.DwgRawObject kept in _rawObjects)
                     {
-                        rest.Remove(kept.Handle);
+                        if (kept.Bytes != null)
+                        {
+                            rest.Remove(kept.Handle);
+                        }
                     }
 
                     _skippedNotKept = rest;
@@ -54,6 +62,93 @@ namespace GeometryHelper.Dxf
         }
 
         private HashSet<ulong> _skippedNotKept;
+
+        private HashSet<ulong> _unreadUses;
+        private int _unreadUsesAt = -1;
+
+        /// <summary>
+        /// The handles the objects and entities kept as a DWG held them name, of those whose owner the file still has: a
+        /// layer, a linetype, a style or a block among them is in use. Empty where nothing is kept.
+        /// </summary>
+        internal HashSet<ulong> UnreadUses()
+        {
+            if (_unreadUses != null && _unreadUsesAt == _editCount)
+            {
+                return _unreadUses;
+            }
+
+            var uses = new HashSet<ulong>();
+            List<Dwg.DwgRawObject> standing = Standing(_rawObjects);
+
+            foreach (Dwg.DwgRawObject kept in standing)
+            {
+                kept.AddNamedHandles(uses);
+            }
+
+            uses.Remove(0);
+            _unreadUses = uses;
+            _unreadUsesAt = _editCount;
+            return uses;
+        }
+
+        // Those of the kept whose owner is a record of the file still.
+        private List<Dwg.DwgRawObject> Standing(List<Dwg.DwgRawObject> kept)
+        {
+            var standing = new List<Dwg.DwgRawObject>();
+
+            if (kept == null)
+            {
+                return standing;
+            }
+
+            var owners = new HashSet<ulong>();
+
+            foreach (Dwg.DwgRawObject one in kept)
+            {
+                owners.Add(one.Owner);
+            }
+
+            var there = new HashSet<ulong>();
+
+            foreach (Rec record in Current(0, _starts.Length))
+            {
+                if (HandleOf(record, out ulong handle) && owners.Contains(handle))
+                {
+                    there.Add(handle);
+                }
+            }
+
+            foreach (Dwg.DwgRawObject one in kept)
+            {
+                if (there.Contains(one.Owner))
+                {
+                    standing.Add(one);
+                }
+            }
+
+            return standing;
+        }
+
+        /// <summary>The handles of the entities the block of the record <paramref name="block"/> keeps as a DWG held them; null for none.</summary>
+        internal List<ulong> UnreadEntityHandles(string block)
+        {
+            if (_rawObjects == null || !TryHex(block?.Trim(), out ulong owner))
+            {
+                return null;
+            }
+
+            List<ulong> handles = null;
+
+            foreach (Dwg.DwgRawObject one in _rawObjects)
+            {
+                if (one.Entity != null && one.Owner == owner)
+                {
+                    (handles ?? (handles = new List<ulong>())).Add(one.Handle);
+                }
+            }
+
+            return handles;
+        }
 
         /// <summary>Records handles of unread object types left out when transcoding a DWG so audit treats pointers to them as live.</summary>
         internal void SetSkippedHandles(HashSet<ulong> handles)
@@ -809,9 +904,10 @@ namespace GeometryHelper.Dxf
         private bool CollectSkippedDrops(Rec record, bool inObjects, HashSet<ulong> absent, ref List<ByteRange> drops)
         {
             bool isDict = inObjects && IsDictionaryRecord(record);
+            bool isGroup = inObjects && record.Type == "GROUP";
             bool hasReactors = ContainsAcadReactors(record.Bytes, record.Start, record.End);
 
-            if (!isDict && !hasReactors)
+            if (!isDict && !isGroup && !hasReactors)
             {
                 return false;
             }
@@ -910,6 +1006,18 @@ namespace GeometryHelper.Dxf
                     }
 
                     continue;
+                }
+
+                // A group names its members: one that is not in the file is not named, as AutoCAD's AUDIT would take it out.
+                if (
+                    isGroup
+                    && code == 340
+                    && TryHex(bytes, valueStart, valueEnd, out ulong member)
+                    && member != 0
+                    && absent.Contains(member)
+                )
+                {
+                    (drops ?? (drops = new List<ByteRange>())).Add(new ByteRange(pairStart, pairEnd));
                 }
 
                 if (isDict)

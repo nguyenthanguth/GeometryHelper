@@ -830,7 +830,8 @@ namespace GeometryHelper.Dwg
 
             foreach (DwgRawObject raw in objects)
             {
-                if (ByHandle.ContainsKey(raw.Handle))
+                // An entity whose block was erased went with it.
+                if (ByHandle.ContainsKey(raw.Handle) || (raw.Entity != null && Find(raw.Owner)?.Type != "BLOCK_RECORD"))
                 {
                     continue;
                 }
@@ -851,6 +852,118 @@ namespace GeometryHelper.Dwg
 
                 Objects.Add(record);
                 RegisterRecord(record);
+
+                if (raw.Entity != null)
+                {
+                    record.Container = raw.Owner;
+
+                    if (raw.Entity.Sab != null)
+                    {
+                        AcisData.Add(new KeyValuePair<ulong, byte[]>(raw.Handle, raw.Entity.Sab));
+                    }
+                }
+            }
+
+            PlaceRawEntities(objects);
+        }
+
+        // Puts each kept entity among those of its block where it stood: after the last entity before it, in the order the
+        // block was read in, that the block still has, so that entities erased or added since move none of them. Those of
+        // one block are placed together, in one pass over its list.
+        private void PlaceRawEntities(List<DwgRawObject> objects)
+        {
+            var blocks = new Dictionary<ulong, List<DwgRawObject>>();
+            var owners = new List<ulong>();
+
+            foreach (DwgRawObject raw in objects)
+            {
+                if (raw.Entity == null || Find(raw.Handle)?.Raw != raw)
+                {
+                    continue;
+                }
+
+                if (!blocks.TryGetValue(raw.Owner, out List<DwgRawObject> list))
+                {
+                    list = new List<DwgRawObject>();
+                    blocks.Add(raw.Owner, list);
+                    owners.Add(raw.Owner);
+                }
+
+                list.Add(raw);
+            }
+
+            foreach (ulong owner in owners)
+            {
+                if (!Owned.TryGetValue(owner, out List<DwgRecord> entities))
+                {
+                    entities = new List<DwgRecord>();
+                    Owned[owner] = entities;
+                }
+
+                var present = new HashSet<ulong>();
+
+                foreach (DwgRecord entity in entities)
+                {
+                    present.Add(entity.Handle);
+                }
+
+                var here = new Dictionary<ulong, DwgRawObject>();
+
+                foreach (DwgRawObject raw in blocks[owner])
+                {
+                    here[raw.Handle] = raw;
+                }
+
+                // The kept entities that follow each entity of the list, 0 for those that stand first.
+                var after = new Dictionary<ulong, List<DwgRecord>>();
+                ulong anchor = 0;
+
+                foreach (ulong handle in blocks[owner][0].Entity.Order)
+                {
+                    if (here.ContainsKey(handle))
+                    {
+                        if (!after.TryGetValue(anchor, out List<DwgRecord> follow))
+                        {
+                            follow = new List<DwgRecord>();
+                            after.Add(anchor, follow);
+                        }
+
+                        follow.Add(Find(handle));
+                        here.Remove(handle);
+                    }
+                    else if (present.Contains(handle))
+                    {
+                        anchor = handle;
+                    }
+                }
+
+                var merged = new List<DwgRecord>(entities.Count + blocks[owner].Count);
+
+                if (after.TryGetValue(0, out List<DwgRecord> first))
+                {
+                    merged.AddRange(first);
+                }
+
+                foreach (DwgRecord entity in entities)
+                {
+                    merged.Add(entity);
+
+                    if (after.TryGetValue(entity.Handle, out List<DwgRecord> follow))
+                    {
+                        merged.AddRange(follow);
+                    }
+                }
+
+                // One the order does not name stands last.
+                foreach (DwgRawObject raw in blocks[owner])
+                {
+                    if (here.ContainsKey(raw.Handle))
+                    {
+                        merged.Add(Find(raw.Handle));
+                    }
+                }
+
+                Owned[owner] = merged;
             }
         }
 
