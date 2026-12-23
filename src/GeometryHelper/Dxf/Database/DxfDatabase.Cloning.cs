@@ -228,10 +228,8 @@ namespace GeometryHelper.Dxf
             // WblockCloneObjects follows one, and a clipped viewport the entity that clips it; the copy of either is not among
             // those given back.
             // Within Insert, a body this drawing cannot be given is left out of what the drawing is copied by.
-            if (target != File && target.Losses?.LeavesGiven == true)
-            {
-                LeaveOutBodies(entities, target);
-            }
+            HashSet<DxfItem> bodies =
+                target != File && target.Losses?.LeavesGiven == true ? LeaveOutBodies(entities, target) : null;
 
             int count = entities.Count;
 
@@ -457,6 +455,12 @@ namespace GeometryHelper.Dxf
 
             if (groups)
             {
+                if (bodies != null)
+                {
+                    bodies.UnionWith(left ?? Enumerable.Empty<DxfItem>());
+                    left = bodies;
+                }
+
                 CopyGroups(target, copyOf, left, owner.IsLayout && target.MlineStyles?.Inserting != true);
             }
 
@@ -470,25 +474,27 @@ namespace GeometryHelper.Dxf
             return copies.GetRange(0, count).AsReadOnly();
         }
 
-        // Takes out of the entities to copy the bodies the drawing copied into cannot be given, counting each.
-        private static void LeaveOutBodies(List<DxfEntity> entities, DxfFile target)
+        // Takes out of the entities to copy the bodies the drawing copied into cannot be given, counting each, and gives them;
+        // null for none.
+        private static HashSet<DxfItem> LeaveOutBodies(List<DxfEntity> entities, DxfFile target)
         {
+            HashSet<DxfItem> bodies = null;
             entities.RemoveAll(entity =>
             {
-                if (!(entity is DxfUnknownEntity body) || !DxfUnknownEntity.IsAcisBody(body.DxfName))
+                if (!IsLeftOut(entity, target))
                 {
                     return false;
                 }
 
-                if (target.CanTakeBody(body))
-                {
-                    return false;
-                }
-
-                target.Losses.Body(body.DxfName, body.HasAcisData);
+                target.Losses.Body(entity.DxfName, ((DxfUnknownEntity)entity).HasAcisData);
+                (bodies = bodies ?? new HashSet<DxfItem>()).Add(entity.Item);
                 return true;
             });
+            return bodies;
         }
+
+        private static bool IsLeftOut(DxfEntity entity, DxfFile target) =>
+            entity is DxfUnknownEntity body && DxfUnknownEntity.IsAcisBody(body.DxfName) && !target.CanTakeBody(body);
 
         /// <summary>
         /// The border polylines that the framed MTEXTs among <paramref name="entities"/> name, where
@@ -764,7 +770,7 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                // A border polyline left out is no longer a member to bring.
+                // A border polyline or a body left out is no longer a member to bring.
                 DxfEntity[] members = group.GetAllEntityIds();
 
                 if (left != null)

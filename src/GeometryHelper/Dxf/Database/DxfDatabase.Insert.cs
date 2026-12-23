@@ -76,6 +76,8 @@ namespace GeometryHelper.Dxf
         /// entity of a type the library has no class for; nothing is written then.</exception>
         public void Insert(GeoTransform3 transform, DxfDatabase dataBase, bool preserveSourceDatabase)
         {
+            CopyWarnings = new string[0];
+
             if (transform == null)
             {
                 throw new ArgumentNullException(nameof(transform));
@@ -105,7 +107,8 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfEntity entity in entities)
             {
-                if (moved)
+                // A body to be left out is not moved either.
+                if (moved && !IsLeftOut(entity, File))
                 {
                     entity.TransformedCopy(transform, false);
                 }
@@ -220,6 +223,8 @@ namespace GeometryHelper.Dxf
         /// holding an INSERT of NEWB and the other's model space an INSERT of P, NEWB is not made.</exception>
         public DxfBlockTableRecord Insert(string blockName, DxfDatabase dataBase, bool preserveSourceDatabase)
         {
+            CopyWarnings = new string[0];
+
             if (blockName == null)
             {
                 throw new ArgumentNullException(nameof(blockName));

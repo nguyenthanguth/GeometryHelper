@@ -170,8 +170,8 @@ an INSERT: the SAB of R2013 and later, held in the section ACDSDATA under the en
 into a drawing of another version the body is turned into that version's form as a save turns it; a body in text that
 cannot be turned, but that the version reads, stays as it was. Some bodies cannot go to a version: a NURBS surface between
 R2010 or before and R2013 or later, in either direction (CONVTONURBS's included), a lofted surface of R2007 or before into
-R2013 or later, a body with no data, and any body of another version into R13 or R14. `Insert`, and the blocks that come
-with any copy, leave such a body out and copy the rest, as a save does: `CopyWarnings` of the drawing copied into says
+R2013 or later, a body with no data into another version, and any body of another version into R12, R13 or R14. `Insert`,
+`BindXref`, and the blocks that come with any copy, leave such a body out and copy the rest, as a save does: `CopyWarnings` of the drawing copied into says
 "Left out of the copy, which AC1024 cannot hold as it is: NURBSURFACE 1.", or that they have no ACIS data. A body asked for
 by itself, by `WblockCloneObjects`, or by `GetTransformedCopy` and `AppendEntity`, is refused with an `ArgumentException`
 and nothing is written. An erased body's record is left out of the file saved, and `UneraseObjects` brings it back. A

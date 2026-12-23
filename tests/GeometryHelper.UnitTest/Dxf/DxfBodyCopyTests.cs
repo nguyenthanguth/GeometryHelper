@@ -549,6 +549,65 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.EndsWith("3DSOLID 1.", said);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ABodyOfAReferenceThatCannotGoToTheVersion_IsLeftOutOfTheBind_AndTheRestIsBound(bool insertBind)
+        {
+            DxfDatabase db = Odd();
+            var target = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = target.AttachXref("odd.dxf", "odd");
+
+            target.BindXref(block, db, insertBind);
+
+            Assert.False(block.IsFromExternalReference);
+            Assert.Equal("REGION", Assert.Single(block, IsBody).DxfName);
+            Assert.Equal(1, Held(target));
+            Assert.EndsWith("3DSOLID 1.", Assert.Single(target.CopyWarnings));
+        }
+
+        [Fact]
+        public void AGroupOfABodyLeftOut_ComesWithItsOtherMembers()
+        {
+            DxfDatabase db = Odd();
+            var first = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0));
+            var second = new DxfLine(new GeoPoint3(0, 1, 0), new GeoPoint3(1, 1, 0));
+            db.ModelSpace.AppendEntity(first);
+            db.ModelSpace.AppendEntity(second);
+            var group = new DxfGroup("three", true);
+            db.GroupDictionary.SetAt("G1", group);
+            group.Append(new[] { db.ModelSpace.First(e => e.DxfName == "3DSOLID"), first, second });
+            var target = new DxfDatabase("AC1032");
+
+            target.Insert(GeoTransform3.Identity, db, true);
+
+            var copied = (DxfGroup)Assert.Single(target.GroupDictionary).Value;
+            Assert.Equal(new[] { "LINE", "LINE" }, copied.GetAllEntityIds().Select(e => e.DxfName));
+        }
+
+        [Fact]
+        public void ADrawingInsertedElsewhere_IsNotRefusedForABodyItLeavesOut()
+        {
+            DxfDatabase db = Odd();
+
+            foreach (DxfEntity other in db.ModelSpace.Where(e => e.DxfName != "3DSOLID").ToList())
+            {
+                other.Erase();
+            }
+
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0)));
+            var target = new DxfDatabase("AC1032");
+
+            target.Insert(GeoTransform3.Translation(new GeoVector3(5, 0, 0)), db, true);
+
+            Assert.Equal(5.0, Assert.Single(target.ModelSpace.OfType<DxfLine>()).StartPoint.X, 9);
+            Assert.EndsWith("3DSOLID 1.", Assert.Single(target.CopyWarnings));
+
+            // Refused before anything is copied: nothing is said of the copy before it.
+            Assert.Throws<ArgumentException>(() => target.Insert(GeoTransform3.Identity, target, true));
+            Assert.Empty(target.CopyWarnings);
+        }
+
         [Fact]
         public void ABodyWithNoData_IsSaidToHaveNone()
         {
