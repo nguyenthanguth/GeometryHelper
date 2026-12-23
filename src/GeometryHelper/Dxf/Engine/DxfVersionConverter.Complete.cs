@@ -327,6 +327,7 @@ namespace GeometryHelper.Dxf
 
                 Section entities = Ensure("ENTITIES");
                 Complete(entities.Records, null, false);
+                TakeIn(objects, skeletonModel, skeletonPaper);
                 Link(objects, tables["BLOCK_RECORD"], skeletonModel, skeletonPaper);
                 Store(tables);
 
@@ -494,6 +495,14 @@ namespace GeometryHelper.Dxf
                 Record plot = skeleton.Find(r => r.Type == "ACDBPLACEHOLDER");
                 var made = new List<Record>();
                 Record root = section.Records.Find(r => r.Type == "DICTIONARY");
+
+                // The named object dictionary is owned by nothing: a first dictionary something owns is one it named, which
+                // was left when it was lost.
+                if (root != null && DxfVersionConverter.OwnerOf(root) is string above && above != "0")
+                {
+                    root = null;
+                }
+
                 string placeholder = plot == null ? null : HandleOf(plot);
 
                 if (root == null)
@@ -531,6 +540,238 @@ namespace GeometryHelper.Dxf
                 }
 
                 return made;
+            }
+
+            // The objects a dictionary of the root held and names no more, by their types: the key of the dictionary, and the
+            // group an object names itself in. A group has no name of its own.
+            private static readonly (string Type, string Key, int Name)[] Listed =
+            {
+                ("LAYOUT", "ACAD_LAYOUT", 1),
+                ("GROUP", "ACAD_GROUP", 0),
+                ("MATERIAL", "ACAD_MATERIAL", 1),
+                ("MLEADERSTYLE", "ACAD_MLEADERSTYLE", 3),
+                ("MLINESTYLE", "ACAD_MLINESTYLE", 2),
+                ("PLOTSETTINGS", "ACAD_PLOTSETTINGS", 1),
+                ("SCALE", "ACAD_SCALELIST", 300),
+                ("TABLESTYLE", "ACAD_TABLESTYLE", 3),
+                ("VISUALSTYLE", "ACAD_VISUALSTYLE", 2),
+            };
+
+            // A named object dictionary put in takes in what the lost one held, so that a drawing keeps its layouts with their
+            // page setups and its styles: each object under the name the dictionary that held it gives it where that one is
+            // left, else under its own. A layout of the empty drawing goes where one of the drawing has its name or its block.
+            private void TakeIn(List<Record> made, string skeletonModel, string skeletonPaper)
+            {
+                Record root = made.Find(r => r.Type == "DICTIONARY");
+
+                if (root == null)
+                {
+                    return;
+                }
+
+                List<Record> objects = _from.Find("OBJECTS").Records;
+                var left = new Dictionary<string, Record>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (Record record in objects)
+                {
+                    if (record.Type == "DICTIONARY" && !made.Contains(record) && HandleOf(record) is string own)
+                    {
+                        left[own] = record;
+                    }
+                }
+
+                // Whether nothing of the drawing has the handle that owns a record.
+                bool Unowned(Record record) =>
+                    DxfVersionConverter.OwnerOf(record) is string owner && owner != "0" && !_taken.Contains(owner);
+
+                var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (Record dictionary in objects.Where(r => r.Type == "DICTIONARY" && !made.Contains(r)))
+                {
+                    if (!Unowned(dictionary))
+                    {
+                        continue;
+                    }
+
+                    foreach ((string name, string handle) in Entries(dictionary))
+                    {
+                        names[handle] = name;
+                    }
+                }
+
+                var takenIn = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                int anonymous = 0;
+
+                foreach ((string type, string key, int code) in Listed)
+                {
+                    List<Record> lost = objects
+                        .Where(r =>
+                            r.Type == type
+                            && !made.Contains(r)
+                            && HandleOf(r) != null
+                            && (
+                                Unowned(r)
+                                || (
+                                    DxfVersionConverter.OwnerOf(r) is string holder
+                                    && left.TryGetValue(holder, out Record held)
+                                    && Unowned(held)
+                                )
+                            )
+                        )
+                        .ToList();
+
+                    if (lost.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    Record list = Listing(made, root, key);
+                    string owner = HandleOf(list);
+
+                    foreach (Record record in lost)
+                    {
+                        string handle = HandleOf(record);
+
+                        if (!names.TryGetValue(handle, out string name) || name.Length == 0)
+                        {
+                            name = OwnName(record, type, code);
+                        }
+
+                        if (type == "LAYOUT")
+                        {
+                            DropLayout(made, list, name, BlockOfLayout(record), skeletonModel, skeletonPaper);
+                        }
+
+                        while (string.IsNullOrEmpty(name) || Entries(list).Any(entry => Same(entry.Name, name)))
+                        {
+                            name = "*A" + (++anonymous).ToString(CultureInfo.InvariantCulture);
+                        }
+
+                        Append(list, 3, name);
+                        Append(list, 350, handle);
+                        Reown(record, DxfVersionConverter.OwnerOf(record), owner);
+                        takenIn.Add(handle);
+                    }
+                }
+
+                // A dictionary left, all of whose entries the new ones hold, names nothing any more.
+                objects.RemoveAll(r =>
+                    r.Type == "DICTIONARY"
+                    && !made.Contains(r)
+                    && Unowned(r)
+                    && Entries(r).Any()
+                    && Entries(r).All(entry => takenIn.Contains(entry.Handle))
+                );
+            }
+
+            // The names and handles a dictionary lists.
+            private static IEnumerable<(string Name, string Handle)> Entries(Record dictionary)
+            {
+                string name = null;
+
+                foreach (Group group in dictionary.Groups.Take(DataStart(dictionary)))
+                {
+                    if (group.Code == 3)
+                    {
+                        name = group.Value;
+                    }
+                    else if ((group.Code == 350 || group.Code == 360) && name != null)
+                    {
+                        yield return (name, group.Value.Trim());
+                        name = null;
+                    }
+                }
+            }
+
+            // The dictionary the root lists under a key, put in empty where it lists none.
+            private Record Listing(List<Record> made, Record root, string key)
+            {
+                string held = Entries(root).FirstOrDefault(entry => entry.Name == key).Handle;
+
+                if (held != null)
+                {
+                    return made.Find(r => Same(HandleOf(r), held));
+                }
+
+                var list = new Record();
+                list.Groups.Add(new Group(0, "DICTIONARY"));
+                list.Groups.Add(new Group(5, New()));
+                list.Groups.Add(new Group(330, HandleOf(root)));
+                list.Groups.Add(new Group(100, "AcDbDictionary"));
+                list.Groups.Add(new Group(281, "1"));
+                Append(root, 3, key);
+                Append(root, 350, HandleOf(list));
+                made.Add(list);
+                _from.Find("OBJECTS").Records.Add(list);
+                return list;
+            }
+
+            // The name an object gives itself; of a layout, the one after its own marker, its page setup's being before.
+            private static string OwnName(Record record, string type, int code)
+            {
+                int from =
+                    type == "LAYOUT" ? record.Groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbLayout") : 0;
+
+                if (code == 0 || from < 0)
+                {
+                    return null;
+                }
+
+                return record.Groups.Skip(from).FirstOrDefault(g => g.Code == code).Value;
+            }
+
+            // The handle of the block record whose space a layout shows.
+            private static string BlockOfLayout(Record layout)
+            {
+                int from = layout.Groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbLayout");
+                return from < 0 ? null : layout.Groups.Skip(from).FirstOrDefault(g => g.Code == 330).Value?.Trim();
+            }
+
+            // Takes out the layout of the empty drawing that one of the drawing stands for.
+            private void DropLayout(
+                List<Record> made,
+                Record list,
+                string name,
+                string block,
+                string skeletonModel,
+                string skeletonPaper
+            )
+            {
+                Record layout = made.Find(r =>
+                    r.Type == "LAYOUT"
+                    && (
+                        Same(OwnName(r, "LAYOUT", 1), name)
+                        || (BlockOfLayout(r) == skeletonModel && Same(block, _modelRecord))
+                        || (BlockOfLayout(r) == skeletonPaper && Same(block, _paperRecord))
+                    )
+                );
+
+                if (layout == null)
+                {
+                    return;
+                }
+
+                int at = list.Groups.FindIndex(g => g.Code == 350 && g.Value == HandleOf(layout));
+
+                if (at > 0)
+                {
+                    list.Groups.RemoveRange(at - 1, 2);
+                }
+
+                made.Remove(layout);
+                _from.Find("OBJECTS").Records.Remove(layout);
+            }
+
+            // Names the new owner where a record named the one it had, as its owner and its reactor.
+            private static void Reown(Record record, string from, string to)
+            {
+                for (int i = 1; i < record.Groups.Count && record.Groups[i].Code != 100; i++)
+                {
+                    if (record.Groups[i].Code == 330 && Same(record.Groups[i].Value.Trim(), from))
+                    {
+                        record.Groups[i] = new Group(330, to);
+                    }
+                }
             }
 
             // Every table, with its records, each with a handle and its subclass markers, the records AutoCAD makes in a new

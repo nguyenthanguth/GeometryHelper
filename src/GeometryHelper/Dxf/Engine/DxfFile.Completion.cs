@@ -25,6 +25,31 @@ namespace GeometryHelper.Dxf
         // the drawings the library makes, up to 12 in one AutoCAD wrote. A record with such a handle is "already in use".
         private const int TakenFromSeed = 16;
 
+        /// <summary>Whether a record names an owner: a 330 other than 0, those of its reactors aside.</summary>
+        private bool IsOwned(Rec record)
+        {
+            bool listed = false;
+
+            foreach (Pair pair in PairsOf(record))
+            {
+                if (pair.Code == 100)
+                {
+                    break;
+                }
+
+                if (pair.Code == 102)
+                {
+                    listed = Text(record, pair).StartsWith("{", StringComparison.Ordinal);
+                }
+                else if (pair.Code == 330 && !listed)
+                {
+                    return Text(record, pair).Trim() != "0";
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// What a file of R13 or later lacks that AutoCAD 2021 looks for: a section, one of the nine symbol tables, a record
         /// a table must have or that a record of the drawing names, the block of a space or of a block record, the root
@@ -81,6 +106,13 @@ namespace GeometryHelper.Dxf
             // R2000 brought the plot styles; AutoCAD opens a file without their dictionary, and AUDIT finds that of every
             // layer invalid.
             if (Supports(1015) && Entry(root, "ACAD_PLOTSTYLENAME") == null)
+            {
+                lacks |= AutoCadLacks.Tolerated;
+            }
+
+            // The named object dictionary is owned by nothing. A first dictionary something owns is one the lost one named:
+            // AutoCAD opens the drawing and makes new layouts, their page setups lost.
+            if (IsOwned(root))
             {
                 lacks |= AutoCadLacks.Tolerated;
             }

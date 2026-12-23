@@ -472,6 +472,78 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(saved, Saved(Open(saved)));
         }
 
+        // A drawing with page setups, a group and a layout's own paper, whose named object dictionary is lost: the record
+        // alone, or with every dictionary it names.
+        private static string Lost(string version, bool all)
+        {
+            var db = new DxfDatabase(version);
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0));
+            db.ModelSpace.AppendEntity(line);
+            var group = new DxfGroup("pair", true);
+            db.GroupDictionary.SetAt("PAIR", group);
+            group.Append(line);
+            var setups = new DxfDBDictionary();
+            db.NamedObjectsDictionary.SetAt("ACAD_PLOTSETTINGS", setups);
+            setups.SetAt("A3 PLAN", new DxfPlotSettings());
+
+            List<List<Pair>> records = Records(Saved(db));
+
+            foreach (List<Pair> layout in records.Where(r => r[0].Value == "LAYOUT"))
+            {
+                layout.First(p => p.Code == 2).Value = "DWG To PDF.pc3";
+            }
+
+            List<List<Pair>> objects = Section(records, "OBJECTS");
+            var named = new HashSet<string>(objects[0].Where(p => p.Code == 350).Select(p => p.Value));
+            records.Remove(objects[0]);
+
+            if (all)
+            {
+                records.RemoveAll(r =>
+                    r[0].Value.EndsWith("DICTIONARY", StringComparison.Ordinal) && named.Contains(First(r, 5))
+                );
+            }
+
+            return Text(records);
+        }
+
+        [Theory]
+        [InlineData("AC1015", false)]
+        [InlineData("AC1015", true)]
+        [InlineData("AC1032", false)]
+        [InlineData("AC1032", true)]
+        public void ALostNamedObjectDictionary_IsMadeAgainWithTheLayoutsAndStylesTheDrawingHolds(
+            string version,
+            bool all
+        )
+        {
+            string text = Lost(version, all);
+            List<List<Pair>> before = Records(text);
+            DxfDatabase db = Open(text);
+
+            // AutoCAD 2021 opens both, its layouts made anew. With no dictionary at all the drawing is completed unchanged.
+            if (!all)
+            {
+                Assert.Equal(text, Saved(db));
+            }
+
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(2, 2, 0)));
+            string saved = Saved(db);
+
+            AssertWhole(saved);
+            List<List<Pair>> after = Records(saved);
+            Assert.Equal(Handles(before, "LAYOUT"), Handles(after, "LAYOUT"));
+            Assert.All(after.Where(r => r[0].Value == "LAYOUT"), r => Assert.Equal("DWG To PDF.pc3", First(r, 2)));
+            DxfDatabase again = Open(saved);
+            Assert.Equal(new[] { "Layout1", "Model" }, again.LayoutDictionary.Select(e => e.Key).OrderBy(k => k));
+            Assert.Equal(new[] { "A3 PLAN" }, again.PlotSettingsDictionary.Select(e => e.Key));
+            Assert.Equal(new[] { all ? "*A1" : "PAIR" }, again.GroupDictionary.Select(e => e.Key));
+            Assert.Equal(AutoCadLacks.Nothing, again.File.LacksForAutoCad());
+        }
+
+        private static List<string> Handles(List<List<Pair>> records, string type) =>
+            records.Where(r => r[0].Value == type).Select(r => First(r, 5)).ToList();
+
         // What was erased names nothing: the completion registers the applications of what is kept, and no other.
         [Fact]
         public void TheCompletion_RegistersNoApplicationOfAnErasedEntity()
