@@ -98,6 +98,11 @@ namespace GeometryHelper.Dxf
         /// of the anonymous blocks they bring. <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/>
         /// moves the points the DIMASSOC keeps with the copies it moves.
         /// </para>
+        /// <para>
+        /// A 3DSOLID, REGION, BODY or surface takes its ACIS data with it, turned into the form of the drawing copied into. One
+        /// given by itself that cannot be turned is refused; one in a block brought along is left out and said
+        /// (<see cref="CopyWarnings"/> of the drawing copied into).
+        /// </para>
         /// </remarks>
         /// <param name="source">The entities, of this drawing and not erased, each once.</param>
         /// <param name="owner">The block of model space, paper space or a block of a drawing the copies are added to.</param>
@@ -112,6 +117,32 @@ namespace GeometryHelper.Dxf
         {
             DxfFile target = owner?.File;
 
+            if (target == null || target == File || target.Database == null)
+            {
+                return CopyTogether(source, owner, target);
+            }
+
+            DxfFile.CopyLosses begun = target.BeginLosses();
+            bool done = false;
+
+            try
+            {
+                IReadOnlyList<DxfEntity> made = CopyTogether(source, owner, target);
+                done = true;
+                return made;
+            }
+            finally
+            {
+                target.EndLosses(begun, done);
+            }
+        }
+
+        private IReadOnlyList<DxfEntity> CopyTogether(
+            IEnumerable<DxfEntity> source,
+            DxfBlockTableRecord owner,
+            DxfFile target
+        )
+        {
             // Within Insert, which copies what makes its blocks dynamic once it ends, or into a drawing that keeps none dynamic.
             if (target == null || target == File || target.Copies != null || !target.KeepsDynamicBlocks)
             {
@@ -196,6 +227,12 @@ namespace GeometryHelper.Dxf
             // A LEADER copied into another drawing brings the annotation it points at by a hard pointer (340), as AutoCAD's
             // WblockCloneObjects follows one, and a clipped viewport the entity that clips it; the copy of either is not among
             // those given back.
+            // Within Insert, a body this drawing cannot be given is left out of what the drawing is copied by.
+            if (target != File && target.Losses?.LeavesGiven == true)
+            {
+                LeaveOutBodies(entities, target);
+            }
+
             int count = entities.Count;
 
             for (int i = 0; target != File && i < count; i++)
@@ -431,6 +468,26 @@ namespace GeometryHelper.Dxf
                     + "."
             );
             return copies.GetRange(0, count).AsReadOnly();
+        }
+
+        // Takes out of the entities to copy the bodies the drawing copied into cannot be given, counting each.
+        private static void LeaveOutBodies(List<DxfEntity> entities, DxfFile target)
+        {
+            entities.RemoveAll(entity =>
+            {
+                if (!(entity is DxfUnknownEntity body) || !DxfUnknownEntity.IsAcisBody(body.DxfName))
+                {
+                    return false;
+                }
+
+                if (target.CanTakeBody(body))
+                {
+                    return false;
+                }
+
+                target.Losses.Body(body.DxfName, body.HasAcisData);
+                return true;
+            });
         }
 
         /// <summary>

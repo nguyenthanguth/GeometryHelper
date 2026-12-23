@@ -1287,7 +1287,9 @@ namespace GeometryHelper.Dxf
 
             if (sab != null)
             {
-                file.TakeAcisData(item.Handle);
+                // Forgotten, not only taken out: the handle is the other object's now, and erasing and unerasing that one
+                // would bring this body's record back under it.
+                file.ForgetAcisData(item.Handle);
 
                 ((DxfUnknownEntity)this).Carry(sab, file.Version);
             }

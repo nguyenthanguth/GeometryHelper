@@ -287,18 +287,6 @@ namespace GeometryHelper.Dxf
             return named == null ? null : "Entities of the DWG that are not read are not copied: " + named + ".";
         }
 
-        /// <summary>
-        /// Warns of what a copy of these blocks of this drawing leaves behind: the entities of a DWG kept and not read, such as
-        /// its surfaces, which the drawing copied into does not hold.
-        /// </summary>
-        internal void WarnOfUnreadNotCopied(IEnumerable<DxfBlockTableRecord> blocks)
-        {
-            if (UnreadEntitiesNotCopied(blocks) is string said)
-            {
-                GeometryHelperLog.Warn("DxfDatabase: " + said);
-            }
-        }
-
         /// <summary>How many entities not read the block keeps: they are not among its entities.</summary>
         internal int UnreadEntityCount(DxfBlockTableRecord block) => File.UnreadEntityHandles(block.Handle)?.Count ?? 0;
 
@@ -775,6 +763,15 @@ namespace GeometryHelper.Dxf
         /// in a code page the runtime has not. Empty for most files.
         /// </summary>
         public IReadOnlyList<string> Warnings => File.Warnings;
+
+        /// <summary>
+        /// Gets what the last copy of another drawing's objects into this one left behind, each a sentence: an
+        /// <c>Insert</c>, a <c>WblockCloneObjects</c> into this drawing, or an entity appended that brought blocks with it.
+        /// A 3DSOLID, REGION, BODY or surface this drawing's version cannot be given is left out so, as a save in that version
+        /// leaves it out, and said with its count: "Left out of the copy, which AC1024 cannot hold as it is: NURBSURFACE 1.";
+        /// so are the entities a DWG holds that were not read. Empty where nothing was left.
+        /// </summary>
+        public IReadOnlyList<string> CopyWarnings { get; internal set; } = new string[0];
 
         /// <summary>
         /// Gets model space, as AutoCAD's block <c>*Model_Space</c>: the entities of the ENTITIES section not in paper space,

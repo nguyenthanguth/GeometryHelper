@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -8,6 +9,7 @@ using GeometryHelper;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Enums;
+using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 using GeometryHelper.UnitTest.Dwg;
 using Xunit;
@@ -178,22 +180,17 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ABodyThatCannotBeTurned_RefusesTheCopyBeforeAnythingIsWritten()
+        public void ABodyThatCannotBeTurned_GivenByItself_RefusesTheCopyBeforeAnythingIsWritten()
         {
             string text = Encoding
                 .UTF8.GetString(DwgAnswerKey.Key("acis_AC1024"))
                 .Replace(DxfUnknownEntity.Cipher("lump "), DxfUnknownEntity.Cipher("zzzz "));
             DxfDatabase source = DxfDatabase.Parse(text);
-            var box = new DxfBlockTableRecord { Name = "BOX" };
-            source.BlockTable.Add(box);
-            source.WblockCloneObjects(source.ModelSpace.Where(IsBody).ToList(), box);
-            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), box);
-            source.ModelSpace.AppendEntity(insert);
             var target = new DxfDatabase("AC1032");
             string before = target.ToText();
 
             ArgumentException refused = Assert.Throws<ArgumentException>(() =>
-                source.WblockCloneObjects(new List<DxfEntity> { insert }, target.ModelSpace)
+                source.WblockCloneObjects(source.ModelSpace.Where(IsBody).ToList(), target.ModelSpace)
             );
 
             Assert.Contains("3DSOLID", refused.Message);
@@ -340,6 +337,252 @@ namespace GeometryHelper.UnitTest.Dxf
             // 0.2 s on the machine it was written on; 20 s when each step read the data of every other region.
             Assert.True(clock.Elapsed.TotalSeconds < 8.0, clock.Elapsed.ToString());
             Assert.Equal(504, Held(db));
+        }
+
+        // The SAT lines of a body in text, deciphered, the group 1 ending each.
+        private static List<string> SatLines(DxfEntity body)
+        {
+            var lines = new List<string>();
+            var line = new StringBuilder();
+
+            foreach (DxfTypedValue group in ((DxfUnknownEntity)body).Groups)
+            {
+                if (group.TypeCode == 1 || group.TypeCode == 3)
+                {
+                    line.Append(group.Value);
+
+                    if (group.TypeCode == 1)
+                    {
+                        lines.Add(DxfUnknownEntity.Plain(line.ToString()));
+                        line.Clear();
+                    }
+                }
+            }
+
+            return lines;
+        }
+
+        private static double[] Numbers3(string[] words, int at) =>
+            new[] { Numbers.Parse(words[at]), Numbers.Parse(words[at + 1]), Numbers.Parse(words[at + 2]) };
+
+        // Each end of each edge of a SAT of R2004 or later, as far from its vertex as its parameter puts it on its curve.
+        private static List<double> EdgeEnds(string sat)
+        {
+            List<string[]> records = sat.Split('\n').Skip(3).Select(line => line.Split(' ')).ToList();
+            string[] Record(string pointer) => records[int.Parse(pointer.Substring(1))];
+            var off = new List<double>();
+
+            foreach (string[] edge in records.Where(r => r[0] == "edge"))
+            {
+                string[] curve = Record(edge[9]);
+
+                foreach (int end in new[] { 4, 6 })
+                {
+                    string[] vertex = Record(edge[end]);
+                    double[] point = Numbers3(Record(vertex[vertex.Length - 2]), 4);
+                    double t = Numbers.Parse(edge[end + 1]);
+                    double[] on;
+
+                    if (curve[0] == "straight-curve")
+                    {
+                        double[] root = Numbers3(curve, 4);
+                        double[] direction = Numbers3(curve, 7);
+                        on = root.Select((v, i) => v + t * direction[i]).ToArray();
+                    }
+                    else
+                    {
+                        Assert.Equal("ellipse-curve", curve[0]);
+                        double[] centre = Numbers3(curve, 4);
+                        double[] n = Numbers3(curve, 7);
+                        double[] major = Numbers3(curve, 10);
+                        double ratio = Numbers.Parse(curve[13]);
+                        double[] minor =
+                        {
+                            (n[1] * major[2] - n[2] * major[1]) * ratio,
+                            (n[2] * major[0] - n[0] * major[2]) * ratio,
+                            (n[0] * major[1] - n[1] * major[0]) * ratio,
+                        };
+                        on = centre.Select((v, i) => v + Math.Cos(t) * major[i] + Math.Sin(t) * minor[i]).ToArray();
+                    }
+
+                    off.Add(Math.Sqrt(on.Select((v, i) => (v - point[i]) * (v - point[i])).Sum()));
+                }
+            }
+
+            return off;
+        }
+
+        [Theory]
+        [InlineData("AC1018", 64.0)]
+        [InlineData("AC1021", 64.0)]
+        [InlineData("AC1024", 0.04)]
+        [InlineData("AC1027", 64.0)]
+        [InlineData("AC1032", 1.0)]
+        public void TheEdgesOfABodyOfR2000_GoingUp_EndAtTheirVertices_WhateverTheLengthOfALinesDirection(
+            string version,
+            double length
+        )
+        {
+            // The box and the circle's region of R2000, the direction of every line made as long as a loft's: AutoCAD 2021
+            // writes a lofted surface's edges with directions 64 long, and their parameters in lengths of those.
+            AcisFormat form = AcisFormat.For(version);
+            int ends = 0;
+
+            foreach (DxfEntity body in Key("solids_AC1015").ModelSpace.Where(IsBody))
+            {
+                List<string> lines = SatLines(body)
+                    .Select(line =>
+                    {
+                        string[] words = line.Split(' ');
+
+                        if (words[0] == "straight-curve")
+                        {
+                            for (int i = words.Length - 6; i < words.Length - 3; i++)
+                            {
+                                words[i] = (Numbers.Parse(words[i]) * length).ToString(
+                                    "R",
+                                    CultureInfo.InvariantCulture
+                                );
+                            }
+                        }
+
+                        return string.Join(" ", words);
+                    })
+                    .ToList();
+
+                string sat = form.Binary
+                    ? DwgSat.ToSat(DwgSat.ToSab(lines, form, string.Empty), form)
+                    : DwgSat.ToSat(lines, form);
+
+                List<double> off = EdgeEnds(sat);
+                ends += off.Count;
+                Assert.All(off, distance => Assert.InRange(distance, 0.0, 1e-6));
+            }
+
+            // The twelve edges of the box and the one of the circle.
+            Assert.Equal(26, ends);
+        }
+
+        // The answer key of R2000 with a record the modeler's grammars do not know added after its solid's: a box of flat
+        // faces the library reads, but whose records it cannot turn.
+        private static DxfDatabase Odd()
+        {
+            DxfDatabase key = Key("solids_AC1015");
+            string[] lines = key.ToText().Split('\n');
+            int at = -1;
+
+            for (int i = 0, solid = 0; i + 1 < lines.Length; i += 2)
+            {
+                string code = lines[i].Trim();
+
+                if (code == "0")
+                {
+                    solid = lines[i + 1].Trim() == "3DSOLID" ? 1 : 0;
+                }
+                else if (code == "1" && solid == 1)
+                {
+                    at = i + 2;
+                }
+            }
+
+            Assert.True(at > 0);
+            var odd = lines.ToList();
+            odd.InsertRange(at, new[] { "  1", DxfUnknownEntity.Cipher("odd_thing-attrib $-1 -1 $-1 $-1 $-1 $1 #") });
+            return DxfDatabase.Parse(string.Join("\n", odd));
+        }
+
+        [Fact]
+        public void AFlatSolidThatCannotBeTurned_IsRefused_NotWrittenAsARegion()
+        {
+            DxfDatabase db = Odd();
+            var target = new DxfDatabase("AC1032");
+            string before = target.ToText();
+            List<DxfEntity> solid = db.ModelSpace.Where(e => e.DxfName == "3DSOLID").ToList();
+
+            var refused = Assert.Throws<ArgumentException>(() => db.WblockCloneObjects(solid, target.ModelSpace));
+
+            Assert.Contains("3DSOLID", refused.Message);
+            Assert.Equal(before, target.ToText());
+            Assert.Empty(target.CopyWarnings);
+        }
+
+        [Theory]
+        [InlineData("insert")]
+        [InlineData("insertblock")]
+        [InlineData("wblock of an INSERT")]
+        [InlineData("append of an INSERT")]
+        public void ABodyThatCannotGoToTheVersion_IsLeftOutAndSaid_AndTheRestGoes(string way)
+        {
+            DxfDatabase db = Odd();
+            var target = new DxfDatabase("AC1032");
+
+            if (way.EndsWith("INSERT", StringComparison.Ordinal))
+            {
+                var box = new DxfBlockTableRecord { Name = "BOX" };
+                db.BlockTable.Add(box);
+                db.WblockCloneObjects(db.ModelSpace.Where(IsBody).ToList(), box);
+                var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), box);
+                db.ModelSpace.AppendEntity(insert);
+
+                if (way.StartsWith("wblock", StringComparison.Ordinal))
+                {
+                    db.WblockCloneObjects(new DxfEntity[] { insert }, target.ModelSpace);
+                }
+                else
+                {
+                    target.ModelSpace.AppendEntity(insert.Clone());
+                }
+            }
+            else if (way == "insert")
+            {
+                target.Insert(GeoTransform3.Identity, db, true);
+            }
+            else
+            {
+                target.Insert("NEWB", db, true);
+            }
+
+            Assert.Equal("REGION", Assert.Single(AllBodies(target)).DxfName);
+            Assert.Equal(1, Held(target));
+            string said = Assert.Single(target.CopyWarnings);
+            Assert.Contains("AC1032", said);
+            Assert.EndsWith("3DSOLID 1.", said);
+        }
+
+        [Fact]
+        public void ABodyWithNoData_IsSaidToHaveNone()
+        {
+            DxfDatabase db = Surfaces();
+            string handle = db.ModelSpace.First(e => e.DxfName == "EXTRUDEDSURFACE").Handle;
+            db.File.ForgetAcisData(handle);
+            DxfEntity empty = db.ModelSpace.First(e => e.Handle == handle);
+            var target = new DxfDatabase("AC1024");
+
+            var refused = Assert.Throws<ArgumentException>(() =>
+                db.WblockCloneObjects(new[] { empty }, target.ModelSpace)
+            );
+            Assert.Contains("no ACIS data", refused.Message);
+
+            target.Insert(GeoTransform3.Identity, db, true);
+
+            Assert.Contains(target.CopyWarnings, said =>
+                said.Contains("no ACIS data") && said.Contains("EXTRUDEDSURFACE 1")
+            );
+        }
+
+        [Fact]
+        public void ALineThatTookABodysPlace_ErasedAndBroughtBack_BringsNoDataBack()
+        {
+            DxfDatabase db = Surfaces();
+            DxfEntity surface = db.ModelSpace.First(e => e.DxfName == "EXTRUDEDSURFACE");
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0));
+            surface.HandOverTo(line, false, false);
+
+            line.Erase();
+            Assert.Equal(3, Held(db));
+            db.UneraseObjects(new[] { line });
+
+            Assert.Equal(3, Held(db));
         }
     }
 }

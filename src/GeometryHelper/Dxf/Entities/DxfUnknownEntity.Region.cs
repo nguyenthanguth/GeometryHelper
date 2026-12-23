@@ -340,6 +340,16 @@ namespace GeometryHelper.Dxf
             return lines.Count == 0 ? null : fromSat(lines);
         }
 
+        /// <summary>Whether the body holds ACIS data: lines of SAT, or a SAB its data store or the copy has.</summary>
+        internal bool HasAcisData
+        {
+            get
+            {
+                List<string> lines = SatLines(out bool binary);
+                return binary ? SabOfRegion() != null : lines.Count > 0;
+            }
+        }
+
         /// <summary>The SAB of the data store under the handle of a body in a drawing; null for any other entity, and a body in text.</summary>
         internal byte[] StoredSab() => IsAcisBody(DxfName) ? SabOfRegion() : null;
 
@@ -567,11 +577,22 @@ namespace GeometryHelper.Dxf
             AcisFormat format = _copied ? AcisFormat.For(version) : null;
             bool region = DxfName == "REGION";
 
-            if (
-                format == null
-                || !((region ? Rewritten(format) || Turned(format) : Turned(format) || Rewritten(format)))
-            )
+            // Written from its flat faces, a REGION is all there; a solid or a surface so written would have lost its volume.
+            if (format == null || !(region ? Rewritten(format) || Turned(format) : Turned(format)))
             {
+                if (_copied && !HasAcisData)
+                {
+                    throw new ArgumentException(
+                        "The "
+                            + DxfName
+                            + " was copied for a drawing of "
+                            + _madeFor
+                            + ", and has no ACIS data to give a drawing of "
+                            + (version ?? "no version")
+                            + "."
+                    );
+                }
+
                 throw new ArgumentException(
                     "The "
                         + (region ? "region" : DxfName)
