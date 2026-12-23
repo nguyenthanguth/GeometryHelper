@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -437,16 +438,86 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(Convert.ToUInt64(after[changed].Trim(), 16) > highest);
         }
 
-        [Fact]
-        public void AHandleFarAboveTheSeed_IsLeftAlone()
+        // The one line the saved file writes anew: the number of $HANDSEED.
+        private static string OnlySeedWritten(string text, string saved)
+        {
+            string[] before = text.Split('\n');
+            string[] after = saved.Split('\n');
+            Assert.Equal(before.Length, after.Length);
+            int changed = Assert.Single(Enumerable.Range(0, before.Length), i => before[i] != after[i]);
+            Assert.Equal("$HANDSEED", before[changed - 2].TrimEnd('\r'));
+            return after[changed].Trim();
+        }
+
+        private static string WithLineOfHandle(string handle)
         {
             string text = Complete("AC1032");
             int end = text.IndexOf("ENTITIES\n", StringComparison.Ordinal) + "ENTITIES\n".Length;
             string line =
-                "  0\nLINE\n  5\nF0000\n100\nAcDbEntity\n  8\n0\n100\nAcDbLine\n 10\n0\n 20\n0\n 11\n1\n 21\n1\n";
-            text = text.Insert(end, line);
+                "  0\nLINE\n  5\n"
+                + handle
+                + "\n100\nAcDbEntity\n  8\n0\n100\nAcDbLine\n 10\n0\n 20\n0\n 11\n1\n 21\n1\n";
+            return text.Insert(end, line);
+        }
 
-            Assert.Equal(text, Saved(Open(text)));
+        [Fact]
+        public void AHandleFarAboveTheSeed_RaisesTheSeedAlone()
+        {
+            string text = WithLineOfHandle("F0000");
+
+            Assert.Equal("F0001", OnlySeedWritten(text, Saved(Open(text))));
+        }
+
+        // AutoCAD 2021 crashes on a file whose $HANDSEED is FFFFFFFFFFFFFFFF, and discards one of FFFFFFFFFFFFFFFE.
+        [Theory]
+        [InlineData(0xFFFFFFFFFFFFFFFFUL)]
+        [InlineData(0xFFFFFFFFFFFFFFFEUL)]
+        [InlineData(0UL)]
+        public void ASeedNoDrawingCanHave_IsWrittenPastTheGreatestHandle(ulong seed)
+        {
+            string text = Complete("AC1032");
+            ulong highest = Highest(text);
+            string given = Seeded(text, seed);
+
+            string saved = Saved(Open(given));
+
+            Assert.Equal(highest + 1, Convert.ToUInt64(OnlySeedWritten(given, saved), 16));
+            DxfDatabase again = Open(saved);
+            again.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0)));
+            AssertWhole(Saved(again));
+        }
+
+        // No seed lies past such a handle: the seed goes past the greatest of the others.
+        [Fact]
+        public void AHandleThatLeavesNoSeed_IsPassedOver()
+        {
+            string text = WithLineOfHandle("FFFFFFFFFFFFFFFF");
+            ulong next = Records(text)
+                .Where(r => r[0].Value != "SECTION")
+                .SelectMany(r => r.Where(p => p.Code == 5 || p.Code == 105))
+                .Select(p => Convert.ToUInt64(p.Value.Trim(), 16))
+                .Where(h => h != ulong.MaxValue)
+                .Max();
+            string given = Seeded(text, next);
+
+            Assert.Equal(next + 1, Convert.ToUInt64(OnlySeedWritten(given, Saved(Open(given))), 16));
+        }
+
+        [Theory]
+        [InlineData("FFFFFFFFFFFFFFFF", "B8")]
+        [InlineData("200", "FFFFFFFFFFFFFFFF")]
+        public void ADrawingCompleted_HasASeedADrawingCanHave(string seed, string handle)
+        {
+            string text = HeaderAndEntities("AC1032", true, true)
+                .Replace("AC1032\n", "AC1032\n9\n$HANDSEED\n5\n" + seed + "\n")
+                .Replace("5\nB8\n", "5\n" + handle + "\n");
+
+            List<List<Pair>> records = Records(Saved(Open(text)));
+
+            Assert.Contains(Section(records, "TABLES"), r => r[0].Value == "TABLE");
+            List<Pair> header = records.Single(r => r[0].Value == "SECTION" && First(r, 2) == "HEADER");
+            ulong made = Convert.ToUInt64(header[header.FindIndex(p => p.Value == "$HANDSEED") + 1].Value.Trim(), 16);
+            Assert.InRange(made, 0xBBUL, 0xFFFFFFFFUL);
         }
 
         [Fact]
@@ -657,6 +728,363 @@ namespace GeometryHelper.UnitTest.Dxf
             AssertWhole(saved);
         }
 
+        // A complete drawing with one more line in model space, written as the groups given: what names it.
+        private static string WithLine(string groups)
+        {
+            string text = Complete("AC1032");
+            string line = "  0|LINE|5|F00|100|AcDbEntity|8|0|100|AcDbLine|10|0|20|0|11|1|21|1|".Replace('|', '\n');
+            // ~ stands for the bar of a name, the bar itself for the end of a line.
+            string added = groups.Replace('|', '\n').Replace('~', '|') + "\n";
+            line =
+                groups.StartsWith("8|", StringComparison.Ordinal) ? line.Replace("8\n0\n", added)
+                : groups.StartsWith("6|", StringComparison.Ordinal) ? line.Replace("8\n0\n", "8\n0\n" + added)
+                : line + added;
+            int from = text.IndexOf("ENTITIES\n", StringComparison.Ordinal);
+            return text.Insert(text.IndexOf("  0\nENDSEC", from, StringComparison.Ordinal), line);
+        }
+
+        // AutoCAD 2021 refuses a table with a record of such a name, and a record that names it: no record is made, and what
+        // is saved names what every drawing has.
+        [Theory]
+        [InlineData("8|A/B", 8, "0")]
+        [InlineData("8|A\\B", 8, "0")]
+        [InlineData("8|A,B", 8, "0")]
+        [InlineData("8|A=B", 8, "0")]
+        [InlineData("8|A`B", 8, "0")]
+        [InlineData("8|A<B>", 8, "0")]
+        [InlineData("8|A:B;C?D", 8, "0")]
+        [InlineData("8|A*B", 8, "0")]
+        [InlineData("8|A^IB", 8, "0")]
+        [InlineData("8| WALLS", 8, "0")]
+        [InlineData("8|WALLS ", 8, "0")]
+        [InlineData("8|*A/B", 8, "0")]
+        [InlineData("8|XR~WALL", 8, "0")]
+        [InlineData("6|*AB", 6, "ByLayer")]
+        [InlineData("6|XR~DASHED", 6, "ByLayer")]
+        [InlineData("1001|MY,APP|1000|x|1070|1", 1001, null)]
+        [InlineData("1001|XR~APP|1000|x", 1001, null)]
+        [InlineData("1001|ACAD|1000|x|1002|{|1003|A/B|1002|}", 1003, "0")]
+        public void ANameAutoCadRefuses_IsGivenNoRecord_AndWhatNamesItIsPointedElsewhere(
+            string groups,
+            int code,
+            string instead
+        )
+        {
+            string text = WithLine(groups);
+            DxfDatabase db = Open(text);
+            string before = db.File.ToText();
+
+            string saved = Saved(db);
+
+            Assert.Equal(before, db.File.ToText());
+            AssertWhole(saved);
+            List<List<Pair>> records = Records(saved);
+            Assert.Equal(new[] { "0", "WALLS" }, Names(records, "LAYER").Except(new[] { "HIDDEN" }));
+            Assert.DoesNotContain(Section(records, "TABLES"), r =>
+                r.Any(p => p.Code == 2 && p.Value.IndexOfAny("/\\|,=`<>:;?".ToCharArray()) >= 0)
+            );
+            Assert.DoesNotContain("*AB", Names(records, "LTYPE"));
+            List<Pair> line = Section(records, "ENTITIES").Single(r => First(r, 5) == "F00");
+
+            if (instead == null)
+            {
+                Assert.DoesNotContain(line, p => p.Code >= 1000);
+            }
+            else
+            {
+                Assert.Equal(instead, First(line, code));
+            }
+        }
+
+        [Theory]
+        [InlineData("TEXT", "A/S")]
+        [InlineData("MTEXT", "XR|S")]
+        public void ATextOfAStyleAutoCadRefuses_IsGivenStandard(string type, string style)
+        {
+            string text = HeaderAndEntities("AC1032", true, true).Replace("1\nabc\n", "1\nabc\n7\n" + style + "\n");
+            text = type == "TEXT" ? text : text.Replace("0\nTEXT\n", "0\nMTEXT\n");
+
+            string saved = Saved(Open(text));
+
+            AssertWhole(saved);
+            List<List<Pair>> records = Records(saved);
+            Assert.DoesNotContain(style, Names(records, "STYLE"));
+            Assert.Equal("Standard", First(Section(records, "ENTITIES").Single(r => r[0].Value == type), 7));
+        }
+
+        // A name with a record is the file's own, as AutoCAD's own drawings name what came of a reference since bound or
+        // lost: a complete drawing with one is saved as it stands.
+        [Theory]
+        [InlineData("LTYPE", "Continuous", "XR|DASHED", 6)]
+        [InlineData("LAYER", "0", "XR|WALL", 8)]
+        public void ANameWithARecord_IsLeftAsItIs(string table, string like, string name, int code)
+        {
+            List<List<Pair>> records = Records(
+                Regex.Replace(Complete("AC1032"), "(\\$HANDSEED\n *5\n)[0-9A-F]+", "${1}10000")
+            );
+            List<Pair> row = records.Single(r => r[0].Value == table && First(r, 2) == like);
+            List<Pair> copy = row.Select(p => new Pair { Code = p.Code, Value = p.Value }).ToList();
+            copy.Find(p => p.Code == 2).Value = name;
+            copy.Find(p => p.Code == 5).Value = "F01";
+            records.Insert(records.IndexOf(row) + 1, copy);
+            List<Pair> entity = records.First(r => r[0].Value == "CIRCLE");
+
+            if (code == 8)
+            {
+                entity.Find(p => p.Code == 8).Value = name;
+            }
+            else
+            {
+                entity.Insert(entity.FindIndex(p => p.Code == 8), new Pair { Code = 6, Value = name });
+            }
+
+            string text = Text(records);
+
+            Assert.Equal(text, Saved(Open(text)));
+        }
+
+        // A layer of a reference the drawing holds is one AutoCAD opens without its record: the name stays.
+        [Fact]
+        public void ALayerOfAReferenceThatIsThere_KeepsItsName()
+        {
+            var db = new DxfDatabase("AC1032");
+            var reference = new DxfBlockTableRecord { Name = "XR" };
+            db.BlockTable.Add(reference);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), reference));
+            string text = Saved(db);
+            string line = "  0|LINE|5|F00|100|AcDbEntity|8|?|100|AcDbLine|10|0|20|0|11|1|21|1|"
+                .Replace('|', '\n')
+                .Replace("?", "XR|WALL");
+            int from = text.IndexOf("ENTITIES\n", StringComparison.Ordinal);
+            List<List<Pair>> lacking = Records(
+                text.Insert(text.IndexOf("  0\nENDSEC", from, StringComparison.Ordinal), line)
+            );
+            lacking.Single(r => r[0].Value == "BLOCK" && First(r, 2) == "XR").Find(p => p.Code == 70).Value = "     4";
+            // A table taken out, so that the save completes the drawing.
+            lacking.RemoveAll(r => r.Any(p => p.Value == "APPID"));
+
+            List<List<Pair>> records = Records(Saved(Open(Text(lacking))));
+
+            Assert.Equal("XR|WALL", First(Section(records, "ENTITIES").Single(r => First(r, 5) == "F00"), 8));
+            Assert.DoesNotContain("XR|WALL", Names(records, "LAYER"));
+        }
+
+        // A dimension style of a reference is another matter: AutoCAD 2021 discards a dimension that names one with no
+        // record, the reference there or not ("Invalid dimension style name").
+        [Fact]
+        public void ADimensionStyleOfAReferenceWithNoRecord_IsPointedAtStandard()
+        {
+            var db = new DxfDatabase("AC1032");
+            var reference = new DxfBlockTableRecord { Name = "XR" };
+            db.BlockTable.Add(reference);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), reference));
+            db.ModelSpace.AppendEntity(
+                new DxfAlignedDimension(
+                    new GeoPoint3(0, 0, 0),
+                    new GeoPoint3(10, 0, 0),
+                    new GeoPoint3(5, 5, 0),
+                    null,
+                    null
+                )
+                {
+                    DimBlock = reference,
+                }
+            );
+            List<List<Pair>> lacking = Records(Saved(db));
+            lacking.Single(r => r[0].Value == "BLOCK" && First(r, 2) == "XR").Find(p => p.Code == 70).Value = "     4";
+            lacking.Single(r => r[0].Value == "DIMENSION").Find(p => p.Code == 3).Value = "XR|D";
+            lacking.RemoveAll(r => r.Any(p => p.Value == "APPID"));
+
+            List<List<Pair>> records = Records(Saved(Open(Text(lacking))));
+
+            Assert.Equal("Standard", First(records.Single(r => r[0].Value == "DIMENSION"), 3));
+        }
+
+        // AutoCAD 2021 discards a file with a table whose head has no handle, or has it before its name.
+        [Theory]
+        [InlineData("AC1015", false, "LAYER")]
+        [InlineData("AC1015", true, "APPID")]
+        [InlineData("AC1032", false, "BLOCK_RECORD")]
+        [InlineData("AC1032", true, "VIEW")]
+        public void ATableWhoseHeadHasNoHandleAfterItsName_IsSavedWithOne(string version, bool before, string table)
+        {
+            List<List<Pair>> records = Records(Complete(version));
+            List<Pair> head = records.Single(r => r[0].Value == "TABLE" && First(r, 2) == table);
+            Pair handle = head.Single(p => p.Code == 5);
+            head.Remove(handle);
+
+            if (before)
+            {
+                head.Insert(1, handle);
+            }
+
+            string saved = Saved(Open(Text(records)));
+
+            AssertWhole(saved);
+
+            foreach (List<Pair> made in Records(saved).Where(r => r[0].Value == "TABLE"))
+            {
+                Assert.InRange(made.FindIndex(p => p.Code == 5), made.FindIndex(p => p.Code == 2) + 1, made.Count);
+            }
+        }
+
+        // Without its HEADER a drawing is completed as what it holds speaks of: AutoCAD 2021 discards the R2000 drawing
+        // completed as R2010, whose classes have no count of their instances.
+        [Theory]
+        [InlineData("AC1015", "", "AC1015")]
+        [InlineData("AC1018", "", "AC1024")]
+        [InlineData("AC1032", "", "AC1024")]
+        [InlineData("AC1032", "ACDSDATA", "AC1027")]
+        [InlineData("AC1032", "\\U+00E9", "AC1018")]
+        public void ADrawingWithoutHeader_IsCompletedAsTheVersionWhatItHoldsSpeaksOf(
+            string version,
+            string held,
+            string expected
+        )
+        {
+            string text = Complete(version);
+            int from = text.IndexOf("  0\nSECTION\n  2\nHEADER", StringComparison.Ordinal);
+            int to = text.IndexOf("ENDSEC\n", from, StringComparison.Ordinal) + "ENDSEC\n".Length;
+            text = text.Remove(from, to - from);
+
+            if (held == "ACDSDATA")
+            {
+                text = text.Replace("  0\nEOF", "  0\nSECTION\n  2\nACDSDATA\n  0\nENDSEC\n  0\nEOF");
+            }
+            else if (held.Length > 0)
+            {
+                text = text.Replace("\nabc\n", "\n" + held + "\n");
+            }
+
+            string saved = Saved(Open(text));
+
+            Assert.Equal(expected, Open(saved).Version);
+        }
+
+        // With OBJECTS lost, the links to what it held are taken out, and the data of an object that is not there.
+        [Fact]
+        public void TheLinksToLostObjects_AreTakenOut()
+        {
+            string text = Complete("AC1032");
+            string line =
+                "  0|LINE|5|F00|102|{ACAD_XDICTIONARY|360|E01|102|}|102|{ACAD_REACTORS|330|E02|102|}|100|AcDbEntity|8|0|347|E03|"
+                + "100|AcDbLine|10|0|20|0|11|1|21|1|";
+            int entities = text.IndexOf("ENTITIES\n", StringComparison.Ordinal);
+            text = text.Insert(
+                text.IndexOf("  0\nENDSEC", entities, StringComparison.Ordinal),
+                line.Replace('|', '\n')
+            );
+            int objects = text.IndexOf("  0\nSECTION\n  2\nOBJECTS", StringComparison.Ordinal);
+            int to = text.IndexOf("ENDSEC\n", objects, StringComparison.Ordinal) + "ENDSEC\n".Length;
+            text = text.Remove(objects, to - objects);
+            string data =
+                "  0|SECTION|2|ACDSDATA|70|2|71|1|0|ACDSRECORD|90|0|2|AcDbDs::ID|280|10|320|E04|"
+                + "0|ACDSRECORD|90|0|2|AcDbDs::ID|280|10|320|F00|0|ENDSEC|";
+            text = text.Replace("  0\nEOF", data.Replace('|', '\n') + "  0\nEOF");
+
+            string saved = Saved(Open(text));
+
+            List<List<Pair>> records = Records(saved);
+            List<Pair> made = Section(records, "ENTITIES").Single(r => First(r, 5) == "F00");
+            // The extension dictionary goes; a reactor that names nothing AutoCAD reads with no error, and it stays.
+            Assert.DoesNotContain(made, p => p.Value == "{ACAD_XDICTIONARY" || p.Value == "E01");
+            Assert.Contains(made, p => p.Value == "E02");
+            Assert.Equal(
+                "F00",
+                First(Assert.Single(Section(records, "ACDSDATA"), r => r[0].Value == "ACDSRECORD"), 320)
+            );
+            AssertWhole(saved);
+        }
+
+        // AutoCAD 2021 crashes on a root dictionary that names a dictionary of layouts that is not there.
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1032")]
+        public void ARootThatNamesNoLayoutDictionary_IsGivenOneWithTheLayouts(string version)
+        {
+            List<List<Pair>> records = Records(Complete(version));
+            List<Pair> root = Section(records, "OBJECTS")[0];
+            string listed = root[root.FindIndex(p => p.Value == "ACAD_LAYOUT") + 1].Value;
+            records.RemoveAll(r => r[0].Value == "DICTIONARY" && First(r, 5) == listed);
+
+            List<List<Pair>> saved = Records(Saved(Open(Text(records))));
+
+            List<Pair> named = Section(saved, "OBJECTS")[0];
+            string made = named[named.FindIndex(p => p.Value == "ACAD_LAYOUT") + 1].Value;
+            List<Pair> list = Section(saved, "OBJECTS").Single(r => First(r, 5) == made);
+            Assert.Equal(
+                new[] { "Layout1", "Model" },
+                list.Where(p => p.Code == 3).Select(p => p.Value).OrderBy(n => n)
+            );
+            Assert.Equal(2, Section(saved, "OBJECTS").Count(r => r[0].Value == "LAYOUT"));
+            AssertWhole(Text(saved));
+        }
+
+        // A drawing of many blocks whose table of block records is lost, and the time its save takes.
+        private static double Completing(int blocks)
+        {
+            var db = new DxfDatabase("AC1032");
+
+            for (int i = 0; i < blocks; i++)
+            {
+                db.BlockTable.Add(new DxfBlockTableRecord { Name = "B" + i });
+            }
+
+            string text = Saved(db);
+            int table = text.IndexOf("  2\nBLOCK_RECORD\n", StringComparison.Ordinal);
+            int from = text.LastIndexOf("  0\nTABLE\n", table, StringComparison.Ordinal);
+            int to = text.IndexOf("  0\nENDTAB\n", table, StringComparison.Ordinal) + "  0\nENDTAB\n".Length;
+            text = text.Remove(from, to - from);
+            double best = double.MaxValue;
+
+            for (int run = 0; run < 3; run++)
+            {
+                DxfDatabase opened = Open(text);
+                GC.Collect();
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                opened.Save(new MemoryStream());
+                best = Math.Min(best, clock.Elapsed.TotalMilliseconds);
+            }
+
+            return best;
+        }
+
+        [Fact]
+        public void TheCompletionOfFourTimesTheBlocks_TakesAboutFourTimesTheTime_NotSixteen()
+        {
+            // Each block record was looked for through the whole table: 16 000 blocks took over ten times what 4 000 did.
+            Completing(300);
+
+            double ofSmall = Completing(4_000);
+            double ofLarge = Completing(16_000);
+
+            Assert.True(
+                ofLarge < ofSmall * 8.0,
+                "4 000 blocks took " + ofSmall.ToString("F0") + " ms, 16 000 took " + ofLarge.ToString("F0") + " ms"
+            );
+        }
+
+        [Fact]
+        public void ARootDictionaryThatDoesNotStandFirst_IsMovedThere_NoSecondOneMade()
+        {
+            List<List<Pair>> records = Records(Complete("AC1032"));
+            List<Pair> root = Section(records, "OBJECTS")[0];
+            records.Remove(root);
+            int end = records.FindIndex(
+                records.FindIndex(r => r[0].Value == "SECTION" && First(r, 2) == "OBJECTS"),
+                r => r[0].Value == "ENDSEC"
+            );
+            records.Insert(end, root);
+            // A table taken out, so that the save completes the drawing.
+            records.RemoveAll(r => r.Any(p => p.Value == "APPID"));
+
+            List<List<Pair>> saved = Records(Saved(Open(Text(records))));
+
+            Assert.Equal(First(root, 5), First(Section(saved, "OBJECTS")[0], 5));
+            Assert.Single(Section(saved, "OBJECTS"), r => r.Any(p => p.Value == "ACAD_GROUP"));
+            AssertWhole(Text(saved));
+        }
+
         [Fact]
         public void ATextOfAStyleNotThere_IsGivenTheStyle()
         {
@@ -698,6 +1126,49 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Empty(Open(Complete("AC1015")).Save(new MemoryStream(), "AC1015"));
         }
 
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1009")]
+        public void SavedToR12_AndAsR12_TheCompletionIsSaid(string version)
+        {
+            string lacking =
+                version == "AC1009"
+                    ? R12("", "0|VIEWPORT|5|1A|67|1|8|0|10|5|20|6|30|0|40|8|41|4|68|1|69|1|")
+                    : HeaderAndEntities(version, false, false);
+            var stream = new MemoryStream();
+
+            IReadOnlyList<string> said = Open(lacking).Save(stream, "AC1009");
+
+            Assert.Contains(said, s => s.StartsWith("The file lacked what AutoCAD needs", StringComparison.Ordinal));
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1009")]
+        public void CompletedBySave_IsSaidOnceASaveHasPutSomethingIn(string version)
+        {
+            DxfDatabase db = Open(
+                version == "AC1009"
+                    ? R12("", "0|VIEWPORT|5|1A|67|1|8|0|10|5|20|6|30|0|40|8|41|4|68|1|69|1|")
+                    : HeaderAndEntities(version, false, false)
+            );
+
+            Assert.Null(db.CompletedBySave);
+            db.Save(new MemoryStream());
+
+            Assert.StartsWith("The file lacked what AutoCAD needs", db.CompletedBySave);
+        }
+
+        [Fact]
+        public void CompletedBySave_OfADrawingThatLackedNothing_SaysNothing()
+        {
+            DxfDatabase db = Open(Complete("AC1015"));
+
+            db.Save(new MemoryStream());
+
+            Assert.Null(db.CompletedBySave);
+        }
+
         private static string R12(string header, string entities) =>
             (
                 "0|SECTION|2|HEADER|9|$ACADVER|1|AC1009|"
@@ -719,6 +1190,17 @@ namespace GeometryHelper.UnitTest.Dxf
             db.ModelSpace.AppendEntity(line);
 
             Assert.Equal(handled, !string.IsNullOrEmpty(line.Handle));
+        }
+
+        [Fact]
+        public void AnR12FileWhoseExtendedDataNamesALayerAutoCadRefuses_NamesLayerNought()
+        {
+            string text = R12(string.Empty, "0|LINE|8|0|10|0|20|0|11|1|21|0|1001|ACAD|1000|x|1002|{|1003|A/B|1002|}|");
+
+            string saved = Saved(Open(text));
+
+            Assert.Equal("0", Records(saved).SelectMany(r => r).Single(p => p.Code == 1003).Value);
+            Assert.DoesNotContain("A/B", Names(Records(saved), "LAYER"));
         }
 
         [Fact]

@@ -102,6 +102,14 @@ namespace GeometryHelper.Dxf
             "The file lacked what AutoCAD needs to open it (a section, a table, a record, a handle or a marker): it was put in.";
 
         /// <summary>
+        /// What the last <see cref="Save(string)"/> of the drawing as it stands put in that AutoCAD 2021 needs, as a sentence
+        /// for the person who saves; null where it put nothing in, or the drawing has been changed since. A save to another
+        /// version says it in its result.
+        /// </summary>
+        internal string CompletedBySave =>
+            _wholeAt == File.EditCount && _wholeFile != null && !_seedAlone ? WholeSaid : null;
+
+        /// <summary>
         /// A copy of the drawing's file with what AutoCAD 2021 needs and it lacks put in; null where there is nothing to put
         /// in, as for a drawing AutoCAD wrote. A file read and not changed is made whole only where AutoCAD would crash on it
         /// or discard it. The drawing itself is not changed. Made once until the next change.
@@ -123,6 +131,7 @@ namespace GeometryHelper.Dxf
 
             DxfFile made = null;
             bool changed = File.EditCount != 0;
+            _seedAlone = false;
 
             try
             {
@@ -140,12 +149,9 @@ namespace GeometryHelper.Dxf
 
                     if ((lacks & AutoCadLacks.Refused) != 0 || (changed && (lacks & AutoCadLacks.Tolerated) != 0))
                     {
-                        // One that names no version is completed as of R2018 where its block records have the groups R2007
-                        // brought, else as of R2000.
+                        // One that names no version is completed as the version what it holds speaks of.
                         int version =
-                            File.Version != null ? DxfVersions.Number(File.Version)
-                            : File.HasBlockRecordsOf2007() ? 1032
-                            : 1015;
+                            File.Version != null ? DxfVersions.Number(File.Version) : File.VersionOfWhatItHolds();
 
                         // The empty drawing of R2000 is the oldest there is: R13 and R14 are completed from it.
                         string skeleton = R12Skeletons.GetOrAdd(DxfVersions.Name(Math.Max(1015, version)), R12Skeleton);
@@ -153,7 +159,8 @@ namespace GeometryHelper.Dxf
                     }
                     else if ((lacks & AutoCadLacks.Seed) != 0)
                     {
-                        made = DxfVersionConverter.RaiseSeed(File, File.FirstFreeHandle());
+                        made = DxfVersionConverter.RaiseSeed(File, File.SeedPastHandles());
+                        _seedAlone = true;
                     }
                 }
             }
@@ -162,7 +169,7 @@ namespace GeometryHelper.Dxf
                 GeometryHelperLog.Warn("DxfDatabase: saved without what it lacks, no handle being left: " + e.Message);
             }
 
-            if (made != null)
+            if (made != null && !_seedAlone)
             {
                 GeometryHelperLog.Info("DxfDatabase: " + WholeSaid);
             }
@@ -174,6 +181,9 @@ namespace GeometryHelper.Dxf
 
         private WeakReference<DxfFile> _wholeFile;
         private int _wholeAt = -1;
+
+        // Whether what Whole made last differs in $HANDSEED alone, which no sentence is said of.
+        private bool _seedAlone;
 
         // What Completed made last, and the count of changes of the file once it had.
         private WeakReference<DxfFile> _completedFile;

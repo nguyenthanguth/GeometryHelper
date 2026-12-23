@@ -84,6 +84,7 @@ namespace GeometryHelper.Dxf
         private bool _walkedBare;
         private bool _walkedBareViewport;
         private HashSet<(string Table, string Name)> _walkedNames;
+        private HashSet<(string Table, string Name)> _walkedSuspects;
         private HashSet<ulong> _removed;
         private int _cleaned;
         private double[] _modelGrown;

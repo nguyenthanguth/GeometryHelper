@@ -131,7 +131,11 @@ namespace GeometryHelper.UnitTest.Dxf
 
             int entities = drawing.IndexOf("\nENTITIES\n", StringComparison.Ordinal);
             int end = drawing.IndexOf("  0\nENDSEC\n", entities, StringComparison.Ordinal);
-            return drawing.Substring(0, end) + b + drawing.Substring(end);
+            // $HANDSEED is kept past the handles of the records appended, as AutoCAD writes it.
+            return (drawing.Substring(0, end) + b + drawing.Substring(end)).Replace(
+                "$HANDSEED\n  5\nA1\n",
+                "$HANDSEED\n  5\n1000\n"
+            );
         }
 
         private static void Head(StringBuilder b, string type, string handle)

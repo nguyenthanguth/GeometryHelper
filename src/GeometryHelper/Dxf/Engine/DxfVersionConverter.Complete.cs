@@ -32,12 +32,62 @@ namespace GeometryHelper.Dxf
                 made.WithoutR2000();
             }
 
-            if (!new R12Upgrade(read, made, CancellationToken.None).Complete(source.FirstFreeHandle()))
+            if (!new R12Upgrade(read, made, CancellationToken.None).Complete(source.SeedPastHandles()))
             {
                 return null;
             }
 
             return read.Written();
+        }
+
+        /// <summary>
+        /// Whether AutoCAD 2021 refuses a file whose table holds a record of the name, or whose record names it: a space at
+        /// either end, a control character, one of &lt; &gt; / \ " : ; ? * = , ` in it, a * before the name of anything but
+        /// a layer, or a | with no external reference of the drawing before it. Measured character by character. A layer
+        /// and a dimension style of a reference that is there are read without a record: the others are not.
+        /// </summary>
+        internal static bool RefusedName(string table, string written, Func<string, bool> referenced)
+        {
+            string name = DxfReader.Decode(written);
+
+            if (name.Length == 0)
+            {
+                return false;
+            }
+
+            if (name.Trim().Length != name.Length)
+            {
+                return true;
+            }
+
+            for (int i = table == "LAYER" && name[0] == '*' ? 1 : 0; i < name.Length; i++)
+            {
+                char c = name[i];
+
+                // ^I and the like are how a DXF writes a control character.
+                if (
+                    c < ' '
+                    || "<>/\\\":;?*=,`".IndexOf(c) >= 0
+                    || (c == '^' && i + 1 < name.Length && name[i + 1] >= '@' && name[i + 1] <= '_')
+                )
+                {
+                    return true;
+                }
+            }
+
+            int bar = name.IndexOf('|');
+
+            return bar >= 0 && !(table == "LAYER" && referenced(name.Substring(0, bar)));
+        }
+
+        /// <summary>
+        /// Whether a name a group writes is that of one of the records: a name with spaces at its ends is none, though the
+        /// reader of a record takes them off.
+        /// </summary>
+        internal static bool HasRecord(HashSet<string> records, string written)
+        {
+            string name = DxfReader.Decode(written);
+            return name.Trim().Length == name.Length && records.Contains(name);
         }
 
         /// <summary>
@@ -108,6 +158,26 @@ namespace GeometryHelper.Dxf
             return given ? read.Written() : null;
         }
 
+        // The names of the external references the drawing holds, those laid over among them (a BLOCK with 4 or 8 in 70).
+        private HashSet<string> References()
+        {
+            var references = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (Record block in Find("BLOCKS")?.Records ?? new List<Record>())
+            {
+                if (
+                    block.Type == "BLOCK"
+                    && int.TryParse(block.Groups.Find(g => g.Code == 70).Value?.Trim(), out int flags)
+                    && (flags & (4 | 8)) != 0
+                )
+                {
+                    references.Add(DxfReader.NameOf(block.Groups.Find(g => g.Code == 2).Value ?? string.Empty));
+                }
+            }
+
+            return references;
+        }
+
         // A record of R12 for each layer extended data names and the table of layers lacks.
         private bool AddNamedLayersOfR12()
         {
@@ -123,12 +193,27 @@ namespace GeometryHelper.Dxf
             }
 
             var lacking = new List<string>();
+            HashSet<string> references = References();
+            bool pointed = false;
 
             foreach (Record record in _sections.SelectMany(s => s.Records))
             {
-                foreach (Group group in record.Groups)
+                for (int i = 0; i < record.Groups.Count; i++)
                 {
-                    if (group.Code == 1003 && group.Value.Length > 0 && held.Add(group.Value))
+                    Group group = record.Groups[i];
+
+                    if (group.Code != 1003 || group.Value.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    // A name AutoCAD refuses gets no record: the data names layer 0 instead.
+                    if (!HasRecord(held, group.Value) && RefusedName("LAYER", group.Value, references.Contains))
+                    {
+                        record.Groups[i] = new Group(1003, "0");
+                        pointed = true;
+                    }
+                    else if (held.Add(group.Value))
                     {
                         lacking.Add(group.Value);
                     }
@@ -137,7 +222,7 @@ namespace GeometryHelper.Dxf
 
             if (lacking.Count == 0)
             {
-                return false;
+                return pointed;
             }
 
             if (tables == null)
@@ -267,6 +352,9 @@ namespace GeometryHelper.Dxf
             // Whether anything was put into the drawing.
             private bool _changed;
 
+            // The named object dictionary of the drawing where entries of it named no object.
+            private Record _repaired;
+
             // The handles the records of the drawing have, and the block record handles its records name, by the block.
             private readonly HashSet<string> _taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             private readonly Dictionary<string, string> _owners = new Dictionary<string, string>(
@@ -283,14 +371,19 @@ namespace GeometryHelper.Dxf
 
                 foreach (Record record in _from._sections.Where(s => s.Name != "HEADER").SelectMany(s => s.Records))
                 {
-                    if (HandleOf(record) is string own && Hex(own, out ulong handle))
+                    if (
+                        HandleOf(record) is string own
+                        && Hex(own, out ulong handle)
+                        && handle <= Dwg.DwgFileWriter.LastHandle
+                    )
                     {
                         top = Math.Max(top, handle);
                     }
                 }
 
                 Section header = _from.Find("HEADER") ?? Ensure("HEADER");
-                NumberHandles(header);
+                // A handle no seed can lie past is left as it is, and the new ones go on from the others.
+                NumberHandles(header, true);
                 _next = Math.Max(_next, firstFree == 0 ? 0 : firstFree - 1);
                 ShiftSkeleton();
 
@@ -331,8 +424,18 @@ namespace GeometryHelper.Dxf
                 Link(objects, tables["BLOCK_RECORD"], skeletonModel, skeletonPaper);
                 Store(tables);
 
+                // With the objects lost, what named them names nothing.
+                if (objects.Count > 0 || _repaired != null)
+                {
+                    DropDangling();
+                }
+
                 Record seed = header.Records.Find(r => r.Groups[0].Value == "$HANDSEED" && r.Groups.Count > 1);
-                bool low = seed == null || !Hex(seed.Groups[1].Value, out ulong given) || given <= top;
+                bool low =
+                    seed == null
+                    || !Hex(seed.Groups[1].Value, out ulong given)
+                    || given <= top
+                    || given > Dwg.DwgFileWriter.LastHandle;
 
                 if (!_changed && !low)
                 {
@@ -352,6 +455,72 @@ namespace GeometryHelper.Dxf
                 }
 
                 return true;
+            }
+
+            // The links to what the drawing no longer holds taken out: an extension dictionary, and the data (ACDSDATA) kept of
+            // a lost object. AutoCAD 2021 discards a file whose data names an object that is not there, and AUDITs one with
+            // links to lost dictionaries with 130 errors. A reactor that names nothing is read with none, and stays.
+            private void DropDangling()
+            {
+                var held = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (Record record in _from._sections.Where(s => s.Name != "HEADER").SelectMany(s => s.Records))
+                {
+                    if (HandleOf(record) is string handle)
+                    {
+                        held.Add(handle);
+                    }
+                }
+
+                bool Lost(Group group) => group.Value.Trim() != "0" && !held.Contains(group.Value.Trim());
+
+                foreach (Section section in _from._sections.Where(s => s.Name != "HEADER" && s.Name != "CLASSES"))
+                {
+                    if (section.Name == "ACDSDATA")
+                    {
+                        _changed |=
+                            section.Records.RemoveAll(r =>
+                                r.Type == "ACDSRECORD" && r.Groups.Exists(g => g.Code == 320 && Lost(g))
+                            ) > 0;
+                        continue;
+                    }
+
+                    foreach (Record record in section.Records)
+                    {
+                        for (int i = 1; i < record.Groups.Count; i++)
+                        {
+                            Group open = record.Groups[i];
+
+                            if (open.Code != 102 || open.Value != "{ACAD_XDICTIONARY")
+                            {
+                                continue;
+                            }
+
+                            int end = record.Groups.FindIndex(i + 1, g => g.Code == 102);
+
+                            if (end < 0)
+                            {
+                                break;
+                            }
+
+                            for (int at = end - 1; at > i; at--)
+                            {
+                                if (Lost(record.Groups[at]))
+                                {
+                                    record.Groups.RemoveAt(at);
+                                    _changed = true;
+                                    end--;
+                                }
+                            }
+
+                            if (end == i + 1)
+                            {
+                                record.Groups.RemoveRange(i, 2);
+                                i--;
+                            }
+                        }
+                    }
+                }
             }
 
             // The handle each block record is named by where it is missing: the owner of its BLOCK, or of the layout of its
@@ -448,6 +617,21 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // AutoCAD 2021 discards a file with the handle of a table before its name.
+            private void NamedFirst(Record head)
+            {
+                int name = head.Groups.FindIndex(g => g.Code == 2);
+                int handle = head.Groups.FindIndex(g => g.Code == HandleCode(head));
+
+                if (handle >= 0 && handle < name)
+                {
+                    Group given = head.Groups[handle];
+                    head.Groups.RemoveAt(handle);
+                    head.Groups.Insert(name, given);
+                    _changed = true;
+                }
+            }
+
             // Gives the head of a table without them the subclass markers of R13 on.
             private void MarkTable(Record head, string table)
             {
@@ -471,7 +655,12 @@ namespace GeometryHelper.Dxf
             // Puts a group into a record before its extended data.
             private void Append(Record record, int code, string value)
             {
-                record.Groups.Insert(DataStart(record), new Group(code, value));
+                // A dictionary of thousands of entries is not looked through for where its extended data begins at each one.
+                int end = record.Groups.Count;
+                record.Groups.Insert(
+                    record.Groups[end - 1].Code < 1000 ? end : DataStart(record),
+                    new Group(code, value)
+                );
                 _changed = true;
             }
 
@@ -496,11 +685,18 @@ namespace GeometryHelper.Dxf
                 var made = new List<Record>();
                 Record root = section.Records.Find(r => r.Type == "DICTIONARY");
 
-                // The named object dictionary is owned by nothing: a first dictionary something owns is one it named, which
-                // was left when it was lost.
+                // The named object dictionary is owned by nothing and stands first: a first dictionary something owns is one it
+                // named, and it itself may stand further on, else it was lost.
                 if (root != null && DxfVersionConverter.OwnerOf(root) is string above && above != "0")
                 {
-                    root = null;
+                    root = section.Records.Find(r => r.Type == "DICTIONARY" && DxfVersionConverter.OwnerOf(r) == "0");
+
+                    if (root != null)
+                    {
+                        section.Records.Remove(root);
+                        section.Records.Insert(0, root);
+                        _changed = true;
+                    }
                 }
 
                 string placeholder = plot == null ? null : HandleOf(plot);
@@ -512,6 +708,26 @@ namespace GeometryHelper.Dxf
                     _changed = true;
                     _plotStyle = placeholder;
                     return made;
+                }
+
+                // A dictionary of AutoCAD's own that the root names and is not there is taken out, and what it listed is taken
+                // in again. Any other entry is the drawing's own.
+                var there = new HashSet<string>(
+                    section.Records.Select(HandleOf).Where(h => h != null),
+                    StringComparer.OrdinalIgnoreCase
+                );
+
+                foreach ((string name, string handle) in Entries(root).ToList())
+                {
+                    if (there.Contains(handle) || !Array.Exists(Listed, l => l.Key == name))
+                    {
+                        continue;
+                    }
+
+                    int at = root.Groups.FindIndex(g => (g.Code == 350 || g.Code == 360) && g.Value.Trim() == handle);
+                    root.Groups.RemoveRange(at - 1, 2);
+                    _repaired = root;
+                    _changed = true;
                 }
 
                 Record held = section.Records.Find(r => r.Type == "ACDBPLACEHOLDER" && HandleOf(r) != null);
@@ -562,7 +778,7 @@ namespace GeometryHelper.Dxf
             // left, else under its own. A layout of the empty drawing goes where one of the drawing has its name or its block.
             private void TakeIn(List<Record> made, string skeletonModel, string skeletonPaper)
             {
-                Record root = made.Find(r => r.Type == "DICTIONARY");
+                Record root = made.Find(r => r.Type == "DICTIONARY") ?? _repaired;
 
                 if (root == null)
                 {
@@ -627,6 +843,10 @@ namespace GeometryHelper.Dxf
 
                     Record list = Listing(made, root, key);
                     string owner = HandleOf(list);
+                    var used = new HashSet<string>(
+                        Entries(list).Select(entry => entry.Name),
+                        StringComparer.OrdinalIgnoreCase
+                    );
 
                     foreach (Record record in lost)
                     {
@@ -639,10 +859,13 @@ namespace GeometryHelper.Dxf
 
                         if (type == "LAYOUT")
                         {
-                            DropLayout(made, list, name, BlockOfLayout(record), skeletonModel, skeletonPaper);
+                            used.Remove(
+                                DropLayout(made, list, name, BlockOfLayout(record), skeletonModel, skeletonPaper)
+                                    ?? string.Empty
+                            );
                         }
 
-                        while (string.IsNullOrEmpty(name) || Entries(list).Any(entry => Same(entry.Name, name)))
+                        while (string.IsNullOrEmpty(name) || !used.Add(name))
                         {
                             name = "*A" + (++anonymous).ToString(CultureInfo.InvariantCulture);
                         }
@@ -690,7 +913,7 @@ namespace GeometryHelper.Dxf
 
                 if (held != null)
                 {
-                    return made.Find(r => Same(HandleOf(r), held));
+                    return _from.Find("OBJECTS").Records.Find(r => Same(HandleOf(r), held));
                 }
 
                 var list = new Record();
@@ -727,8 +950,8 @@ namespace GeometryHelper.Dxf
                 return from < 0 ? null : layout.Groups.Skip(from).FirstOrDefault(g => g.Code == 330).Value?.Trim();
             }
 
-            // Takes out the layout of the empty drawing that one of the drawing stands for.
-            private void DropLayout(
+            // Takes out the layout of the empty drawing that one of the drawing stands for; the name it was listed by, or null.
+            private string DropLayout(
                 List<Record> made,
                 Record list,
                 string name,
@@ -748,18 +971,21 @@ namespace GeometryHelper.Dxf
 
                 if (layout == null)
                 {
-                    return;
+                    return null;
                 }
 
                 int at = list.Groups.FindIndex(g => g.Code == 350 && g.Value == HandleOf(layout));
+                string listed = null;
 
                 if (at > 0)
                 {
+                    listed = list.Groups[at - 1].Value;
                     list.Groups.RemoveRange(at - 1, 2);
                 }
 
                 made.Remove(layout);
                 _from.Find("OBJECTS").Records.Remove(layout);
+                return listed;
             }
 
             // Names the new owner where a record named the one it had, as its owner and its reactor.
@@ -815,6 +1041,7 @@ namespace GeometryHelper.Dxf
                     }
 
                     Handled(records[0]);
+                    NamedFirst(records[0]);
                     MarkTable(records[0], table);
                 }
 
@@ -964,6 +1191,17 @@ namespace GeometryHelper.Dxf
                     .SelectMany(s => s.Records)
                     .Concat(tables.Values.SelectMany(t => t));
 
+                HashSet<string> references = _from.References();
+
+                // The names each table has a record of: a record that is there is the file's own, and so is what names it.
+                foreach (string table in new[] { "APPID", "LTYPE", "STYLE", "LAYER", "DIMSTYLE" })
+                {
+                    _names[table] = new HashSet<string>(
+                        tables[table].Skip(1).Select(NameOf),
+                        StringComparer.OrdinalIgnoreCase
+                    );
+                }
+
                 foreach (Record record in records)
                 {
                     int data = DataStart(record);
@@ -973,38 +1211,77 @@ namespace GeometryHelper.Dxf
                     for (int i = 1; i < record.Groups.Count; i++)
                     {
                         Group group = record.Groups[i];
+                        string table = null;
+                        string instead = null;
 
                         switch (group.Code)
                         {
                             case 1001:
-                                named["APPID"].Add(group.Value);
+                                table = "APPID";
                                 break;
                             case 1003:
-                                named["LAYER"].Add(group.Value);
+                                table = "LAYER";
+                                instead = "0";
                                 break;
                             case 8 when i < data && type != "VPORT":
-                                named["LAYER"].Add(group.Value);
+                                table = "LAYER";
+                                instead = "0";
                                 break;
                             case 6 when i < data && (entity || type == "LAYER"):
-                                named["LTYPE"].Add(group.Value);
+                                table = "LTYPE";
+                                instead = type == "LAYER" ? "Continuous" : "ByLayer";
                                 break;
                             case 7
                                 when i < data
                                     && (type == "TEXT" || type == "ATTRIB" || type == "ATTDEF" || type == "MTEXT"):
-                                named["STYLE"].Add(group.Value);
+                                table = "STYLE";
+                                instead = "Standard";
                                 break;
                             case 3 when i < data && (type == "DIMENSION" || type == "LEADER" || type == "TOLERANCE"):
-                                named["DIMSTYLE"].Add(group.Value);
+                                table = "DIMSTYLE";
+                                instead = "Standard";
                                 break;
                         }
+
+                        if (table == null)
+                        {
+                            continue;
+                        }
+
+                        if (
+                            HasRecord(_names[table], group.Value)
+                            || !RefusedName(table, group.Value, references.Contains)
+                        )
+                        {
+                            named[table].Add(group.Value);
+                            continue;
+                        }
+
+                        _changed = true;
+
+                        if (instead != null)
+                        {
+                            record.Groups[i] = new Group(group.Code, instead);
+                            named[table].Add(instead);
+                            continue;
+                        }
+
+                        // The data of an application AutoCAD does not take the name of goes with it.
+                        do
+                        {
+                            record.Groups.RemoveAt(i);
+                        } while (
+                            i < record.Groups.Count && record.Groups[i].Code >= 1000 && record.Groups[i].Code != 1001
+                        );
+
+                        i--;
                     }
                 }
 
                 foreach (string table in new[] { "APPID", "LTYPE", "STYLE", "LAYER", "DIMSTYLE" })
                 {
                     List<Record> held = tables[table];
-                    var names = new HashSet<string>(held.Skip(1).Select(NameOf), StringComparer.OrdinalIgnoreCase);
-                    _names[table] = names;
+                    HashSet<string> names = _names[table];
                     string owner = HandleOf(held[0]);
 
                     foreach (string name in named[table])
@@ -1014,6 +1291,7 @@ namespace GeometryHelper.Dxf
                         if (
                             plain.Length == 0
                             || (table == "LTYPE" && (Same(plain, "ByLayer") || Same(plain, "ByBlock")))
+                            || plain.IndexOf('|') >= 0
                             || !names.Add(plain)
                         )
                         {
@@ -1059,13 +1337,26 @@ namespace GeometryHelper.Dxf
                 string block = null;
                 bool paper = false;
 
+                // The block record of each name, the first of one given twice: a drawing may hold tens of thousands.
+                var named = new Dictionary<string, Record>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (Record record in records.Where(r => r.Type != "TABLE"))
+                {
+                    string name = NameOf(record);
+
+                    if (!named.ContainsKey(name))
+                    {
+                        named.Add(name, record);
+                    }
+                }
+
                 foreach (Record source in section.Records)
                 {
                     if (source.Type == "BLOCK")
                     {
                         string name = NameOf(source);
 
-                        if (Named(records, name) == null)
+                        if (!named.TryGetValue(name, out Record holder))
                         {
                             Record record = BlockRecord(
                                 Skeleton("BLOCK_RECORD", "*Model_Space"),
@@ -1075,11 +1366,13 @@ namespace GeometryHelper.Dxf
                             );
                             Set(record, 340, "0");
                             records.Add(record);
+                            named.Add(name, record);
+                            holder = record;
                             _changed = true;
                         }
 
                         defined.Add(name);
-                        block = HandleOfName(records, name);
+                        block = HandleOf(holder);
                         paper = IsSpace(name, "PAPER_SPACE");
                         _blocks[name] = block;
                         head = source;

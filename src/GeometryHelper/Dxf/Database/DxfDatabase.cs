@@ -479,7 +479,7 @@ namespace GeometryHelper.Dxf
             {
                 filterSkipped = target != DxfVersions.R12 && File.HasSkippedHandles;
 
-                if (target != DxfVersions.R12 && Whole() != null)
+                if (Whole() != null && !_seedAlone)
                 {
                     said = new[] { WholeSaid };
                 }
@@ -496,7 +496,7 @@ namespace GeometryHelper.Dxf
 
             var told = new List<string>();
 
-            if (target != DxfVersions.R12 && Whole() != null)
+            if (Whole() != null && !_seedAlone)
             {
                 told.Add(WholeSaid);
             }

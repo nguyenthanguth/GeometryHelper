@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 
 namespace GeometryHelper.Dxf
 {
@@ -20,10 +21,6 @@ namespace GeometryHelper.Dxf
             ("DIMSTYLE", new string[0]),
             ("BLOCK_RECORD", new[] { "*Model_Space", "*Paper_Space" }),
         };
-
-        // How many handles from $HANDSEED on AutoCAD 2021 may take for itself before it reads the record that has one: 3 in
-        // the drawings the library makes, up to 12 in one AutoCAD wrote. A record with such a handle is "already in use".
-        private const int TakenFromSeed = 16;
 
         /// <summary>Whether a record names an owner: a 330 other than 0, those of its reactors aside.</summary>
         private bool IsOwned(Rec record)
@@ -101,7 +98,11 @@ namespace GeometryHelper.Dxf
                 return AutoCadLacks.Refused;
             }
 
-            AutoCadLacks lacks = next == 0 || TakesHandleFrom(next) ? AutoCadLacks.Seed : AutoCadLacks.Nothing;
+            // A handle at or past $HANDSEED may be one AutoCAD takes for itself.
+            AutoCadLacks lacks =
+                next == 0 || next > Dwg.DwgFileWriter.LastHandle || GreatestHandle() >= next
+                    ? AutoCadLacks.Seed
+                    : AutoCadLacks.Nothing;
 
             // R2000 brought the plot styles; AutoCAD opens a file without their dictionary, and AUDIT finds that of every
             // layer invalid.
@@ -115,6 +116,12 @@ namespace GeometryHelper.Dxf
             if (IsOwned(root))
             {
                 lacks |= AutoCadLacks.Tolerated;
+            }
+
+            // AutoCAD crashes on a dictionary of layouts that is named and not there.
+            if (Entry(root, "ACAD_LAYOUT") is string layouts && !HoldsObject(layouts))
+            {
+                return AutoCadLacks.Refused;
             }
 
             var names = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
@@ -148,6 +155,7 @@ namespace GeometryHelper.Dxf
             }
 
             var blocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var references = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             foreach (Section section in _sections)
             {
@@ -160,7 +168,15 @@ namespace GeometryHelper.Dxf
                 {
                     if (record.Type == "BLOCK")
                     {
-                        blocks.Add(DxfReader.NameOf(Record(record).Text(2) ?? string.Empty));
+                        DxfReader.Record block = Record(record);
+                        string name = DxfReader.NameOf(block.Text(2) ?? string.Empty);
+                        blocks.Add(name);
+
+                        // An external reference, or one laid over (70 with 4 or 8).
+                        if (int.TryParse(block.Text(70)?.Trim(), out int flags) && (flags & (4 | 8)) != 0)
+                        {
+                            references.Add(name);
+                        }
                     }
                 }
             }
@@ -172,6 +188,18 @@ namespace GeometryHelper.Dxf
             )
             {
                 return AutoCadLacks.Refused;
+            }
+
+            // A name with a record is the file's own, and is not judged: what a reference since bound or lost has left.
+            foreach ((string table, string word) in _walkedSuspects)
+            {
+                if (
+                    !DxfVersionConverter.HasRecord(names[table], word)
+                    && DxfVersionConverter.RefusedName(table, word, references.Contains)
+                )
+                {
+                    return AutoCadLacks.Refused;
+                }
             }
 
             // What AutoCAD makes itself, or reads without a record: the layer of an entity, ByLayer, ByBlock and Continuous,
@@ -196,13 +224,16 @@ namespace GeometryHelper.Dxf
             return lacks;
         }
 
-        // Whether a record has one of the first handles from $HANDSEED on, which AutoCAD takes for itself.
-        private bool TakesHandleFrom(ulong seed)
+        // The greatest handle of a record that a seed can lie past: AutoCAD 2021 crashes on a $HANDSEED of
+        // FFFFFFFFFFFFFFFF, so one beyond the last handle a drawing can have reached is passed over.
+        private ulong GreatestHandle()
         {
-            if (_walkedHandle < seed)
+            if (_walkedHandle <= Dwg.DwgFileWriter.LastHandle)
             {
-                return false;
+                return _walkedHandle;
             }
+
+            ulong greatest = 0;
 
             foreach (Section section in _sections)
             {
@@ -214,17 +245,43 @@ namespace GeometryHelper.Dxf
                     if (
                         text != null
                         && TryHex(text.Trim(), out ulong handle)
-                        && handle >= seed
-                        && handle - seed < TakenFromSeed
+                        && handle > greatest
+                        && handle <= Dwg.DwgFileWriter.LastHandle
                     )
                     {
-                        return true;
+                        greatest = handle;
                     }
                 }
             }
 
-            return false;
+            return greatest;
         }
+
+        /// <summary>
+        /// The <c>$HANDSEED</c> of a file whose own is not past its handles: past the greatest handle of a record, that a
+        /// group points to or that was given since.
+        /// </summary>
+        internal ulong SeedPastHandles()
+        {
+            ulong seed = GreatestHandle() + 1;
+
+            if (_walkedPointed <= Dwg.DwgFileWriter.LastHandle)
+            {
+                seed = Math.Max(seed, _walkedPointed + 1);
+            }
+
+            ulong free = FirstFreeHandle();
+            return free <= Dwg.DwgFileWriter.LastHandle ? Math.Max(seed, free) : seed;
+        }
+
+        // Whether a record of the OBJECTS section has the handle.
+        private bool HoldsObject(string handle) =>
+            _sections
+                .Where(section => section.Name == "OBJECTS")
+                .SelectMany(section => Inside(section))
+                .Any(record =>
+                    string.Equals(Record(record).Text(5)?.Trim(), handle, StringComparison.OrdinalIgnoreCase)
+                );
 
         /// <summary>
         /// Whether the records of a file of R12 say that AutoCAD 2021 refuses it: a viewport without the view data of ACAD
@@ -284,9 +341,54 @@ namespace GeometryHelper.Dxf
             bool Is(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Whether a block record has the group 281 R2007 brought it.</summary>
-        internal bool HasBlockRecordsOf2007() =>
-            TableRecords("BLOCK_RECORD").Exists(record => Record(record).Text(281) != null);
+        /// <summary>
+        /// The version a file that names none is completed as, from what it holds, AutoCAD 2021 having been measured with
+        /// the drawings of R2000 to R2018 without their HEADER: R2013 for the data section (ACDSDATA) R2013 brought; R2000
+        /// where the classes have no count of their instances (91), which R2004 brought; R2004 for letters written as before
+        /// R2007, <c>\U+</c> escapes or bytes of a code page that are not UTF-8; else R2010.
+        /// </summary>
+        internal int VersionOfWhatItHolds()
+        {
+            if (HasSection("ACDSDATA"))
+            {
+                return 1027;
+            }
+
+            List<Rec> classes = _sections
+                .Where(section => section.Name == "CLASSES")
+                .SelectMany(section => Inside(section))
+                .Where(record => record.Type == "CLASS")
+                .ToList();
+
+            if (classes.Count > 0 && classes.TrueForAll(record => Record(record).Text(91) == null))
+            {
+                return 1015;
+            }
+
+            bool beyond = false;
+            bool escaped = false;
+
+            for (int i = 0; i < _length; i++)
+            {
+                beyond |= _bytes[i] >= 0x80;
+                escaped |= _bytes[i] == '\\' && i + 2 < _length && _bytes[i + 1] == 'U' && _bytes[i + 2] == '+';
+            }
+
+            if (beyond)
+            {
+                try
+                {
+                    new UTF8Encoding(false, true).GetCharCount(_bytes, 0, _length);
+                    return 1024;
+                }
+                catch (DecoderFallbackException)
+                {
+                    return 1018;
+                }
+            }
+
+            return escaped ? 1018 : 1024;
+        }
 
         /// <summary>The first handle no record of the file has and no group points to, at least <c>$HANDSEED</c>.</summary>
         internal ulong FirstFreeHandle()
@@ -305,7 +407,7 @@ namespace GeometryHelper.Dxf
         // It opens the file as it is.
         Tolerated = 1,
 
-        // It may find a handle in use; $HANDSEED written higher mends that.
+        // It may find a handle in use; $HANDSEED written past the handles mends that.
         Seed = 2,
 
         // It discards the file, or crashes.
