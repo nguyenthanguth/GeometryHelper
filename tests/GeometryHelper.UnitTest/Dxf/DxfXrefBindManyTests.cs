@@ -93,6 +93,33 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.DoesNotContain("comp|", host.ToText(), StringComparison.Ordinal);
         }
 
+        // AutoCAD 2021 refuses a layer name with a star after its first letter (`Invalid symbol table record name`).
+        [Fact]
+        public void ALayerAutoCadNamesItself_KeepsItsNameInABind()
+        {
+            var made = new DxfDatabase("AC1032");
+            made.LayerTable.Add(new DxfLayerTableRecord { Name = "BACKUPS" });
+            made.LayerTable.Add(new DxfLayerTableRecord { Name = "WALL" });
+            made.ModelSpace.AppendEntity(
+                new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0)) { Layer = "BACKUPS" }
+            );
+            made.ModelSpace.AppendEntity(
+                new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0)) { Layer = "WALL" }
+            );
+            DxfDatabase referenced = DxfDatabase.Parse(made.ToText().Replace("BACKUPS", "*ADSK_ASSOC_ENTITY_BACKUPS"));
+            var host = new DxfDatabase("AC1032");
+            DxfBlockTableRecord x = host.AttachXref("surf.dxf", "surf");
+
+            host.BindXref(x, referenced, false);
+
+            Assert.Equal(
+                new[] { "*ADSK_ASSOC_ENTITY_BACKUPS", "surf$0$WALL" },
+                x.Select(e => e.Layer).OrderBy(n => n, StringComparer.Ordinal)
+            );
+            Assert.True(host.LayerTable.Has("*ADSK_ASSOC_ENTITY_BACKUPS"));
+            Assert.DoesNotContain("$*", host.ToText(), StringComparison.Ordinal);
+        }
+
         [Fact]
         public void ABoundReferenceOf300BlocksAnd20Styles_IsBoundInUnderThreeSeconds()
         {

@@ -477,7 +477,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Renames the records of a copy of a drawing referenced as binding names them: <c>GRID$0$WALL</c> for its layer WALL,
         /// the number raised past a name this drawing or the copy has; layer 0, Defpoints, ByBlock, ByLayer, Continuous, the
-        /// records of its own references and its blocks AutoCAD names itself keep theirs. Each new name is kept by table.
+        /// records of its own references and the blocks and layers AutoCAD names itself (<c>*ADSK_ASSOC_ENTITY_BACKUPS</c>, the
+        /// star of which it takes at the front of a name alone) keep theirs. Each new name is kept by table.
         /// </summary>
         private void RenameBound(
             DxfDatabase source,
@@ -494,6 +495,7 @@ namespace GeometryHelper.Dxf
                     && layer.Name.Length > 0
                     && layer.Name != "0"
                     && !string.Equals(layer.Name, "Defpoints", StringComparison.OrdinalIgnoreCase)
+                    && !layer.Name.StartsWith("*", StringComparison.Ordinal)
                 )
                 {
                     layers.Add(layer);
