@@ -269,7 +269,7 @@ namespace GeometryHelper.Dxf
                             + " is not one.",
                         nameof(value)
                     );
-                lookup.Choose(label, values, labels, dynamic.Name);
+                lookup.Choose(label, values, labels, ref state, dynamic.Name);
             }
             else if (asked is Linear linear)
             {
@@ -416,7 +416,7 @@ namespace GeometryHelper.Dxf
             {
                 if (lookup == null || other.Table != lookup.Table || other.Table.HasInputs)
                 {
-                    other.Table.Relabel(values, labels);
+                    other.Table.Relabel(values, labels, state);
                 }
             }
 
@@ -2329,7 +2329,7 @@ namespace GeometryHelper.Dxf
                 {
                     if (copyOf.TryGetValue(handle, out DxfEntity copy))
                     {
-                        copy.Visible = shown.Shown.Contains(handle);
+                        copy.Visible = shown.Shown.Contains(handle) && !DxfBlockVisibility.IsConstruction(copy);
                     }
                 }
             }
@@ -3217,7 +3217,9 @@ namespace GeometryHelper.Dxf
                 groups.Add(
                     new KeyValuePair<int, string>(
                         1,
-                        labels.TryGetValue(lookup.Id, out string label) ? label : lookup.Table.Label(lookup.Id, values)
+                        labels.TryGetValue(lookup.Id, out string label)
+                            ? label
+                            : lookup.Table.Label(lookup.Id, values, state)
                     )
                 );
                 written.Add(new KeyValuePair<string, List<KeyValuePair<int, string>>>(lookup.Id, groups));
@@ -3517,6 +3519,9 @@ namespace GeometryHelper.Dxf
                         dimensional.Dimension = block.Constraints?.DimensionOf(parameter.Handle);
                     }
                 }
+
+                // A parameter no lookup action is added to does nothing, and saves no value.
+                block.Lookups.RemoveAll(l => !tables.Exists(t => t.Key == l.Action));
 
                 foreach (Looked lookup in block.Lookups)
                 {
@@ -5463,8 +5468,9 @@ namespace GeometryHelper.Dxf
                 string label,
                 Dictionary<string, double[]> values,
                 Dictionary<string, string> labels,
+                ref string state,
                 string block
-            ) => Table.Choose(this, label, values, labels, block);
+            ) => Table.Choose(this, label, values, labels, ref state, block);
         }
 
         /// <summary>
@@ -5518,9 +5524,12 @@ namespace GeometryHelper.Dxf
                     Column column = table._columns[c];
                     Param parameter = block.Parameters.Find(p => p.Id == column.Node);
                     string connection = column.Connection;
+                    column.IsState = connection == "VisibilityState" && block.Visibility?.Id == column.Node;
                     bool known = column.LookedUp
                         ? connection == "lookupString" && block.Lookups.Exists(l => l.Id == column.Node)
-                        : ((parameter is Linear || parameter is Polar) && connection == "UpdatedDistance")
+                        : column.IsState
+                            || (parameter is Mirror && connection == "UpdatedFlip")
+                            || ((parameter is Linear || parameter is Polar) && connection == "UpdatedDistance")
                             || (parameter is Spot && (connection == "UpdatedX" || connection == "UpdatedY"))
                             || (
                                 parameter is Planar
@@ -5530,13 +5539,17 @@ namespace GeometryHelper.Dxf
 
                     if (
                         !known
-                        || (!column.LookedUp && table._rows.Exists(r => !DxfDynamicProperties.Number(r[c], out _)))
+                        || (
+                            !column.LookedUp
+                            && !column.IsState
+                            && table._rows.Exists(r => !DxfBlockLookupGridColumn.Numbers(r[c], out _))
+                        )
                     )
                     {
                         throw new NotSupportedException(
                             "A lookup table of the block "
                                 + name
-                                + " has a column the library does not work out: it works out inputs of a linear or a polar parameter's distance, a point parameter's x and y, an XY parameter's distances and a polar or a rotation parameter's angle, of numbers, and lookup parameters looked up."
+                                + " has a column the library does not work out: it works out inputs of a linear or a polar parameter's distance, a point parameter's x and y, an XY parameter's distances and a polar or a rotation parameter's angle, of numbers or lists of numbers, a flip and the visibility state, and lookup parameters looked up."
                         );
                     }
 
@@ -5558,7 +5571,7 @@ namespace GeometryHelper.Dxf
             /// round the circle, as AutoCAD 2021 read Custom at nought for a row of 2 pi (plugin D25b); else its column's label of
             /// no match.
             /// </summary>
-            internal string Label(string lookup, Dictionary<string, double[]> values)
+            internal string Label(string lookup, Dictionary<string, double[]> values, string state)
             {
                 int column = _columns.FindIndex(c => c.LookedUp && c.Node == lookup);
 
@@ -5573,13 +5586,17 @@ namespace GeometryHelper.Dxf
 
                     for (int c = 0; c < _columns.Count && all; c++)
                     {
-                        if (!_columns[c].LookedUp)
+                        if (_columns[c].IsState)
                         {
-                            DxfDynamicProperties.Number(row[c], out double cell);
-                            double now = values[_columns[c].Node][_columns[c].Part];
-                            all =
-                                Math.Abs(cell - now)
-                                <= (_columns[c].IsAngle ? Tolerance.Default.EqualVector : Tolerance.Default.EqualPoint);
+                            all = string.Equals(row[c], state, StringComparison.Ordinal);
+                        }
+                        else if (!_columns[c].LookedUp)
+                        {
+                            all = DxfBlockLookupGridColumn.Holds(
+                                row[c],
+                                values[_columns[c].Node][_columns[c].Part],
+                                _columns[c].IsAngle ? Tolerance.Default.EqualVector : Tolerance.Default.EqualPoint
+                            );
                         }
                     }
 
@@ -5596,13 +5613,13 @@ namespace GeometryHelper.Dxf
             internal bool HasInputs => _columns.Exists(c => !c.LookedUp);
 
             /// <summary>Gives each lookup of the table the label of the values given.</summary>
-            internal void Relabel(Dictionary<string, double[]> values, Dictionary<string, string> labels)
+            internal void Relabel(Dictionary<string, double[]> values, Dictionary<string, string> labels, string state)
             {
                 foreach (Column column in _columns)
                 {
                     if (column.LookedUp)
                     {
-                        labels[column.Node] = Label(column.Node, values);
+                        labels[column.Node] = Label(column.Node, values, state);
                     }
                 }
             }
@@ -5617,6 +5634,7 @@ namespace GeometryHelper.Dxf
                 string label,
                 Dictionary<string, double[]> values,
                 Dictionary<string, string> labels,
+                ref string state,
                 string block
             )
             {
@@ -5643,10 +5661,15 @@ namespace GeometryHelper.Dxf
                     {
                         labels[_columns[c].Node] = chosen[c];
                     }
+                    else if (_columns[c].IsState)
+                    {
+                        state = chosen[c];
+                    }
                     else
                     {
-                        DxfDynamicProperties.Number(chosen[c], out double cell);
-                        values[_columns[c].Node][_columns[c].Part] = _columns[c].IsAngle ? Normal(cell) : cell;
+                        // A list of numbers sets the first, as AutoCAD 2021 set 250 by a row of "250,200".
+                        DxfBlockLookupGridColumn.Numbers(chosen[c], out List<double> cells);
+                        values[_columns[c].Node][_columns[c].Part] = _columns[c].IsAngle ? Normal(cells[0]) : cells[0];
                     }
                 }
             }
@@ -5666,6 +5689,9 @@ namespace GeometryHelper.Dxf
 
                 /// <summary>Whether the column gives an angle (UpdatedAngle), in radians, matched within the vector tolerance.</summary>
                 internal bool IsAngle { get; set; }
+
+                /// <summary>Whether the column is the visibility state, its cells the states' names.</summary>
+                internal bool IsState { get; set; }
             }
         }
 

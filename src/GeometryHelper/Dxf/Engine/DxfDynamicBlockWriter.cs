@@ -14,7 +14,7 @@ namespace GeometryHelper.Dxf
     /// AcDbDynamicBlockRoundTripPurgePreventer), a tag of AcDbBlockRepETag on each entity of the block, the nodes of the graph
     /// with their edges, and the classes in the CLASSES section.
     /// </summary>
-    internal static class DxfDynamicBlockWriter
+    internal static partial class DxfDynamicBlockWriter
     {
         // The version of each node's object (98 and 99 of AcDbEvalExpr and AcDbBlockElement), as AutoCAD's files of R2010 hold it.
         private const string Major = "33";
@@ -910,28 +910,7 @@ namespace GeometryHelper.Dxf
             int p = graph.NextId;
             string element = graph.FreeName("Lookup");
             string table = graph.FreeName("Lookup");
-
-            DxfItem parameter = file.AddObject("BLOCKLOOKUPPARAMETER", null, b =>
-            {
-                Head(b, graph.Handle, p, element);
-                b.Group(100, "AcDbBlockParameter");
-                b.Group(280, "1");
-                b.Group(281, "0");
-                b.Group(100, "AcDbBlock1PtParameter");
-                Point(b, 1010, location);
-                b.Group(93, Int(p + 1));
-                b.Group(170, "0");
-                b.Group(171, "0");
-                b.Group(100, "AcDbBlockLookUpParameter");
-                b.Group(303, name);
-                b.Group(304, description);
-                b.Group(94, Int(p + 4));
-            });
-
-            Environ(parameter, location);
-            graph.Add(p, parameter.Handle);
-            GripOf(graph, "BLOCKLOOKUPGRIP", "AcDbBlockLookUpGrip", p + 1, "Grip", location, "0", null);
-            Components(graph, p, p + 1, "0.0", "Updated");
+            LookupNodes(graph, p, element, name, description, location, p + 4);
 
             DxfItem action = file.AddObject("BLOCKLOOKUPACTION", null, b =>
             {
@@ -961,9 +940,6 @@ namespace GeometryHelper.Dxf
             });
 
             graph.Add(p + 4, action.Handle);
-            graph.Link(p + 1, p, 1);
-            graph.Link(p, p + 2, 1);
-            graph.Link(p, p + 3, 1);
             var read = new List<int>();
             inputs.ForEach(i =>
             {
@@ -980,10 +956,6 @@ namespace GeometryHelper.Dxf
 
             graph.LinkPair(p + 4, p, 1);
             graph.Write();
-
-            file.AddClass("BLOCKLOOKUPPARAMETER", "AcDbBlockLookupParameter", 1153);
-            file.AddClass("BLOCKLOOKUPGRIP", "AcDbBlockLookupGrip", 1153);
-            file.AddClass("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr", 1153);
             file.AddClass("BLOCKLOOKUPACTION", "AcDbBlockLookupAction", 1153);
         }
 
@@ -1281,7 +1253,7 @@ namespace GeometryHelper.Dxf
             {
                 foreach (DxfEntity entity in block)
                 {
-                    if (!entity.Visible)
+                    if (!entity.Visible && !DxfBlockVisibility.IsConstruction(entity))
                     {
                         entity.Visible = true;
                     }
@@ -1420,7 +1392,7 @@ namespace GeometryHelper.Dxf
             int p = graph.NextId;
             string element = graph.FreeName("Visibility State");
             HashSet<string> first = Handles(states[0]);
-            governed.ForEach(e => e.Visible = first.Contains(e.Handle));
+            governed.ForEach(e => e.Visible = first.Contains(e.Handle) && !DxfBlockVisibility.IsConstruction(e));
 
             DxfItem parameter = file.AddObject("BLOCKVISIBILITYPARAMETER", null, b =>
             {
@@ -2572,6 +2544,38 @@ namespace GeometryHelper.Dxf
                 return at < 0 ? null : _handles[at];
             }
 
+            /// <summary>The ids of the graph's nodes.</summary>
+            internal IEnumerable<int> Ids => _nodes.ConvertAll(n => n[1]);
+
+            /// <summary>Gives the nodes copied the edges among the nodes they are copies of, by ids.</summary>
+            internal void CopyEdges(Dictionary<int, int> copies)
+            {
+                int count = _edges.Count;
+                var made = new Dictionary<int, int>();
+
+                for (int k = 0; k < count; k++)
+                {
+                    int[] edge = _edges[k];
+
+                    if (
+                        copies.TryGetValue(_nodes[edge[2]][1], out int from)
+                        && copies.TryGetValue(_nodes[edge[3]][1], out int to)
+                    )
+                    {
+                        made[k] = _edges.Count;
+                        Link(from, to, edge[1]);
+                        _edges[_edges.Count - 1][0] = edge[0];
+                        _edges[_edges.Count - 1][4] = edge[4];
+                    }
+                }
+
+                foreach (int copy in made.Values)
+                {
+                    int pair = _edges[copy][4];
+                    _edges[copy][4] = pair >= 0 && made.TryGetValue(pair, out int moved) ? moved : -1;
+                }
+            }
+
             /// <summary>The number of nodes the graph holds.</summary>
             internal int Count => _nodes.Count;
 
@@ -2685,6 +2689,42 @@ namespace GeometryHelper.Dxf
                 int b = _nodes.FindIndex(n => n[1] == to);
                 _edges.Add(new[] { 4, kind, a, b, k + 1 });
                 _edges.Add(new[] { 4, kind, b, a, k });
+            }
+
+            /// <summary>
+            /// The edges of a lookup action to the parameters its table reads and to those it gives, by their ids, made anew as
+            /// <see cref="LinkPair"/> makes them: the inputs' first, each of as many connections as the table reads of it. The
+            /// edges are left as they are where they say the same already.
+            /// </summary>
+            internal void Relink(int action, List<KeyValuePair<int, int>> inputs, List<int> outputs)
+            {
+                int at = _nodes.FindIndex(n => n[1] == action);
+                Func<int, int> place = id => _nodes.FindIndex(n => n[1] == id);
+                var wanted = new List<string>();
+                inputs.ForEach(i =>
+                {
+                    wanted.Add(place(i.Key) + " " + at + " " + i.Value);
+                    wanted.Add(at + " " + place(i.Key) + " " + i.Value);
+                });
+                outputs.ForEach(o =>
+                {
+                    wanted.Add(at + " " + place(o) + " 1");
+                    wanted.Add(place(o) + " " + at + " 1");
+                });
+                List<string> now = _edges
+                    .FindAll(e => e[2] == at || e[3] == at)
+                    .ConvertAll(e => e[2] + " " + e[3] + " " + e[1]);
+                now.Sort(StringComparer.Ordinal);
+                wanted.Sort(StringComparer.Ordinal);
+
+                if (string.Join(";", now) == string.Join(";", wanted))
+                {
+                    return;
+                }
+
+                Unlink(edge => edge[2] == at || edge[3] == at);
+                inputs.ForEach(i => LinkPair(i.Key, action, i.Value));
+                outputs.ForEach(o => LinkPair(action, o, 1));
             }
 
             /// <summary>Reads the nodes and edges the record holds, and the names of the elements of its nodes.</summary>

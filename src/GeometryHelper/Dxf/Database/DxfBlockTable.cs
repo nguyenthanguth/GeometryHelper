@@ -2844,6 +2844,25 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Makes the block dynamic, where it is not, and gives it a lookup parameter with no lookup action, as AutoCAD's
+        /// BPARAMETER leaves it: an INSERT shows no property of it until an action is added.
+        /// </summary>
+        /// <param name="name">The label of the parameter, the name its property will have, as Size.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="location">Where the parameter's grip stands, in the block's coordinates.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the name is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the name is empty, the name or the description holds a line break, or
+        /// a coordinate of the location is not a finite number. Nothing is written then.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be dynamic, as <see cref="AddLinearParameter"/> says.</exception>
+        public void AddLookupParameter(string name, string description, GeoPoint3 location)
+        {
+            description = Labelled(name, description);
+            Placed(location, nameof(location));
+            Dynamic("be given a parameter");
+            DxfDynamicBlockWriter.AddLookupAlone(this, name.Trim(), description, location);
+        }
+
+        /// <summary>
         /// Makes the block dynamic, where it is not, and gives it a block properties table: rows of values, each setting several
         /// properties of the block's parameters and attributes at once, which each INSERT of the block shows as the dynamic
         /// property Block Table1, the index of its row, AutoCAD's Block Properties Table as its Block Editor makes one. Set to a

@@ -1,0 +1,434 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using GeometryHelper.Dwg;
+using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
+using Xunit;
+
+namespace GeometryHelper.UnitTest.Dxf
+{
+    /// <summary>
+    /// What AutoCAD's Block Editor edits of a dynamic block after it is made: a lookup parameter and its action added apart, the
+    /// lookup table written anew (lists, a flip and a visibility state as inputs, two looked-up columns), grips, construction
+    /// geometry under visibility states, elements moved and copied. The values set and read are AutoCAD 2021's, as it set the
+    /// library's files (accoreconsole, AUDIT 0, DXF and DWG).
+    /// </summary>
+    public class DxfDynamicBlockDf3Tests
+    {
+        private static DxfBlockElement Element(DxfBlockTableRecord block, DxfBlockElementKind kind) =>
+            DxfBlockAuthoring.Elements(block).First(e => e.Kind == kind);
+
+        private static DxfBlockElement Labelled(DxfBlockTableRecord block, string label) =>
+            DxfBlockAuthoring.Elements(block).First(e => e.Labels.Contains(label));
+
+        private static DxfBlockReference Insert(DxfDatabase db) => db.ModelSpace.OfType<DxfBlockReference>().First();
+
+        private static object Value(DxfDatabase db, string name) =>
+            Insert(db).DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == name).Value;
+
+        private static string Read(DxfDatabase db, params string[] names) =>
+            string.Join(" ", names.Select(n => Convert.ToString(Value(db, n), CultureInfo.InvariantCulture)));
+
+        private static string Set(DxfDatabase db, string name, object value, params string[] names)
+        {
+            Insert(db).DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == name).Value = value;
+            return Read(db, names);
+        }
+
+        private static DxfDatabase Panel(out DxfBlockTableRecord block)
+        {
+            var db = new DxfDatabase("AC1032");
+            block = new DxfBlockTableRecord { Name = "LK", Origin = new GeoPoint3(0, 0, 0) };
+            db.BlockTable.Add(block);
+            var right = new DxfLine(new GeoPoint3(100, 0, 0), new GeoPoint3(100, 50, 0));
+            var top = new DxfLine(new GeoPoint3(0, 50, 0), new GeoPoint3(100, 50, 0));
+            block.AppendEntity(right);
+            block.AppendEntity(top);
+            DxfBlockLinearParameter width = block.AddLinearParameter(
+                "Width",
+                null,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(100, 0, 0),
+                -20,
+                null
+            );
+            block.AddStretchAction(
+                width,
+                new GeoPoint2(90, -10),
+                new GeoPoint2(110, 60),
+                new DxfEntity[] { right, top }
+            );
+            DxfBlockLinearParameter height = block.AddLinearParameter(
+                "Height",
+                null,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(0, 50, 0),
+                20,
+                null
+            );
+            block.AddStretchAction(
+                height,
+                new GeoPoint2(-10, 40),
+                new GeoPoint2(110, 60),
+                new DxfEntity[] { right, top }
+            );
+            return db;
+        }
+
+        /// <summary>The panel with a lookup of two looked-up columns, Size (looking back) and Code (not), and lists of values.</summary>
+        private static DxfDatabase Lookups(out DxfBlockTableRecord block)
+        {
+            DxfDatabase db = Panel(out block);
+            block.AddLookupParameter("Size", "Size of the panel", new GeoPoint3(50, -40, 0));
+            block.AddLookupParameter("Code", null, new GeoPoint3(80, -40, 0));
+            DxfDynamicBlockWriter.AddLookupAction(Labelled(block, "Size"), new GeoPoint3(60, -50, 0));
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            List<DxfBlockLookupInput> inputs = DxfDynamicBlockWriter.LookupInputs(block);
+            grid.Columns.Insert(0, DxfBlockLookupGridColumn.Of(inputs.Single(i => i.Name == "Width")));
+            grid.Columns.Insert(1, DxfBlockLookupGridColumn.Of(inputs.Single(i => i.Name == "Height")));
+            DxfBlockLookupGridColumn code = DxfBlockLookupGridColumn.Lookup(Labelled(block, "Code"));
+            code.ReverseLookup = false;
+            code.Unmatched = "No code";
+            grid.Columns.Add(code);
+            grid.Columns[2].Unmatched = "Other size";
+            grid.Rows.Add(new[] { "100", "50", "Small", "A-1" });
+            grid.Rows.Add(new[] { "150,200", "80", "Mid", "B-2" });
+            grid.Rows.Add(new[] { "400,300", "90", "Large", "C-3" });
+            DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            return db;
+        }
+
+        [Fact]
+        public void ALookupParameterAlone_ShowsAnEmptyTextReadOnly_AndTakesItsActionLater()
+        {
+            DxfDatabase db = Panel(out DxfBlockTableRecord block);
+            block.AddLookupParameter("Spare", null, new GeoPoint3(50, -40, 0));
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+
+            DxfDynamicBlockReferenceProperty spare = Insert(db)
+                .DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Spare");
+            Assert.Equal(string.Empty, spare.Value);
+            Assert.True(spare.ReadOnly);
+            Assert.Equal("150", Set(db, "Width", 150.0, "Width"));
+
+            DxfDynamicBlockWriter.AddLookupAction(Labelled(block, "Spare"), new GeoPoint3(60, -50, 0));
+
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(
+                Element(block, DxfBlockElementKind.LookupAction)
+            );
+            Assert.Equal("lookupString", Assert.Single(grid.Columns).Connection);
+            Assert.Empty(grid.Rows);
+            Assert.Throws<ArgumentException>(() =>
+                DxfDynamicBlockWriter.AddLookupAction(Labelled(block, "Spare"), new GeoPoint3(0, 0, 0))
+            );
+        }
+
+        [Theory]
+        [InlineData(".dxf")]
+        [InlineData(".dwg")]
+        public void ATableOfListsAndTwoLookups_IsSetAsAutoCadSetsIt(string extension)
+        {
+            DxfDatabase db = Lookups(out _);
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + extension);
+
+            try
+            {
+                db.Save(path);
+                db = DxfDatabase.Open(path);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+
+            string[] all = { "Width", "Height", "Size", "Code" };
+            Assert.Equal("100 80 Other size No code", Set(db, "Height", 80.0, all));
+            Assert.Equal("150 80 Mid B-2", Set(db, "Width", 150.0, all));
+            Assert.Equal("200 80 Mid B-2", Set(db, "Width", 200.0, all));
+            Assert.Equal("300 80 Other size No code", Set(db, "Width", 300.0, all));
+            Assert.Equal("300 90 Large C-3", Set(db, "Height", 90.0, all));
+            Assert.Equal("100 50 Small A-1", Set(db, "Size", "Small", all));
+            Assert.Equal("150 80 Mid B-2", Set(db, "Size", "Mid", all));
+            Assert.Equal("400 90 Large C-3", Set(db, "Size", "Large", all));
+            Assert.Equal("123 90 Other size No code", Set(db, "Width", 123.0, all));
+            Assert.True(
+                Insert(db).DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Code").ReadOnly
+            );
+        }
+
+        [Fact]
+        public void TheTableRewritten_KeepsItsColumnsAndRows_AndAColumnTakenOutLeavesItsParameter()
+        {
+            DxfDatabase db = Lookups(out DxfBlockTableRecord block);
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            Assert.Equal(new[] { "Width", "Height", "Size", "Code" }, grid.Columns.Select(c => c.Name));
+            Assert.Equal(new[] { "150,200", "80", "Mid", "B-2" }, grid.Rows[1]);
+
+            grid.Columns.RemoveAt(3);
+            grid.Columns.RemoveAt(1);
+            grid.Rows.Clear();
+            grid.Rows.Add(new[] { "100", "Small" });
+            grid.Rows.Add(new[] { "250", "Wide" });
+            DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+            db = DxfDatabase.Parse(db.ToText());
+
+            Assert.Equal("250 Wide", Set(db, "Width", 250.0, "Width", "Size"));
+            Assert.Equal("250 Wide", Set(db, "Height", 70.0, "Width", "Size"));
+            Assert.Equal(string.Empty, Value(db, "Code"));
+        }
+
+        [Theory]
+        [InlineData(0, "[600,900]")]
+        [InlineData(0, "about 100")]
+        [InlineData(0, "-5")]
+        [InlineData(2, " ")]
+        [InlineData(2, "Mid")]
+        public void ACellItsColumnDoesNotTake_IsRefused_AndNothingIsWritten(int column, string cell)
+        {
+            DxfDatabase db = Lookups(out DxfBlockTableRecord block);
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            grid.Rows[0][column] = cell;
+            string before = db.ToText();
+
+            Assert.Throws<ArgumentException>(() => DxfDynamicBlockWriter.SetLookupGrid(action, grid));
+
+            Assert.Equal(before, db.ToText());
+        }
+
+        [Fact]
+        public void TheTableWrittenAsItWasRead_ChangesNothing()
+        {
+            DxfDatabase db = Lookups(out DxfBlockTableRecord block);
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            string before = db.ToText();
+
+            DxfDynamicBlockWriter.SetLookupGrid(action, DxfDynamicBlockWriter.LookupGridOf(action));
+
+            Assert.Equal(before, db.ToText());
+        }
+
+        [Fact]
+        public void AFlipAndAVisibilityState_AreInputsOfALookup_AsAutoCadSetsThem()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "FV", Origin = new GeoPoint3(0, 0, 0) };
+            db.BlockTable.Add(block);
+            var x = new DxfLine(new GeoPoint3(10, 0, 0), new GeoPoint3(40, 0, 0));
+            var y = new DxfLine(new GeoPoint3(10, 10, 0), new GeoPoint3(40, 10, 0));
+            block.AppendEntity(x);
+            block.AppendEntity(y);
+            DxfBlockFlipParameter flip = block.AddFlipParameter(
+                "Hand",
+                null,
+                new GeoPoint3(0, -10, 0),
+                new GeoPoint3(0, 50, 0)
+            );
+            block.AddFlipAction(flip, new DxfEntity[] { x });
+            block.AddVisibilityParameter(
+                "Kind",
+                null,
+                new GeoPoint3(60, 0, 0),
+                new[]
+                {
+                    new DxfBlockVisibilityState("One", new DxfEntity[] { x }),
+                    new DxfBlockVisibilityState("Two", new DxfEntity[] { x, y }),
+                }
+            );
+            block.AddLookupParameter("Size", null, new GeoPoint3(50, -40, 0));
+            DxfDynamicBlockWriter.AddLookupAction(Labelled(block, "Size"), new GeoPoint3(60, -50, 0));
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            List<DxfBlockLookupInput> inputs = DxfDynamicBlockWriter.LookupInputs(block);
+            grid.Columns.Insert(0, DxfBlockLookupGridColumn.Of(inputs.Single(i => i.Connection == "UpdatedFlip")));
+            grid.Columns.Insert(1, DxfBlockLookupGridColumn.Of(inputs.Single(i => i.Connection == "VisibilityState")));
+            grid.Rows.Add(new[] { "0", "One", "A" });
+            grid.Rows.Add(new[] { "1", "One", "B" });
+            grid.Rows.Add(new[] { "0", "Two", "C" });
+            grid.Rows.Add(new[] { "1", "Two", "D" });
+            DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            db = DxfDatabase.Parse(db.ToText());
+
+            string[] all = { "Hand", "Kind", "Size" };
+            Assert.Equal("1 One B", Set(db, "Hand", (short)1, all));
+            Assert.Equal("1 Two D", Set(db, "Kind", "Two", all));
+            Assert.Equal("0 Two C", Set(db, "Hand", (short)0, all));
+            Assert.Equal("0 One A", Set(db, "Kind", "One", all));
+            Assert.Equal("1 One B", Set(db, "Size", "B", all));
+            Assert.Equal("0 Two C", Set(db, "Size", "C", all));
+            Assert.Equal("1 Two D", Set(db, "Size", "D", all));
+            Assert.Equal("0 One A", Set(db, "Size", "A", all));
+        }
+
+        [Fact]
+        public void ConstructionGeometry_StaysInvisibleWhateverTheStatesShow()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "CG", Origin = new GeoPoint3(0, 0, 0) };
+            db.BlockTable.Add(block);
+            var x = new DxfLine(new GeoPoint3(10, 0, 0), new GeoPoint3(40, 0, 0));
+            var guide = new DxfLine(new GeoPoint3(0, 5, 0), new GeoPoint3(50, 5, 0)) { Visible = false };
+            block.AppendEntity(x);
+            block.AppendEntity(guide);
+            guide.XData = new[] { new DxfTypedValue(1001, "ACAD_BCONSTRUCTION"), new DxfTypedValue(1070, "1") };
+            block.AddVisibilityParameter(
+                "Kind",
+                null,
+                new GeoPoint3(60, 0, 0),
+                new[]
+                {
+                    new DxfBlockVisibilityState("One", new DxfEntity[] { x, guide }),
+                    new DxfBlockVisibilityState("Two", new DxfEntity[] { x, guide }),
+                }
+            );
+            Assert.False(guide.Visible);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+
+            Set(db, "Kind", "Two", "Kind");
+
+            DxfEntity[] copies = Insert(db).BlockTableRecord.ToArray();
+            Assert.Equal(new[] { true, false }, copies.Select(c => c.Visible));
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(0)]
+        public void TheGripsOfALinearParameter_AreTakenOutAndMadeAgain(int count)
+        {
+            DxfDatabase db = Panel(out DxfBlockTableRecord block);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            DxfBlockElement width = Labelled(block, "Width");
+
+            DxfDynamicBlockWriter.SetGripCount(width, count);
+
+            Assert.Equal(count, DxfDynamicBlockWriter.GripsOf(Labelled(block, "Width")).Count);
+            Assert.Equal("150", Set(db, "Width", 150.0, "Width"));
+            db = DxfDatabase.Parse(db.ToText());
+            block = db.BlockTable["LK"];
+
+            DxfDynamicBlockWriter.SetGripCount(Labelled(block, "Width"), 2);
+
+            List<DxfBlockGripNode> grips = DxfDynamicBlockWriter.GripsOf(Labelled(block, "Width"));
+            Assert.Equal(new[] { 0, 1 }, grips.Select(g => g.Slot));
+            Assert.Equal(100.0, grips[1].Location.X, 9);
+            Assert.Equal("200", Set(db, "Width", 200.0, "Width"));
+        }
+
+        [Fact]
+        public void TheGripsOfAnXyParameter_AreOfoneTwoOrFour_AndAnotherNumberIsRefused()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "XY", Origin = new GeoPoint3(0, 0, 0) };
+            db.BlockTable.Add(block);
+            block.AddXYParameter("W", null, "D", null, new GeoPoint3(0, 0, 0), new GeoPoint3(100, 50, 0));
+
+            foreach (int count in new[] { 1, 4, 2, 0, 4 })
+            {
+                DxfDynamicBlockWriter.SetGripCount(Element(block, DxfBlockElementKind.XY), count);
+                Assert.Equal(count, DxfDynamicBlockWriter.GripsOf(Element(block, DxfBlockElementKind.XY)).Count);
+            }
+
+            Assert.Throws<ArgumentException>(() =>
+                DxfDynamicBlockWriter.SetGripCount(Element(block, DxfBlockElementKind.XY), 3)
+            );
+        }
+
+        /// <summary>A state that still listed the grip taken out made AutoCAD 2021 read no property of the DXF.</summary>
+        [Fact]
+        public void TheGripOfAVisibilityParameterTakenOut_IsListedByNoState()
+        {
+            DxfDatabase db = Panel(out DxfBlockTableRecord block);
+            DxfEntity[] entities = block.ToArray();
+            block.AddVisibilityParameter(
+                "Kind",
+                null,
+                new GeoPoint3(60, 80, 0),
+                new[] { new DxfBlockVisibilityState("One", entities), new DxfBlockVisibilityState("Two", entities) }
+            );
+            DxfBlockElement kind = Element(block, DxfBlockElementKind.Visibility);
+            string grip = DxfDynamicBlockWriter.GripsOf(kind).Single().Item.Handle;
+
+            DxfDynamicBlockWriter.SetGripCount(kind, 0);
+
+            Assert.DoesNotContain(Element(block, DxfBlockElementKind.Visibility).Item.Groups, g =>
+                (g.TypeCode == 333 || g.TypeCode == 332) && g.Value.Trim() == grip
+            );
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            Assert.Equal("Two", Set(db, "Kind", "Two", "Kind"));
+        }
+
+        [Fact]
+        public void TheLabelsOfAFlipsStates_AreKept()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "FL", Origin = new GeoPoint3(0, 0, 0) };
+            db.BlockTable.Add(block);
+            block.AddFlipParameter("Hand", null, new GeoPoint3(0, -10, 0), new GeoPoint3(0, 50, 0));
+
+            DxfBlockAuthoring.SetFlipLabels(Element(block, DxfBlockElementKind.Flip), "Left", "Right");
+
+            DxfItem flip = Element(block, DxfBlockElementKind.Flip).Item;
+            List<DxfTypedValue> own = DxfDynamicProperties.Section(flip.Groups, "AcDbBlockFlipParameter");
+            Assert.Equal("Left", DxfDynamicProperties.Text(own, 307));
+            Assert.Equal("Right", DxfDynamicProperties.Text(own, 308));
+        }
+
+        [Fact]
+        public void AGripCyclingAndMoved_IsReadBack_AndResetPutsItBack()
+        {
+            Panel(out DxfBlockTableRecord block);
+            DxfBlockElement width = Labelled(block, "Width");
+            DxfBlockGripNode end = DxfDynamicBlockWriter.GripsOf(width)[1];
+
+            DxfDynamicBlockWriter.SetCycling(end, false, 3);
+            DxfDynamicBlockWriter.MoveGrip(end, new GeoVector3(5, 7, 0));
+
+            end = DxfDynamicBlockWriter.GripsOf(Labelled(block, "Width"))[1];
+            Assert.False(end.Cycling);
+            Assert.Equal(3, end.CyclingOrder);
+            Assert.Equal(105.0, end.Location.X, 9);
+            DxfDynamicBlockWriter.ResetGrips(Labelled(block, "Width"));
+            Assert.Equal(100.0, DxfDynamicBlockWriter.GripsOf(Labelled(block, "Width"))[1].Location.X, 9);
+        }
+
+        [Fact]
+        public void AParameterMoved_TakesItsPointsAndItsGrips_AndLeavesTheActionAndItsGeometry()
+        {
+            DxfDatabase db = Panel(out DxfBlockTableRecord block);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            DxfBlockElement action = Element(block, DxfBlockElementKind.Stretch);
+
+            DxfDynamicBlockWriter.Move(Labelled(block, "Width"), new GeoVector3(0, -15, 0));
+
+            DxfBlockElement width = Labelled(block, "Width");
+            Assert.Equal(-15.0, width.Base.Value.Y, 9);
+            Assert.Equal(-15.0, width.End.Value.Y, 9);
+            Assert.All(DxfDynamicBlockWriter.GripsOf(width), g => Assert.Equal(-15.0, g.Location.Y, 9));
+            Assert.Equal(action.At, Element(block, DxfBlockElementKind.Stretch).At);
+            Assert.Equal("160", Set(db, "Width", 160.0, "Width"));
+        }
+
+        [Fact]
+        public void AParameterCopied_HasItsOwnGripsNameAndLabel_AndNoAction()
+        {
+            DxfDatabase db = Panel(out DxfBlockTableRecord block);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+
+            DxfDynamicBlockWriter.CopyParameter(Labelled(block, "Width"), new GeoVector3(0, -30, 0));
+
+            DxfBlockElement copy = Labelled(block, "Width1");
+            Assert.Equal(-30.0, copy.Base.Value.Y, 9);
+            Assert.Equal(2, DxfDynamicBlockWriter.GripsOf(copy).Count);
+            Assert.NotEqual(Labelled(block, "Width").Name, copy.Name);
+            db = DxfDatabase.Parse(db.ToText());
+            Assert.Equal("150 100", Set(db, "Width", 150.0, "Width", "Width1"));
+        }
+    }
+}

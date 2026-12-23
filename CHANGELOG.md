@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `AddLookupParameter(name, description, location)` adds a lookup parameter with no action, as AutoCAD's BPARAMETER leaves it; an INSERT shows it as an empty text, read only, as AutoCAD 2021 does, where setting a property of such a block was refused.
+
+**NEW.** A lookup table AutoCAD or the library made is worked out with lists of values ("150,200": the row holds for each, and choosing it sets the first), a flip and the visibility state as inputs, and several looked-up columns, as AutoCAD 2021 set them.
+
+**FIXED.** Construction geometry (extended data ACAD_BCONSTRUCTION) stays invisible whatever a visibility state shows, in the block and in the anonymous blocks of its INSERTs.
+
 **FIXED.** A drawing opened from DWG and saved as DWG keeps the objects of classes the library does not read, such as what `vlax-ldata-put` writes (`VLO-VL_U`): each is written bit for bit, with its handle, owner, reactors, extension dictionary and extended data. A file saved in the version read holds them, one of R2013 or R2018 in either of the two, and the records of `vlax-ldata-put` in R2010 to R2018 (in any other version they are left out, and the writer says so in its Warn line). Entities of such classes, proxy objects of AutoCAD's own type, objects whose data lie in the data store, the indexes of layers and of space, and an object that holds by a hard handle one that is not written are left out, and so are all of them from a DXF saved. They are not copied with what owns them into another drawing. A drawing of 100 000 lines, each with a record of `vlax-ldata-put`, opens and saves as AutoCAD 2021 audits it with 0 errors.
 
 **FIXED.** A drawing with solids or associative surfaces that AutoCAD saved as R2013 or R2018 was written, as DWG or DXF, so that AutoCAD refused it (ErrorStatus=53): the manager of the persistent names of subentities (ACDBASSOCPERSSUBENTMANAGER) was read with numbers missing. It is read to the end of its data.

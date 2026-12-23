@@ -448,6 +448,25 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Whether an entity is construction geometry of its block (AutoCAD's BCONSTRUCTION): extended data ACAD_BCONSTRUCTION
+        /// with a 1070 of 1. It stays invisible whatever a visibility state says.
+        /// </summary>
+        internal static bool IsConstruction(DxfEntity entity)
+        {
+            IReadOnlyList<DxfTypedValue> data = entity.GetXDataForApplication("ACAD_BCONSTRUCTION");
+
+            foreach (DxfTypedValue group in data ?? new DxfTypedValue[0])
+            {
+                if (group.TypeCode == 1070 && group.Value?.Trim() == "1")
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Keeps the block in the state its first state shows, as AutoCAD keeps it: a governed entity the first state does not show
         /// is made invisible and the rest visible.
         /// </summary>
@@ -466,7 +485,7 @@ namespace GeometryHelper.Dxf
             {
                 if (Has(model.Governed, entity.Handle))
                 {
-                    bool shown = Has(first, entity.Handle);
+                    bool shown = Has(first, entity.Handle) && !IsConstruction(entity);
 
                     if (entity.Visible != shown)
                     {

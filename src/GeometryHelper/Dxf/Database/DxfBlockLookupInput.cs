@@ -7,7 +7,7 @@ namespace GeometryHelper.Dxf
     /// the property of another parameter that a row of the table sets, the distance of a linear parameter or the x or the y
     /// of a point parameter, as AutoCAD's save of ACadSharp's lookup sample holds them; the distance along x or along y of
     /// an XY parameter, the distance or the angle of a polar parameter, or the angle of a rotation parameter, as AutoCAD 2021
-    /// read and set them (plugin D25b). See <see cref="DxfBlockTableRecord.AddLookupParameter"/>.
+    /// read and set them (plugin D25b). See <see cref="DxfBlockTableRecord.AddLookupParameter(string, string, Geometry.GeoPoint3, System.Collections.Generic.IEnumerable{DxfBlockLookupInput}, System.Collections.Generic.IEnumerable{DxfBlockLookupRow})"/>.
     /// </summary>
     /// <remarks>
     /// <c>DxfBlockLookupInput.Distance(width)</c> is the column of the Width of a panel: a row of the value 200 sets Width to
@@ -49,6 +49,14 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Whether the column gives an angle, in radians, rather than a distance or a position.</summary>
         internal bool IsAngle { get; }
+
+        /// <summary>The column of the state of a flip parameter (UpdatedFlip), its cells 0 (not flipped) or 1.</summary>
+        internal static DxfBlockLookupInput Flip(DxfBlockTableRecord block, int node, string name) =>
+            new DxfBlockLookupInput(block, node, name, "UpdatedFlip", null);
+
+        /// <summary>The column of the visibility state (VisibilityState), its cells the names of the states.</summary>
+        internal static DxfBlockLookupInput Visibility(DxfBlockTableRecord block, int node, string name) =>
+            new DxfBlockLookupInput(block, node, name, "VisibilityState", null);
 
         /// <summary>
         /// Makes the column of the distance of a linear parameter, its connection UpdatedDistance as AutoCAD writes it: each row
