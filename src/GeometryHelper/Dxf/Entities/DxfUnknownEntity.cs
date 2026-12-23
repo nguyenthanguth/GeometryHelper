@@ -12,8 +12,9 @@ namespace GeometryHelper.Dxf
     /// <remarks>
     /// Its <see cref="DxfEntity.Layer"/>, colour, linetype, lineweight and visibility are set as any entity's are, every other
     /// group of its record kept as it was; its geometry is not changed, so <see cref="DxfEntity.TransformBy(GeoTransform3)"/> is refused,
-    /// but for an MLINE, which a transformation that scales alike moves (<see cref="DxfMlineBuilder"/> builds one), and a REGION,
-    /// whose ACIS data is written anew for the body it becomes (a move, a turn, a scale or a mirror).
+    /// but for an MLINE, which a transformation that scales alike moves (<see cref="DxfMlineBuilder"/> builds one), and for a
+    /// REGION, a 3DSOLID, a BODY, a SURFACE, a PLANESURFACE and a NURBSURFACE, whose ACIS data such a transformation moves (a
+    /// move, a turn, a scale or a mirror).
     /// It is copied as it is by <see cref="DxfEntity.Clone"/>, and by <see cref="DxfEntity.GetTransformedCopy"/> with the
     /// identity. <see cref="DxfEntity.GetGeometry"/> gives what <see cref="DxfReader"/> reads of it, nothing for a type it
     /// does not read. An MLINE is exploded into its lines and caps, and a MESH into the 3DFACEs of its faces (<see cref="Explode"/>).
@@ -655,20 +656,26 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Moves an MLINE or a REGION by a transformation that scales alike (a move, a turn, a mirror, a scale). An MLINE has its points moved, its
-        /// normal moved (turned the other way by a mirror, so that its elements stay on the same side of its line), its scale
-        /// and the stretches of its cuts multiplied by the scale of the transformation. Refuses every other type, the geometry
-        /// of a type the library keeps as it is not being changed, and an MLINE or a REGION moved by a transformation that scales more one
-        /// way than another or shears. A REGION has every edge and plane moved and its ACIS data written anew for its drawing's version (<see cref="GetRegionShape"/>), the loops kept in their order, the normal turned over by a mirror, as AutoCAD's <c>TransformBy</c> leaves a region.
+        /// Moves, turns, scales or mirrors an MLINE or an entity of ACIS data by a transformation that scales alike. An MLINE has
+        /// its points moved, its normal moved (turned the other way by a mirror, so that its elements stay on the same side of its
+        /// line), its scale and the stretches of its cuts multiplied by the scale of the transformation. A REGION of flat faces
+        /// of lines and arcs has every edge and plane moved and its ACIS data written anew for its drawing's version
+        /// (<see cref="GetRegionShape"/>), the loops kept in their order, the normal turned over by a mirror, as AutoCAD's
+        /// <c>TransformBy</c> leaves a region. A 3DSOLID, a BODY, a SURFACE, a PLANESURFACE, a NURBSURFACE and any other REGION
+        /// keep their geometry as it is, and the transformation is composed into the transform record of their data, SAT or
+        /// SAB, one added where a body has none: a 3DSOLID box of 72 000 scaled by 2 has the volume 576 000. A 3DSOLID moved so
+        /// loses its history (350 of nought), which would build it where it was. The identity changes nothing.
         /// </summary>
         /// <param name="transform">The transformation.</param>
-        /// <exception cref="NotSupportedException">Thrown for a type other than MLINE and REGION, for an MLINE or a REGION moved by a transformation that does not scale alike, and for a REGION whose ACIS data is not readable flat faces.</exception>
+        /// <exception cref="NotSupportedException">Thrown for every other type, an EXTRUDEDSURFACE, a REVOLVEDSURFACE, a
+        /// LOFTEDSURFACE and a SWEPTSURFACE among them; for a transformation that does not scale alike, which AutoCAD refuses as
+        /// eCannotScaleNonUniformly; and for a body with no ACIS data that can be moved. Nothing is written then.</exception>
         /// <exception cref="InvalidOperationException">Thrown for an MLINE whose drawing has no style of its handle or name.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)
         {
-            if (DxfName == "REGION")
+            if (IsAcisBody(DxfName))
             {
-                TransformRegion(transform);
+                TransformBody(transform);
                 return;
             }
 

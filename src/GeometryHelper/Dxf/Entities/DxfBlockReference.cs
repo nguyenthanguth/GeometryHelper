@@ -1484,7 +1484,9 @@ namespace GeometryHelper.Dxf
         /// INSERT in the block that cannot hold the placing, one turned in its block under a scale unlike along the world's
         /// axes, is exploded in its turn and its parts placed, so that what is drawn stays where it was; a MINSERT so exploded
         /// comes out in every one of its cells (a circle in 3 columns by 2 rows, six ellipses), not the first alone. A type the
-        /// library neither moves nor reads, as a REGION or an OLE2FRAME, is left out, and so are a MULTILEADER and an ACAD_TABLE under a
+        /// library neither moves nor reads, as an OLE2FRAME, is left out; a REGION, a 3DSOLID, a BODY or a surface is moved
+        /// with the rest (<see cref="DxfEntity.TransformBy(GeoTransform3)"/>), and left out, as AutoCAD 2021's EXPLODE leaves it,
+        /// where the placing scales unlike along its axes, and a surface the library does not move; and so are a MULTILEADER and an ACAD_TABLE under a
         /// placing that scales them unlike along their axes or shears them, which they do not hold.
         /// </para>
         /// <para>
@@ -3232,8 +3234,14 @@ namespace GeometryHelper.Dxf
             foreach (DxfEntity entity in entities)
             {
                 // An OLE2FRAME is copied where the placing keeps it upright, and left out, as AutoCAD cannot turn it, where not. Of
-                // the types the library keeps as they are, an MLINE and a REGION are moved, as AutoCAD keeps them.
-                if (!(entity is DxfUnknownEntity) || entity.Item.Type == "MLINE" || entity.Item.Type == "REGION")
+                // the types the library keeps as they are, an MLINE, a REGION and the bodies that have ACIS data are moved, as
+                // AutoCAD keeps them.
+                if (
+                    !(entity is DxfUnknownEntity unknown)
+                    || unknown.DxfName == "MLINE"
+                    || unknown.DxfName == "REGION"
+                    || DxfUnknownEntity.IsAcisBody(unknown.DxfName) && unknown.HasAcisData
+                )
                 {
                     try
                     {
