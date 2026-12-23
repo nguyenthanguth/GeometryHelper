@@ -554,8 +554,9 @@ where it held 0, 33 and 63. The first segment is measured anew, so a cut at the 
 AutoCAD the first vertex may move along the first segment (`Points[0]` answers the moved point, and the record's start point,
 group 10, keeps the one before the change), the last vertex comes back where the element measured from is cut from a place to
 the end of the segment before it, and a closed multiline keeps the direction of its closing segment. Not every one comes out
-as AutoCAD's: of cut multilines of six styles, open and closed, restyled thirteen ways at scales from -1 to 100, 4 to 5 in a
-hundred draw differently, most of them closed ones or at a scale large against their size.
+as AutoCAD's: of 22 950 restylings of 1 530 random cut multilines of ten styles (short and near-parallel segments, hairpins,
+closed ones of three points, styles of sixteen elements, caps, tilted UCSs; scales from -2 to 20), 997 records differ
+from AutoCAD's and 493 multilines draw differently, about 2 in a hundred, most of them hairpins.
 `builder.MoveVertexAt(i, point)` moves a vertex as AutoCAD's `MoveVertexAt` does: a segment that keeps its way keeps its cuts
 where they were along it, one that turns is whole again (cut 30 to 60 on (100, 0)-(100, 100) at scale 20, the vertex moved to
 (100, -10), the cut is 40 to 70 from it). `db.RenameMlineStyle("WALLS", "Partitions")` renames a style, its record written

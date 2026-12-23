@@ -106,6 +106,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
         [Theory]
         // The separator a ~ names is no letter of the words: a slash, as for a stack of ^.
+        [InlineData("\\S+0.2~;", "+0.2/")]
         [InlineData("\\S+0.2~.-0.1;", "+0.2/-0.1")]
         [InlineData("a\\S1,5~,22,125;b", "a1,5/22,125b")]
         [InlineData("\\S+0.2^-0.1;", "+0.2/-0.1")]

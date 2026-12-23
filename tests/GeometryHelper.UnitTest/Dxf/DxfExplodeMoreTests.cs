@@ -886,5 +886,35 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             Assert.True(expected.DistanceTo(actual) < 1E-9, expected + " was " + actual);
         }
+
+        [Theory]
+        [InlineData(2.0, 2.0)]
+        [InlineData(2.0, 1.0)]
+        public void AMultilineOfABlock_IsNotDroppedByExplodingItsInsert(double x, double y)
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "WALLS" };
+            db.BlockTable.Add(block);
+            var builder = new DxfMlineBuilder(db.AddMlineStyle("HALF", new DxfMlineStyleSettings()));
+            builder.Points.Add(new GeoPoint3(0, 0, 0));
+            builder.Points.Add(new GeoPoint3(30, 0, 0));
+            block.AppendEntity(builder.Build());
+            var insert = new DxfBlockReference(new GeoPoint3(100, 0, 0), block);
+            db.ModelSpace.AppendEntity(insert);
+            insert.ScaleFactors = new GeoVector3(x, y, x == y ? x : 1.0);
+
+            DxfEntity[] parts = insert.Explode().ToArray();
+
+            // Scaled alike the multiline stays one, as AutoCAD 2021 keeps it; scaled more one way than another it is its lines.
+            if (x == y)
+            {
+                Assert.Equal("MLINE", Assert.IsType<DxfUnknownEntity>(Assert.Single(parts)).DxfName);
+                parts = ((DxfUnknownEntity)parts[0]).Explode().ToArray();
+            }
+
+            DxfLine[] lines = parts.Cast<DxfLine>().ToArray();
+            Assert.Equal(2, lines.Length);
+            Assert.All(lines, l => Assert.Equal(100.0 + (30.0 * x), Math.Max(l.StartPoint.X, l.EndPoint.X), 9));
+        }
     }
 }

@@ -123,6 +123,28 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void CloningAnEntity_WritesNoEntryForAnObjectItsDrawingDoesNotHold()
+        {
+            // The entry names a handle no object stands at, as a DWG read holds vlax-ldata, of a class the library does not read.
+            var drawing = new DxfDatabase("AC1032");
+            var line = new DxfLine(GeoPoint3.Origin, new GeoPoint3(1, 0, 0));
+            drawing.ModelSpace.AppendEntity(line);
+            line.CreateExtensionDictionary();
+            var held = new DxfDBDictionary { TreatElementsAsHard = true };
+            line.ExtensionDictionary.SetAt("key", held);
+            string text = drawing.ToText();
+            int entry = text.IndexOf("\n  3\nkey\n", StringComparison.Ordinal);
+            int handle = text.IndexOf(held.Handle, entry, StringComparison.Ordinal);
+            text = text.Substring(0, handle) + "FFFF0" + text.Substring(handle + held.Handle.Length);
+            var source = DxfDatabase.Parse(text);
+            var host = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(source.ModelSpace.ToList(), host.ModelSpace);
+
+            Assert.DoesNotContain("\n  3\nkey\n", host.ToText());
+        }
+
+        [Fact]
         public void BindingAReference_UnderItsName_KeepsTheStylesOfBoth()
         {
             DxfDatabase host = Host();

@@ -60,8 +60,14 @@ namespace GeometryHelper.Dxf
         /// <summary>See <see cref="LineX0"/>.</summary>
         internal double LineY1 { get; private set; }
 
-        /// <summary>The width of the stack's ink, from its start.</summary>
+        /// <summary>The width of the stack's ink, from its start, the move of a half of <c>~</c> to its separator left out.</summary>
         internal double Ink { get; private set; }
+
+        /// <summary>
+        /// How far the half of a <c>~</c> moved to its separator reaches past <see cref="Ink"/>; nought of any other stack. The pen
+        /// passes it, the width of the text does not count it.
+        /// </summary>
+        internal double Overhang { get; private set; }
 
         /// <summary>How far the pen moves for the numerator's words: the length of the line AutoCAD draws through them when they are struck through.</summary>
         internal double NumeratorAdvance { get; private set; }
@@ -147,6 +153,8 @@ namespace GeometryHelper.Dxf
                 NumeratorAdvance = up.Advance,
             };
 
+            double moved;
+
             if (words.Kind == '#')
             {
                 // The numerator keeps to the left and the denominator follows its pen, as far as a third of the height where there
@@ -159,6 +167,7 @@ namespace GeometryHelper.Dxf
                 shape.NumeratorY = highDown;
                 shape.DenominatorX = pen - leftDown;
                 shape.Ink = pen + wideDown;
+                moved = shape.Ink;
                 shape.Top = highDown + highUp;
                 shape.HasLine = true;
 
@@ -179,6 +188,7 @@ namespace GeometryHelper.Dxf
                 shape.DenominatorX = (centred ? (wide - wideDown) / 2.0 : 0.0) - leftDown;
                 shape.NumeratorY = highDown + (h / 3.0);
                 shape.Ink = wide;
+                moved = wide;
                 shape.Top = shape.NumeratorY + highUp;
                 shape.HasLine = centred;
 
@@ -195,8 +205,10 @@ namespace GeometryHelper.Dxf
                         double shift = below.Value - above.Value;
                         shape.NumeratorX += Math.Max(shift, 0.0);
                         shape.DenominatorX += Math.Max(-shift, 0.0);
+                        // The pen passes the half moved right, so the letters after the stack stand past it; the width of a text
+                        // held by its middle or its right leaves the move out, as AutoCAD 2021 explodes it.
                         wide = Math.Max(wideUp + Math.Max(shift, 0.0), wideDown + Math.Max(-shift, 0.0));
-                        shape.Ink = wide;
+                        moved = wide;
                     }
                 }
 
@@ -229,7 +241,8 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            shape.Advance = shape.Ink + (trueType ? Bearing(font, letter) : h / 3.0);
+            shape.Overhang = moved - shape.Ink;
+            shape.Advance = moved + (trueType ? Bearing(font, letter) : h / 3.0);
             return shape;
         }
 

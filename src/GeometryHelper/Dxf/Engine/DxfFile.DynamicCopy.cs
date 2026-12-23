@@ -837,6 +837,20 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                // An entry of a dictionary whose object is not copied, as one a DWG holds of a class the library does not read, is
+                // left out with its name: a name pointing at null (0) is an error to AutoCAD 2021's AUDIT.
+                if (
+                    i + 1 < data
+                    && code == 3
+                    && (pairs[i + 1].Code == 350 || pairs[i + 1].Code == 360)
+                    && record.Type.EndsWith("DICTIONARY", StringComparison.Ordinal)
+                    && Mapped(origin.Text(record, pairs[i + 1]), own, first, records, origin, copies) == "0"
+                )
+                {
+                    i++;
+                    continue;
+                }
+
                 if (i >= data && code == 1001)
                 {
                     string application = text.Trim();

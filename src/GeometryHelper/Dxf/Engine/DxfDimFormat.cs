@@ -344,8 +344,11 @@ namespace GeometryHelper.Dxf
             }
             else if (lim)
             {
-                string upper = formatTol(baseValue + tp) + suffix;
-                string lower = formatTol(baseValue - tm) + suffix;
+                // A limit below nought that stands on a half is rounded towards nought, as AutoCAD 2021 writes 100 less 100.375 as
+                // -0.37, where a tolerance of -0.375 is written -0.38, its sign apart from its figures.
+                string Limit(double limit) => formatTol(limit < 0.0 ? limit * (1.0 - 1E-11) : limit);
+                string upper = Limit(baseValue + tp) + suffix;
+                string lower = Limit(baseValue - tm) + suffix;
                 body = Scaled("\\S" + EscapeStack(upper) + sign + EscapeStack(lower) + ";", tfac, tolHeight);
             }
             else

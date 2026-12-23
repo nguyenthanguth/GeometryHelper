@@ -973,9 +973,9 @@ namespace GeometryHelper.Dxf
                 {
                     break;
                 }
-                else if (c == '~' && k + 1 < argument.Length)
+                else if (c == '~')
                 {
-                    argument = argument.Substring(0, k) + "/" + argument.Substring(k + 2);
+                    argument = argument.Substring(0, k) + "/" + argument.Substring(Math.Min(argument.Length, k + 2));
                     break;
                 }
             }
@@ -1010,10 +1010,11 @@ namespace GeometryHelper.Dxf
                     kind = c;
                     now = denominator;
                 }
-                else if (kind == '\0' && c == '~' && k + 1 < words.Length && words[k + 1] != ';')
+                else if (kind == '\0' && c == '~')
                 {
+                    // A ~ with no separator after it is still the sign, and is lost, as AutoCAD 2021 explodes \S+0.2~;.
                     kind = c;
-                    separator = words[++k];
+                    separator = k + 1 < words.Length && words[k + 1] != ';' ? words[++k] : '\0';
                     now = denominator;
                 }
                 else
