@@ -272,7 +272,56 @@ namespace GeometryHelper.Dxf
             // AutoCAD 2021 sends an INSERT that showed the renamed state to the first one (measured in BEDIT and BSAVE).
             if (!string.Equals(was, state.Name, StringComparison.OrdinalIgnoreCase))
             {
+                RenameInLookups(block, was, state.Name);
                 DxfDynamicProperties.Restate(block, was, model.States[0].Name);
+            }
+        }
+
+        /// <summary>Writes the new name of a state in the cells of the lookup tables that name it.</summary>
+        private static void RenameInLookups(DxfBlockTableRecord block, string was, string now)
+        {
+            foreach (DxfBlockElement action in DxfBlockAuthoring.Elements(block))
+            {
+                if (action.Kind != DxfBlockElementKind.LookupAction)
+                {
+                    continue;
+                }
+
+                DxfBlockLookupGrid grid;
+
+                try
+                {
+                    grid = DxfDynamicBlockWriter.LookupGridOf(action);
+                }
+                catch (ArgumentException)
+                {
+                    // A table that cannot be read whole is left as it is.
+                    continue;
+                }
+
+                bool changed = false;
+
+                for (int c = 0; c < grid.Columns.Count; c++)
+                {
+                    if (grid.Columns[c].Connection != "VisibilityState")
+                    {
+                        continue;
+                    }
+
+                    foreach (string[] row in grid.Rows)
+                    {
+                        if (string.Equals(row[c].Trim(), was, StringComparison.OrdinalIgnoreCase))
+                        {
+                            row[c] = now;
+                            changed = true;
+                        }
+                    }
+                }
+
+                if (changed)
+                {
+                    DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+                }
             }
         }
 

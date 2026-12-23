@@ -10,6 +10,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **NEW.** A lookup table AutoCAD or the library made is worked out with lists of values ("150,200": the row holds for each, and choosing it sets the first), a flip and the visibility state as inputs, and several looked-up columns, as AutoCAD 2021 set them.
 
+**FIXED.** Setting a lookup property to a row that names a visibility state the block no longer has sets the row's other inputs and keeps the state, as AutoCAD 2021, where the INSERT was given the missing state.
+
 **FIXED.** Construction geometry (extended data ACAD_BCONSTRUCTION) stays invisible whatever a visibility state shows, in the block and in the anonymous blocks of its INSERTs.
 
 **FIXED.** A drawing opened from DWG and saved as DWG keeps the entities of classes the library does not read, such as surfaces (EXTRUDEDSURFACE, PLANESURFACE, NURBSURFACE and the others), MESH, HELIX, LIGHT and section planes: before, they were gone and nothing named them. Every entity not read is now named with its count where a save leaves it out, as a DXF does and a DWG of an earlier version. The names a kept entity or object holds, such as its layer and linetype, count as used, so that a purge keeps them, and a change of the draw order gives no two entities one sort handle.

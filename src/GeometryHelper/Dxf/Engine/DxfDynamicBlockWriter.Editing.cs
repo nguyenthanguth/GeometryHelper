@@ -543,6 +543,12 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // The action of a lookup parameter is the original's: the copy has none, as a new one.
+            if (element.Kind == DxfBlockElementKind.Lookup)
+            {
+                DxfBlockAuthoring.SetLookupAction(element, -1);
+            }
+
             Move(element, by);
             return made;
         }
@@ -554,11 +560,13 @@ namespace GeometryHelper.Dxf
         /// Copies an action under the next free name, as AutoCAD's COPY: it follows the copy of its parameter where
         /// <paramref name="nodes"/> names one, else the same parameter, and works on the copies of its objects that
         /// <paramref name="entities"/> names, else the same objects. Its bar is moved by the vector; its stretch frame too where
-        /// its parameter was copied with it.
+        /// its parameter was copied with it. What a move or a flip holds beside objects (parameters with their grips, and
+        /// actions) is held by the copy as their copies, and dropped where they were not copied: so a flip is copied after the
+        /// actions it holds.
         /// </summary>
         /// <param name="action">The action.</param>
         /// <param name="by">How far the copy's bar stands from the action's.</param>
-        /// <param name="nodes">The node ids of the parameters copied, each to its copy's.</param>
+        /// <param name="nodes">The node ids of the parameters and actions copied, each to its copy's.</param>
         /// <param name="entities">The handles of the objects copied, each to its copy's.</param>
         /// <returns>The id of the new action's node.</returns>
         /// <exception cref="ArgumentException">Thrown when the element is a parameter, a lookup action or a kind unknown.</exception>
@@ -580,7 +588,7 @@ namespace GeometryHelper.Dxf
             Graph graph = Graph.Of(block);
             DxfFile file = graph.File;
             DxfItem item = file.ObjectItem(graph.HandleOf(action.Node));
-            List<DxfTypedValue> groups = file.TailOf(item, 0);
+            List<DxfTypedValue> groups = HeldByCopy(graph, block, file.TailOf(item, 0), nodes);
             int id = graph.NextId;
             string name = graph.FreeName(Stem(action.Name));
             bool follows = nodes.ContainsKey(action.ParameterNode);
@@ -652,6 +660,84 @@ namespace GeometryHelper.Dxf
             graph.CopyEdgesOf(action.Node, id, nodes);
             graph.Write();
             return id;
+        }
+
+        // The head of a copied action (AcDbBlockAction): the node ids it holds (91, counted by 70) and the elements among
+        // what it works on (330, counted by 71) are those of the copies, and what was not copied is dropped.
+        private static List<DxfTypedValue> HeldByCopy(
+            Graph graph,
+            DxfBlockTableRecord block,
+            List<DxfTypedValue> groups,
+            IReadOnlyDictionary<int, int> nodes
+        )
+        {
+            int from = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlockAction");
+            int to = from < 0 ? -1 : groups.FindIndex(from + 1, g => g.TypeCode == 1010);
+
+            if (to < 0)
+            {
+                return groups;
+            }
+
+            var copies = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            List<DxfBlockElement> elements = DxfBlockAuthoring.Elements(block);
+
+            foreach (KeyValuePair<int, int> pair in nodes)
+            {
+                DxfBlockElement of = elements.Find(e => e.Node == pair.Key);
+                DxfBlockElement made = elements.Find(e => e.Node == pair.Value);
+                copies[graph.HandleOf(pair.Key)] = graph.HandleOf(pair.Value);
+
+                if (of.IsParameter)
+                {
+                    List<DxfBlockGripNode> grips = GripsOf(made);
+
+                    foreach (DxfBlockGripNode grip in GripsOf(of))
+                    {
+                        copies[grip.Item.Handle] = grips.Find(g => g.Slot == grip.Slot).Item.Handle;
+                    }
+                }
+            }
+
+            var graphed = new HashSet<string>(graph.Ids.Select(graph.HandleOf), StringComparer.OrdinalIgnoreCase);
+            List<DxfTypedValue> head = groups.GetRange(from, to - from);
+            var ids = new List<string>();
+            var acted = new List<string>();
+
+            foreach (DxfTypedValue group in head)
+            {
+                string value = group.Value?.Trim();
+
+                if (group.TypeCode == 91)
+                {
+                    if (nodes.TryGetValue(int.Parse(value, CultureInfo.InvariantCulture), out int made))
+                    {
+                        ids.Add(Int(made));
+                    }
+                }
+                else if (group.TypeCode == 330)
+                {
+                    if (copies.TryGetValue(value, out string copy))
+                    {
+                        acted.Add(copy);
+                    }
+                    else if (!graphed.Contains(value))
+                    {
+                        acted.Add(value);
+                    }
+                }
+            }
+
+            var written = groups.GetRange(0, from + 1);
+            written.AddRange(
+                head.Skip(1).Where(g => g.TypeCode != 70 && g.TypeCode != 71 && g.TypeCode != 91 && g.TypeCode != 330)
+            );
+            written.Add(new DxfTypedValue(70, Int(ids.Count)));
+            written.AddRange(ids.Select(i => new DxfTypedValue(91, i)));
+            written.Add(new DxfTypedValue(71, Int(acted.Count)));
+            written.AddRange(acted.Select(h => new DxfTypedValue(330, h)));
+            written.AddRange(groups.Skip(to));
+            return written;
         }
 
         // The nodes of an action's connections stand in a run, their names after the last: 92 93 94 95 301 302 303 304.

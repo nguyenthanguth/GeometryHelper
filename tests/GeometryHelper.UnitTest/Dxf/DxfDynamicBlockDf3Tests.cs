@@ -143,6 +143,8 @@ namespace GeometryHelper.UnitTest.Dxf
 
             switch (kind)
             {
+                case "none":
+                    break;
                 case "linear stretch":
                     block.AddStretchAction(Linear(block), from, to, three);
                     break;
@@ -287,6 +289,247 @@ namespace GeometryHelper.UnitTest.Dxf
             {
                 Assert.Equal(still, Shown(db, false, 0));
             }
+        }
+
+        // COPY of everything in the Block Editor, but for the actions left: the objects, the parameters, then the actions, the
+        // flips after those they hold.
+        private static void CopyAll(
+            DxfBlockTableRecord block,
+            List<DxfLine> lines,
+            List<DxfBlockElement> what,
+            GeoVector3 by,
+            out List<DxfLine> copiedLines,
+            out List<DxfBlockElement> copied
+        )
+        {
+            var entities = new Dictionary<string, string>();
+            copiedLines = new List<DxfLine>();
+
+            foreach (DxfLine line in lines)
+            {
+                var copy = new DxfLine(line.StartPoint + by, line.EndPoint + by);
+                block.AppendEntity(copy);
+                copiedLines.Add(copy);
+                entities.Add(line.Handle, copy.Handle);
+            }
+
+            var nodes = new Dictionary<int, int>();
+
+            foreach (
+                DxfBlockElement element in what.OrderBy(e =>
+                    e.IsParameter ? 0
+                    : e.Kind == DxfBlockElementKind.FlipAction ? 2
+                    : 1
+                )
+            )
+            {
+                nodes[element.Node] = element.IsParameter
+                    ? DxfDynamicBlockWriter.CopyParameter(element, by)
+                    : DxfDynamicBlockWriter.CopyAction(element, by, nodes, entities);
+            }
+
+            copied = DxfBlockAuthoring.Elements(block).Where(e => nodes.ContainsValue(e.Node)).ToList();
+        }
+
+        // The lines of one copy of the rectangle, brought back to where the original stands.
+        private static string[] Side(DxfDatabase db, int k) =>
+            (Insert(db).AnonymousBlockTableRecord ?? Insert(db).BlockTableRecord)
+                .OfType<DxfLine>()
+                .Where(l => l.Visible && (int)Math.Round(l.StartPoint.Y / 500.0) == k)
+                .Select(l =>
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "{0:0.###},{1:0.###} {2:0.###},{3:0.###}",
+                        Math.Round(l.StartPoint.X - 30 * k, 3) + 0.0,
+                        Math.Round(l.StartPoint.Y - 500 * k, 3) + 0.0,
+                        Math.Round(l.EndPoint.X - 30 * k, 3) + 0.0,
+                        Math.Round(l.EndPoint.Y - 500 * k, 3) + 0.0
+                    )
+                )
+                .OrderBy(t => t, StringComparer.Ordinal)
+                .ToArray();
+
+        private static string[] Names(DxfDatabase db) =>
+            Insert(db)
+                .DynamicBlockReferencePropertyCollection.Select(p => p.PropertyName)
+                .Where(n => n != "Origin" && !n.StartsWith("Visibility", StringComparison.Ordinal))
+                .ToArray();
+
+        // The rectangle with a linear parameter, the stretch of all of it and a flip of all of it about x = 20; with a second
+        // flip at a right angle, about y = 25, or a move of the parameter that carries another, as the case says.
+        private static DxfDatabase Flipped(string of, out DxfBlockTableRecord block, out List<DxfLine> lines)
+        {
+            DxfDatabase db = Acting("none", out block, out lines);
+            var all = lines.ToArray<DxfEntity>();
+            DxfBlockLinearParameter width = block.AddLinearParameter(
+                "P",
+                null,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(100, 0, 0),
+                -20,
+                null
+            );
+            block.AddStretchAction(width, new GeoPoint2(90, -10), new GeoPoint2(110, 60), all.Take(3).ToArray());
+            DxfBlockFlipParameter hand = block.AddFlipParameter(
+                "F",
+                null,
+                new GeoPoint3(20, -100, 0),
+                new GeoPoint3(20, 150, 0)
+            );
+            block.AddFlipAction(hand, all);
+
+            if (of == "two flips")
+            {
+                block.AddFlipAction(
+                    block.AddFlipParameter("G", null, new GeoPoint3(-50, 25, 0), new GeoPoint3(150, 25, 0)),
+                    all
+                );
+            }
+
+            if (of == "visibility beside")
+            {
+                block.AddVisibilityParameter(
+                    "Visibility1",
+                    null,
+                    new GeoPoint3(0, 300, 0),
+                    new[] { new DxfBlockVisibilityState("One", all) }
+                );
+            }
+
+            return db;
+        }
+
+        /// <summary>
+        /// A copied flip holds the copies of what the original holds, and drops what was not copied; AutoCAD 2021 sets every
+        /// property of both as here.
+        /// </summary>
+        [Theory]
+        [InlineData("stretch")]
+        [InlineData("stretch left")]
+        [InlineData("visibility beside")]
+        [InlineData("two flips")]
+        [InlineData("copy of a copy")]
+        public void AFlipCopiedWithWhatItHolds_LocksNoProperty(string of)
+        {
+            DxfDatabase db = Flipped(of, out DxfBlockTableRecord block, out List<DxfLine> lines);
+            List<DxfBlockElement> what = DxfBlockAuthoring
+                .Elements(block)
+                .Where(e => e.Kind != DxfBlockElementKind.Visibility)
+                .Where(e => of != "stretch left" || e.Kind != DxfBlockElementKind.Stretch)
+                .ToList();
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            string[] mine = Names(db);
+            var by = new GeoVector3(30, 500, 0);
+            CopyAll(block, lines, what, by, out List<DxfLine> copiedLines, out List<DxfBlockElement> copied);
+            int sides = 2;
+
+            if (of == "copy of a copy")
+            {
+                CopyAll(block, copiedLines, copied, by, out _, out _);
+                sides = 3;
+            }
+
+            db = DxfDatabase.Parse(db.ToText());
+            string[] others = Names(db).Where(n => !mine.Contains(n)).ToArray();
+            Assert.Equal(mine.Length * (sides - 1), others.Length);
+            string[] still = Side(db, 0);
+            object ValueFor(string name) => name.StartsWith("P", StringComparison.Ordinal) ? 150.0 : (object)(short)1;
+
+            foreach (string name in mine)
+            {
+                Set(db, name, ValueFor(name), name);
+            }
+
+            string[] changed = Side(db, 0);
+            Assert.NotEqual(still, changed);
+            Assert.All(Enumerable.Range(1, sides - 1), k => Assert.Equal(still, Side(db, k)));
+
+            foreach (string name in others)
+            {
+                Set(db, name, ValueFor(name), name);
+            }
+
+            // A copy without the stretch flips the rectangle as it was, its parameter moving nothing.
+            string[] theirs = Side(db, 1);
+            Assert.Equal(changed, Side(db, 0));
+            Assert.All(Enumerable.Range(1, sides - 1), k => Assert.Equal(theirs, Side(db, k)));
+            Assert.Equal(of == "stretch left", !theirs.SequenceEqual(changed));
+        }
+
+        /// <summary>A move that carries another parameter, as AutoCAD's Block Editor writes it, carries the copy's copy.</summary>
+        [Fact]
+        public void AMoveCopiedWithTheParameterItCarries_CarriesTheCopy()
+        {
+            DxfDatabase db = Acting("none", out DxfBlockTableRecord block, out List<DxfLine> lines);
+            DxfBlockLinearParameter width = block.AddLinearParameter(
+                "P",
+                null,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(100, 0, 0),
+                -20,
+                null
+            );
+            block.AddMoveAction(width, new DxfEntity[] { lines[1] });
+            block.AddLinearParameter("Q", null, new GeoPoint3(100, 50, 0), new GeoPoint3(0, 50, 0), 20, null);
+            DxfBlockElement carried = Labelled(block, "Q");
+            DxfItem move = Element(block, DxfBlockElementKind.Move).Item;
+            string node = DxfDynamicProperties
+                .Text(DxfDynamicProperties.Section(carried.Item.Groups, "AcDbEvalExpr"), 90)
+                .Trim();
+            List<DxfTypedValue> groups = move.File.TailOf(move, 0);
+            int at = groups.FindIndex(g => g.TypeCode == 100 && g.Value.Trim() == "AcDbBlockAction");
+            int end = groups.FindIndex(at, g => g.TypeCode == 1010);
+            var held = new List<KeyValuePair<int, string>>
+            {
+                new KeyValuePair<int, string>(100, "AcDbBlockAction"),
+                new KeyValuePair<int, string>(70, "1"),
+                new KeyValuePair<int, string>(91, node),
+                new KeyValuePair<int, string>(71, "2"),
+                new KeyValuePair<int, string>(330, lines[1].Handle),
+                new KeyValuePair<int, string>(330, carried.Item.Handle),
+            };
+            held.AddRange(groups.Skip(end).Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value)));
+            move.File.ReplaceTail(move, at, held);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+
+            CopyAll(block, lines, DxfBlockAuthoring.Elements(block), new GeoVector3(30, 500, 0), out _, out _);
+
+            DxfBlockElement copy = DxfBlockAuthoring.Elements(block).Last(e => e.Kind == DxfBlockElementKind.Move);
+            List<DxfTypedValue> own = DxfDynamicProperties.Section(copy.Item.Groups, "AcDbBlockAction");
+            DxfBlockElement second = Labelled(block, "Q1");
+            Assert.Equal(
+                DxfDynamicProperties.Text(DxfDynamicProperties.Section(second.Item.Groups, "AcDbEvalExpr"), 90),
+                Assert.Single(own, g => g.TypeCode == 91).Value
+            );
+            Assert.Contains(own, g => g.TypeCode == 330 && g.Value.Trim() == second.Item.Handle);
+            Assert.DoesNotContain(own, g => g.TypeCode == 330 && g.Value.Trim() == carried.Item.Handle);
+            db = DxfDatabase.Parse(db.ToText());
+            Set(db, "P", 150.0, "P");
+            Set(db, "P1", 150.0, "P1");
+            Set(db, "Q", 150.0, "Q");
+            Set(db, "Q1", 150.0, "Q1");
+            Assert.Equal(Side(db, 0), Side(db, 1));
+        }
+
+        [Fact]
+        public void ALookupParameterCopied_HasNoLookupAction_AndTakesOne()
+        {
+            DxfDatabase db = Lookups(out DxfBlockTableRecord block);
+
+            DxfDynamicBlockWriter.CopyParameter(Labelled(block, "Size"), new GeoVector3(0, -30, 0));
+
+            DxfBlockElement copy = Labelled(block, "Size1");
+            Assert.False(DxfDynamicBlockWriter.LookupActionHeld(copy));
+            DxfDatabase read = DxfDatabase.Parse(db.ToText());
+            DxfDynamicBlockReferenceProperty shown = Insert(read)
+                .DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Size1");
+            Assert.Equal(string.Empty, shown.Value);
+            Assert.True(shown.ReadOnly);
+
+            DxfDynamicBlockWriter.AddLookupAction(copy, new GeoPoint3(60, -80, 0));
+
+            Assert.True(DxfDynamicBlockWriter.LookupActionHeld(Labelled(block, "Size1")));
+            Assert.Equal("Custom", Value(DxfDatabase.Parse(db.ToText()), "Size1"));
         }
 
         [Fact]
@@ -488,6 +731,49 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("0 Two C", Set(db, "Size", "C", all));
             Assert.Equal("1 Two D", Set(db, "Size", "D", all));
             Assert.Equal("0 One A", Set(db, "Size", "A", all));
+        }
+
+        [Fact]
+        public void AVisibilityStateRenamed_IsRenamedInTheLookupTables_AndARowOfADeletedStateSetsNothing()
+        {
+            DxfDatabase db = Panel(out DxfBlockTableRecord block);
+            DxfEntity[] all = block.Cast<DxfEntity>().ToArray();
+            block.AddVisibilityParameter(
+                "Kind",
+                null,
+                new GeoPoint3(130, 0, 0),
+                new[] { new DxfBlockVisibilityState("One", all), new DxfBlockVisibilityState("Two", all) }
+            );
+            block.AddLookupParameter("Size", null, new GeoPoint3(50, -40, 0));
+            DxfDynamicBlockWriter.AddLookupAction(Labelled(block, "Size"), new GeoPoint3(60, -50, 0));
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            List<DxfBlockLookupInput> inputs = DxfDynamicBlockWriter.LookupInputs(block);
+            grid.Columns.Insert(0, DxfBlockLookupGridColumn.Of(inputs.Single(i => i.Name == "Width")));
+            grid.Columns.Insert(1, DxfBlockLookupGridColumn.Of(inputs.Single(i => i.Connection == "VisibilityState")));
+            grid.Rows.Add(new[] { "100", "One", "A" });
+            grid.Rows.Add(new[] { "150", "Two", "B" });
+            grid.Rows.Add(new[] { "100", "Two", "C" });
+            DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+
+            DxfBlockVisibility.Rename(block, "Two", "Open");
+
+            Assert.Equal(
+                new[] { "One", "Open", "Open" },
+                DxfDynamicBlockWriter
+                    .LookupGridOf(Element(block, DxfBlockElementKind.LookupAction))
+                    .Rows.Select(r => r[1])
+            );
+            string[] names = { "Width", "Kind", "Size" };
+            Assert.Equal("150 Open B", Set(db, "Size", "B", names));
+            Assert.Equal("100 One A", Set(db, "Size", "A", names));
+
+            DxfBlockVisibility.Delete(block, "Open");
+
+            // The row of the state alone changes nothing; the other one sets its width and no row's label matches.
+            Assert.Equal("100 One A", Set(db, "Size", "C", names));
+            Assert.Equal("150 One Custom", Set(db, "Size", "B", names));
         }
 
         [Fact]

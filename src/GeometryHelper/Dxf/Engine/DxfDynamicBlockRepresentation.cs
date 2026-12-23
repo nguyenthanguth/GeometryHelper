@@ -5486,10 +5486,11 @@ namespace GeometryHelper.Dxf
         {
             private readonly List<string[]> _rows = new List<string[]>();
             private readonly List<Column> _columns = new List<Column>();
+            private Visible _visibility;
 
             internal static Table Of(IReadOnlyList<DxfTypedValue> groups, Block block, string name)
             {
-                var table = new Table();
+                var table = new Table { _visibility = block.Visibility };
                 DxfDynamicProperties.LookupTableRead read = DxfDynamicProperties.LookupTable(
                     DxfDynamicProperties.Section(groups, "AcDbBlockLookupAction")
                 );
@@ -5655,6 +5656,8 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
+                bool missing = false;
+
                 for (int c = 0; c < _columns.Count; c++)
                 {
                     if (_columns[c].LookedUp)
@@ -5663,7 +5666,11 @@ namespace GeometryHelper.Dxf
                     }
                     else if (_columns[c].IsState)
                     {
-                        state = chosen[c];
+                        State named = _visibility.States.Find(s =>
+                            string.Equals(s.Name, chosen[c].Trim(), StringComparison.OrdinalIgnoreCase)
+                        );
+                        missing |= named == null;
+                        state = named?.Name ?? state;
                     }
                     else
                     {
@@ -5671,6 +5678,13 @@ namespace GeometryHelper.Dxf
                         DxfBlockLookupGridColumn.Numbers(chosen[c], out List<double> cells);
                         values[_columns[c].Node][_columns[c].Part] = _columns[c].IsAngle ? Normal(cells[0]) : cells[0];
                     }
+                }
+
+                // A row that names a state the block no longer has sets its other inputs and keeps the state, as AutoCAD
+                // 2021 did: the labels are then those of the values, so a row of the state alone changes nothing.
+                if (missing)
+                {
+                    Relabel(values, labels, state);
                 }
             }
 

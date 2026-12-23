@@ -2549,8 +2549,9 @@ namespace GeometryHelper.Dxf
 
             /// <summary>Gives the nodes copied the edges among the nodes they are copies of, by ids.</summary>
             /// <summary>
-            /// The edges of an action given to its copy, the other end the copy of a parameter where
-            /// <paramref name="nodes"/> names one.
+            /// The edges of an action given to its copy, the other end the copy of a node where
+            /// <paramref name="nodes"/> names one. An edge to what the action holds, or from a flip that holds it, is given only
+            /// to the copy of that other end.
             /// </summary>
             internal void CopyEdgesOf(int action, int copy, IReadOnlyDictionary<int, int> nodes)
             {
@@ -2563,6 +2564,21 @@ namespace GeometryHelper.Dxf
                         to = _nodes[edge[3]][1];
 
                     if (from != action && to != action)
+                    {
+                        continue;
+                    }
+
+                    if (
+                        (from == action && !nodes.ContainsKey(to))
+                        || (
+                            to == action
+                            && !nodes.ContainsKey(from)
+                            && (
+                                File.ObjectItem(_handles[edge[2]])?.Type.EndsWith("ACTION", StringComparison.Ordinal)
+                                ?? false
+                            )
+                        )
+                    )
                     {
                         continue;
                     }
