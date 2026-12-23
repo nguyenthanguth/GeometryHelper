@@ -107,6 +107,8 @@ namespace GeometryHelper.Dxf
             _sections = walk.Sections.ToArray();
             _walkedHandle = walk.MostHandle;
             _walkedPointed = walk.MostPointed;
+            _walkedBare = walk.Bare;
+            _walkedNames = walk.Named;
             ReadHeader();
             FixDefpointsPlotFlag();
 
@@ -1859,6 +1861,20 @@ namespace GeometryHelper.Dxf
             /// </summary>
             internal ulong MostPointed { get; private set; }
 
+            /// <summary>
+            /// Whether a record of TABLES, BLOCKS or ENTITIES lacks its handle, or has no subclass marker (group 100): AutoCAD
+            /// 2021 discards a file of R13 or later with one.
+            /// </summary>
+            internal bool Bare { get; private set; }
+
+            /// <summary>
+            /// The names the records give of what a table holds, each with the table: the linetype of an entity or a layer,
+            /// the text style of a text, the dimension style of a dimension, the application and the layer of extended data.
+            /// </summary>
+            internal HashSet<(string Table, string Name)> Named { get; } = new HashSet<(string Table, string Name)>();
+
+            private void Name(string table, int start, int end) => Named.Add((table, Word(start, end)));
+
             private void Run()
             {
                 string section = null;
@@ -1872,6 +1888,9 @@ namespace GeometryHelper.Dxf
                 bool scanning = false;
                 bool handled = true;
                 bool sortents = false;
+                bool strict = false;
+                bool marked = false;
+                string kind = null;
                 int wanted = 5;
                 byte[] bytes = _file._bytes;
                 bool hatch = false;
@@ -1921,6 +1940,28 @@ namespace GeometryHelper.Dxf
                                 }
                             }
 
+                            switch (code)
+                            {
+                                case 100:
+                                    marked = true;
+                                    break;
+                                case 6 when section != "OBJECTS" && (section != "TABLES" || kind == "LAYER"):
+                                    Name("LTYPE", valueStart, valueEnd);
+                                    break;
+                                case 7 when kind == "TEXT" || kind == "ATTRIB" || kind == "ATTDEF" || kind == "MTEXT":
+                                    Name("STYLE", valueStart, valueEnd);
+                                    break;
+                                case 3 when kind == "DIMENSION" || kind == "LEADER" || kind == "TOLERANCE":
+                                    Name("DIMSTYLE", valueStart, valueEnd);
+                                    break;
+                                case 1001:
+                                    Name("APPID", valueStart, valueEnd);
+                                    break;
+                                case 1003:
+                                    Name("LAYER", valueStart, valueEnd);
+                                    break;
+                            }
+
                             if (IsPointer(code) || code == 1005)
                             {
                                 if (TryHex(bytes, valueStart, valueEnd, out ulong pointed) && pointed > MostPointed)
@@ -1953,6 +1994,14 @@ namespace GeometryHelper.Dxf
                     }
 
                     string word = Word(valueStart, valueEnd);
+                    Bare |= strict && (!handled || !marked);
+                    strict =
+                        (section == "ENTITIES" || section == "BLOCKS" || section == "TABLES")
+                        && word != "TABLE"
+                        && word != "ENDTAB"
+                        && word != "ENDSEC";
+                    marked = false;
+                    kind = word;
                     hatch = word == "HATCH";
                     applications.Clear();
                     vertex = word == "VERTEX";

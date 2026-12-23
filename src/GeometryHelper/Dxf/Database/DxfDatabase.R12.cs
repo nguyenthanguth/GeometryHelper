@@ -74,7 +74,7 @@ namespace GeometryHelper.Dxf
                 DxfVersionConverter.WithoutDimensions(Empty(version), DxfVersions.Number(version))
             );
             empty.TakeLeftOutDimensions(new DxfDimStyleTableRecord());
-            return empty.ToText();
+            return empty.File.ToText();
         }
 
         /// <summary>Whether the drawing is of R12: one that says AC1009, or that says no version and is not of R13 or later.</summary>

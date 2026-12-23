@@ -1,0 +1,514 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
+using Xunit;
+
+namespace GeometryHelper.UnitTest.Dxf
+{
+    /// <summary>
+    /// A drawing of R13 or later that lacks sections, tables or records AutoCAD 2021 opens a file with: saved, it has them.
+    /// What AutoCAD demands was measured by taking one thing at a time out of a complete drawing of each version from R2000
+    /// to R2018; with any of these out it discards the file or crashes.
+    /// </summary>
+    public class DxfSaveLackingFileTests
+    {
+        private static readonly string[] Tables =
+        {
+            "VPORT",
+            "LTYPE",
+            "LAYER",
+            "STYLE",
+            "VIEW",
+            "UCS",
+            "APPID",
+            "DIMSTYLE",
+            "BLOCK_RECORD",
+        };
+
+        private sealed class Pair
+        {
+            internal int Code;
+            internal string Value;
+        }
+
+        private static List<List<Pair>> Records(string text)
+        {
+            string[] lines = text.Replace("\r", string.Empty).Split('\n');
+            var records = new List<List<Pair>>();
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                var pair = new Pair { Code = int.Parse(lines[i].Trim()), Value = lines[i + 1] };
+
+                if (pair.Code == 0 || records.Count == 0)
+                {
+                    records.Add(new List<Pair>());
+                }
+
+                records[records.Count - 1].Add(pair);
+            }
+
+            return records;
+        }
+
+        private static string Text(IEnumerable<List<Pair>> records) =>
+            string.Concat(records.SelectMany(r => r).Select(p => p.Code + "\n" + p.Value + "\n"));
+
+        private static string First(List<Pair> record, int code) => record.Find(p => p.Code == code)?.Value;
+
+        private static List<List<Pair>> Section(List<List<Pair>> records, string name)
+        {
+            int from = records.FindIndex(r => r[0].Value == "SECTION" && First(r, 2) == name);
+
+            if (from < 0)
+            {
+                return new List<List<Pair>>();
+            }
+
+            int to = records.FindIndex(from, r => r[0].Value == "ENDSEC");
+            return records.GetRange(from + 1, to - from - 1);
+        }
+
+        private static List<string> Names(List<List<Pair>> records, string table) =>
+            Section(records, "TABLES").Where(r => r[0].Value == table).Select(r => First(r, 2)).ToList();
+
+        private static DxfDatabase Open(string text) =>
+            DxfDatabase.Open(new MemoryStream(Encoding.UTF8.GetBytes(text)));
+
+        private static string Saved(DxfDatabase db)
+        {
+            var stream = new MemoryStream();
+            db.Save(stream);
+            return Encoding.UTF8.GetString(stream.ToArray());
+        }
+
+        // A complete drawing with a layer, a block inserted once and a text, as the library makes it.
+        private static string Complete(string version)
+        {
+            var db = new DxfDatabase(version);
+            db.LayerTable.Add(new DxfLayerTableRecord { Name = "WALLS" });
+            var block = new DxfBlockTableRecord { Name = "B1" };
+            db.BlockTable.Add(block);
+            block.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(5, 5, 0)));
+            db.ModelSpace.AppendEntity(
+                new DxfCircle(new GeoPoint3(5, 5, 0), new GeoVector3(0, 0, 1), 2) { Layer = "WALLS" }
+            );
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(20, 20, 0), block));
+            db.ModelSpace.AppendEntity(
+                new DxfDBText
+                {
+                    Position = new GeoPoint3(1, 1, 0),
+                    Height = 2.5,
+                    TextString = "abc",
+                }
+            );
+            db.PaperSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 10, 0)));
+            return Saved(db);
+        }
+
+        // What AutoCAD 2021 was measured to demand, looked at in the text of a saved file.
+        private static void AssertWhole(string text)
+        {
+            List<List<Pair>> records = Records(text);
+
+            foreach (string name in new[] { "HEADER", "TABLES", "BLOCKS", "ENTITIES", "OBJECTS" })
+            {
+                Assert.Contains(records, r => r[0].Value == "SECTION" && First(r, 2) == name);
+            }
+
+            foreach (string table in Tables)
+            {
+                Assert.Contains(Section(records, "TABLES"), r => r[0].Value == "TABLE" && First(r, 2) == table);
+            }
+
+            Assert.Contains("ByBlock", Names(records, "LTYPE"));
+            Assert.Contains("ByLayer", Names(records, "LTYPE"));
+            Assert.Equal("0", Names(records, "LAYER")[0]);
+            Assert.Contains("ACAD", Names(records, "APPID"));
+            Assert.Contains("*Model_Space", Names(records, "BLOCK_RECORD"));
+            Assert.Contains("*Paper_Space", Names(records, "BLOCK_RECORD"));
+
+            List<string> blocks = Section(records, "BLOCKS")
+                .Where(r => r[0].Value == "BLOCK")
+                .Select(r => First(r, 2))
+                .ToList();
+            Assert.Equal(Names(records, "BLOCK_RECORD").OrderBy(n => n), blocks.OrderBy(n => n));
+
+            // Every record has a handle no other has, below $HANDSEED, and its subclass markers.
+            var handles = new HashSet<ulong>();
+
+            foreach (string section in new[] { "TABLES", "BLOCKS", "ENTITIES", "OBJECTS" })
+            {
+                foreach (List<Pair> record in Section(records, section).Where(r => r[0].Value != "ENDTAB"))
+                {
+                    string handle = First(record, record[0].Value == "DIMSTYLE" ? 105 : 5);
+                    Assert.True(handle != null, "no handle: " + section + " " + record[0].Value);
+                    Assert.True(handles.Add(Convert.ToUInt64(handle.Trim(), 16)), "handle twice: " + handle);
+
+                    if (section != "OBJECTS")
+                    {
+                        Assert.True(record.Any(p => p.Code == 100), "no marker: " + record[0].Value);
+                    }
+                }
+            }
+
+            // The variables of the header have no group 0: they are of the section's own record.
+            List<Pair> header = records.Single(r => r[0].Value == "SECTION" && First(r, 2) == "HEADER");
+            int seed = header.FindIndex(p => p.Value == "$HANDSEED");
+            Assert.True(Convert.ToUInt64(header[seed + 1].Value.Trim(), 16) > handles.Max());
+
+            // The plot style of every layer names a placeholder, listed by the root dictionary.
+            List<List<Pair>> objects = Section(records, "OBJECTS");
+            Assert.Equal("DICTIONARY", objects[0][0].Value);
+            Assert.Contains(objects[0], p => p.Value == "ACAD_PLOTSTYLENAME");
+            List<string> plots = objects.Where(r => r[0].Value == "ACDBPLACEHOLDER").Select(r => First(r, 5)).ToList();
+
+            foreach (List<Pair> layer in Section(records, "TABLES").Where(r => r[0].Value == "LAYER"))
+            {
+                Assert.Contains(First(layer, 390), plots);
+            }
+        }
+
+        // A file of HEADER and ENTITIES alone, as some exporters write, with or without handles and markers.
+        private static string HeaderAndEntities(string version, bool handles, bool markers)
+        {
+            string H(string handle) => handles ? "5|" + handle + "|" : string.Empty;
+            string M(string marker) => markers ? "100|" + marker + "|" : string.Empty;
+            return (
+                "0|SECTION|2|HEADER|9|$ACADVER|1|"
+                + version
+                + "|0|ENDSEC|0|SECTION|2|ENTITIES"
+                + "|0|LINE|"
+                + H("B8")
+                + M("AcDbEntity")
+                + "8|0|"
+                + M("AcDbLine")
+                + "10|0|20|0|11|100|21|0"
+                + "|0|CIRCLE|"
+                + H("B9")
+                + M("AcDbEntity")
+                + "8|WALLS|"
+                + M("AcDbCircle")
+                + "10|50|20|50|40|10"
+                + "|0|TEXT|"
+                + H("BA")
+                + M("AcDbEntity")
+                + "8|0|"
+                + M("AcDbText")
+                + "10|1|20|1|40|2.5|1|abc"
+                + (markers ? "|100|AcDbText" : string.Empty)
+                + "|0|ENDSEC|0|EOF|"
+            ).Replace('|', '\n');
+        }
+
+        [Theory]
+        [InlineData("AC1015", true, true)]
+        [InlineData("AC1015", false, false)]
+        [InlineData("AC1018", true, false)]
+        [InlineData("AC1021", false, true)]
+        [InlineData("AC1024", true, true)]
+        [InlineData("AC1027", false, false)]
+        [InlineData("AC1032", true, true)]
+        [InlineData("AC1032", false, false)]
+        public void AFileOfHeaderAndEntities_IsSavedWithWhatAutoCadNeeds(string version, bool handles, bool markers)
+        {
+            DxfDatabase db = Open(HeaderAndEntities(version, handles, markers));
+            string before = db.File.ToText();
+
+            string saved = Saved(db);
+
+            AssertWhole(saved);
+            Assert.Equal(before, db.File.ToText());
+            Assert.Equal(saved, db.ToText());
+            DxfDatabase again = Open(saved);
+            Assert.Equal(version, again.Version);
+            Assert.Equal(3, again.ModelSpace.Count());
+            Assert.Equal(new[] { "0", "WALLS", "0" }, again.ModelSpace.Select(e => e.Layer));
+
+            if (handles)
+            {
+                Assert.Equal(new[] { "B8", "B9", "BA" }, again.ModelSpace.Select(e => e.Handle));
+            }
+        }
+
+        public static IEnumerable<object[]> Removals()
+        {
+            foreach (string version in new[] { "AC1015", "AC1032" })
+            {
+                foreach (string section in new[] { "HEADER", "TABLES", "BLOCKS", "OBJECTS" })
+                {
+                    yield return new object[] { version, "section", section };
+                }
+
+                foreach (string table in Tables)
+                {
+                    yield return new object[] { version, "table", table };
+                }
+
+                foreach (
+                    string record in new[]
+                    {
+                        "LTYPE ByBlock",
+                        "LTYPE ByLayer",
+                        "LAYER 0",
+                        "APPID ACAD",
+                        "BLOCK_RECORD *Model_Space",
+                        "BLOCK_RECORD *Paper_Space",
+                        "BLOCK_RECORD B1",
+                    }
+                )
+                {
+                    yield return new object[] { version, "record", record };
+                }
+
+                foreach (
+                    string what in new[]
+                    {
+                        "handles",
+                        "table handles",
+                        "markers",
+                        "plot styles",
+                        "plot dictionary",
+                        "seed",
+                    }
+                )
+                {
+                    yield return new object[] { version, what, string.Empty };
+                }
+            }
+        }
+
+        private static string Without(string text, string kind, string name)
+        {
+            List<List<Pair>> records = Records(text);
+
+            if (kind == "section")
+            {
+                int from = records.FindIndex(r => r[0].Value == "SECTION" && First(r, 2) == name);
+                int to = records.FindIndex(from, r => r[0].Value == "ENDSEC");
+                records.RemoveRange(from, to - from + 1);
+            }
+            else if (kind == "table")
+            {
+                int from = records.FindIndex(r => r[0].Value == "TABLE" && First(r, 2) == name);
+                int to = records.FindIndex(from, r => r[0].Value == "ENDTAB");
+                records.RemoveRange(from, to - from + 1);
+            }
+            else if (kind == "record")
+            {
+                string[] parts = name.Split(' ');
+                records.RemoveAll(r => r[0].Value == parts[0] && First(r, 2) == parts[1]);
+            }
+            else if (kind == "handles")
+            {
+                foreach (List<Pair> record in Section(records, "ENTITIES").Concat(Section(records, "BLOCKS")))
+                {
+                    record.RemoveAll(p => p.Code == 5);
+                }
+            }
+            else if (kind == "table handles")
+            {
+                foreach (List<Pair> record in Section(records, "TABLES"))
+                {
+                    record.RemoveAll(p => p.Code == 5 || p.Code == 105 || p.Code == 330);
+                }
+            }
+            else if (kind == "plot dictionary")
+            {
+                List<Pair> root = Section(records, "OBJECTS")[0];
+                root.RemoveRange(root.FindIndex(p => p.Value == "ACAD_PLOTSTYLENAME"), 2);
+                records.RemoveAll(r => r[0].Value == "ACDBDICTIONARYWDFLT" || r[0].Value == "ACDBPLACEHOLDER");
+            }
+            else if (kind == "markers")
+            {
+                foreach (List<Pair> record in Section(records, "TABLES"))
+                {
+                    record.RemoveAll(p => p.Code == 100);
+                }
+            }
+            else if (kind == "plot styles")
+            {
+                foreach (List<Pair> record in records)
+                {
+                    record.RemoveAll(p => p.Code == 390);
+                }
+            }
+            else
+            {
+                foreach (List<Pair> record in records)
+                {
+                    int seed = record.FindIndex(p => p.Value == "$HANDSEED");
+
+                    if (seed >= 0)
+                    {
+                        record.RemoveRange(seed, 2);
+                    }
+                }
+            }
+
+            return Text(records);
+        }
+
+        [Theory]
+        [MemberData(nameof(Removals))]
+        public void ACompleteFileWithOneThingOut_IsSavedWithIt(string version, string kind, string name)
+        {
+            DxfDatabase db = Open(Without(Complete(version), kind, name));
+
+            string saved = Saved(db);
+
+            AssertWhole(saved);
+            Assert.False(Open(saved).File.LacksForAutoCad());
+            Assert.Equal(3, Open(saved).ModelSpace.Count());
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        [InlineData("AC1021")]
+        [InlineData("AC1024")]
+        [InlineData("AC1027")]
+        [InlineData("AC1032")]
+        public void ACompleteFile_IsSavedByteForByte(string version)
+        {
+            string text = Complete(version);
+
+            DxfDatabase db = Open(text);
+
+            Assert.False(db.File.LacksForAutoCad());
+            Assert.Equal(text, Saved(db));
+            Assert.False(new DxfDatabase(version).File.LacksForAutoCad());
+        }
+
+        [Theory]
+        [InlineData("6|DASHED", "LTYPE", "DASHED")]
+        [InlineData("1001|MYAPP|1000|x", "APPID", "MYAPP")]
+        [InlineData("1001|ACAD|1000|x|1002|{|1003|HIDDEN|1002|}", "LAYER", "HIDDEN")]
+        public void ARecordNamedAndMissing_IsAdded(string groups, string table, string name)
+        {
+            string text = Complete("AC1032");
+            string line = "0|LINE|5|F00|100|AcDbEntity|8|0|100|AcDbLine|10|0|20|0|11|1|21|1|".Replace('|', '\n');
+            string added = groups.Replace('|', '\n') + "\n";
+            line = groups.StartsWith("6", StringComparison.Ordinal)
+                ? line.Replace("8\n0\n", "8\n0\n" + added)
+                : line + added;
+            int end = text.IndexOf("ENTITIES\n", StringComparison.Ordinal) + "ENTITIES\n".Length;
+            int at = text.IndexOf("  0\nENDSEC", end, StringComparison.Ordinal);
+            at = at < 0 ? text.IndexOf("0\nENDSEC", end, StringComparison.Ordinal) : at;
+
+            string saved = Saved(Open(text.Insert(at, line)));
+
+            Assert.Contains(name, Names(Records(saved), table));
+            AssertWhole(saved);
+        }
+
+        [Fact]
+        public void ATextOfAStyleNotThere_IsGivenTheStyle()
+        {
+            string text = HeaderAndEntities("AC1032", true, true).Replace("1\nabc\n", "1\nabc\n7\nROMANS\n");
+
+            string saved = Saved(Open(text));
+
+            Assert.Contains("ROMANS", Names(Records(saved), "STYLE"));
+            AssertWhole(saved);
+        }
+
+        [Theory]
+        [InlineData("AC1012")]
+        [InlineData("AC1014")]
+        public void AFileOfR13OrR14_IsGivenNothingR2000Brought(string version)
+        {
+            string saved = Saved(Open(HeaderAndEntities(version, true, true)));
+
+            List<List<Pair>> records = Records(saved);
+            Assert.DoesNotContain(records, r => r[0].Value == "LAYOUT" || r.Any(p => p.Code == 390));
+            Assert.DoesNotContain(records.SelectMany(r => r), p => p.Value == "AcDbDimStyleTable");
+
+            foreach (string table in Tables)
+            {
+                Assert.Contains(Section(records, "TABLES"), r => r[0].Value == "TABLE" && First(r, 2) == table);
+            }
+        }
+
+        [Fact]
+        public void SavedInAVersion_TheCompletionIsSaid()
+        {
+            DxfDatabase db = Open(HeaderAndEntities("AC1015", false, false));
+            var stream = new MemoryStream();
+
+            IReadOnlyList<string> said = db.Save(stream, "AC1032");
+
+            Assert.Contains(said, s => s.StartsWith("The file lacked what AutoCAD needs", StringComparison.Ordinal));
+            AssertWhole(Encoding.UTF8.GetString(stream.ToArray()));
+            Assert.Empty(Open(Complete("AC1015")).Save(new MemoryStream(), "AC1015"));
+        }
+
+        private static string R12(string header, string entities) =>
+            (
+                "0|SECTION|2|HEADER|9|$ACADVER|1|AC1009|"
+                + header
+                + "0|ENDSEC|0|SECTION|2|ENTITIES|"
+                + entities
+                + "0|ENDSEC|0|EOF|"
+            ).Replace('|', '\n');
+
+        [Theory]
+        [InlineData("9|$HANDSEED|5|20|", true)]
+        [InlineData("", true)]
+        [InlineData("9|$HANDLING|70|0|", false)]
+        public void AnR12FileThatDoesNotSayHandling_HasHandlesWhereItsRecordsDo(string header, bool handled)
+        {
+            DxfDatabase db = Open(R12(header, "0|LINE|5|1A|8|0|10|0|20|0|11|1|21|0|"));
+
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0));
+            db.ModelSpace.AppendEntity(line);
+
+            Assert.Equal(handled, !string.IsNullOrEmpty(line.Handle));
+        }
+
+        [Fact]
+        public void AnR12DrawingWhoseExtendedDataNamesALayerNotThere_IsConvertedWithTheLayer()
+        {
+            DxfDatabase db = Open(R12("", "0|LINE|8|0|10|0|20|0|11|1|21|0|1001|ACAD|1002|{|1003|NOLAYER|1002|}|"));
+
+            DxfDatabase made = db.ConvertR12("AC1032", out _);
+
+            Assert.True(made.LayerTable.Has("NOLAYER"));
+        }
+
+        [Fact]
+        public void AnR12ViewportWithoutViewData_IsGivenItWhenTheDrawingIsWrittenAnew()
+        {
+            string text = R12("", "0|VIEWPORT|5|1A|67|1|8|0|10|5|20|6|30|0|40|8|41|4|68|1|69|1|");
+            DxfDatabase db = Open(text);
+            Assert.Equal(text, Saved(db));
+
+            db.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 1, 0)));
+            string saved = Saved(db);
+
+            List<Pair> viewport = Records(saved).Single(r => r[0].Value == "VIEWPORT");
+            int at = viewport.FindIndex(p => p.Value == "MVIEW");
+            Assert.True(at > 0);
+            Assert.Equal("ACAD", viewport[at - 1].Value);
+
+            // The height of the view is the viewport's, its centre the viewport's.
+            List<string> reals = viewport.Skip(at).Where(p => p.Code == 1040).Select(p => p.Value).ToList();
+            Assert.Equal(new[] { "4", "5", "6" }, new[] { reals[1], reals[2], reals[3] });
+        }
+
+        [Theory]
+        [InlineData("\n")]
+        [InlineData("\r\n")]
+        public void WhatIsPutIn_EndsItsLinesAsTheFileDoes(string end)
+        {
+            string saved = Saved(Open(HeaderAndEntities("AC1032", true, true).Replace("\n", end)));
+
+            int lines = saved.Count(c => c == '\n');
+            Assert.Equal(end.Length == 2 ? lines : 0, saved.Count(c => c == '\r'));
+        }
+    }
+}

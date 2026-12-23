@@ -14,6 +14,18 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private DxfFile Completed(int target = 0)
         {
+            DxfFile whole = Whole();
+
+            if (whole != null && IsR12)
+            {
+                return whole;
+            }
+
+            if (whole != null)
+            {
+                return new DxfDatabase(whole) { FontSearchPath = FontSearchPath }.Completed(target) ?? whole;
+            }
+
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
             bool needTables = File.Supports(1021);
             bool mayNeedMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032;
@@ -73,6 +85,74 @@ namespace GeometryHelper.Dxf
             _completedFile = made == null ? null : new WeakReference<DxfFile>(made);
             return made;
         }
+
+        /// <summary>The sentence a save says where <see cref="Whole()"/> put something in.</summary>
+        private const string WholeSaid =
+            "The file lacked what AutoCAD needs to open it (a section, a table, a record, a handle or a marker): it was put in.";
+
+        /// <summary>
+        /// A copy of the drawing's file with what AutoCAD 2021 needs and it lacks put in; null where it lacks nothing, as a
+        /// drawing AutoCAD wrote does. The drawing itself is not changed. Made once until the next change.
+        /// </summary>
+        private DxfFile Whole()
+        {
+            if (_wholeAt == File.EditCount)
+            {
+                if (_wholeFile == null)
+                {
+                    return null;
+                }
+
+                if (_wholeFile.TryGetTarget(out DxfFile kept))
+                {
+                    return kept;
+                }
+            }
+
+            DxfFile made = null;
+
+            if (File.LacksForAutoCad())
+            {
+                // One that names no version is completed as of R2018 where its block records have the groups R2007 brought,
+                // else as of R2000.
+                int version =
+                    File.Version != null ? DxfVersions.Number(File.Version)
+                    : File.HasBlockRecordsOf2007() ? 1032
+                    : 1015;
+
+                // The empty drawing of R2000 is the oldest there is: R13 and R14 are completed from it.
+                string skeleton = R12Skeletons.GetOrAdd(DxfVersions.Name(Math.Max(1015, version)), R12Skeleton);
+
+                try
+                {
+                    made = DxfVersionConverter.Complete(File, version, skeleton);
+                }
+                catch (OverflowException e)
+                {
+                    GeometryHelperLog.Warn(
+                        "DxfDatabase: saved without what it lacks, no handle being left: " + e.Message
+                    );
+                }
+
+                if (made != null)
+                {
+                    GeometryHelperLog.Info("DxfDatabase: " + WholeSaid);
+                }
+            }
+
+            // A drawing of R12 written anew: one not changed is saved with its own bytes.
+            if (IsR12 && !File.IsDetached && File.EditCount != 0)
+            {
+                made = DxfVersionConverter.WithViewData(File);
+            }
+
+            _wholeAt = File.EditCount;
+            _wholeFile = made == null ? null : new WeakReference<DxfFile>(made);
+            return made;
+        }
+
+        private WeakReference<DxfFile> _wholeFile;
+        private int _wholeAt = -1;
 
         // What Completed made last, and the count of changes of the file once it had.
         private WeakReference<DxfFile> _completedFile;

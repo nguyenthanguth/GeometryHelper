@@ -1,0 +1,1018 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+
+namespace GeometryHelper.Dxf
+{
+    // A drawing of R13 or later that lacks what AutoCAD 2021 opens a file with, completed from the empty drawing of its
+    // version, as the DWG writer completes it (DwgFileWriter.EnsureRequiredTables) and as a drawing of R12 is brought up:
+    // what is there stays, what is missing is put in.
+    internal sealed partial class DxfVersionConverter
+    {
+        /// <summary>
+        /// The drawing of the file with what AutoCAD 2021 needs and it lacks put in (<see cref="DxfFile.LacksForAutoCad"/>),
+        /// as a file of its own; null where there is nothing to put in.
+        /// </summary>
+        /// <param name="source">The drawing, of R13 or later.</param>
+        /// <param name="version">Its version, as 1032.</param>
+        /// <param name="skeleton">The text of the empty drawing of the version, of R2000 for an older one.</param>
+        /// <exception cref="OverflowException">Thrown when a handle of the drawing leaves no room for new ones.</exception>
+        internal static DxfFile Complete(DxfFile source, int version, string skeleton)
+        {
+            var read = new DxfVersionConverter(version, false);
+            read.Read(source, null);
+            read._lineEnd = source.LineEndText;
+            var made = new DxfVersionConverter(version, false);
+            made.Read(skeleton);
+
+            if (version < 1015)
+            {
+                made.WithoutR2000();
+            }
+
+            if (!new R12Upgrade(read, made, CancellationToken.None).Complete(source.FirstFreeHandle()))
+            {
+                return null;
+            }
+
+            byte[] bytes = read.WriteBytes(out int length, out string kept, out _);
+            return bytes != null ? DxfFile.OpenText(bytes, length) : DxfFile.Parse(kept);
+        }
+
+        /// <summary>
+        /// The drawing of R12 with the extended data of ACAD MVIEW given to each viewport without it, as AutoCAD 2021 crashes
+        /// opening a viewport of R12 that has none: its view is the paper it covers, seen from above at a scale of 1. Null where
+        /// every viewport has it.
+        /// </summary>
+        internal static DxfFile WithViewData(DxfFile source)
+        {
+            var read = new DxfVersionConverter(DxfVersions.R12, false);
+            read.Read(source, null);
+            read._lineEnd = source.LineEndText;
+            bool given = false;
+
+            foreach (Record record in read._sections.SelectMany(s => s.Records))
+            {
+                if (record.Type != "VIEWPORT" || record.Groups.Exists(g => g.Code == 1000 && g.Value == "MVIEW"))
+                {
+                    continue;
+                }
+
+                // The centre of the view is that of the viewport, its height the viewport's.
+                var view = new Record();
+                view.Groups.AddRange(record.Groups);
+
+                foreach ((int from, int to) in new[] { (10, 12), (20, 22), (41, 45) })
+                {
+                    int at = record.Groups.FindIndex(g => g.Code == from);
+
+                    if (at >= 0)
+                    {
+                        view.Groups.Add(new Group(to, record.Groups[at].Value));
+                    }
+                }
+
+                List<Group> made = read.Viewport(view, new Dictionary<string, string>()).Groups;
+                record.Groups.AddRange(made.Skip(made.FindIndex(g => g.Code == 1001)));
+                given = true;
+            }
+
+            if (!given)
+            {
+                return null;
+            }
+
+            byte[] bytes = read.WriteBytes(out int length, out string kept, out _);
+            return bytes != null ? DxfFile.OpenText(bytes, length) : DxfFile.Parse(kept);
+        }
+
+        // What R2000 brought to the empty drawing, taken out of it for a drawing of R13 or R14: the layouts, the plot styles
+        // and the groups of their records, at which AutoCAD 2021 stops reading a file of R14.
+        private void WithoutR2000()
+        {
+            Find("CLASSES")?.Records.Clear();
+            List<Record> objects = Find("OBJECTS").Records;
+            var gone = new HashSet<string>(
+                objects
+                    .Where(r => r.Type == "LAYOUT" || r.Type == "ACDBDICTIONARYWDFLT" || r.Type == "ACDBPLACEHOLDER")
+                    .Select(HandleOf),
+                StringComparer.OrdinalIgnoreCase
+            );
+            Record root = objects[0];
+
+            foreach (string name in new[] { "ACAD_LAYOUT", "ACAD_PLOTSTYLENAME" })
+            {
+                int at = root.Groups.FindIndex(g => g.Code == 3 && g.Value == name);
+
+                if (at >= 0)
+                {
+                    gone.Add(root.Groups[at + 1].Value);
+                    root.Groups.RemoveRange(at, 2);
+                }
+            }
+
+            objects.RemoveAll(r => gone.Contains(HandleOf(r)));
+
+            foreach (Record record in Find("TABLES").Records)
+            {
+                if (record.Type == "BLOCK_RECORD")
+                {
+                    record.Groups.RemoveAll(g => g.Code == 340 || g.Code == 280 || g.Code == 281);
+                }
+                else if (record.Type == "LAYER")
+                {
+                    record.Groups.RemoveAll(g => g.Code == 370 || g.Code == 390);
+                }
+                else if (record.Type == "TABLE")
+                {
+                    record.Groups.RemoveAll(g => g.Code == 71 || (g.Code == 100 && g.Value == "AcDbDimStyleTable"));
+                }
+            }
+        }
+
+        private sealed partial class R12Upgrade
+        {
+            private static readonly string[] SectionOrder =
+            {
+                "HEADER",
+                "CLASSES",
+                "TABLES",
+                "BLOCKS",
+                "ENTITIES",
+                "OBJECTS",
+            };
+
+            // The nine tables in AutoCAD's order, each with the records it is given where it has none of the name.
+            private static readonly (string Table, string[] Records)[] Completed =
+            {
+                ("VPORT", new[] { "*Active" }),
+                ("LTYPE", new[] { "ByBlock", "ByLayer", "Continuous" }),
+                ("LAYER", new[] { "0" }),
+                ("STYLE", new[] { "Standard" }),
+                ("VIEW", new string[0]),
+                ("UCS", new string[0]),
+                ("APPID", new[] { "ACAD" }),
+                ("DIMSTYLE", new[] { "Standard" }),
+                ("BLOCK_RECORD", new[] { "*Model_Space", "*Paper_Space" }),
+            };
+
+            // Whether anything was put into the drawing.
+            private bool _changed;
+
+            // The handles the records of the drawing have, and the block record handles its records name, by the block.
+            private readonly HashSet<string> _taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, string> _owners = new Dictionary<string, string>(
+                StringComparer.OrdinalIgnoreCase
+            );
+
+            /// <summary>Puts into the drawing read what it lacks; false where it lacks nothing.</summary>
+            internal bool Complete(ulong firstFree)
+            {
+                _to._lineEnd = _from._lineEnd;
+                _from._length = _from._length * 2;
+
+                ulong top = 0;
+
+                foreach (Record record in _from._sections.Where(s => s.Name != "HEADER").SelectMany(s => s.Records))
+                {
+                    if (HandleOf(record) is string own && Hex(own, out ulong handle))
+                    {
+                        top = Math.Max(top, handle);
+                    }
+                }
+
+                Section header = _from.Find("HEADER") ?? Ensure("HEADER");
+                NumberHandles(header);
+                _next = Math.Max(_next, firstFree == 0 ? 0 : firstFree - 1);
+                ShiftSkeleton();
+
+                // The handles of the records there are stay theirs: a record converted keeps its own.
+                string skeletonModel = TableRecord("BLOCK_RECORD", "*Model_Space");
+                string skeletonPaper = TableRecord("BLOCK_RECORD", "*Paper_Space");
+
+                if (_from.Find("CLASSES") == null)
+                {
+                    Ensure("CLASSES").Records.AddRange(_to.Find("CLASSES").Records);
+                }
+
+                if (!header.Records.Exists(r => r.Groups[0].Value == "$ACADVER"))
+                {
+                    var version = new Record();
+                    version.Groups.Add(new Group(9, "$ACADVER"));
+                    version.Groups.Add(new Group(1, DxfVersions.Name(_to._target)));
+                    header.Records.Insert(0, version);
+                    _changed = true;
+                }
+
+                Owners();
+                List<Record> objects = Objects();
+                Dictionary<string, List<Record>> tables = CompletedTables();
+                Referenced(tables);
+                Blocks(tables);
+                _modelRecord = HandleOfName(tables["BLOCK_RECORD"], "*Model_Space");
+                _paperRecord = HandleOfName(tables["BLOCK_RECORD"], "*Paper_Space");
+
+                foreach (Record layer in tables["LAYER"].Skip(1))
+                {
+                    _layerHandles[NameOf(layer)] = HandleOf(layer);
+                }
+
+                Section entities = Ensure("ENTITIES");
+                Complete(entities.Records, null, false);
+                Link(objects, tables["BLOCK_RECORD"], skeletonModel, skeletonPaper);
+                Store(tables);
+
+                Record seed = header.Records.Find(r => r.Groups[0].Value == "$HANDSEED" && r.Groups.Count > 1);
+                bool low = seed == null || !Hex(seed.Groups[1].Value, out ulong given) || given <= top;
+
+                if (!_changed && !low)
+                {
+                    return false;
+                }
+
+                if (seed == null)
+                {
+                    seed = new Record();
+                    seed.Groups.Add(new Group(9, "$HANDSEED"));
+                    seed.Groups.Add(new Group(5, Text(_next)));
+                    header.Records.Add(seed);
+                }
+                else
+                {
+                    seed.Groups[1] = new Group(5, Text(_next));
+                }
+
+                return true;
+            }
+
+            // The handle each block record is named by where it is missing: the owner of its BLOCK, or of the layout of its
+            // space, which the records pointing at it keep naming.
+            private void Owners()
+            {
+                foreach (Record record in _from._sections.Where(s => s.Name != "HEADER").SelectMany(s => s.Records))
+                {
+                    if (HandleOf(record) is string own)
+                    {
+                        _taken.Add(own);
+                    }
+                }
+
+                foreach (Record record in _from.Find("BLOCKS")?.Records ?? new List<Record>())
+                {
+                    if (record.Type == "BLOCK" && DxfVersionConverter.OwnerOf(record) is string owner)
+                    {
+                        _owners[NameOf(record)] = owner;
+                    }
+                }
+
+                foreach (
+                    Record layout in _from.Find("OBJECTS")?.Records.Where(r => r.Type == "LAYOUT") ?? new Record[0]
+                )
+                {
+                    int marker = layout.Groups.FindIndex(g => g.Code == 100 && g.Value == "AcDbLayout");
+
+                    if (marker < 0)
+                    {
+                        continue;
+                    }
+
+                    Group owner = layout.Groups.Skip(marker).FirstOrDefault(g => g.Code == 330);
+                    bool model = layout.Groups.Skip(marker).Any(g => g.Code == 1 && Same(g.Value, "Model"));
+                    string space = model ? "*Model_Space" : "*Paper_Space";
+
+                    if (owner.Value != null && !_owners.ContainsKey(space))
+                    {
+                        _owners.Add(space, owner.Value.Trim());
+                    }
+                }
+            }
+
+            private static HashSet<string> StyleHandles(Dictionary<string, List<Record>> tables) =>
+                new HashSet<string>(
+                    tables["STYLE"].Skip(1).Select(HandleOf).Where(h => h != null),
+                    StringComparer.OrdinalIgnoreCase
+                );
+
+            // The handle of a block record put in.
+            private string BlockHandle(string name) =>
+                _owners.TryGetValue(name, out string owner) && _taken.Add(owner) ? owner : New();
+
+            private Section Ensure(string name)
+            {
+                Section section = _from.Find(name);
+
+                if (section != null)
+                {
+                    return section;
+                }
+
+                section = new Section(name);
+                int rank = Array.IndexOf(SectionOrder, name);
+                int at = _from._sections.FindIndex(s =>
+                    Array.IndexOf(SectionOrder, s.Name) is int other && (other < 0 || other > rank)
+                );
+                _from._sections.Insert(at < 0 ? _from._sections.Count : at, section);
+                _changed = true;
+                return section;
+            }
+
+            private static Record Copy(Record record)
+            {
+                var made = new Record();
+                made.Groups.AddRange(record.Groups);
+                return made;
+            }
+
+            private static bool Marked(Record record) => record.Groups.Exists(g => g.Code == 100);
+
+            // Gives a record the handle it lacks.
+            private void Handled(Record record)
+            {
+                int code = HandleCode(record);
+
+                if (HandleOf(record) == null && !record.Groups.Exists(g => g.Code == code))
+                {
+                    // A TABLE names itself first.
+                    int at = record.Type == "TABLE" ? record.Groups.FindIndex(g => g.Code == 2) + 1 : 1;
+                    record.Groups.Insert(Math.Max(1, at), new Group(code, New()));
+                    _changed = true;
+                }
+            }
+
+            // Gives the head of a table without them the subclass markers of R13 on.
+            private void MarkTable(Record head, string table)
+            {
+                if (!Marked(head))
+                {
+                    int at = head.Groups.FindIndex(g => g.Code == 70);
+                    at = at < 0 ? head.Groups.Count : at;
+                    head.Groups.Insert(at, new Group(100, "AcDbSymbolTable"));
+
+                    if (table == "DIMSTYLE" && _to._target >= 1015)
+                    {
+                        int count = head.Groups.FindIndex(g => g.Code == 70);
+                        head.Groups.Insert(count + 1, new Group(100, "AcDbDimStyleTable"));
+                        head.Groups.Insert(count + 2, new Group(71, "0"));
+                    }
+
+                    _changed = true;
+                }
+            }
+
+            // Puts a group into a record before its extended data.
+            private void Append(Record record, int code, string value)
+            {
+                record.Groups.Insert(DataStart(record), new Group(code, value));
+                _changed = true;
+            }
+
+            private static string NameOf(Record record) =>
+                DxfReader.NameOf(DxfVersionConverter.Name(record) ?? string.Empty);
+
+            private static Record Named(List<Record> records, string name) =>
+                records.Find(r => r.Type != "TABLE" && Same(NameOf(r), name));
+
+            private static string HandleOfName(List<Record> records, string name) => HandleOf(Named(records, name));
+
+            private Record Skeleton(string table, string name) =>
+                _to.Find("TABLES").Records.Find(r => r.Type == table && Same(NameOf(r), name));
+
+            // The objects: the empty drawing's where there is no named object dictionary, else its plot style where the
+            // dictionary has none. What was put in is given back, to be linked to the block records.
+            private List<Record> Objects()
+            {
+                List<Record> skeleton = _to.Find("OBJECTS").Records;
+                Section section = Ensure("OBJECTS");
+                Record plot = skeleton.Find(r => r.Type == "ACDBPLACEHOLDER");
+                var made = new List<Record>();
+                Record root = section.Records.Find(r => r.Type == "DICTIONARY");
+                string placeholder = plot == null ? null : HandleOf(plot);
+
+                if (root == null)
+                {
+                    made.AddRange(skeleton.Select(Copy));
+                    section.Records.InsertRange(0, made);
+                    _changed = true;
+                    _plotStyle = placeholder;
+                    return made;
+                }
+
+                Record held = section.Records.Find(r => r.Type == "ACDBPLACEHOLDER" && HandleOf(r) != null);
+                _plotStyle = held == null ? null : HandleOf(held);
+
+                if (plot != null && !root.Groups.Exists(g => g.Code == 3 && g.Value == "ACAD_PLOTSTYLENAME"))
+                {
+                    Handled(root);
+                    Record styles = Copy(skeleton.Find(r => r.Type == "ACDBDICTIONARYWDFLT"));
+                    Record normal = Copy(skeleton.Find(r => r.Type == "ACDBPLACEHOLDER"));
+                    string owner = HandleOf(root);
+
+                    for (int i = 1; i < styles.Groups.Count; i++)
+                    {
+                        if (styles.Groups[i].Code == 330)
+                        {
+                            styles.Groups[i] = new Group(330, owner);
+                        }
+                    }
+
+                    Append(root, 3, "ACAD_PLOTSTYLENAME");
+                    Append(root, 350, HandleOf(styles));
+                    section.Records.Add(styles);
+                    section.Records.Add(normal);
+                    _plotStyle = placeholder;
+                }
+
+                return made;
+            }
+
+            // Every table, with its records, each with a handle and its subclass markers, the records AutoCAD makes in a new
+            // drawing put in where there is none of the name. The records of each are the TABLE and what it holds.
+            private Dictionary<string, List<Record>> CompletedTables()
+            {
+                var tables = new Dictionary<string, List<Record>>(StringComparer.OrdinalIgnoreCase);
+                List<Record> current = null;
+
+                foreach (Record record in Ensure("TABLES").Records)
+                {
+                    if (record.Type == "TABLE")
+                    {
+                        current = new List<Record> { record };
+                        string name = DxfVersionConverter.Name(record) ?? string.Empty;
+
+                        if (!tables.ContainsKey(name))
+                        {
+                            tables.Add(name, current);
+                        }
+                    }
+                    else if (record.Type == "ENDTAB")
+                    {
+                        current = null;
+                    }
+                    else
+                    {
+                        current?.Add(record);
+                    }
+                }
+
+                foreach ((string table, string[] names) in Completed)
+                {
+                    if (!tables.TryGetValue(table, out List<Record> records))
+                    {
+                        Record made = _to.Find("TABLES")
+                            .Records.Find(r => r.Type == "TABLE" && Same(DxfVersionConverter.Name(r), table));
+                        records = new List<Record> { Copy(made) };
+                        tables.Add(table, records);
+                        _changed = true;
+                    }
+
+                    Handled(records[0]);
+                    MarkTable(records[0], table);
+                }
+
+                _standardStyle = null;
+
+                foreach ((string table, string[] names) in Completed)
+                {
+                    List<Record> records = tables[table];
+                    string owner = HandleOf(records[0]);
+
+                    for (int i = 1; i < records.Count; i++)
+                    {
+                        Record record = records[i];
+
+                        if (!Marked(record))
+                        {
+                            if (table == "BLOCK_RECORD")
+                            {
+                                string layout = First(record, 340) ?? "0";
+                                records[i] = BlockRecord(
+                                    Skeleton(table, "*Model_Space"),
+                                    NameOf(record),
+                                    HandleOf(record) ?? BlockHandle(NameOf(record)),
+                                    owner
+                                );
+                                Set(records[i], 340, layout);
+                            }
+                            else
+                            {
+                                var converted = new List<Record>(1);
+                                Rows(
+                                    table,
+                                    new List<Record> { record },
+                                    owner,
+                                    new Dictionary<string, Record>(),
+                                    converted
+                                );
+                                records[i] = converted[0];
+                            }
+
+                            _changed = true;
+                        }
+
+                        // A block record is named by what points at it where it can be.
+                        if (table == "BLOCK_RECORD" && HandleOf(records[i]) == null)
+                        {
+                            records[i].Groups.Insert(1, new Group(5, BlockHandle(NameOf(records[i]))));
+                            _changed = true;
+                        }
+
+                        Handled(records[i]);
+
+                        // A dimension style names its text style, Standard's where that handle is no style's.
+                        if (table == "DIMSTYLE" && !StyleHandles(tables).Contains(First(records[i], 340) ?? "0"))
+                        {
+                            if (records[i].Groups.Exists(g => g.Code == 340))
+                            {
+                                Set(records[i], 340, _standardStyle);
+                                _changed = true;
+                            }
+                        }
+                    }
+
+                    foreach (string name in names)
+                    {
+                        if (Named(records, name) == null)
+                        {
+                            Record record = Copy(Skeleton(table, name));
+                            Set(record, 330, owner);
+
+                            if (table == "DIMSTYLE")
+                            {
+                                Set(record, 340, _standardStyle);
+                            }
+                            else if (table == "LAYER")
+                            {
+                                Set(record, 390, _plotStyle);
+                            }
+
+                            if (table == "BLOCK_RECORD")
+                            {
+                                Set(record, 5, BlockHandle(name));
+                            }
+
+                            // AutoCAD 2021 wants the layer 0 first.
+                            records.Insert(table == "LAYER" ? 1 : records.Count, record);
+                            _changed = true;
+                        }
+                    }
+
+                    if (table == "STYLE")
+                    {
+                        _standardStyle = HandleOfName(records, "Standard");
+                    }
+                }
+
+                // R2000 brought the plot style of a layer.
+                if (_to._target >= 1015)
+                {
+                    var placeholders = new HashSet<string>(
+                        _from.Find("OBJECTS").Records.Where(r => r.Type == "ACDBPLACEHOLDER").Select(HandleOf),
+                        StringComparer.OrdinalIgnoreCase
+                    );
+
+                    foreach (Record layer in tables["LAYER"].Skip(1))
+                    {
+                        string style = First(layer, 390)?.Trim();
+
+                        if (style == null)
+                        {
+                            _plotStyle = _plotStyle ?? PlotStyle();
+                            Append(layer, 390, _plotStyle);
+                        }
+                        else if (_plotStyle != null && !placeholders.Contains(style))
+                        {
+                            // It names a plot style the drawing no longer has.
+                            Set(layer, 390, _plotStyle);
+                            _changed = true;
+                        }
+                    }
+                }
+
+                return tables;
+            }
+
+            // A plot style for a dictionary that names none of its own.
+            private string PlotStyle()
+            {
+                Record normal = Copy(_to.Find("OBJECTS").Records.Find(r => r.Type == "ACDBPLACEHOLDER"));
+                _from.Find("OBJECTS").Records.Add(normal);
+                _changed = true;
+                return HandleOf(normal);
+            }
+
+            // The layers, linetypes, text and dimension styles and applications the records name and no table holds, added.
+            private void Referenced(Dictionary<string, List<Record>> tables)
+            {
+                var named = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+
+                foreach (string table in new[] { "APPID", "LTYPE", "STYLE", "LAYER", "DIMSTYLE" })
+                {
+                    named[table] = new List<string>();
+                }
+
+                IEnumerable<Record> records = _from
+                    ._sections.Where(s => s.Name == "BLOCKS" || s.Name == "ENTITIES" || s.Name == "OBJECTS")
+                    .SelectMany(s => s.Records)
+                    .Concat(tables.Values.SelectMany(t => t));
+
+                foreach (Record record in records)
+                {
+                    int data = DataStart(record);
+                    string type = record.Type;
+                    bool entity = record.Groups.Exists(g => g.Code == 8);
+
+                    for (int i = 1; i < record.Groups.Count; i++)
+                    {
+                        Group group = record.Groups[i];
+
+                        switch (group.Code)
+                        {
+                            case 1001:
+                                named["APPID"].Add(group.Value);
+                                break;
+                            case 1003:
+                                named["LAYER"].Add(group.Value);
+                                break;
+                            case 8 when i < data && type != "VPORT":
+                                named["LAYER"].Add(group.Value);
+                                break;
+                            case 6 when i < data && (entity || type == "LAYER"):
+                                named["LTYPE"].Add(group.Value);
+                                break;
+                            case 7
+                                when i < data
+                                    && (type == "TEXT" || type == "ATTRIB" || type == "ATTDEF" || type == "MTEXT"):
+                                named["STYLE"].Add(group.Value);
+                                break;
+                            case 3 when i < data && (type == "DIMENSION" || type == "LEADER" || type == "TOLERANCE"):
+                                named["DIMSTYLE"].Add(group.Value);
+                                break;
+                        }
+                    }
+                }
+
+                foreach (string table in new[] { "APPID", "LTYPE", "STYLE", "LAYER", "DIMSTYLE" })
+                {
+                    List<Record> held = tables[table];
+                    var names = new HashSet<string>(held.Skip(1).Select(NameOf), StringComparer.OrdinalIgnoreCase);
+                    _names[table] = names;
+                    string owner = HandleOf(held[0]);
+
+                    foreach (string name in named[table])
+                    {
+                        string plain = DxfReader.NameOf(name);
+
+                        if (
+                            plain.Length == 0
+                            || (table == "LTYPE" && (Same(plain, "ByLayer") || Same(plain, "ByBlock")))
+                            || !names.Add(plain)
+                        )
+                        {
+                            continue;
+                        }
+
+                        if (table == "DIMSTYLE")
+                        {
+                            Record made = Copy(Named(held, "Standard"));
+                            Set(made, 105, New());
+                            Set(made, 2, name);
+                            held.Add(made);
+                        }
+                        else
+                        {
+                            var row = new Record();
+                            row.Groups.Add(new Group(0, table));
+                            row.Groups.Add(new Group(2, name));
+                            row.Groups.AddRange(NewRow(table));
+                            _plotStyle =
+                                table == "LAYER" && _to._target >= 1015 ? _plotStyle ?? PlotStyle() : _plotStyle;
+                            var converted = new List<Record>(1);
+                            Rows(table, new List<Record> { row }, owner, new Dictionary<string, Record>(), converted);
+                            held.Add(converted[0]);
+                        }
+
+                        _changed = true;
+                    }
+                }
+            }
+
+            // A BLOCK and ENDBLK for each space and each block record, a block record for each block, and what the blocks
+            // hold completed.
+            private void Blocks(Dictionary<string, List<Record>> tables)
+            {
+                Section section = Ensure("BLOCKS");
+                List<Record> records = tables["BLOCK_RECORD"];
+                string owner = HandleOf(records[0]);
+                var made = new List<Record>(section.Records.Count);
+                var content = new List<Record>();
+                var defined = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                Record head = null;
+                string block = null;
+                bool paper = false;
+
+                foreach (Record source in section.Records)
+                {
+                    if (source.Type == "BLOCK")
+                    {
+                        string name = NameOf(source);
+
+                        if (Named(records, name) == null)
+                        {
+                            Record record = BlockRecord(
+                                Skeleton("BLOCK_RECORD", "*Model_Space"),
+                                name,
+                                BlockHandle(name),
+                                owner
+                            );
+                            Set(record, 340, "0");
+                            records.Add(record);
+                            _changed = true;
+                        }
+
+                        defined.Add(name);
+                        block = HandleOfName(records, name);
+                        paper = IsSpace(name, "PAPER_SPACE");
+                        _blocks[name] = block;
+                        head = source;
+                        content.Clear();
+
+                        if (Marked(source))
+                        {
+                            Handled(source);
+                            made.Add(source);
+                        }
+                        else
+                        {
+                            made.Add(BlockHead(source, block));
+                            _changed = true;
+                        }
+                    }
+                    else if (source.Type == "ENDBLK" && head != null)
+                    {
+                        Complete(content, block, paper);
+                        made.AddRange(content);
+
+                        if (Marked(source))
+                        {
+                            Handled(source);
+                            made.Add(source);
+                        }
+                        else
+                        {
+                            made.Add(BlockEnd(source, head, block));
+                            _changed = true;
+                        }
+
+                        head = null;
+                    }
+                    else if (head != null)
+                    {
+                        content.Add(source);
+                    }
+                    else
+                    {
+                        made.Add(source);
+                    }
+                }
+
+                if (head != null)
+                {
+                    Complete(content, block, paper);
+                    made.AddRange(content);
+                    made.Add(BlockEnd(Unended(head), head, block));
+                    _changed = true;
+                }
+
+                foreach (Record record in records.Skip(1))
+                {
+                    string name = NameOf(record);
+
+                    if (name.Length == 0 || !defined.Add(name))
+                    {
+                        continue;
+                    }
+
+                    bool sheet = IsSpace(name, "PAPER_SPACE");
+                    List<Record> blocks = _to.Find("BLOCKS").Records;
+                    int at = blocks.FindIndex(r =>
+                        r.Type == "BLOCK" && Same(NameOf(r), sheet ? "*Paper_Space" : "*Model_Space")
+                    );
+                    Record begin = Copy(blocks[at]);
+                    Record end = Copy(blocks[at + 1]);
+                    string handle = HandleOf(record);
+                    Set(begin, 330, handle);
+                    Set(end, 330, handle);
+
+                    // A block of the name that is not a space, made from the empty drawing's model space.
+                    if (!IsSpace(name, "MODEL_SPACE") && !sheet)
+                    {
+                        Set(begin, 5, New());
+                        Set(end, 5, New());
+                        Rename(begin, DxfVersionConverter.Name(record));
+                    }
+
+                    made.Add(begin);
+                    made.Add(end);
+                    _blocks[name] = handle;
+                    _changed = true;
+                }
+
+                section.Records.Clear();
+                section.Records.AddRange(made);
+            }
+
+            // Gives each entity of a block or of ENTITIES its handle, and one without subclass markers, with what follows it,
+            // the form of R13 on, as a drawing of R12 is given it.
+            private void Complete(List<Record> entities, string owner, bool paper)
+            {
+                var made = new List<Record>(entities.Count);
+
+                for (int i = 0; i < entities.Count; i++)
+                {
+                    Record head = entities[i];
+                    int end = i + 1;
+
+                    if (head.Type == "POLYLINE" || (head.Type == "INSERT" && Whole(head, 66) == 1))
+                    {
+                        while (
+                            end < entities.Count && (entities[end].Type == "VERTEX" || entities[end].Type == "ATTRIB")
+                        )
+                        {
+                            end++;
+                        }
+
+                        if (end < entities.Count && entities[end].Type == "SEQEND")
+                        {
+                            end++;
+                        }
+                    }
+
+                    List<Record> group = entities.GetRange(i, end - i);
+                    i = end - 1;
+
+                    if (!Marked(head))
+                    {
+                        var converted = new List<Record>(group.Count);
+
+                        try
+                        {
+                            Entities(group, owner, paper, converted);
+                            made.AddRange(converted);
+                            _changed = true;
+                            continue;
+                        }
+                        catch (NotSupportedException)
+                        {
+                            // A kind R12 has not, without its markers: what it is to hold is not known, so it stays.
+                        }
+                    }
+
+                    foreach (Record record in group)
+                    {
+                        Handled(record);
+                        made.Add(record);
+                    }
+                }
+
+                entities.Clear();
+                entities.AddRange(made);
+            }
+
+            // The layouts put in are those of the block records of the spaces, and each space names its layout.
+            private void Link(List<Record> objects, List<Record> records, string skeletonModel, string skeletonPaper)
+            {
+                foreach (Record record in objects)
+                {
+                    for (int i = 1; i < record.Groups.Count; i++)
+                    {
+                        Group group = record.Groups[i];
+
+                        if (group.Code != 330)
+                        {
+                            continue;
+                        }
+
+                        if (group.Value == skeletonModel)
+                        {
+                            record.Groups[i] = new Group(330, _modelRecord);
+                        }
+                        else if (group.Value == skeletonPaper)
+                        {
+                            record.Groups[i] = new Group(330, _paperRecord);
+                        }
+                    }
+                }
+
+                var layouts = new HashSet<string>(
+                    objects.Where(r => r.Type == "LAYOUT").Select(HandleOf),
+                    StringComparer.OrdinalIgnoreCase
+                );
+
+                // A block record copied from the empty drawing names the empty drawing's layout.
+                foreach (Record record in records.Skip(1))
+                {
+                    int at = record.Groups.FindIndex(g => g.Code == 340);
+                    Record skeleton = Skeleton("BLOCK_RECORD", NameOf(record));
+                    string layout = skeleton == null ? null : First(skeleton, 340);
+
+                    if (layout == null || at < 0 || record.Groups[at].Value != layout || layouts.Contains(layout))
+                    {
+                        continue;
+                    }
+
+                    // The layout of the drawing that names this block record, where it has one.
+                    string handle = HandleOf(record);
+                    Record held = _from
+                        .Find("OBJECTS")
+                        .Records.Find(r =>
+                            r.Type == "LAYOUT" && r.Groups.Skip(1).Any(g => g.Code == 330 && g.Value == handle)
+                        );
+                    record.Groups[at] = new Group(340, (held == null ? null : HandleOf(held)) ?? "0");
+                }
+            }
+
+            // The tables back into their section, in their order, each with its count and its ENDTAB.
+            private void Store(Dictionary<string, List<Record>> tables)
+            {
+                Section section = _from.Find("TABLES");
+                var order = new List<string>();
+
+                foreach (Record record in section.Records.Where(r => r.Type == "TABLE"))
+                {
+                    order.Add(DxfVersionConverter.Name(record) ?? string.Empty);
+                }
+
+                for (int i = 0; i < Completed.Length; i++)
+                {
+                    if (!order.Exists(n => Same(n, Completed[i].Table)))
+                    {
+                        int at = order.FindIndex(n => Array.FindIndex(Completed, c => Same(c.Table, n)) > i);
+                        order.Insert(at < 0 ? order.Count : at, Completed[i].Table);
+                    }
+                }
+
+                var records = new List<Record>(section.Records.Count);
+
+                foreach (string name in order.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    List<Record> table = tables[name];
+                    int count = table.Count - 1;
+
+                    if (_changed)
+                    {
+                        string number = count.ToString(CultureInfo.InvariantCulture);
+                        Set(table[0], 70, number);
+
+                        if (Same(name, "DIMSTYLE"))
+                        {
+                            Set(table[0], 71, number);
+                        }
+                    }
+
+                    records.AddRange(table);
+                    var end = new Record();
+                    end.Groups.Add(new Group(0, "ENDTAB"));
+                    records.Add(end);
+                }
+
+                section.Records.Clear();
+                section.Records.AddRange(records);
+            }
+
+            // What a record of a table made for a name is given, as AutoCAD gives one it makes.
+            private static Group[] NewRow(string table)
+            {
+                switch (table)
+                {
+                    case "LTYPE":
+                        return new[]
+                        {
+                            new Group(70, "0"),
+                            new Group(3, string.Empty),
+                            new Group(72, "65"),
+                            new Group(73, "0"),
+                            new Group(40, "0.0"),
+                        };
+                    case "LAYER":
+                        return new[] { new Group(70, "0"), new Group(62, "7"), new Group(6, "Continuous") };
+                    case "STYLE":
+                        return new[]
+                        {
+                            new Group(70, "0"),
+                            new Group(40, "0.0"),
+                            new Group(41, "1.0"),
+                            new Group(50, "0.0"),
+                            new Group(71, "0"),
+                            new Group(42, "2.5"),
+                            new Group(3, "txt"),
+                            new Group(4, string.Empty),
+                        };
+                    default:
+                        return new[] { new Group(70, "0") };
+                }
+            }
+        }
+    }
+}

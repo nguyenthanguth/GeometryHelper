@@ -209,8 +209,12 @@ namespace GeometryHelper.Dxf
         /// not changed, added or erased with its own bytes where something was; a face of a polyface mesh read with AcDbVertex
         /// before its AcDbFaceRecord, as GeometryHelper 13.0.0 and 13.1.0 wrote one and AutoCAD 2021 refuses, is written with its
         /// own marker alone, and a <c>Defpoints</c> layer read from R2000 on with group 290 missing or non-zero is written with
-        /// group 290 = 0, as AutoCAD 2021 refuses a plotted Defpoints. <see cref="Filename"/> is the path from then on, as
-        /// AutoCAD's <c>SaveAs</c> makes it.
+        /// group 290 = 0, as AutoCAD 2021 refuses a plotted Defpoints. A drawing of R13 or later that lacks what AutoCAD 2021
+        /// opens a file with (a section, a symbol table, a record a table must have or one a record names, a block, the root
+        /// dictionary, the plot style of a layer, a handle, a subclass marker, a <c>$HANDSEED</c> above every handle) is
+        /// written with it put in, changed or not, and the drawing in the memory stays as it is: a file of a HEADER and one
+        /// LINE in ENTITIES, which crashes AutoCAD, is saved with all six sections of a drawing and opens there.
+        /// <see cref="Filename"/> is the path from then on, as AutoCAD's <c>SaveAs</c> makes it.
         /// </summary>
         /// <param name="path">The path of the file.</param>
         /// <exception cref="ArgumentNullException">Thrown when the path is null.</exception>
@@ -429,7 +433,13 @@ namespace GeometryHelper.Dxf
             if (source == target)
             {
                 filterSkipped = target != DxfVersions.R12 && File.HasSkippedHandles;
-                return target == DxfVersions.R12 ? null : Completed(target);
+
+                if (target != DxfVersions.R12 && Whole() != null)
+                {
+                    said = new[] { WholeSaid };
+                }
+
+                return target == DxfVersions.R12 ? Whole() : Completed(target);
             }
 
             DxfFile completed = target == DxfVersions.R12 ? null : Completed(1032);
@@ -440,6 +450,11 @@ namespace GeometryHelper.Dxf
                     : input.ToText();
 
             var told = new List<string>();
+
+            if (target != DxfVersions.R12 && Whole() != null)
+            {
+                told.Add(WholeSaid);
+            }
 
             // The converter writes the bytes the file keeps of its text where it can, not a text that is encoded again.
             byte[] bytes = DxfVersionConverter.ConvertToBytes(
@@ -479,9 +494,11 @@ namespace GeometryHelper.Dxf
         /// This is the drawing itself, not the file <see cref="Save(string)"/> writes of it: a save adds what AutoCAD 2021 wants
         /// in a file and the drawing in the memory does not hold (the TABLECONTENT of a table made in code, a multiline attribute
         /// split into its ACAD_MLATT form before R2018) and leaves out the pointers to the objects of a DWG that were not read.
-        /// The text read again with <see cref="Parse(string)"/> is the drawing as it is, which is what a copy of it wants.
+        /// The text read again with <see cref="Parse(string)"/> is the drawing as it is, which is what a copy of it wants. One
+        /// thing a save and this text share: a drawing of R13 or later that lacks what AutoCAD 2021 opens a file with is
+        /// given it here too, as <see cref="Save(string)"/> says.
         /// </remarks>
-        public string ToText() => File.ToText();
+        public string ToText() => (Whole() ?? File).ToText();
 
         #endregion
 
