@@ -32,6 +32,31 @@ namespace GeometryHelper.Dxf
             /// </summary>
             internal bool LeavesGiven { get; set; }
 
+            private int _movedPathArrays;
+
+            /// <summary>Counts an associative path array that was moved as it was inserted, and left without its path.</summary>
+            internal void MovedPathArray() => _movedPathArrays++;
+
+            private int _besideUnread;
+
+            /// <summary>Counts an associative array left without its association for records of a DWG that are not read.</summary>
+            internal void BesideUnread() => _besideUnread++;
+
+            private DxfFile _converted;
+            private DxfFile _origin;
+
+            /// <summary>The other drawing in this one's version, made once in a copy, which does not change it.</summary>
+            internal DxfFile InVersion(DxfFile origin, string version)
+            {
+                if (!ReferenceEquals(_origin, origin))
+                {
+                    _converted = origin.Database.InVersion(version);
+                    _origin = origin;
+                }
+
+                return _converted;
+            }
+
             /// <summary>Counts a body left behind.</summary>
             internal void Body(string type, bool hasData)
             {
@@ -67,6 +92,24 @@ namespace GeometryHelper.Dxf
                 {
                     said.Add(
                         "Left out of the copy, having no ACIS data to give " + version + ": " + Counted(_empty) + "."
+                    );
+                }
+
+                if (_movedPathArrays > 0)
+                {
+                    said.Add(
+                        "Associative path arrays inserted moved no longer follow their paths: "
+                            + _movedPathArrays.ToString(CultureInfo.InvariantCulture)
+                            + "."
+                    );
+                }
+
+                if (_besideUnread > 0)
+                {
+                    said.Add(
+                        "Associative arrays copied as plain blocks, beside associative records of a DWG that are not read: "
+                            + _besideUnread.ToString(CultureInfo.InvariantCulture)
+                            + "."
                     );
                 }
 

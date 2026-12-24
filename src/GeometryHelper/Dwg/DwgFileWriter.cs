@@ -524,6 +524,15 @@ namespace GeometryHelper.Dwg
             new[] { "ACDBASSOCACTION", "AcDbAssocAction", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "ACDBASSOCDEPENDENCY", "AcDbAssocDependency", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "ACDBASSOCARRAYACTIONBODY", "AcDbAssocArrayActionBody", "ObjectDBX Classes", "1025", "0", "0" },
+            new[]
+            {
+                "ACDBASSOCARRAYMODIFYACTIONBODY",
+                "AcDbAssocArrayModifyActionBody",
+                "ObjectDBX Classes",
+                "1025",
+                "0",
+                "0",
+            },
             new[] { "ACDBASSOCVERTEXACTIONPARAM", "AcDbAssocVertexActionParam", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "ACDBASSOCEDGEACTIONPARAM", "AcDbAssocEdgeActionParam", "ObjectDBX Classes", "1025", "0", "0" },
             new[] { "VISUALSTYLE", "AcDbVisualStyle", "ObjectDBX Classes", "4095", "0", "0" },
@@ -968,6 +977,7 @@ namespace GeometryHelper.Dwg
                 case "ASSOCDIMDEPENDENCYBODY":
                 case "BLOCKPARAMDEPENDENCYBODY":
                 case "ACDBASSOCARRAYACTIONBODY":
+                case "ACDBASSOCARRAYMODIFYACTIONBODY":
                 case "ACDBASSOCVERTEXACTIONPARAM":
                 case "ACDBASSOCEDGEACTIONPARAM":
                     return !IsWritten(record.Owner);
