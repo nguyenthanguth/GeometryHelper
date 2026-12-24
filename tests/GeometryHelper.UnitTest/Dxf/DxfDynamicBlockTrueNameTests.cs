@@ -391,12 +391,12 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
-        // A DWG of R2000 or R2004 is written without a block's constraints and parameters: the block, ordinary in it, keeps its
-        // name rather than an anonymous one nothing gives back.
+        // A DWG of R2000 or R2004 holds a block's constraints and parameters: the block is written under an anonymous name, as
+        // AutoCAD 2021 writes it, and read under its own.
         [Theory]
         [InlineData("AC1015")]
         [InlineData("AC1018")]
-        public void ADwgThatLeavesTheGraphOut_KeepsTheBlocksName(string version)
+        public void ABlockWithAConstraintParameter_IsWrittenUnderAnAnonymousNameInADwg(string version)
         {
             DxfDatabase db = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2018);
             var block = new DxfBlockTableRecord { Name = "GH_TIED" };
@@ -417,13 +417,17 @@ namespace GeometryHelper.UnitTest.Dxf
             {
                 DxfDatabase read = DwgReader.Open(stream);
 
-                Assert.True(read.BlockTable.Has("GH_TIED"));
+                Assert.True(read.BlockTable["GH_TIED"].IsDynamicBlock);
+                Assert.Single(read.BlockTable["GH_TIED"].ConstraintParameters);
                 Assert.False(read.BlockTable["GH_TIED"].IsAnonymous);
             }
 
-            using (var stream = new MemoryStream(DwgWriter.ToDwg(db, version)))
+            dwg = DwgWriter.ToDwg(db, version);
+            Assert.Equal(new[] { "*U2 = GH_TIED (1)" }, Records(Encoding.UTF8.GetString(DwgReader.ToDxf(dwg))));
+
+            using (var stream = new MemoryStream(dwg))
             {
-                Assert.True(DwgReader.Open(stream).BlockTable.Has("GH_TIED"));
+                Assert.True(DwgReader.Open(stream).BlockTable["GH_TIED"].IsDynamicBlock);
             }
         }
 

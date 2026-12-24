@@ -328,15 +328,15 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void TheConstraintGroupsOfADrawingWithNoRoundTripRecord_AreStillLeftOutOfR2007()
+        public void TheConstraintGroupsOfADrawingWithNoPolyline_AreKeptInR2007()
         {
-            // A group in a drawing with neither a polyline with ids nor a dynamic dimension has nothing that AUDIT could find wrong
-            // with it, and nothing to say that the drawing was made for R2007: it is left as it was, left out.
+            // A group on no polyline and with no dynamic dimension needs no record beside it: AUDIT of AutoCAD 2021 finds 0
+            // errors in a block of three constrained lines saved so.
             string text = Drawing(model => string.Empty, dictionary => Group(dictionary));
 
             Back(text, out IDictionary<string, int> leftOut);
 
-            Assert.Contains("ACDBASSOC2DCONSTRAINTGROUP", leftOut.Keys);
+            Assert.DoesNotContain("ACDBASSOC2DCONSTRAINTGROUP", leftOut.Keys);
         }
 
         [Theory]

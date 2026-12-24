@@ -78,13 +78,14 @@ namespace GeometryHelper.Dwg
         private bool? _holdsRoundTripOf2007;
 
         /// <summary>
-        /// Whether the drawing holds the extended records AutoCAD 2007 keeps what its form has no place for in: the vertex
-        /// identifiers of a polyline (the XRECORD whose first group is <c>VERTEXIDENTIFIER</c>) and the mark of a dimension of
-        /// the constraints (<c>ISDYNAMIC</c>), which the constraint groups of a dynamic block need there: a file of R2007 has
-        /// no identifier in a LWPOLYLINE and shows each dimension of a constraint, and AUDIT finds an error in each group whose
-        /// polylines have no identifiers. A drawing made into R2007 by <see cref="Dxf.DxfVersionConverter"/> holds them; one that
-        /// holds none, such as the text of R2010 given to the writer as it is, has the constraint groups of its blocks left out;
-        /// those of model or paper space are written all the same.
+        /// Whether the drawing holds the extended records AutoCAD keeps what a form older than R2010 has no place for in: the
+        /// vertex identifiers of a polyline (the XRECORD whose first group is <c>VERTEXIDENTIFIER</c>) and, in R2007, the mark
+        /// of a dimension of the constraints (<c>ISDYNAMIC</c>), which the constraint groups of a block need there: a file of
+        /// R2007 or before has no identifier in a LWPOLYLINE, and AUDIT finds an error in each group whose polylines have no
+        /// identifiers. A drawing made into such a version by <see cref="Dxf.DxfVersionConverter"/> holds them, and one whose
+        /// constraints are on no polyline needs none. One that needs them and holds none, such as the text of R2010 given to
+        /// the writer as it is, has the constraint groups of its blocks left out; those of model or paper space are written
+        /// all the same.
         /// </summary>
         private bool HoldsRoundTripOf2007
         {
@@ -92,12 +93,19 @@ namespace GeometryHelper.Dwg
             {
                 if (_holdsRoundTripOf2007 == null)
                 {
-                    _holdsRoundTripOf2007 = _drawing.Objects.Exists(r =>
-                        r.Type == "XRECORD"
-                        && r.Body.Exists(g =>
-                            g.Key == 102 && (g.Value.Trim() == "VERTEXIDENTIFIER" || g.Value.Trim() == "ISDYNAMIC")
+                    _holdsRoundTripOf2007 =
+                        _drawing.Objects.Exists(r =>
+                            r.Type == "XRECORD"
+                            && r.Body.Exists(g =>
+                                g.Key == 102 && (g.Value.Trim() == "VERTEXIDENTIFIER" || g.Value.Trim() == "ISDYNAMIC")
+                            )
                         )
-                    );
+                        || !_drawing.Objects.Exists(r =>
+                            r.Type == "ACDBASSOCGEOMDEPENDENCY"
+                            && r.Body.Exists(g =>
+                                g.Key == 330 && _drawing.Find(DwgRecord.Hex(g.Value))?.Type == "LWPOLYLINE"
+                            )
+                        );
                 }
 
                 return _holdsRoundTripOf2007.Value;
@@ -105,13 +113,6 @@ namespace GeometryHelper.Dwg
         }
 
         private bool R2007Plus => _version >= 1021;
-
-        private static bool IsOfAConstraint(string type) =>
-            type == "ACDBASSOCVARIABLE"
-            || type == "ACDBASSOCGEOMDEPENDENCY"
-            || type == "ACDBASSOCVALUEDEPENDENCY"
-            || type == "ASSOCDIMDEPENDENCYBODY"
-            || type == "BLOCKPARAMDEPENDENCYBODY";
 
         private bool R2010Plus => _version >= 1024;
 
@@ -196,7 +197,6 @@ namespace GeometryHelper.Dwg
                             || (!R2010Plus && !HoldsRoundTripOf2007 && !_drawing.IsOfALayout(record))
                         )
                     )
-                    || (!R2007Plus && IsOfAConstraint(type) && !_drawing.IsOfALayout(record))
                     || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
                     || (IsSurface(type) && (!HasAcisData(record) || !SurfaceDataIsWritable(record)))
                     ? -1
@@ -594,7 +594,7 @@ namespace GeometryHelper.Dwg
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
                 case "BLOCKANGULARCONSTRAINTPARAMETER":
                 case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
-                    return R2007Plus ? WriteBlockConstraintParameter : (Action)null;
+                    return WriteBlockConstraintParameter;
                 case "BREAKDATA":
                     return WriteBreakData;
                 case "ACDB_TEXTOBJECTCONTEXTDATA_CLASS":
