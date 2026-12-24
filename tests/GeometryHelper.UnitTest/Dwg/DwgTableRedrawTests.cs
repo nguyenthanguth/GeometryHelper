@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using System.Linq;
 using GeometryHelper.Dwg;
@@ -149,7 +150,7 @@ namespace GeometryHelper.UnitTest.Dwg
             DxfTable read = Reread(old, version);
 
             Assert.False(read.GetGridVisibility(1, 1, DxfGridLineType.HorizontalBottom));
-            Assert.Equal(3, read.GetGridColor(2, 1, DxfGridLineType.VerticalLeft).ColorIndex);
+            Assert.Equal((short?)3, read.GetGridColor(2, 1, DxfGridLineType.VerticalLeft).ColorIndex);
             Assert.Equal(DxfLineWeight.LineWeight050, read.GetGridLineWeight(3, 2, DxfGridLineType.HorizontalTop));
         }
 
@@ -355,6 +356,9 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("colour")]
         [InlineData("height")]
         [InlineData("turn")]
+        [InlineData("a line hidden")]
+        [InlineData("a line's colour")]
+        [InlineData("a line's weight")]
         public void AChangeSavedInADxfIsNotUndoneByTheContentKeptFromBeforeIt(string change)
         {
             // A table read from a DWG, its content as the file held it.
@@ -390,6 +394,20 @@ namespace GeometryHelper.UnitTest.Dwg
                     break;
                 case "turn":
                     table.SetTextRotation(2, 0, DxfRotationAngle.Degrees090);
+                    break;
+                case "a line hidden":
+                    table.SetGridVisibility(2, 0, DxfGridLineType.HorizontalBottom, false);
+                    break;
+                case "a line's colour":
+                    table.SetGridColor(
+                        2,
+                        0,
+                        DxfGridLineType.VerticalLeft,
+                        DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3)
+                    );
+                    break;
+                case "a line's weight":
+                    table.SetGridLineWeight(2, 0, DxfGridLineType.HorizontalTop, DxfLineWeight.LineWeight050);
                     break;
                 default:
                     table.SetTextHeight(2, 0, 3.5);
@@ -501,6 +519,7 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("turn")]
         [InlineData("alignment")]
         [InlineData("fill")]
+        [InlineData("line")]
         public void ALookTakenBackAndSavedInADxfIsNotGivenAgainByTheContentKept(string look)
         {
             // The content made for the changed table gives the cell its red or turned words.
@@ -518,6 +537,10 @@ namespace GeometryHelper.UnitTest.Dwg
             {
                 Single(made).SetBackgroundColor(2, 0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3));
             }
+            else if (look == "line")
+            {
+                Single(made).SetGridVisibility(2, 0, DxfGridLineType.AllGridLines, false);
+            }
             else
             {
                 Single(made).SetTextRotation(2, 0, DxfRotationAngle.Degrees090);
@@ -525,7 +548,11 @@ namespace GeometryHelper.UnitTest.Dwg
 
             DxfDatabase db = RereadDatabase(made, "AC1032");
 
-            if (look != "turn")
+            if (look == "line")
+            {
+                Single(db).SetGridVisibility(2, 0, DxfGridLineType.AllGridLines, true);
+            }
+            else if (look != "turn")
             {
                 Single(db).RemoveAllOverrides(2, 0);
             }
@@ -640,6 +667,244 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal((short?)1, read.ContentColor(2, 0)?.ColorIndex);
             Assert.Equal(DxfCellAlignment.BottomRight, read.Alignment(2, 0));
             Assert.Equal(DxfCellState.ContentLocked, read.GetCellState(1, 1));
+        }
+
+        private static DxfColor Aci(int index) => DxfColor.FromColorIndex(DxfColorMethod.ByAci, (short)index);
+
+        private static readonly DxfColor ByBlock = DxfColor.FromColorIndex(DxfColorMethod.ByBlock, 0);
+
+        private static readonly DxfColor ByLayer = DxfColor.FromColorIndex(DxfColorMethod.ByLayer, 256);
+
+        /// <summary>
+        /// A table of words read from a DWG that holds the content kept for it, the lines given before it was first saved:
+        /// those of a cell stand in the content, those of the rows of a kind would keep the table from having one.
+        /// </summary>
+        private static DxfDatabase WithContent(Action<DxfTable> lines)
+        {
+            DxfDatabase made = Kept();
+            lines(Single(made));
+            DxfDatabase db = RereadDatabase(made, "AC1032");
+            Assert.True(Single(db).ExtensionDictionary.Contains("ACAD_XREC_ROUNDTRIP"));
+            return db;
+        }
+
+        private static DxfTable Written(DxfDatabase db, string version, bool savedBetween) =>
+            Single(RereadDatabase(savedBetween ? Saved(db) : db, version));
+
+        [Theory]
+        [InlineData("AC1032", false)]
+        [InlineData("AC1032", true)]
+        [InlineData("AC1024", true)]
+        [InlineData("AC1021", true)]
+        public void TheLinesGivenToTheRowsOfAKindAreNotUndoneByTheContentKept(string version, bool savedBetween)
+        {
+            DxfDatabase db = WithContent(t => { });
+            DxfTable table = Single(db);
+            table.SetGridColor(Aci(1), DxfGridLineType.HorizontalTop, DxfRowType.DataRow);
+            table.SetGridLineWeight(DxfLineWeight.LineWeight050, DxfGridLineType.VerticalLeft, DxfRowType.DataRow);
+            table.SetGridVisibility(false, DxfGridLineType.VerticalInside, DxfRowType.HeaderRow);
+
+            DxfTable read = Written(db, version, savedBetween);
+
+            Assert.Equal((short?)1, read.GridColor(DxfGridLineType.HorizontalTop, DxfRowType.DataRow)?.ColorIndex);
+            Assert.Equal(
+                DxfLineWeight.LineWeight050,
+                read.GridLineWeight(DxfGridLineType.VerticalLeft, DxfRowType.DataRow)
+            );
+            Assert.False(read.GridVisibility(DxfGridLineType.VerticalInside, DxfRowType.HeaderRow));
+        }
+
+        [Theory]
+        [InlineData("colour by block", false)]
+        [InlineData("colour by block", true)]
+        [InlineData("colour by layer", true)]
+        [InlineData("weight by block", false)]
+        [InlineData("weight by block", true)]
+        [InlineData("shown", true)]
+        public void ALineSetBackToItsDefaultIsNotUndoneByTheContentKept(string change, bool savedBetween)
+        {
+            DxfDatabase db = WithContent(t =>
+            {
+                t.SetGridColor(2, 1, DxfGridLineType.HorizontalBottom, Aci(1));
+                t.SetGridLineWeight(2, 1, DxfGridLineType.HorizontalBottom, DxfLineWeight.LineWeight050);
+                t.SetGridVisibility(2, 1, DxfGridLineType.VerticalRight, false);
+            });
+            DxfTable table = Single(db);
+
+            switch (change)
+            {
+                case "colour by block":
+                    table.SetGridColor(2, 1, DxfGridLineType.HorizontalBottom, ByBlock);
+                    break;
+                case "colour by layer":
+                    table.SetGridColor(2, 1, DxfGridLineType.HorizontalBottom, ByLayer);
+                    break;
+                case "weight by block":
+                    table.SetGridLineWeight(2, 1, DxfGridLineType.HorizontalBottom, DxfLineWeight.ByBlock);
+                    break;
+                default:
+                    table.SetGridVisibility(2, 1, DxfGridLineType.VerticalRight, true);
+                    break;
+            }
+
+            DxfTable read = Written(db, "AC1032", savedBetween);
+
+            if (change == "shown")
+            {
+                Assert.NotEqual(false, read.GetGridVisibility(2, 1, DxfGridLineType.VerticalRight));
+            }
+            else if (change == "weight by block")
+            {
+                DxfLineWeight? weight = read.GetGridLineWeight(2, 1, DxfGridLineType.HorizontalBottom);
+                Assert.True(weight == null || weight == DxfLineWeight.ByBlock, "the line weighs " + weight);
+            }
+            else
+            {
+                DxfColor colour = read.GetGridColor(2, 1, DxfGridLineType.HorizontalBottom);
+                short expected = (short)(change == "colour by layer" ? 256 : 0);
+                Assert.Equal(expected, colour?.ColorIndex ?? (short)0);
+            }
+        }
+
+        [Theory]
+        [InlineData("by block", false)]
+        [InlineData("by block", true)]
+        [InlineData("the other's", true)]
+        public void ALineItsTwoCellsGiveDifferentlyIsNotUndoneByTheContentKept(string change, bool savedBetween)
+        {
+            // The bottom of (2, 1) red beside a top of (3, 1) green, which is what AutoCAD draws.
+            DxfDatabase db = WithContent(t =>
+            {
+                t.SetGridColor(2, 1, DxfGridLineType.HorizontalBottom, Aci(1));
+                t.SetGridColor(3, 1, DxfGridLineType.HorizontalTop, Aci(3));
+            });
+            DxfColor wanted = change == "by block" ? ByBlock : Aci(1);
+            Single(db).SetGridColor(3, 1, DxfGridLineType.HorizontalTop, wanted);
+
+            DxfTable read = Written(db, "AC1032", savedBetween);
+
+            Assert.Equal(
+                wanted.ColorIndex,
+                read.GetGridColor(3, 1, DxfGridLineType.HorizontalTop)?.ColorIndex ?? (short)0
+            );
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ALineOfACoveredCellIsNotUndoneByTheContentKept(bool savedBetween)
+        {
+            DxfDatabase db = WithContent(t =>
+            {
+                t.MergeCells(new DxfCellRange(2, 0, 2, 1));
+                t.SetGridLineWeight(2, 1, DxfGridLineType.HorizontalBottom, DxfLineWeight.LineWeight050);
+            });
+            Single(db).SetGridLineWeight(2, 1, DxfGridLineType.HorizontalBottom, DxfLineWeight.ByBlock);
+
+            DxfTable read = Written(db, "AC1032", savedBetween);
+
+            DxfLineWeight? weight = read.GetGridLineWeight(2, 1, DxfGridLineType.HorizontalBottom);
+            Assert.True(weight == null || weight == DxfLineWeight.ByBlock, "the line weighs " + weight);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ALineSetToWhatItsTableStyleDoesNotGiveIsNotUndoneByTheContentKept(bool savedBetween)
+        {
+            // A table style whose data lines are cyan and 0.50: a cell's own line set by block and of lineweight -2.
+            DxfDatabase made = Drawing();
+            var style = (DxfTableStyle)made.TableStyleDictionary.GetAt("Standard");
+            style.SetGridColor(Aci(4), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+            style.SetGridLineWeight(DxfLineWeight.LineWeight050, DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+            var table = new DxfTable(new GeoPoint3(0.0, 0.0, 0.0), 4, 3, 10.0, 30.0);
+            made.ModelSpace.AppendEntity(table);
+            table.SetTextString(2, 0, "r2c0");
+            DxfDatabase db = RereadDatabase(Saved(made), "AC1032");
+            Single(db).SetGridColor(3, 1, DxfGridLineType.HorizontalTop, ByBlock);
+            Single(db).SetGridLineWeight(3, 1, DxfGridLineType.HorizontalTop, DxfLineWeight.ByBlock);
+
+            DxfTable read = Written(db, "AC1032", savedBetween);
+
+            Assert.Equal((short?)0, read.GetGridColor(3, 1, DxfGridLineType.HorizontalTop)?.ColorIndex);
+            Assert.Equal(DxfLineWeight.ByBlock, read.GetGridLineWeight(3, 1, DxfGridLineType.HorizontalTop));
+        }
+
+        /// <summary>A table read from a DWG made of one whose data rows are red: each cell of them holds the lines of its row.</summary>
+        private static DxfTable WithLinesOnItsCells(Action<DxfTable> own)
+        {
+            DxfDatabase made = Drawing();
+            DxfTable table = Table(made);
+            table.SetGridColor(Aci(1), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+            own(table);
+            return Single(RereadDatabase(made, "AC1032"));
+        }
+
+        [Fact]
+        public void TheLinesOfTheRowsOfAKind_ChangedInATableReadFromADwg_AreChangedOnItsCells()
+        {
+            DxfTable table = WithLinesOnItsCells(t => t.SetGridColor(3, 1, DxfGridLineType.HorizontalBottom, Aci(3)));
+            Assert.Equal((short?)1, table.GetGridColor(2, 1, DxfGridLineType.HorizontalTop)?.ColorIndex);
+
+            table.SetGridColor(Aci(5), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+            table.SetGridLineWeight(DxfLineWeight.LineWeight050, DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+
+            Assert.Equal((short?)5, table.GetGridColor(2, 1, DxfGridLineType.HorizontalTop)?.ColorIndex);
+            Assert.Equal(DxfLineWeight.LineWeight050, table.GetGridLineWeight(2, 1, DxfGridLineType.HorizontalTop));
+
+            // The cell's own green line stays.
+            Assert.Equal((short?)3, table.GetGridColor(3, 1, DxfGridLineType.HorizontalBottom)?.ColorIndex);
+        }
+
+        [Fact]
+        public void ALineASetterOfOneCellGave_StaysWhenTheRowsAreSetThoughItHadTheirValue()
+        {
+            // AutoCAD 2021: rows blue, the bottom of one cell set blue, the rows set yellow: that bottom stays blue.
+            DxfDatabase db = Drawing();
+            DxfTable table = Table(db);
+            table.SetGridColor(Aci(5), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+            table.SetGridColor(3, 1, DxfGridLineType.HorizontalBottom, Aci(5));
+
+            table.SetGridColor(Aci(2), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+
+            Assert.Equal((short?)5, table.GetGridColor(3, 1, DxfGridLineType.HorizontalBottom)?.ColorIndex);
+        }
+
+        [Theory]
+        [InlineData("AC1015", "made")]
+        [InlineData("AC1021", "made")]
+        [InlineData("AC1032", "made")]
+        [InlineData("AC1032", "saved")]
+        [InlineData("AC1021", "saved")]
+        [InlineData("AC1032", "read")]
+        [InlineData("AC1021", "read")]
+        public void ATableTurnedToRunFromBottomToTop_StillDoesInADwg(string version, string how)
+        {
+            // MIRROR over a horizontal line turns the flow of a table over, in a table made here, one read from a DXF or a DWG.
+            DxfDatabase db = Drawing();
+            Table(db);
+            db =
+                how == "saved" ? Saved(db)
+                : how == "read" ? RereadDatabase(Saved(db), version)
+                : db;
+            DxfTable table = Single(db);
+            table.TransformBy(GeoTransform3.Mirror(new GeoPlane3(new GeoPoint3(0, 0, 0), GeoVector3.YAxis)));
+            Assert.Equal(DxfFlowDirection.BottomToTop, table.FlowDirection);
+
+            Assert.Equal(DxfFlowDirection.BottomToTop, Reread(db, version).FlowDirection);
+        }
+
+        [Fact]
+        public void ALineSetBackOverItsTableStylesIsKeptInATableWithNoContent()
+        {
+            DxfDatabase db = Drawing();
+            var style = (DxfTableStyle)db.TableStyleDictionary.GetAt("Standard");
+            style.SetGridColor(Aci(4), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+            Table(db).SetGridColor(3, 1, DxfGridLineType.HorizontalTop, ByBlock);
+
+            DxfTable read = Reread(db, "AC1032");
+
+            Assert.Equal((short?)0, read.GetGridColor(3, 1, DxfGridLineType.HorizontalTop)?.ColorIndex);
         }
     }
 }

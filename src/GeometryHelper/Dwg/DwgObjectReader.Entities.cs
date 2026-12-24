@@ -2461,24 +2461,21 @@ namespace GeometryHelper.Dwg
             ReadFlagged(groups, flags, 0x04, 70, 'S');
             ReadFlagged(groups, flags, 0x08, 40, 'D');
             ReadFlagged(groups, flags, 0x10, 41, 'D');
-            ReadFlagged(groups, flags, 0x20, 64, 'C');
-            ReadFlagged(groups, flags, 0x40, 64, 'C');
-            ReadFlagged(groups, flags, 0x80, 64, 'C');
-            ReadFlagged(groups, flags, 0x100, 283, 'B');
-            ReadFlagged(groups, flags, 0x200, 283, 'B');
-            ReadFlagged(groups, flags, 0x400, 283, 'B');
-            ReadFlagged(groups, flags, 0x800, 63, 'C');
-            ReadFlagged(groups, flags, 0x1000, 63, 'C');
-            ReadFlagged(groups, flags, 0x2000, 63, 'C');
-            ReadFlagged(groups, flags, 0x4000, 170, 'S');
-            ReadFlagged(groups, flags, 0x8000, 170, 'S');
-            ReadFlagged(groups, flags, 0x10000, 170, 'S');
-            ReadFlagged(groups, flags, 0x20000, 7, 'H');
-            ReadFlagged(groups, flags, 0x40000, 7, 'H');
-            ReadFlagged(groups, flags, 0x80000, 7, 'H');
-            ReadFlagged(groups, flags, 0x100000, 140, 'D');
-            ReadFlagged(groups, flags, 0x200000, 140, 'D');
-            ReadFlagged(groups, flags, 0x400000, 140, 'D');
+            int[] codes = { 64, 283, 63, 170, 7, 140 };
+
+            for (int look = 0; look < codes.Length; look++)
+            {
+                // The file has the title's, the header's and the data's; DXF the kinds in an order of its own.
+                var ofKinds = new[] { new List<DwgGroup>(), new List<DwgGroup>(), new List<DwgGroup>() };
+
+                for (int k = 0; k < 3; k++)
+                {
+                    ReadFlagged(ofKinds[k], flags, 0x20 << (3 * look + k), codes[look], "CBCSHD"[look]);
+                }
+
+                AddInFileOrder(groups, ofKinds);
+            }
+
             return flags;
         }
 
@@ -2490,6 +2487,7 @@ namespace GeometryHelper.Dwg
         {
             int[] colourCodes = { 64, 65, 66, 63, 68, 69 };
             int flags = _data.BitLong();
+            var ofKinds = new[] { new List<DwgGroup>(), new List<DwgGroup>(), new List<DwgGroup>() };
 
             for (int i = 0; i < 18; i++)
             {
@@ -2498,7 +2496,7 @@ namespace GeometryHelper.Dwg
                     : kind == 1 ? 274 + (i % 6)
                     : 284 + (i % 6);
                 ReadFlagged(
-                    groups,
+                    ofKinds[i / 6],
                     flags,
                     1 << i,
                     code,
@@ -2508,7 +2506,17 @@ namespace GeometryHelper.Dwg
                 );
             }
 
+            AddInFileOrder(groups, ofKinds);
             return flags;
+        }
+
+        /// <summary>Adds the groups of the title, the header and the data in the order DXF has them (<see cref="GeometryHelper.Dxf.DxfTable.KindsInFile"/>).</summary>
+        private static void AddInFileOrder(List<DwgGroup> groups, List<DwgGroup>[] ofKinds)
+        {
+            foreach (int k in GeometryHelper.Dxf.DxfTable.KindsInFile)
+            {
+                groups.AddRange(ofKinds[k]);
+            }
         }
 
         private void ReadDimension(int type)

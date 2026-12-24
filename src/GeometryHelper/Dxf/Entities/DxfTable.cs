@@ -1753,7 +1753,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets the entities the table is drawn with, as AutoCAD's <c>Explode</c>: those of its block
         /// (<see cref="BlockTableRecord"/>, <c>*T12</c>), the lines of its cells and their words, placed where the table draws
-        /// them, at its <see cref="Position"/> in the plane of its <see cref="Normal"/>, each a copy of its own look. The block is
+        /// them, at its <see cref="Position"/> in the plane of its <see cref="Normal"/>, as AutoCAD 2021's EXPLODE gives them: each on
+        /// the table's layer, the hidden lines of the layer Defpoints too, and a colour, linetype, lineweight or transparency by
+        /// block the table's own, so that a line by block of a red table is red and one of a table by layer by layer. The block is
         /// the picture AutoCAD drew last: a cell's text set since is not in it.
         /// </summary>
         /// <returns>The entities, in no file, to be added to a drawing by <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/>.</returns>
@@ -1768,7 +1770,39 @@ namespace GeometryHelper.Dxf
                 GeoTransform3.Translation(Position.ToVector())
                 * DxfDimension.Frame(Normal, false)
                 * GeoTransform3.Translation(block.Origin.ToVector().Negate());
-            return PlacedCopies(block, placing).AsReadOnly();
+            List<DxfEntity> parts = PlacedCopies(block, placing);
+            string layer = Layer;
+            DxfColor color = Color;
+            string linetype = Linetype;
+            DxfLineWeight weight = LineWeight;
+            DxfTransparency transparency = Transparency;
+
+            foreach (DxfEntity part in parts)
+            {
+                part.Layer = layer;
+
+                if (part.Color.IsByBlock)
+                {
+                    part.Color = color;
+                }
+
+                if (string.Equals(part.Linetype, "ByBlock", StringComparison.OrdinalIgnoreCase))
+                {
+                    part.Linetype = linetype;
+                }
+
+                if (part.LineWeight == DxfLineWeight.ByBlock)
+                {
+                    part.LineWeight = weight;
+                }
+
+                if (part.Transparency.IsByBlock)
+                {
+                    part.Transparency = transparency;
+                }
+            }
+
+            return parts.AsReadOnly();
         }
 
         [DxfType("ACAD_TABLE")]

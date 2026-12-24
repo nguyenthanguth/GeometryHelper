@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using GeometryHelper.Dxf;
@@ -171,11 +172,26 @@ namespace GeometryHelper.Dwg
             if (kept != null && kept.Rows.Count == rows && kept.Columns.Count == columns)
             {
                 TakeStyles(content, kept, OwnStyleIdsOf(style));
+                TakeOwnLines(content, flags, own);
+
+                // The flow turned since the content was kept, as a mirroring turns it, is the groups' own.
+                KeyValuePair<int, string> flow = own.FindLast(group => group.Key == 70);
+
+                if (flow.Key == 70 && RunsUp(content) != (DwgRecord.Int(flow.Value) != 0))
+                {
+                    content.Style.Merge &= ~0x10000;
+                    TableOverride(content, null, 2, flow.Value);
+                }
             }
             else
             {
                 TableOverrides(content, flags, own);
             }
+
+            content.Covering.AddRange(content.Merged);
+            TakeGivenLines(content, RowStylesOf(style));
+            TakeToMerged(content);
+            JoinRowLines(content);
 
             // The table owns the fields of its cells: those its round trip record lists, else those the cells name.
             if (content.Fields.Count == 0)
@@ -257,7 +273,8 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// The table's own overrides of R2007 (93 to 96 and their groups) as AutoCAD 2021 keeps them from R2010: the margins
         /// in the table's own cell style, the looks and lines of a kind of row in the cell style of each row of that kind.
-        /// The groups are read as AutoCAD writes them, each group of a code taking the next flag of that code: those of 93
+        /// The groups are read as AutoCAD writes them, each group of a code taking the next flag of that code, the data's, the
+        /// title's, then the header's (<see cref="DxfTable.KindsInFile"/>): those of 93
         /// first (64 the colours of the rows, 63 their fills), then the lines' colours (94), lineweights (95) and showing
         /// (96, 0 hidden), each line of a kind of row in the order top, inside horizontal, bottom, left, inside vertical,
         /// right.
@@ -292,11 +309,11 @@ namespace GeometryHelper.Dwg
 
                 int look = Array.IndexOf(looks, group.Key);
 
-                for (int bit = 5 + 3 * look; look >= 0 && bit < 8 + 3 * look; bit++)
+                foreach (int rowKind in DxfTable.KindsInFile)
                 {
-                    if ((flags[0] & (1 << bit)) != 0)
+                    if (look >= 0 && (flags[0] & (1 << (5 + 3 * look + rowKind))) != 0)
                     {
-                        slots.Add(bit);
+                        slots.Add(5 + 3 * look + rowKind);
                     }
                 }
 
@@ -304,9 +321,9 @@ namespace GeometryHelper.Dwg
                 {
                     int line = Array.IndexOf(lines[kind], group.Key);
 
-                    for (int rowKind = 0; line >= 0 && rowKind < 3; rowKind++)
+                    foreach (int rowKind in DxfTable.KindsInFile)
                     {
-                        if ((flags[kind + 1] & (1 << (rowKind * 6 + line))) != 0)
+                        if (line >= 0 && (flags[kind + 1] & (1 << (rowKind * 6 + line))) != 0)
                         {
                             slots.Add((kind + 1) * 100 + rowKind * 6 + line);
                         }
@@ -503,7 +520,7 @@ namespace GeometryHelper.Dwg
         {
             var cell = new DwgTableCell();
             int type = table.Int(171, 1);
-            table.Int(172);
+            int edges = table.Int(172);
             int covered = table.Int(173);
             table.Int(174);
             int across = table.Int(175, 1);
@@ -525,7 +542,7 @@ namespace GeometryHelper.Dwg
             // A cell read from a DWG of before R2010 has its overrides here, before its turn; one of AutoCAD's DXF after it.
             var looks = new DwgContentFormat();
             table.SkipTo(145, CellOverrideOrValue);
-            int lookFlags = OwnOverrides(table, cell, looks);
+            int lookFlags = OwnOverrides(table, cell, looks, edges);
             table.SkipTo(145, 171, 301);
             double rotation = table.Double(145);
             ulong block = table.Handle(340);
@@ -533,7 +550,7 @@ namespace GeometryHelper.Dwg
             var attributes = new List<object[]>();
             AttributesOf(table, attributes);
             ulong field = table.Handle(344);
-            lookFlags |= OwnOverrides(table, cell, looks);
+            lookFlags |= OwnOverrides(table, cell, looks, edges);
 
             // A block cell of AutoCAD 2021's DXF gives its block after its overrides and its 92: 92 0, 340, 144, 179, then each attribute's 331 and 300.
             table.Int(92);
@@ -552,7 +569,7 @@ namespace GeometryHelper.Dwg
             // Before R2007 the overrides stand after the words.
             if (words != null)
             {
-                lookFlags |= OwnOverrides(table, cell, looks);
+                lookFlags |= OwnOverrides(table, cell, looks, edges);
             }
 
             table.SkipTo(301, 171);
@@ -588,7 +605,7 @@ namespace GeometryHelper.Dwg
 
             // A look the library copies to a cell, as InsertRowsAndInherit does, stands after its value, where AutoCAD reads it
             // too: left unread, the cell after it was taken for an empty one and every cell from there on was a place late.
-            lookFlags |= OwnOverrides(table, cell, looks);
+            lookFlags |= OwnOverrides(table, cell, looks, edges);
             table.SkipTo(171);
 
             DwgContentFormat format =
@@ -706,9 +723,11 @@ namespace GeometryHelper.Dwg
         /// 64, 283, 140 and its edges right, bottom, left, top, each a lineweight, whether drawn (0 hidden) and a colour:
         /// its alignment, fill and borders into its cell style, its colour, text style and height into
         /// <paramref name="looks"/>, whose flags of R2010 it returns. An edge takes an override where its group is not the
-        /// default: a colour not by block, a lineweight not -2, and whether drawn where it is given at all.
+        /// default: a colour not by block, a lineweight not -2, and whether drawn where it is given at all. What the groups give
+        /// of an edge the cell's flags hold (<paramref name="held"/>, its 172), default or not, is kept too
+        /// (<see cref="DwgTableCell.Given"/>).
         /// </summary>
-        private int OwnOverrides(Cursor table, DwgTableCell cell, DwgContentFormat looks)
+        private int OwnOverrides(Cursor table, DwgTableCell cell, DwgContentFormat looks, int held)
         {
             int lookFlags = 0;
             int background = -1;
@@ -754,6 +773,19 @@ namespace GeometryHelper.Dwg
                     string text = table.Text(code);
                     int value = DwgRecord.Int(text);
                     int kind = edge / 4;
+
+                    // The groups' order of sides is top, right, bottom, left, and of kinds colour, lineweight, showing.
+                    if ((held & (1 << (edge % 4))) != 0)
+                    {
+                        cell.Given[
+                            3 * ((edge + 3) % 4)
+                                + (
+                                    kind == 0 ? 2
+                                    : kind == 1 ? 0
+                                    : 1
+                                )
+                        ] = value;
+                    }
 
                     if (kind == 2 || (kind == 0 && value != 0) || (kind == 1 && value != -2))
                     {
@@ -921,7 +953,13 @@ namespace GeometryHelper.Dwg
                 _record = own;
             }
 
-            if (parsed != null && (content == null || (!_drawing.IsChanged(table) && Shows(parsed, content))))
+            if (
+                parsed != null
+                && (
+                    content == null
+                    || (!_drawing.IsChanged(table) && Shows(parsed, content, RowStylesOf(content.TableStyle)))
+                )
+            )
             {
                 WriteTableContent(WithoutOwnStyles(parsed, OwnStyleIdsOf(parsed.TableStyle)));
                 return;
@@ -954,14 +992,15 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// Whether a content shows a table as its groups have it: its rows and columns and their sizes, its merged cells and
-        /// the words, number, field, block and own look (turn and block's scale included, its lines not) of each cell. A drawing
+        /// Whether a content shows a table as its groups have it: the way its rows run, its rows and columns and their sizes, its merged cells
+        /// and the words, number, field, block and own look (turn and block's scale included) of each cell, and its lines. A drawing
         /// changed and saved as a DXF is read again with no table marked as changed, its content as it was before the change.
         /// </summary>
-        private static bool Shows(DwgTableContent kept, DwgTableContent table)
+        private static bool Shows(DwgTableContent kept, DwgTableContent table, Dictionary<int, DwgCellStyle> styles)
         {
             if (
-                kept.Rows.Count != table.Rows.Count
+                RunsUp(kept) != RunsUp(table)
+                || kept.Rows.Count != table.Rows.Count
                 || kept.Columns.Count != table.Columns.Count
                 || !SameSizes(kept.Rows, table.Rows)
                 || !SameSizes(kept.Columns, table.Columns)
@@ -971,21 +1010,7 @@ namespace GeometryHelper.Dwg
                 return false;
             }
 
-            var covered = new HashSet<(int, int)>();
-
-            foreach (int[] m in table.Merged)
-            {
-                for (int r = Math.Max(0, m[0]); r <= m[2] && r < table.Rows.Count; r++)
-                {
-                    for (int c = Math.Max(0, m[1]); c <= m[3] && c < table.Columns.Count; c++)
-                    {
-                        if (r > m[0] || c > m[1])
-                        {
-                            covered.Add((r, c));
-                        }
-                    }
-                }
-            }
+            HashSet<(int, int)> covered = CoveredBy(table);
 
             for (int r = 0; r < table.Rows.Count; r++)
             {
@@ -1003,8 +1028,552 @@ namespace GeometryHelper.Dwg
                 }
             }
 
+            return SameLines(kept, table, styles);
+        }
+
+        /// <summary>Whether a content runs its rows from bottom to top, as MIRROR over a horizontal line leaves a table.</summary>
+        private static bool RunsUp(DwgTableContent content) =>
+            (content.Style.Overrides & 0x10000) != 0 && (content.Style.Merge & 0x10000) != 0;
+
+        /// <summary>
+        /// The table's own lines of the rows of a kind (<see cref="TableOverrides"/>) over those of the kept rows, which were
+        /// taken: where the first row of a kind does not have one as the groups give it, set since the content was made, every
+        /// row of the kind is given it. A showing the kept row has of its own is left: AutoCAD 2021's DXFOUT writes the table's
+        /// own showing of lines the other way round (1 hidden), so that the groups do not tell one that was changed.
+        /// </summary>
+        private void TakeOwnLines(DwgTableContent content, int[] flags, List<KeyValuePair<int, string>> own)
+        {
+            var scratch = new DwgTableContent();
+
+            foreach (DwgTableLine row in content.Rows)
+            {
+                scratch.Rows.Add(
+                    new DwgTableLine
+                    {
+                        StyleId = row.StyleId,
+                        Style = new DwgCellStyle { Type = 2 },
+                    }
+                );
+            }
+
+            TableOverrides(scratch, flags, own);
+
+            for (int kind = 1; kind <= 3; kind++)
+            {
+                int first = content.Rows.FindIndex(row => row.StyleId == kind);
+
+                if (first < 0)
+                {
+                    continue;
+                }
+
+                foreach (DwgCellBorder border in scratch.Rows[first].Style.Borders)
+                {
+                    DwgCellBorder was = content.Rows[first].Style.Borders.Find(b => b.Edge == border.Edge);
+                    int differs = border.Overrides & ~(was?.Overrides ?? 0);
+
+                    if (was != null)
+                    {
+                        differs |=
+                            border.Overrides
+                            & (
+                                (DwgObjectReader.IndexOf(was.Colour) != DwgObjectReader.IndexOf(border.Colour) ? 8 : 0)
+                                | (was.LineWeight != border.LineWeight ? 2 : 0)
+                            );
+                    }
+
+                    if (differs == 0)
+                    {
+                        continue;
+                    }
+
+                    foreach (DwgTableLine row in content.Rows.FindAll(one => one.StyleId == kind))
+                    {
+                        DwgCellBorder into = BorderOf(KindOf(row.Style), border.Edge);
+                        into.Overrides |= differs;
+                        into.Colour = (differs & 8) != 0 ? border.Colour : into.Colour;
+                        into.LineWeight = (differs & 2) != 0 ? border.LineWeight : into.LineWeight;
+                        into.Invisible = (differs & 0x10) != 0 ? border.Invisible : into.Invisible;
+                        row.Style.Borders.Sort((a, b) => a.Edge.CompareTo(b.Edge));
+                    }
+                }
+            }
+        }
+
+        /// <summary>The cell styles of the rows of a table style, by their ids (1 title, 2 header, 3 data).</summary>
+        private Dictionary<int, DwgCellStyle> RowStylesOf(ulong style)
+        {
+            var styles = new Dictionary<int, DwgCellStyle>();
+            DwgRecord record = _drawing.Find(style);
+
+            if (record != null)
+            {
+                foreach (NamedCellStyle one in RowCellStylesOf(record))
+                {
+                    styles[one.Id] = one.Style;
+                }
+            }
+
+            return styles;
+        }
+
+        // The edge of a border of each side of a cell, right, bottom, left and top (DwgTableCell.Given).
+        private static readonly int[] SideEdges = { 0x20, 4, 8, 1 };
+
+        /// <summary>
+        /// What one side of a cell reads as from a content: its lineweight, showing (0 hidden) and colour's index, in that order
+        /// (<see cref="DwgTableCell.Given"/>), whether <see cref="DwgObjectReader"/> writes the side at all, and the lineweight
+        /// and colour its border holds where neither it overrides them nor a line under it gives them.
+        /// </summary>
+        private struct Side
+        {
+            public bool Written;
+
+            // Whether the reader writes the showing of the side: only where its border overrides it.
+            public bool ShowingWritten;
+            public int LineWeight;
+            public int Shown;
+            public int Colour;
+            public int HeldWeight;
+            public int HeldColour;
+
+            public int this[int kind] =>
+                kind == 0 ? LineWeight
+                : kind == 1 ? Shown
+                : Colour;
+
+            public bool IsDefault(int kind) =>
+                this[kind]
+                == (
+                    kind == 0 ? -2
+                    : kind == 1 ? 1
+                    : 0
+                );
+
+            // What the line under the side gives, of the table style; null where it has none.
+            public DwgCellBorder Under;
+
+            public bool IsUnder(int kind) =>
+                Under != null
+                && this[kind]
+                    == (
+                        kind == 0 ? Under.LineWeight
+                        : kind == 1 ? (Under.Invisible != 0 ? 0 : 1)
+                        : DwgObjectReader.IndexOf(Under.Colour)
+                    );
+
+            /// <summary>Whether a value the groups give is the one read here.</summary>
+            public bool Is(int kind, int given) =>
+                kind == 0 ? given == LineWeight || (LineWeight == -2 && given == HeldWeight)
+                : kind == 1 ? (given != 0) == (Shown != 0)
+                : given == Colour || (Colour == 0 && given == HeldColour);
+        }
+
+        /// <summary>
+        /// A side of a cell as <see cref="DwgObjectReader"/> writes it from a content: of the border it is written of, with what
+        /// that does not override taken from the line under it; where it is written of none, of the line under it.
+        /// </summary>
+        private static Side SideOf(
+            DwgTableContent content,
+            Dictionary<int, DwgCellStyle> styles,
+            DwgCellBorder[] borders,
+            int r,
+            int c,
+            int side
+        )
+        {
+            DwgCellBorder under = DwgObjectReader.Under(content, styles, r, c, side);
+            DwgCellBorder border = borders[side];
+            var read = new Side
+            {
+                Written = borders[side] != null,
+                LineWeight = -2,
+                Shown = 1,
+                HeldWeight = -2,
+                Under = under,
+            };
+
+            if (under != null)
+            {
+                read.LineWeight = under.LineWeight;
+                read.Shown = under.Invisible != 0 ? 0 : 1;
+                read.Colour = DwgObjectReader.IndexOf(under.Colour);
+            }
+
+            if (border == null)
+            {
+                return read;
+            }
+
+            (int weight, int colour) = DwgObjectReader.WrittenOf(border, under);
+            read.HeldWeight = weight;
+            read.HeldColour = DwgObjectReader.IndexOf(colour);
+            read.LineWeight = (border.Overrides & 2) != 0 || under != null ? weight : -2;
+            read.Colour = (border.Overrides & 8) != 0 || under != null ? read.HeldColour : 0;
+            read.ShowingWritten = read.Written && (border.Overrides & 0x10) != 0;
+            read.Shown = (border.Overrides & 0x10) != 0 ? (border.Invisible != 0 ? 0 : 1) : read.Shown;
+            return read;
+        }
+
+        /// <summary>The four sides of every cell of a content, read once.</summary>
+        private static Side[][][] SidesOf(DwgTableContent content, Dictionary<int, DwgCellStyle> styles)
+        {
+            var all = new Side[content.Rows.Count][][];
+
+            for (int r = 0; r < all.Length; r++)
+            {
+                all[r] = new Side[Math.Min(content.Columns.Count, content.Rows[r].Cells.Count)][];
+
+                for (int c = 0; c < all[r].Length; c++)
+                {
+                    DwgCellBorder[] borders = DwgObjectReader.EdgesOf(content, styles, r, c);
+                    all[r][c] = new Side[4];
+
+                    for (int side = 0; side < 4; side++)
+                    {
+                        all[r][c][side] = SideOf(content, styles, borders, r, c, side);
+                    }
+                }
+            }
+
+            return all;
+        }
+
+        /// <summary>
+        /// Whether what the groups give of one property (0 lineweight, 1 showing, 2 colour) of a side of a cell is what the
+        /// content reads there. A value given is the side's, or, on a side the reader writes none of, that of the side of the
+        /// cell beside which is the same line. One not given is the default, or the table style's (AutoCAD 2021 leaves some of
+        /// those out), or given by the cell beside, or a covered cell's of
+        /// a merge (<paramref name="covered"/>), which AutoCAD 2021 gives the top of alone.
+        /// </summary>
+        private static bool Gives(
+            Side[][][] read,
+            DwgTableContent table,
+            int r,
+            int c,
+            int side,
+            int kind,
+            bool covered
+        )
+        {
+            Side own = read[r][c][side];
+            int? given = table.Rows[r].Cells[c].Given[3 * side + kind];
+
+            // The cell beside, right, bottom, left or top, and its side that is the same line.
+            int rr =
+                r
+                + (
+                    side == 1 ? 1
+                    : side == 3 ? -1
+                    : 0
+                );
+            int cc =
+                c
+                + (
+                    side == 0 ? 1
+                    : side == 2 ? -1
+                    : 0
+                );
+            bool beside = rr >= 0 && rr < read.Length && cc >= 0 && cc < read[rr].Length;
+
+            if (given == null)
+            {
+                return covered
+                    || !own.Written
+                    || (kind == 1 && !own.ShowingWritten)
+                    || own.IsDefault(kind)
+                    || own.IsUnder(kind)
+                    || (beside && table.Rows[rr].Cells[cc].Given[3 * ((side + 2) % 4) + kind] != null);
+            }
+
+            if (own.Is(kind, given.Value))
+            {
+                return true;
+            }
+
+            if (own.Written || !beside)
+            {
+                return false;
+            }
+
+            Side other = read[rr][cc][(side + 2) % 4];
+            return other.Written && other.Is(kind, given.Value);
+        }
+
+        /// <summary>
+        /// Gives the cells of a content what the groups give of their edges where the content would read otherwise: a line set
+        /// back to BYBLOCK, lineweight -2 or drawn, over a row's or a table style's that is not, which
+        /// <see cref="OwnOverrides"/> does not take for an override, or whose kept cell style was taken.
+        /// </summary>
+        private static void TakeGivenLines(DwgTableContent content, Dictionary<int, DwgCellStyle> styles)
+        {
+            if (
+                content.Rows.TrueForAll(row =>
+                    row.Cells.TrueForAll(cell => Array.TrueForAll(cell.Given, g => g == null))
+                )
+            )
+            {
+                return;
+            }
+
+            // Every cell is read before one is changed: a line of one cell is read from the cell beside it too.
+            Side[][][] read = SidesOf(content, styles);
+            var changes = new List<(DwgTableCell Cell, int Edge, int Kind, int Value)>();
+
+            for (int r = 0; r < read.Length; r++)
+            {
+                for (int c = 0; c < read[r].Length; c++)
+                {
+                    DwgTableCell cell = content.Rows[r].Cells[c];
+
+                    for (int side = 0; side < 4; side++)
+                    {
+                        for (int kind = 0; kind < 3; kind++)
+                        {
+                            int? given = cell.Given[3 * side + kind];
+
+                            if (given != null && !Gives(read, content, r, c, side, kind, false))
+                            {
+                                // By the kinds of SetBorder: colour, lineweight, showing.
+                                changes.Add(
+                                    (
+                                        cell,
+                                        SideEdges[side],
+                                        kind == 0 ? 1
+                                        : kind == 1 ? 2
+                                        : 0,
+                                        given.Value
+                                    )
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+
+            foreach ((DwgTableCell cell, int edge, int kind, int value) in changes)
+            {
+                SetBorder(BorderOf(KindOf(cell.Style), edge), kind, value.ToString(CultureInfo.InvariantCulture));
+                cell.Style.Borders.Sort((a, b) => a.Edge.CompareTo(b.Edge));
+            }
+        }
+
+        /// <summary>
+        /// Puts the line between two kinds of row in one border, as AutoCAD 2021 keeps it: where the row above gives its bottom a
+        /// property that the row below does not give its top, what the top gives goes to that bottom and the top gives none.
+        /// AutoCAD reads the top alone of the two, so that a title of blue lines over a header of lineweight -2 lost its bottom
+        /// one.
+        /// </summary>
+        private static void JoinRowLines(DwgTableContent content)
+        {
+            const int Looks = 2 | 8 | 0x10;
+
+            for (int r = 1; r < content.Rows.Count; r++)
+            {
+                DwgCellStyle upper = content.Rows[r - 1].Style;
+                DwgCellStyle lower = content.Rows[r].Style;
+                DwgCellBorder bottom = upper.HasData ? upper.Borders.Find(b => b.Edge == 4) : null;
+                DwgCellBorder top = lower.HasData ? lower.Borders.Find(b => b.Edge == 1) : null;
+
+                if (
+                    content.Rows[r - 1].StyleId == content.Rows[r].StyleId
+                    || bottom == null
+                    || top == null
+                    || (top.Overrides & Looks) == 0
+                    || (bottom.Overrides & ~top.Overrides & Looks) == 0
+                )
+                {
+                    continue;
+                }
+
+                bottom.Colour = (top.Overrides & 8) != 0 ? top.Colour : bottom.Colour;
+                bottom.LineWeight = (top.Overrides & 2) != 0 ? top.LineWeight : bottom.LineWeight;
+                bottom.Invisible = (top.Overrides & 0x10) != 0 ? top.Invisible : bottom.Invisible;
+                bottom.Overrides |= top.Overrides;
+                lower.Borders.Remove(top);
+            }
+        }
+
+        /// <summary>
+        /// Moves the lines under a merged range and right of it from the cells beyond, whose top and left they are, to the
+        /// cells of the range, whose bottom and right they are too: AutoCAD 2021 opens a DWG with those of the range alone, and
+        /// a line only the cell beyond has is gone: the red line under a title was red under its first column alone. Only
+        /// where each cell beyond holds one, as those of the range's first cell are drawn along the whole of it.
+        /// </summary>
+        private static void TakeToMerged(DwgTableContent content)
+        {
+            foreach (int[] m in content.Merged)
+            {
+                var below = new List<(int Row, int Column)>();
+                var right = new List<(int Row, int Column)>();
+
+                for (int c = Math.Max(0, m[1]); c <= m[3] && c < content.Columns.Count; c++)
+                {
+                    below.Add((m[2], c));
+                }
+
+                for (int r = Math.Max(0, m[0]); r <= m[2] && r < content.Rows.Count; r++)
+                {
+                    right.Add((r, m[3]));
+                }
+
+                MoveLines(content, below, 1, 0, 1, 4);
+                MoveLines(content, right, 0, 1, 8, 0x20);
+            }
+        }
+
+        // The lines of an edge of the cells beside those given moved to them as their other edge, where each overrides one.
+        private static void MoveLines(
+            DwgTableContent content,
+            List<(int Row, int Column)> cells,
+            int down,
+            int across,
+            int edge,
+            int other
+        )
+        {
+            var lines = new List<DwgCellBorder>();
+
+            foreach ((int row, int column) in cells)
+            {
+                DwgCellStyle from =
+                    row >= 0
+                    && column >= 0
+                    && row + down < content.Rows.Count
+                    && column < content.Rows[row].Cells.Count
+                    && column + across < content.Rows[row + down].Cells.Count
+                        ? content.Rows[row + down].Cells[column + across].Style
+                        : null;
+                DwgCellBorder line = from?.HasData == true ? from.Borders.Find(b => b.Edge == edge) : null;
+
+                if (line == null || (line.Overrides & (2 | 8 | 0x10)) == 0)
+                {
+                    return;
+                }
+
+                lines.Add(line);
+            }
+
+            for (int i = 0; i < cells.Count; i++)
+            {
+                DwgCellStyle style = KindOf(content.Rows[cells[i].Row].Cells[cells[i].Column].Style);
+                DwgCellBorder into = BorderOf(style, other);
+                into.Overrides = lines[i].Overrides;
+                into.Colour = lines[i].Colour;
+                into.LineWeight = lines[i].LineWeight;
+                into.Invisible = lines[i].Invisible;
+                style.Borders.Sort((a, b) => a.Edge.CompareTo(b.Edge));
+                content.Rows[cells[i].Row + down].Cells[cells[i].Column + across].Style.Borders.Remove(lines[i]);
+            }
+        }
+
+        /// <summary>The cells a merged range of a content covers, its first left out.</summary>
+        private static HashSet<(int, int)> CoveredBy(DwgTableContent table)
+        {
+            var covered = new HashSet<(int, int)>();
+
+            foreach (int[] m in table.Merged)
+            {
+                for (int r = Math.Max(0, m[0]); r <= m[2] && r < table.Rows.Count; r++)
+                {
+                    for (int c = Math.Max(0, m[1]); c <= m[3] && c < table.Columns.Count; c++)
+                    {
+                        if (r > m[0] || c > m[1])
+                        {
+                            covered.Add((r, c));
+                        }
+                    }
+                }
+            }
+
+            return covered;
+        }
+
+        /// <summary>
+        /// Whether the colours, lineweights and hidden lines of a table's groups are those its kept content reads as: the rows'
+        /// lines are the content's, with the table's own over them (<see cref="TakeOwnLines"/>), and, side by side of its cells,
+        /// the groups give what the content would give there (<see cref="Gives"/>).
+        /// </summary>
+        private static bool SameLines(DwgTableContent kept, DwgTableContent table, Dictionary<int, DwgCellStyle> styles)
+        {
+            for (int r = 0; r < kept.Rows.Count; r++)
+            {
+                if (!SameBorders(kept.Rows[r].Style, table.Rows[r].Style))
+                {
+                    return false;
+                }
+            }
+
+            kept.Covering.Clear();
+            kept.Covering.AddRange(kept.Merged);
+            Side[][][] read = SidesOf(kept, styles);
+            HashSet<(int, int)> covered = CoveredBy(table);
+
+            for (int r = 0; r < read.Length; r++)
+            {
+                for (int c = 0; c < read[r].Length && c < table.Rows[r].Cells.Count; c++)
+                {
+                    // A cell style of the user's own (101 on) gives lines the groups have in the cell, and in the cells beside
+                    // it, and the content does not.
+                    if (DwgObjectReader.OwnStyleOf(kept, r, c) > 100)
+                    {
+                        continue;
+                    }
+
+                    for (int side = 0; side < 4; side++)
+                    {
+                        // The cell beside, right, bottom, left or top.
+                        int rr =
+                            r
+                            + (
+                                side == 1 ? 1
+                                : side == 3 ? -1
+                                : 0
+                            );
+                        int cc =
+                            c
+                            + (
+                                side == 0 ? 1
+                                : side == 2 ? -1
+                                : 0
+                            );
+
+                        if (
+                            rr >= 0
+                            && rr < read.Length
+                            && cc >= 0
+                            && cc < read[rr].Length
+                            && DwgObjectReader.OwnStyleOf(kept, rr, cc) > 100
+                        )
+                        {
+                            continue;
+                        }
+
+                        for (int kind = 0; kind < 3; kind++)
+                        {
+                            if (!Gives(read, table, r, c, side, kind, covered.Contains((r, c))))
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+
             return true;
         }
+
+        private static bool SameBorders(DwgCellStyle a, DwgCellStyle b) =>
+            a.Borders.Count == b.Borders.Count
+            && a.Borders.TrueForAll(one =>
+                b.Borders.Exists(other =>
+                    other.Edge == one.Edge
+                    && other.Overrides == one.Overrides
+                    && other.Colour == one.Colour
+                    && other.LineWeight == one.LineWeight
+                    && other.Invisible == one.Invisible
+                )
+            );
 
         private static bool SameSizes(List<DwgTableLine> a, List<DwgTableLine> b)
         {

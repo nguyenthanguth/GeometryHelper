@@ -718,7 +718,7 @@ namespace GeometryHelper.UnitTest.Dxf
                         + (1 << 3 | 1 << 15)
                         + "\n 96\n"
                         + (1 << 11)
-                        + "\n 64\n1\n 65\n1\n 64\n2\n 64\n3\n277\n50\n277\n50\n289\n0\n141\n",
+                        + "\n 64\n3\n 64\n1\n 65\n1\n 64\n2\n277\n50\n277\n50\n289\n0\n141\n",
                     record,
                     StringComparison.Ordinal
                 );
@@ -773,7 +773,7 @@ namespace GeometryHelper.UnitTest.Dxf
             table.SetGridColor(Aci(4), DxfGridLineType.HorizontalTop, DxfRowType.TitleRow);
             table.SetGridColor(Aci(6), DxfGridLineType.HorizontalTop, DxfRowType.DataRow);
 
-            Assert.EndsWith("300\nM12\n 64\n5\n 64\n4\n 64\n6\n", TableRecord(db.ToText()), StringComparison.Ordinal);
+            Assert.EndsWith("300\nM12\n 64\n5\n 64\n6\n 64\n4\n", TableRecord(db.ToText()), StringComparison.Ordinal);
             DxfTable read = Reread(db);
             Assert.Equal(4, read.GridColor(DxfGridLineType.HorizontalTop, DxfRowType.TitleRow).ColorIndex);
             Assert.Equal(6, read.GridColor(DxfGridLineType.HorizontalTop, DxfRowType.DataRow).ColorIndex);
