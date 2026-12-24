@@ -6,6 +6,16 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Solids and surfaces cross between AutoCAD 2000 and 2004 to 2018, both ways, in a DWG and a DXF: revolved splines and elliptical arcs, curves swept along a direction or a curve, and the edges where curved faces cross were left out (of 20 of one drawing of AutoCAD 2000, AutoCAD 2007 got 4). AutoCAD 2021 opens the drawings with `AUDIT` 0, their volumes and boxes those of the originals. Into a DWG below AutoCAD 2010, sweeps and lofts go as the spline surface their data hold, as AutoCAD saves them; surfaces of them, left out before, are written. Still left out and named: a solid swept along a helix in a DWG of AutoCAD 2000, and, as before, the exact spline surfaces of AutoCAD 2004 and 2007 going to AutoCAD 2010 or later.
+
+**FIXED.** A DWG saved of an imprinted solid keeps it (two of 48 solids of one drawing were lost writing R2007), and a DWG keeps the materials ByBlock and Global of its objects.
+
+**FIXED.** A drawing of AutoCAD 2007 or 2010 saved from one of 2018 whose solid keeps a spline in its history opens in AutoCAD 2021, which never finished opening it; the history is left out.
+
+**FIXED.** `ISOLINES` of a DWG is read and written: 12 opened as 4 and was saved as 8.
+
+**CHANGED.** `BindXref` leaves the bound block without `Units`, as AutoCAD 2021's -XREF Bind does.
+
 **NEW.** Radius, diameter and angle constraint parameters of a dynamic block are read, set and written: `AddRadialConstraintParameter`, `AddDiametricConstraintParameter` (of an arc or a circle) and `AddAngularConstraintParameter` (between three points), and a radius parameter is changed too. They are listed and set on an INSERT, in DXF and DWG of R2010, R2013 and R2018; AutoCAD 2021 opened the blocks with no audit error. An angle set turns the arm AutoCAD turns: the end point's, or the base point's where another parameter's base point holds the end or a distance is at other than the block's own value. A value AutoCAD answers by no rule found is refused by name (of 1,037 values set on random blocks constrained in part, 445 came out as AutoCAD's and 592 were refused). `DxfBlockConstraintParameter.Vertex` gives the point an angle is at, an angle drawn clockwise reads and sets as AutoCAD shows it, a value set AutoCAD wrote on an angle is kept to, and a block properties table and a lookup table take an angle as a column.
 
 **CHANGED.** Setting a constraint parameter of a block with many shapes is much faster: the equations that share no unknown are solved apart, with the same geometry to the last bit (40 boxes of a Width each, 3.4 s a value before and 0.12 s now; 200 lines, 2.7 s and 0.2 s).

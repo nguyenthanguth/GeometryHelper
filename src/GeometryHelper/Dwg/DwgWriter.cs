@@ -280,6 +280,7 @@ namespace GeometryHelper.Dwg
                 DxfDatabase converted = database.ConvertR12(named, out IReadOnlyList<string> told);
                 LogConversion(named, told);
                 converted.File.CurrentTrueColor = database.File.CurrentTrueColor;
+                converted.File.DwgIsolines = database.File.DwgIsolines;
                 return converted;
             }
             catch (Exception refused) when (refused is NotSupportedException || refused is OverflowException)
@@ -379,6 +380,7 @@ namespace GeometryHelper.Dwg
                 if (!NeedsPostParseConversion(parsed, source, target))
                 {
                     parsed.CurrentTrueColor = file.CurrentTrueColor;
+                    parsed.Isolines = file.DwgIsolines;
                     return parsed;
                 }
             }
@@ -387,6 +389,7 @@ namespace GeometryHelper.Dwg
             var told = new List<string>();
             DwgDrawing drawing = DwgDrawing.ParseConverted(file, target, told, steps);
             drawing.CurrentTrueColor = file.CurrentTrueColor;
+            drawing.Isolines = file.DwgIsolines;
             LogConversion(named, told);
             return drawing;
         }

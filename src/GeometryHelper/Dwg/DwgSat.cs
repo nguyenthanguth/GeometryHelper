@@ -58,6 +58,7 @@ namespace GeometryHelper.Dwg
             ["tvertex-vertex"] = "*",
             ["persubent-acadSolidHistory-attrib"] = "*",
             ["vertedge-sys-attrib"] = "*",
+            ["no_merge_attribute-st-attrib"] = "*",
             ["color-adesk-attrib"] = "*",
             ["truecolor-adesk-attrib"] = "*",
         };
@@ -298,9 +299,10 @@ namespace GeometryHelper.Dwg
         /// The SAT of the SAB in <paramref name="sab"/> in the form of <paramref name="form"/>: its head's version and flags
         /// those of the form, and the records given the numbers the form has, a coedge's of the binary form out and a vertex's
         /// in or out. A form of null leaves the SAB as it is (the SAT AutoCAD writes of a DWG's). Null where the SAB holds a
-        /// record the grammars do not place or is of a version whose records are not known.
+        /// record the grammars do not place or is of a version whose records are not known. With <paramref name="cached"/> a
+        /// sweep or a loft going below R2010 is written as the surface that approximates it, else it is null.
         /// </summary>
-        internal static string ToSat(byte[] sab, AcisFormat form)
+        internal static string ToSat(byte[] sab, AcisFormat form, bool cached = false)
         {
             if (sab == null)
             {
@@ -371,7 +373,7 @@ namespace GeometryHelper.Dwg
                 return null;
             }
 
-            if (form != null && !Adjust(records, Int(sab, 15), form))
+            if (form != null && !Adjust(records, Int(sab, 15), form, cached))
             {
                 return null;
             }
@@ -1287,9 +1289,9 @@ namespace GeometryHelper.Dwg
                 {
                     grammar = grammar.Substring("e(0=full) ".Length);
                 }
-                else if (_acis4 && name.Text == "sumsur")
+                else if (_acis4 && (name.Text == "sumsur" || name.Text == "rotsur"))
                 {
-                    grammar = Acis4Sum;
+                    grammar = name.Text == "sumsur" ? Acis4Sum : Acis4Turn;
                 }
 
                 string[] items = Items(grammar);

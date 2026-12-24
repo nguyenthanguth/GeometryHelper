@@ -1188,6 +1188,7 @@ namespace GeometryHelper.Dxf
         private void Plan()
         {
             bool tables = (_source >= 1021) != (_target >= 1021);
+            bool histories = _target < 1021 || (_source >= 1027 && _target < 1027 && SplineInHistory());
 
             if (_target >= 1032 && _source < 1032)
             {
@@ -1234,7 +1235,7 @@ namespace GeometryHelper.Dxf
                         ViewStyleRoundTrip(record);
                     }
                     else if (
-                        (_target < 1021 && type.StartsWith("ACSH_", StringComparison.Ordinal))
+                        (histories && type.StartsWith("ACSH_", StringComparison.Ordinal))
                         || (_target < 1024 && type == "ACDB_TEXTOBJECTCONTEXTDATA_CLASS")
                         || (_target < 1027 && Bodies.Contains(type) && IsBinaryBody(record))
                     )
@@ -1252,6 +1253,18 @@ namespace GeometryHelper.Dxf
                 }
             }
         }
+
+        /// <summary>
+        /// Whether the history of a solid holds a spline (its profile or path, group 92 of 36) as the entity itself in the
+        /// bits of its version, which R2013 wrote another way: AutoCAD 2021 reads such a history of R2018 in a drawing of
+        /// R2007 or R2010 without end, so it is left out there.
+        /// </summary>
+        private bool SplineInHistory() =>
+            Find("OBJECTS")
+                ?.Records.Exists(record =>
+                    record.Type.StartsWith("ACSH_", StringComparison.Ordinal)
+                    && record.Groups.Exists(group => group.Code == 92 && group.Value.Trim() == "36")
+                ) == true;
 
         /// <summary>
         /// The form of the visual styles of a version: one for R2000 to R2007, which differ by a group, another for R2010, and a

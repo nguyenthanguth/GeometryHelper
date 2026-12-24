@@ -66,6 +66,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfColor CurrentTrueColor { get; set; }
 
+        /// <summary>
+        /// The <c>ISOLINES</c> of the header of the DWG the drawing was opened from, which no DXF AutoCAD writes holds: kept
+        /// beside the text, told where the drawing sets none and written to a DWG again. Null for a drawing not of a DWG.
+        /// </summary>
+        internal int? DwgIsolines { get; set; }
+
         private DxfFile(
             byte[] bytes,
             int length,

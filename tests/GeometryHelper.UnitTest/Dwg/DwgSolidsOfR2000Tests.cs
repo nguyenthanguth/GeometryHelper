@@ -86,14 +86,14 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void ASolidWhoseSatIsNotAcis4_StaysLeftOutOfR2000()
+        public void ASplineSolidOfR2010_IsWrittenToR2000_ASweepAsItsSurface()
         {
-            // The spline solids of R2010 have records ACIS 4.00 has no form for; R2000 holds that version alone.
+            // R2000 holds ACIS 4.00 alone, which has no sweep or loft of its own: the surface that approximates one goes.
             string text = DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key("splines_AC1024"), false)).ToText();
 
             DwgWriter.ToDwg(text, "AC1015", out IDictionary<string, int> leftOut);
 
-            Assert.Equal(1, leftOut["3DSOLID"]);
+            Assert.DoesNotContain("3DSOLID", leftOut.Keys);
         }
 
         [Fact]

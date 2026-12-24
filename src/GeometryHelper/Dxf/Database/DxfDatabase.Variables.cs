@@ -393,7 +393,7 @@ namespace GeometryHelper.Dxf
 
             if (variable == null || variable.Item.Type != "DICTIONARYVAR")
             {
-                return null;
+                return name == "ISOLINES" ? File.DwgIsolines?.ToString(CultureInfo.InvariantCulture) : null;
             }
 
             foreach (DxfTypedValue group in File.ObjectGroupsOf(variable.Item))

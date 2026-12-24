@@ -524,7 +524,8 @@ such a block in the small drawings it sends to a program outside, and reads one 
 DXF it keeps, saying "Unable to load".
 
 `db.BindXref(block, referenced, false)` binds an external reference, given the drawing it references, as AutoCAD's
-`BindXrefs`: its block becomes an ordinary one, its origin the base point of that drawing and its path kept, holding a
+`BindXrefs`: its block becomes an ordinary one, its origin the base point of that drawing and its path kept, its `Units`
+undefined (a bound block is brought in unscaled, as AutoCAD 2021 leaves it), holding a
 copy of that drawing's model space, and the records its entities draw by come with them, each under the reference's
 name, `$0$` and its own, as AutoCAD 2021's -XREF Bind names them: a line on WALL of a drawing bound as GRID is on
 `GRID$0$WALL`, or `GRID$1$WALL` where the drawing has `GRID$0$WALL` already. Layer 0, Defpoints, ByBlock, ByLayer and

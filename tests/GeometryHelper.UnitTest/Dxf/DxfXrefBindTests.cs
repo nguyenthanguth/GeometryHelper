@@ -143,6 +143,19 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(before, referenced.ToText());
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ABoundReference_HasNoUnits_AsAutoCadLeavesIt(bool insert)
+        {
+            DxfDatabase db = Host(out DxfBlockTableRecord x);
+            x.Units = DxfUnits.Inches;
+
+            db.BindXref(x, Referenced(), insert);
+
+            Assert.Equal(DxfUnits.Undefined, db.BlockTable["x"].Units);
+        }
+
         [Fact]
         public void AnInsertedReference_MergesItsRecordsByName_TheDrawingsOwnKept()
         {

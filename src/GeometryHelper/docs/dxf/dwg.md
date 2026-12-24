@@ -310,11 +310,29 @@ named in `UnreadEntityCounts`. A surface of a helix is written to R2007 and to R
 
 They are written to a DWG, from a DWG or a DXF. The ACIS data are converted as those of a solid are, so a surface the
 version cannot hold is left out and named in `leftOut`, and so is one that keeps a curve or a section as ACIS text, a loft
-from a region among them. Of the 20 surfaces of a drawing of AutoCAD 2010, AutoCAD 2000
-takes 16 (not the two lofts, the revolved spline and one sweep), 2004 and 2007 take 17 (not the two lofts and a sweep),
-and 2010 to 2018 take all; of the drawing of AutoCAD 2018, 2010 leaves out the tapered extrusion, whose taper AutoCAD 2010
-writes as another surface. Each drawing written opens in AutoCAD 2021, `AUDIT` finds 0 errors, and each surface has the
-area and extents it has in the drawing read, to a millionth. A surface without its associativity is written so.
+from a region among them. Of the 20 surfaces of a drawing of AutoCAD 2010, every version
+takes all; of the drawing of AutoCAD 2018, AutoCAD 2000 to 2010 leave out the tapered extrusion, whose taper they write as
+another surface. A surface of a drawing of AutoCAD 2004 that holds an exact spline surface (a loft, a sweep, an extruded
+spline) is not written to 2010 or later: AutoCAD 2021 reads it there as a surface of no area, or not at all. Each drawing
+written opens in AutoCAD 2021, `AUDIT` finds 0 errors, and each surface has the area and extents it has in the drawing
+read, to two hundred thousandths. A surface without its associativity is written so.
+
+### Solids and surfaces from one version to another
+
+A solid or surface written into a DWG or DXF of a version other than the one it was read of has its ACIS data written the
+way that version writes them. This takes in revolved splines and elliptical arcs (`rotsur`), a curve swept along a
+direction or a curve (`sumsur`), the edges two curved faces make where they cross (crossed cylinders, a sphere and a
+cylinder) and imprinted edges. AutoCAD 2021 opens the drawings written with `AUDIT` 0: 20 solids and surfaces of R2000
+(revolved splines, crossed cylinders, sweeps along a spline and a helix, lofts) are all in a DWG of every later version,
+their volumes and areas within 3.1e-6 of the originals and their boxes the same, and so are all of a drawing of R2010 or
+R2018 in a DWG of R2004 or later, within 3e-5.
+
+Going below AutoCAD 2010, a sweep or a loft is written into a DWG as the spline surface its data hold, which
+approximates it; a DXF keeps the SAT of R2010, which AutoCAD reads there. What cannot go is named in `leftOut`: of 20 of
+a drawing of R2018 a DWG of AutoCAD 2000 takes 18 (not the two solids swept along a helix), and of 20 of a drawing of
+R2007, whose own sweeps and lofts are exact surfaces with tolerant edges, a DWG of R2000, R2004 or R2010 on takes 14.
+A history of a solid that keeps a spline (the profile of a revolve) is left out of a drawing of R2007 or R2010 made from
+R2018, which AutoCAD 2021 does not finish opening with it; the solid stays.
 
 ## Objects of classes not read
 
@@ -847,7 +865,7 @@ it does not recompose them differently, and the header is AutoCAD's.
 
 | Part | Written |
 |---|---|
-| Header | every header variable of the version; those a DXF does not give (a drawing of `DxfWriter` gives few) as AutoCAD 2021 gives a new drawing |
+| Header | every header variable of the version; those a DXF does not give (a drawing of `DxfWriter` gives few) as AutoCAD 2021 gives a new drawing. `ISOLINES` is in no DXF AutoCAD writes: a drawing opened from a DWG tells it by `DxfDatabase.Isolines` and writes it again to a DWG, while its DXF, as AutoCAD's, does not hold it |
 | Tables | VPORT, LTYPE, LAYER, STYLE, VIEW, UCS, APPID, DIMSTYLE, BLOCK_RECORD |
 | Entities | LINE, POINT, CIRCLE, ARC, ELLIPSE, SPLINE, RAY, XLINE, LWPOLYLINE, POLYLINE (2D, 3D, polygon mesh, polyface mesh) with its vertices, TEXT, MTEXT, ATTDEF, INSERT, alone or as an array, with its ATTRIBs, of one line or of several, SOLID, TRACE, 3DFACE, SHAPE given by its number (see below), DIMENSION (every kind), ARC_DIMENSION, LARGE_RADIAL_DIMENSION, VIEWPORT, HATCH, LEADER, MULTILEADER, TOLERANCE, MLINE, OLE2FRAME, IMAGE, WIPEOUT, ACAD_TABLE, REGION, 3DSOLID and BODY with their ACIS data (see below) |
 | Objects | DICTIONARY, XRECORD, LAYOUT, GROUP, MLINESTYLE, MLEADERSTYLE, TABLESTYLE (before R2010 with its CELLSTYLEMAP), DATATABLE (R2000 and R2004), DBCOLOR, IMAGEDEF, IMAGEDEF_REACTOR, RASTERVARIABLES, WIPEOUTVARIABLES, SPATIAL_FILTER (the clip of an INSERT, XCLIP), MATERIAL, VISUALSTYLE, the detail and section view styles, the manager of the persistent names of subentities, FIELD, FIELDLIST, SORTENTSTABLE and DATALINK, the data of a dynamic block (its graph and its parameters, grips and actions, the properties table, the user parameter, the proxy node and the network of variables and dependencies and the groups of constraints, see above), the TABLECONTENT and TABLEGEOMETRY a table keeps for a round trip, and the small objects a new drawing holds (ACDBDICTIONARYWDFLT, DICTIONARYVAR, ACDBPLACEHOLDER, SCALE) |
