@@ -352,7 +352,7 @@ which keeps the cell's format. The library reads the words as AutoCAD's OLE pars
 culture given (`DxfTableDate.TryRead`): 12:30:45.5, a weekday, a zone, 2/30/2020, 24:00 and a year before 100 stay words, as does 12:30 p, which AutoCAD reads. `Value` of a date or a time is the `DateTime` AutoCAD 2021 gave (1/1/2020 12:30 the 1st of January 2020 at 12:30, 12:30 alone the 30th of December 1899), where it gave the words before. The look of a cell is set as its own
 override with its flag in the cell's 177 (91 from R2007 on), in the order the DXF reference lists them: `SetAlignment`,
 `SetTextHeight`, `SetTextStyle`, `SetContentColor`, `SetBackgroundColor` (a colour of the index, BYLAYER or BYBLOCK; a
-true colour refused; it fills the background too, `283 0`, as AutoCAD 2021's does) and `SetBackgroundColorNone`, a background filled written `283 0` with a colour of its own (`63 0`,
+true colour refused, one the cell has of a file kept until its colour is set; it fills the background too, `283 0`, as AutoCAD 2021's does) and `SetBackgroundColorNone`, a background filled written `283 0` with a colour of its own (`63 0`,
 BYBLOCK, where the cell has none) and one unfilled `283 1`, or no override at all where its row's kind is unfilled, as
 AutoCAD 2021 writes and reads them; `SetTextRotation` and `SetRotation` write a cell's turn (145), `SetAutoScale` a
 block cell's fitting (174), and `SetCellType` makes a block cell a text cell of no value, its block and attribute values

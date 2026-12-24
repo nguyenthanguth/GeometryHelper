@@ -254,7 +254,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The ACIS data of a body in another form, its records turned one for one: the SAB of the SAT lines where the form is
         /// binary, else the SAT lines of the SAB or of the SAT of another version of the modeler. Both are null where the
-        /// records cannot be placed, and the lines too where they are of the form's version already. A save in another version
+        /// records cannot be placed, and the lines too where they are of the form's version already or the SAB holds no body. A save in another version
         /// and a copy into a drawing of another turn a body so.
         /// </summary>
         /// <param name="sab">The SAB of the body, or null for one in text.</param>
@@ -302,6 +302,13 @@ namespace GeometryHelper.Dxf
             {
                 made = new List<string>(sat.Split('\n'));
                 made.RemoveAt(made.Count - 1);
+
+                // A SAB of its head alone, as AutoCAD 2021 keeps some of its empty solids, is no data here: it throws away a DXF
+                // whose SAT has no body ("No ShapeManager body was read") and refuses a DWG of R2000 with one.
+                if (sab != null && !made.Exists(l => l.StartsWith("body ", StringComparison.Ordinal)))
+                {
+                    made = null;
+                }
             }
         }
 

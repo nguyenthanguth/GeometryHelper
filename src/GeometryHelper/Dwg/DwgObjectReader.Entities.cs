@@ -512,7 +512,15 @@ namespace GeometryHelper.Dwg
             {
                 _object.Add(71, attributeType);
                 _object.Add(72, reallyLocked);
-                _object.AddPoint(11, new[] { alignment[0], alignment[1], elevation });
+
+                // The point after the 72 is the MTEXT's own, in the world, where the text's 11 is in the system of its plane:
+                // AutoCAD 2021 reads the attribute there.
+                foreach (int code in new[] { 10, 20, 30 })
+                {
+                    DwgGroup group = embedded.Find(g => g.Code == code);
+                    _object.Add(code + 1, group.RealValue);
+                }
+
                 _object.Add(101, "Embedded Object");
                 _object.Body.AddRange(embedded);
             }
@@ -673,7 +681,7 @@ namespace GeometryHelper.Dwg
 
                 if (fillColour != null)
                 {
-                    AddColour(_object.Body, fillColour, false, 63, 421);
+                    AddColour(_object.Body, fillColour, false, 63, 421, 431);
                     _object.Add(45, fillScale);
                     _object.Add(441, fillTransparency);
                 }
@@ -1297,7 +1305,7 @@ namespace GeometryHelper.Dwg
             _object.Add(282, lightingType);
             _object.Add(141, brightness);
             _object.Add(142, contrast);
-            AddColour(_object.Body, ambient, false, 63, 421);
+            AddColour(_object.Body, ambient, false, 63, 421, 431);
 
             if (sun != 0)
             {
@@ -1329,7 +1337,7 @@ namespace GeometryHelper.Dwg
                 for (int i = 0; i < colours; i++)
                 {
                     gradient.Add(new DwgGroup(463, _data.BitDouble()));
-                    AddColour(gradient, ReadColour(), false, 63, 421);
+                    AddColour(gradient, ReadColour(), false, 63, 421, 431);
                 }
 
                 gradient.Add(new DwgGroup(470, T()));
@@ -2412,7 +2420,7 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// A value present where <paramref name="bit"/> is set in <paramref name="flags"/>, under <paramref name="code"/>:
-        /// <c>S</c> a bit short, <c>B</c> a bit, <c>C</c> a CMC colour (its index), <c>H</c> a handle, <c>D</c> a bit double.
+        /// <c>S</c> a bit short, <c>B</c> a bit, <c>C</c> a CMC colour (its index, true colour and name), <c>H</c> a handle, <c>D</c> a bit double.
         /// </summary>
         private void ReadFlagged(List<DwgGroup> groups, int flags, int bit, int code, char kind)
         {
@@ -2434,7 +2442,7 @@ namespace GeometryHelper.Dwg
                     groups.Add(new DwgGroup(code, _data.BitShort() == 0 ? 1 : 0));
                     break;
                 case 'C':
-                    groups.Add(new DwgGroup(code, ReadColour(true).Index));
+                    AddColour(groups, ReadColour(true), false, code, code + 358, code + 368);
                     break;
                 case 'H':
                     // The text style, which DXF names.

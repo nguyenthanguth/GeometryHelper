@@ -252,6 +252,11 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void MTextAttributes()
         {
+            if (_source < 1021 && _target >= 1021)
+            {
+                AttributeLocks();
+            }
+
             if (_target >= 1032)
             {
                 ReassembleMTextAttributes();
@@ -261,6 +266,59 @@ namespace GeometryHelper.Dxf
                 DecomposeMTextAttributes();
             }
         }
+
+        /// <summary>
+        /// Gives each attribute the lock of its position that a drawing older than R2007 keeps in the extended data of
+        /// <c>AcDbAttr</c> as the 280 after its tag, and takes the data out, as AutoCAD 2021 does when it opens one.
+        /// </summary>
+        private void AttributeLocks()
+        {
+            foreach (
+                Record record in new[] { "BLOCKS", "ENTITIES" }.SelectMany(n => Find(n)?.Records ?? new List<Record>())
+            )
+            {
+                if (
+                    !IsMTextAttributeEntity(record.Type)
+                    || !record.Groups.Exists(g => g.Code == 1001 && g.Value == AttributeXDataApp)
+                    || !Subclass(
+                        record.Groups,
+                        record.Type == "ATTDEF" ? "AcDbAttributeDefinition" : "AcDbAttribute",
+                        out int start,
+                        out int end
+                    )
+                    || !TryConsumeAcDbAttrLock(record.Groups, out int locked)
+                )
+                {
+                    continue;
+                }
+
+                // After the last of the tag, flags, field length and vertical mode, and before an MTEXT embedded.
+                int embedded = record.Groups.FindIndex(start, end - start, g => g.Code == EmbeddedMTextGroupCode);
+                int last = record.Groups.FindLastIndex(
+                    (embedded < 0 ? end : embedded) - 1,
+                    (embedded < 0 ? end : embedded) - start,
+                    g => g.Code == 2 || g.Code == 70 || g.Code == 73 || g.Code == 74
+                );
+
+                if (last >= 0)
+                {
+                    record.Groups.Insert(last + 1, Whole(280, locked));
+                }
+            }
+        }
+
+        // The drawing whose fonts the words of a multiline attribute are measured in; null where there is none.
+        private Func<DxfDatabase> _measure;
+
+        // The attributes of several lines written by their middle or right, no font measuring them, by type.
+        private readonly SortedDictionary<string, int> _unmeasured = new SortedDictionary<string, int>(
+            StringComparer.Ordinal
+        );
+
+        private string UnmeasuredSaid() =>
+            "Attributes of several lines, centred or right, whose words no font of FontSearchPath measured, and which AutoCAD may read off by up to their width: "
+            + string.Join(", ", Counted(_unmeasured))
+            + ".";
 
         private void DecomposeMTextAttributes()
         {
@@ -293,6 +351,11 @@ namespace GeometryHelper.Dxf
                     i += added;
                 }
             }
+
+            if (_unmeasured.Count > 0)
+            {
+                GeometryHelperLog.Warn("DxfDatabase: " + UnmeasuredSaid());
+            }
         }
 
         private int DecomposeOneMTextAttribute(List<Record> records, int index)
@@ -311,6 +374,19 @@ namespace GeometryHelper.Dxf
 
             if (embedded < 0)
             {
+                // An attribute of one line keeps the lock of its position before R2007 as AutoCAD 2021 writes it, in the
+                // extended data of AcDbAttr.
+                int tagAt = groups.FindIndex(attrStart, attrEnd - attrStart, g => g.Code == 2);
+
+                if (
+                    _target < 1021
+                    && tagAt >= 0
+                    && groups.FindIndex(tagAt, attrEnd - tagAt, g => g.Code == 280 && g.Value.Trim() == "1") >= 0
+                )
+                {
+                    EnsureAcDbAttrXData(groups, 1);
+                }
+
                 return 0;
             }
 
@@ -376,10 +452,22 @@ namespace GeometryHelper.Dxf
             }
 
             DxfMText mtext = DxfMText.OfEmbedded(typedMText);
+
+            // Where the drawing's fonts measure the words, each line is a text left on its baseline where its letters stand,
+            // as AutoCAD 2021 saves one: read from texts held by their middle, AutoCAD moved the attribute by half their width.
+            mtext.MeasuredIn = _measure?.Invoke();
             double height = mtext.TextHeight;
             List<DxfDBText> lines = mtext.R12Texts(null).OfType<DxfDBText>().ToList();
             List<Group> xdata =
                 attrEnd < groups.Count ? groups.GetRange(attrEnd, groups.Count - attrEnd) : new List<Group>();
+
+            // Read from a file older than R2007, the attribute has its lock in its extended data; each of its lines has it.
+            if (!hasLock && TryConsumeAcDbAttrLock(new List<Group>(xdata), out int kept))
+            {
+                lockValue = kept;
+                hasLock = true;
+            }
+
             string ownerHandle = OwnerHandleOf(groups);
             List<Group> entityProps = EntityPropertyGroups(groups);
             var extraHandles = new List<string>();
@@ -403,6 +491,19 @@ namespace GeometryHelper.Dxf
                 var rebuilt = new List<Group>(prefix.Count + 24);
                 rebuilt.AddRange(prefix);
                 rebuilt.Add(new Group(100, "AcDbText"));
+
+                if (lines[0].HorizontalMode != DxfTextHorizontalMode.TextLeft)
+                {
+                    _unmeasured[record.Type] = _unmeasured.TryGetValue(record.Type, out int count) ? count + 1 : 1;
+                }
+
+                // AutoCAD 2021 takes the width factor of the whole from the first line, and the \W the words open with away
+                // where that has none; laid out with no font it has none.
+                if (lines[0].WidthFactor == 1.0 && mtext.OpeningWidthFactor != 1.0)
+                {
+                    lines[0].WidthFactor = mtext.OpeningWidthFactor;
+                }
+
                 AppendTextGroups(rebuilt, lines[0]);
                 AppendAttributeSubclass(
                     rebuilt,
@@ -700,6 +801,13 @@ namespace GeometryHelper.Dxf
                 rebuilt.Add(new Group(50, Numbers.Exact(degrees + 0.0)));
             }
 
+            double width = mtext.OpeningWidthFactor;
+
+            if (width != 1.0)
+            {
+                rebuilt.Add(new Group(41, Numbers.Exact(width)));
+            }
+
             if (!string.IsNullOrEmpty(style) && !string.Equals(style, "Standard", StringComparison.OrdinalIgnoreCase))
             {
                 rebuilt.Add(new Group(7, style));
@@ -746,9 +854,9 @@ namespace GeometryHelper.Dxf
             rebuilt.Add(Whole(280, hasLock ? lockValue : 0));
             rebuilt.Add(Whole(71, attrType == 2 || attrType == 4 ? attrType : (isAttdef ? 4 : 2)));
             rebuilt.Add(Whole(72, reallyLocked));
-            rebuilt.Add(new Group(11, Numbers.Exact(ocsLoc.X + 0.0)));
-            rebuilt.Add(new Group(21, Numbers.Exact(ocsLoc.Y + 0.0)));
-            rebuilt.Add(new Group(31, Numbers.Exact(ocsLoc.Z + 0.0)));
+            rebuilt.Add(new Group(11, Numbers.Exact(mtext.Location.X + 0.0)));
+            rebuilt.Add(new Group(21, Numbers.Exact(mtext.Location.Y + 0.0)));
+            rebuilt.Add(new Group(31, Numbers.Exact(mtext.Location.Z + 0.0)));
             rebuilt.Add(new Group(101, "Embedded Object"));
 
             foreach (DxfTypedValue mg in mtextGroups)

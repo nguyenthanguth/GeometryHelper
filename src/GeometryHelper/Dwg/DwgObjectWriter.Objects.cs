@@ -751,7 +751,9 @@ namespace GeometryHelper.Dwg
                     || (code >= 1040 && code <= 1059)
                 )
                 {
-                    bytes.AddRange(BitConverter.GetBytes(DwgRecord.Double(value)));
+                    // An angle is radians in a DWG and degrees in a DXF.
+                    double number = DwgRecord.Double(value);
+                    bytes.AddRange(BitConverter.GetBytes(code >= 50 && code <= 59 ? Radians(number) : number));
                 }
                 else if (
                     (code >= 60 && code <= 79)

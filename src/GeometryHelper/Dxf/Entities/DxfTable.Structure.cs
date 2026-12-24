@@ -1857,6 +1857,7 @@ namespace GeometryHelper.Dxf
         {
             CellView own = View(target);
             var kept = new List<KeyValuePair<int, string>>();
+            List<KeyValuePair<int, string>> colour = own.WithColour(64);
 
             foreach (int code in new[] { 7, 140, 64 })
             {
@@ -1874,7 +1875,12 @@ namespace GeometryHelper.Dxf
 
             foreach (KeyValuePair<int, string> group in kept)
             {
-                cell.SetOverride(group.Key, group.Value, cell.ValueFrom >= 0 ? 91 : 177);
+                cell.SetOverride(
+                    group.Key,
+                    group.Value,
+                    cell.ValueFrom >= 0 ? 91 : 177,
+                    group.Key == 64 ? colour : null
+                );
                 cell = View(cell.Groups.List);
             }
 
@@ -3391,6 +3397,7 @@ namespace GeometryHelper.Dxf
                 )
                 {
                     cell.Groups.List.Add(group);
+                    cell.Groups.List.AddRange(look.WithColour(group.Key) ?? new List<KeyValuePair<int, string>>());
                 }
             }
 

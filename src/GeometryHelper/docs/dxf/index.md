@@ -70,6 +70,10 @@ it is drawn with; a solid whose ACIS records the library does not place (the spl
 curve of a kind the grammars have not met) is left out of a file of R2013 or later, whose entity may hold no
 text (AutoCAD reads such a file as no drawing), and out of one of R2010 or before where its data is the binary of R2013. A solid lofted through circles or rectangles, and one swept along a spline (the surface `sweep_sur`, with the law of the sweep, with none and a scale along the path, or with a twist), goes to R2000, R2004 and R2007 as the text of R2010, which AutoCAD reads there with its volume (7 889.8 for circles 10, 5 and 8 wide, 0 when the loft was written in the form of R2004 under that version's head; a profile of 6 by 4 swept along a spline 2 463.5152 in R2018, R2010 and ours in every version, where AutoCAD's own R2000, R2004 and R2007 hold a spline of its own that differs by 1E-5 to 1E-4: 2 463.4955, 2 463.7445 and 2 463.7445); an MTEXT of R2000 going to R2007 or later has the height of its column (46) AutoCAD writes after its width.
 
+A 3DSOLID, BODY or REGION with no ACIS data (no line of its solid and none in the data store) is left out of a DXF of R2000
+and later and said: AutoCAD 2021 throws away a file holding one. One whose data hold no body is left out in a version before
+R2013.
+
 The ACIS data of a 3DSOLID, a BODY or a surface is turned from one form into the other by its records, not by its geometry, as
 AutoCAD 2021 writes it in each version: the SAB of the data store (R2013 and R2018, the section ACDSDATA) into the SAT of the
 entity (R2004, R2007, R2010 and R2000, which holds ACIS 4.00), the SAT into the SAB, and the SAT of one version of the modeler
@@ -310,6 +314,10 @@ how many objects of it there are (one, one and two), without which AutoCAD 2021 
 ("Group 91 (db instance count) expected"), and each layout gives its shade plot; from R2007 on model space and paper space
 give their unit (none), that they may be exploded and that they scale any way. ezdxf 1.4.5 recovers and audits each of
 the six with nothing to fix.
+
+AutoCAD 2021 refuses a DXF where a constraint dimension, a DIMENSION on the layer `*ADSK_CONSTRAINTS`, names a block the
+BLOCKS section defines later ("Invalid Block Name: *D1"). `Save` writes such a block before the blocks that use it and leaves
+the order of the others as it was.
 
 ### AutoCAD and GeometryHelper
 

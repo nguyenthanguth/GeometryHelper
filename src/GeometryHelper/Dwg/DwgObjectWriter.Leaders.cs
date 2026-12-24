@@ -130,7 +130,7 @@ namespace GeometryHelper.Dwg
 
             if (R2013Plus)
             {
-                _data.Bit(own.Int(295) != 0);
+                _data.Bit(Extends(own, 295, DxfVersionConverter.ExtendLeaderRoundTripName));
             }
         }
 
@@ -437,16 +437,42 @@ namespace GeometryHelper.Dwg
 
             if (R2013Plus)
             {
-                _data.Bit(style.Int(298) != 0);
+                _data.Bit(Extends(style, 298, DxfVersionConverter.ExtendToTextRoundTripName));
             }
         }
 
         /// <summary>
-        /// A CMC colour given as its one number (<see cref="DwgColour.Raw"/>): before R2004 the index, from R2004 a bit short
-        /// of 0, the number and a byte of 0, no names following; in that form in every version where <paramref name="later"/> is set, as
-        /// a cell style keeps its colours in a file of R2000.
+        /// Whether the multileader (295) or multileader style (298) written extends its leaders to the words: its own group, or in
+        /// a drawing older than R2013 the one its round trip record keeps under <paramref name="name"/>; without the group in a
+        /// drawing of R2013 or later it does, as AutoCAD 2021 reads it.
         /// </summary>
-        private void WriteRawColour(int raw, bool later = false)
+        private bool Extends(Cursor own, int code, string name)
+        {
+            if (own.At(code))
+            {
+                return own.Int(code) != 0;
+            }
+
+            if (DxfVersions.Number(_drawing.Version) >= 1027)
+            {
+                return true;
+            }
+
+            DwgRecord kept = EntryOf(_drawing.Find(_record.XDictionary), 3, "ACAD_XREC_ROUNDTRIP");
+            int at = kept?.Body.FindIndex(g => g.Key == 102 && g.Value.Trim() == name) ?? -1;
+            return at >= 0
+                && at + 1 < kept.Body.Count
+                && kept.Body[at + 1].Key == code
+                && kept.Body[at + 1].Value.Trim() != "0";
+        }
+
+        /// <summary>
+        /// A CMC colour given as its one number (<see cref="DwgColour.Raw"/>): before R2004 the index, from R2004 a bit short
+        /// of 0, the number, then a byte of 0 or the names of a colour of a book (<paramref name="bookName"/>, as
+        /// <c>book$colour</c>); in that form in every version where <paramref name="later"/> is set, as a cell style keeps
+        /// its colours in a file of R2000.
+        /// </summary>
+        private void WriteRawColour(int raw, bool later = false, string bookName = null)
         {
             if (!R2004Plus && !later)
             {
@@ -463,7 +489,7 @@ namespace GeometryHelper.Dwg
 
             _data.BitShort(0);
             _data.BitLong(raw);
-            _data.RawChar(0);
+            WriteColourNames(bookName);
         }
     }
 }
