@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -451,6 +452,154 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.Null(host.ModelSpace.OfType<DxfRotatedDimension>().Single().DimAssoc);
             Assert.Empty(host.ModelSpace.OfType<DxfBlockReference>().Single().GetPersistentReactorIds());
+        }
+
+        [Fact]
+        public void SeveralDimensionsOnOneInsert_EachTakeOutTheirOwnReactorAlone()
+        {
+            DxfDatabase db = Nested(out DxfBlockReference outer, out DxfLine line, out DxfRotatedDimension first);
+            string[] path = first.DimAssoc.PointReferences[0].PathHandles.ToArray();
+            var other = new DxfBlockReference(new GeoPoint3(0, 300, 0), db.BlockTable["O"]);
+            db.ModelSpace.AppendEntity(other);
+            DxfRotatedDimension second = Dimension(db, line.StartPoint, line.EndPoint);
+            db.ModelSpace.AppendEntity(second);
+            var otherPath = new[] { other.Handle, path[1] };
+
+            // Its two points on two INSERTs.
+            second.SetDimAssoc(
+                new[]
+                {
+                    Through(0, DxfOsnapType.StartPoint, line.Handle, 0.0, line.StartPoint, path),
+                    Through(1, DxfOsnapType.Endpoint, line.Handle, 1.0, line.EndPoint, otherPath),
+                }
+            );
+            string one = first.DimAssoc.Handle;
+            string two = second.DimAssoc.Handle;
+            Assert.Equal(new[] { one, two }, outer.GetPersistentReactorIds());
+            Assert.Equal(new[] { two }, other.GetPersistentReactorIds());
+
+            // Tied to the other alone, it leaves the reactor of the first where it is.
+            second.SetDimAssoc(new[] { Through(1, DxfOsnapType.Endpoint, line.Handle, 1.0, line.EndPoint, otherPath) });
+            Assert.Equal(two, second.DimAssoc.Handle);
+            Assert.Equal(new[] { one }, outer.GetPersistentReactorIds());
+            Assert.Equal(new[] { two }, other.GetPersistentReactorIds());
+
+            second.SetDimAssoc(new[] { Through(1, DxfOsnapType.Endpoint, line.Handle, 1.0, line.EndPoint, path) });
+            second.ReleaseDimAssoc();
+            AssertTiedThrough(db, first, outer);
+            Assert.Empty(other.GetPersistentReactorIds());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ATieIntoAnExternalReference_IsToTheCopyInTheBlock_OnceItIsBound(bool insertBind)
+        {
+            var referenced = new DxfDatabase("AC1032");
+            var there = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            referenced.ModelSpace.AppendEntity(there);
+            DxfDatabase db = Host();
+            DxfBlockTableRecord x = db.AttachXref("x.dxf", "x");
+            var insert = new DxfBlockReference(GeoPoint3.Origin, x);
+            db.ModelSpace.AppendEntity(insert);
+            DxfRotatedDimension dimension = Dimension(db, there.StartPoint, there.EndPoint);
+            db.ModelSpace.AppendEntity(dimension);
+            DxfOsnapPointRef Tied(int index, DxfOsnapType snap, double parameter, GeoPoint3 point) =>
+                new DxfOsnapPointRef(
+                    index,
+                    snap,
+                    insert.Handle,
+                    2,
+                    0,
+                    parameter,
+                    point,
+                    null,
+                    2,
+                    0,
+                    null,
+                    null,
+                    new[] { there.Handle }
+                );
+            dimension.SetDimAssoc(
+                new[]
+                {
+                    Tied(0, DxfOsnapType.StartPoint, 0.0, there.StartPoint),
+                    Tied(1, DxfOsnapType.Endpoint, 1.0, there.EndPoint),
+                }
+            );
+            string handle = dimension.DimAssoc.Handle;
+
+            db.BindXref(x, referenced, insertBind);
+
+            // AutoCAD 2021 opens the file with no error, and the dimension follows the INSERT moved there.
+            DxfLine bound = x.OfType<DxfLine>().Single();
+            Assert.NotEqual(there.Handle, bound.Handle);
+            Assert.Equal(handle, dimension.DimAssoc.Handle);
+            Assert.Equal(2, dimension.DimAssoc.PointReferences.Count);
+            Assert.All(dimension.DimAssoc.PointReferences, r =>
+            {
+                Assert.Equal(new[] { insert.Handle }, r.PathHandles);
+                Assert.Equal(bound.Handle, r.ObjectHandle);
+                Assert.Empty(r.XrefHandles);
+            });
+            Assert.Equal(new[] { handle }, insert.GetPersistentReactorIds());
+            Assert.Empty(bound.GetPersistentReactorIds());
+        }
+
+        [Fact]
+        public void BoundInADrawingWithTiesToNoObject_TheReferenceIsBound_AndTheOtherTiesAreLeftAsTheyWere()
+        {
+            var referenced = new DxfDatabase("AC1032");
+            var there = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            referenced.ModelSpace.AppendEntity(there);
+            DxfDatabase db = Host();
+            var insert = new DxfBlockReference(GeoPoint3.Origin, db.AttachXref("x.dxf", "x"));
+            db.ModelSpace.AppendEntity(insert);
+            var line = new DxfLine(new GeoPoint3(0, 50, 0), new GeoPoint3(100, 50, 0));
+            db.ModelSpace.AppendEntity(line);
+            var start = new DxfOsnapPointRef(0, DxfOsnapType.StartPoint, line.Handle, 0, 0.0, line.StartPoint, null);
+            var end = new DxfOsnapPointRef(1, DxfOsnapType.Endpoint, line.Handle, 0, 1.0, line.EndPoint, null);
+            DxfRotatedDimension beside = Dimension(db, line.StartPoint, line.EndPoint);
+            db.ModelSpace.AppendEntity(beside);
+            beside.SetDimAssoc(new[] { start, end });
+            DxfRotatedDimension across = Dimension(db, line.StartPoint, there.EndPoint);
+            db.ModelSpace.AppendEntity(across);
+            across.SetDimAssoc(
+                new[]
+                {
+                    start,
+                    new DxfOsnapPointRef(
+                        1,
+                        DxfOsnapType.Endpoint,
+                        insert.Handle,
+                        2,
+                        0,
+                        1.0,
+                        there.EndPoint,
+                        null,
+                        2,
+                        0,
+                        null,
+                        null,
+                        new[] { there.Handle }
+                    ),
+                }
+            );
+
+            // The line named by the ties is one the file has not, as another program may leave it.
+            DxfDatabase read = DxfDatabase.Parse(
+                Regex.Replace(db.ToText(), "(\n *331\r?\n)" + line.Handle + "(\r?\n)", "${1}FFF0${2}")
+            );
+            DxfBlockTableRecord x = read.BlockTable["x"];
+
+            read.BindXref(x, referenced, false);
+
+            DxfRotatedDimension[] dimensions = read.ModelSpace.OfType<DxfRotatedDimension>().ToArray();
+            Assert.Equal(new[] { "FFF0", "FFF0" }, dimensions[0].DimAssoc.PointReferences.Select(r => r.ObjectHandle));
+            Assert.Equal(
+                new[] { "FFF0", x.OfType<DxfLine>().Single().Handle },
+                dimensions[1].DimAssoc.PointReferences.Select(r => r.ObjectHandle)
+            );
         }
 
         [Fact]

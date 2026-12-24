@@ -27,7 +27,9 @@ namespace GeometryHelper.Dxf
         /// filled with ANSI31, the one line at 45 degrees 3.175 apart, gives 11 LINEs; the same round a circle of radius 5 about
         /// its middle in the normal style gives 14, the three lines that cross the circle broken in two. The parts run pattern
         /// line by pattern line, then by the index of the line from the base point, the least first, then along the line, each
-        /// from its start along the angle of its pattern line.
+        /// from its start along the angle of its pattern line. Where a loop is flagged <see cref="DxfHatchLoopTypes.NotClosed"/>, a
+        /// line with an odd count of crossings leaves the middle one out, as AutoCAD 2021 does: over a rectangle from 0 to 400 with
+        /// loose lines across it at 50, 90 and 150, it is drawn from 0 to 50 and from 150 to 400.
         /// </summary>
         /// <returns>The entities, in no file, to be added to a drawing by <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/>.</returns>
         /// <exception cref="NotSupportedException">Thrown for a solid fill and a gradient, which the library does not break; and for
@@ -337,12 +339,16 @@ namespace GeometryHelper.Dxf
             return loops;
         }
 
-        /// <summary>The segments of a loop of a polyline: a line or the arc of its bulge from each vertex to the next, and back to the first, closed or not.</summary>
+        /// <summary>
+        /// The segments of a loop of a polyline: a line or the arc of its bulge from each vertex to the next, and back to the
+        /// first, closed or not, but for an open one flagged not closed, whose last vertex AutoCAD 2021 joins to nothing.
+        /// </summary>
         private static void Bulged(LoopData loop, List<PatternCurve> curves)
         {
             int n = loop.Vertices.Count;
+            int segments = loop.IsOpen && !loop.Closed ? n - 1 : n;
 
-            for (int i = 0; i < n && n > 1; i++)
+            for (int i = 0; i < segments && n > 1; i++)
             {
                 double[] a = loop.Vertices[i];
                 double[] b = loop.Vertices[(i + 1) % n];
@@ -543,6 +549,10 @@ namespace GeometryHelper.Dxf
             // The most crossings of the lines with the loops worked out, half a gigabyte of them.
             private const double MostCrossings = 32000000.0;
 
+            // How near an end of an edge lies to a pattern line that goes through it, and two ends to one another: AutoCAD 2021
+            // took them as one 1E-7 apart and as two 1E-6 apart.
+            private const double Met = 5E-7;
+
             private readonly double _dx;
             private readonly double _dy;
             private readonly double _bx;
@@ -582,7 +592,8 @@ namespace GeometryHelper.Dxf
             /// its two ends, the greatest), whichever way it runs, so that a line through the point two pieces share crosses one of
             /// them; the crossings of each line, by their distance along it from its base point, paired off from the first, two
             /// that meet joined; the parts of each stretch counted, one that gives none not kept. Where a loop is flagged not closed
-            /// and a line has an odd count of crossings, the middle one is left out, as AutoCAD 2021 draws it.
+            /// and a line has an odd count of crossings, the middle one is left out, as AutoCAD 2021 draws it, and a line through the
+            /// end of an edge crosses it as <see cref="CrossLoose"/> says.
             /// </summary>
             /// <exception cref="InvalidOperationException">Thrown, before they are worked out, when the crossings would be more than
             /// 32 000 000, which holds them to half a gigabyte, or a line's index is past 2^52, where the next index is no other
@@ -659,16 +670,15 @@ namespace GeometryHelper.Dxf
                 }
 
                 var found = new List<KeyValuePair<long, double>>((int)crossings);
+                Dictionary<long, List<double[]>> lying = open ? CrossLoose(pieces, found) : null;
 
-                foreach (Piece piece in pieces)
+                foreach (Piece piece in open ? new List<Piece>() : pieces)
                 {
                     long end = (long)Math.Ceiling(Math.Max(piece.Ua, piece.Ub));
 
                     for (long k = (long)Math.Ceiling(Math.Min(piece.Ua, piece.Ub)); k < end; k++)
                     {
-                        GeoPoint2 at = Crossing(piece, k);
-                        double along = _dx * (at.X - (_bx + k * _ox)) + _dy * (at.Y - (_by + k * _oy));
-                        found.Add(new KeyValuePair<long, double>(k, along));
+                        found.Add(new KeyValuePair<long, double>(k, AlongLine(Crossing(piece, k), k)));
                     }
                 }
 
@@ -718,6 +728,11 @@ namespace GeometryHelper.Dxf
                         c = next;
                     }
 
+                    if (lying != null && lying.TryGetValue(found[i].Key, out List<double[]> taken))
+                    {
+                        TakeOut(taken, first);
+                    }
+
                     // The parts of the line's stretches counted, a stretch that gives none, shorter than the gaps it falls in,
                     // or that lies along a straight edge of a loop, not kept: those kept give a part at least, so that past the
                     // bound no more are kept.
@@ -755,6 +770,184 @@ namespace GeometryHelper.Dxf
                     _from.RemoveRange(keep, _from.Count - keep);
                     _to.RemoveRange(keep, _to.Count - keep);
                     i = j;
+                }
+            }
+
+            /// <summary>How far along the line of an index a point of it lies, from the line's base point.</summary>
+            private double AlongLine(GeoPoint2 p, long k) =>
+                _dx * (p.X - (_bx + k * _ox)) + _dy * (p.Y - (_by + k * _oy));
+
+            /// <summary>
+            /// Finds where the pattern lines cross the loops of a HATCH with a loop flagged not closed, as AutoCAD 2021 counts them,
+            /// measured in its console. Through the end of one edge alone a line crosses once. Through a point where edges meet or
+            /// cross it does not cross where all run off to one side of the line (the point of a V), and else crosses as often as
+            /// edges run off to the side with the more, an edge it goes through the inside of running off to both. An edge that
+            /// lies along a line is crossed at both its ends; the edges that meet it are counted together, not at all where they are
+            /// all on one side.
+            /// </summary>
+            /// <returns>What of each line lies along an edge, by the line's index, in order, those that touch joined: no part of
+            /// the pattern is drawn there.</returns>
+            private Dictionary<long, List<double[]>> CrossLoose(
+                List<Piece> pieces,
+                List<KeyValuePair<long, double>> found
+            )
+            {
+                var lying = new Dictionary<long, List<double[]>>();
+
+                // The edges that leave a line at a point: to the side of the next line, 1, to the other, -1, or to both, 0.
+                var ends = new List<(long Line, double At, int Side)>();
+
+                foreach (Piece piece in pieces)
+                {
+                    double ka = Math.Round(piece.Ua);
+                    double kb = Math.Round(piece.Ub);
+                    bool onA = Math.Abs(piece.Ua - ka) * Math.Abs(_apart) <= Met;
+                    bool onB = Math.Abs(piece.Ub - kb) * Math.Abs(_apart) <= Met;
+
+                    if (onA && onB && ka == kb)
+                    {
+                        double from = AlongLine(piece.A, (long)ka);
+                        double to = AlongLine(piece.B, (long)ka);
+
+                        if (!piece.Curve.IsConic && !piece.Curve.IsSpline && Math.Abs(to - from) > Met)
+                        {
+                            if (!lying.TryGetValue((long)ka, out List<double[]> edges))
+                            {
+                                edges = new List<double[]>();
+                                lying.Add((long)ka, edges);
+                            }
+
+                            edges.Add(new[] { Math.Min(from, to), Math.Max(from, to) });
+                            found.Add(new KeyValuePair<long, double>((long)ka, from));
+                            found.Add(new KeyValuePair<long, double>((long)ka, to));
+                        }
+
+                        continue;
+                    }
+
+                    long last = (long)Math.Floor(Math.Max(piece.Ua, piece.Ub));
+
+                    for (long k = (long)Math.Ceiling(Math.Min(piece.Ua, piece.Ub)); k <= last; k++)
+                    {
+                        if (!(onA && k == ka) && !(onB && k == kb))
+                        {
+                            ends.Add((k, AlongLine(Crossing(piece, k), k), 0));
+                        }
+                    }
+
+                    if (onA)
+                    {
+                        ends.Add(((long)ka, AlongLine(piece.A, (long)ka), piece.Ub > piece.Ua ? 1 : -1));
+                    }
+
+                    if (onB)
+                    {
+                        ends.Add(((long)kb, AlongLine(piece.B, (long)kb), piece.Ua > piece.Ub ? 1 : -1));
+                    }
+                }
+
+                foreach (List<double[]> edges in lying.Values)
+                {
+                    edges.Sort((p, q) => p[0] != q[0] ? p[0].CompareTo(q[0]) : p[1].CompareTo(q[1]));
+                    int kept = 0;
+
+                    for (int e = 1; e < edges.Count; e++)
+                    {
+                        if (edges[e][0] <= edges[kept][1] + Met)
+                        {
+                            edges[kept][1] = Math.Max(edges[kept][1], edges[e][1]);
+                        }
+                        else
+                        {
+                            edges[++kept] = edges[e];
+                        }
+                    }
+
+                    edges.RemoveRange(kept + 1, edges.Count - kept - 1);
+                }
+
+                ends.Sort();
+                int reached = 0;
+
+                for (int i = 0; i < ends.Count; )
+                {
+                    (long line, double at, _) = ends[i];
+                    double[] edge = null;
+
+                    // The edges along a line are in order as its ends are: those behind an end are behind the next.
+                    if (lying.TryGetValue(line, out List<double[]> edges))
+                    {
+                        reached = i > 0 && ends[i - 1].Line == line ? reached : 0;
+
+                        while (reached < edges.Count && edges[reached][1] + Met < at)
+                        {
+                            reached++;
+                        }
+
+                        edge = reached < edges.Count && edges[reached][0] - Met <= at ? edges[reached] : null;
+                    }
+
+                    double reach = (edge == null ? at : edge[1]) + Met;
+                    int up = 0;
+                    int down = 0;
+
+                    for (; i < ends.Count && ends[i].Line == line && ends[i].At <= reach; i++)
+                    {
+                        up += ends[i].Side >= 0 ? 1 : 0;
+                        down += ends[i].Side <= 0 ? 1 : 0;
+                    }
+
+                    int times =
+                        up > 0 && down > 0 ? Math.Max(up, down)
+                        : edge == null && up + down == 1 ? 1
+                        : 0;
+
+                    for (int n = 0; n < times; n++)
+                    {
+                        found.Add(new KeyValuePair<long, double>(line, at));
+                    }
+                }
+
+                return lying;
+            }
+
+            /// <summary>Takes what lies along an edge out of the stretches from an index on, those of one line.</summary>
+            private void TakeOut(List<double[]> taken, int first)
+            {
+                long line = _lines.Count > first ? _lines[first] : 0;
+                var left = new List<double[]>();
+                int next = 0;
+
+                for (int s = first; s < _from.Count; s++)
+                {
+                    double from = _from[s];
+
+                    while (next < taken.Count && taken[next][1] <= from)
+                    {
+                        next++;
+                    }
+
+                    for (int e = next; e < taken.Count && taken[e][0] < _to[s]; e++)
+                    {
+                        left.Add(new[] { from, taken[e][0] });
+                        from = taken[e][1];
+                    }
+
+                    left.Add(new[] { from, _to[s] });
+                }
+
+                _lines.RemoveRange(first, _lines.Count - first);
+                _from.RemoveRange(first, _from.Count - first);
+                _to.RemoveRange(first, _to.Count - first);
+
+                foreach (double[] part in left)
+                {
+                    if (part[1] - part[0] > Met)
+                    {
+                        _lines.Add(line);
+                        _from.Add(part[0]);
+                        _to.Add(part[1]);
+                    }
                 }
             }
 

@@ -448,7 +448,8 @@ stays the one the copy is tied to within a drawing (copied with 2A of the lines 
 the DIMASSOC keeps with the copies. A point tied into a block or an external reference is kept where the INSERT on the way
 there is copied: to the same object of the block within a drawing, to its copy in another. It is left out where the dimension
 is copied without that INSERT, and where the other drawing has a block of the name already (AutoCAD 2021 leaves there a
-reference to nothing).
+reference to nothing). `BindXref` ties a dimension tied to an object in the model space of the reference to its copy in the
+block, and AutoCAD opens the file with the dimension following the INSERT.
 
 ## See also
 

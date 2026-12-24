@@ -3309,7 +3309,7 @@ namespace GeometryHelper.Dxf
             }
 
             // An object in a block, or an INSERT on the way to it, is named but does not name the DIMASSOC back.
-            foreach (string handle in before.Concat(list.SelectMany(NamedHandles)))
+            foreach (string handle in before.Concat(DxfFile.ObjectsOf(list)))
             {
                 if (!now.Exists(h => DxfDatabase.SameHandle(h, handle)))
                 {
@@ -3395,43 +3395,20 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>The handles of the objects a DIMASSOC names, those of nested blocks among them, each once, in the order of its references.</summary>
+        /// <summary>The handles of the objects a DIMASSOC names, the INSERTs on the way into blocks among them, each once.</summary>
         private static List<string> TiedObjects(DxfDimAssoc assoc)
         {
             var handles = new List<string>();
 
-            foreach (DxfOsnapPointRef reference in assoc.PointReferences)
+            foreach (string handle in DxfFile.ObjectsOf(assoc.PointReferences))
             {
-                foreach (string handle in NamedHandles(reference))
+                if (!handles.Exists(h => DxfDatabase.SameHandle(h, handle)))
                 {
-                    if (!handles.Exists(h => DxfDatabase.SameHandle(h, handle)))
-                    {
-                        handles.Add(handle);
-                    }
+                    handles.Add(handle);
                 }
             }
 
             return handles;
-        }
-
-        /// <summary>
-        /// The handles of every object a point reference names, the INSERTs on the way into blocks among them, for any chained
-        /// last-point reference too.
-        /// </summary>
-        private static IEnumerable<string> NamedHandles(DxfOsnapPointRef reference)
-        {
-            foreach (string handle in ReferencedHandles(reference))
-            {
-                yield return handle;
-            }
-
-            for (DxfOsnapPointRef current = reference; current != null; current = current.LastPointReference)
-            {
-                foreach (string step in current.PathHandles.Concat(current.IntersectionPathHandles))
-                {
-                    yield return step;
-                }
-            }
         }
 
         /// <summary>

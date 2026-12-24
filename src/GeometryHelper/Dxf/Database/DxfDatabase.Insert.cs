@@ -279,18 +279,26 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                block = CopyIntoBlock(dataBase, entities, blockName, styles, null, () =>
-                {
-                    var made = new DxfBlockTableRecord { Name = blockName, Origin = dataBase.Insbase };
-
-                    if (File.Supports(1015))
+                block = CopyIntoBlock(
+                    dataBase,
+                    entities,
+                    blockName,
+                    styles,
+                    null,
+                    () =>
                     {
-                        made.Units = dataBase.Insunits;
-                    }
+                        var made = new DxfBlockTableRecord { Name = blockName, Origin = dataBase.Insbase };
 
-                    BlockTable.Add(made);
-                    return made;
-                });
+                        if (File.Supports(1015))
+                        {
+                            made.Units = dataBase.Insunits;
+                        }
+
+                        BlockTable.Add(made);
+                        return made;
+                    },
+                    out _
+                );
                 File.Losses.Copied(dataBase, taken);
                 done = true;
             }
@@ -313,7 +321,8 @@ namespace GeometryHelper.Dxf
         /// Copies entities of another drawing's model space into a block of this one, as <see cref="Insert(string, DxfDatabase,
         /// bool)"/> copies them: each checked first, as <see cref="CheckCopies"/> checks them; then what is to be done once they
         /// are found good (<paramref name="checkedFirst"/>); the tables and named blocks merged; the block got
-        /// (<paramref name="block"/>) and the entities copied into it. Gives the block.
+        /// (<paramref name="block"/>) and the entities copied into it. Gives the block, and in <paramref name="copied"/> what was
+        /// copied to what.
         /// </summary>
         private DxfBlockTableRecord CopyIntoBlock(
             DxfDatabase dataBase,
@@ -321,11 +330,12 @@ namespace GeometryHelper.Dxf
             string blockName,
             DxfFile.MlineStyleCopies styles,
             Action checkedFirst,
-            Func<DxfBlockTableRecord> block
+            Func<DxfBlockTableRecord> block,
+            out DxfFile.InsertCopies copied
         )
         {
             DxfBlockTableRecord made;
-            var copied = new DxfFile.InsertCopies();
+            copied = new DxfFile.InsertCopies();
             File.HoldTableNames();
             bool keeping = false;
 
