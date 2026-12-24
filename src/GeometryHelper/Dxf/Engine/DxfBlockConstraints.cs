@@ -110,6 +110,30 @@ namespace GeometryHelper.Dxf
         internal Dimension DimensionOf(string parameter) =>
             _parameters.TryGetValue(parameter ?? string.Empty, out Rule rule) ? rule.Dimension : null;
 
+        /// <summary>
+        /// The first point of each distance, by its variable's name: what AutoCAD 2021 kept where a dimensional constraint that
+        /// is no parameter's was given another value, whichever side of the geometry it was (100 to 150 picked from the right
+        /// moved the left side).
+        /// </summary>
+        /// <remarks>Those distances are solved from then on as a parameter's are, their base points these.</remarks>
+        internal Dictionary<string, GeoPoint3> FirstPoints()
+        {
+            var found = new Dictionary<string, GeoPoint3>(StringComparer.OrdinalIgnoreCase);
+            double[] start = _start.ToArray();
+
+            foreach (Rule rule in _rules)
+            {
+                if (rule.Class == "AcDistanceConstraint" && rule.Variable != null)
+                {
+                    rule.Dimension = rule.Dimension ?? new Dimension(_rules.IndexOf(rule), rule.Variable.Name);
+                    double[] at = Point(rule.Links[0], start);
+                    found[rule.Variable.Name] = new GeoPoint3(at[0], at[1], 0.0);
+                }
+            }
+
+            return found;
+        }
+
         private void Read(DxfItem network)
         {
             List<DxfTypedValue> own = DxfDynamicProperties.Section(network.Groups, "AcDbAssocNetwork");

@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances between two points, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them.
+
+**NEW.** An angular constraint parameter takes a value set, in radians: a list, a range or steps. AutoCAD 2021 lists and snaps to it.
+
+**FIXED.** A piece of an exploded dynamic block, and any copy of its entity, is tagged with its own handle, as AutoCAD 2021 tags it: after `Purge`, AutoCAD's AUDIT found "XData Handle Unknown" on each.
+
 **NEW.** `DxfBlockConstraintParameter.References` lists what a constraint parameter is put on. `DxfConstraintReference.MiddleOf(polyline, index)` and `CentreOf(polyline, index)` put a constraint on the middle of a polyline segment and the centre of an arc segment.
 
 **FIXED.** A property set on many INSERTs of a dynamic block no longer reads every block of the drawing for each: 4 000 INSERTs set again took 26 s and take 2.2, 1 000 of a block held by 2D constraints took 12 s and take 3 to 4. A flip or a state of a block whose parameter holds 6.0000000001 where its constraint holds 6 no longer solves the constraints again.
