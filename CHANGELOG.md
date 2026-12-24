@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfDatabase.TransformAssociativeArrays` keeps associative arrays through a move, turn, scaling or mirroring as AutoCAD 2021 keeps them: called after `TransformBy`, it scales the spacings, the radius and the source objects in place of the INSERT, keeps a path array tied to a path transformed with it, and lets go of one left behind.
+
+**FIXED.** A path array of a drawing before R2013 whose path is erased no longer keeps a parameter naming the dependency that was removed.
+
 **FIXED.** A drawing saved after an entity held by 2D constraints was erased keeps the rest of the group, as AutoCAD 2021's ERASE leaves it: the constraints of the entity go, with the geometry they alone held, and the variable and dimension of each length that went; a variable that read one of them gets its value in its place and goes on reading the others (`d3 = d1+d2` without `d1` is `50+d2`). The whole group was left out (in model space, a layout or a plain block), or a DWG of a dynamic block had up to 4 `AUDIT` errors. Erasing a constraint dimension takes its length alone. `RemoveVertexAt` and `Reset` of a constrained polyline cut the constraints of the segments that went (1 `AUDIT` error in a DWG before).
 
 **FIXED.** A block with 2D constraints or constraint parameters keeps them in a DWG of R2000 or R2004, as AutoCAD 2021 keeps them, and one whose constraints are on no polyline in a DWG of R2007 too. The constraints were left out and named in `leftOut`, the block was no longer dynamic, and `AUDIT` found 1 error in a plain block with a constrained polyline. The 8 `Dynamic Blocks` samples of AutoCAD 2021 that hold constraints lose none in R2000 and R2004, with no `AUDIT` error they did not have before.

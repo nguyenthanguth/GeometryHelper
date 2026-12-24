@@ -295,6 +295,14 @@ drawing read from a DWG that did not give their records, as one with associative
 array stays an array: the network made for it and the one kept unread are one in the DWG saved. Within one drawing no
 association is copied: a copy of an array's INSERT places the same block and is a plain INSERT.
 
+`db.TransformAssociativeArrays(entities, transform)`, called once after `TransformBy`, keeps the arrays among the
+entities as AutoCAD 2021's MOVE, ROTATE, SCALE, MIRROR and ALIGN keep them. An array never ends with a scaled INSERT:
+its spacings, radius and source objects are scaled instead, so that a rectangular array with columns 15 apart scaled by
+2 has columns 30 apart; an item replaced by another object moves with its place and keeps its size. A path array
+transformed with its path stays tied to it, and one transformed without it keeps the curve and no path. It returns the
+INSERTs it kept; an array scaled unevenly, or whose blocks another INSERT draws too, is not among them and is left as
+`TransformBy` left it.
+
 The 2D constraints of entities copied together come with them by `db.CloneWithConstraints` (within a drawing too),
 `db.Insert` and `db.BindXref`, as AutoCAD 2021's copies bring them. `WblockCloneObjects` leaves those of the entities
 given behind, and brings those inside a block that comes with an INSERT. A group is cut to what was copied: a line stays
