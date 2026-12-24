@@ -46,8 +46,9 @@ namespace GeometryHelper.Dxf
 
             DxfFile file = graph.Item.File;
             var nodes = new List<DxfItem>();
+            IReadOnlyList<DxfTypedValue> drawn = graph.Item.Groups;
 
-            foreach (DxfTypedValue group in graph.Item.Groups)
+            foreach (DxfTypedValue group in drawn)
             {
                 if (group.TypeCode == 360 && file.ObjectItem(group.Value) is DxfItem node)
                 {
@@ -58,14 +59,9 @@ namespace GeometryHelper.Dxf
             Dictionary<string, DxfXrecord> saved = Saved(insert);
             HashSet<string> shown = ShownInState(nodes, saved);
 
-            // The parameters an action of the graph follows, a lookup action among them: AutoCAD 2021 keeps the properties of a
-            // linear, an XY, a polar, a point, a rotation or a flip parameter no action follows read only.
-            var acting = new HashSet<string>(
-                Edges(graph.Item)
-                    .Where(e => e.ToType?.EndsWith("ACTION", StringComparison.Ordinal) == true)
-                    .Select(e => e.From),
-                StringComparer.Ordinal
-            );
+            // The parameters an action of the graph follows, a lookup action among them: AutoCAD 2021 reads the properties of a
+            // linear, an XY, a polar, a point, a rotation or a flip parameter no action follows as read only.
+            HashSet<string> acting = Acting(drawn, file);
 
             // The properties each parameter gave, by its node's id, for a block properties table to read; and each table, by
             // the place of its property.
@@ -157,7 +153,7 @@ namespace GeometryHelper.Dxf
                 {
                     for (int p = before; p < properties.Count; p++)
                     {
-                        properties[p]?.HeldByExpression();
+                        properties[p]?.ReadsReadOnly();
                     }
                 }
 
@@ -178,6 +174,13 @@ namespace GeometryHelper.Dxf
                     if (id != null && properties.Count > origin && !properties[origin].ReadOnly)
                     {
                         properties[origin].Bind(insert, id, origin - before);
+
+                        // AutoCAD 2021 reads it read only where no grip stands at the base point (the first 91), as it did
+                        // the 153 of its sample blocks.
+                        if (Text(Section(groups, "AcDbBlock2PtParameter"), 91)?.Trim() == "0")
+                        {
+                            properties[origin].ReadsReadOnly();
+                        }
                     }
                 }
             }
@@ -214,7 +217,7 @@ namespace GeometryHelper.Dxf
 
                 // What a table to match holds reads as read only where its column holds a value twice, as AutoCAD 2021 read Width
                 // of the rows 100 x 50, 200 x 80 and 200 x 50, a constraint parameter's and a user parameter's too.
-                for (int c = 0; c < table.Columns.Count; c++)
+                for (int c = 0; table.MustMatch && c < table.Columns.Count; c++)
                 {
                     DxfPropertiesTable.Column column = table.Columns[c];
 
@@ -237,12 +240,9 @@ namespace GeometryHelper.Dxf
                             ? 1
                             : 0;
 
-                    // AutoCAD 2021 reads read only a parameter of a column that no action follows, and sets it still.
-                    bool idle = !acting.Contains(column.Node) && Followed(type);
-
-                    if (part < held.Count && (table.MustMatch && table.Twice(c) || idle))
+                    if (part < held.Count && table.Twice(c))
                     {
-                        held[part].HeldByTable();
+                        held[part].ReadsReadOnly();
                     }
                 }
             }
@@ -767,6 +767,51 @@ namespace GeometryHelper.Dxf
                     VisibleInCurrentVisibilityState = visible,
                 }
             );
+        }
+
+        /// <summary>
+        /// The ids of the parameters an action follows: an edge of the graph leads from each to an action, and not for the
+        /// action carrying it alone, as a rotate and a scale of AutoCAD's samples name what they carry by an edge back.
+        /// </summary>
+        private static HashSet<string> Acting(IReadOnlyList<DxfTypedValue> graph, DxfFile file)
+        {
+            var acting = new HashSet<string>(StringComparer.Ordinal);
+            var heads = new Dictionary<string, List<DxfTypedValue>>(StringComparer.Ordinal);
+
+            foreach ((string from, DxfItem parameter, string to, DxfItem action) in Edges(graph, file))
+            {
+                if (
+                    from == null
+                    || to == null
+                    || action?.Type.EndsWith("ACTION", StringComparison.Ordinal) != true
+                    || !Followed(parameter?.Type)
+                    || acting.Contains(from)
+                )
+                {
+                    continue;
+                }
+
+                if (!heads.TryGetValue(to, out List<DxfTypedValue> head))
+                {
+                    // What the action carries stands in its head (91); the parameter it follows in the first 92 after it.
+                    IReadOnlyList<DxfTypedValue> groups = action.Groups;
+                    head = Section(groups, "AcDbBlockAction").FindAll(g => g.TypeCode == 91);
+                    head.Insert(
+                        0,
+                        groups
+                            .SkipWhile(g => g.TypeCode != 100 || g.Value?.Trim() != "AcDbBlockAction")
+                            .FirstOrDefault(g => g.TypeCode == 92)
+                    );
+                    heads.Add(to, head);
+                }
+
+                if (head[0].Value?.Trim() == from || !head.Exists(g => g.TypeCode == 91 && g.Value?.Trim() == from))
+                {
+                    acting.Add(from);
+                }
+            }
+
+            return acting;
         }
 
         /// <summary>Whether a parameter of the type is one actions follow: its properties are read only where none does.</summary>
@@ -1308,15 +1353,17 @@ namespace GeometryHelper.Dxf
         /// order of the edges; none where the graph has no node of the id.
         /// </summary>
         internal static List<(string Id, string Type)> EdgesInto(DxfItem graph, string id) =>
-            Edges(graph).FindAll(e => e.To == id).ConvertAll(e => (e.From, e.FromType));
+            Edges(graph.Groups, graph.File).FindAll(e => e.To == id).ConvertAll(e => (e.From, e.FromNode?.Type));
 
-        /// <summary>The edges of an evaluation graph, in their order: the ids of the two nodes of each and their types.</summary>
-        private static List<(string From, string FromType, string To, string ToType)> Edges(DxfItem graph)
+        /// <summary>The edges of an evaluation graph, in their order: the ids of the two nodes of each and the nodes.</summary>
+        private static List<(string From, DxfItem FromNode, string To, DxfItem ToNode)> Edges(
+            IReadOnlyList<DxfTypedValue> groups,
+            DxfFile file
+        )
         {
-            IReadOnlyList<DxfTypedValue> groups = graph.Groups;
             var ids = new List<string>();
-            var types = new List<string>();
-            var edges = new List<(string From, string FromType, string To, string ToType)>();
+            var nodes = new List<DxfItem>();
+            var edges = new List<(string From, DxfItem FromNode, string To, DxfItem ToNode)>();
             int at = 0;
 
             while (at < groups.Count && groups[at].TypeCode != 91)
@@ -1327,7 +1374,7 @@ namespace GeometryHelper.Dxf
             for (; at + 7 < groups.Count && groups[at].TypeCode == 91; at += 8)
             {
                 ids.Add(groups[at + 2].Value?.Trim());
-                types.Add(graph.File.ObjectItem(groups[at + 3].Value)?.Type);
+                nodes.Add(file.ObjectItem(groups[at + 3].Value));
             }
 
             for (; at + 9 < groups.Count && groups[at].TypeCode == 92; at += 10)
@@ -1346,7 +1393,7 @@ namespace GeometryHelper.Dxf
                     && to < ids.Count
                 )
                 {
-                    edges.Add((ids[from], types[from], ids[to], types[to]));
+                    edges.Add((ids[from], nodes[from], ids[to], nodes[to]));
                 }
             }
 

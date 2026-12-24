@@ -399,15 +399,16 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     carrying a parameter other than a linear one, a flip, a point or the base point, or one that chains its actions, a
     move carrying the base point that leaves an entity or a parameter of the block, a stretch holding one point of a
     parameter that has actions of its own unless it chains them, is tied to the others by the stretch, or is a point whose
-    moves move the INSERT, any other action holding a parameter that gives something to work out,
+    moves move the INSERT, a move or a stretch that takes the reflection line of a flip along while the flip is on, or did
+    so in the INSERT's history until the INSERT is reset, any other action holding a parameter that gives something to work out,
     an attribute definition in an array, or in a flip as above, a lookup column of another kind than those written above, as
     a visibility state's, a block properties table column of another kind, or a lookup of a block whose table its properties must match), and an INSERT
     that keeps the base point of a linear, an XY, a polar, a rotation or a flip parameter away from the block's own, as
     the moves carrying it leave it, as a grip moved that of AutoCAD's XY sample, which AutoCAD draws from there.
 
-  A linear, XY, polar, point, rotation or flip parameter with no action is read only, as AutoCAD 2021 reads it, unless a
-  lookup takes it as input; a block properties table column of such a parameter reads read only and is still set, as
-  AutoCAD's .NET setter set it (check df4b).
+  A linear, XY, polar, point, rotation or flip parameter no action follows, not even a lookup's, reads read only, and so
+  does the `Origin` of a linear, an XY or a polar parameter with no grip at its base point. AutoCAD 2021's Properties
+  palette refuses them; its .NET setter sets them, and so does the library (check df4b).
 
   A block whose entities another program changed keeps the values AutoCAD saved. `ConvertToStaticBlock` copies what the
   INSERT draws as it stands; `ResetBlock` is not there. `db.Insert` of another drawing keeps a dynamic block dynamic, as

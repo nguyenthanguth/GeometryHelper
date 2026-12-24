@@ -31,7 +31,7 @@ namespace GeometryHelper.Dxf
         private string _node;
         private int _part;
 
-        // Whether the property is set though it reads as read only, a table that must be matched holding it.
+        // Whether the property is set though it reads as read only: see ReadsReadOnly.
         private bool _settable;
 
         /// <summary>A property read from a parameter, its allowed values kept as given.</summary>
@@ -442,7 +442,10 @@ namespace GeometryHelper.Dxf
         /// row, as AutoCAD 2021 read Width and Height of its Fluorescent sample (plugin D27b), whose value is set all the same,
         /// as AutoCAD set Width 1 200 there. It is true too for a parameter's or the visibility state's column of such a table
         /// that holds one value twice, which can also still be set: of the rows 100 x 50, 200 x 80 and 200 x 50, Width and
-        /// Height are both read only (check df4).
+        /// Height are both read only (check df4). And it is true for the properties of a linear, an XY, a polar, a point, a
+        /// rotation or a flip parameter no action follows, not even a lookup's: AutoCAD 2021's Properties palette refuses them,
+        /// and its .NET setter sets them, which moves nothing in the block. The Origin of a linear, an XY or a polar parameter
+        /// with no grip at its base point reads read only as well and is set all the same (check df4b).
         /// </summary>
         public bool ReadOnly { get; private set; }
 
@@ -504,8 +507,12 @@ namespace GeometryHelper.Dxf
         /// <summary>Reads the property as read only and refuses a value: it is worked out from an expression.</summary>
         internal void HeldByExpression() => ReadOnly = true;
 
-        /// <summary>Reads the property as read only, a table whose properties must match holding it, while its value is still set, as AutoCAD 2021 read and set Width of its Fluorescent sample (plugin D27b).</summary>
-        internal void HeldByTable()
+        /// <summary>
+        /// Reads the property as read only while its value is still set: a table whose properties must match holds it, as
+        /// AutoCAD 2021 read and set Width of its Fluorescent sample (plugin D27b), or no action follows its parameter (check
+        /// df4b).
+        /// </summary>
+        internal void ReadsReadOnly()
         {
             ReadOnly = true;
             _settable = true;
