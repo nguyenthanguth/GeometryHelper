@@ -173,5 +173,31 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfUnits.Millimeters, db.BlockTable["PLATE"].Units);
             Assert.Equal(DxfUnits.Inches, db.BlockTable["WHOLE"].Units);
         }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void ADrawingWithNoTableOfBlockRecords_TakesABlockWithoutItsUnit(string version)
+        {
+            DxfDatabase source = WithABlock("AC1032", DxfUnits.Millimeters);
+            source.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), source.BlockTable["PLATE"]));
+            source.Insunits = DxfUnits.Inches;
+            DxfDatabase db = DxfDatabase.Parse(
+                "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\n"
+                    + version
+                    + "\n0\nENDSEC\n0\nSECTION\n2\nTABLES\n0\nTABLE\n2\nLAYER\n70\n1\n0\nLAYER\n2\n0\n70\n0\n62\n7\n6\nCONTINUOUS\n"
+                    + "0\nENDTAB\n0\nENDSEC\n0\nSECTION\n2\nBLOCKS\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n"
+            );
+
+            db.Insert(GeoTransform3.Identity, source, true);
+            db.Insert("WHOLE", source, true);
+            db.BlockTable.Add(new DxfBlockTableRecord { Name = "MADE", Units = DxfUnits.Meters });
+
+            Assert.Single(db.BlockTable["PLATE"].OfType<DxfLine>());
+            Assert.Single(db.BlockTable["WHOLE"].OfType<DxfBlockReference>());
+            Assert.Equal(DxfUnits.Undefined, db.BlockTable["PLATE"].Units);
+            Assert.Equal(DxfUnits.Undefined, db.BlockTable["WHOLE"].Units);
+            Assert.Equal(DxfUnits.Undefined, db.BlockTable["MADE"].Units);
+        }
     }
 }

@@ -819,6 +819,24 @@ namespace GeometryHelper.Dxf
                 : (int?)null;
         }
 
+        /// <summary>
+        /// Keeps the unit of a block just brought into a file of R2000 or R2004, as <see cref="DxfFile"/>'s AddBlock writes it as
+        /// a group of the record only from R2007. A drawing another program wrote without a table of block records has no place
+        /// for the unit, and takes the block without it.
+        /// </summary>
+        internal void KeepOlderUnits(DxfUnits units)
+        {
+            if (
+                units != DxfUnits.Undefined
+                && _file.Supports(1015)
+                && !_file.Supports(1021)
+                && Item?.Type == "BLOCK_RECORD"
+            )
+            {
+                SetDesignCenterUnits(units);
+            }
+        }
+
         // Keeps the unit of a block of R2000 or R2004 where AutoCAD keeps it, the rest of the data of ACAD as it was.
         private void SetDesignCenterUnits(DxfUnits units)
         {
@@ -6172,11 +6190,7 @@ namespace GeometryHelper.Dxf
             _space.Record = this;
             Bind(record ?? block.Head);
 
-            // AddBlock writes the group of R2007; before it the unit is extended data of the record.
-            if (_units != DxfUnits.Undefined && !file.Supports(1021))
-            {
-                SetDesignCenterUnits(_units);
-            }
+            KeepOlderUnits(_units);
         }
 
         private GeoPoint3 PointOf(DxfItem item, int code)
