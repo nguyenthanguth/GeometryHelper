@@ -190,8 +190,8 @@ namespace GeometryHelper.Dwg
 
                 _object.Add(140, _data.BitDouble());
                 _object.Add(170, _data.BitShort());
-                _object.Add(62, ReadColour(true).Index);
-                _object.Add(63, ReadColour(true).Index);
+                AddColour(_object.Body, ReadColour(true), false, 62, 420, 430);
+                AddColour(_object.Body, ReadColour(true), false, 63, 421, 431);
                 _object.Add(283, _data.Bit() ? 1 : 0);
                 var borders = new List<DwgGroup>();
 
@@ -199,7 +199,7 @@ namespace GeometryHelper.Dwg
                 {
                     borders.Add(new DwgGroup(274 + i, _data.BitShort()));
                     borders.Add(new DwgGroup(284 + i, _data.Bit() ? 1 : 0));
-                    borders.Add(new DwgGroup(64 + i, ReadColour(true).Index));
+                    AddColour(borders, ReadColour(true), false, 64 + i, 422 + i, 432 + i);
                 }
 
                 if (R2007Plus)
@@ -489,6 +489,37 @@ namespace GeometryHelper.Dwg
             double last = R2007Plus ? _data.BitDouble() : 0.0;
             _object.Add(291, _data.Bit() ? 1 : 0);
             _object.Add(45, last);
+        }
+
+        // A colour of a cell style: its one number, and in name the name of a colour of a book, null for none.
+        private int ReadCellColour(out string name)
+        {
+            DwgColour colour = ReadColour(true);
+            name =
+                colour.Name == null || colour.Name.Length == 0
+                    ? null
+                    : TextEncoding.GetString(
+                        colour.BookName == null || colour.BookName.Length == 0
+                            ? colour.Name
+                            : Join(colour.BookName, colour.Name)
+                    );
+            return colour.Raw;
+        }
+
+        // The groups of a colour of a cell style in DXF: the index given, then the true colour and the name where it has them.
+        private void AddCellColour(int code, int index, int rgbCode, int raw, string name)
+        {
+            _object.Add(code, index);
+
+            if (((raw >> 24) & 0xFF) == 0xC2)
+            {
+                _object.Add(rgbCode, raw & 0xFFFFFF);
+            }
+
+            if (name != null)
+            {
+                _object.Add(rgbCode + 10, TextBytes(name));
+            }
         }
 
         /// <summary>A colour of a visual style: a CMC colour, no colour (0xC8) given as 257.</summary>

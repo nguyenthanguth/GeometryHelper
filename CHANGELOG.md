@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A DXF with a constraint dimension (a DIMENSION on the layer `*ADSK_CONSTRAINTS`) naming a block defined later is saved with that block written first: AutoCAD 2021 threw the whole file away ("Invalid Block Name: *D1"). The order of the other blocks, and a drawing with none of this, are as before; a DWG is unchanged.
+
+**FIXED.** A DWG keeps the true colours and colour book names of a table style, its cell styles and their borders: the writer wrote a book name as none and dropped the true colour, so that every value of the style after the first such cell was lost (AUDIT found 8 errors), and the reader gave the palette index alone.
+
+**FIXED.** A DXF of AutoCAD 2000 holds no true colour or book name in its table styles (groups 420 to 437), as AutoCAD 2021 writes it: with them it lost the whole drawing ("CELLSTYLEMAP ... Premature end of object"). A DWG of 2000 keeps them.
+
+**FIXED.** "Extend leaders to text" of a multileader style (298) is kept in a drawing saved as R2000 to R2010, in the record `ACAD_ROUNDTRIP_2012_MLEADER_STYLE` as AutoCAD 2021 writes it, and is read back from it when the drawing is saved as a DWG of any version: AutoCAD read 0 from our R2000 and R2010 files.
+
 **NEW.** `DxfDatabase.CloneWithConstraints(entities, block, move, out brought)` copies entities together with their 2D constraints, cut to what was copied, as AutoCAD 2021 brings them: the constraint group, put where `move` will take the copies, the variables of its dimensions (renamed where the name is taken) and the constraint dimensions of the geometry copied, told in `brought`. `WblockCloneObjects` adds nothing it does not give back, as before: constraints of the entities given stay behind, those inside a block it brings come with the block.
 
 **NEW.** `Insert` and `BindXref` carry the 2D constraints of the drawing, those in its blocks too, as AutoCAD 2021 does. A scaled `Insert` leaves the dimensional constraints out.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 
@@ -221,6 +222,174 @@ namespace GeometryHelper.Dxf
 
             return lacks;
         }
+
+        /// <summary>
+        /// The file with each block that a dimensional constraint's DIMENSION of an earlier block names written before that
+        /// block, the order otherwise as it was; null where no DIMENSION does. AutoCAD 2021 discards a drawing ("Invalid Block
+        /// Name: *D1") where a DIMENSION on the layer <c>*ADSK_CONSTRAINTS</c> names a block not yet read; one on another
+        /// layer, and any other entity, may name a block written later.
+        /// </summary>
+        internal DxfFile ConstraintBlocksFirst()
+        {
+            Flush();
+
+            if (!Sections("BLOCKS").Any(section => Inside(section).Any(NamesForConstraint)))
+            {
+                return null;
+            }
+
+            // The bytes of the file as it stands, read again, so that each record is at its own place in them.
+            byte[] bytes;
+
+            using (var saved = new MemoryStream(_length))
+            {
+                if (_slots == null)
+                {
+                    saved.Write(_bytes, 0, _length);
+                }
+                else
+                {
+                    WriteEdited(saved);
+                }
+
+                bytes = saved.ToArray();
+            }
+
+            return OpenText(bytes, bytes.Length).Reordered();
+
+            bool NamesForConstraint(Rec record) => ConstraintBlockOf(record) != null;
+        }
+
+        /// <summary>Whether a table style or cell style map holds a true colour or the name of a colour of a book (420 to 437).</summary>
+        internal bool HasStyleColoursOfR2000()
+        {
+            Flush();
+
+            return Sections("OBJECTS")
+                .Any(section =>
+                    Inside(section)
+                        .Any(record =>
+                            (record.Type == "TABLESTYLE" || record.Type == "CELLSTYLEMAP")
+                            && PairsOf(record).Any(pair => pair.Code >= 420 && pair.Code <= 437)
+                        )
+                );
+        }
+
+        // The block a record names where it is a DIMENSION of a dimensional constraint, else null.
+        private string ConstraintBlockOf(Rec record)
+        {
+            if (record.Type != "DIMENSION" || !Is(LayerOf(record), "*ADSK_CONSTRAINTS"))
+            {
+                return null;
+            }
+
+            string named = Record(record).Text(2);
+            return string.IsNullOrEmpty(named) ? null : DxfReader.NameOf(named);
+
+            bool Is(string one, string other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // This file, unchanged since it was read, with the blocks moved; null where none has to be.
+        private DxfFile Reordered()
+        {
+            var output = new MemoryStream(_length);
+            bool moved = false;
+            int from = 0;
+
+            foreach (Section section in Sections("BLOCKS"))
+            {
+                // Where each block begins, its name, and which record follows the last.
+                var starts = new List<int>();
+                var byName = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+                for (int i = section.First + 1; i < section.Last; i++)
+                {
+                    if (_types[i] == "BLOCK")
+                    {
+                        string name = DxfReader.NameOf(Record(Original(i)).Text(2) ?? string.Empty);
+
+                        if (!byName.ContainsKey(name))
+                        {
+                            byName.Add(name, starts.Count);
+                        }
+
+                        starts.Add(i);
+                    }
+                }
+
+                if (starts.Count == 0)
+                {
+                    continue;
+                }
+
+                starts.Add(section.Last);
+                var order = new List<int>();
+                var placed = new bool[starts.Count - 1];
+
+                for (int block = 0; block < placed.Length; block++)
+                {
+                    Place(block);
+                }
+
+                if (order.Select((block, at) => block != at).Any(other => other))
+                {
+                    moved = true;
+                    output.Write(_bytes, from, _starts[starts[0]] - from);
+
+                    foreach (int block in order)
+                    {
+                        output.Write(
+                            _bytes,
+                            _starts[starts[block]],
+                            _starts[starts[block + 1]] - _starts[starts[block]]
+                        );
+                    }
+
+                    from = _starts[section.Last];
+                }
+
+                // A block after those of the later blocks its constraints name, in the order of the file.
+                void Place(int block)
+                {
+                    if (placed[block])
+                    {
+                        return;
+                    }
+
+                    placed[block] = true;
+                    var needed = new SortedSet<int>();
+
+                    for (int i = starts[block]; i < starts[block + 1]; i++)
+                    {
+                        if (
+                            ConstraintBlockOf(Original(i)) is string name
+                            && byName.TryGetValue(name, out int other)
+                            && other > block
+                        )
+                        {
+                            needed.Add(other);
+                        }
+                    }
+
+                    foreach (int other in needed)
+                    {
+                        Place(other);
+                    }
+
+                    order.Add(block);
+                }
+            }
+
+            if (!moved)
+            {
+                return null;
+            }
+
+            output.Write(_bytes, from, _length - from);
+            return OpenText(output.ToArray(), (int)output.Length);
+        }
+
+        private IEnumerable<Section> Sections(string name) => _sections.Where(section => section.Name == name);
 
         /// <summary>
         /// The greatest <c>$HANDSEED</c> that is kept: AutoCAD 2021 opens a drawing of FFFFFFFFFFFFFF00 and crashes on

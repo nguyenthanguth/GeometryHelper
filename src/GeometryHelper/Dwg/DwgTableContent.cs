@@ -198,6 +198,9 @@ namespace GeometryHelper.Dwg
         /// <summary>The colour of the content, as its one number.</summary>
         public int Colour = unchecked((int)0xC1000000);
 
+        /// <summary>The name of the colour in its book, as DXF writes it (<c>book$colour</c>); null for none.</summary>
+        public string ColourName;
+
         /// <summary>The text style.</summary>
         public ulong TextStyle;
 
@@ -222,6 +225,9 @@ namespace GeometryHelper.Dwg
 
         /// <summary>The background colour, as its one number.</summary>
         public int Background = unchecked((int)0xC8000000);
+
+        /// <summary>The name of the background colour in its book; null for none.</summary>
+        public string BackgroundName;
 
         /// <summary>How the contents are laid out.</summary>
         public int Layout = 1;
@@ -253,6 +259,9 @@ namespace GeometryHelper.Dwg
 
         /// <summary>The colour, as its one number.</summary>
         public int Colour = unchecked((int)0xC0000000);
+
+        /// <summary>The name of the colour in its book; null for none.</summary>
+        public string ColourName;
 
         /// <summary>The lineweight.</summary>
         public int LineWeight = -2;

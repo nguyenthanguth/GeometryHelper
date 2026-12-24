@@ -51,8 +51,16 @@ namespace GeometryHelper.Dxf
 
             bool needMlatt = mayNeedMlatt && File.HasEmbeddedMTextAttribute();
             List<string> applications = forState ? null : File.UnregisteredApplications();
+            bool oldStyles =
+                !forState
+                && effectiveTarget == 1015
+                && DxfVersions.Number(File.Version) == 1015
+                && File.HasStyleColoursOfR2000();
 
-            if (!needTables && !needMlatt && applications == null)
+            // A step of an undo list is read by the library alone, which takes the blocks in any order.
+            DxfFile ordered = forState || needTables || needMlatt ? null : File.ConstraintBlocksFirst();
+
+            if (!needTables && !needMlatt && applications == null && ordered == null && !oldStyles)
             {
                 _completedAt = File.EditCount;
                 _completedTarget = forState ? -effectiveTarget : effectiveTarget;
@@ -60,7 +68,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            DxfFile made = needTables ? Complete() : null;
+            DxfFile made = needTables ? Complete() : ordered;
 
             if (needMlatt)
             {
@@ -77,6 +85,18 @@ namespace GeometryHelper.Dxf
                     out _
                 );
                 made = converted != null ? DxfFile.OpenText(converted, convertedLength) : DxfFile.Parse(convertedText);
+            }
+
+            // A DXF of R2000 has no true colours in its styles; the drawing keeps what a DWG it was read from holds.
+            if (oldStyles)
+            {
+                made = DxfVersionConverter.WithoutStyleColoursOfR2000(made ?? File) ?? made;
+            }
+
+            // The blocks the constraints name are put first in what was made above, too.
+            if (!forState && (needTables || needMlatt))
+            {
+                made = (made ?? File).ConstraintBlocksFirst() ?? made;
             }
 
             // An application that extended data names and the table of applications lacks gets its record, as AutoCAD's AUDIT

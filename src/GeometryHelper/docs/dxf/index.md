@@ -311,6 +311,10 @@ how many objects of it there are (one, one and two), without which AutoCAD 2021 
 give their unit (none), that they may be exploded and that they scale any way. ezdxf 1.4.5 recovers and audits each of
 the six with nothing to fix.
 
+AutoCAD 2021 refuses a DXF where a constraint dimension, a DIMENSION on the layer `*ADSK_CONSTRAINTS`, names a block the
+BLOCKS section defines later ("Invalid Block Name: *D1"). `Save` writes such a block before the blocks that use it and leaves
+the order of the others as it was.
+
 ### AutoCAD and GeometryHelper
 
 What each daily pattern of AutoCAD's .NET API is here, side by side, is on its own page: [AutoCAD and GeometryHelper](autocad.md).

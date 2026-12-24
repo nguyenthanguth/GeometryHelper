@@ -477,6 +477,29 @@ namespace GeometryHelper.Dwg
 
             public int Int(int code, int otherwise = 0) => At(code) ? DwgRecord.Int(_groups[_at++].Value) : otherwise;
 
+            /// <summary>
+            /// The true colour after a colour's index, where the next groups give one: 0xRRGGBB under
+            /// <paramref name="code"/>, else -1; <paramref name="name"/> the name of a colour of a book, ten codes on, else null.
+            /// </summary>
+            public int TrueColour(int code, out string name)
+            {
+                int rgb = At(code) ? Int(code) & 0xFFFFFF : -1;
+                name = At(code + 10) ? Text(code + 10) : null;
+                return rgb;
+            }
+
+            /// <summary>
+            /// The one number of a colour of a cell style whose index has just been read: its true colour where
+            /// <see cref="TrueColour"/> finds one, 0xC8 for 257 (none), else that of the index.
+            /// </summary>
+            public int Raw(int index, int code, out string name)
+            {
+                int rgb = TrueColour(code, out name);
+                return rgb >= 0 ? unchecked((int)0xC2000000) | rgb
+                    : index == 257 ? unchecked((int)0xC8000000)
+                    : RawOf(index);
+            }
+
             /// <summary>Reads a non-negative count under <paramref name="code"/>, clamped to the unread groups remaining.</summary>
             public int Count(int code)
             {

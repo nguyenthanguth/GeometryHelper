@@ -437,16 +437,32 @@ namespace GeometryHelper.Dwg
 
             if (R2013Plus)
             {
-                _data.Bit(style.Int(298) != 0);
+                // AutoCAD 2021's own DXF of R2018 gives it in the style's round trip record and not in the style.
+                _data.Bit(style.At(298) ? style.Int(298) != 0 : KeptExtendToText());
             }
+        }
+
+        /// <summary>Whether the round trip record of the multileader style written says that it extends its leaders.</summary>
+        private bool KeptExtendToText()
+        {
+            DwgRecord kept = EntryOf(_drawing.Find(_record.XDictionary), 3, "ACAD_XREC_ROUNDTRIP");
+            int at = kept?.Body.FindIndex(g =>
+                g.Key == 102 && g.Value.Trim() == DxfVersionConverter.ExtendToTextRoundTripName
+            )
+                ?? -1;
+            return at >= 0
+                && at + 1 < kept.Body.Count
+                && kept.Body[at + 1].Key == 298
+                && kept.Body[at + 1].Value.Trim() != "0";
         }
 
         /// <summary>
         /// A CMC colour given as its one number (<see cref="DwgColour.Raw"/>): before R2004 the index, from R2004 a bit short
-        /// of 0, the number and a byte of 0, no names following; in that form in every version where <paramref name="later"/> is set, as
-        /// a cell style keeps its colours in a file of R2000.
+        /// of 0, the number, then a byte of 0 or the names of a colour of a book (<paramref name="bookName"/>, as
+        /// <c>book$colour</c>); in that form in every version where <paramref name="later"/> is set, as a cell style keeps
+        /// its colours in a file of R2000.
         /// </summary>
-        private void WriteRawColour(int raw, bool later = false)
+        private void WriteRawColour(int raw, bool later = false, string bookName = null)
         {
             if (!R2004Plus && !later)
             {
@@ -463,7 +479,7 @@ namespace GeometryHelper.Dwg
 
             _data.BitShort(0);
             _data.BitLong(raw);
-            _data.RawChar(0);
+            WriteColourNames(bookName);
         }
     }
 }

@@ -325,7 +325,9 @@ from R2013 and `DefaultMText` as its words. A style of block content names its b
 `BlockScale` and `BlockConnectionType`, as AutoCAD 2021 writes them (343, 94, 47/49/140 and 177): the block TAG scaled 2
 is written `47 2.0, 49 2.0, 140 2.0`. The multileaders of a style keep their own values until `SetFromStyle()` is
 called on each. A drawing of R2013 with three styles made so, and multileaders drawn in them, is audited by AutoCAD 2021
-with no error. And
+with no error. A style of a drawing older than R2013 has no group for `ExtendLeaderToText`: a drawing saved as
+R2000 to R2010 keeps it in the record `ACAD_ROUNDTRIP_2012_MLEADER_STYLE` (298 1) under the style's extension dictionary, as
+AutoCAD 2021 does, and a DWG takes it from there (the property of a style read from such a file is false). And
 `mleader.GetOverridedMLeaderStyle(style)`, AutoCAD's `getOverridedMLeaderStyle` named as the library names its members, gives
 a style made by `new DxfMLeaderStyle()` the style's values with the multileader's own in place of those it overrides (the
 bits of its 90), as ezdxf's `MLeaderStyleOverride` reads them: a multileader of Standard with words 2.5 high of its own gives

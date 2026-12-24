@@ -1245,7 +1245,7 @@ namespace GeometryHelper.Dwg
             _data.BitDouble(format.Rotation);
             _data.BitDouble(format.Scale);
             _data.BitLong(format.Alignment);
-            WriteRawColour(format.Colour, true);
+            WriteRawColour(format.Colour, true, format.ColourName);
             H(5, format.TextStyle);
             _data.BitDouble(format.Height);
         }
@@ -1262,7 +1262,7 @@ namespace GeometryHelper.Dwg
 
             _data.BitLong(style.Overrides);
             _data.BitLong(style.Merge);
-            WriteRawColour(style.Background, true);
+            WriteRawColour(style.Background, true, style.BackgroundName);
             _data.BitLong(style.Layout);
             WriteContentFormat(style.Format);
             _data.BitShort(style.MarginFlags);
@@ -1288,7 +1288,7 @@ namespace GeometryHelper.Dwg
 
                 _data.BitLong(border.Overrides);
                 _data.BitLong(border.Type);
-                WriteRawColour(border.Colour, true);
+                WriteRawColour(border.Colour, true, border.ColourName);
                 _data.BitLong(border.LineWeight);
                 H(5, border.Linetype);
                 _data.BitLong(border.Invisible);
@@ -1321,8 +1321,8 @@ namespace GeometryHelper.Dwg
                 textStyles[row] = _drawing.HandleOf("STYLE", style.At(7) ? style.Text(7) : "Standard");
                 _data.BitDouble(style.Double(140));
                 _data.BitShort(style.Int(170));
-                WriteColour(style.Int(62), -1, null, true);
-                WriteColour(style.Int(63, 7), -1, null, true);
+                WriteColour(style.Int(62), style.TrueColour(420, out string named), named, true);
+                WriteColour(style.Int(63, 7), style.TrueColour(421, out string filled), filled, true);
                 _data.Bit(style.Int(283) != 0);
                 int dataType = style.Int(90, 512);
                 int unitType = style.Int(91);
@@ -1332,7 +1332,7 @@ namespace GeometryHelper.Dwg
                 {
                     _data.BitShort(style.Int(274 + i, -2));
                     _data.Bit(style.Int(284 + i, 1) != 0);
-                    WriteColour(style.Int(64 + i), -1, null, true);
+                    WriteColour(style.Int(64 + i), style.TrueColour(422 + i, out string line), line, true);
                 }
 
                 if (R2007Plus)
@@ -1565,10 +1565,11 @@ namespace GeometryHelper.Dwg
             {
                 Height = style.Double(140),
                 Alignment = style.Int(170),
-                Colour = RawOf(style.Int(62)),
+                Colour = style.Raw(style.Int(62), 420, out string named),
                 TextStyle = textStyle,
             };
-            int fill = style.Int(63, 7);
+            format.ColourName = named;
+            int fill = style.Raw(style.Int(63, 7), 421, out string fillName);
             bool filled = style.Int(283) != 0;
             format.DataType = style.Int(90, 512);
             format.UnitType = style.Int(91);
@@ -1577,7 +1578,8 @@ namespace GeometryHelper.Dwg
             {
                 Type = 5,
                 HasData = true,
-                Background = filled ? RawOf(fill) : unchecked((int)0xC8000000),
+                Background = filled ? fill : unchecked((int)0xC8000000),
+                BackgroundName = filled ? fillName : null,
                 Format = format,
             };
 
@@ -1588,14 +1590,16 @@ namespace GeometryHelper.Dwg
                 int weight = style.Int(274 + i, -2);
                 bool shown = style.Int(284 + i, 1) != 0;
                 int colour = style.Int(64 + i);
+                int raw = style.Raw(colour, 422 + i, out string line);
 
-                if (weight != -2 || colour != 0 || !shown)
+                if (weight != -2 || raw != RawOf(0) || !shown)
                 {
                     row.Borders.Add(
                         new DwgCellBorder
                         {
                             Edge = 1 << i,
-                            Colour = RawOf(colour),
+                            Colour = raw,
+                            ColourName = line,
                             LineWeight = weight,
                             Invisible = shown ? 0 : 1,
                         }
@@ -1922,8 +1926,7 @@ namespace GeometryHelper.Dwg
             {
                 style.Overrides = g.Int(91);
                 style.Merge = g.Int(92);
-                int background = g.Int(62);
-                style.Background = background == 257 ? unchecked((int)0xC8000000) : RawOf(background);
+                style.Background = g.Raw(g.Int(62), 420, out style.BackgroundName);
                 style.Layout = g.Int(93);
                 Need(g, 300);
                 style.Format = ContentFormatOf(g);
@@ -1954,7 +1957,7 @@ namespace GeometryHelper.Dwg
                         Need(g, 1);
                         border.Overrides = g.Int(90);
                         border.Type = g.Int(91);
-                        border.Colour = RawOf(g.Int(62));
+                        border.Colour = g.Raw(g.Int(62), 420, out border.ColourName);
                         border.LineWeight = g.Int(92);
                         border.Linetype = g.Handle(340);
                         border.Invisible = g.Int(93);
@@ -1984,10 +1987,11 @@ namespace GeometryHelper.Dwg
                 Rotation = g.Double(40),
                 Scale = g.Double(140, 1.0),
                 Alignment = g.Int(94),
-                Colour = RawOf(g.Int(62)),
+                Colour = g.Raw(g.Int(62), 420, out string named),
                 TextStyle = g.Handle(340),
                 Height = g.Double(144),
             };
+            format.ColourName = named;
             Need(g, 309);
             return format;
         }

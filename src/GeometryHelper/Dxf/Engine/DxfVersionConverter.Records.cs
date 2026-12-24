@@ -59,6 +59,13 @@ namespace GeometryHelper.Dxf
                     }
 
                     break;
+                case "MLEADERSTYLE":
+                    if (_target < 1027)
+                    {
+                        KeepExtendToText(record);
+                    }
+
+                    break;
                 case "MULTILEADER":
                     if (_target < 1027)
                     {
@@ -209,6 +216,14 @@ namespace GeometryHelper.Dxf
                         // A DWG of R2000 holds the index of each colour of a view style in the object, which the DXF of R2000 has no group for.
                         drop &= !(
                             _forDwg && group.Code == 62 && subclass.EndsWith("ViewStyle", StringComparison.Ordinal)
+                        );
+
+                        // A DWG of R2000 holds the colours of a table style in the form of R2004, true colours and names kept.
+                        drop &= !(
+                            _forDwg
+                            && group.Code >= 420
+                            && group.Code <= 437
+                            && (subclass == "AcDbTableStyle" || subclass == "AcDbCellStyleMap")
                         );
                     }
 
@@ -445,6 +460,44 @@ namespace GeometryHelper.Dxf
                 groups.RemoveAt(types + 1);
             }
         }
+
+        /// <summary>
+        /// Keeps whether a multileader style extends its leaders to the words (298), which no version before R2013 has a group
+        /// for, as AutoCAD 2021 does: a 298 of 1 in a record of the style's round trip, without which AutoCAD reads 0. A style
+        /// that holds the record already is given what it says now.
+        /// </summary>
+        private void KeepExtendToText(Record style)
+        {
+            int at = style.Groups.FindIndex(g => g.Code == 298);
+
+            if (at < 0)
+            {
+                return;
+            }
+
+            bool extends = style.Groups[at].Value.Trim() != "0";
+            Record kept = RoundTripRecord(style);
+            int held =
+                kept == null ? -1 : kept.Groups.FindIndex(g => g.Code == 102 && g.Value == ExtendToTextRoundTripName);
+
+            if (held >= 0)
+            {
+                if (held + 1 < kept.Groups.Count && kept.Groups[held + 1].Code == 298)
+                {
+                    kept.Groups[held + 1] = new Group(298, extends ? "1" : "0");
+                }
+            }
+            else if (extends)
+            {
+                RoundTripRecord(
+                    style,
+                    new List<Group> { new Group(102, ExtendToTextRoundTripName), new Group(298, "1") }
+                );
+            }
+        }
+
+        /// <summary>The name in the round trip record of a multileader style of whether it extends its leaders (298).</summary>
+        internal const string ExtendToTextRoundTripName = "ACAD_ROUNDTRIP_2012_MLEADER_STYLE";
 
         /// <summary>
         /// Names the data table a table keeps its round trip in as the version does: <c>ACDBDATATABLE</c>, in the subclass of that

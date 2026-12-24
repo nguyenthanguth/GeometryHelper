@@ -843,9 +843,9 @@ namespace GeometryHelper.Dwg
 
             _object.Add(140, format.Height);
             _object.Add(170, format.Alignment);
-            _object.Add(62, IndexOf(format.Colour));
+            AddCellColour(62, IndexOf(format.Colour), 420, format.Colour, format.ColourName);
             bool filled = ((style.Background >> 24) & 0xFF) != 0xC8;
-            _object.Add(63, filled ? IndexOf(style.Background) : 7);
+            AddCellColour(63, filled ? IndexOf(style.Background) : 7, 421, style.Background, style.BackgroundName);
             _object.Add(283, filled ? 1 : 0);
             _object.Add(90, format.DataType);
             _object.Add(91, format.UnitType);
@@ -858,7 +858,13 @@ namespace GeometryHelper.Dwg
                 DwgCellBorder border = style.Borders.Find(b => b.Edge == 1 << i);
                 _object.Add(274 + i, border?.LineWeight ?? -2);
                 _object.Add(284 + i, border != null && border.Invisible != 0 ? 0 : 1);
-                _object.Add(64 + i, border != null ? IndexOf(border.Colour) : 0);
+                AddCellColour(
+                    64 + i,
+                    border != null ? IndexOf(border.Colour) : 0,
+                    422 + i,
+                    border?.Colour ?? 0,
+                    border?.ColourName
+                );
             }
         }
 
@@ -1066,10 +1072,11 @@ namespace GeometryHelper.Dwg
                 Rotation = _data.BitDouble(),
                 Scale = _data.BitDouble(),
                 Alignment = _data.BitLong(),
-                Colour = ReadColour(true).Raw,
+                Colour = ReadCellColour(out string named),
                 TextStyle = H(),
                 Height = _data.BitDouble(),
             };
+            format.ColourName = named;
             return format;
         }
 
@@ -1085,7 +1092,7 @@ namespace GeometryHelper.Dwg
 
             style.Overrides = _data.BitLong();
             style.Merge = _data.BitLong();
-            style.Background = ReadColour(true).Raw;
+            style.Background = ReadCellColour(out style.BackgroundName);
             style.Layout = _data.BitLong();
             style.Format = ReadContentFormat();
             style.MarginFlags = _data.BitShort();
@@ -1108,7 +1115,7 @@ namespace GeometryHelper.Dwg
                 {
                     border.Overrides = _data.BitLong();
                     border.Type = _data.BitLong();
-                    border.Colour = ReadColour(true).Raw;
+                    border.Colour = ReadCellColour(out border.ColourName);
                     border.LineWeight = _data.BitLong();
                     border.Linetype = H();
                     border.Invisible = _data.BitLong();
@@ -1307,7 +1314,8 @@ namespace GeometryHelper.Dwg
             {
                 _object.Add(91, style.Overrides);
                 _object.Add(92, style.Merge);
-                _object.Add(62, ((style.Background >> 24) & 0xFF) == 0xC8 ? 257 : IndexOf(style.Background));
+                int background = ((style.Background >> 24) & 0xFF) == 0xC8 ? 257 : IndexOf(style.Background);
+                AddCellColour(62, background, 420, style.Background, style.BackgroundName);
                 _object.Add(93, style.Layout);
                 _object.Add(300, "CONTENTFORMAT");
                 AddContentFormat(style.Format);
@@ -1341,7 +1349,7 @@ namespace GeometryHelper.Dwg
                     _object.Add(1, "GRIDFORMAT_BEGIN");
                     _object.Add(90, border.Overrides);
                     _object.Add(91, border.Type);
-                    _object.Add(62, IndexOf(border.Colour));
+                    AddCellColour(62, IndexOf(border.Colour), 420, border.Colour, border.ColourName);
                     _object.Add(92, border.LineWeight);
                     _object.Add(340, border.Linetype);
                     _object.Add(93, border.Invisible);
@@ -1365,7 +1373,7 @@ namespace GeometryHelper.Dwg
             _object.Add(40, format.Rotation);
             _object.Add(140, format.Scale);
             _object.Add(94, format.Alignment);
-            _object.Add(62, IndexOf(format.Colour));
+            AddCellColour(62, IndexOf(format.Colour), 420, format.Colour, format.ColourName);
             _object.Add(340, format.TextStyle);
             _object.Add(144, format.Height);
             _object.Add(309, "CONTENTFORMAT_END");

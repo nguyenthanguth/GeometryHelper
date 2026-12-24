@@ -116,6 +116,33 @@ namespace GeometryHelper.Dxf
             return read.Written();
         }
 
+        /// <summary>
+        /// A drawing of R2000 without the true colours and names of colours of books its table styles and cell style maps
+        /// hold, as one opened from a DWG does: AutoCAD 2021 discards a DXF of R2000 with them in a cell style map, and loses
+        /// the first cell style of a table style. Null where there is none.
+        /// </summary>
+        internal static DxfFile WithoutStyleColoursOfR2000(DxfFile source)
+        {
+            var read = new DxfVersionConverter(DxfVersions.Number("AC1015"), false);
+            read.Read(source, null);
+            read._lineEnd = source.LineEndText;
+            bool any = false;
+
+            foreach (Record record in read.Find("OBJECTS")?.Records ?? new List<Record>())
+            {
+                if (
+                    (record.Type == "TABLESTYLE" || record.Type == "CELLSTYLEMAP")
+                    && record.Groups.Exists(g => g.Code >= 420 && g.Code <= 437)
+                )
+                {
+                    read.Trim(record, record.Type);
+                    any = true;
+                }
+            }
+
+            return any ? read.Written() : null;
+        }
+
         private DxfFile Written()
         {
             byte[] bytes = WriteBytes(out int length, out string kept, out _);
