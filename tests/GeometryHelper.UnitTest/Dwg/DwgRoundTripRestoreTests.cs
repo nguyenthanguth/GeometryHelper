@@ -760,12 +760,33 @@ namespace GeometryHelper.UnitTest.Dwg
                 Assert.Equal(window, read.ModelSpace.OfType<DxfMText>().Single().UseBackgroundColor);
             }
 
-            string saved = db.ToText().Replace("\r\n", "\n");
-            string record = saved.Substring(saved.IndexOf("\nMTEXT\n", StringComparison.Ordinal) + 1);
-            record = record.Substring(0, record.IndexOf("\n  0\n", StringComparison.Ordinal));
-            Assert.DoesNotContain("\n 90\n", record);
-            Assert.DoesNotContain("\n 63\n", record);
-            Assert.DoesNotContain("\n 45\n", record);
+            string[] lines = db.ToText().Split('\n').Select(l => l.Trim()).ToArray();
+            string[] codes = Enumerable
+                .Range(0, lines.Length / 2)
+                .SkipWhile(i => lines[2 * i] != "0" || lines[2 * i + 1] != "MTEXT")
+                .Skip(1)
+                .Select(i => lines[2 * i])
+                .TakeWhile(code => code != "0")
+                .ToArray();
+            Assert.Contains("1", codes);
+            Assert.DoesNotContain("90", codes);
+            Assert.DoesNotContain("63", codes);
+            Assert.DoesNotContain("45", codes);
+        }
+
+        [Fact]
+        public void AMaskInTheGroupsOfADxfOfR2000_IsChangedAndSetOffToo()
+        {
+            // The text of an opened DWG of R2000 has the mask in groups 90, 63 and 45, which AutoCAD 2021 reads in a DXF of R2000.
+            DxfDatabase db = DxfDatabase.Parse(OfDwg(R2000(Drawing())).ToText());
+            DxfMText text = db.ModelSpace.OfType<DxfMText>().Single();
+            Assert.True(text.BackgroundFill);
+            Assert.DoesNotContain("ACAD_MTEXT_BBRT", db.ToText());
+
+            text.BackgroundScaleFactor = 2.5;
+            Holds(db, "mask 1E3C5A  2.5", false);
+            text.BackgroundFill = false;
+            Holds(db, "no mask", false);
         }
 
         [Fact]

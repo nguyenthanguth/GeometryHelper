@@ -4363,12 +4363,17 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private bool MaskInData => Item.File.Supports(1015) && !Item.File.TakesTrueColours;
 
-        /// <summary>Whether such a drawing's extended data hold a mask of this MTEXT, one that can be changed.</summary>
-        private bool HasMaskData => MaskInData && GetXDataForApplication("ACAD")?.Any(IsBackgroundData) == true;
+        /// <summary>
+        /// Whether such a drawing holds a mask of this MTEXT, one that can be changed: in its extended data, or in the groups of
+        /// R2004, as a DXF of R2000 written from an opened DWG has it. AutoCAD 2021 reads both.
+        /// </summary>
+        private bool HasMaskData =>
+            MaskInData
+            && (((WholeOf(Value(90)) ?? 0) & 1) != 0 || GetXDataForApplication("ACAD")?.Any(IsBackgroundData) == true);
 
         /// <summary>
-        /// Makes a change to the mask where the drawing keeps it: where the extended data hold one (<see cref="HasMaskData"/>)
-        /// they are turned into the groups of R2004 (<see cref="TakeForm"/>), changed, and turned back.
+        /// Makes a change to the mask where the drawing keeps it: where it holds one already (<see cref="HasMaskData"/>) the
+        /// extended data are turned into the groups of R2004 (<see cref="TakeForm"/>), changed, and turned back.
         /// </summary>
         private void ChangeMask(Action change)
         {
