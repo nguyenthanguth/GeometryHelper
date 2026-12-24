@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A block properties table that must match takes the row of the nearest value, as AutoCAD 2021 does, where the column set holds no value twice: of the rows 100 x 50, 200 x 80 and 150 x 60, Width 130 takes 150 x 60 (it stood beside Height 50, matching no row). Where the column holds a value twice, the other columns take the row of the block's own values, not the first row. The property of a column that holds a value twice reads `ReadOnly`, as in AutoCAD, and can still be set.
+
+**NEW.** More of the dynamic blocks AutoCAD ships are set: a scale or a rotate about a base point of its own (and one listing a lookup, alignment or visibility parameter), an array of an entity another parameter's stretch holds (its Stud), a move carrying a flip's reflection line (its Door), and a flip of the base point parameter, which moves the INSERT to the image of the block's origin as AutoCAD 2021 does, its ATTRIBs left where they are.
+
+**CHANGED.** `DxfBlockReference.Position` can change when a flip property is set: a flip that holds the base point parameter moves the INSERT, as AutoCAD 2021 does. Code that keeps an INSERT's position across a set reads it again.
+
+**FIXED.** A lookup that a scale, a rotate or a move carries keeps the label last set, as AutoCAD 2021 reads Size of its Hex Nut (mm): empty until a row is set. It read the row of the values.
+
 **NEW.** A block properties table is read, changed, audited and removed as AutoCAD's BTABLE does. `DxfBlockPropertiesTable` gives its `Description` and its `Columns` (`Kind`, `Name`, `Handle`, `UnmatchedValue`), `SetBlockPropertiesTable` changes its name, description, must match, columns and rows (a constraint parameter's column kept as it is, a table given back as read leaving the file byte for byte), `AuditBlockPropertiesTable` lists the faults with their rows and columns, and `RemoveBlockPropertiesTable` removes it with its grip. New columns of a point parameter's x and y: `DxfBlockPropertiesTableColumn.X` and `Y`.
 
 **FIXED.** A visibility state renamed is renamed in the rows of the block properties table too. The rows kept the old name, and AutoCAD 2021 took the property of the table off every INSERT once a row was set.

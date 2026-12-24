@@ -440,7 +440,9 @@ namespace GeometryHelper.Dxf
         /// not allow looking back (its column's reverse lookup off); and for the distance of a horizontal, a vertical, an
         /// aligned or a radial constraint parameter a column of a block properties table holds whose properties must match a
         /// row, as AutoCAD 2021 read Width and Height of its Fluorescent sample (plugin D27b), whose value is set all the same,
-        /// as AutoCAD set Width 1 200 there.
+        /// as AutoCAD set Width 1 200 there. It is true too for a parameter's or the visibility state's column of such a table
+        /// that holds one value twice, which can also still be set: of the rows 100 x 50, 200 x 80 and 200 x 50, Width and
+        /// Height are both read only (check df4).
         /// </summary>
         public bool ReadOnly { get; private set; }
 

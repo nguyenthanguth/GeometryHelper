@@ -457,21 +457,33 @@ namespace GeometryHelper.UnitTest.Dxf
 
         // ---- 4. tables whose properties must match a row -------------------------------------------------------------------------
 
-        [Fact]
-        public void ADistanceSetInATableToMatch_TakesTheRowOfIt_OrSetsItAloneOverTheFirstRow_AsAutoCadSetTheLibrarysTable()
+        [Theory]
+        [InlineData("Width", 120.0, "100 x 50 row 0")]
+        [InlineData("Width", 125.0, "100 x 50 row 0")]
+        [InlineData("Width", 125.000000001, "150 x 60 row 2")]
+        [InlineData("Width", 130.0, "150 x 60 row 2")]
+        [InlineData("Width", 175.0, "150 x 60 row 2")]
+        [InlineData("Width", 190.0, "200 x 80 row 1")]
+        [InlineData("Width", 500.0, "200 x 80 row 1")]
+        [InlineData("Width", 10.0, "100 x 50 row 0")]
+        [InlineData("Height", 55.0, "100 x 50 row 0")]
+        [InlineData("Height", 56.0, "150 x 60 row 2")]
+        [InlineData("Height", 200.0, "200 x 80 row 1")]
+        public void ADistanceSetInATableToMatch_TakesTheNearestRow_OfAColumnOfNoValueTwice_AsAutoCadTookIt(
+            string name,
+            double value,
+            string expected
+        )
         {
-            // The rows 100 x 50, 200 x 80 and 150 x 60, each column of no value twice: AutoCAD 2021 took Width 200 to the row 1,
-            // Width 120, of no row, beside the first row's Height 50, Height 80 to the row 1 again, and Width 100 and 150 to the
-            // rows 0 and 2 (plugin D26b a1).
+            // The rows 100 x 50, 200 x 80 and 150 x 60: AutoCAD 2021 set the library's table so, the smaller value of two as
+            // near, the other column not counted (check df4).
             DxfBlockReference insert = Inserts(
                 Tabled(true, new[] { 100.0, 50 }, new[] { 200.0, 80 }, new[] { 150.0, 60 })
             )[0];
 
-            Assert.Equal("200 x 80 row 1", Set(insert, "Width", 200.0));
-            Assert.Equal("120 x 50 row -1", Set(insert, "Width", 120.0));
-            Assert.Equal("200 x 80 row 1", Set(insert, "Height", 80.0));
-            Assert.Equal("100 x 50 row 0", Set(insert, "Width", 100.0));
-            Assert.Equal("150 x 60 row 2", Set(insert, "Width", 150.0));
+            Assert.Equal(expected, Set(insert, name, value));
+            Assert.False(Property(insert, "Width").ReadOnly);
+            Assert.False(Property(insert, "Height").ReadOnly);
         }
 
         [Fact]
@@ -490,29 +502,141 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal("100 x 80 row -1", Set(inserts[0], "Height", 80.0));
             Assert.Equal("150 x 50 row -1", Set(inserts[1], "Width", 150.0));
             Assert.Equal("100 x 55 row -1", Set(inserts[1], "Height", 55.0));
+
+            // Read only, as AutoCAD read the properties of those columns, and set all the same (check df4).
+            Assert.True(Property(inserts[0], "Width").ReadOnly);
+            Assert.True(Property(inserts[0], "Height").ReadOnly);
         }
 
         [Fact]
-        public void ATableToMatchWhoseFirstRowIsNotTheBlocksOwn_SetsAValueOfNoRowOverTheFirstRow_AsAutoCadDid()
+        public void ATableToMatchWhoseFirstRowIsNotTheBlocksOwn_TakesTheNearestRowToo_AsAutoCadDid()
         {
-            // The rows 200 x 80, 150 x 60 and 300 x 90 of a block of its own 100 x 50: AutoCAD 2021 set Width 250 beside Height
-            // 80, Height 60 to the row 1, Width 400 beside 80 and Height 70 beside Width 200 (plugin D26b a3).
+            // The rows 200 x 80, 150 x 60 and 300 x 90 of a block of its own 100 x 50: AutoCAD 2021 took Width 250 to the row 0
+            // (200 and 300 as near), Height 60 to the row 1, Width 400 to the row 2, Height 70 to the row 1 and Width 300 back
+            // to the row 2 (check df4; the values of check D26b a3 were not seen again, of the same file or a new one).
             DxfBlockReference insert = Inserts(
                 Tabled(true, new[] { 200.0, 80 }, new[] { 150.0, 60 }, new[] { 300.0, 90 })
             )[0];
 
-            Assert.Equal("250 x 80 row -1", Set(insert, "Width", 250.0));
+            Assert.Equal("200 x 80 row 0", Set(insert, "Width", 250.0));
             Assert.Equal("150 x 60 row 1", Set(insert, "Height", 60.0));
-            Assert.Equal("400 x 80 row -1", Set(insert, "Width", 400.0));
-            Assert.Equal("200 x 70 row -1", Set(insert, "Height", 70.0));
+            Assert.Equal("300 x 90 row 2", Set(insert, "Width", 400.0));
+            Assert.Equal("150 x 60 row 1", Set(insert, "Height", 70.0));
             Assert.Equal("300 x 90 row 2", Set(insert, "Width", 300.0));
+        }
+
+        /// <summary>A block of Width and the visibility states A, B and C, its table to match of the rows given; one INSERT.</summary>
+        private static DxfBlockReference Looked(params (double Width, string State)[] rows)
+        {
+            var db = new DxfDatabase("AC1027");
+            DxfBlockTableRecord block = Rect(db, "LOOK", out DxfBlockLinearParameter width, out _);
+            DxfCircle dot = Add(block, new DxfCircle(new GeoPoint3(20, 20, 0), GeoVector3.ZAxis, 3));
+            block.AddVisibilityParameter(
+                "Look",
+                null,
+                new GeoPoint3(0, 60, 0),
+                new[]
+                {
+                    new DxfBlockVisibilityState("A", new DxfEntity[] { dot }),
+                    new DxfBlockVisibilityState("B", new DxfEntity[0]),
+                    new DxfBlockVisibilityState("C", new DxfEntity[] { dot }),
+                }
+            );
+            block.AddBlockPropertiesTable(
+                new GeoPoint3(0, -30, 0),
+                new[]
+                {
+                    DxfBlockPropertiesTableColumn.Distance(width),
+                    DxfBlockPropertiesTableColumn.Visibility(block),
+                },
+                rows.Select(r => new DxfBlockPropertiesTableRow(r.Width, r.State))
+            );
+            MustMatch(block);
+            Place(db, block);
+            return Inserts(Reopened(db))[0];
+        }
+
+        private static string Look(DxfBlockReference insert, string name, object value)
+        {
+            Property(insert, name).Value = value;
+            return Distance(insert, "Width").ToString("0.######", CultureInfo.InvariantCulture)
+                + " "
+                + (string)ValueOf(insert, "Look")
+                + " row "
+                + Row(insert).ToString(CultureInfo.InvariantCulture);
+        }
+
+        [Fact]
+        public void ATableToMatchOfTheVisibilityState_TakesAStateSetToItsRow_WhereNoStateIsInTwoRows_AsAutoCadDid()
+        {
+            DxfBlockReference insert = Looked((100, "A"), (200, "B"), (150, "C"));
+
+            Assert.Equal("100 A row 0", Look(insert, "Width", 120.0));
+            Assert.Equal("200 B row 1", Look(insert, "Width", 280.0));
+            Assert.Equal("150 C row 2", Look(insert, "Look", "C"));
+            Assert.Equal("200 B row 1", Look(insert, "Look", "b"));
+            Assert.False(Property(insert, "Look").ReadOnly);
+        }
+
+        [Fact]
+        public void ATableToMatchOfAStateInTwoRows_TakesItOverTheFirstRowsValues_ElseSetsItAlone_AsAutoCadDid()
+        {
+            // AutoCAD 2021 read Width and Look read only here, and set them: B to the row of 100 B, C beside 100 with no row,
+            // and Width 200 to the row of 200 A, the first row's state (check df4).
+            DxfBlockReference insert = Looked((100, "A"), (100, "B"), (200, "A"), (300, "C"));
+
+            Assert.Equal("100 B row 1", Look(insert, "Look", "B"));
+            Assert.Equal("200 A row 2", Look(insert, "Width", 200.0));
+            Assert.Equal("100 C row -1", Look(insert, "Look", "C"));
+            Assert.Equal("280 A row -1", Look(insert, "Width", 280.0));
+            Assert.True(Property(insert, "Look").ReadOnly);
+            Assert.True(Property(insert, "Width").ReadOnly);
+        }
+
+        [Theory]
+        [InlineData(1.0, 1)]
+        [InlineData(2.5, 2)]
+        [InlineData(5.0, 0)]
+        [InlineData(6.0, 0)]
+        [InlineData(0.78539816, 0)]
+        [InlineData(0.78539817, 1)]
+        [InlineData(0.7853981633974483, 0)]
+        [InlineData(4.71238898038469, 0)]
+        public void AnAngleSetInATableToMatch_TakesTheNearestRowTheShorterWayRound_AsAutoCadDid(double angle, int row)
+        {
+            // Rows of the angles 0, pi / 2 and pi: AutoCAD 2021 took 5 to 0 round the circle, pi / 4 to 0 and 3 pi / 2, as near
+            // to pi as to 0, to 0 (check df4).
+            var db = new DxfDatabase("AC1027");
+            DxfBlockTableRecord block = Rect(db, "TURNED", out DxfBlockLinearParameter width, out _);
+            DxfLine needle = Add(block, new DxfLine(new GeoPoint3(60, 20, 0), new GeoPoint3(80, 20, 0)));
+            DxfBlockRotationParameter turn = block.AddRotationParameter("Turn", null, new GeoPoint3(60, 20, 0), 20, 0);
+            block.AddRotateAction(turn, new[] { needle });
+            block.AddBlockPropertiesTable(
+                new GeoPoint3(0, -30, 0),
+                new[] { DxfBlockPropertiesTableColumn.Distance(width), DxfBlockPropertiesTableColumn.Angle(turn) },
+                new[]
+                {
+                    new DxfBlockPropertiesTableRow(100.0, 0.0),
+                    new DxfBlockPropertiesTableRow(150.0, Math.PI / 2),
+                    new DxfBlockPropertiesTableRow(200.0, Math.PI),
+                }
+            );
+            MustMatch(block);
+            Place(db, block);
+            DxfBlockReference insert = Inserts(Reopened(db))[0];
+
+            Property(insert, "Turn").Value = angle;
+
+            Assert.Equal(row, Row(insert));
+            Assert.Equal(100.0 + 50.0 * row, Distance(insert, "Width"), Close);
         }
 
         [Fact]
         public void ATableToMatch_TakesAValueToItsValueSetFirst_AsAutoCadTookWidth180To200AndItsRow()
         {
             // Width of the list 100, 150, 200, 250 and the rows 100 x 50, 200 x 80 and 250 x 60: AutoCAD 2021 took 180 to 200 and
-            // the row 1, set 150 beside Height 50, took 240 to 250 and the row 2 (plugin D26b a2).
+            // the row 1 (plugin D26b a2); 150, of the list but of no row, to the row of 100 (100 and 200 as near), and Height 70
+            // to the row of 60 (check df4).
             var db = new DxfDatabase("AC1024");
             DxfBlockTableRecord block = Rect(
                 db,
@@ -536,10 +660,10 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfBlockReference insert = Inserts(Reopened(db))[0];
 
             Assert.Equal("200 x 80 row 1", Set(insert, "Width", 180.0));
-            Assert.Equal("150 x 50 row -1", Set(insert, "Width", 150.0));
+            Assert.Equal("100 x 50 row 0", Set(insert, "Width", 150.0));
             Assert.Equal("250 x 60 row 2", Set(insert, "Width", 240.0));
             Assert.Equal("200 x 80 row 1", Set(insert, "Height", 80.0));
-            Assert.Equal("100 x 70 row -1", Set(insert, "Height", 70.0));
+            Assert.Equal("250 x 60 row 2", Set(insert, "Height", 70.0));
         }
 
         [Fact]
