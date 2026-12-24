@@ -1519,7 +1519,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Takes a constraint parameter out of the block, with its grips, its variable and its dimensional constraint; the
         /// geometry and the geometric constraints stay, and an expression that read it is emptied, its value kept: a Height
-        /// of <c>Width*0.5</c> stays 50 once Width, 100, is out.
+        /// of <c>Width*0.5</c> stays 50 once Width, 100, is out. The INSERTs placed before are made anew from the block as it is
+        /// then, their other values kept, as AutoCAD 2021 updates them: an INSERT of Width 130 and Height 70 is one of Width
+        /// 130 once Height is out, as high as the block draws it.
         /// </summary>
         /// <param name="parameter">The parameter.</param>
         /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
@@ -1529,7 +1531,89 @@ namespace GeometryHelper.Dxf
         {
             Mine(parameter?.Block, nameof(parameter));
             Dynamic("be changed");
+            List<KeyValuePair<DxfBlockReference, List<KeyValuePair<string, object>>>> placed = Placed();
             DxfDynamicBlockWriter.RemoveConstraint(this, parameter);
+            PlaceAgain(placed);
+        }
+
+        /// <summary>The INSERTs that place an anonymous block of this one, each with the values it has.</summary>
+        private List<KeyValuePair<DxfBlockReference, List<KeyValuePair<string, object>>>> Placed()
+        {
+            var names = new HashSet<string>(GetAnonymousBlocks().Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
+            var placed = new List<KeyValuePair<DxfBlockReference, List<KeyValuePair<string, object>>>>();
+
+            foreach (
+                DxfBlockTableRecord owner in names.Count == 0
+                    ? Enumerable.Empty<DxfBlockTableRecord>()
+                    : _file.Database.BlockTable
+            )
+            {
+                foreach (DxfEntity entity in owner)
+                {
+                    if (entity is DxfBlockReference insert && !insert.IsErased && names.Contains(insert.Name))
+                    {
+                        placed.Add(
+                            new KeyValuePair<DxfBlockReference, List<KeyValuePair<string, object>>>(
+                                insert,
+                                insert
+                                    .DynamicBlockReferencePropertyCollection.Where(p => !p.ReadOnly)
+                                    .Select(p => new KeyValuePair<string, object>(p.PropertyName, p.Value))
+                                    .ToList()
+                            )
+                        );
+                    }
+                }
+            }
+
+            return placed;
+        }
+
+        /// <summary>
+        /// Gives INSERTs placed before the block was changed the block itself again, the constraints of the anonymous blocks
+        /// they placed taken out with what those named, and then their values of the properties the block still has.
+        /// </summary>
+        private void PlaceAgain(List<KeyValuePair<DxfBlockReference, List<KeyValuePair<string, object>>>> placed)
+        {
+            foreach (DxfBlockTableRecord anonymous in GetAnonymousBlocks())
+            {
+                DxfBlockConstraints.Release(anonymous);
+            }
+
+            foreach (KeyValuePair<DxfBlockReference, List<KeyValuePair<string, object>>> pair in placed)
+            {
+                DxfBlockReference insert = pair.Key;
+                insert.BlockTableRecord = this;
+                insert.ExtensionDictionary?.Remove("AcDbBlockRepresentation");
+
+                foreach (KeyValuePair<string, object> value in pair.Value)
+                {
+                    DxfDynamicBlockReferenceProperty property =
+                        insert.DynamicBlockReferencePropertyCollection.FirstOrDefault(p => p.PropertyName == value.Key);
+
+                    if (property == null || property.ReadOnly || Equals(property.Value, value.Value))
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        property.Value = value.Value;
+                    }
+                    catch (Exception e) when (e is NotSupportedException || e is ArgumentException)
+                    {
+                        GeometryHelperLog.Info(
+                            "DxfDatabase: the INSERT "
+                                + insert.Handle
+                                + " of the block "
+                                + Name
+                                + " keeps the block's own "
+                                + value.Key
+                                + ": "
+                                + e.Message
+                        );
+                    }
+                }
+            }
         }
 
         /// <summary>Takes a geometric constraint out of the block; the geometry stays as it is.</summary>

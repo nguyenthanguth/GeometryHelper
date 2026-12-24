@@ -923,7 +923,7 @@ namespace GeometryHelper.Dxf
                     centre = new[] { 0.5 * (a.X + b.X) - dy * off, 0.5 * (a.Y + b.Y) + dx * off };
                     radius = chord * (1.0 + bulge * bulge) / (4.0 * Math.Abs(bulge));
 
-                    if (bulge < 0.0)
+                    if (bulge < 0.0 && !shape.Clockwise)
                     {
                         double[] swap = start;
                         start = end;

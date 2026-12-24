@@ -342,8 +342,12 @@ namespace GeometryHelper.Dxf
             return rule;
         }
 
-        /// <summary>A horizontal or a vertical constraint of a line, with the datum line of its direction, made where the group has none.</summary>
-        internal void Level(Node line, bool vertical)
+        /// <summary>
+        /// A horizontal or a vertical constraint of a line, or between two points, with the datum line of its direction, made
+        /// where the group has none. Two points that are no two ends of one line stand on a construction line of their own
+        /// through the first, at its place given, as AutoCAD 2021 writes them.
+        /// </summary>
+        internal void Level(bool vertical, double[] at, params Node[] on)
         {
             double[] way = vertical ? new double[] { 0, 1 } : new double[] { 1, 0 };
             Node datum = _nodes.Find(n =>
@@ -363,8 +367,52 @@ namespace GeometryHelper.Dxf
                 AddPoint(datum, 10, way[0], way[1], 0);
             }
 
-            Node rule = Constrain(vertical ? "AcVerticalConstraint" : "AcHorizontalConstraint", false, line);
+            if (on.Length == 2 && !OfOneLine(on[0], on[1]))
+            {
+                Line(at, way, on[0], on[1]);
+            }
+
+            Node rule = Constrain(vertical ? "AcVerticalConstraint" : "AcHorizontalConstraint", false, on);
             rule.Fields.Add(Pair(90, Text(datum.Id)));
+
+            bool OfOneLine(Node a, Node b) =>
+                a.Fields.Count > 4
+                && b.Fields.Count > 4
+                && Int(a.Fields[4].Value) == Int(b.Fields[4].Value)
+                && Int(a.Fields[2].Value) < DxfConstraintReference.Middle
+                && Int(b.Fields[2].Value) < DxfConstraintReference.Middle
+                && Find(Int(a.Fields[4].Value))?.Class == "AcConstrainedBoundedLine";
+        }
+
+        /// <summary>A construction line through a point and along a direction, the two points given put on it.</summary>
+        private void Line(double[] at, double[] way, Node first, Node second)
+        {
+            Node line = Append("AcConstrained2PointsConstructionLine", 1);
+            line.Fields.Add(Pair(330, "0"));
+            line.Fields.Add(Pair(90, "0"));
+            AddPoint(line, 10, at[0], at[1], 0);
+            AddPoint(line, 10, way[0], way[1], 0);
+            Constrain("AcPointCurveConstraint", true, first, line);
+            Constrain("AcPointCurveConstraint", true, second, line);
+        }
+
+        /// <summary>A Fix on a line, an arc or a circle itself, whose node and centre AutoCAD 2021 then writes with no flag.</summary>
+        internal void Fix(Node geometry)
+        {
+            Constrain("AcFixedConstraint", false, geometry);
+            Flagged(geometry, 0);
+        }
+
+        /// <summary>The flag of a node of geometry and of its centre.</summary>
+        private void Flagged(Node geometry, int flag)
+        {
+            geometry.Byte = flag;
+            Node centre = Point(geometry, DxfConstraintReference.Centre);
+
+            if (centre != null)
+            {
+                centre.Byte = flag;
+            }
         }
 
         /// <summary>A distance from a point to another, along a direction or straight (null), of a value and a parameter by their dependencies.</summary>
@@ -435,13 +483,7 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                Node arm = Append("AcConstrained2PointsConstructionLine", 1);
-                arm.Fields.Add(Pair(330, "0"));
-                arm.Fields.Add(Pair(90, "0"));
-                AddPoint(arm, 10, at[0], at[1], 0);
-                AddPoint(arm, 10, way[0], way[1], 0);
-                Constrain("AcPointCurveConstraint", true, vertex, arm);
-                Constrain("AcPointCurveConstraint", true, point, arm);
+                Line(at, way, vertex, point);
                 return true;
             }
 
@@ -494,6 +536,28 @@ namespace GeometryHelper.Dxf
             }
 
             Ends(entity, segment, out GeoPoint2 start, out GeoPoint2 end);
+
+            if (entity is DxfPolyline curved && Math.Abs(curved.GetBulgeAt(segment)) > Tolerance.Default.EqualVector)
+            {
+                // The edge of a negative bulge runs clockwise: about (0, 0, -1), from its own start to its end.
+                GeoArc2 curve = curved.GetArcSegment2dAt(segment);
+                var centre = new GeoPoint3(curve.Center.X, curve.Center.Y, 0.0);
+                Node round = Round(
+                    "AcConstrainedArc",
+                    dependency,
+                    centre,
+                    curve.Radius,
+                    curve.IsClockwise ? -1.0 : 1.0
+                );
+                AddPoint(round, 10, start.X, start.Y, 0);
+                AddPoint(round, 11, end.X, end.Y, 0);
+                Attach(round, DxfConstraintReference.Start);
+                Attach(round, DxfConstraintReference.End);
+                Attach(round, DxfConstraintReference.Centre);
+                Join(curved, segment, round);
+                return round;
+            }
+
             double length = Math.Sqrt((end.X - start.X) * (end.X - start.X) + (end.Y - start.Y) * (end.Y - start.Y));
             Node line = Append("AcConstrainedBoundedLine", 1);
             line.Fields.Add(Pair(330, dependency));
@@ -508,28 +572,34 @@ namespace GeometryHelper.Dxf
 
             if (entity is DxfPolyline polyline)
             {
-                int count = polyline.Closed ? polyline.NumberOfVertices : polyline.NumberOfVertices - 1;
-                Node before = Point(
-                    Geometry(entity, segment > 0 || polyline.Closed ? (segment + count - 1) % count : -2),
-                    DxfConstraintReference.End
-                );
-                Node after = Point(
-                    Geometry(entity, segment + 1 < count || polyline.Closed ? (segment + 1) % count : -2),
-                    DxfConstraintReference.Start
-                );
-
-                if (before != null)
-                {
-                    Constrain("AcPointCoincidenceConstraint", true, before, first);
-                }
-
-                if (after != null)
-                {
-                    Constrain("AcPointCoincidenceConstraint", true, second, after);
-                }
+                Join(polyline, segment, line);
             }
 
             return line;
+        }
+
+        /// <summary>Joins a segment of a polyline, its two ends tied, to those of its neighbours the group holds.</summary>
+        private void Join(DxfPolyline polyline, int segment, Node node)
+        {
+            int count = polyline.Closed ? polyline.NumberOfVertices : polyline.NumberOfVertices - 1;
+            Node before = Point(
+                Geometry(polyline, segment > 0 || polyline.Closed ? (segment + count - 1) % count : -2),
+                DxfConstraintReference.End
+            );
+            Node after = Point(
+                Geometry(polyline, segment + 1 < count || polyline.Closed ? (segment + 1) % count : -2),
+                DxfConstraintReference.Start
+            );
+
+            if (before != null)
+            {
+                Constrain("AcPointCoincidenceConstraint", true, before, Point(node, DxfConstraintReference.Start));
+            }
+
+            if (after != null)
+            {
+                Constrain("AcPointCoincidenceConstraint", true, Point(node, DxfConstraintReference.End), after);
+            }
         }
 
         /// <summary>The two ends of a line, or of a segment of a polyline, in the block's plane.</summary>
@@ -547,14 +617,14 @@ namespace GeometryHelper.Dxf
             end = new GeoPoint2(line.EndPoint.X, line.EndPoint.Y);
         }
 
-        private Node Round(string kind, string dependency, GeoPoint3 centre, double radius)
+        private Node Round(string kind, string dependency, GeoPoint3 centre, double radius, double up = 1.0)
         {
             Node node = Append(kind, 1);
             node.Fields.Add(Pair(330, dependency));
             node.Fields.Add(Pair(90, "0"));
             AddPoint(node, 10, centre.X, centre.Y, 0);
-            AddPoint(node, 10, 0, 0, 1);
-            AddPoint(node, 10, 1, 0, 0);
+            AddPoint(node, 10, 0, 0, up);
+            AddPoint(node, 10, up, 0, 0);
             node.Fields.Add(Pair(40, Real(radius)));
             node.Fields.Add(Pair(40, Real(0.0)));
             node.Fields.Add(Pair(40, Real(2.0 * Math.PI)));
@@ -1108,12 +1178,19 @@ namespace GeometryHelper.Dxf
             return found;
         }
 
-        /// <summary>The construction lines through a vertex and a point that no angle left is measured along, with what tied them.</summary>
+        /// <summary>
+        /// The construction lines through two points that no angle left is measured along, nor a level between them left
+        /// stands on, with what tied them.
+        /// </summary>
         private void RemoveArms(int vertex, int point)
         {
             if (
                 _nodes.Exists(n =>
-                    n.Class == "Ac3PointAngleConstraint"
+                    (n.Class == "AcHorizontalConstraint" || n.Class == "AcVerticalConstraint")
+                        && n.Links.Count == 2
+                        && n.Links.Contains(vertex)
+                        && n.Links.Contains(point)
+                    || n.Class == "Ac3PointAngleConstraint"
                     && n.Links.Count == 3
                     && (
                         n.Links[0] == vertex && (n.Links[1] == point || n.Links[2] == point)

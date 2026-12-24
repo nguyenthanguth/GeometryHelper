@@ -118,8 +118,8 @@ real 2; a variable named pi reads as pi; and what AutoCAD would not work out, as
 or random, which it draws anew each time, is refused), and
 the lines, arcs, circles, polyline edges and construction lines the constraints hold moved from the block's own by Newton's
 method, each step the least that meets them, before any action works on what they give. The constraints read are those of
-AutoCAD's samples: coincident points, a point on a curve, parallel, perpendicular, horizontal and vertical (to a datum line), colinear,
-tangent, a middle, a centre, concentric, fixed, equal lengths and radii, a distance along x or y or straight (of an aligned
+AutoCAD's samples: coincident points, a point on a curve, parallel, perpendicular, horizontal and vertical (of a line or between two points, to a datum line), colinear,
+tangent, a middle of a line or an arc, a centre, concentric, fixed (a point, or a line, an arc or a circle as a whole), equal lengths and radii, a distance along x or y or straight (of an aligned
 parameter, which keeps its base point and, where nothing else gives one, its direction), an angle of two lines or of three
 points and a radius. Geometry the constraints leave free keeps the base point of each parameter set where it is along its
 distance, as AutoCAD kept the left side of its Door Elevation, fixed nowhere, at a new Width where the least change moves
@@ -156,7 +156,7 @@ set on a new INSERT at once but its geometry only when the next property is set;
 
 `AddHorizontalConstraintParameter`, `AddVerticalConstraintParameter` and `AddAlignedConstraintParameter` of a
 [`DxfBlockTableRecord`](xref:GeometryHelper.Dxf.DxfBlockTableRecord) write a constraint parameter as AutoCAD's
-BCPARAMETER does, between two points of the block's lines, arcs, circles and straight polyline segments
+BCPARAMETER does, between two points of the block's lines, arcs, circles and polyline segments, straight or arcs
 ([`DxfConstraintReference`](xref:GeometryHelper.Dxf.DxfConstraintReference)), with no grip, one or two, and a value set
 or none. `AddGeometricConstraint` puts the constraints that keep the rest of the shape, and is written only where the
 block's geometry meets it already.
@@ -189,8 +189,14 @@ constrained whole it gave AutoCAD's own geometry to 1E-6 in 577, and refused the
 Width 150 and Height 80 set on an INSERT of it give the rectangle 150 by 80, in AutoCAD 2021 and in the library alike, in
 DXF and DWG of R2010, R2013 and R2018.
 
+Horizontal and Vertical take one line or two points (`EndOf(left)` and `EndOf(right)`), as AutoCAD's 2Points does. Fix
+takes a point, or a line, an arc, a circle or a polyline segment as a whole. A line fixed as a whole stays on its straight
+line while its ends may slide along it, and an arc or a circle keeps its centre and radius while an arc's ends may slide
+round it: a fixed line from (0, 0) to (100, 0) takes a length of 120, and a fixed quarter arc of radius 50 a chord of 80,
+its end then at (-14, 48), as AutoCAD 2021 drew both. `MiddleOf` takes a line or an arc.
+
 `AddRadialConstraintParameter` and `AddDiametricConstraintParameter` are put on an arc or a circle itself
-(`DxfConstraintReference.Object`), `AddAngularConstraintParameter` on three points: the vertex, the point the angle is
+(`DxfConstraintReference.Object`, or `Segment` of an arc of a polyline), `AddAngularConstraintParameter` on three points: the vertex, the point the angle is
 measured from and the point it is measured to, anticlockwise. On lines from (0, 0) to (100, 0) and to (70, 70), their
 starts Coincident, the angle set to pi / 2 turns the second line to (0, 98.99), its length kept; a diameter of 60 set on
 a circle of radius 20 draws it with radius 30 about its centre. AutoCAD 2021 drew each as the library does, with no
@@ -211,7 +217,9 @@ a geometric constraint the geometry does not meet or holds already, and a symmet
 constraints alone is not checked. A polyline a constraint is put on is given vertex identifiers, by which AutoCAD names
 its vertices. Taken out in the block's editing, a constraint parameter takes its variable and dimensional constraint with
 it and leaves the geometric constraints. An entity erased takes the constraints on it out of the solution: the other
-parameters are set as before, and one that measured it is refused.
+parameters are set as before, and one that measured it is refused. The INSERTs placed before a constraint parameter is
+taken out are made anew from the block as it is then, their other values kept, as AutoCAD 2021 updates them: of Width 130
+and Height 70, once Height is out, Width 130 and the block's own height.
 
 What the library writes meets the constraints to the last digit: a line held Horizontal or Vertical is exactly level or
 upright, two ends a Coincident joins are one point, and each variable is the length its geometry has. AutoCAD 2021 takes

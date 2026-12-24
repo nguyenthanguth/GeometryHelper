@@ -498,8 +498,26 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            var on = new List<int>(node.Links);
             _nodes.Remove(node);
             _nodes.ForEach(n => n.Links.Remove(id));
+
+            if (
+                (node.Class == "AcHorizontalConstraint" || node.Class == "AcVerticalConstraint") && on.Count == 2
+            )
+            {
+                RemoveArms(on[0], on[1]);
+            }
+            else if (
+                node.Class == "AcFixedConstraint"
+                && on.Count == 1
+                && Find(on[0]) is Node held
+                && held.Class != "AcConstrainedImplicitPoint"
+            )
+            {
+                Flagged(held, 1);
+            }
+
             Save();
             return true;
         }
