@@ -438,6 +438,25 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// What the dimensional constraint a constraint parameter drives is put on, in its order: two points, a circle or an
+        /// arc of a radius or a diameter, the vertex and two points of an angle; none where the parameter drives none.
+        /// </summary>
+        internal List<DxfConstraintReference> References(DxfItem parameter)
+        {
+            var found = new List<DxfConstraintReference>();
+
+            foreach (int id in Driven(parameter, out _, out _)?.Links ?? new List<int>())
+            {
+                if (Find(id) is Node node && Refers(node) is DxfConstraintReference reference)
+                {
+                    found.Add(reference);
+                }
+            }
+
+            return found;
+        }
+
         /// <summary>The reference a node of geometry or of a point stands for; null where its entity is gone or is none the library names.</summary>
         private DxfConstraintReference Refers(Node node)
         {

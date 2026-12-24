@@ -2307,7 +2307,12 @@ namespace GeometryHelper.Dxf
                     // DIMSTYLE's DIMFXLEN (49) and a LAYER's material (347), which R2007 brought, in a drawing of R2000.
                     seventies += code == 70 ? 1 : 0;
 
-                    if (older && SinceOf(table, code, seventies > 1) > Style.Version)
+                    // A LAYER's true colour and book stay where the drawing takes them: a DWG of R2000 keeps them as data.
+                    if (
+                        older
+                        && SinceOf(table, code, seventies > 1) > Style.Version
+                        && !(table == "LAYER" && (code == 420 || code == 430) && TakesTrueColours)
+                    )
                     {
                         dropped.Add(code.ToString(CultureInfo.InvariantCulture));
                         continue;
@@ -7717,6 +7722,8 @@ namespace GeometryHelper.Dxf
 
                     if (record.Type == "INSERT")
                     {
+                        // Bytes written into an INSERT do not say which it is: the INSERTs that place a block are read again.
+                        _soleInserts = null;
                         InsertNamed(name);
                     }
                 }

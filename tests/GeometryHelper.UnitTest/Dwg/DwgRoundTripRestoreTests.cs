@@ -6,6 +6,7 @@ using System.Text;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
+using GeometryHelper.UnitTest.Dxf;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dwg
@@ -581,6 +582,226 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal("095ABE ", Look(lines[0].Color));
             read.LayerTable["TINTED"].Color = DxfColor.FromRgb(9, 90, 190);
             Assert.Equal("095ABE ", Look(read.LayerTable["TINTED"].Color));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ALayerCopiedFromANewerDrawing_KeepsItsTrueColourInADwgOfR2000(bool inserted)
+        {
+            var newer = new DxfDatabase("AC1032");
+            newer.LayerTable.Add(new DxfLayerTableRecord { Name = "WALL", Color = DxfColor.FromRgb(10, 120, 130) });
+            newer.LayerTable.Add(new DxfLayerTableRecord { Name = "BOOKED", Color = DxfColor.OfRgb(Red, Book) });
+            newer.ModelSpace.AppendEntity(Line(0));
+            newer.ModelSpace.AppendEntity(Line(10));
+            newer.ModelSpace.First<DxfEntity>().Layer = "WALL";
+            newer.ModelSpace.Last<DxfEntity>().Layer = "BOOKED";
+            DxfDatabase read = OfDwg(R2000(new DxfDatabase("AC1032")));
+
+            if (inserted)
+            {
+                read.Insert("BROUGHT", newer, true);
+            }
+            else
+            {
+                newer.WblockCloneObjects(newer.ModelSpace.ToList(), read.ModelSpace);
+            }
+
+            DxfDatabase again = OfDwg(R2000(read));
+
+            foreach (DxfDatabase db in new[] { read, again })
+            {
+                Assert.Equal("0A7882 ", Look(db.LayerTable["WALL"].Color));
+                Assert.Equal("E4002B " + Book, Look(db.LayerTable["BOOKED"].Color));
+            }
+        }
+
+        [Fact]
+        public void ALayerCopiedIntoADxfOfR2000_HasTheNearestIndexAlone()
+        {
+            var newer = new DxfDatabase("AC1032");
+            newer.LayerTable.Add(new DxfLayerTableRecord { Name = "WALL", Color = DxfColor.FromRgb(10, 120, 130) });
+            newer.ModelSpace.AppendEntity(Line(0));
+            newer.ModelSpace.First<DxfEntity>().Layer = "WALL";
+            var target = new DxfDatabase("AC1015");
+
+            newer.WblockCloneObjects(newer.ModelSpace.ToList(), target.ModelSpace);
+
+            Assert.Equal("index 136", Look(target.LayerTable["WALL"].Color));
+        }
+
+        [Theory]
+        [InlineData("AC1015", false)]
+        [InlineData("AC1015", true)]
+        [InlineData("AC1018", false)]
+        [InlineData("AC1018", true)]
+        [InlineData("AC1024", false)]
+        [InlineData("AC1032", true)]
+        public void AViewportOfADwgOfR2000_TakesATrueColourForALayer(string version, bool dxf)
+        {
+            DxfDatabase read = OfDwg(R2000(DxfDatabase.Parse(DxfObjectsEzdxfDrawings.R2018)));
+            DxfViewport first = DxfModel.ByHandle<DxfViewport>(read, "40");
+
+            read.LayerTable["hidden"].GetViewportOverrides(first).Color = DxfColor.FromRgb(11, 12, 13);
+
+            Assert.Equal("0B0C0D ", Look(read.LayerTable["hidden"].GetViewportOverrides(first).Color));
+            var stream = new MemoryStream();
+
+            if (dxf)
+            {
+                read.Save(stream, version);
+                stream.Position = 0;
+            }
+
+            DxfDatabase again = dxf ? DxfDatabase.Open(stream) : OfDwg(DwgWriter.ToDwg(read, version));
+            Assert.Equal(
+                "0B0C0D ",
+                Look(again.LayerTable["hidden"].GetViewportOverrides(DxfModel.ByHandle<DxfViewport>(again, "40")).Color)
+            );
+        }
+
+        [Fact]
+        public void AViewportOfADrawingOfR2000ThatWasNoDwg_TakesNoTrueColour()
+        {
+            var db = DxfDatabase.Parse(TextOf(DxfDatabase.Parse(DxfObjectsEzdxfDrawings.R2018), "AC1015"));
+            DxfLayerViewportProperties look = db.LayerTable["hidden"]
+                .GetViewportOverrides(DxfModel.ByHandle<DxfViewport>(db, "40"));
+
+            Assert.Throws<InvalidOperationException>(() => look.Color = DxfColor.FromRgb(11, 12, 13));
+            Assert.False(look.IsColorOverridden);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AMaskReceivedByADrawingOfR2000_ReadsInTheMemoryAsInTheDwgSavedFromIt(bool dxf)
+        {
+            // A new drawing of R2000, or a DXF of R2000 opened again, holds a mask in the extended data, where AutoCAD 2021
+            // reads it.
+            var db = new DxfDatabase("AC1015");
+
+            if (dxf)
+            {
+                db = DxfDatabase.Parse(db.ToText());
+            }
+
+            DxfDatabase made = Drawing();
+            made.WblockCloneObjects(made.ModelSpace.OfType<DxfMText>().ToList<DxfEntity>(), db.ModelSpace);
+            var fresh = new DxfMText
+            {
+                Location = new GeoPoint3(0, 80, 0),
+                TextHeight = 3,
+                Contents = "new",
+            };
+            fresh.UseBackgroundColor = true;
+            fresh.BackgroundFillColor = DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3);
+            db.ModelSpace.AppendEntity(fresh);
+            string[] expected = { "mask 1E3C5A  1.6", "mask index 3 1.5" };
+
+            Assert.Equal(expected, Shown(db, false));
+            Assert.Equal(expected, Shown(DxfDatabase.Parse(db.ToText()), false));
+            Assert.Equal(expected, Shown(OfDwg(R2000(db)), false));
+            DxfMText second = db.ModelSpace.OfType<DxfMText>().Last();
+            Assert.True(second.UseBackgroundColor);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AMaskOfADrawingOfR2000_IsChangedInItsDataAsAutoCADDoes(bool fresh)
+        {
+            // AutoCAD 2021 changes every part of a mask of a DXF of R2000 and writes it back into the extended data.
+            DxfDatabase db = DxfDatabase.Parse(TextOf(Drawing(), "AC1015"));
+
+            if (fresh)
+            {
+                db = new DxfDatabase("AC1015");
+                DxfDatabase made = Drawing();
+                made.WblockCloneObjects(made.ModelSpace.OfType<DxfMText>().ToList<DxfEntity>(), db.ModelSpace);
+            }
+
+            DxfMText text = db.ModelSpace.OfType<DxfMText>().Single();
+            string before = db.ToText();
+
+            text.BackgroundFill = true;
+            text.UseBackgroundColor = false;
+            text.BackgroundFillColor = text.BackgroundFillColor;
+            text.BackgroundScaleFactor = text.BackgroundScaleFactor;
+            Assert.Equal(before, db.ToText());
+
+            text.BackgroundScaleFactor = 2.5;
+            Holds(db, "mask 1E3C5A  2.5", false);
+            text.BackgroundFillColor = DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3);
+            Holds(db, "mask index 3 2.5", false);
+            text.UseBackgroundColor = true;
+            Holds(db, "mask index 3 2.5", true);
+            text.UseBackgroundColor = false;
+            Holds(db, "mask index 3 2.5", false);
+            text.BackgroundFillColor = null;
+            Holds(db, "mask index 256 2.5", false);
+            text.BackgroundFill = false;
+            Holds(db, "no mask", false);
+            Assert.DoesNotContain("ACAD_MTEXT_BBRT", db.ToText());
+
+            // A text with no mask is given none, as before.
+            string without = db.ToText();
+            Assert.Throws<InvalidOperationException>(() => text.BackgroundFill = true);
+            Assert.Throws<InvalidOperationException>(() => text.BackgroundScaleFactor = 2);
+            Assert.Equal(without, db.ToText());
+        }
+
+        // In the memory, in the DXF and in the DWG of R2000 saved from it, the mask is the one said; in the drawing itself it is
+        // in the extended data alone.
+        private static void Holds(DxfDatabase db, string mask, bool window)
+        {
+            foreach (DxfDatabase read in new[] { db, DxfDatabase.Parse(db.ToText()), OfDwg(R2000(db)) })
+            {
+                Assert.Equal(new[] { mask }, Shown(read, false).Where(s => s.Contains("mask")));
+                Assert.Equal(window, read.ModelSpace.OfType<DxfMText>().Single().UseBackgroundColor);
+            }
+
+            string[] lines = db.ToText().Split('\n').Select(l => l.Trim()).ToArray();
+            string[] codes = Enumerable
+                .Range(0, lines.Length / 2)
+                .SkipWhile(i => lines[2 * i] != "0" || lines[2 * i + 1] != "MTEXT")
+                .Skip(1)
+                .Select(i => lines[2 * i])
+                .TakeWhile(code => code != "0")
+                .ToArray();
+            Assert.Contains("1", codes);
+            Assert.DoesNotContain("90", codes);
+            Assert.DoesNotContain("63", codes);
+            Assert.DoesNotContain("45", codes);
+        }
+
+        [Fact]
+        public void AMaskInTheGroupsOfADxfOfR2000_IsChangedAndSetOffToo()
+        {
+            // The text of an opened DWG of R2000 has the mask in groups 90, 63 and 45, which AutoCAD 2021 reads in a DXF of R2000.
+            DxfDatabase db = DxfDatabase.Parse(OfDwg(R2000(Drawing())).ToText());
+            DxfMText text = db.ModelSpace.OfType<DxfMText>().Single();
+            Assert.True(text.BackgroundFill);
+            Assert.DoesNotContain("ACAD_MTEXT_BBRT", db.ToText());
+
+            text.BackgroundScaleFactor = 2.5;
+            Holds(db, "mask 1E3C5A  2.5", false);
+            text.BackgroundFill = false;
+            Holds(db, "no mask", false);
+        }
+
+        [Fact]
+        public void AGradientCopiedIntoADrawingOfR2000_LeavesTheHatchInTheIndexOfItsFirstColour()
+        {
+            DxfDatabase made = Drawing();
+            var db = new DxfDatabase("AC1015");
+
+            made.WblockCloneObjects(made.ModelSpace.OfType<DxfHatch>().ToList<DxfEntity>(), db.ModelSpace);
+
+            // As a save of the drawing as R2000 gives them: the nearest index of 10, 20, 200 and the red, 1.
+            Assert.Equal(
+                new[] { DxfColor.FromRgb(10, 20, 200).ColorIndex, 1 },
+                db.ModelSpace.OfType<DxfHatch>().Select(h => h.ColorIndex).ToArray()
+            );
         }
 
         [Fact]

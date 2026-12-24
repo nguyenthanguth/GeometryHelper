@@ -76,6 +76,17 @@ namespace GeometryHelper.Dxf
                 Relink(file, previous, mine, 10, next);
                 Relink(file, next, mine, 9, previous);
 
+                // Where it was the end of the chain, the one before it is.
+                if (
+                    file.DependencyEnds.TryGetValue(on, out string end)
+                    && DxfDatabase.SameHandle(end, item.Handle)
+                    && previous != "0"
+                    && !mine.Contains(previous)
+                )
+                {
+                    file.DependencyEnds[on] = previous;
+                }
+
                 if (!mine.Contains(on) && file.ObjectItem(on) is DxfItem target && !target.IsRemoved)
                 {
                     file.SetReactor(target, item.Handle, false);
@@ -352,13 +363,14 @@ namespace GeometryHelper.Dxf
                     {
                         if (!last.TryGetValue(outside, out string end))
                         {
-                            end = Last(file, item);
+                            end = Last(file, item, outside);
                         }
 
                         groups[dependency + 9] = new KeyValuePair<int, string>(330, end);
                         groups[dependency + 10] = new KeyValuePair<int, string>(330, "0");
                         chained.Add(new KeyValuePair<string, string>(end, map[item.Handle]));
                         last[outside] = map[item.Handle];
+                        file.DependencyEnds[outside] = map[item.Handle];
                         file.SetReactor(target, map[item.Handle], true);
                     }
                     else
@@ -621,9 +633,25 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The last dependency of the chain of dependencies on an object a dependency is in, followed by the next of each (330 of its slot 10).</summary>
-        private static string Last(DxfFile file, DxfItem dependency)
+        private static string Last(DxfFile file, DxfItem dependency, string on)
         {
             DxfItem at = dependency;
+
+            // The walk starts at the end found last time, where that is still a dependency on the object: a chain of 4 000
+            // copies, one an anonymous block, is not walked again for each.
+            if (
+                file.DependencyEnds.TryGetValue(on, out string known)
+                && file.ObjectItem(known) is DxfItem kept
+                && !kept.IsRemoved
+                && Start(kept.Groups, "AcDbAssocDependency") is int from
+                && from >= 0
+                && Dependency(kept.Groups, from)
+                && DxfDatabase.SameHandle(kept.Groups[from + 7].Value.Trim(), on)
+            )
+            {
+                at = kept;
+            }
+
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             while (seen.Add(at.Handle))

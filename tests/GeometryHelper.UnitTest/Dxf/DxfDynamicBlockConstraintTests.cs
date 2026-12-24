@@ -177,6 +177,117 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void A_constraint_parameter_says_what_it_is_on()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Rectangle(db, out DxfPolyline rectangle);
+            var circle = new DxfCircle(new GeoPoint3(50, 25, 0), new GeoVector3(0, 0, 1), 10);
+            block.AppendEntity(circle);
+            DxfBlockConstraintParameter added = block.AddRadialConstraintParameter(
+                "Hole",
+                string.Empty,
+                DxfConstraintReference.Object(circle),
+                5
+            );
+
+            DxfBlockTableRecord read = DxfDatabase.Parse(db.ToText()).BlockTable["R"];
+            IReadOnlyList<DxfBlockConstraintParameter> parameters = read.ConstraintParameters;
+
+            // Width is on the two lower vertices, in their order.
+            DxfBlockConstraintParameter width = parameters.Single(p => p.Name == "Width");
+            Assert.Equal(2, width.References.Count);
+            Assert.All(width.References, r => Assert.Equal(rectangle.Handle, r.Entity.Handle));
+            Assert.Equal(new[] { 0, 1 }, width.References.Select(r => r.SegmentIndex));
+            DxfConstraintReference round = Assert.Single(parameters.Single(p => p.Name == "Hole").References);
+            Assert.Equal(circle.Handle, round.Entity.Handle);
+            Assert.Equal(circle.Handle, Assert.Single(added.References).Entity.Handle);
+        }
+
+        /// <summary>
+        /// A rectangle 100 by 50 held level and upright, or with its right side a half circle that touches its top and bottom.
+        /// </summary>
+        private static DxfBlockTableRecord Slot(DxfDatabase db, out DxfPolyline slot, bool round = true)
+        {
+            DxfBlockTableRecord block = Block(db, "S");
+            slot = new DxfPolyline { Closed = true };
+            slot.AddVertexAt(0, new GeoPoint2(0, 0), 0, 0, 0);
+            slot.AddVertexAt(1, new GeoPoint2(100, 0), round ? 1 : 0, 0, 0);
+            slot.AddVertexAt(2, new GeoPoint2(100, 50), 0, 0, 0);
+            slot.AddVertexAt(3, new GeoPoint2(0, 50), 0, 0, 0);
+            block.AppendEntity(slot);
+
+            foreach (int side in new[] { 0, 2 })
+            {
+                block.AddGeometricConstraint(
+                    DxfGeometricConstraintType.Horizontal,
+                    DxfConstraintReference.Segment(slot, side)
+                );
+
+                if (round)
+                {
+                    block.AddGeometricConstraint(
+                        DxfGeometricConstraintType.Tangent,
+                        DxfConstraintReference.Segment(slot, side),
+                        DxfConstraintReference.Segment(slot, 1)
+                    );
+                }
+            }
+
+            foreach (int side in round ? new[] { 3 } : new[] { 1, 3 })
+            {
+                block.AddGeometricConstraint(
+                    DxfGeometricConstraintType.Vertical,
+                    DxfConstraintReference.Segment(slot, side)
+                );
+            }
+
+            return block;
+        }
+
+        // AutoCAD 2021 gave each the same shape at the same value.
+        [Theory]
+        [InlineData("middle of a side", 100.0, "P 0,0 200,0 200,50 0,50")]
+        [InlineData("centre of the arc", 150.0, "P 0,0 150,0 150,50 0,50")]
+        [InlineData("middle of the arc", 150.0, "P 0,0 125,0 125,50 0,50")]
+        public void A_parameter_to_the_middle_or_centre_of_a_polyline_segment_moves_it(
+            string to,
+            double value,
+            string shown
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfPolyline outline;
+            DxfBlockTableRecord block = Slot(db, out outline, to != "middle of a side");
+            DxfConstraintReference end =
+                to == "middle of a side" ? DxfConstraintReference.MiddleOf(outline, 2)
+                : to == "centre of the arc" ? DxfConstraintReference.CentreOf(outline, 1)
+                : DxfConstraintReference.MiddleOf(outline, 1);
+            string name = "To";
+            block.AddHorizontalConstraintParameter(
+                name,
+                string.Empty,
+                DxfConstraintReference.Vertex(outline, 0),
+                end,
+                -30
+            );
+
+            DxfBlockReference reference = Insert(Reopen(db, false, "AC1032"), block.Name);
+            Set(reference, name, value);
+
+            Assert.Equal(shown, Shown(reference));
+        }
+
+        [Fact]
+        public void A_straight_segment_has_no_centre()
+        {
+            var db = new DxfDatabase("AC1032");
+            Rectangle(db, out DxfPolyline rectangle);
+
+            Assert.Throws<ArgumentException>(() => DxfConstraintReference.CentreOf(rectangle, 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => DxfConstraintReference.MiddleOf(rectangle, 4));
+        }
+
+        [Fact]
         public void Lines_joined_and_squared_stay_a_rectangle()
         {
             var db = new DxfDatabase("AC1032");

@@ -12,6 +12,26 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** An attribute definition of a drawing older than R2010 saved as R2007 or later is written with its lock, and as R2010 or later with its version too, and a dimension with its version from R2010: the first `280 0` was missing.
 
+**FIXED.** A layer copied or inserted from a newer drawing into a DWG of AutoCAD 2000 keeps its true colour and colour book, as AutoCAD 2021's -INSERT keeps it: a layer WALL of 10,120,130 came as the index 136.
+
+**FIXED.** A viewport of a DWG of AutoCAD 2000 takes a true colour for a layer, as AutoCAD 2021's VPLAYER does: `GetViewportOverrides(viewport).Color` refused it. It is kept in every version the drawing is saved in, as DXF or DWG.
+
+**FIXED.** A DXF of AutoCAD 2000, and a new drawing of AutoCAD 2000 an MTEXT is put into, read the mask behind its words as AutoCAD 2021 reads it, and as the DWG saved from them has it: `BackgroundFill` was false. A mask read so is changed and set off there, as AutoCAD 2021 writes it back: the scale, the colour, the drawing's colour and off. So is one in the groups of the MTEXT, as a DXF of AutoCAD 2000 saved from an opened DWG has it, which threw. An MTEXT with no mask is still given none there.
+
+**FIXED.** A HATCH of a gradient copied into a new drawing of AutoCAD 2000, which has no gradient, is filled solid with the index of the gradient's first colour: it came as `ByLayer`.
+
+**NEW.** `DxfBlockConstraintParameter.References` lists what a constraint parameter is put on. `DxfConstraintReference.MiddleOf(polyline, index)` and `CentreOf(polyline, index)` put a constraint on the middle of a polyline segment and the centre of an arc segment.
+
+**FIXED.** A property set on many INSERTs of a dynamic block no longer reads every block of the drawing for each: 4 000 INSERTs set again took 26 s and take 2.2, 1 000 of a block held by 2D constraints took 12 s and take 3 to 4. A flip or a state of a block whose parameter holds 6.0000000001 where its constraint holds 6 no longer solves the constraints again.
+
+**FIXED.** A value that moves an arc the 2D constraints of a dynamic block leave free to slide or to change its radius is refused by name where AutoCAD 2021 draws another shape: a parameter to the centre of a half circle not held tangent to the sides beside it, set from 100 to 150, moved the half circle with nothing said, where AutoCAD draws an arc from (100, 0) to (150, 80.9). Of 2 500 values set on random outlines with an arc, 259 were drawn otherwise than AutoCAD draws them, and none is now.
+
+**FIXED.** An anonymous block of a dynamic block with 2D constraints that `Purge` or `Erase` takes out leaves the dependencies of the others in one whole chain: one beside it named one that was gone.
+
+**NEW.** `DxfDatabase.TransformAssociativeArrays` keeps associative arrays through a move, turn, scaling or mirroring as AutoCAD 2021 keeps them: called after `TransformBy`, it scales the spacings, the radius, the start offset and the source objects in place of the INSERT, keeps a path array tied to a path transformed with it, and lets go of one left behind. An array it cannot keep (scaled unevenly, or scaled while another INSERT draws its items) is not among the INSERTs it returns.
+
+**FIXED.** A path array of a drawing before R2013 whose path is erased no longer keeps a parameter naming the dependency that was removed.
+
 **NEW.** More of the dynamic blocks real drawings hold are set, as AutoCAD 2021 sets them: a stretch reaches LEADERs, old 2D POLYLINEs, WIPEOUTs, ELLIPSEs and HATCHes; a move takes along the parameters, actions, grips and arrays it lists; a stretch takes the base point of another parameter or of the block, the INSERT following the latter; and a flip stands beside an array of a parameter it holds and beside moves along its line. `AddStretchAction` takes leaders, old 2D polylines, wipeouts, ellipses and hatches too. Where AutoCAD's drawing follows the order the values were set in, which the INSERT does not tell, the value is refused by name: the angle of a polar parameter beside a move of what it turns, a move of a HATCH without its boundary beside a stretch of either, a leader and its note taken apart or stretched together, and a flip that is on and mirrors the base point of the block without the stretch that takes it, or the other way about.
 
 **FIXED.** An entity the stretch of a dynamic block lists and names no point of moves whole, as AutoCAD 2021 moves it: it stayed where it was. AutoCAD's Block Editor lists a HATCH so where its boundary alone reaches into the frame, and one of a rectangle whose right side was stretched by 30 kept its pattern 30 behind AutoCAD's.

@@ -471,10 +471,21 @@ namespace GeometryHelper.Dxf
             TakeOut(groups, at + 6, listed => DxfDatabase.SameHandle(listed, dropped));
             ReplaceTail(action, 0, groups);
 
-            // The parameters of the action are the objects it owns with an AcDbAssocActionParam.
-            foreach (KeyValuePair<int, string> owned in groups.Skip(at + 7).Where(g => g.Key == 360))
+            // The parameters of the action are the objects it owns with an AcDbAssocActionParam, and before R2013 those of
+            // the body of an array.
+            var held = groups.Skip(at + 3).Where(g => g.Key == 360).Select(g => g.Value.Trim()).ToList();
+
+            foreach (string body in held.ToList())
             {
-                if (ObjectItem(owned.Value.Trim()) is DxfItem parameter)
+                if (ObjectItem(body) is DxfItem found && found.Type == "ACDBASSOCARRAYACTIONBODY")
+                {
+                    held.AddRange(TailOf(found, 0).Where(g => g.TypeCode == 360).Select(g => g.Value.Trim()));
+                }
+            }
+
+            foreach (string owned in held)
+            {
+                if (ObjectItem(owned) is DxfItem parameter)
                 {
                     List<DxfTypedValue> own = TailOf(parameter, 0);
                     int from = After(own, "AcDbAssocActionParam");

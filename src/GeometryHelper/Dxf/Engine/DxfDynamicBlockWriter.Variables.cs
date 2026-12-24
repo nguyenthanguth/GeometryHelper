@@ -97,6 +97,7 @@ namespace GeometryHelper.Dxf
                 angular ? null : DxfBlockAuthoring.ValueSetOf(own, 96, 141, 175, false),
                 two.FindAll(g => g.TypeCode == 91).Take(2).Count(g => g.Value?.Trim() != "0"),
                 variable?.Shown ?? string.Empty,
+                sheet.References(item).AsReadOnly(),
                 vertex,
                 clockwise
             );

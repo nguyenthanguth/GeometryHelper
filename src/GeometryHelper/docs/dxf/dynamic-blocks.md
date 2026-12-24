@@ -246,9 +246,11 @@ refused below, or scales or turns about another point than its parameter's base 
 `NotSupportedException`, and an INSERT scaled unlike along its axes with `InvalidOperationException`, as
 AutoCAD takes it as no dynamic block's; nothing is written then. A value is a number, a whole number taken as the distance
 it is, and a distance of nought or less after the value set is refused. Setting Width takes under a millisecond, and on
-each of 1 000 INSERTs of a drawing half a second to a second; setting again an INSERT that places an anonymous block
-already looks through the drawing for another INSERT of that block, and takes about a millisecond with 1 000 INSERTs and
-five with 4 000.
+each of 1 000 INSERTs of a drawing under half a second, or about 4 seconds in a block held by 2D constraints; setting it
+again on each takes a third of a second, 3 to 4 seconds with constraints. 4 000 INSERTs without constraints take under
+3 seconds and 10 000 take 17; 2 000 with constraints take 13. An INSERT keeps the anonymous block it alone places, which is
+filled anew; a definition saved anew (as AutoCAD's `UpdateAnonymousBlocks`) makes new ones and leaves the old, which
+AutoCAD 2021 also keeps in a DXF, drops when it saves a DWG, and `Purge` takes out.
 
 ## Visibility states
 
