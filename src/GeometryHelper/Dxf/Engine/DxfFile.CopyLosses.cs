@@ -14,7 +14,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// What a copy into a drawing leaves behind: the bodies that drawing's version cannot be given, those with no data to
-        /// give it, and the blocks copied whose entities not read stay in their DWG.
+        /// give it, the surfaces it cannot be given where they are to stand, and the blocks copied whose entities not read stay in
+        /// their DWG.
         /// </summary>
         internal sealed class CopyLosses
         {
@@ -24,6 +25,10 @@ namespace GeometryHelper.Dxf
             private readonly SortedDictionary<string, int> _empty = new SortedDictionary<string, int>(
                 StringComparer.Ordinal
             );
+            private readonly SortedDictionary<string, int> _notMoved = new SortedDictionary<string, int>(
+                StringComparer.Ordinal
+            );
+            private readonly HashSet<DxfItem> _behind = new HashSet<DxfItem>();
             private readonly Dictionary<DxfDatabase, List<DxfBlockTableRecord>> _unread =
                 new Dictionary<DxfDatabase, List<DxfBlockTableRecord>>();
 
@@ -58,9 +63,19 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>Counts a body left behind.</summary>
-            internal void Body(string type, bool hasData)
+            internal void Body(string type, bool hasData) => Count(hasData ? _cannot : _empty, type);
+
+            /// <summary>Notes a surface that cannot be given the transformation of the copy, which is left out so.</summary>
+            internal void StaysBehind(DxfItem surface) => _behind.Add(surface);
+
+            /// <summary>Whether <see cref="StaysBehind"/> noted the entity.</summary>
+            internal bool HasBehind(DxfItem entity) => _behind.Contains(entity);
+
+            /// <summary>Counts a surface left behind because it cannot be moved.</summary>
+            internal void NotMoved(string type) => Count(_notMoved, type);
+
+            private static void Count(SortedDictionary<string, int> counts, string type)
             {
-                SortedDictionary<string, int> counts = hasData ? _cannot : _empty;
                 counts.TryGetValue(type, out int count);
                 counts[type] = count + 1;
             }
@@ -111,6 +126,11 @@ namespace GeometryHelper.Dxf
                             + _besideUnread.ToString(CultureInfo.InvariantCulture)
                             + "."
                     );
+                }
+
+                if (_notMoved.Count > 0)
+                {
+                    said.Add("Left out of the copy, which the library cannot move so: " + Counted(_notMoved) + ".");
                 }
 
                 // One source to a copy; more would be said one by one.

@@ -6,10 +6,8 @@ using System.Text.RegularExpressions;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// The variables of a block's network and the constraints of its group, read and changed: what AutoCAD 2021's Parameters
-    /// Manager works on.
-    /// </summary>
+    // The variables of a block's network and the constraints of its group, read and changed: what AutoCAD 2021's Parameters
+    // Manager works on.
     internal sealed partial class DxfConstraintSheet
     {
         private const string Subclass = "AcDbAssocVariable";

@@ -183,11 +183,14 @@ cannot be turned, but that the version reads, stays as it was. Some bodies canno
 R2010 or before and R2013 or later, in either direction (CONVTONURBS's included), a lofted surface of R2007 or before into
 R2013 or later, a body with no data into another version, and any body of another version into R12, R13 or R14. `Insert`,
 `BindXref`, and the blocks that come with any copy, leave such a body out and copy the rest, as a save does: `CopyWarnings` of the drawing copied into says
-"Left out of the copy, which AC1024 cannot hold as it is: NURBSURFACE 1.", or that they have no ACIS data. A body asked for
+"Left out of the copy, which AC1024 cannot hold as it is: NURBSURFACE 1.", or that they have no ACIS data. `Insert` by a
+transformation leaves out a surface it cannot move so (an EXTRUDEDSURFACE, a LOFTEDSURFACE, a REVOLVEDSURFACE or a
+SWEPTSURFACE by any, the other three by one that scales more one way than another) and inserts the rest: "Left out of the
+copy, which the library cannot move so: SWEPTSURFACE 2.". A body asked for
 by itself, by `WblockCloneObjects`, or by `GetTransformedCopy` and `AppendEntity`, is refused with an `ArgumentException`
 and nothing is written. An erased body's record is left out of the file saved, and `UneraseObjects` brings it back. A
-surface a DWG holds is not among the drawing's entities, so it goes to no other drawing; `CopyWarnings` says how many stay
-behind.
+surface a DWG holds whose ACIS data have no form in DXF is not among the drawing's entities, so it goes to no other
+drawing; `CopyWarnings` says how many stay behind.
 
 What the entities of a block copied point to among themselves, a LEADER to its MTEXT or a HATCH to its boundary, is kept
 between their copies whichever comes first in the block, each listed among the reactors of what it points to, as AutoCAD

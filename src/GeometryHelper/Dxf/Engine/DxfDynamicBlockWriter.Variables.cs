@@ -5,11 +5,9 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// Lists, changes and takes out what a dynamic block's parameters manager holds: its constraint parameters, its geometric
-    /// constraints and its user parameters. A change of a value moves the block's own geometry as its constraints say, as the
-    /// Block Editor does.
-    /// </summary>
+    // Lists, changes and takes out what a dynamic block's parameters manager holds: its constraint parameters, its geometric
+    // constraints and its user parameters. A change of a value moves the block's own geometry as its constraints say, as the
+    // Block Editor does.
     internal static partial class DxfDynamicBlockWriter
     {
         /// <summary>What kind of constraint parameter a node is; null where it is none the library lists.</summary>

@@ -10,6 +10,21 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **CHANGED.** Setting a constraint parameter of a block with many shapes is much faster: the equations that share no unknown are solved apart, with the same geometry to the last bit (40 boxes of a Width each, 3.4 s a value before and 0.12 s now; 200 lines, 2.7 s and 0.2 s).
 
+**NEW.** `DxfUnknownEntity.GetWireframe(isolines, tolerance)` gives the wires AutoCAD 2021 draws a 3DSOLID, a BODY, a surface or a REGION by in its 2D Wireframe style: its edges, each once, and the isolines of its curved faces cut to them, as lines, circles, arcs, ellipses and splines, with the box of the faces (a sphere of radius 15 fills 30 each way) and, by name and count, what of the data is not read. A box 30 by 20 by 10 has 12 edges; a cylinder 2 circles and, at ISOLINES 4, four lines.
+
+**NEW.** The seven surfaces of AutoCAD (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE) are read from a DWG into the drawing, with the groups AutoCAD's own DXF has, and written to a DWG from a DWG or a DXF. They were kept as the file holds them: a DXF saved of the drawing held none, and a DXF with surfaces written as a DWG left every one out. What a version cannot hold is named in `leftOut`.
+
+**NEW.** `DxfDatabase.BrokenObjects` and `DxfDatabase.UnreadEntityCounts` name, by type and count, the objects of a DWG that were broken and the entities that are not read. A broken object was only a line of the log; `leftOut` of a DWG and a save in a version now name it too. An entity that no block of the drawing owns, as where the end of its record is lost, is one of them: it was in no block and named nowhere.
+
+**CHANGED.** `Insert` of a drawing by a transformation leaves out a surface that cannot be moved so (an extruded, lofted, revolved or swept one, or any where the scale is unlike along the axes) and inserts the rest, as `CopyWarnings` says: "Left out of the copy, which the library cannot move so: SWEPTSURFACE 2.". One such surface refused the whole drawing, and a DWG with one, whose surfaces were not read before, would have been refused where it was inserted.
+
+**CHANGED.** The SAB data of the bodies of a DWG of R2013 and later, its proxy graphics and its preview are written as hex faster: a drawing of 1 000 surfaces opens in 42 ms where it took 100, with 67 MB allocated where it was 225 (.NET 10). The DXF of 213 drawings is byte for byte as it was.
+
+**FIXED.** A mirrored solid with a cone or cylinder face (a `reversed` cone) is read from a DWG of R2004, R2007 and
+  R2010; a cylinder of radius 10 mirrored was left out of the DXF.
+
+**FIXED.** A solid or surface goes to AutoCAD 2010 where its ACIS data have a parametric curve or a sweep along a law: a flag only AutoCAD 2013 and later write was added, and AutoCAD 2021 refused the DWG. A spline surface of AutoCAD 2010 is read where it was not, three of 20 surfaces of one drawing.
+
 **NEW.** Constraint parameters of a dynamic block are written, not only read: `AddHorizontalConstraintParameter`, `AddVerticalConstraintParameter` and `AddAlignedConstraintParameter`, between points of lines, arcs, circles and polylines (`DxfConstraintReference`), with 0, 1 or 2 grips and a value set, and `AddGeometricConstraint` (coincident, horizontal, vertical, parallel, perpendicular, collinear, equal, tangent, concentric, fix) for the shape they keep. AutoCAD 2021 opened the blocks with no audit error and set them as the library does, in DXF and DWG of R2010, R2013 and R2018.
 
 **NEW.** A block's constraint parameters and geometric constraints are listed (`ConstraintParameters`, `GeometricConstraints`), changed (`SetConstraintParameter`) and removed (`RemoveConstraintParameter`, `RemoveGeometricConstraint`); user parameters are listed, added, changed and removed (`UserParameters`, `AddUserParameter`, `SetUserParameter`, `RemoveUserParameter`), of a distance, an area, a volume, a real, an angle or a text, and a value may be an expression as `Width*0.5`, which an INSERT keeps read only and follows. One that read a parameter taken out keeps the value it had.

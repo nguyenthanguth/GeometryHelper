@@ -477,7 +477,10 @@ namespace GeometryHelper.UnitTest.Dwg
             DxfDatabase back = DwgReader.Open(new MemoryStream(dwg));
             var again = (DxfDBDictionary)back.ModelSpace.ExtensionDictionary["ACAD_ASSOCNETWORK"];
             Assert.Equal(made, again["ACAD_ASSOCNETWORK"].Handle);
-            Assert.DoesNotContain(back.File.RawObjects, o => o.Name.StartsWith("ACDBASSOC", StringComparison.Ordinal));
+            // Null where every object was read: the surfaces, which were kept as the file holds them, are read now.
+            Assert.DoesNotContain(back.File.RawObjects ?? new List<DwgRawObject>(), o =>
+                o.Name.StartsWith("ACDBASSOC", StringComparison.Ordinal)
+            );
         }
     }
 }

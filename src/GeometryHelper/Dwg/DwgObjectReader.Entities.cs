@@ -1923,7 +1923,7 @@ namespace GeometryHelper.Dwg
         /// From R2004 AutoCAD keeps the data as SAB (version 2), which <see cref="DwgSat"/> turns into the SAT AutoCAD
         /// writes of it; false where it cannot.
         /// </summary>
-        private bool ReadModelerGeometry(bool solid)
+        private bool ReadModelerGeometry(bool solid, bool surface = false)
         {
             _object.Add(100, "AcDbModelerGeometry");
 
@@ -1982,10 +1982,14 @@ namespace GeometryHelper.Dwg
                 _object.Add(70, 1);
                 AddSatLines(text);
 
-                if (!empty && R2007Plus)
+                if (!empty && (R2007Plus || surface))
                 {
                     ReadWireframe();
-                    ReadModelerMaterials();
+
+                    if (R2007Plus)
+                    {
+                        ReadModelerMaterials();
+                    }
                 }
             }
             else

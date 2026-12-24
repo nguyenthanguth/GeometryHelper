@@ -11,6 +11,9 @@ namespace GeometryHelper.Dxf
         // Handles of objects present in a source DWG whose types DwgReader does not decode yet; treated as live by audit.
         private HashSet<ulong> _skippedHandles;
 
+        /// <summary>The objects of a source DWG that were broken and left out, how many of each type; null for none.</summary>
+        internal IReadOnlyDictionary<string, int> BrokenObjects { get; set; }
+
         /// <summary>
         /// The objects and entities of a source DWG that are not read: kept as that file holds them, for a DWG saved of the
         /// drawing, or, an entity that cannot be kept, only named where the drawing is saved; null for none.

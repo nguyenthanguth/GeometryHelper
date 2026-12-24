@@ -301,6 +301,35 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// The name of the type of the object at <paramref name="offset"/>, read from its head alone, which a broken object
+        /// may still say though the rest of it cannot be read or its check sum is wrong; "UNKNOWN" where not even that is.
+        /// </summary>
+        public string NameAt(long offset)
+        {
+            try
+            {
+                var head = new DwgBitReader(_file, offset * 8, _file.LongLength * 8);
+                head.ModularShort();
+
+                if (R2010Plus)
+                {
+                    head.ModularChar(false);
+                }
+
+                var data = new DwgBitReader(_file, head.Position, _file.LongLength * 8);
+                int type = R2010Plus ? data.ObjectType() : data.BitShort();
+
+                return FixedTypes.TryGetValue(type, out string name) ? name
+                    : _classes.TryGetValue(type, out DwgClass ofClass) ? Encoding.ASCII.GetString(ofClass.DxfName)
+                    : "UNKNOWN";
+            }
+            catch (FormatException)
+            {
+                return "UNKNOWN";
+            }
+        }
+
+        /// <summary>
         /// Decodes the object that the object map places at <paramref name="offset"/> under <paramref name="handle"/>.
         /// Throws <see cref="FormatException"/> where the object is broken: it runs past the file, its check sum is wrong,
         /// it carries another handle, or its data end before the last value of its type.
@@ -1567,6 +1596,14 @@ namespace GeometryHelper.Dwg
                 case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
                     ReadBlockConstraintParameter("AcDbBlockDiametricConstraintParameter");
                     return true;
+                case "SURFACE":
+                case "PLANESURFACE":
+                case "NURBSURFACE":
+                case "EXTRUDEDSURFACE":
+                case "REVOLVEDSURFACE":
+                case "LOFTEDSURFACE":
+                case "SWEPTSURFACE":
+                    return ReadSurface(_object.Name);
                 default:
                     return false;
             }

@@ -114,6 +114,24 @@ namespace GeometryHelper.Dwg
             Line();
         }
 
+        /// <summary>A group whose value is a run of bytes, two hex digits each.</summary>
+        [MethodImpl(DwgJit.Hot)]
+        public void WriteHex(int code, byte[] bytes, int start, int count)
+        {
+            Code(code);
+            Reserve(count * 2);
+
+            for (int i = start; i < start + count; i++)
+            {
+                int high = bytes[i] >> 4;
+                int low = bytes[i] & 0xF;
+                _buffer[_length++] = (byte)(high < 10 ? '0' + high : 'A' + high - 10);
+                _buffer[_length++] = (byte)(low < 10 ? '0' + low : 'A' + low - 10);
+            }
+
+            Line();
+        }
+
         /// <summary>A group whose value is a text of the DWG, as its bytes.</summary>
         [MethodImpl(DwgJit.Hot)]
         public void Write(int code, byte[] text)

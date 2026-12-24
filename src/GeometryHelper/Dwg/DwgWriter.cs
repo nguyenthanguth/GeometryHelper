@@ -336,6 +336,22 @@ namespace GeometryHelper.Dwg
         {
             DwgDrawing drawing = RecordsOf(file, named, steps);
             drawing.AddRawObjects(file.RawObjects);
+
+            // What was broken in the DWG the drawing was read from is not in it, and so is left out of this one.
+            if (file.BrokenObjects != null && file.BrokenObjects.Count > 0)
+            {
+                var left =
+                    drawing.LeftByVersion == null
+                        ? new Dictionary<string, int>(StringComparer.Ordinal)
+                        : new Dictionary<string, int>(drawing.LeftByVersion, StringComparer.Ordinal);
+
+                foreach (KeyValuePair<string, int> pair in file.BrokenObjects)
+                {
+                    left[pair.Key] = left.TryGetValue(pair.Key, out int count) ? count + pair.Value : pair.Value;
+                }
+
+                drawing.LeftByVersion = left;
+            }
             drawing.ChangedTables = file.ChangedTables.Select(item => item.Handle);
             return drawing;
         }
