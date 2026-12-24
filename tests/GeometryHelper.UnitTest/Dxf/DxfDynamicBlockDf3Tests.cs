@@ -104,6 +104,24 @@ namespace GeometryHelper.UnitTest.Dxf
             return db;
         }
 
+        [Fact]
+        public void ARowsLabelChanged_IsReadOfAReferenceSetToIt_OnceTheBlockIsWorkedOutAnew()
+        {
+            DxfDatabase db = Lookups(out DxfBlockTableRecord block);
+            string[] names = { "Width", "Size", "Code" };
+            Assert.Equal("400 Large C-3", Set(db, "Size", "Large", names));
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            grid.Rows[2][2] = "Huge";
+            grid.Rows[2][3] = "D-4";
+            DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+
+            DxfDynamicBlockRepresentation.UpdateAnonymous(block);
+
+            Assert.Equal("400 Huge D-4", Read(db, names));
+            Assert.Equal("400 Huge D-4", Read(DxfDatabase.Parse(db.ToText()), names));
+        }
+
         // A rectangle 100 by 50 with one parameter and its action, of the kind named.
         private static DxfDatabase Acting(string kind, out DxfBlockTableRecord block, out List<DxfLine> sides)
         {

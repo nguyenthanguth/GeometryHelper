@@ -435,7 +435,7 @@ AutoCAD writes after the reference with its 75 set to 1): a DIMALIGNED from the 
 perpendicular on another has `Perpendicular` of parameter 0.25 on the second, with the first's `StartPoint` as its last
 point, made by `perpendicular.WithLastPoint(start)`; a last point tied to nothing has no object and the snap `None`
 (`WithLastPoint(point)`). `SetDimAssoc` ties a dimension as AutoCAD writes it, the DIMASSOC among the reactors of the dimension and of each
-object (`GetPersistentReactorIds` lists them) and its class listed, and AutoCAD 2021's AUDIT finds nothing to fix in it;
+object (`GetPersistentReactorIds` lists them; for an object in a block, the INSERT in the space) and its class listed, and AutoCAD 2021's AUDIT finds nothing to fix in it;
 written again, it keeps its handle. `ReleaseDimAssoc` unties it, the extension dictionary released where it is left empty,
 as AutoCAD leaves a dimension it has disassociated. The library keeps the ties but does not move a dimension when its
 objects move: the presenter does that after each edit.
@@ -445,7 +445,10 @@ BLOCK, WBLOCK, INSERT and -XREF Bind copy it) is tied to their copies by a DIMAS
 tied to both ends of, it is tied to both ends of the bound copy of 2A. An object it was tied to that is not copied with it
 stays the one the copy is tied to within a drawing (copied with 2A of the lines 2A and 2B, the first point is on the copy of
 2A and the second still on 2B), and is left out in another drawing (one point tied). `Insert(transform, ...)` moves the points
-the DIMASSOC keeps with the copies. A point tied through a nested block or an external reference is left out.
+the DIMASSOC keeps with the copies. A point tied into a block or an external reference is kept where the INSERT on the way
+there is copied: to the same object of the block within a drawing, to its copy in another. It is left out where the dimension
+is copied without that INSERT, and where the other drawing has a block of the name already (AutoCAD 2021 leaves there a
+reference to nothing).
 
 ## See also
 

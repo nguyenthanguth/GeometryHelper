@@ -549,8 +549,8 @@ namespace GeometryHelper.Dxf
             return snapshot;
         }
 
-        /// <summary>How deep a loop lies among the others, as <see cref="Area"/> counts it: how many of them it lies within.</summary>
-        private static int Depth(Snapshot snapshot, int i, double tolerance)
+        /// <summary>How deep a loop lies among the others, as <see cref="Area"/> counts it: how many of them it lies within, but those left out.</summary>
+        private static int Depth(Snapshot snapshot, int i, double tolerance, bool[] leftOut = null)
         {
             int depth = 0;
 
@@ -559,6 +559,7 @@ namespace GeometryHelper.Dxf
                 // Two loops each within the other, as one loop given twice, count once: the later within the earlier.
                 if (
                     j != i
+                    && leftOut?[j] != true
                     && Within(snapshot.Outlines[i], snapshot.Outlines[j], tolerance)
                     && (j < i || !Within(snapshot.Outlines[j], snapshot.Outlines[i], tolerance))
                 )
@@ -1509,6 +1510,9 @@ namespace GeometryHelper.Dxf
             internal int Flags { get; private set; }
 
             internal bool IsPolyline => (Flags & 2) != 0;
+
+            /// <summary>Whether it is flagged not closed, 32.</summary>
+            internal bool IsOpen => (Flags & 32) != 0;
 
             internal bool Closed { get; private set; } = true;
 

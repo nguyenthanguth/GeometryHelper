@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
@@ -282,6 +283,213 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(lines[0].Handle, references[0].ObjectHandle);
             Assert.Equal(lines[1].Handle, references[1].ObjectHandle);
             Assert.Equal(lines[0].Handle, references[1].LastPointReference.ObjectHandle);
+        }
+
+        /// <summary>
+        /// A drawing with a line in the block B, B placed in the block O, O placed in model space, and a DIMLINEAR tied to both
+        /// ends of the line through the two INSERTs.
+        /// </summary>
+        private static DxfDatabase Nested(
+            out DxfBlockReference outer,
+            out DxfLine line,
+            out DxfRotatedDimension dimension
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+            var inner = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(inner);
+            line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            inner.AppendEntity(line);
+            var around = new DxfBlockTableRecord { Name = "O" };
+            db.BlockTable.Add(around);
+            var step = new DxfBlockReference(GeoPoint3.Origin, inner);
+            around.AppendEntity(step);
+            outer = new DxfBlockReference(GeoPoint3.Origin, around);
+            db.ModelSpace.AppendEntity(outer);
+            dimension = Dimension(db, line.StartPoint, line.EndPoint);
+            db.ModelSpace.AppendEntity(dimension);
+            var path = new[] { outer.Handle, step.Handle };
+            dimension.SetDimAssoc(
+                new[]
+                {
+                    Through(0, DxfOsnapType.StartPoint, line.Handle, 0.0, line.StartPoint, path),
+                    Through(1, DxfOsnapType.Endpoint, line.Handle, 1.0, line.EndPoint, path),
+                }
+            );
+            return db;
+        }
+
+        private static DxfOsnapPointRef Through(
+            int index,
+            DxfOsnapType snap,
+            string handle,
+            double parameter,
+            GeoPoint3 point,
+            string[] path
+        ) =>
+            new DxfOsnapPointRef(
+                index,
+                snap,
+                handle,
+                2,
+                0,
+                parameter,
+                point,
+                null,
+                2,
+                0,
+                null,
+                null,
+                null,
+                null,
+                path,
+                null
+            );
+
+        private static void AssertTiedThrough(DxfDatabase db, DxfRotatedDimension dimension, DxfBlockReference outer)
+        {
+            DxfDimAssoc assoc = dimension.DimAssoc;
+            Assert.NotNull(assoc);
+            DxfBlockTableRecord around = db.BlockTable["O"];
+            var step = (DxfBlockReference)around.Single();
+            DxfLine line = db.BlockTable["B"].OfType<DxfLine>().Single();
+
+            Assert.All(assoc.PointReferences, r =>
+            {
+                Assert.Equal(new[] { outer.Handle, step.Handle }, r.PathHandles);
+                Assert.Equal(line.Handle, r.ObjectHandle);
+            });
+            Assert.Equal(2, assoc.PointReferences.Count);
+            Assert.Equal(new[] { assoc.Handle }, outer.GetPersistentReactorIds());
+            Assert.Empty(step.GetPersistentReactorIds());
+            Assert.Empty(line.GetPersistentReactorIds());
+        }
+
+        [Fact]
+        public void ADimensionTiedIntoABlock_IsListedByTheInsertInTheSpaceAlone()
+        {
+            DxfDatabase db = Nested(out DxfBlockReference outer, out DxfLine line, out DxfRotatedDimension dimension);
+
+            AssertTiedThrough(db, dimension, outer);
+
+            DxfDatabase read = DxfDatabase.Parse(db.ToText());
+            AssertTiedThrough(
+                read,
+                read.ModelSpace.OfType<DxfRotatedDimension>().Single(),
+                read.ModelSpace.OfType<DxfBlockReference>().Single()
+            );
+
+            dimension.ReleaseDimAssoc();
+            Assert.Empty(outer.GetPersistentReactorIds());
+        }
+
+        [Fact]
+        public void CopiedWithTheInsert_ItIsTiedThroughTheCopyOfIt_ToTheSameObjectsOfTheBlock()
+        {
+            DxfDatabase db = Nested(out DxfBlockReference outer, out DxfLine line, out DxfRotatedDimension dimension);
+
+            IReadOnlyList<DxfEntity> made = db.WblockCloneObjects(new DxfEntity[] { outer, dimension }, db.ModelSpace);
+
+            AssertTiedThrough(db, (DxfRotatedDimension)made[1], (DxfBlockReference)made[0]);
+            AssertTiedThrough(db, dimension, outer);
+        }
+
+        [Fact]
+        public void CopiedWithoutTheInsert_ADimensionTiedIntoABlockIsTiedToNothing()
+        {
+            DxfDatabase db = Nested(out DxfBlockReference outer, out DxfLine line, out DxfRotatedDimension dimension);
+
+            IReadOnlyList<DxfEntity> made = db.WblockCloneObjects(new DxfEntity[] { dimension }, db.ModelSpace);
+
+            Assert.Null(((DxfDimension)made[0]).DimAssoc);
+            AssertTiedThrough(db, dimension, outer);
+        }
+
+        [Fact]
+        public void CopiedIntoAnotherDrawing_ItIsTiedThroughTheBlocksBrought()
+        {
+            DxfDatabase source = Nested(
+                out DxfBlockReference outer,
+                out DxfLine line,
+                out DxfRotatedDimension dimension
+            );
+            DxfDatabase host = Host();
+
+            IReadOnlyList<DxfEntity> made = source.WblockCloneObjects(
+                new DxfEntity[] { outer, dimension },
+                host.ModelSpace
+            );
+
+            AssertTiedThrough(host, (DxfRotatedDimension)made[1], (DxfBlockReference)made[0]);
+        }
+
+        [Fact]
+        public void InsertedIntoAnotherDrawing_ItIsTiedThroughTheBlocksMerged()
+        {
+            DxfDatabase source = Nested(out _, out _, out _);
+            DxfDatabase host = Host();
+
+            host.Insert(GeoTransform3.Translation(new GeoVector3(0, 500, 0)), source, true);
+
+            AssertTiedThrough(
+                host,
+                host.ModelSpace.OfType<DxfRotatedDimension>().Single(),
+                host.ModelSpace.OfType<DxfBlockReference>().Single()
+            );
+        }
+
+        [Fact]
+        public void InsertedWhereABlockOfTheNameIsThere_TheTieIsLeftOut()
+        {
+            DxfDatabase source = Nested(out _, out _, out _);
+            DxfDatabase host = Host();
+            var own = new DxfBlockTableRecord { Name = "B" };
+            host.BlockTable.Add(own);
+            own.AppendEntity(new DxfCircle(GeoPoint3.Origin, GeoVector3.ZAxis, 5.0));
+
+            host.Insert(GeoTransform3.Identity, source, true);
+
+            Assert.Null(host.ModelSpace.OfType<DxfRotatedDimension>().Single().DimAssoc);
+            Assert.Empty(host.ModelSpace.OfType<DxfBlockReference>().Single().GetPersistentReactorIds());
+        }
+
+        [Fact]
+        public void ATieIntoAnExternalReference_IsCopiedWithItsInsert_TheHandleInTheFileKept()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord x = db.AttachXref("x.dxf", "x");
+            var insert = new DxfBlockReference(GeoPoint3.Origin, x);
+            db.ModelSpace.AppendEntity(insert);
+            DxfRotatedDimension dimension = Dimension(db, new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            db.ModelSpace.AppendEntity(dimension);
+            dimension.SetDimAssoc(
+                new[]
+                {
+                    new DxfOsnapPointRef(
+                        0,
+                        DxfOsnapType.StartPoint,
+                        insert.Handle,
+                        2,
+                        0,
+                        0.0,
+                        GeoPoint3.Origin,
+                        null,
+                        2,
+                        0,
+                        null,
+                        null,
+                        new[] { "5E" }
+                    ),
+                }
+            );
+
+            IReadOnlyList<DxfEntity> made = db.WblockCloneObjects(new DxfEntity[] { insert, dimension }, db.ModelSpace);
+            IReadOnlyList<DxfEntity> alone = db.WblockCloneObjects(new DxfEntity[] { dimension }, db.ModelSpace);
+
+            DxfOsnapPointRef tied = ((DxfDimension)made[1]).DimAssoc.PointReferences.Single();
+            Assert.Equal(made[0].Handle, tied.ObjectHandle);
+            Assert.Equal(new[] { "5E" }, tied.XrefHandles);
+            Assert.Null(((DxfDimension)alone[0]).DimAssoc);
         }
     }
 }

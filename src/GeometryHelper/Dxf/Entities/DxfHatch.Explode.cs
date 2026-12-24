@@ -228,7 +228,7 @@ namespace GeometryHelper.Dxf
         /// more than 2^52 spacings or lengths of dashes from the pattern's base point.</exception>
         private List<Stretches> Stretched(Snapshot snapshot, List<double[]> definitions, out long count)
         {
-            List<List<PatternCurve>> loops = Cutting(snapshot);
+            List<List<PatternCurve>> loops = Cutting(snapshot, out bool open);
             int most = new DxfReadOptions().MaxPlacedEntities;
             var sets = new List<Stretches>();
             count = 0;
@@ -236,7 +236,7 @@ namespace GeometryHelper.Dxf
             foreach (double[] definition in definitions)
             {
                 var stretches = new Stretches(definition);
-                stretches.Cut(loops, most - count);
+                stretches.Cut(loops, open, most - count);
                 count += stretches.Dashes();
 
                 if (count > most)
@@ -262,8 +262,9 @@ namespace GeometryHelper.Dxf
         /// that a pattern line through a corner crosses the loop there once or not at all.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when a loop has an edge that is no shape.</exception>
-        private List<List<PatternCurve>> Cutting(Snapshot snapshot)
+        private List<List<PatternCurve>> Cutting(Snapshot snapshot, out bool open)
         {
+            open = false;
             DxfHatchStyle style = HatchStyle;
             double tolerance = Tolerance.Default.EqualPoint;
             var loops = new List<List<PatternCurve>>();
@@ -330,6 +331,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 loops.Add(curves);
+                open |= loop.IsOpen;
             }
 
             return loops;
@@ -579,12 +581,13 @@ namespace GeometryHelper.Dxf
             /// Cuts the lines by the loops: each piece of a curve crosses the lines whose index lies in [the least of the indices at
             /// its two ends, the greatest), whichever way it runs, so that a line through the point two pieces share crosses one of
             /// them; the crossings of each line, by their distance along it from its base point, paired off from the first, two
-            /// that meet joined; the parts of each stretch counted, one that gives none not kept.
+            /// that meet joined; the parts of each stretch counted, one that gives none not kept. Where a loop is flagged not closed
+            /// and a line has an odd count of crossings, the middle one is left out, as AutoCAD 2021 draws it.
             /// </summary>
             /// <exception cref="InvalidOperationException">Thrown, before they are worked out, when the crossings would be more than
             /// 32 000 000, which holds them to half a gigabyte, or a line's index is past 2^52, where the next index is no other
             /// number; or when the parts counted pass the bound given.</exception>
-            internal void Cut(List<List<PatternCurve>> loops, long most)
+            internal void Cut(List<List<PatternCurve>> loops, bool open, long most)
             {
                 // Lines on one another, a pattern line whose offset runs along it, are no lines apart: nothing to cut.
                 if (!(Math.Abs(_apart) > 1E-12))
@@ -680,23 +683,39 @@ namespace GeometryHelper.Dxf
                         j++;
                     }
 
-                    // From the first crossing in, the second out; a loop left open leaves its last crossing alone.
+                    // From the first crossing in, the second out. Where loose loops leave an odd count, AutoCAD leaves out the
+                    // middle crossing: of five, the third. An odd count with every loop closed leaves the last one alone.
                     int first = _from.Count;
+                    int skipped = open && (j - i) % 2 != 0 ? i + (j - i) / 2 : -1;
 
-                    for (int c = i; c + 1 < j; c += 2)
+                    for (int c = i; c < j; c++)
                     {
+                        if (c == skipped)
+                        {
+                            continue;
+                        }
+
+                        int next = c + 1 == skipped ? c + 2 : c + 1;
+
+                        if (next >= j)
+                        {
+                            break;
+                        }
+
                         int last = _to.Count - 1;
 
                         if (last >= first && found[c].Value - _to[last] <= tolerance)
                         {
-                            _to[last] = found[c + 1].Value;
+                            _to[last] = found[next].Value;
                         }
-                        else if (found[c + 1].Value > found[c].Value)
+                        else if (found[next].Value > found[c].Value)
                         {
                             _lines.Add(found[i].Key);
                             _from.Add(found[c].Value);
-                            _to.Add(found[c + 1].Value);
+                            _to.Add(found[next].Value);
                         }
+
+                        c = next;
                     }
 
                     // The parts of the line's stretches counted, a stretch that gives none, shorter than the gaps it falls in,

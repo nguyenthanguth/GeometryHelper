@@ -1417,6 +1417,16 @@ namespace GeometryHelper.Dxf
                         states.Add(ReadNow(insert, dynamic, block, scale, now, labelled, held));
                         ReadShifts(insert, dynamic, block, now);
                         Trails(insert, dynamic, block, scale, now, now);
+
+                        // The labels of the rows as the block holds them now, not those the INSERT saved.
+                        foreach (Looked lookup in block.Lookups)
+                        {
+                            if (!lookup.KeepsLabel)
+                            {
+                                labelled[lookup.Id] = lookup.Table.Label(lookup.Id, now, states[states.Count - 1]);
+                            }
+                        }
+
                         blocks.Add(block);
                         values.Add(now);
                         labels.Add(labelled);

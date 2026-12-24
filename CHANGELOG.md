@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A HATCH with a loop flagged `NotClosed` (a loose line beside its closed loops) explodes and fills as AutoCAD 2021 draws it: a pattern line with an odd count of crossings leaves the middle one out (it was cut as if the last one were not there), and a solid fill passes the open loops over, so loose lines alone fill nothing.
+
+**FIXED.** `UpdateAnonymous` of a dynamic block's INSERT works the lookup labels out again, as setting a property does: an INSERT set to a row read the row's old label after the block's table was changed.
+
+**FIXED.** A dimension tied to geometry inside a block keeps its tie as AutoCAD 2021 keeps it: `SetDimAssoc` lists the tie on the INSERT in the space alone (it listed it on every INSERT of the path and on the object), and a copy (`Insert`, `WblockCloneObjects`, a copy within the drawing) takes it where the dimension and that INSERT are copied together. It was dropped.
+
 **NEW.** More of AutoCAD 2021's sample dynamic blocks are set on an INSERT, in DXF and DWG: a stretch that holds points of other parameters (the eight Shoulder Length properties of its Shoulder Screw sample read one value), a move that carries the base point parameter and moves the INSERT (its switches and relay contacts), a linear parameter measured from its middle and a move that carries the scale of an independent base point (Road Intersection, Road Section, Roller Bearing). Of the sets of its thirteen sample drawings, 578 now come out as AutoCAD's, where 316 did; 74 are refused by name and 11 differ, as before.
 
 **CHANGED.** `ReadOnly` is true for the properties of a parameter no action follows, not even a lookup's, as AutoCAD 2021 reads it, also where a rotate or a scale only carries the parameter; its value is still set, as AutoCAD's .NET setter sets it. The `Origin` of a linear, an XY or a polar parameter with no grip at its base point reads read only too, and is still set.
