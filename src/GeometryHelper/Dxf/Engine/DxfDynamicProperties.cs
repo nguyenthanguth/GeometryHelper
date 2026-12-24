@@ -132,7 +132,7 @@ namespace GeometryHelper.Dxf
                         Bind(properties, before, insert, id);
                         break;
                     case "BLOCKLOOKUPPARAMETER":
-                        Lookup(groups, id, cache, nodes, saved, properties);
+                        Lookup(groups, id, cache, nodes, saved, KeepsLabel(graph.Item, id), properties);
                         Bind(properties, before, insert, id);
                         break;
                 }
@@ -188,28 +188,40 @@ namespace GeometryHelper.Dxf
                     properties[at].Bind(insert, id, 0);
                 }
 
-                // A constraint parameter's distance a table to match holds reads as read only, as AutoCAD 2021 read Width and
-                // Height of its Fluorescent sample (plugin D27b).
-                foreach (
-                    DxfPropertiesTable.Column column in table.MustMatch
-                        ? table.Columns
-                        : new List<DxfPropertiesTable.Column>()
-                )
+                // What a table to match holds reads as read only where its column holds a value twice, as AutoCAD 2021 read Width
+                // of the rows 100 x 50, 200 x 80 and 200 x 50, and a constraint parameter's distance whatever its column holds, as
+                // Width and Height of its Fluorescent sample (plugin D27b, check df4).
+                for (int c = 0; table.MustMatch && c < table.Columns.Count; c++)
                 {
-                    string type =
-                        column.Node == null
-                            ? null
-                            : nodes.Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == column.Node)?.Type;
+                    DxfPropertiesTable.Column column = table.Columns[c];
 
                     if (
-                        type != null
-                        && type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal)
-                        && column.Connection == "UpdatedDistance"
-                        && given.TryGetValue(column.Node, out List<DxfDynamicBlockReferenceProperty> held)
-                        && held.Count > 0
+                        column.IsAttribute
+                        || column.Node == null
+                        || column.Connection == "UserVariable"
+                        || !given.TryGetValue(column.Node, out List<DxfDynamicBlockReferenceProperty> held)
                     )
                     {
-                        held[0].HeldByTable();
+                        continue;
+                    }
+
+                    string type = nodes
+                        .Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == column.Node)
+                        ?.Type;
+                    int part =
+                        column.Connection == "UpdatedY"
+                        || column.Connection == "UpdatedDistanceY"
+                        || (column.Connection == "UpdatedAngle" && type == "BLOCKPOLARPARAMETER")
+                            ? 1
+                            : 0;
+                    bool constraint =
+                        type != null
+                        && type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal)
+                        && column.Connection == "UpdatedDistance";
+
+                    if (part < held.Count && (constraint || table.Twice(c)))
+                    {
+                        held[part].HeldByTable();
                     }
                 }
             }
@@ -1052,7 +1064,7 @@ namespace GeometryHelper.Dxf
         /// allowed too; a table of none its first value. Read only where the column allows no reverse lookup (281 of 0), and
         /// then of its label of no match allowed last whatever it reads, as AutoCAD 2021 gave Custom last of the values of each
         /// read-only lookup of its samples, Bore Tolerance, Ball Count and Static Load of Roller Bearing among them (plugin
-        /// D26b).
+        /// D26b). A lookup that <see cref="KeepsLabel"/> its row shows an empty text until a row of it is set.
         /// </summary>
         private static void Lookup(
             IReadOnlyList<DxfTypedValue> groups,
@@ -1060,6 +1072,7 @@ namespace GeometryHelper.Dxf
             IReadOnlyList<DxfTypedValue> cache,
             List<DxfItem> nodes,
             Dictionary<string, DxfXrecord> saved,
+            bool keepsLabel,
             List<DxfDynamicBlockReferenceProperty> properties
         )
         {
@@ -1135,7 +1148,8 @@ namespace GeometryHelper.Dxf
             string unmatched = columns[column].Unmatched;
             string value = Saved(cache)
                 ?? (
-                    inputs ? Matched(cells, columns, width, column, nodes, saved) ?? unmatched
+                    keepsLabel ? string.Empty
+                    : inputs ? Matched(cells, columns, width, column, nodes, saved) ?? unmatched
                     : allowed.Count > 0 ? (string)allowed[0]
                     : unmatched
                 );
@@ -1158,6 +1172,60 @@ namespace GeometryHelper.Dxf
                     allowed.ToArray()
                 )
             );
+        }
+
+        /// <summary>
+        /// Whether a lookup parameter, by its node's id, keeps the label last set whatever its inputs are set to: where an edge
+        /// of the graph leads to it from an action that carries it, a scale, a rotate or a move, as AutoCAD 2021 read Size of
+        /// its Hex Nut (mm) samples, whose scale carries the lookup, empty at Nut Size 5, at 0.5 and at 17.5, and M35 once Size
+        /// was set to it. An action that lists the lookup with no edge to it, as the scale of Hex Socket Bolt (Side), and a
+        /// flip leave it reading its rows (check df4).
+        /// </summary>
+        internal static bool KeepsLabel(DxfItem graph, string id)
+        {
+            IReadOnlyList<DxfTypedValue> groups = graph.Groups;
+            var ids = new List<string>();
+            var handles = new List<string>();
+            int at = 0;
+
+            while (at < groups.Count && groups[at].TypeCode != 91)
+            {
+                at++;
+            }
+
+            for (; at + 7 < groups.Count && groups[at].TypeCode == 91; at += 8)
+            {
+                ids.Add(groups[at + 2].Value?.Trim());
+                handles.Add(groups[at + 3].Value);
+            }
+
+            int lookup = ids.IndexOf(id);
+
+            for (; lookup >= 0 && at + 9 < groups.Count && groups[at].TypeCode == 92; at += 10)
+            {
+                if (
+                    int.TryParse(groups[at + 4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int to)
+                    && to == lookup
+                    && int.TryParse(
+                        groups[at + 3].Value,
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out int from
+                    )
+                    && from >= 0
+                    && from < handles.Count
+                )
+                {
+                    string type = graph.File.ObjectItem(handles[from])?.Type;
+
+                    if (type == "BLOCKSCALEACTION" || type == "BLOCKROTATEACTION" || type == "BLOCKMOVEACTION")
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

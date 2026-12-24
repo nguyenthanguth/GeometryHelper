@@ -1110,6 +1110,11 @@ namespace GeometryHelper.Dxf
                         );
                 Database?.BlockTable.Adopted(made, record);
 
+                if (own != null && Database != null && Database.BlockTable.Has(_blockCopies[block]))
+                {
+                    Database.BlockTable[_blockCopies[block]].KeepOlderUnits(own.Units);
+                }
+
                 // An annotative block stays one, as AutoCAD 2021 brings it (check D35d).
                 IReadOnlyList<DxfTypedValue> annotative =
                     own?.Annotative == DxfAnnotativeStates.True && Supports(1021)

@@ -135,6 +135,7 @@ namespace GeometryHelper.Dxf
         /// <param name="said">Where what was left out or replaced is told, a sentence each; null for nowhere.</param>
         /// <param name="fontSearchPath">The folders of the fonts an MTEXT broken into texts for R12 is laid out in, as <see cref="DxfDatabase.FontSearchPath"/>; null for none.</param>
         /// <param name="forDwg">Whether the text is made to be written as a DWG, which keeps what the DXF of the version leaves out where the DWG has a place for it.</param>
+        /// <param name="left">Where what was left out is counted by its type, added to what it holds; null for nowhere.</param>
         /// <returns>The text, in the line ends and the padding of the codes of the text given.</returns>
         /// <exception cref="NotSupportedException">Thrown when the file is older than R2000, or names no version.</exception>
         /// <exception cref="FormatException">Thrown when the text is not groups of a code and a value.</exception>
@@ -143,8 +144,14 @@ namespace GeometryHelper.Dxf
             int target,
             IList<string> said,
             string fontSearchPath = null,
-            bool forDwg = false
-        ) => Prepare(text, target, said, fontSearchPath, forDwg).Write();
+            bool forDwg = false,
+            IDictionary<string, int> left = null
+        )
+        {
+            DxfVersionConverter converter = Prepare(text, target, said, fontSearchPath, forDwg);
+            converter.CountLeft(left);
+            return converter.Write();
+        }
 
         /// <summary>
         /// Gives a DXF file in another version as the bytes <see cref="DxfFile.Parse(string)"/> would keep of the text
@@ -183,7 +190,8 @@ namespace GeometryHelper.Dxf
             int target,
             IList<string> said,
             ProgressSteps progress,
-            Action<int, string> take
+            Action<int, string> take,
+            IDictionary<string, int> left = null
         )
         {
             var converter = new DxfVersionConverter(target, true);
@@ -195,6 +203,7 @@ namespace GeometryHelper.Dxf
                 converter.Say(said);
             }
 
+            converter.CountLeft(left);
             converter.WriteGroups(take, progress);
         }
 
@@ -1817,6 +1826,20 @@ namespace GeometryHelper.Dxf
         #endregion
 
         #region What was said
+
+        /// <summary>Adds what was left out to a count by type; nothing where there is none to add it to.</summary>
+        private void CountLeft(IDictionary<string, int> left)
+        {
+            if (left == null)
+            {
+                return;
+            }
+
+            foreach (KeyValuePair<string, int> pair in _left)
+            {
+                left[pair.Key] = left.TryGetValue(pair.Key, out int count) ? count + pair.Value : pair.Value;
+            }
+        }
 
         /// <summary>Tells what was left out and what was replaced, a sentence each, the kinds in order.</summary>
         private void Say(IList<string> said)

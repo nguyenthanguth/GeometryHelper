@@ -18,6 +18,24 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **CHANGED.** Setting a constraint parameter is refused by name, with `NotSupportedException`, where the library drew other than AutoCAD 2021 without a word: a line the constraints leave free, geometry changed after it was constrained, an action that takes one of two entities a constraint ties, a place that hangs on the order the values were set in. A distance below nought is refused whatever the value set lists. An entity erased no longer keeps the other parameters of its block from their values.
 
+**FIXED.** A block properties table that must match takes the row of the nearest value, as AutoCAD 2021 does, where the column set holds no value twice: of the rows 100 x 50, 200 x 80 and 150 x 60, Width 130 takes 150 x 60 (it stood beside Height 50, matching no row). Where the column holds a value twice, the other columns take the row of the block's own values, not the first row. The property of a column that holds a value twice reads `ReadOnly`, as in AutoCAD, and can still be set.
+
+**NEW.** More of the dynamic blocks AutoCAD ships are set: a scale or a rotate about a base point of its own (and one listing a lookup, alignment or visibility parameter), an array of an entity another parameter's stretch holds (its Stud), a move carrying a flip's reflection line (its Door), and a flip of the base point parameter, which moves the INSERT to the image of the block's origin as AutoCAD 2021 does, its ATTRIBs left where they are.
+
+**CHANGED.** `DxfBlockReference.Position` can change when a flip property is set: a flip that holds the base point parameter moves the INSERT, as AutoCAD 2021 does. Code that keeps an INSERT's position across a set reads it again.
+
+**FIXED.** A lookup that a scale, a rotate or a move carries keeps the label last set, as AutoCAD 2021 reads Size of its Hex Nut (mm): empty until a row is set. It read the row of the values.
+
+**FIXED.** A solid or surface that a version cannot hold is named where a DWG leaves it out. A 3DSOLID with no form in the version vanished from a DWG of R2013 with only a log line; `leftOut` counts it now, and everything else the conversion to the version takes out, as the DXF save names it.
+
+**FIXED.** `DxfBlockTableRecord.Units` is read and set in a drawing of R2000 and R2004, DXF and DWG, as the extended data `DesignCenter Data` AutoCAD 2021 keeps it in. A block of millimetres saved as R2000 lost its unit, and AutoCAD inserted it into a drawing of inches at the scale 1 where it takes 0.0394. R12 holds no unit, as AutoCAD's own.
+
+**FIXED.** The unit of a block of R2000 or R2004, whether it may be exploded and its scaling are kept in a DWG of R2018, the version `DwgWriter` writes where none is named. The DWG held them where only R2000 and R2004 look, and AutoCAD 2021 read a block without a unit; a DWG of another version and every DXF had them.
+
+**FIXED.** A DWG of R2007 to R2018 is read with the solids whose faces AutoCAD has drawn curves on, such as one with an extruded spline face: the entity holds those curves as a second piece of ACIS data after its wireframe, which is read past. The solids were dropped as broken objects: 500 of 1000 in a drawing of 500 boxes and 500 extrusions of a spline, and 24 of 25 in one of R2007.
+
+**FIXED.** The extrusion of a spline is written from ACIS 4.00 (R2000) into later versions and back, DXF and DWG; its side face had no form in the other and the solid was left out. An open spline extruded is written as SAT of R2004 to R2010, where it was left out for want of the word of an open surface.
+
 **NEW.** A block properties table is read, changed, audited and removed as AutoCAD's BTABLE does. `DxfBlockPropertiesTable` gives its `Description` and its `Columns` (`Kind`, `Name`, `Handle`, `UnmatchedValue`), `SetBlockPropertiesTable` changes its name, description, must match, columns and rows (a constraint parameter's column kept as it is, a table given back as read leaving the file byte for byte), `AuditBlockPropertiesTable` lists the faults with their rows and columns, and `RemoveBlockPropertiesTable` removes it with its grip. New columns of a point parameter's x and y: `DxfBlockPropertiesTableColumn.X` and `Y`.
 
 **FIXED.** A visibility state renamed is renamed in the rows of the block properties table too. The rows kept the old name, and AutoCAD 2021 took the property of the table off every INSERT once a row was set.

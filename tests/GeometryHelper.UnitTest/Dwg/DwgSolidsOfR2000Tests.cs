@@ -93,7 +93,7 @@ namespace GeometryHelper.UnitTest.Dwg
 
             DwgWriter.ToDwg(text, "AC1015", out IDictionary<string, int> leftOut);
 
-            Assert.Equal(2, leftOut["3DSOLID"]);
+            Assert.Equal(1, leftOut["3DSOLID"]);
         }
 
         [Fact]

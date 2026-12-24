@@ -262,22 +262,25 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ASolidOfR2000WithSplines_IsLeftOutOfR2013_AndKeptInTheOthers()
+        public void AnExtrusionOfR2000_GoesUp_AndALoftIsLeftOutOfR2013_AndKeptInTheOthers()
         {
-            // The spline surfaces and their parameter curves of ACIS 4.00 are other curves than the ones ASM writes of the same
-            // body (R2000 has 110 and 187 lines where R2004 has 112 and 216): no rule turns the one into the other.
+            // The side face of the extrusion has a rule that turns it. The splines of the loft are other curves in ACIS 4.00 than
+            // the ones ASM writes of the same body: no rule turns the one into the other.
             byte[] r2000 = DwgAnswerKey.Key("splines_AC1015");
             int solids = Solids(r2000).Count;
 
             Assert.True(solids > 0);
 
             byte[] as2013 = Saved(r2000, "AC1027", out IReadOnlyList<string> said);
-            Assert.Empty(Solids(as2013));
-            Assert.Contains(said, s => s.Contains("3DSOLID " + solids.ToString(CultureInfo.InvariantCulture)));
+            // The extrusion of a closed spline has a form in R2013, the loft has none.
+            Assert.Single(Solids(as2013));
+            Assert.Contains(said, s => s.Contains("3DSOLID " + (solids - 1).ToString(CultureInfo.InvariantCulture)));
 
             List<DwgAnswerKey.Record> as2010 = Solids(Saved(r2000, "AC1024"));
             Assert.Equal(solids, as2010.Count);
-            Assert.All(as2010, solid => Assert.StartsWith("400 ", Sat(solid)[0], StringComparison.Ordinal));
+            // The extrusion is turned into the text of R2010, the loft is kept as it was.
+            Assert.Single(as2010, solid => Sat(solid)[0].StartsWith("21500 ", StringComparison.Ordinal));
+            Assert.Single(as2010, solid => Sat(solid)[0].StartsWith("400 ", StringComparison.Ordinal));
         }
 
         #endregion
