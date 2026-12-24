@@ -57,13 +57,12 @@ is:
 | an associative array, on its path | the dependency goes out of the array's action, and the array stays | |
 | an associative array, on what the action writes | the action goes out of its network | |
 | a centre mark or centre line | the dependency stays, marked erased | takes the mark off |
-| 2D constraints of a layout or of a block that is not dynamic | the whole group goes, with the variables of its dimensions alone (AutoCAD cuts it to what is left, and takes the constraint dimension too); where something it held is left, a DWG saved counts it in `leftOut` as `ACDBASSOC2DCONSTRAINTGROUP`, and `Save(path, version)` says so | |
-| 2D constraints of a dynamic block | nothing: without its group the block would lose its parameters. AutoCAD 2021 opens the DWG, and its AUDIT counts the constraints of the entity gone, 7 errors in a drawing of four such blocks with one entity erased in each | |
+| 2D constraints | the group is cut to what is left, as AutoCAD cuts it, in every space and block: the constraints of the entity go, with the geometry they alone held, and each length that went takes its variable and its constraint dimension (which is erased); a variable that read one gets its value in its place (`d2 = d1/2` shows `d2=25`); the parameters of a dynamic block stay. A group left with no geometry goes. A group whose nodes are not read goes whole, a DWG counting it in `leftOut` and `Save(path, version)` saying so | does not put the constraints back |
+| 2D constraints, a constraint dimension erased | that length alone, with its variable | does not put it back |
 
-In a drawing older than R2010 the identifiers of the vertices of a polyline, by which constraints name them, move with
-its vertices: `RemoveVertexAt(1)` of a polyline of identifiers 1, 2, 3, 4 leaves 1, 3, 4. Removing the first vertex of a
-constrained polyline leaves the constraint of the segment that went, which AutoCAD 2021's AUDIT counts as one error and
-takes out.
+`RemoveVertexAt` and `Reset` of a polyline cut the constraints of the segments that went in the same way, when the file is
+saved. In a drawing older than R2010 the identifiers of the vertices of a polyline, by which constraints name them, move
+with its vertices: `RemoveVertexAt(1)` of a polyline of identifiers 1, 2, 3, 4 leaves 1, 3, 4.
 
 ### Moving
 

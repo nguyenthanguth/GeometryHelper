@@ -26,10 +26,16 @@ namespace GeometryHelper.Dxf
         private Dictionary<string, string> _erasedDependencies;
 
         /// <summary>
-        /// How many groups of 2D constraints were taken out of the drawing because an entity they held was erased: AutoCAD 2021
-        /// cuts such a group to what is left, which is not done here, so the whole group goes. A DWG saved names them as left out.
+        /// How many groups of 2D constraints were taken out of the drawing whole because an entity they held was erased and
+        /// their nodes are not read, so that they could not be cut to what is left. A DWG saved names them as left out.
         /// </summary>
         internal int ConstraintGroupsDropped { get; private set; }
+
+        // The groups of 2D constraints an entity of which was erased or lost vertices, in the order met.
+        private List<DxfItem> _toCut;
+
+        // The polylines vertices were taken out of since the last saving, those a constraint is on.
+        private List<DxfItem> _reshaped;
 
         // The entities erased since the last cleaning, in their order; null for none.
         private List<DxfItem> _toLetGo;
@@ -50,6 +56,7 @@ namespace GeometryHelper.Dxf
                 LetGo(item);
             }
 
+            CutConstraintGroups();
             LetGoOfGone(gone);
         }
 
@@ -321,17 +328,7 @@ namespace GeometryHelper.Dxf
 
             if (action.Type == "ACDBASSOC2DCONSTRAINTGROUP")
             {
-                // That of a dynamic block stays: its parameters are tied to it, and would go with it, and all the block does. The
-                // DWG opens, and AutoCAD 2021's AUDIT counts the constraints of the entity gone.
-                if (
-                    Database.TryGetObject(DxfEntity.Of(item).OwnerHandle, out DxfDBObject block)
-                    && block is DxfBlockTableRecord record
-                    && !record.IsDynamicBlock
-                )
-                {
-                    DropConstraintGroup(action);
-                }
-
+                ToCut(action);
                 return;
             }
 
@@ -503,8 +500,316 @@ namespace GeometryHelper.Dxf
             RemoveRecord(dependency);
         }
 
-        // A group of 2D constraints, with the variables of its dimensional constraints alone, out of its network and the drawing;
-        // its dependencies and their bodies, which it owns, go with it on saving.
+        private void ToCut(DxfItem group)
+        {
+            _toCut = _toCut ?? new List<DxfItem>();
+
+            if (!_toCut.Contains(group))
+            {
+                _toCut.Add(group);
+            }
+        }
+
+        /// <summary>
+        /// Keeps a polyline vertices were taken out of, where a constraint is on it, for the constraints of the segments that
+        /// went to be cut when the drawing is saved.
+        /// </summary>
+        internal void Reshaped(DxfItem item)
+        {
+            if (ReactorsOf(item).Any(r => ObjectItem(r)?.Type == "ACDBASSOCGEOMDEPENDENCY"))
+            {
+                (_reshaped ?? (_reshaped = new List<DxfItem>())).Add(item);
+            }
+        }
+
+        // The constraints on the polylines that lost vertices.
+        private void CutReshaped()
+        {
+            List<DxfItem> reshaped = _reshaped;
+            _reshaped = null;
+
+            if (reshaped == null || Database == null)
+            {
+                return;
+            }
+
+            foreach (DxfItem item in reshaped.Distinct().Where(i => !i.IsRemoved))
+            {
+                foreach (string reactor in ReactorsOf(item))
+                {
+                    if (
+                        ObjectItem(reactor) is DxfItem dependency
+                        && dependency.Type == "ACDBASSOCGEOMDEPENDENCY"
+                        && ObjectItem(OwnerOf(dependency)) is DxfItem group
+                        && group.Type == "ACDBASSOC2DCONSTRAINTGROUP"
+                    )
+                    {
+                        ToCut(group);
+                    }
+                }
+            }
+
+            CutConstraintGroups();
+        }
+
+        private void CutConstraintGroups()
+        {
+            List<DxfItem> groups = _toCut;
+            _toCut = null;
+
+            foreach (DxfItem group in groups ?? new List<DxfItem>())
+            {
+                if (!group.IsRemoved)
+                {
+                    CutConstraints(group);
+                }
+            }
+        }
+
+        // Whether what a dependency of a group of constraints depends on is gone: erased, or a segment of a polyline whose
+        // vertices, named by their identifiers, are no longer in it.
+        private bool IsGone(string handle)
+        {
+            DxfItem dependency = ObjectItem(handle);
+
+            if (dependency == null)
+            {
+                return true;
+            }
+
+            string on = DependedOn(dependency);
+
+            if (!IsThere(on))
+            {
+                return true;
+            }
+
+            if (dependency.Type != "ACDBASSOCGEOMDEPENDENCY")
+            {
+                return false;
+            }
+
+            // The kind of the edge, then 90=0 and the identifiers of the vertex it runs from and of that it runs to.
+            List<DxfTypedValue> edge = DxfDynamicProperties.Section(dependency.Groups, "AcDbAssocGeomDependency");
+            int named = edge.FindIndex(g => g.TypeCode == 1);
+
+            if (
+                named < 0
+                || named + 3 >= edge.Count
+                || edge[named].Value.Trim() != "AcDbAssocEdgePersSubentId"
+                || !(Database.GetObject(on) is DxfPolyline polyline)
+            )
+            {
+                return false;
+            }
+
+            int[] ids = polyline.VertexIds();
+            return Array.Exists(ids, id => id != 0)
+                && (
+                    Array.IndexOf(ids, Whole(edge[named + 2])) < 0 || Array.IndexOf(ids, Whole(edge[named + 3])) < 0
+                );
+        }
+
+        // Cuts a group of 2D constraints to what is left of its entities, as AutoCAD 2021 does at ERASE (measured): a constraint
+        // goes with whatever it ties that went, a geometry with no constraint left goes too, and a dimensional constraint
+        // takes with it its variable and its dimension, which is erased. Where another variable read one that went, the value
+        // stands in its place, as in a copy. The parameters of a dynamic block stay. A group left with no geometry goes.
+        private void CutConstraints(DxfItem group)
+        {
+            DxfConstraintGraph graph = DxfConstraintGraph.Read(TailOf(group, 0));
+
+            if (graph == null)
+            {
+                DropConstraintGroup(group);
+                return;
+            }
+
+            var before = graph.Dependencies.ToList();
+            var gone = new HashSet<string>(before.Where(IsGone), StringComparer.OrdinalIgnoreCase);
+
+            if (gone.Count == 0)
+            {
+                return;
+            }
+
+            graph.Cut(d => !gone.Contains(d), true, gone.Contains);
+            bool empty = !graph.Nodes.Any(n => n.Dependency != null);
+            var kept = new HashSet<string>(
+                empty ? new List<string>() : graph.Dependencies,
+                StringComparer.OrdinalIgnoreCase
+            );
+            List<DxfItem> dropped = before.Where(d => !kept.Contains(d)).Select(ObjectItem).Where(d => d != null).ToList();
+            DxfItem network = ObjectItem(OwnerOf(group));
+
+            // The variables whose values the constraints that went had.
+            var driven = new HashSet<string>(
+                kept.Select(ObjectItem).Where(d => d?.Type == "ACDBASSOCVALUEDEPENDENCY").Select(DependedOn),
+                StringComparer.OrdinalIgnoreCase
+            );
+            var variables = dropped
+                .Where(d => d.Type == "ACDBASSOCVALUEDEPENDENCY")
+                .Select(DependedOn)
+                .Where(v => !driven.Contains(v) && ObjectItem(v)?.Type == "ACDBASSOCVARIABLE")
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (network != null && variables.Count > 0)
+            {
+                FixValuesRead(network, group, graph, driven, variables);
+            }
+
+            // What a dimensional constraint showed its value by: a dimension, or a parameter of a dynamic block.
+            var shown = dropped
+                .Where(d => d.Type == "ACDBASSOCDEPENDENCY" && IsThere(DependedOn(d)))
+                .Select(d => Database.GetObject(DependedOn(d)))
+                .ToList();
+
+            foreach (DxfDBObject parameter in shown.Where(o => !(o is DxfEntity)))
+            {
+                LetGoOfDependency(parameter.Item);
+            }
+
+            foreach (DxfItem dependency in dropped)
+            {
+                Unchain(dependency);
+                RemoveRecord(dependency);
+            }
+
+            foreach (DxfDimension dimension in shown.OfType<DxfDimension>())
+            {
+                dimension.Erase();
+            }
+
+            var actions = variables.Select(ObjectItem).ToList();
+
+            // What the variables that go read by leaves the chains of what stays.
+            foreach (DxfItem variable in actions)
+            {
+                foreach (string read in VariableOf(this, HandleOfObject(variable))?.Reads ?? new List<string>())
+                {
+                    if (ObjectItem(read) is DxfItem dependency)
+                    {
+                        Unchain(dependency);
+                    }
+                }
+            }
+
+            if (empty)
+            {
+                actions.Add(group);
+            }
+            else
+            {
+                ReplaceTail(group, 0, graph.Groups(HandleOfObject(group)));
+            }
+
+            Unlist(network, actions.Select(HandleOfObject).ToList());
+
+            foreach (DxfItem action in actions)
+            {
+                RemoveRecord(action);
+            }
+        }
+
+        // A constraint parameter whose constraint went stays in its block, as AutoCAD 2021 keeps it, and names no dependency
+        // (330 of its subclass): a DWG leaves out a whole dynamic block whose parameter names one it does not hold.
+        private void LetGoOfDependency(DxfItem parameter)
+        {
+            List<DxfTypedValue> tail = TailOf(parameter, 0);
+            int at = After(tail, "AcDbBlockConstraintParameter");
+            int named = at < 0 ? -1 : tail.FindIndex(at, g => g.TypeCode == 330);
+
+            if (named >= 0)
+            {
+                SetValueAt(parameter, named, "0");
+            }
+        }
+
+        // The variables that stay and read one that goes, given its value in its place, their dimensions showing what they
+        // read now.
+        private void FixValuesRead(
+            DxfItem network,
+            DxfItem group,
+            DxfConstraintGraph graph,
+            HashSet<string> driven,
+            List<string> going
+        )
+        {
+            var goes = new HashSet<string>(going, StringComparer.OrdinalIgnoreCase);
+            List<CopiedVariable> variables = ActionsOf(this, network)
+                .Select(h => VariableOf(this, h))
+                .Where(v => v != null)
+                .ToList();
+            var changed = new List<CopiedVariable>();
+
+            foreach (CopiedVariable variable in variables.Where(v => !goes.Contains(v.Handle)))
+            {
+                List<string> reads = variable.Reads;
+                var lost = reads
+                    .Where(r => ObjectItem(r) is DxfItem read && goes.Contains(DependedOn(read)))
+                    .ToList();
+
+                if (lost.Count == 0)
+                {
+                    continue;
+                }
+
+                KeepReads(this, variable, on => !goes.Contains(on), variables);
+                var left = reads.Where(r => !variable.Reads.Contains(r)).ToList();
+
+                foreach (string read in left)
+                {
+                    if (ObjectItem(read) is DxfItem dependency)
+                    {
+                        Unchain(dependency);
+                        RemoveRecord(dependency);
+                    }
+                }
+
+                SetVariable(ObjectItem(variable.Handle), variable.Name, variable.Expression, left.Contains);
+                variable.Dimensional = driven.Contains(variable.Handle);
+                changed.Add(variable);
+            }
+
+            if (changed.Count == 0)
+            {
+                return;
+            }
+
+            var source = new CopiedNetwork(network, network, false);
+            source.Groups.Add(new KeyValuePair<DxfItem, DxfConstraintGraph>(group, graph));
+            ShowDimensions(
+                source,
+                changed,
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+                changed.ToDictionary(v => v.Handle, v => v.Handle, StringComparer.OrdinalIgnoreCase),
+                false
+            );
+        }
+
+        // Takes a dependency out of the chain of those on the same object: the one before it and the one after it point at
+        // each other.
+        private void Unchain(DxfItem dependency)
+        {
+            if (DependencyGroups(dependency, out int at) is List<KeyValuePair<int, string>> groups)
+            {
+                string previous = groups[at + 9].Value.Trim();
+                string next = groups[at + 10].Value.Trim();
+
+                if (previous != "0" && ObjectItem(previous) is DxfItem before)
+                {
+                    SetDependencyChain(before, null, next);
+                }
+
+                if (next != "0" && ObjectItem(next) is DxfItem after)
+                {
+                    SetDependencyChain(after, previous, null);
+                }
+            }
+        }
+
+        // A group of 2D constraints whose nodes are not read, with the variables of its dimensional constraints alone, out of
+        // its network and the drawing; its dependencies and their bodies, which it owns, go with it on saving.
         private void DropConstraintGroup(DxfItem group)
         {
             var owned = TailOf(group, 0)

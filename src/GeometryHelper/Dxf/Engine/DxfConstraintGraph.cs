@@ -362,10 +362,11 @@ namespace GeometryHelper.Dxf
         /// Cuts the group to the geometry whose dependency stays, as AutoCAD 2021 does; without its dimensional constraints
         /// where <paramref name="dimensional"/> is false, as it inserts a drawing scaled. A constraint goes with whatever it
         /// ties that went, a geometry with no constraint left goes with its points, and a helper line with the constraints
-        /// that take their direction from it. Gives the dependencies that stay: those of the geometry kept and those the
-        /// dimensional constraints kept take their values and dimensions from.
+        /// that take their direction from it. A dimensional constraint whose value or dimension is one of those
+        /// <paramref name="goes"/> names goes too, as it does when its dimension is erased. Gives the dependencies that stay:
+        /// those of the geometry kept and those the dimensional constraints kept take their values and dimensions from.
         /// </summary>
-        internal HashSet<string> Cut(Func<string, bool> stays, bool dimensional)
+        internal HashSet<string> Cut(Func<string, bool> stays, bool dimensional, Func<string, bool> goes = null)
         {
             Dictionary<int, Node> byId = Nodes.ToDictionary(n => n.Id);
             var dead = new HashSet<int>(
@@ -402,6 +403,7 @@ namespace GeometryHelper.Dxf
                 .Where(n =>
                     Real(n)
                     && (dimensional || !n.IsDimensional)
+                    && (goes == null || !n.Values.Any(goes))
                     && !n.Links.Any(dead.Contains)
                     && !(n.Datum >= 0 && dead.Contains(n.Datum))
                 )

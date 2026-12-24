@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A drawing saved after an entity held by 2D constraints was erased keeps the rest of the group, as AutoCAD 2021's ERASE leaves it: the constraints of the entity go, with the geometry they alone held, and the variable and dimension of each length that went; a variable that read one of them gets its value in its place. The whole group was left out (in model space, a layout or a plain block), or a DWG of a dynamic block had up to 4 `AUDIT` errors. Erasing a constraint dimension takes its length alone. `RemoveVertexAt` and `Reset` of a constrained polyline cut the constraints of the segments that went (1 `AUDIT` error in a DWG before).
+
 **NEW.** `DxfDatabase.CloneWithConstraints(entities, block, move, out brought)` copies entities together with their 2D constraints, cut to what was copied, as AutoCAD 2021 brings them: the constraint group, put where `move` will take the copies, the variables of its dimensions (renamed where the name is taken) and the constraint dimensions of the geometry copied, told in `brought`. `WblockCloneObjects` adds nothing it does not give back, as before: constraints of the entities given stay behind, those inside a block it brings come with the block.
 
 **NEW.** `Insert` and `BindXref` carry the 2D constraints of the drawing, those in its blocks too, as AutoCAD 2021 does. A scaled `Insert` leaves the dimensional constraints out.

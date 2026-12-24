@@ -741,6 +741,195 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
+        // Erased here, the group is cut as AutoCAD 2021 cuts it at ERASE: a constraint goes with what it ties, a geometry
+        // with no constraint left goes too, and so do the variable and the dimension of a length that went.
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void ErasingOneLine_CutsTheGroupToWhatStays(string version, bool dwg)
+        {
+            Fixture f = Drawing();
+
+            f.Second.Erase();
+            DxfDatabase read = Reopened(f.Db, dwg, version);
+            Held held = Read(read, read.ModelSpace);
+
+            Assert.Equal(new[] { 8 }, held.Nodes);
+            Assert.Equal(Lines(read), Assert.Single(held.Geometry));
+            Assert.Equal(new[] { "d1:50" }, held.Variables);
+            Assert.Equal(new[] { "d1=50.0000" }, Texts(read));
+        }
+
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void ErasingAConstraintDimension_TakesItsLengthAlone_AndWritesItsValueWhereItWasRead(
+            string version,
+            bool dwg
+        )
+        {
+            Fixture f = Drawing();
+
+            f.Length.Erase();
+            DxfDatabase read = Reopened(f.Db, dwg, version);
+            Held held = Read(read, read.ModelSpace);
+
+            Assert.Equal(2, Assert.Single(held.Geometry).Count);
+            Assert.Equal(new[] { 14 }, held.Nodes);
+            Assert.Equal(new[] { "d2:" }, held.Variables);
+            Assert.Equal(new[] { "d2=25" }, Texts(read));
+        }
+
+        [Fact]
+        public void ErasingTheLineTheOthersAreTiedTo_LeavesNoGroupAndNoLength()
+        {
+            Fixture f = Drawing();
+
+            f.First.Erase();
+            DxfDatabase read = Reopened(f.Db, true, "AC1032");
+
+            Assert.Empty(Read(read, read.ModelSpace).Geometry);
+            Assert.Empty(Read(read, read.ModelSpace).Variables);
+            Assert.Empty(Texts(read));
+        }
+
+        // A dynamic block: lines a (level, an aligned length on it) and b parallel to it, line c level alone, and a
+        // rectangle of level and upright sides with a width on its first side.
+        private static DxfBlockTableRecord Dynamic(DxfDatabase db)
+        {
+            var block = new DxfBlockTableRecord { Name = "E" };
+            db.BlockTable.Add(block);
+            var a = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            var b = new DxfLine(new GeoPoint3(0, 30, 0), new GeoPoint3(100, 30, 0));
+            var c = new DxfLine(new GeoPoint3(0, 60, 0), new GeoPoint3(80, 60, 0));
+            var p = new DxfPolyline { Closed = true };
+            p.AddVertexAt(0, new GeoPoint2(200, 0), 0, 0, 0);
+            p.AddVertexAt(1, new GeoPoint2(300, 0), 0, 0, 0);
+            p.AddVertexAt(2, new GeoPoint2(300, 50), 0, 0, 0);
+            p.AddVertexAt(3, new GeoPoint2(200, 50), 0, 0, 0);
+
+            foreach (DxfEntity entity in new DxfEntity[] { a, b, c, p })
+            {
+                block.AppendEntity(entity);
+            }
+
+            void Constrain(DxfGeometricConstraintType type, params DxfConstraintReference[] on) =>
+                block.AddGeometricConstraint(type, on);
+
+            Constrain(DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Object(a));
+            Constrain(
+                DxfGeometricConstraintType.Parallel,
+                DxfConstraintReference.Object(a),
+                DxfConstraintReference.Object(b)
+            );
+            Constrain(DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Object(c));
+
+            for (int side = 0; side < 4; side++)
+            {
+                Constrain(
+                    side % 2 == 0 ? DxfGeometricConstraintType.Horizontal : DxfGeometricConstraintType.Vertical,
+                    DxfConstraintReference.Segment(p, side)
+                );
+            }
+
+            block.AddHorizontalConstraintParameter(
+                "Width",
+                string.Empty,
+                DxfConstraintReference.Vertex(p, 0),
+                DxfConstraintReference.Vertex(p, 1),
+                -20
+            );
+            block.AddAlignedConstraintParameter(
+                "Long",
+                string.Empty,
+                DxfConstraintReference.StartOf(a),
+                DxfConstraintReference.EndOf(a),
+                15
+            );
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            return block;
+        }
+
+        // What the group of the block holds, as letters: the entities by their order in the block.
+        private static string Tied(DxfDatabase db)
+        {
+            DxfBlockTableRecord block = db.BlockTable["E"];
+            List<string> handles = block.ToList().Select(e => e.Handle).ToList();
+            Held held = Read(db, block);
+            IEnumerable<string> on = held
+                .Geometry.SelectMany(g => g)
+                .Select(h => handles.IndexOf(h) < 0 ? "?" : handles.IndexOf(h).ToString())
+                .OrderBy(x => x, StringComparer.Ordinal);
+            return string.Join("", on) + " " + string.Join(",", held.Variables);
+        }
+
+        public static IEnumerable<object[]> Erasures()
+        {
+            // The entity erased, and what AutoCAD 2021 leaves of the group on the same block read from a DXF.
+            // A DWG before R2010 holds no dynamic block.
+            foreach (object[] save in Saves().Where(s => !(bool)s[1] || (string)s[0] is "AC1024" or "AC1032"))
+            {
+                yield return new[] { save[0], save[1], 0, "12222 Width:100" };
+                yield return new[] { save[0], save[1], 1, "012222 Long:100,Width:100" };
+                yield return new[] { save[0], save[1], 2, "012222 Long:100,Width:100" };
+                yield return new[] { save[0], save[1], 3, "012 Long:100" };
+            }
+        }
+
+        [Theory]
+        [MemberData(nameof(Erasures))]
+        public void ErasingInADynamicBlock_CutsTheGroup(
+            string version,
+            bool dwg,
+            int erased,
+            string left
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Dynamic(db);
+
+            block.ToList()[erased].Erase();
+            DxfDatabase read = Reopened(db, dwg, version);
+
+            Assert.Equal(left, Tied(read));
+            Assert.Equal(
+                new[] { "Long", "Width" },
+                read.ModelSpace.OfType<DxfBlockReference>()
+                    .Single()
+                    .DynamicBlockReferencePropertyCollection.Select(p => p.PropertyName)
+                    .Where(n => n == "Long" || n == "Width")
+                    .OrderBy(n => n, StringComparer.Ordinal)
+            );
+            // The parameters stay, as AutoCAD 2021 keeps them.
+            string[] lines = read.ToText().Split('\n').Select(l => l.Trim()).ToArray();
+            Assert.Equal(
+                new[] { "BLOCKALIGNEDCONSTRAINTPARAMETER", "BLOCKHORIZONTALCONSTRAINTPARAMETER" },
+                Enumerable
+                    .Range(1, lines.Length - 1)
+                    .Where(i => lines[i - 1] == "0" && lines[i].EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal))
+                    .Select(i => lines[i])
+                    .OrderBy(l => l, StringComparer.Ordinal)
+            );
+        }
+
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void RemovingAVertexOfAConstrainedPolyline_TakesTheSegmentsThatWent(string version, bool dwg)
+        {
+            // A DWG before R2010 holds no dynamic block.
+            if (dwg && version is "AC1015" or "AC1021")
+            {
+                return;
+            }
+
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Dynamic(db);
+
+            // The two sides at the first vertex go, and the width with the first side.
+            ((DxfPolyline)block.ToList()[3]).RemoveVertexAt(0);
+            DxfDatabase read = Reopened(db, dwg, version);
+
+            Assert.Equal("01233 Long:100", Tied(read));
+        }
+
         [Fact]
         public void InsertingAsABlock_CarriesTheConstraintsIntoIt()
         {

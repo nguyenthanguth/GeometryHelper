@@ -543,52 +543,15 @@ namespace GeometryHelper.Dxf
             // in brackets, since two signs together are refused; an expression left with numbers alone is emptied.
             foreach (CopiedVariable variable in carried)
             {
-                var reads = new List<string>();
-
-                foreach (string handle in variable.Reads)
-                {
-                    DxfItem dependency = read.ObjectItem(handle);
-                    string on = dependency == null ? null : read.DependedOn(dependency);
-                    bool here =
-                        on != null
-                        && (
-                            map.ContainsKey(on)
-                            || carried.Any(c => DxfDatabase.SameHandle(c.Handle, on))
-                            || ReferenceEquals(origin, this) && ReferenceEquals(source.Source, source.Target)
-                        );
-
-                    if (here)
-                    {
-                        reads.Add(handle);
-                        continue;
-                    }
-
-                    CopiedVariable left = on == null ? null : variables.Find(v => DxfDatabase.SameHandle(v.Handle, on));
-
-                    if (left == null || !(NumberOf(read, left.Item) is double value))
-                    {
-                        reads.Clear();
-                        variable.Fixed.Clear();
-                        variable.Expression = string.Empty;
-                        break;
-                    }
-
-                    string text = DxfBlockConstraints.Written(value);
-                    variable.Fixed[left.Name] = value < 0.0 ? "(" + text + ")" : text;
-                }
-
-                if (variable.Fixed.Count > 0)
-                {
-                    variable.Expression = Renamed(variable.Expression, variable.Fixed);
-
-                    if (!NamesInExpression.IsMatch(variable.Expression))
-                    {
-                        variable.Fixed.Clear();
-                        variable.Expression = string.Empty;
-                    }
-                }
-
-                variable.Reads = reads;
+                KeepReads(
+                    read,
+                    variable,
+                    on =>
+                        map.ContainsKey(on)
+                        || carried.Any(c => DxfDatabase.SameHandle(c.Handle, on))
+                        || ReferenceEquals(origin, this) && ReferenceEquals(source.Source, source.Target),
+                    variables
+                );
                 records.Add(variable.Item);
                 records.AddRange(variable.Reads.Select(read.ObjectItem));
             }
@@ -728,32 +691,11 @@ namespace GeometryHelper.Dxf
             foreach (CopiedVariable variable in carried)
             {
                 DxfItem copy = ObjectItem(map[variable.Handle]);
+
+                var copied = new HashSet<string>(variable.Reads.Select(h => map[h]), StringComparer.OrdinalIgnoreCase);
+                SetVariable(copy, variable.NewName, Renamed(variable.Expression, renamed), r => !copied.Contains(r));
                 List<DxfTypedValue> tail = TailOf(copy, 0);
                 List<KeyValuePair<int, string>> groups = Pairs(tail);
-                int at = After(tail, "AcDbAssocVariable");
-                int name = groups.FindIndex(at, g => g.Key == 1);
-                groups[name] = new KeyValuePair<int, string>(1, variable.NewName);
-                groups[name + 1] = new KeyValuePair<int, string>(1, Renamed(variable.Expression, renamed));
-
-                // What it reads by stands last, after its count.
-                int first = groups.FindIndex(at, g => g.Key == 360);
-
-                if (variable.Reads.Count == 0 && first > 0)
-                {
-                    while (groups[first].Key == 360)
-                    {
-                        groups.RemoveAt(first);
-                    }
-
-                    // A variable that reads nothing ends at that count, with nothing after it.
-                    if (first < groups.Count && groups[first].Key == 90)
-                    {
-                        groups.RemoveAt(first);
-                    }
-
-                    groups[first - 1] = Number(90, 0);
-                }
-
                 int action = After(tail, "AcDbAssocAction");
                 groups[action + 1] = Number(90, 0);
                 int index = empty ? Whole(tail[action + 4]) : NextIndex(source.Target);
@@ -774,7 +716,101 @@ namespace GeometryHelper.Dxf
             }
 
             Chain(dependencies);
-            ShowDimensions(source, carried, renamed, map);
+            ShowDimensions(source, carried, renamed, map, ReferenceEquals(origin, this));
+        }
+
+        // Keeps of what a variable reads those that are here, and puts the value of each other one in its place, one below
+        // nought in brackets, since two signs together are refused; an expression left with numbers alone, or that reads a
+        // variable whose value is not known, is emptied.
+        private void KeepReads(
+            DxfFile read,
+            CopiedVariable variable,
+            Func<string, bool> here,
+            List<CopiedVariable> variables
+        )
+        {
+            var reads = new List<string>();
+
+            foreach (string handle in variable.Reads)
+            {
+                DxfItem dependency = read.ObjectItem(handle);
+                string on = dependency == null ? null : read.DependedOn(dependency);
+
+                if (on != null && here(on))
+                {
+                    reads.Add(handle);
+                    continue;
+                }
+
+                CopiedVariable left = on == null ? null : variables.Find(v => DxfDatabase.SameHandle(v.Handle, on));
+
+                if (left == null || !(NumberOf(read, left.Item) is double value))
+                {
+                    reads.Clear();
+                    variable.Fixed.Clear();
+                    variable.Expression = string.Empty;
+                    break;
+                }
+
+                string text = DxfBlockConstraints.Written(value);
+                variable.Fixed[left.Name] = value < 0.0 ? "(" + text + ")" : text;
+            }
+
+            if (variable.Fixed.Count > 0)
+            {
+                variable.Expression = Renamed(variable.Expression, variable.Fixed);
+
+                if (!NamesInExpression.IsMatch(variable.Expression))
+                {
+                    variable.Fixed.Clear();
+                    variable.Expression = string.Empty;
+                }
+            }
+
+            variable.Reads = reads;
+        }
+
+        // Writes the name and expression of a variable and takes out of what it reads by the dependencies that go. What it
+        // reads by stands last, after its count, with a 90 after them that a variable that reads nothing does not have.
+        private void SetVariable(DxfItem variable, string name, string expression, Func<string, bool> goes)
+        {
+            List<DxfTypedValue> tail = TailOf(variable, 0);
+            List<KeyValuePair<int, string>> groups = Pairs(tail);
+            int at = After(tail, "AcDbAssocVariable");
+            int named = groups.FindIndex(at, g => g.Key == 1);
+            groups[named] = new KeyValuePair<int, string>(1, name);
+            groups[named + 1] = new KeyValuePair<int, string>(1, expression);
+            int first = groups.FindIndex(at, g => g.Key == 360);
+
+            if (first > 0)
+            {
+                int end = first;
+
+                while (end < groups.Count && groups[end].Key == 360)
+                {
+                    end++;
+                }
+
+                int all = end - first;
+
+                for (int i = end - 1; i >= first; i--)
+                {
+                    if (goes(groups[i].Value.Trim()))
+                    {
+                        groups.RemoveAt(i);
+                        all--;
+                    }
+                }
+
+                if (all == 0 && first < groups.Count && groups[first].Key == 90)
+                {
+                    groups.RemoveAt(first);
+                }
+
+                groups[first - 1] = Number(90, all);
+            }
+
+            ReplaceTail(variable, 0, groups);
         }
 
         // The names of the variables of the network a DWG kept unread in the place of the one given: the two are one in a DWG.
@@ -1099,7 +1135,8 @@ namespace GeometryHelper.Dxf
             CopiedNetwork source,
             List<CopiedVariable> carried,
             Dictionary<string, string> renamed,
-            Dictionary<string, string> map
+            Dictionary<string, string> map,
+            bool shared
         )
         {
             Dictionary<string, DxfConstraintGraph.Node> constraints = null;
@@ -1183,7 +1220,7 @@ namespace GeometryHelper.Dxf
 
                     if (was.Length > 0 && dimension.DimensionText != was)
                     {
-                        ShowInPicture(dimension, was, source.Source.File == this);
+                        ShowInPicture(dimension, was, shared);
                     }
                 }
             }
