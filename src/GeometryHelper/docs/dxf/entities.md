@@ -403,7 +403,9 @@ The seven surfaces (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVE
 no class of their own: each is a `DxfUnknownEntity` with its groups, read from a DXF and from a DWG alike (see
 [DWG](dwg.md#surfaces)). `TransformBy` moves, turns, mirrors and scales alike along the axes all seven; an extruded,
 revolved, lofted or swept one has the matrices and the curves it was made from moved with its body (see
-[Editing rules](rules.md#editing-rules)). 1 000 such surfaces are moved in 0.7 to 0.9 s on .NET 10.
+[Editing rules](rules.md#editing-rules)). The time goes with the size of the ACIS
+data: on .NET 10, 1 000 surfaces of lines, circles and arcs are moved in 0.2 s, 1 000 swept and lofted along ellipses and
+splines in 1.1 s in the data of R2018 and in 3.2 s in the text of R2010.
 
 ### What it costs
 

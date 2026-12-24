@@ -15,9 +15,6 @@ namespace GeometryHelper.Dwg
     /// </summary>
     internal static class DwgEmbeddedCurve
     {
-        /// <summary>The path of a swept surface, whose arcs and ellipses keep the way they run.</summary>
-        public const int PathCode = 91;
-
         private const int Arc = 17;
         private const int Circle = 18;
         private const int Line = 19;
@@ -30,11 +27,11 @@ namespace GeometryHelper.Dwg
         private const int FirstClass = 500;
 
         /// <summary>
-        /// Moves the data of an embedded entity of <paramref name="type"/> named under <paramref name="code"/> (90, 91 or
-        /// 92). Null where the type is not known, or the data written back unmoved are not the data given: nothing is then
-        /// known of them.
+        /// Moves the data of an embedded entity of <paramref name="type"/>; the arcs of the path of a swept surface
+        /// (<paramref name="path"/>) keep the way they run. Null where the type is not known, or the data written back
+        /// unmoved are not the data given: nothing is then known of them.
         /// </summary>
-        public static byte[] Moved(int code, int type, byte[] data, int bits, bool r2013, Similarity by)
+        public static byte[] Moved(bool path, int type, byte[] data, int bits, bool r2013, Similarity by)
         {
             if (!Reads(type, data, bits, r2013))
             {
@@ -43,7 +40,7 @@ namespace GeometryHelper.Dwg
 
             try
             {
-                return Rewritten(type, data, bits, r2013, r2013, by, code == PathCode);
+                return Rewritten(type, data, bits, r2013, r2013, by, path);
             }
             catch (FormatException)
             {
@@ -248,7 +245,7 @@ namespace GeometryHelper.Dwg
                     MovePoint(from, to, by);
                     break;
                 case Ellipse:
-                    MoveEllipse(from, to, by);
+                    MoveEllipse(from, to, by, path);
                     break;
                 case Spline:
                     MoveSpline(from, to, by, r2013, as2013);
@@ -353,25 +350,30 @@ namespace GeometryHelper.Dwg
         }
 
         // The centre, the normal and then the major axis, unlike an ELLIPSE entity's data.
-        private static void MoveEllipse(DwgBitReader from, DwgBitWriter to, Similarity by)
+        private static void MoveEllipse(DwgBitReader from, DwgBitWriter to, Similarity by, bool path)
         {
             double[] centre = from.Point3();
             double[] normal = from.Point3();
             double[] major = from.Point3();
+            double ratio = from.BitDouble();
+            double start = from.BitDouble();
+            double end = from.BitDouble();
 
             if (by != null)
             {
-                // The parameters stand: the normal turns over in a mirror, and the ellipse runs from the same end.
-                GeoVector3 turned = Over(by.Direction(DxfEntity.UnitNormal(normal)), by.Mirrors);
+                // The parameters stand: the normal turns over in a mirror, and the ellipse runs from the same end. Of a
+                // whole ellipse that is a path AutoCAD only carries the normal, and it runs the other way round.
+                bool whole = Math.Abs(end - start - (2.0 * Math.PI)) < 1E-9;
+                GeoVector3 turned = Over(by.Direction(DxfEntity.UnitNormal(normal)), by.Mirrors && !(path && whole));
                 normal = new[] { turned.X, turned.Y, turned.Z };
             }
 
             WritePoint(to, Move(by, centre));
             WritePoint(to, normal);
             WritePoint(to, Carry(by, major));
-            to.BitDouble(from.BitDouble());
-            to.BitDouble(from.BitDouble());
-            to.BitDouble(from.BitDouble());
+            to.BitDouble(ratio);
+            to.BitDouble(start);
+            to.BitDouble(end);
         }
 
         private static void MoveSpline(DwgBitReader from, DwgBitWriter to, Similarity by, bool r2013, bool as2013)
@@ -420,8 +422,8 @@ namespace GeometryHelper.Dwg
             if (scenario == 2)
             {
                 to.BitDouble(from.BitDouble());
-                WritePoint(to, Carry(by, from.Point3()));
-                WritePoint(to, Carry(by, from.Point3()));
+                WritePoint(to, CarryTangent(by, from.Point3(), knots));
+                WritePoint(to, CarryTangent(by, from.Point3(), knots));
                 int fits = Count(from, from.BitLong());
                 to.BitLong(fits);
 
@@ -617,6 +619,24 @@ namespace GeometryHelper.Dwg
 
             GeoVector3 moved = by.Vector(new GeoVector3(vector[0], vector[1], vector[2]));
             return new[] { moved.X, moved.Y, moved.Z };
+        }
+
+        // The tangent at an end of a spline through fit points, its speed by the knots: scaled by 2.5, AutoCAD keeps the length
+        // of one by chord lengths (0), makes one by their square roots (1) 1.58 times as long and one by even knots (2) 2.5 times.
+        private static double[] CarryTangent(Similarity by, double[] tangent, int knots)
+        {
+            if (by == null)
+            {
+                return tangent;
+            }
+
+            double length =
+                knots == 0 ? by.Scale
+                : knots == 1 ? Math.Sqrt(by.Scale)
+                : knots == 2 ? 1.0
+                : throw new FormatException("The knots of a spline are of a kind not known.");
+            double[] moved = Carry(by, tangent);
+            return new[] { moved[0] / length, moved[1] / length, moved[2] / length };
         }
 
         // A unit vector turned.

@@ -331,12 +331,19 @@ namespace GeometryHelper.UnitTest.Dxf
                 + "0 0 0 0 0 0 0 } I I I I #";
         }
 
-        [Fact]
-        public void The_edge_of_a_spring_is_a_helix_given_by_its_numbers()
+        [Theory]
+        [InlineData("helix_int_cur 22600", "0 0 1 null_surface null_surface nullbs nullbs")]
+        // R2007 gives no number after the name, and R2004 another name and no axis.
+        [InlineData("helix_int_cur", "0 0 1 null_surface null_surface nullbs nullbs")]
+        [InlineData("helixintcur", "")]
+        public void The_edge_of_a_spring_is_a_helix_given_by_its_numbers(string name, string sides)
         {
-            const string Helix =
-                "intcurve-curve $-1 forward { helix_int_cur 22600 F 0 F 18.849555921538759 100 0 0 20 0 0 0 20 0 0 0 10 0 0 0 1 "
-                + "null_surface null_surface nullbs nullbs I I } I I #";
+            string Helix =
+                "intcurve-curve $-1 forward { "
+                + name
+                + " F 0 F 18.849555921538759 100 0 0 20 0 0 0 20 0 0 0 10 0 "
+                + sides
+                + " I I } I I #";
 
             DxfWireframe wires = Solid(new[] { new[] { Plane, Helix, "120 0 0", "120 0 30" } })
                 .GetWireframe(8, Tolerance.Default);

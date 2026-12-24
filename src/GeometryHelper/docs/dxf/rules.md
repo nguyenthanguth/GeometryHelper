@@ -84,11 +84,14 @@ has its matrices (groups 40 to 47) composed with the transformation, the
 sweep vector of an extrusion and the axis of a revolution carried (the axis turned over in a mirror, so that the same angle
 sweeps the same side), and the curves it was made from (the bits under 310: profile, cross sections, guides and path, a
 line, circle, arc, ellipse, spline, lightweight polyline, point or helix) written anew, as AutoCAD 2021 writes them, so
-that the surface AutoCAD makes anew at a grip edit stands where its body does. Turned about a slanting axis, mirrored and
+that the surface AutoCAD makes anew at a grip edit stands where its body does. The end tangents of a spline through fit
+points keep their length where its knots are chords, and go by the root of the scale where they are roots of chords and
+by the scale where they are even. Turned about a slanting axis, mirrored and
 scaled by 2.5, the groups agree with AutoCAD's own to 1E-6. A REGION of flat faces
 of lines and arcs is written anew, as before. A 3DSOLID that had a history (group 350) has none once moved, where AutoCAD
 moves the history with it. The associations of an associative surface are left as they are, as AutoCAD leaves them when the
-surface alone is moved; its matrices are composed with the transformation, where AutoCAD works out the path matrix of an
+surface alone is moved, but that a scale takes with it the height of an extrusion, the distance of an offset and the radius
+of a fillet, so that the next change of the curve gives the surface its scaled height (20 scaled by 2.5 stays 50); its matrices are composed with the transformation, where AutoCAD works out the path matrix of an
 associative extrusion anew from its profile when it next makes it, and leaves the cross sections of an associative loft of
 lines unmoved under a mirror. AutoCAD keeps the tie of a surface it moves, with its profile or without, and moves the
 copy of the profile's edge that the association holds; the library keeps the tie and leaves that copy as it was. A surface
@@ -98,6 +101,11 @@ the library does not.
 A surface saved or copied into a drawing of another version has the curves it keeps written as that version writes them.
 Only a spline differs: from R2013 it holds flags and a knot parameter more. One through fit points with knots of its own
 has no form before R2013, and its surface is left out by name.
+
+A sweep along a closed ellipse or spline, a surface or a solid, that is turned or mirrored and also scaled is drawn, plotted
+and measured right by AutoCAD 2021, but AutoCAD gives it an empty box (`GeometricExtents` all 0):
+AutoCAD scales the data itself, where the library writes the scale into the `transform` record. Scaled alone, or
+turned or mirrored alone, it has its box.
 
 ### Exploding
 
@@ -198,9 +206,9 @@ R2010 or before and R2013 or later, in either direction (CONVTONURBS's included)
 R2013 or later, a body with no data into another version, and any body of another version into R12, R13 or R14. `Insert`,
 `BindXref`, and the blocks that come with any copy, leave such a body out and copy the rest, as a save does: `CopyWarnings` of the drawing copied into says
 "Left out of the copy, which AC1024 cannot hold as it is: NURBSURFACE 1.", or that they have no ACIS data. `Insert` by a
-transformation leaves out a surface it cannot move so (an EXTRUDEDSURFACE, a LOFTEDSURFACE, a REVOLVEDSURFACE or a
-SWEPTSURFACE by any, the other three by one that scales more one way than another) and inserts the rest: "Left out of the
-copy, which the library cannot move so: SWEPTSURFACE 2.". A body asked for
+transformation leaves out a surface it cannot move so (any of the seven by one that scales more one way than another, and
+an extruded, revolved, lofted or swept one that keeps a curve as ACIS text) and inserts the rest: "Left out of the copy,
+which the library cannot move so: SWEPTSURFACE 2.". A body asked for
 by itself, by `WblockCloneObjects`, or by `GetTransformedCopy` and `AppendEntity`, is refused with an `ArgumentException`
 and nothing is written. An erased body's record is left out of the file saved, and `UneraseObjects` brings it back. A
 surface a DWG holds whose ACIS data have no form in DXF is not among the drawing's entities, so it goes to no other

@@ -74,11 +74,11 @@ namespace GeometryHelper.Dwg
         private const string ExactTail = "e(0=full) BS3S d / / A / A / A / A / A / A / o(F,T)";
 
         /// <summary>
-        /// One cross section of a loft: its curve and the surface and curve on it that it keeps, its law (a count, after the
-        /// third whole number of n, of 4 + 2n reals), the direction it takes where it has one, and the splines of the last.
+        /// One cross section, guide or path of a loft: the count of its curves (2 for a path of a line and an arc), each with
+        /// the surface and curve on it that it keeps, its law and the direction it takes where it has one, then the curve they
+        /// make together and the splines of the last.
         /// </summary>
-        private const string LoftSection =
-            "i i CURVE SURF PCUR b(F,T) i i i [ d d ] d d d d b(F,T) oV CURVE i [ BS3C ] i";
+        private const string LoftSection = "i [ i CURVE SURF PCUR b(F,T) i LAW bV ] CURVE i [ BS3C ] i";
 
         /// <summary>The subtypes a spline curve or surface holds between braces, each by its name: AutoCAD's names of R2004 and those of R2007 on.</summary>
         private static readonly Dictionary<string, string> Subtypes = new Dictionary<string, string>(
@@ -91,8 +91,9 @@ namespace GeometryHelper.Dwg
             ["surfintcur"] = IntCurve,
             ["int_int_cur"] = "oi " + IntCurve + " / i",
             // A helix: its range of angles, the point it turns about, the radius vectors at its start, the pitch, its handedness
-            // and its axis, then the surfaces and parameter curves it has none of.
-            ["helix_int_cur"] = "i I I / P / V / V / V / d / V / SURF / SURF / PCUR / PCUR /",
+            // and its axis, then the surfaces and parameter curves it has none of. R2004 ends it before the axis.
+            ["helixintcur"] = "I I / P / V / V / V / d /",
+            ["helix_int_cur"] = "oi I I / P / V / V / V / d / V / SURF / SURF / PCUR / PCUR /",
             ["parcur"] = IntCurve + " b(surf2,surf1)",
             ["par_int_cur"] = "oi " + IntCurve + " / i b(surf2,surf1) ob",
             ["exppc"] = "BS2C d / SURF /",
@@ -111,7 +112,9 @@ namespace GeometryHelper.Dwg
             ["loft_spl_sur"] =
                 "i i / [ d / "
                 + LoftSection
-                + " / ] i / I I I I b(F,T) "
+                + " / ] i / [ d / "
+                + LoftSection
+                + " / ] I I I I b(F,T) "
                 + "b(F,T) b(F,T) b(F,T) i e(0=full) BS3S d / / A / A / A / A / A / A / b(F,T)",
             // A loft that closes on itself: its spline first, then the first cross section, then the others, each before its
             // parameter.
@@ -120,7 +123,7 @@ namespace GeometryHelper.Dwg
                 + LoftSection
                 + " / i / [ "
                 + LoftSection
-                + " / d / ] b(F,T) b(F,T) / i b(F,T) / b(F,T) / i / V / I I /",
+                + " / d / ] b(F,T) b(F,T) / i b(F,T) / b(F,T) / i / V / I I oBS3C /",
         };
 
         /// <summary>The surfaces a subtype holds in line, each by its name.</summary>
@@ -153,6 +156,12 @@ namespace GeometryHelper.Dwg
         );
 
         private static readonly BigInteger[] Tens = TensUpTo(40);
+
+        /// <summary>
+        /// How many subtypes deep one is read: the deepest of 1 527 bodies of AutoCAD went three, and a made-up text of a thousand
+        /// levels ended the program with its stack full.
+        /// </summary>
+        private const int Deepest = 64;
 
         /// <summary>The bytes that start every SAB.</summary>
         private static readonly byte[] Head = Encoding.ASCII.GetBytes("ACIS BinaryFile");
@@ -762,6 +771,7 @@ namespace GeometryHelper.Dwg
             private readonly bool _acis4;
             private readonly int _version;
             private int _at;
+            private int _depth;
             private long _last;
 
             public Writer(List<Token> tokens, StringBuilder text, int version, bool acis4 = false)
@@ -1002,9 +1012,34 @@ namespace GeometryHelper.Dwg
                         );
                         return Run(tail, 0, tail.Length);
                     }
-                    case "oV":
-                        // The direction a loft takes at a cross section that has one, as at its point.
-                        return Next != 'V' || (Take("V", out token) && Plain(token));
+                    case "LAW":
+                        // The count of the spans of a loft's law and n, then of each span 4 + 2n reals (its ends first).
+                        if (!Take("i", out Token spans) || !Take("i", out token))
+                        {
+                            return false;
+                        }
+
+                        Plain(spans);
+                        Plain(token);
+
+                        if (spans.Whole < 0 || token.Whole < 0 || spans.Whole + token.Whole > _tokens.Count)
+                        {
+                            return false;
+                        }
+
+                        for (long n = spans.Whole * (4 + (2 * token.Whole)); n > 0; n--)
+                        {
+                            if (!Take("d", out Token real) || !Plain(real))
+                            {
+                                return false;
+                            }
+                        }
+
+                        return true;
+                    case "bV":
+                        // Whether a loft takes a direction at a cross section, as at its point, and that direction.
+                        bool directed = Next == 'b' && _tokens[_at].Whole == 1;
+                        return Worded("F,T", "b") && (!directed || (Take("V", out token) && Plain(token)));
                     case "oi":
                         return Next != 'i' || (Take("i", out token) && Plain(token));
                     case "/":
@@ -1114,6 +1149,9 @@ namespace GeometryHelper.Dwg
                         return true;
                     case "BS3C":
                         return Spline(3);
+                    case "oBS3C":
+                        // The spline of the scale along the path of a loft, where it has one.
+                        return Next != 'N' || Spline(3);
                     case "BS2C":
                         return Spline(2);
                     case "BS3S":
@@ -1231,7 +1269,7 @@ namespace GeometryHelper.Dwg
 
             private bool Subtype()
             {
-                if (!Take("{", out Token _) || !Take("N", out Token name))
+                if (++_depth > Deepest || !Take("{", out Token _) || !Take("N", out Token name))
                 {
                     return false;
                 }
@@ -1262,6 +1300,7 @@ namespace GeometryHelper.Dwg
                 }
 
                 Emit("}");
+                _depth--;
                 return true;
             }
 
@@ -1389,8 +1428,8 @@ namespace GeometryHelper.Dwg
                 if (
                     !Worded("0=open,1=closed,2=periodic", "e")
                     || !Worded("0=open,1=closed,2=periodic", "e")
-                    || !Worded("0=none,2=high", "e")
-                    || !Worded("0=none,2=high", "e")
+                    || !Worded("0=none,1=low,2=high,3=both", "e")
+                    || !Worded("0=none,1=low,2=high,3=both", "e")
                     || !Take("i", out Token us)
                     || !Take("i", out Token vs)
                     || us.Whole < 0

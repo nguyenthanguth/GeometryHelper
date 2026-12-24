@@ -300,12 +300,17 @@ are read from a DWG of AutoCAD 2000 to 2018 with the groups AutoCAD's own DXF of
 and V isolines, and the groups of the class (the profile, the path and the guides with their bits, the matrices, the draft,
 twist and scale, the four points of a NURBS surface). The drawings checked hold 20 surfaces of every kind and 10 of the
 sweep and loft options. A surface whose ACIS data have no form in DXF is kept as the file holds it (see below). Lofts
-that hold `cl_loft_spl_sur`, sweeps along a helix, revolved ellipses and lofts to a point are read of AutoCAD 2010 too,
-and written to R2010 and later; a loft of `cl_loft_spl_sur` is not written to R2007 or before, whose drawing AutoCAD
-2021 refuses.
+that hold `cl_loft_spl_sur`, sweeps along a helix, revolved ellipses, and lofts to a point, between guides or with a
+tangent at an end are read of AutoCAD 2010 too, and written to R2010 and later; a loft of `cl_loft_spl_sur` is not written
+to R2007 or before, whose drawing AutoCAD 2021 refuses. A sweep of a helix with a twist, whose data hold a law, is not read
+of AutoCAD 2004 to 2010, and of any version a surface that keeps ACIS text for what it was made from: a REGION, a 3DFACE, a
+SOLID or a TRACE, and a polyline of splines or of 3D points until AutoCAD has read the drawing and saved it again. Each is
+named in `UnreadEntityCounts`. A surface of a helix is written to R2007 and to R2004 as AutoCAD writes it there
+(`helix_int_cur` without its number, `helixintcur` without its axis), word for word.
 
 They are written to a DWG, from a DWG or a DXF. The ACIS data are converted as those of a solid are, so a surface the
-version cannot hold is left out and named in `leftOut`. Of the 20 surfaces of a drawing of AutoCAD 2010, AutoCAD 2000
+version cannot hold is left out and named in `leftOut`, and so is one that keeps a curve or a section as ACIS text, a loft
+from a region among them. Of the 20 surfaces of a drawing of AutoCAD 2010, AutoCAD 2000
 takes 16 (not the two lofts, the revolved spline and one sweep), 2004 and 2007 take 17 (not the two lofts and a sweep),
 and 2010 to 2018 take all; of the drawing of AutoCAD 2018, 2010 leaves out the tapered extrusion, whose taper AutoCAD 2010
 writes as another surface. Each drawing written opens in AutoCAD 2021, `AUDIT` finds 0 errors, and each surface has the

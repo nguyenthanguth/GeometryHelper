@@ -17,7 +17,9 @@ namespace GeometryHelper.UnitTest.Dwg
     /// <remarks>
     /// AutoCAD 2021 made the drawings and then, on copies, its own TransformBy of every entity. surfmove_curves holds them
     /// made from ellipses, an elliptic arc, polylines, a helix, a loft along a path and one to a point; surfmove_arcs from
-    /// arcs, with arcs and ellipses as sweep paths.
+    /// arcs, with arcs and ellipses as sweep paths; surfkinds from splines through fit points with their three choices of
+    /// knots, lofts to a point and between guides, a loft with a region among its sections, revolves that touch their axis
+    /// and a sweep along a whole ellipse.
     /// </remarks>
     public class DwgSurfaceMoveTests
     {
@@ -39,6 +41,38 @@ namespace GeometryHelper.UnitTest.Dwg
             }
 
             AssertAsIn(Key(name, turn, release), Text(db), surfaces.Select(s => s.Handle), 1e-6);
+        }
+
+        [Theory]
+        [InlineData("mirror")]
+        [InlineData("scale")]
+        public void ASurfaceOfAFitSpline_OfGuides_OrAlongAWholeEllipse_KeepsWhatAutoCadKeeps(string turn)
+        {
+            // The tangents of a spline fitted with chord knots keep their length under a scale, those with the root of the
+            // chord take its root and those with uniform knots the whole of it; the guides of a loft mirror as its sections
+            // do and not as the path of a sweep. Scaled along, the tangents made AutoCAD's body after a change of Height
+            // 17 312 mm2 for the 15 732 mm2 of its own.
+            DxfDatabase db = Open("surfkinds", "AC1032");
+            List<DxfUnknownEntity> surfaces = Built(db);
+            var moved = new List<string>();
+            var refused = new List<string>();
+
+            foreach (DxfUnknownEntity surface in surfaces)
+            {
+                try
+                {
+                    surface.TransformBy(Turn(turn));
+                    moved.Add(surface.Handle);
+                }
+                catch (NotSupportedException)
+                {
+                    refused.Add(surface.Handle);
+                }
+            }
+
+            Assert.Equal("158", string.Join(",", refused)); // the loft that keeps a region as ACIS text
+            Assert.Equal(11, moved.Count);
+            AssertAsIn(Key("surfkinds", turn, "AC1032"), Text(db), moved, 1e-6);
         }
 
         [Fact]
@@ -387,6 +421,97 @@ namespace GeometryHelper.UnitTest.Dwg
             }
         }
 
+        [Theory]
+        [InlineData("surfaces_AC1018")]
+        [InlineData("surfaces_AC1024")]
+        [InlineData("surfaces_AC1032")]
+        public void AnAssociativeSurfaceScaled_ScalesTheLengthsOfItsAction(string name)
+        {
+            // An extrusion of 20 and an offset of 15, both associative. With its action still at 20, the extrusion scaled by
+            // 2.5 went back to it at the next change of its curve, where AutoCAD 2021's own had 50.
+            DxfDatabase db = DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key(name)));
+            Assert.Equal(new[] { 15.0, 20.0 }, Lengths(db));
+
+            foreach (DxfUnknownEntity surface in Surfaces(db))
+            {
+                surface.TransformBy(Turn("turn3"));
+            }
+
+            Assert.Equal(new[] { 15.0, 20.0 }, Lengths(db));
+
+            foreach (DxfUnknownEntity surface in Surfaces(db))
+            {
+                surface.TransformBy(Turn("scale"));
+            }
+
+            Assert.Equal(new[] { 37.5, 50.0 }, Lengths(db));
+        }
+
+        [Theory]
+        [InlineData("surfaces_AC1018", "AC1018")]
+        [InlineData("surfaces_AC1024", "AC1024")]
+        [InlineData("surfaces_AC1032", "AC1032")]
+        public void AnAssociativeSurfaceOfADwgScaled_ScalesTheLengthsOfTheActionKeptUnread(string name, string version)
+        {
+            // A DWG keeps the actions of its surfaces as their bits.
+            DxfDatabase db = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg(name)));
+            object before = db.UnreadState;
+            Assert.Equal(new[] { 1, 1, 0, 0 }, Kept(db, 15.0, 20.0, 37.5, 50.0));
+
+            foreach (DxfUnknownEntity surface in Surfaces(db))
+            {
+                surface.TransformBy(Turn("scale"));
+            }
+
+            DxfDatabase read = DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, version, out _)));
+            Assert.Equal(new[] { 0, 0, 1, 1 }, Kept(read, 15.0, 20.0, 37.5, 50.0));
+
+            // An undo gives back what was kept before, which is not changed in place.
+            db.UnreadState = before;
+            Assert.Equal(new[] { 1, 1, 0, 0 }, Kept(db, 15.0, 20.0, 37.5, 50.0));
+        }
+
+        private static List<DxfUnknownEntity> Surfaces(DxfDatabase db) =>
+            db
+                .ModelSpace.OfType<DxfUnknownEntity>()
+                .Where(u => u.DxfName.EndsWith("SURFACE", StringComparison.Ordinal))
+                .ToList();
+
+        // The distance of an offset and the height of an extrusion that the actions of a drawing hold.
+        private static double[] Lengths(DxfDatabase db)
+        {
+            var found = new List<double>();
+
+            foreach (DwgAnswerKey.Record record in DwgAnswerKey.Parse(Text(db)))
+            {
+                for (int i = 0; i + 3 < record.Groups.Count; i++)
+                {
+                    if (record.Groups[i].Value == "OffsetDistance" || record.Groups[i].Value == "ExtrusionHeight")
+                    {
+                        found.Add(double.Parse(record.Groups[i + 3].Value, CultureInfo.InvariantCulture));
+                    }
+                }
+            }
+
+            return found.OrderBy(x => x).ToArray();
+        }
+
+        // A real of DWG: 00 and its 64 bits.
+        private static bool IsReal(DwgBitReader data, double number) => data.Bits2() == 0 && data.RawDouble() == number;
+
+        // How many of the actions and bodies kept unread hold each number among their data.
+        private static int[] Kept(DxfDatabase db, params double[] numbers) =>
+            numbers
+                .Select(number =>
+                    db.File.RawObjects.Count(raw =>
+                        (raw.Name == "ACDBASSOCACTION" || raw.Name.EndsWith("ACTIONBODY", StringComparison.Ordinal))
+                        && Enumerable
+                            .Range(raw.DataAt, Math.Max(0, raw.DataBits - 65))
+                            .Any(at => IsReal(new DwgBitReader(raw.Bytes, at, raw.DataAt + raw.DataBits), number))
+                    )
+                )
+                .ToArray();
+
         // The surfaces of two drawings one for one in their order, whatever their handles.
         private static void AssertInOrder(byte[] expected, byte[] actual, double tolerance)
         {
@@ -597,8 +722,10 @@ namespace GeometryHelper.UnitTest.Dwg
                 case 27: // a point
                     Point();
                     Double();
-                    Point();
-                    Double();
+                    // The normal and the angle of its marker show nowhere, and AutoCAD turns them for some points and not
+                    // for others.
+                    from.Point3();
+                    from.BitDouble();
                     break;
                 case 35: // an ellipse
                     Point();

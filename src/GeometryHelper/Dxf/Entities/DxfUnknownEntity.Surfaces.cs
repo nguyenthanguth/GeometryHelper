@@ -240,6 +240,8 @@ namespace GeometryHelper.Dxf
                 end++;
             }
 
+            // Under 91 a loft has its guides, which move as its cross sections do.
+            bool path = code == 91 && DxfName == "SWEPTSURFACE";
             var run = new List<KeyValuePair<int, string>>();
 
             for (int i = at + 2; i < end; i++)
@@ -249,7 +251,7 @@ namespace GeometryHelper.Dxf
 
             byte[] data = DwgEmbeddedCurve.Bytes(run, 0, run.Count)
                 ?? throw NotMovedSurface("the data of a curve it was made from are not hexadecimal");
-            byte[] moved = DwgEmbeddedCurve.Moved(code, type, data, bits, RegionVersionSupports2013(), by)
+            byte[] moved = DwgEmbeddedCurve.Moved(path, type, data, bits, RegionVersionSupports2013(), by)
                 ?? throw NotMovedSurface(
                     "it keeps a curve of a kind (" + type + ") whose data the library does not read"
                 );

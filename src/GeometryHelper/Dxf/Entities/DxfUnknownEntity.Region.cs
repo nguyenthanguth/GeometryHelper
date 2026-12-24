@@ -487,6 +487,14 @@ namespace GeometryHelper.Dxf
             {
                 WriteSurfaceData(data, built);
             }
+
+            double scale = new DwgEmbeddedCurve.Similarity(transform).Scale;
+
+            // A turn scales by 1 but for its rounding.
+            if (IsResident && Math.Abs(scale - 1.0) > 1E-12 && DxfName.EndsWith("SURFACE", StringComparison.Ordinal))
+            {
+                Item.File.ScaleSurfaceAction(Item, scale);
+            }
         }
 
         private NotSupportedException NotMoved() =>

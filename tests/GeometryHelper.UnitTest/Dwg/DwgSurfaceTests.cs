@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -222,18 +223,13 @@ namespace GeometryHelper.UnitTest.Dwg
         [Theory]
         [InlineData("surfaces_AC1024")]
         [InlineData("surfaceoptions_AC1024")]
+        [InlineData("surfkinds_none_AC1024")]
         public void TheSatOfR2010_GoesToSabAndBackAsItWas(string name)
         {
             AcisFormat form = AcisFormat.For("AC1024");
 
             foreach (List<string> lines in SatOf(DwgAnswerKey.Key(name)))
             {
-                // The lofts of draft angles and guides (cl_loft_spl_sur and what refers to it) are not in the grammar of SAT.
-                if (name == "surfaceoptions_AC1024" && lines.Exists(l => l.Contains("loft_spl_sur")))
-                {
-                    continue;
-                }
-
                 byte[] sab = DwgSat.ToSab(lines, form, null);
                 Assert.NotNull(sab);
                 string sat = DwgSat.ToSat(sab);
@@ -324,6 +320,133 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Contains(target.CopyWarnings, w => w.Contains("PLANESURFACE") && w.Contains("SWEPTSURFACE"));
         }
 
+        [Theory]
+        [InlineData("AC1032", "AC1032")]
+        [InlineData("AC1024", "AC1024")]
+        [InlineData("AC1024", "AC1027")]
+        public void LoftsToAPointOrBetweenGuides_AndRevolvesThatTouchTheirAxis_AreWrittenAndReadAgain(
+            string from,
+            string version
+        )
+        {
+            // R2010 kept the lofts to a point, between guides and along a path and the revolves touching their axis unread.
+            // The one surface left out has a region among its sections, kept as ACIS text: DWG would hold it without it.
+            byte[] dxf = DwgAnswerKey.Key("surfkinds_none_" + from);
+            DxfDatabase db = DxfDatabase.Open(new MemoryStream(dxf));
+
+            byte[] dwg = DwgWriter.ToDwg(db, version, out IDictionary<string, int> leftOut);
+
+            Assert.Equal(
+                "LOFTEDSURFACE 1",
+                string.Join(", ", leftOut.Where(p => IsSurface(p.Key)).Select(p => p.Key + " " + p.Value))
+            );
+            Assert.Empty(DwgReader.Open(new MemoryStream(dwg)).UnreadEntityCounts);
+            Assert.Equal(11, Surfaces(dwg).Count);
+
+            if (from == version)
+            {
+                DwgAnswerKey.Result result = DwgAnswerKey.Compare(dxf, DwgReader.ToDxf(dwg));
+                Assert.DoesNotContain(result.Differences, d =>
+                    d.Contains("SURFACE") && !d.Contains(": the key has 1071=") && !d.Contains("92=")
+                );
+            }
+        }
+
+        [Fact]
+        public void ASurfaceLeftOutOfAnEarlierVersion_IsCountedOnce()
+        {
+            // The splines fitted with the root of the chord and with uniform knots have no place in the data of R2010, and
+            // each of the two was named in the warning as two.
+            DxfDatabase db = DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key("surfkinds_none_AC1032")));
+            var saved = new MemoryStream();
+
+            IReadOnlyList<string> warnings = db.Save(saved, "AC1024");
+
+            Assert.Contains(warnings, w => w.Contains("EXTRUDEDSURFACE 2"));
+        }
+
+        [Theory]
+        [InlineData("AC1024", "AC1021")]
+        [InlineData("AC1024", "AC1018")]
+        [InlineData("AC1021", "AC1024")]
+        [InlineData("AC1018", "AC1024")]
+        public void AnExtrudedHelix_HasTheHelixOfTheVersionItGoesTo(string from, string to)
+        {
+            // AutoCAD 2021 writes the number 22600 after the name of a helix from R2010 on, and up to R2004 another name and
+            // neither its axis nor the sides it has none of. With R2010's helix in it, it refused the whole file of R2007 or
+            // R2004 (ErrorStatus 53). The axis coming up from R2004 is made of the rise, in its last digits another.
+            DxfDatabase db = DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key("surfhelix_" + from)));
+            var saved = new MemoryStream();
+            db.Save(saved, to);
+            byte[] dwg = DwgWriter.ToDwg(db, to, out IDictionary<string, int> leftOut);
+            List<string> wanted = Assert.Single(SatOf(DwgAnswerKey.Key("surfhelix_" + to)));
+
+            Assert.DoesNotContain(leftOut.Keys, k => IsSurface(k));
+            AssertSameWords(wanted, Assert.Single(SatOf(saved.ToArray())));
+            AssertSameWords(wanted, Assert.Single(SatOf(DwgReader.ToDxf(dwg))));
+        }
+
+        [Theory]
+        [InlineData(3, true)]
+        [InlineData(20, true)]
+        [InlineData(20000, false)]
+        public void CurvesOnSurfacesOfCurves_AreReadSoDeep_AndTheRestLeft(int levels, bool read)
+        {
+            // Each curve lies on a surface that is swept along the next. A text of a thousand levels, of 100 kB, ended the
+            // program with its stack full, which no caller can catch.
+            List<string> lines = Assert.Single(SatOf(DwgAnswerKey.Key("surfhelix_AC1024")));
+            int from = lines.FindLastIndex(l => l.StartsWith("intcurve-curve", StringComparison.Ordinal));
+            int to = lines.FindIndex(from, l => l.TrimEnd().EndsWith("#", StringComparison.Ordinal));
+            string text = string.Join(" ", lines.GetRange(from, to - from + 1));
+            int open = text.IndexOf('{');
+            int close = text.LastIndexOf('}') + 1;
+            string deep =
+                string.Concat(
+                    Enumerable.Repeat(
+                        "{ exact_int_cur 22600 full nullbs 0 spline forward { cyl_spl_sur 22600 intcurve forward ",
+                        levels
+                    )
+                )
+                + text.Substring(open, close - open)
+                + string.Concat(
+                    Enumerable.Repeat(
+                        " I I 0 0 1 0 0 0 none I I I I OPEN OPEN NON_SINGULAR NON_SINGULAR 0 0 0 0 0 0 F } I I I I "
+                            + "null_surface nullbs nullbs I I 0 0 0 0 I I UNEXTENDED UNEXTENDED }",
+                        levels
+                    )
+                );
+            lines.RemoveRange(from, to - from + 1);
+            lines.Insert(from, text.Substring(0, open) + deep + text.Substring(close));
+
+            byte[] sab = DwgSat.ToSab(lines, AcisFormat.For("AC1024"), null);
+
+            Assert.Equal(read, sab != null);
+            Assert.Equal(read, sab != null && DwgSat.ToSat(sab) != null);
+        }
+
+        // Two texts the same word for word, their numbers but for the last digits.
+        private static void AssertSameWords(List<string> wanted, List<string> made)
+        {
+            string[] a = string.Join(" ", wanted).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            string[] b = string.Join(" ", made).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal(a.Length, b.Length);
+
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (
+                    double.TryParse(a[i], NumberStyles.Float, CultureInfo.InvariantCulture, out double x)
+                    && double.TryParse(b[i], NumberStyles.Float, CultureInfo.InvariantCulture, out double y)
+                )
+                {
+                    Assert.Equal(x, y, 1E-13);
+                }
+                else
+                {
+                    Assert.Equal(a[i], b[i]);
+                }
+            }
+        }
+
         [Fact]
         public void ALoftOfTwoPaths_IsNamedAndNotWritten()
         {
@@ -373,6 +496,12 @@ namespace GeometryHelper.UnitTest.Dwg
                             lines.Add(DxfUnknownEntity.Plain(line));
                             line = string.Empty;
                         }
+                    }
+                    else if (lines.Count > 0)
+                    {
+                        // A loft with a region among its sections has the text of the region after its own.
+                        yield return lines;
+                        lines = new List<string>();
                     }
                 }
 
