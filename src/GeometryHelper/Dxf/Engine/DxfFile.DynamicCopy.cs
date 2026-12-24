@@ -109,7 +109,8 @@ namespace GeometryHelper.Dxf
         /// Copies what makes the dynamic blocks of another drawing dynamic into this one, after <c>DxfDatabase.Insert</c> or
         /// <c>WblockCloneObjects</c> copied its entities and blocks (<paramref name="copies"/>), as AutoCAD's insert keeps it:
         /// the extended data of each dynamic block copied (its true name, GUID and tags) and the entries ACAD_ENHANCEDBLOCK (the
-        /// evaluation graph with its nodes) and AcDbDynamicBlockRoundTripPurgePreventer of its extension dictionary; the
+        /// evaluation graph with its nodes) and AcDbDynamicBlockRoundTripPurgePreventer of its extension dictionary, with
+        /// ACAD_ASSOCNETWORK where it holds constraints alone (<see cref="DxfBlockConstraints.Adopt"/>); the
         /// extended data AcDbBlockRepBTag and the entry AcDbBlockRepresentation of each copy of an anonymous block that stands
         /// for one; and the entry
         /// AcDbBlockRepresentation (the representation data and the cache of the values) of each INSERT copied that stands for
@@ -271,6 +272,15 @@ namespace GeometryHelper.Dxf
                 }
 
                 string xdictionary = origin.Xdictionary(block.Item);
+                string[] entries = definition ? DefinitionEntries : RepresentationEntries;
+
+                if (
+                    NetworkHeld(origin, origin.ObjectItem(xdictionary)) is DxfItem held
+                    && DxfBlockConstraints.HoldsConstraintsOnly(origin, held)
+                )
+                {
+                    entries = entries.Append(DxfConstraintSheet.Entry).ToArray();
+                }
 
                 foreach (string name in names)
                 {
@@ -281,7 +291,7 @@ namespace GeometryHelper.Dxf
                         here.WriteXData(data, false);
                     }
 
-                    Plan(origin, xdictionary, here.Item, definition ? DefinitionEntries : RepresentationEntries, units);
+                    Plan(origin, xdictionary, here.Item, entries, units);
                 }
             }
 
@@ -314,6 +324,19 @@ namespace GeometryHelper.Dxf
 
             int written = WriteUnits(origin, copies, records, units, out int nulled);
 
+            // The constraints of each block are one of the networks this drawing's own lists, and what they hold names them.
+            foreach (Unit unit in units)
+            {
+                if (
+                    NetworkHeld(origin, unit.Root) is DxfItem network
+                    && TryHex(network.Handle, out ulong was)
+                    && unit.Made.TryGetValue(was, out string made)
+                )
+                {
+                    DxfBlockConstraints.Adopt(this, ObjectItem(made));
+                }
+            }
+
             GeometryHelperLog.Info(
                 "DxfFile: "
                     + dynamic.Count.ToString(CultureInfo.InvariantCulture)
@@ -329,6 +352,21 @@ namespace GeometryHelper.Dxf
                         + nulled.ToString(CultureInfo.InvariantCulture)
                         + " handles of the dynamic blocks' objects copied named nothing copied nor of a name here, and are null."
                 );
+            }
+        }
+
+        /// <summary>The network of constraints an extension dictionary holds; null where it holds none.</summary>
+        private static DxfItem NetworkHeld(DxfFile origin, DxfItem extension)
+        {
+            return Held(Held(extension, "DICTIONARY"), "ACDBASSOCNETWORK");
+
+            DxfItem Held(DxfItem dictionary, string type)
+            {
+                DxfItem held =
+                    dictionary == null || dictionary.Type != "DICTIONARY"
+                        ? null
+                        : origin.ObjectItem(origin.Entry(origin.RecordAt(dictionary, 0), DxfConstraintSheet.Entry));
+                return held?.Type == type ? held : null;
             }
         }
 

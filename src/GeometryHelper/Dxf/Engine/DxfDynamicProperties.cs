@@ -99,11 +99,9 @@ namespace GeometryHelper.Dxf
                     case "BLOCKHORIZONTALCONSTRAINTPARAMETER":
                     case "BLOCKVERTICALCONSTRAINTPARAMETER":
                     case "BLOCKRADIALCONSTRAINTPARAMETER":
-                        Constraint(node.Type, groups, cache, scale, properties);
-                        Bind(properties, before, insert, id);
-                        break;
                     case "BLOCKALIGNEDCONSTRAINTPARAMETER":
                         Constraint(node.Type, groups, cache, scale, properties);
+                        Bind(properties, before, insert, id);
                         break;
                     case "BLOCKLINEARPARAMETER":
                         Linear(groups, cache, scale, properties);
@@ -580,7 +578,7 @@ namespace GeometryHelper.Dxf
         /// between its two points along x of a horizontal one, along y of a vertical one, and straight of an aligned or a radial
         /// one, as AutoCAD 2021 read Width and Height of its Fluorescent sample (plugin D26); of no allowed value, as AutoCAD
         /// read them. A horizontal, a vertical or a radial one is set by solving the block's constraints
-        /// (<see cref="DxfBlockConstraints"/>, plugin D27); an aligned one is not set, as no sample showed its working.
+        /// (<see cref="DxfBlockConstraints"/>, plugin D27), and an aligned one as AutoCAD 2021 set a block it wrote itself.
         /// </summary>
         private static void Constraint(
             string type,

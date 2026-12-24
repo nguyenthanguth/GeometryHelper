@@ -494,9 +494,10 @@ namespace GeometryHelper.Dwg
                     {
                         H(5, DwgRecord.Hex(Take(groups, ref at, 340, "0")));
                         H(5, DwgRecord.Hex(Take(groups, ref at, 340, "0")));
-                        _data.RawChar(Whole(groups, ref at, 280));
+                        int directed = Whole(groups, ref at, 280);
+                        _data.RawChar(directed);
 
-                        if (kind == "AcDistanceConstraint")
+                        if (kind == "AcDistanceConstraint" && directed != 0)
                         {
                             _data.Point3(Point(groups, ref at, 10));
                         }
@@ -563,6 +564,19 @@ namespace GeometryHelper.Dwg
 
                     foreach (int code in DxfConstraintNodes.FieldCodes(node.Kind, true))
                     {
+                        if (
+                            node.Fields.Count > 0
+                            && DxfConstraintNodes.Ends(
+                                node.Kind,
+                                code,
+                                node.Fields[node.Fields.Count - 1].Key,
+                                node.Fields[node.Fields.Count - 1].Value
+                            )
+                        )
+                        {
+                            break;
+                        }
+
                         node.Fields.Add(new KeyValuePair<int, string>(code, Take(groups, ref at, code, "0")));
                     }
                 }

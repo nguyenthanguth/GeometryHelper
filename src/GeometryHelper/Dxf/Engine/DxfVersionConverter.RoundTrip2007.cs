@@ -42,7 +42,8 @@ namespace GeometryHelper.Dxf
                 }
 
                 // R2000 and R2004 are given the record in model space and the paper spaces, where the associations of a
-                // drawing are; those of a dynamic block's definition are not saved there.
+                // drawing are; those of a dynamic block's definition are not saved in a DWG there. A DXF keeps them, and
+                // AutoCAD 2021 the record with them: without it the block's property changed and its polyline did not.
                 bool ofALayout = name == "ENTITIES";
 
                 foreach (Record record in section.Records)
@@ -59,7 +60,7 @@ namespace GeometryHelper.Dxf
                         string block = record.Groups.Find(g => g.Code == 2).Value ?? string.Empty;
                         ofALayout = block.Trim().StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase);
                     }
-                    else if (earlier && !ofALayout)
+                    else if (earlier && !ofALayout && _forDwg)
                     {
                         continue;
                     }

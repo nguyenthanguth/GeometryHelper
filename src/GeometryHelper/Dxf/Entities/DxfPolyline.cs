@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
@@ -1428,6 +1429,86 @@ namespace GeometryHelper.Dxf
         {
             constantWidth = GetDouble(43, 0.0);
             return Vertices();
+        }
+
+        /// <summary>
+        /// The identifiers (91) of the vertices, by which a constraint names them; nought for a vertex with none. A drawing
+        /// older than R2010 keeps them in the round trip record of the polyline's extension dictionary, as the count of the
+        /// whole numbers and then each.
+        /// </summary>
+        internal int[] VertexIds()
+        {
+            List<List<KeyValuePair<int, string>>> vertices = Read();
+            var ids = new int[vertices.Count];
+
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int.TryParse(Text(vertices[i], 91), NumberStyles.Integer, CultureInfo.InvariantCulture, out ids[i]);
+            }
+
+            if (
+                Array.TrueForAll(ids, id => id == 0)
+                && DxfDynamicProperties.Entry(ExtensionDictionary, "ACAD_XREC_ROUNDTRIP")?.Item is DxfItem kept
+                && kept.Groups.Any(g => g.TypeCode == 102 && g.Value?.Trim() == "VERTEXIDENTIFIER")
+            )
+            {
+                string hex = string.Concat(kept.Groups.Where(g => g.TypeCode == 310).Select(g => g.Value.Trim()));
+
+                for (int i = 0; i < ids.Length && 8 * (i + 2) <= hex.Length; i++)
+                {
+                    // Four bytes, the lowest first.
+                    for (int at = 3; at >= 0; at--)
+                    {
+                        int.TryParse(
+                            hex.Substring(8 * (i + 1) + 2 * at, 2),
+                            NumberStyles.HexNumber,
+                            CultureInfo.InvariantCulture,
+                            out int one
+                        );
+                        ids[i] = (ids[i] << 8) | one;
+                    }
+                }
+            }
+
+            return ids;
+        }
+
+        /// <summary>
+        /// The identifiers of the vertices, each vertex that has none, or another's, given one above the highest, as AutoCAD
+        /// numbers the vertices of a polyline a constraint is put on.
+        /// </summary>
+        internal int[] IdentifyVertices()
+        {
+            int[] ids = VertexIds();
+            int last = 0;
+            Array.ForEach(ids, id => last = Math.Max(last, id));
+            var taken = new HashSet<int>();
+            List<List<KeyValuePair<int, string>>> vertices = null;
+
+            for (int i = 0; i < ids.Length; i++)
+            {
+                if (ids[i] > 0 && taken.Add(ids[i]))
+                {
+                    continue;
+                }
+
+                ids[i] = ++last;
+                taken.Add(ids[i]);
+                vertices = vertices ?? Vertices();
+                vertices[i].RemoveAll(g => g.Key == 91);
+                vertices[i]
+                    .Insert(
+                        Math.Min(2, vertices[i].Count),
+                        new KeyValuePair<int, string>(91, ids[i].ToString(CultureInfo.InvariantCulture))
+                    );
+            }
+
+            if (vertices != null)
+            {
+                Write(vertices);
+            }
+
+            return ids;
         }
 
         /// <summary>
