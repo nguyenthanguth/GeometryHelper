@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -16,14 +17,19 @@ namespace GeometryHelper.Dxf
     /// Newton's method from the block's own geometry, as AutoCAD 2021 solved its Dynamic Blocks samples once
     /// <c>AssocManager.EvaluateTopLevelNetwork</c> ran (plugin D27): its Fluorescent, Window and Channel to 1E-12 at 18 values
     /// set. Geometry the constraints leave free keeps the base point of each constraint parameter set where it is along its
-    /// distance, as AutoCAD 2021 kept the left side of its Door Elevation at a new Width where the least change would move both
-    /// sides; what is still free is held where the block has it, the radii and the arcs' ends first where all at once cannot
-    /// be met, as it kept the fillets of its Hex Head Bolt whole (plugin D27b). A group of R2018 (AC1032) is read as one of
+    /// distance, and whole where that can be, as AutoCAD 2021 kept the left side of its Door Elevation at a new Width where the
+    /// least change would move both sides; values that move each other's base points are set one after the other, the one
+    /// being set last; what is still free is held where the block has it, the radii and the arcs' ends first where all at once cannot
+    /// be met, as it kept the fillets of its Hex Head Bolt whole (plugin D27b), and a line that is then moved at one end only, or turned,
+    /// is refused, as AutoCAD 2021 follows no rule known there. A group of R2018 (AC1032) is read as one of
     /// R2010, and a copy of the network is written into an anonymous block standing for the block (DxfBlockConstraints.Network).
     /// </summary>
     internal sealed partial class DxfBlockConstraints
     {
         private const double Turn = 2.0 * Math.PI;
+
+        /// <summary>How far geometry goes before it counts as moved.</summary>
+        private const double Moved = 1E-7;
 
         // The nodes of every group by their group's handle and id, the geometry of unknowns in the order read, the constraints
         // in the order read, and the variables in the order of the network.
@@ -107,10 +113,36 @@ namespace GeometryHelper.Dxf
                 ReadGroup(group);
             }
 
+            // What was tied to an entity erased since is gone with it, as AutoCAD 2021 set the Width of a plate whose hole, held by
+            // two parameters of its own, was erased.
+            bool Gone(Node node) =>
+                node != null
+                && (
+                    node.Kind == Kind.Point
+                        ? Gone(node.Owner)
+                        : node.Dependency != null && node.Dependency != "0" && EntityOf(node) == null
+                );
+            _rules.RemoveAll(r => r.Links.Exists(Gone));
+            _shapes.RemoveAll(Gone);
+
             foreach (Rule rule in _rules)
             {
                 Tie(rule);
             }
+        }
+
+        /// <summary>The entity a geometry of a constraint group is tied to, by its dependency; null where it is of none, or that is erased.</summary>
+        private DxfItem EntityOf(Node shape)
+        {
+            DxfItem dependency = shape?.Dependency == null ? null : _file.ObjectItem(shape.Dependency);
+            string entity =
+                dependency == null
+                    ? null
+                    : DxfDynamicProperties
+                        .Text(DxfDynamicProperties.Section(dependency.Groups, "AcDbAssocDependency"), 330)
+                        ?.Trim();
+            DxfItem item = string.IsNullOrEmpty(entity) ? null : _file.Database.ItemByHandle(entity);
+            return item == null || item.IsRemoved ? null : item;
         }
 
         private void Refuse(string why)
@@ -647,19 +679,23 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Whether the constraints fix the distance between two points of a group already, along a direction or straight (null):
+        /// Whether the constraints fix the distance between two points of a group already, each a kind of point (0 a start, 1 an
+        /// end, 2 a middle, 3 a centre) of a node of geometry, along a direction or straight (null):
         /// whether no way to move the geometry that meets them, from where the block has it, changes it.
         /// </summary>
-        internal bool Determines(string group, int first, int second, double[] along)
+        internal bool Determines(string group, int first, int firstPoint, int second, int secondPoint, double[] along)
         {
             if (
                 Refusal != null
-                || !_nodes.TryGetValue(group + ":" + first.ToString(CultureInfo.InvariantCulture), out Node a)
-                || !_nodes.TryGetValue(group + ":" + second.ToString(CultureInfo.InvariantCulture), out Node b)
+                || !_nodes.TryGetValue(group + ":" + first.ToString(CultureInfo.InvariantCulture), out Node from)
+                || !_nodes.TryGetValue(group + ":" + second.ToString(CultureInfo.InvariantCulture), out Node to)
             )
             {
                 return false;
             }
+
+            var a = new Node { Owner = from, PointType = firstPoint };
+            var b = new Node { Owner = to, PointType = secondPoint };
 
             double[] start = _start.ToArray();
             Dictionary<string, double> values = Values(
@@ -667,54 +703,80 @@ namespace GeometryHelper.Dxf
             );
             List<Func<double[], double>> residuals = Residuals(start, values, values);
 
-            if (residuals.Count == 0)
-            {
-                return false;
-            }
-
-            Decomposition plain = Decompose(Jacobian(residuals, start), residuals.Count);
-            var distance = new List<Func<double[], double>>
-            {
+            double[] gradient = Gradient(
                 along == null
                     ? x => Length(Point(a, x), Point(b, x))
                     : (Func<double[], double>)(x => Dot(Minus(Point(b, x), Point(a, x)), along)),
-            };
-            double[][] gradient = Jacobian(distance, start);
-            double size = 0.0;
-            double weight = 0.0;
+                start
+            );
+            return FixedBy(residuals, start, gradient);
+        }
 
-            for (int j = 0; j < start.Length; j++)
-            {
-                size += gradient[j][0] * gradient[j][0];
-            }
+        /// <summary>
+        /// Whether the equations leave no way to move the unknowns along a gradient. Only the equations joined to the unknowns it
+        /// takes, by the unknowns they share, are looked at, as no other changes that: with all of them 200 level lines of a
+        /// block took 31 s to be given a length each, and 7 s so.
+        /// </summary>
+        private static bool FixedBy(List<Func<double[], double>> residuals, double[] x, double[] gradient)
+        {
+            var rows = new Dictionary<int, double[]>();
+            var reached = new List<int>();
+            var seen = new HashSet<int>();
+            Reach(gradient);
 
-            for (int k = 0; k < plain.Singular.Length; k++)
+            for (int at = 0; at < reached.Count; at++)
             {
-                if (!(plain.Singular[k] > 1E-8 * plain.Largest))
+                double[] probe = (double[])x.Clone();
+                double h = 1E-5 * Math.Max(1.0, Math.Abs(x[reached[at]]));
+                probe[reached[at]] += h;
+                double[] up = Evaluate(residuals, probe);
+                probe[reached[at]] = x[reached[at]] - h;
+                double[] down = Evaluate(residuals, probe);
+
+                for (int i = 0; i < residuals.Count; i++)
                 {
-                    double part = 0.0;
-
-                    for (int j = 0; j < start.Length; j++)
+                    if (up[i] != down[i] && !rows.ContainsKey(i))
                     {
-                        part += gradient[j][0] * plain.Right[k][j];
+                        Reach(rows[i] = Gradient(residuals[i], x));
                     }
-
-                    weight += part * part;
                 }
             }
 
-            return size > 0.0 && Math.Sqrt(weight / size) <= 1E-6;
+            List<int> order = rows.Keys.OrderBy(i => i).ToList();
+            reached.Sort();
+            return order.Count > 0
+                && !Decompose(
+                        reached.ConvertAll(j => order.ConvertAll(i => rows[i][j]).ToArray()).ToArray(),
+                        order.Count
+                    )
+                    .Frees(reached.ConvertAll(j => gradient[j]).ToArray());
+
+            void Reach(double[] by)
+            {
+                for (int j = 0; j < by.Length; j++)
+                {
+                    if (by[j] != 0.0 && seen.Add(j))
+                    {
+                        reached.Add(j);
+                    }
+                }
+            }
         }
 
         /// <summary>
         /// Solves the constraints at the values of the variables given, by name (letters of either case the same), the others
         /// at the values the network keeps, those of an expression worked out from it: null where no dimensional constraint
         /// then measures other than at the block's own values, else the geometry solved; the base point of each parameter whose
-        /// distance changes, by its variable's name (<paramref name="bases"/>), kept as <see cref="DxfBlockConstraints"/> says.
+        /// distance changes, by its variable's name (<paramref name="bases"/>), kept as <see cref="DxfBlockConstraints"/> says;
+        /// the variable set last (<paramref name="last"/>) worked after the others where the order tells.
         /// </summary>
         /// <exception cref="NotSupportedException">Thrown when the constraints hold a node the library does not work out, an
         /// expression it does not evaluate, or cannot be met at the values.</exception>
-        internal Solution Solve(IDictionary<string, double> given, IDictionary<string, GeoPoint3> bases)
+        internal Solution Solve(
+            IDictionary<string, double> given,
+            IDictionary<string, GeoPoint3> bases,
+            string last = null
+        )
         {
             if (Refusal != null)
             {
@@ -725,43 +787,178 @@ namespace GeometryHelper.Dxf
                 new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
             );
             Dictionary<string, double> after = Values(given);
-            bool changed = false;
 
-            foreach (Rule rule in _rules)
-            {
-                if (rule.Variable != null && !Near(before[rule.Variable.Name], after[rule.Variable.Name]))
-                {
-                    changed = true;
-                }
-            }
-
-            if (!changed)
+            if (!_rules.Exists(rule => Changed(rule, before, after)))
             {
                 return null;
             }
 
             double[] start = _start.ToArray();
+
+            if (!Together(start, before, after, bases))
+            {
+                // One value after the other, as AutoCAD 2021 is given them: each keeps its base point where the ones before
+                // left it, so that two parameters of one chain from bases at its two ends both move it.
+                List<Variable> order = _variables.FindAll(v => given.ContainsKey(v.Name) && !Last(v));
+                List<Variable> ending = _variables.FindAll(v => given.ContainsKey(v.Name) && Last(v));
+                bool Last(Variable v) => string.Equals(v.Name, last, StringComparison.OrdinalIgnoreCase);
+                double[] Ordered(IEnumerable<Variable> variables)
+                {
+                    var so = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                    Dictionary<string, double> was = before;
+                    double[] x = start;
+
+                    foreach (Variable variable in variables)
+                    {
+                        so[variable.Name] = given[variable.Name];
+                        Dictionary<string, double> next = Values(so);
+                        x = _rules.Exists(r => Changed(r, was, next)) ? Step(x, was, next, bases) : x;
+                        was = next;
+                    }
+
+                    return x;
+                }
+
+                double[] solved = Ordered(order.Concat(ending));
+                order.Reverse();
+
+                if (
+                    order.FindAll(v => !Near(before[v.Name], after[v.Name])).Count > 1
+                    && Ordered(order.Concat(ending))
+                        .Zip(solved, (p, q) => Math.Abs(p - q))
+                        .Any(off => off > 1E-6 * Math.Max(1.0, solved.Max(v => Math.Abs(v))))
+                )
+                {
+                    throw new NotSupportedException(
+                        "The values of the parameters of the block "
+                            + _block
+                            + " place its geometry by the order they were set in, which the library does not know: fix one of its points."
+                    );
+                }
+
+                return new Solution(this, solved);
+            }
+
+            return new Solution(this, Step(start, before, after, bases));
+        }
+
+        private static bool Changed(Rule rule, Dictionary<string, double> before, Dictionary<string, double> after) =>
+            rule.Variable != null && !Near(before[rule.Variable.Name], after[rule.Variable.Name]);
+
+        /// <summary>
+        /// Whether the values that change can be set at once: whether what the constraints leave free lets the base points of
+        /// their parameters be kept each apart from the others.
+        /// </summary>
+        private bool Together(
+            double[] start,
+            Dictionary<string, double> before,
+            Dictionary<string, double> after,
+            IDictionary<string, GeoPoint3> bases
+        )
+        {
+            var kept = new List<KeyValuePair<double[], double[]>>();
+            Decomposition plain = null;
+
+            foreach (Rule rule in _rules)
+            {
+                if (!Changed(rule, before, after) || !Based(rule, bases, out Node at))
+                {
+                    continue;
+                }
+
+                double[] place = Point(at, start);
+                Func<double[], double>[] ways = { x => Point(at, x)[0], x => Point(at, x)[1] };
+
+                if (plain == null)
+                {
+                    List<Func<double[], double>> residuals = Residuals(start, before, after);
+                    plain = Decompose(Jacobian(residuals, start), residuals.Count);
+                }
+
+                foreach (Func<double[], double> way in ways)
+                {
+                    double[] free = plain.Free(Gradient(way, start));
+                    double size = Norms(free);
+
+                    if (!(size > 1E-6))
+                    {
+                        continue;
+                    }
+
+                    foreach (KeyValuePair<double[], double[]> other in kept)
+                    {
+                        double part = 0.0;
+
+                        for (int j = 0; j < free.Length; j++)
+                        {
+                            part += free[j] * other.Value[j];
+                        }
+
+                        // Two parameters from the one base point keep it alike.
+                        if (Math.Abs(part) > 1E-6 * size * Norms(other.Value) && Length(place, other.Key) > Moved)
+                        {
+                            return false;
+                        }
+                    }
+
+                    kept.Add(new KeyValuePair<double[], double[]>(place, free));
+                }
+            }
+
+            return true;
+        }
+
+        private static double Norms(double[] vector)
+        {
+            double sum = 0.0;
+            Array.ForEach(vector, v => sum += v * v);
+            return Math.Sqrt(sum);
+        }
+
+        /// <summary>The point of a distance's two that is its parameter's base point, where the block has one of its name.</summary>
+        private bool Based(Rule rule, IDictionary<string, GeoPoint3> bases, out Node at)
+        {
+            at = null;
+
+            if (
+                rule.Dimension == null
+                || rule.Class != "AcDistanceConstraint"
+                || bases == null
+                || !bases.TryGetValue(rule.Variable.Name, out GeoPoint3 basePoint)
+            )
+            {
+                return false;
+            }
+
+            double[] own = _start.ToArray();
+            double[] p = Point(rule.Links[0], own);
+            double[] q = Point(rule.Links[1], own);
+            at =
+                Math.Abs(p[0] - basePoint.X) + Math.Abs(p[1] - basePoint.Y)
+                <= Math.Abs(q[0] - basePoint.X) + Math.Abs(q[1] - basePoint.Y)
+                    ? rule.Links[0]
+                    : rule.Links[1];
+            return true;
+        }
+
+        /// <summary>The geometry at the values after, from where it is at the values before.</summary>
+        private double[] Step(
+            double[] start,
+            Dictionary<string, double> before,
+            Dictionary<string, double> after,
+            IDictionary<string, GeoPoint3> bases
+        )
+        {
             var kept = new List<Func<double[], double>>();
+            var whole = new List<Func<double[], double>>();
+            var turns = new List<Func<double[], double>>();
 
             // The base point of each constraint parameter whose distance changes is kept where it is along the distance, as a
             // linear parameter keeps its own: AutoCAD 2021 kept its Door Elevation's left side at a new Width (plugin D27b).
             foreach (Rule rule in _rules)
             {
-                if (
-                    rule.Dimension != null
-                    && rule.Class == "AcDistanceConstraint"
-                    && bases != null
-                    && bases.TryGetValue(rule.Variable.Name, out GeoPoint3 basePoint)
-                    && !Near(before[rule.Variable.Name], after[rule.Variable.Name])
-                )
+                if (Changed(rule, before, after) && Based(rule, bases, out Node at))
                 {
-                    double[] p = Point(rule.Links[0], start);
-                    double[] q = Point(rule.Links[1], start);
-                    Node at =
-                        Math.Abs(p[0] - basePoint.X) + Math.Abs(p[1] - basePoint.Y)
-                        <= Math.Abs(q[0] - basePoint.X) + Math.Abs(q[1] - basePoint.Y)
-                            ? rule.Links[0]
-                            : rule.Links[1];
                     double[] own = Point(at, start);
                     double[] along = rule.Along;
 
@@ -771,13 +968,18 @@ namespace GeometryHelper.Dxf
                     {
                         Node other = at == rule.Links[0] ? rule.Links[1] : rule.Links[0];
                         double[] way = Minus(Point(other, start), own);
+                        Func<double[], double> turn = x => Sine(Minus(Point(other, x), Point(at, x)), way);
                         kept.Add(x => Point(at, x)[0] - own[0]);
                         kept.Add(x => Point(at, x)[1] - own[1]);
-                        kept.Add(x => Sine(Minus(Point(other, x), Point(at, x)), way));
+                        kept.Add(turn);
+                        turns.Add(turn);
+                        whole.AddRange(kept.GetRange(kept.Count - 3, 3));
                     }
                     else
                     {
                         kept.Add(x => Dot(Minus(Point(at, x), own), along));
+                        whole.Add(kept[kept.Count - 1]);
+                        whole.Add(x => Dot(Minus(Point(at, x), own), new[] { -along[1], along[0] }));
                     }
                 }
             }
@@ -792,51 +994,41 @@ namespace GeometryHelper.Dxf
             if (kept.Count > 0)
             {
                 List<Func<double[], double>> residuals = Residuals(start, before, after);
-                Decomposition plain = decomposed[none] = Decompose(Jacobian(residuals, start), residuals.Count);
-                double[][] gradients = Jacobian(kept, start);
-                var free = new List<Func<double[], double>>();
-
-                for (int i = 0; i < kept.Count; i++)
-                {
-                    double size = 0.0;
-                    double weight = 0.0;
-
-                    for (int j = 0; j < start.Length; j++)
-                    {
-                        size += gradients[j][i] * gradients[j][i];
-                    }
-
-                    for (int k = 0; k < plain.Singular.Length; k++)
-                    {
-                        if (!(plain.Singular[k] > 1E-8 * plain.Largest))
-                        {
-                            double along = 0.0;
-                            double[] vector = plain.Right[k];
-
-                            for (int j = 0; j < start.Length; j++)
-                            {
-                                along += gradients[j][i] * vector[j];
-                            }
-
-                            weight += along * along;
-                        }
-                    }
-
-                    if (size > 0.0 && Math.Sqrt(weight / size) > 1E-6)
-                    {
-                        free.Add(kept[i]);
-                    }
-                }
-
-                kept = free;
+                decomposed[none] = Decompose(Jacobian(residuals, start), residuals.Count);
+                kept = kept.FindAll(equation => decomposed[none].Frees(Gradient(equation, start)));
+                whole = whole.FindAll(equation => decomposed[none].Frees(Gradient(equation, start)));
             }
 
-            // Tried in turn: the base points kept, then not, the free unknowns held all at once, then staged.
+            // Tried in turn: the base points kept whole, as AutoCAD 2021 keeps them, then along their distances alone, then not,
+            // the free unknowns held all at once, then staged.
             bool freed = false;
-            double[] solved = kept.Count > 0 ? Attempt(start, before, after, kept, false, decomposed, out _) : null;
-            solved = solved ?? Attempt(start, before, after, none, false, decomposed, out freed);
-            solved = solved ?? (kept.Count > 0 ? Attempt(start, before, after, kept, true, decomposed, out _) : null);
-            solved = solved ?? Attempt(start, before, after, none, true, decomposed, out _);
+            List<Func<double[], double>> used = whole;
+            double[] solved =
+                whole.Count > kept.Count ? Attempt(start, before, after, whole, false, decomposed, out _) : null;
+
+            if (solved == null && kept.Count > 0)
+            {
+                used = kept;
+                solved = Attempt(start, before, after, kept, false, decomposed, out _);
+            }
+
+            if (solved == null)
+            {
+                used = none;
+                solved = Attempt(start, before, after, none, false, decomposed, out freed);
+            }
+
+            if (solved == null && kept.Count > 0)
+            {
+                used = kept;
+                solved = Attempt(start, before, after, kept, true, decomposed, out _);
+            }
+
+            if (solved == null)
+            {
+                used = none;
+                solved = Attempt(start, before, after, none, true, decomposed, out _);
+            }
 
             if (solved == null)
             {
@@ -870,7 +1062,204 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            return new Solution(this, solved);
+            RefuseUndecided(start, solved, used, turns, decomposed, before, after);
+            return solved;
+        }
+
+        /// <summary>
+        /// Refuses a solution that stretches or turns a line, or moves an arc's end along it, where no constraint says so.
+        /// AutoCAD 2021 stretched such a line in some blocks and carried it whole in others, by no rule its answers show: of 348
+        /// values set on random outlines it drew 102 of the 228 such otherwise than the library would, and 1 of the other 118
+        /// (review of cp1). The radii and the angles of arcs' ends no constraint fixes count as held, as it held them, but for the direction of
+        /// a line.
+        /// </summary>
+        private void RefuseUndecided(
+            double[] start,
+            double[] solved,
+            List<Func<double[], double>> used,
+            List<Func<double[], double>> turns,
+            Dictionary<List<Func<double[], double>>, Decomposition> decomposed,
+            Dictionary<string, double> before,
+            Dictionary<string, double> after
+        )
+        {
+            Decomposition made = decomposed[used];
+
+            Decomposition With(List<Func<double[], double>> extra)
+            {
+                List<Func<double[], double>> residuals = Residuals(start, before, after);
+                residuals.AddRange(extra);
+                return Decompose(Jacobian(residuals, start), residuals.Count);
+            }
+
+            var radii = new List<Func<double[], double>>(used);
+
+            foreach (Node shape in _shapes)
+            {
+                int last =
+                    shape.Kind == Kind.Arc ? 4
+                    : shape.Kind == Kind.Circle ? 2
+                    : 0;
+
+                for (int k = 2; k <= last; k++)
+                {
+                    int unknown = shape.At + k;
+                    var gradient = new double[start.Length];
+                    gradient[unknown] = 1.0;
+
+                    if (!made.Frees(gradient))
+                    {
+                        continue;
+                    }
+
+                    if (Math.Abs(solved[unknown] - start[unknown]) > Moved)
+                    {
+                        throw Undecided(shape);
+                    }
+
+                    radii.Add(x => x[unknown] - start[unknown]);
+                }
+            }
+
+            Decomposition round = radii.Count > used.Count ? With(radii) : made;
+
+            // Without the direction an aligned parameter keeps where nothing gives it one.
+            Decomposition turning = radii.Exists(turns.Contains) ? With(radii.FindAll(e => !turns.Contains(e))) : round;
+
+            foreach (Node shape in _shapes)
+            {
+                if (shape.Kind != Kind.Line && shape.Kind != Kind.Arc)
+                {
+                    continue;
+                }
+
+                double[] a = Place(shape, 0, start);
+                double[] b = Place(shape, 1, start);
+                double[] from = Minus(Place(shape, 0, solved), a);
+                double[] to = Minus(Place(shape, 1, solved), b);
+                double[] by = Minus(to, from);
+
+                if (Norm(by) <= Moved)
+                {
+                    continue;
+                }
+
+                double[] longer = Gradient(x => Dot(Chord(shape, x), by), start);
+                double[] way = Minus(b, a);
+
+                if (
+                    round.Frees(longer) && !Joined(round, start, solved, shape, from, to)
+                    || (Norm(from) > Moved && Norm(to) > Moved && turning != round && turning.Frees(longer))
+                    || (
+                        shape.Kind == Kind.Line
+                        && round != made
+                        && made.Frees(Gradient(x => Sine(Chord(shape, x), way), start))
+                        && !round.Frees(Gradient(x => Sine(Chord(shape, x), way), start))
+                    )
+                )
+                {
+                    throw Undecided(shape);
+                }
+            }
+        }
+
+        private NotSupportedException Undecided(Node shape)
+        {
+            double[] own = _start.ToArray();
+            string At(double[] point) => "(" + Written(point[0]) + ", " + Written(point[1]) + ")";
+            return new NotSupportedException(
+                "The constraints of the block "
+                    + _block
+                    + " do not say what becomes of the "
+                    + (
+                        shape.Kind == Kind.Circle
+                            ? "circle about " + At(Centre(shape, own))
+                            : (shape.Kind == Kind.Arc ? "arc" : "line")
+                                + " from "
+                                + At(Place(shape, 0, own))
+                                + " to "
+                                + At(Place(shape, 1, own))
+                    )
+                    + " at these values, and AutoCAD 2021 follows no rule the library knows there: constrain it too."
+            );
+        }
+
+        /// <summary>
+        /// Whether a stretched line, its ends on other lines but at no corner of them, stays at its other end with geometry that
+        /// stands: whether another line the constraints leave free to stretch ties what stays with it to a point they place, and
+        /// which stays too. AutoCAD 2021 stretched such a line each time, as the walls of its Concrete Pipe sample and 94 of 94
+        /// rails between three plates, and carried it each time where nothing tied it so (review of cp1).
+        /// </summary>
+        private bool Joined(Decomposition made, double[] start, double[] solved, Node shape, double[] from, double[] to)
+        {
+            if (
+                Norm(from) > Moved == Norm(to) > Moved
+                || _rules.Exists(r =>
+                    r.Class == "AcPointCoincidenceConstraint" && r.Links.Exists(point => point.Owner == shape)
+                )
+            )
+            {
+                return false;
+            }
+
+            double[] way = Norm(from) > Moved ? from : to;
+            double[] Pushed(Func<double[], double[]> point) => Gradient(x => Dot(point(x), way), start);
+            double[] push = made.Free(
+                Norm(from) > Moved ? Pushed(x => Place(shape, 1, x)) : Pushed(x => Place(shape, 0, x))
+            );
+
+            return _shapes.Exists(other =>
+            {
+                if (other == shape || other.Kind != Kind.Line)
+                {
+                    return false;
+                }
+
+                double along = 0.0;
+                double[] chord = Pushed(x => Chord(other, x));
+
+                for (int j = 0; j < push.Length; j++)
+                {
+                    along += chord[j] * push[j];
+                }
+
+                return Math.Abs(along) > 1E-6 * Norms(chord) * Norms(push) && (Stands(0) || Stands(1));
+
+                bool Stands(int end) =>
+                    Math.Abs(Dot(Minus(Place(other, end, solved), Place(other, end, start)), way)) <= Moved * Norm(way)
+                    && !made.Frees(Pushed(x => Place(other, end, x)));
+            });
+        }
+
+        /// <summary>Whether a constraint ties one of the entities of the handles given to an entity that is none of them.</summary>
+        internal bool Parts(IEnumerable<string> entities)
+        {
+            var held = new HashSet<string>(entities, StringComparer.OrdinalIgnoreCase);
+            return _rules.Exists(r =>
+            {
+                List<string> tied = r
+                    .Links.ConvertAll(n => EntityOf(n?.Kind == Kind.Point ? n.Owner : n)?.Handle)
+                    .FindAll(h => h != null);
+                return tied.Exists(held.Contains) && !tied.TrueForAll(held.Contains);
+            });
+        }
+
+        /// <summary>The start (0) or the end (1) of a line or an arc.</summary>
+        private static double[] Place(Node shape, int end, double[] x) =>
+            shape.Kind == Kind.Line ? new[] { x[shape.At + 2 * end], x[shape.At + 2 * end + 1] } : End(shape, end, x);
+
+        /// <summary>From the start of a line or an arc to its end.</summary>
+        private static double[] Chord(Node shape, double[] x) => Minus(Place(shape, 1, x), Place(shape, 0, x));
+
+        /// <summary>The start (0) or the end (1) of an arc.</summary>
+        private static double[] End(Node arc, int which, double[] x)
+        {
+            double angle = x[arc.At + 3 + which];
+            return new[]
+            {
+                x[arc.At] + x[arc.At + 2] * Math.Cos(angle),
+                x[arc.At + 1] + x[arc.At + 2] * Math.Sin(angle),
+            };
         }
 
         /// <summary>
@@ -1389,6 +1778,10 @@ namespace GeometryHelper.Dxf
             return jacobian;
         }
 
+        /// <summary>The derivatives of one equation by each unknown.</summary>
+        private static double[] Gradient(Func<double[], double> equation, double[] x) =>
+            Array.ConvertAll(Jacobian(new List<Func<double[], double>> { equation }, x), column => column[0]);
+
         /// <summary>
         /// The singular value decomposition of a matrix of the rows given, its columns given, by one-sided Jacobi rotations of
         /// its columns: the columns left as the left singular vectors times their values, the values and the right singular
@@ -1520,6 +1913,39 @@ namespace GeometryHelper.Dxf
             internal double[][] Right { get; }
 
             internal double Largest { get; }
+
+            /// <summary>The part of a gradient along the null space of the equations: what they leave free of it.</summary>
+            internal double[] Free(double[] gradient)
+            {
+                var free = new double[gradient.Length];
+
+                for (int k = 0; k < Singular.Length; k++)
+                {
+                    if (!(Singular[k] > 1E-8 * Largest))
+                    {
+                        double along = 0.0;
+
+                        for (int j = 0; j < gradient.Length; j++)
+                        {
+                            along += gradient[j] * Right[k][j];
+                        }
+
+                        for (int j = 0; j < gradient.Length; j++)
+                        {
+                            free[j] += along * Right[k][j];
+                        }
+                    }
+                }
+
+                return free;
+            }
+
+            /// <summary>Whether the equations leave what has this gradient free to change.</summary>
+            internal bool Frees(double[] gradient)
+            {
+                double size = Norms(gradient);
+                return size > 0.0 && Norms(Free(gradient)) / size > 1E-6;
+            }
         }
 
         /// <summary>A point: the start (0), the end (1) or the middle (2) of its line, the start, the end or the centre (3) of its arc, the centre of its circle.</summary>
@@ -1546,8 +1972,7 @@ namespace GeometryHelper.Dxf
                 return new[] { x[at], x[at + 1] };
             }
 
-            double angle = point.PointType == 0 ? x[at + 3] : x[at + 4];
-            return new[] { x[at] + x[at + 2] * Math.Cos(angle), x[at + 1] + x[at + 2] * Math.Sin(angle) };
+            return End(owner, point.PointType == 0 ? 0 : 1, x);
         }
 
         private static double[] Centre(Node round, double[] x) => new[] { x[round.At], x[round.At + 1] };
@@ -1864,17 +2289,14 @@ namespace GeometryHelper.Dxf
                         && Whole(part[named + 3], out int to)
                     )
                     {
-                        List<int> ids = DxfDynamicProperties
-                            .Section(own.Item.Groups, "AcDbPolyline")
-                            .FindAll(g => g.TypeCode == 91)
-                            .ConvertAll(g => Whole(g, out int id) ? id : int.MinValue);
-                        int i = ids.IndexOf(from);
-                        int j = ids.IndexOf(to);
+                        int[] ids = own.VertexIds();
+                        int i = Array.IndexOf(ids, from);
+                        int j = Array.IndexOf(ids, to);
 
                         if (
                             i < 0
                             || j < 0
-                            || ids.Count != polyline.NumberOfVertices
+                            || ids.Length != polyline.NumberOfVertices
                             || !(own.Normal.Z > 0.0)
                             || own.Normal.X != 0.0
                             || own.Normal.Y != 0.0
@@ -1898,6 +2320,21 @@ namespace GeometryHelper.Dxf
 
                         if (!writing)
                         {
+                            GeoPoint2 a = own.GetPoint2dAt(i);
+                            GeoPoint2 b = own.GetPoint2dAt(j);
+                            double bulge = own.GetBulgeAt(i);
+                            bool arc = shape.Kind == Kind.Arc;
+                            double[] p = arc ? DxfBlockConstraints.Place(shape, bulge < 0.0 ? 1 : 0, start) : null;
+                            double[] q = arc ? DxfBlockConstraints.Place(shape, bulge < 0.0 ? 0 : 1, start) : null;
+                            Stands(
+                                shape,
+                                j == (i + 1) % ids.Length && arc != (bulge == 0.0),
+                                arc ? new[] { p[0], p[1], q[0], q[1] } : start.Skip(at).Take(4),
+                                a.X,
+                                a.Y,
+                                b.X,
+                                b.Y
+                            );
                             continue;
                         }
 
@@ -1936,9 +2373,35 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            /// <summary>
+            /// Refuses a geometry that is no more where the constraints hold it, as one moved, or a polyline given a vertex, after
+            /// it was constrained: AutoCAD 2021 then left the block as it was, or drew one of its own.
+            /// </summary>
+            private void Stands(Node shape, bool whole, IEnumerable<double> held, params double[] now)
+            {
+                double size = Math.Max(1.0, now.Max(v => Math.Abs(v)));
+
+                if (!whole || held.Zip(now, (a, b) => Math.Abs(a - b)).Any(off => off > 1E-6 * size))
+                {
+                    throw new NotSupportedException(
+                        "The "
+                            + shape.Kind.ToString().ToLowerInvariant()
+                            + " at ("
+                            + string.Join(
+                                ", ",
+                                now.Take(2).Select(v => v.ToString("0.####", CultureInfo.InvariantCulture))
+                            )
+                            + ") of the block "
+                            + _owner._block
+                            + " was changed after it was constrained: its constraints hold it elsewhere."
+                    );
+                }
+            }
+
             private void Place(Node shape, DxfEntity copy, double[] x, bool writing)
             {
                 int at = shape.At;
+                IEnumerable<double> start = _owner._start.Skip(at);
 
                 if (shape.Kind == Kind.Line && copy is DxfLine line)
                 {
@@ -1946,6 +2409,18 @@ namespace GeometryHelper.Dxf
                     {
                         line.StartPoint = new GeoPoint3(x[at], x[at + 1], line.StartPoint.Z);
                         line.EndPoint = new GeoPoint3(x[at + 2], x[at + 3], line.EndPoint.Z);
+                    }
+                    else
+                    {
+                        Stands(
+                            shape,
+                            true,
+                            start,
+                            line.StartPoint.X,
+                            line.StartPoint.Y,
+                            line.EndPoint.X,
+                            line.EndPoint.Y
+                        );
                     }
                 }
                 else if (
@@ -1963,6 +2438,21 @@ namespace GeometryHelper.Dxf
                         arc.StartAngle = Normal(x[at + 3]);
                         arc.EndAngle = Normal(x[at + 4]);
                     }
+                    else
+                    {
+                        double[] from = DxfBlockConstraints.Place(shape, 0, _owner._start.ToArray());
+                        double[] to = DxfBlockConstraints.Place(shape, 1, _owner._start.ToArray());
+                        Stands(
+                            shape,
+                            true,
+                            new[] { from[0], from[1], to[0], to[1] },
+                            arc.StartPoint.X,
+                            arc.StartPoint.Y,
+                            arc.EndPoint.X,
+                            arc.EndPoint.Y
+                        );
+                        Stands(shape, true, start, arc.Center.X, arc.Center.Y, arc.Radius);
+                    }
                 }
                 else if (
                     shape.Kind == Kind.Circle
@@ -1976,6 +2466,10 @@ namespace GeometryHelper.Dxf
                     {
                         circle.Center = new GeoPoint3(x[at], x[at + 1], circle.Center.Z);
                         circle.Radius = x[at + 2];
+                    }
+                    else
+                    {
+                        Stands(shape, true, start, circle.Center.X, circle.Center.Y, circle.Radius);
                     }
                 }
                 else

@@ -14,6 +14,9 @@ namespace GeometryHelper.Dxf
     /// </summary>
     internal sealed class DxfConstraintSheet
     {
+        /// <summary>The entry that holds a network, in the extension dictionary of a block and the drawing's named object dictionary, and in the dictionary there.</summary>
+        internal const string Entry = "ACAD_ASSOCNETWORK";
+
         private const string Action = "AcDbAssocAction";
 
         private readonly DxfFile _file;
@@ -38,10 +41,11 @@ namespace GeometryHelper.Dxf
             internal readonly List<KeyValuePair<int, string>> Fields = new List<KeyValuePair<int, string>>();
         }
 
-        private DxfConstraintSheet(DxfBlockTableRecord block)
+        private DxfConstraintSheet(DxfFile file, DxfBlockTableRecord block)
         {
             _block = block;
-            _file = block.File;
+            _file = file;
+            _later = file.Supports(1027);
         }
 
         /// <summary>The handle of the constraint group; null before the first node is written.</summary>
@@ -54,9 +58,9 @@ namespace GeometryHelper.Dxf
         /// <exception cref="NotSupportedException">Thrown when the block's network holds what the library cannot write again.</exception>
         internal static DxfConstraintSheet Of(DxfBlockTableRecord block)
         {
-            var sheet = new DxfConstraintSheet(block) { _later = block.File.Supports(1027) };
-            DxfDBObject entry = DxfDynamicProperties.Entry(block.ExtensionDictionary, "ACAD_ASSOCNETWORK");
-            sheet._network = DxfDynamicProperties.Entry(entry as DxfDBDictionary, "ACAD_ASSOCNETWORK")?.Item;
+            var sheet = new DxfConstraintSheet(block.File, block);
+            DxfDBObject entry = DxfDynamicProperties.Entry(block.ExtensionDictionary, Entry);
+            sheet._network = DxfDynamicProperties.Entry(entry as DxfDBDictionary, Entry)?.Item;
 
             if (sheet._network == null)
             {
@@ -86,7 +90,11 @@ namespace GeometryHelper.Dxf
 
         private NotSupportedException Unwritable(string what) =>
             new NotSupportedException(
-                "The constraints of the block " + _block.Name + " hold " + what + ", which the library does not write."
+                "The constraints of "
+                    + (_block == null ? "the drawing" : "the block " + _block.Name)
+                    + " hold "
+                    + what
+                    + ", which the library does not write."
             );
 
         private void Read()
@@ -489,7 +497,7 @@ namespace GeometryHelper.Dxf
             return node;
         }
 
-        /// <summary>The implicit point of a kind of a node of geometry and the constraint that ties it there, as AutoCAD writes both.</summary>
+        /// <summary>The implicit point of a kind of a node of geometry and the constraints that tie it there, as AutoCAD writes them.</summary>
         internal Node Attach(Node geometry, int type)
         {
             Node point = Point(geometry, type);
@@ -505,6 +513,13 @@ namespace GeometryHelper.Dxf
             point.Fields.Add(Pair(280, Text(type)));
             point.Fields.Add(Pair(90, "-1"));
             point.Fields.Add(Pair(90, Text(geometry.Id)));
+
+            // A middle is on its line as well: without it AutoCAD 2021 drops the parameter measured to it, or leaves the line.
+            if (type == DxfConstraintReference.Middle)
+            {
+                Constrain("AcPointCurveConstraint", true, point, geometry);
+            }
+
             Constrain(
                 type == DxfConstraintReference.Middle ? "AcMidPointConstraint"
                     : type == DxfConstraintReference.Centre ? "AcCenterPointConstraint"
@@ -572,9 +587,9 @@ namespace GeometryHelper.Dxf
         /// <summary>The network a dictionary holds under its entry ACAD_ASSOCNETWORK, made where there is none, listed by the network given.</summary>
         private DxfItem Network(DxfDBDictionary holder, DxfItem top)
         {
-            if (!(DxfDynamicProperties.Entry(holder, "ACAD_ASSOCNETWORK") is DxfDBDictionary dictionary))
+            if (!(DxfDynamicProperties.Entry(holder, Entry) is DxfDBDictionary dictionary))
             {
-                DxfItem made = holder.Add("ACAD_ASSOCNETWORK", "DICTIONARY", b =>
+                DxfItem made = holder.Add(Entry, "DICTIONARY", b =>
                 {
                     b.Group(100, "AcDbDictionary");
                     b.Group(281, "1");
@@ -582,7 +597,7 @@ namespace GeometryHelper.Dxf
                 dictionary = (DxfDBDictionary)DxfDBObject.OfObject(made);
             }
 
-            DxfItem network = DxfDynamicProperties.Entry(dictionary, "ACAD_ASSOCNETWORK")?.Item;
+            DxfItem network = DxfDynamicProperties.Entry(dictionary, Entry)?.Item;
 
             if (network != null)
             {
@@ -597,7 +612,7 @@ namespace GeometryHelper.Dxf
                 index = Listed(top, out owner);
             }
 
-            network = dictionary.Add("ACAD_ASSOCNETWORK", "ACDBASSOCNETWORK", b =>
+            network = dictionary.Add(Entry, "ACDBASSOCNETWORK", b =>
             {
                 Head(b, owner, index);
                 b.Group(100, "AcDbAssocNetwork");
@@ -614,6 +629,16 @@ namespace GeometryHelper.Dxf
 
             _file.AddClass("ACDBASSOCNETWORK", "AcDbAssocNetwork", 1025);
             return network;
+        }
+
+        /// <summary>Lists a network in the drawing's own, made where there is none: gives the handle of that one and the place it takes there.</summary>
+        internal static string Enlist(DxfFile file, DxfItem network, out int index)
+        {
+            var sheet = new DxfConstraintSheet(file, null);
+            DxfItem top = sheet.Network(file.Database.NamedObjectsDictionary, null);
+            index = sheet.Listed(top, out string owner);
+            sheet.List(top, network.Handle, 330);
+            return owner;
         }
 
         /// <summary>The groups of an action of a network: its version, its network, no body, its place there and no dependencies yet.</summary>

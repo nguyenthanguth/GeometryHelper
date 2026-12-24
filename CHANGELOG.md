@@ -12,6 +12,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A dimensional constraint measured straight from point to point, as AutoCAD writes an aligned one, is read from a DWG and converted between versions; the constraint group holding one was lost from a DWG read. An aligned constraint parameter is written to a DWG.
 
+**FIXED.** A dynamic block keeps its constraints when it is taken into another drawing by `Insert`, `WblockCloneObjects` or `BindXref`, one of AutoCAD's own too: they were left behind, so that a constraint parameter changed and the geometry did not (of 24 values set on copies of AutoCAD's sample blocks, AutoCAD 2021 worked out none before and all 24 now). A DXF of R2000 or R2004 keeps the vertex identifiers of a constrained polyline in a block, and those of a drawing older than R2010 are read.
+
+**FIXED.** Several constraint parameters set on one INSERT are worked one after the other where one moves the base point of another, as AutoCAD does, and a shape fixed nowhere keeps the base point in both directions.
+
+**CHANGED.** Setting a constraint parameter is refused by name, with `NotSupportedException`, where the library drew other than AutoCAD 2021 without a word: a line the constraints leave free, geometry changed after it was constrained, an action that takes one of two entities a constraint ties, a place that hangs on the order the values were set in. A distance below nought is refused whatever the value set lists. An entity erased no longer keeps the other parameters of its block from their values.
+
 **NEW.** A block properties table is read, changed, audited and removed as AutoCAD's BTABLE does. `DxfBlockPropertiesTable` gives its `Description` and its `Columns` (`Kind`, `Name`, `Handle`, `UnmatchedValue`), `SetBlockPropertiesTable` changes its name, description, must match, columns and rows (a constraint parameter's column kept as it is, a table given back as read leaving the file byte for byte), `AuditBlockPropertiesTable` lists the faults with their rows and columns, and `RemoveBlockPropertiesTable` removes it with its grip. New columns of a point parameter's x and y: `DxfBlockPropertiesTableColumn.X` and `Y`.
 
 **FIXED.** A visibility state renamed is renamed in the rows of the block properties table too. The rows kept the old name, and AutoCAD 2021 took the property of the table off every INSERT once a row was set.

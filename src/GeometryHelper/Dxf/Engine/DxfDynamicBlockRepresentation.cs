@@ -328,14 +328,16 @@ namespace GeometryHelper.Dxf
             }
             else if (asked is Dimensional dimensional)
             {
-                double distance = dimensional.Take(Number(value), scale);
+                double wanted = Number(value);
+                double distance = dimensional.Take(wanted, scale);
 
-                if (!(distance / scale > Tolerance.Default.EqualPoint))
+                // AutoCAD 2021 leaves the parameter as it was at a distance below nought, whatever its value set lists.
+                if (wanted < 0.0 || !(distance / scale > Tolerance.Default.EqualPoint))
                 {
                     throw new ArgumentOutOfRangeException(
                         nameof(value),
                         value,
-                        "A distance of a constraint parameter is above the point tolerance once taken to its value set."
+                        "A distance of a constraint parameter is above nought, and above the point tolerance once taken to its value set."
                     );
                 }
 
@@ -431,7 +433,7 @@ namespace GeometryHelper.Dxf
                 before,
                 values
             );
-            DxfBlockConstraints.Solution solution = Solve(block, values, dynamic);
+            DxfBlockConstraints.Solution solution = Solve(block, values, dynamic, asked as Dimensional);
             Write(insert, dynamic, block, values, state, labels, users, solution, false);
 
             foreach (KeyValuePair<DxfAttributeReference, GeoTransform3> attribute in follow)
@@ -2465,23 +2467,54 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Solves the block's constraints at the distances its constraint parameters have now, as
         /// <see cref="DxfBlockConstraints.Solve"/> says, before anything is written, its ties to the block's entities checked;
-        /// each parameter given its two points as the solution places them. Null where every constraint parameter keeps the
-        /// block's own distance, the copies then left as the block has them.
+        /// each parameter given its two points as the solution places them; the parameter being set, where one is, set after the
+        /// others. Null where every constraint parameter keeps the block's own distance, the copies then left as the block has
+        /// them.
         /// </summary>
         private static DxfBlockConstraints.Solution Solve(
             Block block,
             Dictionary<string, double[]> values,
-            DxfBlockTableRecord dynamic
+            DxfBlockTableRecord dynamic,
+            Dimensional set = null
         )
         {
             List<Param> dimensions = block.Parameters.FindAll(p => p is Dimensional);
+
+            // An action that takes some of what a constraint ties: AutoCAD 2021 works the constraints out again after it, as a
+            // circle 30 from the end of the line of its Tag sample went with that end.
+            foreach (BlockAction action in block.Actions)
+            {
+                Param parameter = block.Parameters.Find(p => p.Id == action.Parameter);
+
+                if (
+                    block.Constraints != null
+                    && action.Kind != ActionKind.Flip
+                    && action.Kind != ActionKind.Array
+                    && parameter != null
+                    && !parameter.Own.Zip(values[parameter.Id], Dimensional.Same).All(same => same)
+                    && block.Constraints.Parts(action.Entities.Concat(action.Held.Select(h => h.Key)))
+                )
+                {
+                    throw new NotSupportedException(
+                        "An action of the block "
+                            + dynamic.Name
+                            + " moves some of what a constraint ties and leaves the rest, and AutoCAD 2021 works the constraints out again after it, which the library does not."
+                    );
+                }
+            }
 
             if (!dimensions.Exists(p => !Dimensional.Same(p.Own[0], values[p.Id][0])))
             {
                 return null;
             }
 
-            if (block.Constraints == null || dimensions.Exists(p => ((Dimensional)p).Dimension == null))
+            // A parameter that drives nothing the constraints hold, as one whose geometry was erased, keeps no other from its value.
+            if (
+                block.Constraints == null
+                || dimensions.Exists(p =>
+                    ((Dimensional)p).Dimension == null && !Dimensional.Same(p.Own[0], values[p.Id][0])
+                )
+            )
             {
                 throw new NotSupportedException(
                     "A constraint parameter of the block "
@@ -2490,6 +2523,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            dimensions.RemoveAll(p => ((Dimensional)p).Dimension == null);
             var bases = new Dictionary<string, GeoPoint3>(StringComparer.OrdinalIgnoreCase);
 
             foreach (Param parameter in dimensions)
@@ -2497,7 +2531,11 @@ namespace GeometryHelper.Dxf
                 bases[((Dimensional)parameter).Dimension.Variable] = parameter.Base;
             }
 
-            DxfBlockConstraints.Solution solution = block.Constraints.Solve(Given(block, values), bases);
+            DxfBlockConstraints.Solution solution = block.Constraints.Solve(
+                Given(block, values),
+                bases,
+                set?.Dimension?.Variable
+            );
 
             if (solution == null)
             {

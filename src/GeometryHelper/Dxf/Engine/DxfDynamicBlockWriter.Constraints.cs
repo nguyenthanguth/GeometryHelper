@@ -411,14 +411,14 @@ namespace GeometryHelper.Dxf
             double[] along
         )
         {
-            DxfConstraintSheet.Node from = sheet.Point(sheet.Geometry(first.Entity, first.Segment), first.Type);
-            DxfConstraintSheet.Node to = sheet.Point(sheet.Geometry(second.Entity, second.Segment), second.Type);
+            DxfConstraintSheet.Node from = Held(first, out int a);
+            DxfConstraintSheet.Node to = Held(second, out int b);
 
             if (
                 from != null
                 && to != null
                 && DxfBlockConstraints.Of(block) is DxfBlockConstraints held
-                && held.Determines(sheet.Group, from.Id, to.Id, along)
+                && held.Determines(sheet.Group, from.Id, a, to.Id, b, along)
             )
             {
                 throw new InvalidOperationException(
@@ -426,6 +426,29 @@ namespace GeometryHelper.Dxf
                         + block.Name
                         + " fix this distance already: a parameter on it would over-constrain the block."
                 );
+            }
+
+            // The geometry the group holds a point by: of a vertex of a polyline whose segment ahead it does not, the one behind.
+            DxfConstraintSheet.Node Held(Spot spot, out int type)
+            {
+                type = spot.Type;
+                DxfConstraintSheet.Node node = sheet.Geometry(spot.Entity, spot.Segment);
+
+                if (
+                    node == null
+                    && type == DxfConstraintReference.Start
+                    && spot.Entity is DxfPolyline polyline
+                    && (spot.Segment > 0 || polyline.Closed)
+                )
+                {
+                    type = DxfConstraintReference.End;
+                    node = sheet.Geometry(
+                        polyline,
+                        spot.Segment > 0 ? spot.Segment - 1 : polyline.NumberOfVertices - 1
+                    );
+                }
+
+                return node;
             }
         }
 
@@ -462,7 +485,8 @@ namespace GeometryHelper.Dxf
                     spot.Segment =
                         ahead ? index
                         : index > 0 ? index - 1
-                        : count - 1;
+                        : polyline.Closed ? count - 1
+                        : -1;
                     spot.Type = ahead ? DxfConstraintReference.Start : DxfConstraintReference.End;
                 }
 

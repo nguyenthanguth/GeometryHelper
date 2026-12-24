@@ -8,6 +8,35 @@ namespace GeometryHelper.Dxf
         #region The associative network of a dynamic block going down
 
         /// <summary>
+        /// The groups of an action of a block's constraints (its type, and what follows it) in the layout a drawing of
+        /// <paramref name="target"/> holds (see <see cref="ActionDown"/> and <see cref="ActionUp"/>).
+        /// </summary>
+        internal static List<KeyValuePair<int, string>> ActionForm(
+            string type,
+            List<KeyValuePair<int, string>> groups,
+            int target
+        )
+        {
+            var record = new Record();
+            record.Groups.Add(new Group(0, type));
+            groups.ForEach(g => record.Groups.Add(new Group(g.Key, g.Value)));
+            var converter = new DxfVersionConverter(target, false);
+
+            if (target < 1027)
+            {
+                converter.ActionDown(record);
+            }
+            else
+            {
+                converter.ActionUp(record);
+            }
+
+            return record
+                .Groups.GetRange(1, record.Groups.Count - 1)
+                .ConvertAll(g => new KeyValuePair<int, string>(g.Code, g.Value));
+        }
+
+        /// <summary>
         /// Gives an action of the associative network of a dynamic block (ACDBASSOCNETWORK, ACDBASSOCVARIABLE,
         /// ACDBASSOC2DCONSTRAINTGROUP) the layout of AutoCAD 2010 and 2007 when it goes to a version before R2013, as AutoCAD
         /// 2021 writes it there: the action at version 1, without the four numbers the version 2 of R2013 and R2018 adds after

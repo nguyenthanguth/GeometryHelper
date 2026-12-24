@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
@@ -1430,7 +1431,11 @@ namespace GeometryHelper.Dxf
             return Vertices();
         }
 
-        /// <summary>The identifiers (91) of the vertices, by which a constraint names them; nought for a vertex with none.</summary>
+        /// <summary>
+        /// The identifiers (91) of the vertices, by which a constraint names them; nought for a vertex with none. A drawing
+        /// older than R2010 keeps them in the round trip record of the polyline's extension dictionary, as the count of the
+        /// whole numbers and then each.
+        /// </summary>
         internal int[] VertexIds()
         {
             List<List<KeyValuePair<int, string>>> vertices = Read();
@@ -1439,6 +1444,30 @@ namespace GeometryHelper.Dxf
             for (int i = 0; i < ids.Length; i++)
             {
                 int.TryParse(Text(vertices[i], 91), NumberStyles.Integer, CultureInfo.InvariantCulture, out ids[i]);
+            }
+
+            if (
+                Array.TrueForAll(ids, id => id == 0)
+                && DxfDynamicProperties.Entry(ExtensionDictionary, "ACAD_XREC_ROUNDTRIP")?.Item is DxfItem kept
+                && kept.Groups.Any(g => g.TypeCode == 102 && g.Value?.Trim() == "VERTEXIDENTIFIER")
+            )
+            {
+                string hex = string.Concat(kept.Groups.Where(g => g.TypeCode == 310).Select(g => g.Value.Trim()));
+
+                for (int i = 0; i < ids.Length && 8 * (i + 2) <= hex.Length; i++)
+                {
+                    // Four bytes, the lowest first.
+                    for (int at = 3; at >= 0; at--)
+                    {
+                        int.TryParse(
+                            hex.Substring(8 * (i + 1) + 2 * at, 2),
+                            NumberStyles.HexNumber,
+                            CultureInfo.InvariantCulture,
+                            out int one
+                        );
+                        ids[i] = (ids[i] << 8) | one;
+                    }
+                }
             }
 
             return ids;
