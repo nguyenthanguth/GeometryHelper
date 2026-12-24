@@ -3295,7 +3295,10 @@ namespace GeometryHelper.Dxf
                 bases,
                 set?.ConvertAll(id => (dimensions.Find(p => p.Id == id) as Dimensional)?.Dimension.Variable)
                     .FindAll(name => name != null),
-                from
+                from,
+                dimensions
+                    .FindAll(p => Dimensional.Same(p.Own[0], values[p.Id][0]))
+                    .ConvertAll(p => ((Dimensional)p).Dimension.Variable)
             );
 
             if (solution == null)

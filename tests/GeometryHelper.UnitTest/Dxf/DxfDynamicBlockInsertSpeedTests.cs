@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -75,23 +76,47 @@ namespace GeometryHelper.UnitTest.Dxf
         private static double Width(DxfBlockReference insert) =>
             insert.BlockTableRecord.OfType<DxfPolyline>().Single().GetPoint2dAt(1).X;
 
-        [Theory]
-        [InlineData(false, 4000, 10.0)]
-        [InlineData(true, 1000, 6.0)]
-        public void PropertiesSetAgainOnThousandsOfInserts_TakeSeconds(bool constrained, int count, double seconds)
+        [Fact]
+        public void PropertiesSetAgainOnThousandsOfInserts_TakeSeconds()
         {
-            // Before, each set read every block of the drawing: 4 000 INSERTs took 27 s the second time, 1 000 of the
-            // constrained block 10 s.
+            // Each set read every block of the drawing: 4 000 INSERTs took 26 s the second time, 2.2 s since.
             SpeedGuard.AssertWithin(
-                seconds,
+                10.0,
                 () =>
                 {
-                    DxfDatabase db = Drawing(constrained, count);
+                    DxfDatabase db = Drawing(false, 4000);
                     Inserts(db).ForEach(insert => Set(insert, 150));
                     return db;
                 },
                 db => Inserts(db).ForEach(insert => Set(insert, 170))
             );
+        }
+
+        /// <summary>
+        /// The memory a set takes among 400 INSERTs, over that among 100: a measure of the work done that a busy machine does
+        /// not change. It was 1.8 for the linear parameter and 2.1 for the constrained block where each set read every block
+        /// and every link of a chain; 1.1 and 1.3 since.
+        /// </summary>
+        [Theory]
+        [InlineData(false, 1.4)]
+        [InlineData(true, 1.6)]
+        public void ASetAmongFourTimesTheInserts_TakesLittleMore(bool constrained, double most)
+        {
+            AppDomain.MonitoringIsEnabled = true;
+
+            double Bytes(int count)
+            {
+                DxfDatabase db = Drawing(constrained, count);
+                List<DxfBlockReference> all = Inserts(db);
+                all.ForEach(insert => Set(insert, 150));
+                Set(all[0], 160);
+                long before = AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize;
+                all.Take(40).Concat(all.Skip(count - 40)).ToList().ForEach(insert => Set(insert, 170));
+                return AppDomain.CurrentDomain.MonitoringTotalAllocatedMemorySize - before;
+            }
+
+            Bytes(50);
+            Assert.InRange(Bytes(400) / Bytes(100), 0.5, most);
         }
 
         [Theory]

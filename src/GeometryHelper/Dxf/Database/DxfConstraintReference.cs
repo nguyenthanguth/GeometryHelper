@@ -31,7 +31,7 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets the entity of the block the constraint is put on.</summary>
         public DxfEntity Entity { get; }
 
-        /// <summary>The segment of a polyline, from the vertex of this index to the next; -1 for another entity or a vertex.</summary>
+        /// <summary>The segment of a polyline, from the vertex of this index to the next, or the index of a vertex of one; -1 for another entity.</summary>
         internal int SegmentIndex { get; }
 
         /// <summary>The point of the entity, or <see cref="Whole"/>; of a vertex of a polyline, <see cref="Start"/> with its index as the segment.</summary>
@@ -51,7 +51,7 @@ namespace GeometryHelper.Dxf
             return new DxfConstraintReference(entity, -1, Whole);
         }
 
-        /// <summary>A straight segment of a polyline, from the vertex of an index to the next, the last of a closed one back to the first.</summary>
+        /// <summary>A segment of a polyline, straight or an arc, from the vertex of an index to the next, the last of a closed one back to the first.</summary>
         /// <param name="polyline">A polyline of the block.</param>
         /// <param name="index">The vertex the segment starts at, from 0.</param>
         /// <returns>The reference.</returns>

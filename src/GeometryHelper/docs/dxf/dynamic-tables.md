@@ -221,8 +221,12 @@ round it: a fixed line from (0, 0) to (100, 0) takes a length of 120, and a fixe
 its end then at (-14, 48), as AutoCAD 2021 drew both. `MiddleOf` takes a line, an arc or a segment of a polyline, and
 `CentreOf` an arc, a circle or an arc segment of a polyline: on a rectangle 100 by 50 whose right side is a half circle
 tangent to its top and bottom, a horizontal parameter from its first vertex to `CentreOf(outline, 1)` set from 100 to 150
-moves the round end to x = 150, as AutoCAD 2021 moved it. An arc segment no Tangent or other constraint holds is free to
-change its radius, and there AutoCAD 2021 may draw another shape than the library.
+moves the round end to x = 150, as AutoCAD 2021 moved it. With no Tangent the arc is free to slide and to change its
+radius, and AutoCAD 2021 drew it from (100, 0) to (150, 80.9) with a bulge of 1.79. The library draws no such shape: a
+value that moves an arc the constraints leave free so, of a polyline or an arc by itself, is refused with a
+`NotSupportedException` that names the arc, and nothing is written. A Tangent at each of its ends, and a radius on it
+where both have one, holds it. Of 2 500 values set on random outlines with an arc the library drew every one it did not
+refuse as AutoCAD 2021 drew it, and refused some 40 it would have drawn so.
 
 `AddRadialConstraintParameter` and `AddDiametricConstraintParameter` are put on an arc or a circle itself
 (`DxfConstraintReference.Object`, or `Segment` of an arc of a polyline), `AddAngularConstraintParameter` on three points: the vertex, the point the angle is

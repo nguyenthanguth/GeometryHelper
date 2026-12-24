@@ -76,6 +76,17 @@ namespace GeometryHelper.Dxf
                 Relink(file, previous, mine, 10, next);
                 Relink(file, next, mine, 9, previous);
 
+                // Where it was the end of the chain, the one before it is.
+                if (
+                    file.DependencyEnds.TryGetValue(on, out string end)
+                    && DxfDatabase.SameHandle(end, item.Handle)
+                    && previous != "0"
+                    && !mine.Contains(previous)
+                )
+                {
+                    file.DependencyEnds[on] = previous;
+                }
+
                 if (!mine.Contains(on) && file.ObjectItem(on) is DxfItem target && !target.IsRemoved)
                 {
                     file.SetReactor(target, item.Handle, false);
@@ -640,6 +651,7 @@ namespace GeometryHelper.Dxf
             {
                 at = kept;
             }
+
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             while (seen.Add(at.Handle))

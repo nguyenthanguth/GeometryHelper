@@ -932,13 +932,15 @@ namespace GeometryHelper.Dxf
         /// changed were set before, in an order not known where <paramref name="from"/> is null.</param>
         /// <param name="from">The constraints the geometry is moved from, as AutoCAD 2021 moves it: those of the block, or of
         /// the anonymous block an INSERT places now (<see cref="Copy"/>); null where the values set before are not known.</param>
+        /// <param name="own">The variables whose parameters hold the block's own values: see <see cref="Snapped"/>.</param>
         /// <exception cref="NotSupportedException">Thrown when the constraints hold a node the library does not work out, an
         /// expression it does not evaluate, or cannot be met at the values.</exception>
         internal Solution Solve(
             IDictionary<string, double> given,
             IDictionary<string, GeoPoint3> bases,
             IReadOnlyList<string> set = null,
-            DxfBlockConstraints from = null
+            DxfBlockConstraints from = null,
+            ICollection<string> own = null
         )
         {
             if (Refusal != null)
@@ -949,14 +951,14 @@ namespace GeometryHelper.Dxf
             set = set ?? new string[0];
             var none = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, double> before = Values(none);
-            given = Snapped(Unworked(given), before);
+            given = Snapped(Unworked(given), before, own);
             Dictionary<string, double> after = Values(given);
             double[] start = Local(_start);
             bases = bases?.ToDictionary(b => b.Key, b => Local(b.Value), StringComparer.OrdinalIgnoreCase);
 
             if (from != null && Alike(from))
             {
-                double[] own = start;
+                double[] unmoved = start;
                 bool changed = _rules.Exists(rule => Changed(rule, before, after));
                 before = from.Values(none);
                 start = Local(from._start);
@@ -966,7 +968,7 @@ namespace GeometryHelper.Dxf
                     start = Step(start, before, after, bases, set);
                 }
 
-                return changed || start.Zip(own, (p, q) => Math.Abs(p - q)).Any(off => off > Moved)
+                return changed || start.Zip(unmoved, (p, q) => Math.Abs(p - q)).Any(off => off > Moved)
                     ? new Solution(this, Back(start))
                     : null;
             }
@@ -1170,19 +1172,21 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The values given, one within 1E-10 of the network's own taken as the network's: a parameter that holds
-        /// 6.0000000001 where its variable holds 6 changes nothing, and nothing is solved again. A value that is the network's
-        /// own at the twelve digits AutoCAD writes is left as given, the geometry held as before.
+        /// The values given, one the block's own parameter holds within 1E-10 of its size of the network's taken as the
+        /// network's: a parameter that holds 6.0000000001 where its variable holds 6 changes nothing, and nothing is solved
+        /// again. A value set is taken as given, however near: AutoCAD 2021 moved a side of 10000 set to 10000.0000009. One
+        /// that is the network's at the twelve digits AutoCAD writes is left as given, the geometry held as before.
         /// </summary>
         private static Dictionary<string, double> Snapped(
             Dictionary<string, double> given,
-            Dictionary<string, double> own
+            Dictionary<string, double> network,
+            ICollection<string> own
         )
         {
-            foreach (string name in given.Keys.ToList())
+            foreach (string name in given.Keys.Where(name => own?.Contains(name) == true).ToList())
             {
                 if (
-                    own.TryGetValue(name, out double held)
+                    network.TryGetValue(name, out double held)
                     && Math.Abs(given[name] - held) <= 1E-10 * Math.Max(1.0, Math.Abs(held))
                     && !Near(DxfBlockConstraints.Rounded(held), given[name])
                 )
@@ -1973,6 +1977,7 @@ namespace GeometryHelper.Dxf
 
             RefuseUndecided(start, solved, used, turns, decomposed, before, after);
             RefuseLeft(start, solved, before, after);
+            RefuseArcs(start, solved, before, after, bases);
 
             // Nor the length of an arm of an angle where nothing fixes it, nor its direction where no angle changes: AutoCAD 2021
             // kept them where it could, and moved instead other geometry than the library.
@@ -2879,17 +2884,18 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The equations of the constraints, each nought where its constraint is met, at the values after; a sign or a side
         /// each takes (a distance along its direction, the side of a line an arc touches, how an angle is read) from the
-        /// block's own geometry at the values before.
+        /// block's own geometry at the values before. One constraint may be left out.
         /// </summary>
         private List<Func<double[], double>> Residuals(
             double[] start,
             Dictionary<string, double> before,
-            Dictionary<string, double> after
+            Dictionary<string, double> after,
+            Rule without = null
         )
         {
             var residuals = new List<Func<double[], double>>();
 
-            foreach (Rule rule in _rules)
+            foreach (Rule rule in _rules.FindAll(r => r != without))
             {
                 Node a = rule.Links.Count > 0 ? rule.Links[0] : null;
                 Node b = rule.Links.Count > 1 ? rule.Links[1] : null;
