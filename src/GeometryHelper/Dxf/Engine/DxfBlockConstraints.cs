@@ -945,6 +945,102 @@ namespace GeometryHelper.Dxf
             return new Solution(this, Step(start, before, after, bases, set));
         }
 
+        /// <summary>
+        /// The unknowns with the ends of lines a Coincident joins at one place, and every line a Horizontal or a Vertical
+        /// holds exactly so, what met one of its ends kept with it. Newton's method stops within its tolerance, 2E-10 off on
+        /// a line 142 long or at a corner, and AutoCAD 2021 takes a constraint that is so far off out of the drawing as it
+        /// reads it (an audit error in a DWG).
+        /// </summary>
+        private double[] Squared(double[] solved)
+        {
+            var x = (double[])solved.Clone();
+
+            // The one of two numbers that moved the less is given to both, so that a fixed point stays where it is.
+            bool Near(int one, int other) => Math.Abs(x[one] - x[other]) <= 1E-8 * Math.Max(1.0, Math.Abs(x[one]));
+            double Kept(int one, int other) =>
+                Math.Abs(x[one] - _start[one]) <= Math.Abs(x[other] - _start[other]) ? x[one] : x[other];
+
+            foreach (Rule rule in _rules)
+            {
+                if (rule.Class != "AcPointCoincidenceConstraint")
+                {
+                    continue;
+                }
+
+                Node a = rule.Links[0],
+                    b = rule.Links[1];
+
+                if (!End(a) || !End(b))
+                {
+                    continue;
+                }
+
+                for (int axis = 0; axis < 2; axis++)
+                {
+                    int one = a.Owner.At + 2 * a.PointType + axis,
+                        other = b.Owner.At + 2 * b.PointType + axis;
+
+                    if (x[one] != x[other] && Near(one, other))
+                    {
+                        x[one] = x[other] = Kept(one, other);
+                    }
+                }
+            }
+
+            foreach (Rule rule in _rules)
+            {
+                if (rule.Class != "AcHorizontalConstraint" && rule.Class != "AcVerticalConstraint")
+                {
+                    continue;
+                }
+
+                // The coordinate the two ends share: y along a datum that runs along x, else x; none along a turned one.
+                double[] way = rule.Datum.Datum;
+                int axis =
+                    way[1] == 0.0 ? 1
+                    : way[0] == 0.0 ? 0
+                    : -1;
+
+                if (axis < 0)
+                {
+                    continue;
+                }
+
+                int first = rule.Links[0].At + axis,
+                    second = first + 2;
+
+                if (x[first] == x[second] || !Near(first, second))
+                {
+                    continue;
+                }
+
+                double one = x[first],
+                    other = x[second],
+                    kept = Kept(first, second),
+                    near = 1E-8 * Math.Max(1.0, Math.Abs(one));
+
+                foreach (Node shape in _shapes)
+                {
+                    bool twice = shape.Kind == Kind.Line || shape.Kind == Kind.Construction;
+
+                    for (int at = shape.At + axis; at <= shape.At + axis + (twice ? 2 : 0); at += 2)
+                    {
+                        if (Math.Abs(x[at] - one) <= near || Math.Abs(x[at] - other) <= near)
+                        {
+                            x[at] = kept;
+                        }
+                    }
+                }
+            }
+
+            return x;
+
+            bool End(Node point) =>
+                point.Kind == Kind.Point
+                && point.PointType < 2
+                && (point.Owner.Kind == Kind.Line || point.Owner.Kind == Kind.Construction);
+        }
+
         /// <summary>The values given but those of variables an expression works out to the same.</summary>
         private Dictionary<string, double> Unworked(IDictionary<string, double> given)
         {
@@ -3210,7 +3306,7 @@ namespace GeometryHelper.Dxf
             internal Solution(DxfBlockConstraints owner, double[] unknowns)
             {
                 _owner = owner;
-                Unknowns = unknowns;
+                Unknowns = owner.Squared(unknowns);
             }
 
             internal double[] Unknowns { get; }

@@ -2509,7 +2509,7 @@ namespace GeometryHelper.Dxf
 
             // The anonymous block holds a copy of the block's network at the values set, as AutoCAD 2021 gives its own, through
             // which alone it solves the constraints again at a value set later (plugin D27b).
-            block.Constraints?.Copy(anonymous, Own(dynamic), copyOf, Given(block, values, users), Held(block, users));
+            block.Constraints?.Copy(anonymous, Own(dynamic), copyOf, Drawn(block, values, users), Held(block, users));
 
             if (!ReferenceEquals(insert.BlockTableRecord, anonymous))
             {
@@ -2557,6 +2557,37 @@ namespace GeometryHelper.Dxf
                     )
                     {
                         given[name] = DxfBlockConstraints.Rounded(number);
+                    }
+                }
+            }
+
+            return given;
+        }
+
+        /// <summary>
+        /// <see cref="Given"/> for the network a representation keeps, each length as its geometry has it where that is not
+        /// the twelve digits: a line 176.2980430974774 long that nothing moved, or that the solver left 3.3E-10 off them,
+        /// had a variable of 176.298043097, which AutoCAD 2021 dropped with its dependencies as it read the drawing.
+        /// </summary>
+        private static Dictionary<string, double> Drawn(
+            Block block,
+            Dictionary<string, double[]> values,
+            Dictionary<string, object> users
+        )
+        {
+            Dictionary<string, double> given = Given(block, values, users);
+
+            foreach (Param parameter in block.Parameters)
+            {
+                if (parameter is Dimensional dimensional && dimensional.Dimension != null && !dimensional.Angular)
+                {
+                    double drawn = dimensional.Measured;
+                    double off = Math.Abs(drawn - given[dimensional.Dimension.Variable]);
+
+                    // Within rounding the value set stands, as 121; farther, the value is not met by the geometry at all.
+                    if (off > 1E-11 && off <= 1E-8 * Math.Max(1.0, drawn))
+                    {
+                        given[dimensional.Dimension.Variable] = drawn;
                     }
                 }
             }
@@ -4655,6 +4686,14 @@ namespace GeometryHelper.Dxf
 
             internal GeoPoint3? PlacedEnd { get; set; }
 
+            /// <summary>The length the parameter shows between its two points as they are placed now; none of an angle.</summary>
+            internal double Measured => Between(PlacedBase ?? Base, PlacedEnd ?? End);
+
+            private double Between(GeoPoint3 from, GeoPoint3 to) =>
+                _key == HorizontalKey ? Math.Abs(to.X - from.X)
+                : _key == VerticalKey ? Math.Abs(to.Y - from.Y)
+                : from.DistanceTo(to);
+
             /// <summary>Whether it is an angular parameter, its value an angle in radians from its base point round its vertex to its end point, the way its arc goes.</summary>
             internal bool Angular => _key == AngularKey;
 
@@ -4690,12 +4729,7 @@ namespace GeometryHelper.Dxf
                     : type == "BLOCKALIGNEDCONSTRAINTPARAMETER" ? AlignedKey
                     : type == "BLOCKHORIZONTALCONSTRAINTPARAMETER" ? HorizontalKey
                     : VerticalKey;
-                dimensional.Own = new[]
-                {
-                    radial || diametric || type == "BLOCKALIGNEDCONSTRAINTPARAMETER" ? from.DistanceTo(to)
-                    : type == "BLOCKHORIZONTALCONSTRAINTPARAMETER" ? Math.Abs(to.X - from.X)
-                    : Math.Abs(to.Y - from.Y),
-                };
+                dimensional.Own = new[] { dimensional.Between(from, to) };
                 dimensional._set = Allowed.Of(subclass, 96, 141, 175);
 
                 if (angular)

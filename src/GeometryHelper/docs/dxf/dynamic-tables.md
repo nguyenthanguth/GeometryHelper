@@ -213,6 +213,12 @@ its vertices. Taken out in the block's editing, a constraint parameter takes its
 it and leaves the geometric constraints. An entity erased takes the constraints on it out of the solution: the other
 parameters are set as before, and one that measured it is refused.
 
+What the library writes meets the constraints to the last digit: a line held Horizontal or Vertical is exactly level or
+upright, two ends a Coincident joins are one point, and each variable is the length its geometry has. AutoCAD 2021 takes
+out what stands 1E-10 off. Where AutoCAD itself is given a value it cannot meet, on an INSERT of these blocks as of its
+own Hex Head Bolt sample, it takes the value, moves nothing and reports audit errors until the drawing is opened again;
+the library refuses such a value.
+
 An entity moved, or a polyline given or losing a vertex, after it was constrained is refused when a value is set, as its
 constraints hold it where it was: take its parameters out, or draw it before it is constrained. So is an action (a
 stretch, a move, a scale, a rotation) that takes one of two entities a constraint ties, after which AutoCAD 2021 works the

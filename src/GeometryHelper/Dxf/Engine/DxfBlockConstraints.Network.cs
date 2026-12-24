@@ -681,7 +681,13 @@ namespace GeometryHelper.Dxf
 
                         if (!variable.Worked)
                         {
-                            groups[at + 2] = new KeyValuePair<int, string>(1, Written(values[variable.Name]));
+                            // A length kept past twelve digits as its geometry has it: AutoCAD 2021 works the text out, and
+                            // dropped a variable whose text stood 2.4E-10 off its line.
+                            double number = values[variable.Name];
+                            groups[at + 2] = new KeyValuePair<int, string>(
+                                1,
+                                Rounded(number) == number ? Written(number) : Numbers.Exact(number + 0.0)
+                            );
                         }
                     }
 

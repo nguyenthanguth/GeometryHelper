@@ -500,9 +500,11 @@ namespace GeometryHelper.Dxf
                 }
 
                 // A value worked out stands as it was worked out: with the geometry at twelve digits of 200*cos(45), 3e-10
-                // off, AutoCAD 2021 dropped the expression without a word and listed the parameter as one to set.
+                // off, AutoCAD 2021 dropped the expression without a word and listed the parameter as one to set. One that does
+                // not change stays to the last digit: at twelve, 3.8E-10 off its line, it was dropped the same way.
                 double value =
-                    now.Expression.Length > 0 && !GeometryHelper.Export.Numbers.TryRead(now.Expression, out _)
+                    old.Number == now.Number
+                    || now.Expression.Length > 0 && !GeometryHelper.Export.Numbers.TryRead(now.Expression, out _)
                         ? now.Number
                         : DxfBlockConstraints.Rounded(now.Number);
                 given[old.Name] = value;
