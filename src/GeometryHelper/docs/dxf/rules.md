@@ -290,9 +290,10 @@ keeps the curve it had in its parameter and stands as it did. A path array holds
 own coordinates, so one that `db.Insert` moves, turns or scales comes as if copied without its path: it is edited where it
 is and no longer follows it, said in `CopyWarnings`; rectangular and polar arrays keep all under any of these. After
 `WblockCloneObjects`, a path array and its path moved by `TransformBy` keep the tie, but AutoCAD does not change the array's
-items until its path is touched. A drawing of R12 takes plain INSERTs, and says so; so does one read from a DWG whose
-network is kept unread, as with associative surfaces. Within one drawing no association is
-copied: a copy of an array's INSERT places the same block and is a plain INSERT.
+items until its path is touched. A drawing of R12 takes plain INSERTs, and says so; so do the arrays copied from a
+drawing read from a DWG that did not give their records, as one with associative surfaces. Copied into such a drawing, an
+array stays an array: the network made for it and the one kept unread are one in the DWG saved. Within one drawing no
+association is copied: a copy of an array's INSERT places the same block and is a plain INSERT.
 
 The 2D constraints of entities copied together come with them by `db.CloneWithConstraints` (within a drawing too),
 `db.Insert` and `db.BindXref`, as AutoCAD 2021's copies bring them. `WblockCloneObjects` leaves those of the entities

@@ -633,6 +633,99 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains(variable, Read(to, to.ModelSpace).Variables);
         }
 
+        // d2 = d1/2+Wide reads a length that comes and a user variable that does not: the value of Wide stands in its place,
+        // and what d2 reads by is the dependency on d1 alone.
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void CopyingWithoutOneOfTwoVariablesRead_LeavesNoEmptyHandleInItsReads(string version, bool dwg)
+        {
+            Fixture f = Drawing();
+            ReadingAlso(f, "Wide", "7");
+            var to = new DxfDatabase("AC1032");
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, to.ModelSpace, null, out _);
+            DxfDatabase read = Reopened(to, dwg, version);
+
+            Assert.Equal(new[] { "d1:50", "d2:d1/2+7" }, Read(read, read.ModelSpace).Variables);
+            DxfItem half = Variables(read)[1];
+            List<DxfTypedValue> tail = read.File.TailOf(half, 0);
+            int from = tail.FindIndex(g => g.TypeCode == 100 && g.Value.Trim() == "AcDbAssocVariable");
+            string handle = Assert.Single(tail.Skip(from).ToList(), g => g.TypeCode == 360).Value.Trim();
+            Assert.NotNull(read.File.ObjectItem(handle));
+        }
+
+        // The variables of the network of model space, in its order.
+        private static List<DxfItem> Variables(DxfDatabase db)
+        {
+            var network = (DxfDBDictionary)db.ModelSpace.ExtensionDictionary.GetAt("ACAD_ASSOCNETWORK");
+            return db
+                .File.TailOf(network.GetAt("ACAD_ASSOCNETWORK").Item, 0)
+                .Where(g => g.TypeCode == 360 && g.Value.Trim() != "0")
+                .Select(g => db.File.ObjectItem(g.Value.Trim()))
+                .Where(o => o.Type == "ACDBASSOCVARIABLE")
+                .ToList();
+        }
+
+        // d2 of the drawing made to read, beside d1, a user variable of the name and value given.
+        private static void ReadingAlso(Fixture f, string name, string value)
+        {
+            DxfDatabase db = f.Db;
+            DxfFile file = db.File;
+            var network = (DxfDBDictionary)db.ModelSpace.ExtensionDictionary.GetAt("ACAD_ASSOCNETWORK");
+            DxfItem list = network.GetAt("ACAD_ASSOCNETWORK").Item;
+            DxfItem half = Variables(db)[1];
+            DxfItem user = Record(db, "ACDBASSOCVARIABLE", HandleOf(list));
+            DxfItem read = Record(db, "ACDBASSOCVALUEDEPENDENCY", HandleOf(half));
+            var names = new Dictionary<string, string> { { "net", HandleOf(list) }, { "user", HandleOf(user) } };
+            Body(
+                db,
+                user,
+                Groups(
+                    "100=AcDbAssocAction 90=2 90=0 330={net} 360=0 90=4 90=0 90=0 90=0 90=0 90=0 90=0 "
+                        + "100=AcDbAssocVariable 90=2 1="
+                        + name
+                        + " 1="
+                        + value
+                        + " 1=AcDbCalc:1.0 1= 40="
+                        + value
+                        + " 290=0 290=0 90=0",
+                    names
+                )
+            );
+            Body(
+                db,
+                read,
+                Groups(
+                    "100=AcDbAssocDependency 90=2 90=0 290=1 290=0 290=1 290=1 90=0 330={user} 290=0 330=0 330=0 "
+                        + "360=0 90=2 100=AcDbAssocValueDependency 90=0 1= 40="
+                        + value,
+                    names
+                )
+            );
+            file.SetReactor(user, HandleOf(read), true);
+            List<KeyValuePair<int, string>> tail = file.TailOf(half, 0)
+                .Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value))
+                .ToList();
+            int last = tail.FindLastIndex(g => g.Key == 360);
+            tail[last - 1] = new KeyValuePair<int, string>(90, "2");
+            tail.Insert(last + 1, new KeyValuePair<int, string>(360, HandleOf(read)));
+            int text = tail.FindLastIndex(g => g.Key == 1 && g.Value == "d1/2");
+            tail[text] = new KeyValuePair<int, string>(1, "d1/2+" + name);
+            file.ReplaceTail(half, 0, tail);
+            List<KeyValuePair<int, string>> actions = file.TailOf(list, 0)
+                .Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value))
+                .ToList();
+            int count = actions.FindIndex(g => g.Key == 100 && g.Value == "AcDbAssocNetwork") + 2;
+            actions[count] = new KeyValuePair<int, string>(90, "4");
+            actions[count + 1] = new KeyValuePair<int, string>(90, "4");
+            actions.Insert(
+                actions.FindLastIndex(g => g.Key == 360) + 1,
+                new KeyValuePair<int, string>(360, HandleOf(user))
+            );
+            file.ReplaceTail(list, 0, actions);
+            f.Half.DimensionText = "d2=d1/2+" + name;
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
@@ -876,12 +969,7 @@ namespace GeometryHelper.UnitTest.Dxf
 
         [Theory]
         [MemberData(nameof(Erasures))]
-        public void ErasingInADynamicBlock_CutsTheGroup(
-            string version,
-            bool dwg,
-            int erased,
-            string left
-        )
+        public void ErasingInADynamicBlock_CutsTheGroup(string version, bool dwg, int erased, string left)
         {
             var db = new DxfDatabase("AC1032");
             DxfBlockTableRecord block = Dynamic(db);
@@ -904,7 +992,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 new[] { "BLOCKALIGNEDCONSTRAINTPARAMETER", "BLOCKHORIZONTALCONSTRAINTPARAMETER" },
                 Enumerable
                     .Range(1, lines.Length - 1)
-                    .Where(i => lines[i - 1] == "0" && lines[i].EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal))
+                    .Where(i =>
+                        lines[i - 1] == "0" && lines[i].EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal)
+                    )
                     .Select(i => lines[i])
                     .OrderBy(l => l, StringComparer.Ordinal)
             );

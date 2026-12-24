@@ -605,9 +605,7 @@ namespace GeometryHelper.Dxf
 
             int[] ids = polyline.VertexIds();
             return Array.Exists(ids, id => id != 0)
-                && (
-                    Array.IndexOf(ids, Whole(edge[named + 2])) < 0 || Array.IndexOf(ids, Whole(edge[named + 3])) < 0
-                );
+                && (Array.IndexOf(ids, Whole(edge[named + 2])) < 0 || Array.IndexOf(ids, Whole(edge[named + 3])) < 0);
         }
 
         // Cuts a group of 2D constraints to what is left of its entities, as AutoCAD 2021 does at ERASE (measured): a constraint
@@ -638,7 +636,11 @@ namespace GeometryHelper.Dxf
                 empty ? new List<string>() : graph.Dependencies,
                 StringComparer.OrdinalIgnoreCase
             );
-            List<DxfItem> dropped = before.Where(d => !kept.Contains(d)).Select(ObjectItem).Where(d => d != null).ToList();
+            List<DxfItem> dropped = before
+                .Where(d => !kept.Contains(d))
+                .Select(ObjectItem)
+                .Where(d => d != null)
+                .ToList();
             DxfItem network = ObjectItem(OwnerOf(group));
 
             // The variables whose values the constraints that went had.
@@ -745,9 +747,7 @@ namespace GeometryHelper.Dxf
             foreach (CopiedVariable variable in variables.Where(v => !goes.Contains(v.Handle)))
             {
                 List<string> reads = variable.Reads;
-                var lost = reads
-                    .Where(r => ObjectItem(r) is DxfItem read && goes.Contains(DependedOn(read)))
-                    .ToList();
+                var lost = reads.Where(r => ObjectItem(r) is DxfItem read && goes.Contains(DependedOn(read))).ToList();
 
                 if (lost.Count == 0)
                 {
