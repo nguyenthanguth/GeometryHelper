@@ -195,6 +195,7 @@ namespace GeometryHelper.Dxf
         )
         {
             var converter = new DxfVersionConverter(target, true);
+            converter._measure = () => file.Database;
             converter.Read(file, progress);
             converter.Run();
 
@@ -217,6 +218,22 @@ namespace GeometryHelper.Dxf
         )
         {
             var converter = new DxfVersionConverter(target, forDwg);
+
+            if (!string.IsNullOrWhiteSpace(fontSearchPath))
+            {
+                string read = text;
+                DxfDatabase measuring = null;
+                converter._measure = () =>
+                    measuring
+                    ?? (
+                        measuring = new Func<DxfDatabase>(() =>
+                        {
+                            DxfDatabase database = DxfDatabase.Parse(read);
+                            database.FontSearchPath = fontSearchPath;
+                            return database;
+                        })()
+                    );
+            }
 
             if (target == DxfVersions.R12)
             {
@@ -1905,6 +1922,11 @@ namespace GeometryHelper.Dxf
                         + string.Join(", ", Counted(_broken))
                         + "."
                 );
+            }
+
+            if (_unmeasured.Count > 0)
+            {
+                said.Add(UnmeasuredSaid());
             }
 
             if (_pictureless > 0)

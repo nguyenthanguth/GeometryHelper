@@ -695,7 +695,7 @@ namespace GeometryHelper.Dwg
                 if ((fill & 1) != 0 || (R2018Plus && (fill & 0x10) != 0))
                 {
                     _data.BitDouble(text.Double(45, 1.5));
-                    WriteColour(text.Int(63, 256), text.Has(421) ? text.Int(421) : -1);
+                    WriteColour(text.Int(63, 256), text.Has(421) ? text.Int(421) : -1, text.Text(431));
                     _data.BitLong(text.Int(441));
                 }
             }

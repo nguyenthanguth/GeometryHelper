@@ -1766,6 +1766,12 @@ namespace GeometryHelper.Dwg
                 : index == 257 ? unchecked((int)0xC8000000)
                 : unchecked((int)0xC3000000) | (index & 0xFF);
             _data.BitLong(value);
+            WriteColourNames(bookName);
+        }
+
+        // What follows a CMC colour of the form of R2004: which names it has, then the names.
+        private void WriteColourNames(string bookName)
+        {
             int split = string.IsNullOrEmpty(bookName) ? -1 : bookName.IndexOf('$');
 
             if (split < 0)

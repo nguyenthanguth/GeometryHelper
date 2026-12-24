@@ -427,6 +427,13 @@ namespace GeometryHelper.Dxf
         /// <summary>A property of a line of a cell as <see cref="EdgeOverride(int, int, int, int)"/> reads it, from the layout given.</summary>
         private static string EdgeOverride(Layout layout, int row, int column, int edge, int kind)
         {
+            (CellView cell, int side) = EdgeHolder(layout, row, column, edge);
+            return cell?.EdgeText(side, kind);
+        }
+
+        // The cell that holds a line of a cell, and which of its edges the line is; null where neither cell beside it does.
+        private static (CellView Cell, int Edge) EdgeHolder(Layout layout, int row, int column, int edge)
+        {
             CellView own = layout.CellOf(row, column);
             CellView beside = Beside(layout, row, column, edge);
 
@@ -439,10 +446,17 @@ namespace GeometryHelper.Dxf
 
             if (first != null && first.HoldsEdge(firstEdge))
             {
-                return first.EdgeText(firstEdge, kind);
+                return (first, firstEdge);
             }
 
-            return then != null && then.HoldsEdge(thenEdge) ? then.EdgeText(thenEdge, kind) : null;
+            return then != null && then.HoldsEdge(thenEdge) ? (then, thenEdge) : (null, 0);
+        }
+
+        /// <summary>The true colour and the name of the colour <see cref="EdgeOverride(Layout, int, int, int, int)"/> reads; null for none.</summary>
+        private static List<KeyValuePair<int, string>> EdgeColour(Layout layout, int row, int column, int edge)
+        {
+            (CellView cell, int side) = EdgeHolder(layout, row, column, edge);
+            return cell?.WithColour(EdgeCodes[0][side]);
         }
 
         /// <summary>The cell across an edge of a cell, top (0), right, bottom or left, from the cells given; null at the table's rim.</summary>
@@ -1092,7 +1106,9 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                bool same = SameWhole((apart ?? cell).Override(code, Layout.CellOverrides[code]), texts[kind]);
+                bool same =
+                    SameWhole((apart ?? cell).Override(code, Layout.CellOverrides[code]), texts[kind])
+                    && (kind != 0 || (apart ?? cell).WithColour(code) == null);
 
                 if (same && ((apart ?? cell).Whole(172, 0) & edgeBit) != 0)
                 {
@@ -1604,7 +1620,9 @@ namespace GeometryHelper.Dxf
                         : inHead >= 0 ? ownFrom + inHead
                         : -1;
 
-                    if (at < 0 || !SameWhole(g.List[at].Value, text))
+                    int with = at < 0 ? 0 : Layout.AfterColour(g.List, at) - at - 1;
+
+                    if (at < 0 || with > 0 || !SameWhole(g.List[at].Value, text))
                     {
                         set.Set[bit] = true;
                         set.Any = true;
@@ -1612,9 +1630,23 @@ namespace GeometryHelper.Dxf
 
                     if (at >= 0)
                     {
-                        if (!SameWhole(g.List[at].Value, text))
+                        if (with > 0 || !SameWhole(g.List[at].Value, text))
                         {
                             g.List[at] = new KeyValuePair<int, string>(code, text);
+                        }
+
+                        // The true colour and the name the line had go with the colour it had.
+                        for (int i = 0; i < with; i++)
+                        {
+                            g.RemoveAt(at + 1);
+                        }
+
+                        if (with > 0)
+                        {
+                            headTo -= at < headTo ? with : 0;
+                            cellsEnd -= at < cellsEnd ? with : 0;
+                            ranks = TailRanks(g, headTo, cellsEnd, out to);
+                            headRanks = HeadRanks(g, headTo, out ownFrom, out ownTo);
                         }
 
                         continue;
@@ -1788,7 +1820,8 @@ namespace GeometryHelper.Dxf
                 : higher >= 0 ? higher
                 : to;
             at = sameHigher >= 0 ? Math.Min(at, sameHigher) : at;
-            return sameLower >= 0 ? Math.Max(at, sameLower + 1) : at;
+            at = sameLower >= 0 ? Math.Max(at, sameLower + 1) : at;
+            return at > from ? Layout.AfterColour(g.List, at - 1) : at;
         }
 
         /// <summary>A rank (<see cref="TailRanks"/>) with its kind of row in the place it has in a file (<see cref="KindsInFile"/>).</summary>

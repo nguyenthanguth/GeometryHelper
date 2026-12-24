@@ -22,6 +22,30 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** The name of a dynamic property keeps a space it ends in, as AutoCAD 2021 lists it: setting it by that name said the property was not listed.
 
+**FIXED.** A multiline ATTRIB or ATTDEF moved, turned, scaled, mirrored or copied is read by AutoCAD 2021 where it was moved to from a DXF of R2018: the point after its 72 was left behind, and AutoCAD read the attribute there (at (110, 110) for (110, -90)). The direction of its MTEXT stays of unit length after a scale.
+
+**FIXED.** A multiline attribute saved as R2000 to R2013 where `FontSearchPath` measures its words has each line written left on its baseline where its letters stand, as AutoCAD 2021 saves one: a centred or right one was read half or all its width to the right (303.408 for 293.605). With no fonts it is written as before, and the save tells it.
+
+**FIXED.** A multiline attribute on a plane that does not face up, read from a DWG of R2018, is given in DXF at its place in the drawing: the point after its 72 was in the attribute's own plane, and AutoCAD read it somewhere else. Saved between versions, a multiline attribute keeps its width factor.
+
+**FIXED.** The angles of an XRECORD (groups 50 to 59) of a DWG are turned between the radians it holds and the degrees of a DXF, both ways: an angle of 57.3 degrees was read as 1.
+
+**FIXED.** An attribute of one line locked in its position keeps the lock saved as R2000 or R2004, in the extended data of `AcDbAttr`, and has it again from such a drawing: none of 49 had, all have.
+
+**FIXED.** A 3DSOLID, BODY or REGION with no ACIS data, as an `entmake` of the marker alone makes one, is left out of a DXF and said ("Left out of the drawing, having no ACIS data: 3DSOLID 1."): AutoCAD 2021 threw away the file holding it, and leaves off writing a DXF of R2000 or R2010 of its own where it comes to one. So is one whose data are a head with no body, as AutoCAD saves some of them in R2018, in a DXF or DWG before R2013: AutoCAD threw away our DXF of R2004 to R2010 and refused our DWG of R2000.
+
+**FIXED.** A DXF with a constraint dimension (a DIMENSION on the layer `*ADSK_CONSTRAINTS`) naming a block defined later is saved with that block written first, and those that block names before it: AutoCAD 2021 threw the whole file away ("Invalid Block Name: *D1"). The order of the other blocks, and a drawing with none of this, are as before; a DWG is unchanged.
+
+**FIXED.** A DWG keeps the true colours and colour book names of a table style, its cell styles and their borders: the writer wrote a book name as none and dropped the true colour, so that every value of the style after the first such cell was lost (AUDIT found 8 errors), and the reader gave the palette index alone.
+
+**FIXED.** A DWG of any version keeps the true colours and colour book names of the cells of a table (fill, words and lines) and of the table's own: of 21 true colours and 15 names of a drawing none were left. A colour set by its index takes the place of the true one, and the text of the last cell is read where its colour is a true one (it read as empty).
+
+**FIXED.** A DWG keeps the colour book names of the background of an MTEXT and of the colours of a HATCH's gradient (431), and one read gives them there and not as 430. An MTEXT saved as R2000 keeps its in its extended data, as AutoCAD 2021 writes it.
+
+**FIXED.** A DXF of AutoCAD 2000 holds no true colour or book name in its tables and table styles (groups 420 to 437), as AutoCAD 2021 writes it: with them it lost the whole drawing ("CELLSTYLEMAP" or "TABLECONTENT ... Premature end of object"). A DWG of 2000 keeps them.
+
+**FIXED.** "Extend leaders to text" of a multileader style (298) is kept in a drawing saved as R2000 to R2010, in the record `ACAD_ROUNDTRIP_2012_MLEADER_STYLE` as AutoCAD 2021 writes it, and is read back from it when the drawing is saved as a DWG of any version: AutoCAD read 0 from our R2000 and R2010 files. So is that of a multileader (its last 295, in `ACAD_ROUNDTRIP_2012_MLEADER`). Saved as R2013 or later from an older drawing, both are written, 0 where the older one kept none: AutoCAD reads a style with no 298 as 1.
+
 **CHANGED.** `DxfTable.Explode()` gives the parts as AutoCAD 2021's EXPLODE does: each on the table's layer (the hidden lines were on Defpoints), and a colour, linetype, lineweight or transparency by block the table's own (they stayed by block). A save as R12 writes the parts of a table so too.
 
 **FIXED.** A table mirrored to run from bottom to top and saved as a DWG of R2010 or later from a drawing that keeps the table's content runs from the bottom there: it opened running from the top.

@@ -883,14 +883,16 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// Adds the groups of a colour: <paramref name="indexCode"/> the index (of an entity only where it is not by layer),
-        /// <paramref name="rgbCode"/> a true colour, 430 the name of a colour of a book, 440 a transparency.
+        /// <paramref name="rgbCode"/> a true colour, <paramref name="nameCode"/> the name of a colour of a book, 440 a
+        /// transparency.
         /// </summary>
         private static void AddColour(
             List<DwgGroup> groups,
             DwgColour colour,
             bool entity,
             int indexCode = 62,
-            int rgbCode = 420
+            int rgbCode = 420,
+            int nameCode = 430
         )
         {
             if (!entity || colour.Index != 256)
@@ -907,7 +909,7 @@ namespace GeometryHelper.Dwg
             {
                 groups.Add(
                     new DwgGroup(
-                        430,
+                        nameCode,
                         colour.BookName != null && colour.BookName.Length > 0
                             ? Join(colour.BookName, colour.Name)
                             : colour.Name

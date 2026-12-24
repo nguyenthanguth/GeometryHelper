@@ -757,6 +757,10 @@ five viewport objects of `vports` are AutoCAD's own bits and handle codes but fo
 and entries have the structure of AutoCAD's own (a name left empty, where AutoCAD gave the first of one of its files the name "1" and
 chained the headers, which depends on the viewport that was current when it was saved).
 
+A colour of a table, a cell, a table style, a cell style or a border that is a true colour or of a colour book keeps both in the DWG and
+comes back with its 420 to 427 and 430 to 437, as AutoCAD 2021 writes them; its DXF of AutoCAD 2000 holds the palette index
+alone, as AutoCAD's does (with the other groups AutoCAD 2021 threw the drawing away).
+
 The materials and the table styles of R2000, R2004 and R2007 are written. A material of R2000 and R2004 is what one of R2007 is without
 its last six values (the translucence, self-illumination and reflectivity, and the illumination model, channels and mode): the three materials
 of AutoCAD's own R2000 file `text`, and of its R2004 file of `props`, are its bytes, and so are the dictionary that names them. A table

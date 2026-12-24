@@ -2247,6 +2247,28 @@ namespace GeometryHelper.Dxf
             };
 
             /// <summary>
+            /// The code of the colour a group goes with, as AutoCAD 2021 writes a colour of a cell or of a table's own that is a
+            /// true one (its index in 63 to 69, the colour 358 codes on) or of a book (its name 368 on); nought for any other group.
+            /// </summary>
+            internal static int ColourOf(int code) =>
+                code >= 421 && code <= 427 ? code - 358
+                : code >= 431 && code <= 437 ? code - 368
+                : 0;
+
+            /// <summary>The place after the colour at a place and the groups that go with it (<see cref="ColourOf"/>).</summary>
+            internal static int AfterColour(List<KeyValuePair<int, string>> list, int at)
+            {
+                int after = at + 1;
+
+                while (after < list.Count && ColourOf(list[after].Key) == list[at].Key)
+                {
+                    after++;
+                }
+
+                return after;
+            }
+
+            /// <summary>
             /// Where the last cell ends and the table's own part begins: after its head, its value (301 to 304) and the overrides
             /// its flags give it, each once; the first group of no cell, or an override its flags do not give, is the table's. The
             /// link to data of a text cell, straight after its odd 92 (340, 93, 94, 96), is the cell's; a 93 anywhere else is not.
@@ -2300,7 +2322,7 @@ namespace GeometryHelper.Dxf
                         && taken.Add(code)
                     )
                     {
-                        i++;
+                        i = AfterColour(list, i);
                         continue;
                     }
 
@@ -2561,6 +2583,28 @@ namespace GeometryHelper.Dxf
                 }
 
                 return null;
+            }
+
+            /// <summary>
+            /// The true colour and the name of the cell's own override of a colour (<see cref="Layout.ColourOf"/>), outside its
+            /// value; null where it is an index alone, or not given.
+            /// </summary>
+            internal List<KeyValuePair<int, string>> WithColour(int code)
+            {
+                if (Override(code, Layout.CellOverrides[code]) == null)
+                {
+                    return null;
+                }
+
+                int at = From + 1;
+
+                while (Groups.List[at].Key != code || (ValueFrom >= 0 && at >= ValueFrom && at <= ValueTo))
+                {
+                    at++;
+                }
+
+                int after = Math.Min(To, Layout.AfterColour(Groups.List, at));
+                return after > at + 1 ? Groups.List.GetRange(at + 1, after - at - 1) : null;
             }
 
             /// <summary>The cell's text: the 303s and 302 of its value from R2007 on, else its 3s or 2s and 1 one after another.</summary>
@@ -2922,9 +2966,10 @@ namespace GeometryHelper.Dxf
             /// head before its 92, where AutoCAD 2021 writes them, in its order (<see cref="HeadOverrideOrder"/>), those the cell
             /// held after its value moved there with it, the first of each code kept, as the library reads it (D33 s30 to s35,
             /// o7); before R2007, where AutoCAD writes them after the cell's text, the group is written in place, wherever it
-            /// stands, or put in among the cell's overrides in the order of the DXF reference.
+            /// stands, or put in among the cell's overrides in the order of the DXF reference. A colour is given with its true
+            /// colour and name (<paramref name="with"/>, <see cref="WithColour"/>), null for an index alone; those it had go.
             /// </summary>
-            internal void SetOverride(int code, string text, int flagsCode)
+            internal void SetOverride(int code, string text, int flagsCode, List<KeyValuePair<int, string>> with = null)
             {
                 int? flags = Flags;
                 int now = flags ?? Held();
@@ -2932,7 +2977,7 @@ namespace GeometryHelper.Dxf
 
                 if (ValueFrom >= 0)
                 {
-                    PutInHead(code, text);
+                    PutInHead(code, text, with);
 
                     if (flags != (now | bit))
                     {
@@ -2964,10 +3009,23 @@ namespace GeometryHelper.Dxf
                 if (at >= 0)
                 {
                     Groups.List[at] = new KeyValuePair<int, string>(code, text);
+
+                    for (int i = Layout.AfterColour(Groups.List, at) - 1; i > at; i--)
+                    {
+                        Groups.RemoveAt(i);
+                        To--;
+                    }
                 }
                 else
                 {
-                    Groups.Insert(after >= 0 ? after + 1 : start, new KeyValuePair<int, string>(code, text));
+                    at = after >= 0 ? Layout.AfterColour(Groups.List, after) : start;
+                    Groups.Insert(at, new KeyValuePair<int, string>(code, text));
+                    To++;
+                }
+
+                foreach (KeyValuePair<int, string> group in with ?? new List<KeyValuePair<int, string>>())
+                {
+                    Groups.Insert(++at, group);
                     To++;
                 }
 
@@ -2981,9 +3039,10 @@ namespace GeometryHelper.Dxf
             /// Writes the cell's own overrides of R2007, the one given among them, in its head before its 92 in AutoCAD 2021's
             /// order, each code once, the first the cell held of it outside its value kept where none is given for it.
             /// </summary>
-            private void PutInHead(int code, string text)
+            private void PutInHead(int code, string text, List<KeyValuePair<int, string>> with)
             {
                 var own = new Dictionary<int, string>();
+                var colours = new Dictionary<int, List<KeyValuePair<int, string>>>();
 
                 for (int i = From + 1; i < To; i++)
                 {
@@ -2996,14 +3055,17 @@ namespace GeometryHelper.Dxf
                     )
                     {
                         own[key] = Groups.List[i].Value;
+                        int after = Layout.AfterColour(Groups.List, i);
+                        colours[key] = after > i + 1 ? Groups.List.GetRange(i + 1, after - i - 1) : null;
                     }
                 }
 
                 own[code] = text;
+                colours[code] = with;
 
                 for (int i = To - 1; i > From; i--)
                 {
-                    if ((i < ValueFrom || i > ValueTo) && Layout.CellOverrides.ContainsKey(Groups.List[i].Key))
+                    if ((i < ValueFrom || i > ValueTo) && IsOverride(Groups.List[i].Key))
                     {
                         bool before = i < ValueFrom;
                         Groups.RemoveAt(i);
@@ -3032,13 +3094,29 @@ namespace GeometryHelper.Dxf
                 {
                     if (own.TryGetValue(key, out string value))
                     {
-                        Groups.Insert(at++, new KeyValuePair<int, string>(key, value));
-                        To++;
-                        ValueFrom++;
-                        ValueTo += ValueTo >= 0 ? 1 : 0;
+                        Put(new KeyValuePair<int, string>(key, value));
+
+                        foreach (
+                            KeyValuePair<int, string> group in colours[key] ?? new List<KeyValuePair<int, string>>()
+                        )
+                        {
+                            Put(group);
+                        }
                     }
                 }
+
+                void Put(KeyValuePair<int, string> group)
+                {
+                    Groups.Insert(at++, group);
+                    To++;
+                    ValueFrom++;
+                    ValueTo += ValueTo >= 0 ? 1 : 0;
+                }
             }
+
+            // Whether a group is an override of a cell's own, or the true colour or name of one.
+            private static bool IsOverride(int code) =>
+                Layout.CellOverrides.ContainsKey(code) || Layout.ColourOf(code) != 0;
 
             /// <summary>Takes out the cell's own overrides whose flags are in a mask, their groups and their flags; the other flags kept.</summary>
             internal void RemoveOverrides(int mask)
@@ -3070,7 +3148,12 @@ namespace GeometryHelper.Dxf
                 {
                     if (
                         (ValueFrom < 0 || i < ValueFrom || i > ValueTo)
-                        && Layout.CellOverrides.TryGetValue(Groups.List[i].Key, out int bit)
+                        && Layout.CellOverrides.TryGetValue(
+                            Layout.ColourOf(Groups.List[i].Key) != 0
+                                ? Layout.ColourOf(Groups.List[i].Key)
+                                : Groups.List[i].Key,
+                            out int bit
+                        )
                         && (bit & mask) != 0
                     )
                     {

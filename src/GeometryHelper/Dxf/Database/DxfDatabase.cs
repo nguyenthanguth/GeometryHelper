@@ -822,6 +822,13 @@ namespace GeometryHelper.Dxf
                     said = new[] { WholeSaid };
                 }
 
+                List<KeyValuePair<string, string>> none = File.ModelersWithoutData();
+
+                if (target != DxfVersions.R12 && none.Count > 0)
+                {
+                    said = said.Concat(new[] { ModelersSaid(none) }).ToArray();
+                }
+
                 DxfFile same = Completed(target);
                 return (asSaved ? WithAnonymousNames(same ?? File, target) : null) ?? same;
             }
@@ -839,6 +846,13 @@ namespace GeometryHelper.Dxf
             if (Whole() != null && !_seedAlone)
             {
                 told.Add(WholeSaid);
+            }
+
+            List<KeyValuePair<string, string>> empty = File.ModelersWithoutData();
+
+            if (target != DxfVersions.R12 && empty.Count > 0)
+            {
+                told.Add(ModelersSaid(empty));
             }
 
             // The converter writes the bytes the file keeps of its text where it can, not a text that is encoded again.
