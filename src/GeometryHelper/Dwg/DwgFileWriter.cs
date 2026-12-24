@@ -930,6 +930,11 @@ namespace GeometryHelper.Dwg
 
         private bool IsWritten(ulong handle) => handle == 0 || _written.Contains(handle);
 
+        /// <summary>Whether a DIMASSOC has a point whose objects are all written.</summary>
+        private bool TiesWrittenObjects(DwgRecord record) =>
+            DwgObjectWriter.TiedPoints(record.Of("AcDbDimAssoc"), _written, new List<List<KeyValuePair<int, string>>>())
+            != 0;
+
         /// <summary>Whether the pointers of the groups of <paramref name="code"/> past the marker <paramref name="after"/> (none: all) are to written objects; the first only where <paramref name="first"/> is set.</summary>
         private bool PointersAreWritten(DwgRecord record, int code, string after, bool first = false)
         {
@@ -965,6 +970,8 @@ namespace GeometryHelper.Dwg
             {
                 case "ACAD_EVALUATION_GRAPH":
                     return !PointersAreWritten(record, 360, null);
+                case "DIMASSOC":
+                    return !TiesWrittenObjects(record);
                 case "ACDBASSOCNETWORK":
                     return !PointersAreWritten(record, 360, "AcDbAssocNetwork") || !IsWritten(record.Owner);
                 case "ACDBASSOCACTION":

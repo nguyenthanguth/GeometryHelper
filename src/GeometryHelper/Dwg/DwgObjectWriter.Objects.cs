@@ -1300,10 +1300,34 @@ namespace GeometryHelper.Dwg
         {
             DwgGroups head = _record.Of("AcDbDimAssoc");
             H(4, head.Handle(330));
-            int assocFlag = head.Int(90);
+            var refs = new List<List<KeyValuePair<int, string>>>();
+            int assocFlag = TiedPoints(head, _written, refs);
             _data.BitLong(assocFlag);
             _data.Bit(head.Int(70) != 0);
             _data.RawChar(head.Int(71));
+
+            int index = 0;
+
+            for (int bit = 0; bit < 4; bit++)
+            {
+                if (((assocFlag >> bit) & 1) != 0)
+                {
+                    WriteOsnapPointRef(refs, ref index);
+                }
+            }
+        }
+
+        /// <summary>
+        /// The bits of the points of a DIMASSOC to be written, and their references added to <paramref name="kept"/>: a point
+        /// that names an object not written is left out, and so is one with a last point that does.
+        /// </summary>
+        internal static int TiedPoints(
+            DwgGroups head,
+            HashSet<ulong> objects,
+            List<List<KeyValuePair<int, string>>> kept
+        )
+        {
+            bool IsWritten(string handle) => objects.Contains(DwgRecord.Hex(handle));
 
             var refs = new List<List<KeyValuePair<int, string>>>();
             List<KeyValuePair<int, string>> current = null;
@@ -1321,15 +1345,36 @@ namespace GeometryHelper.Dwg
                 }
             }
 
+            int flags = head.Int(90);
+            int written = 0;
             int index = 0;
 
             for (int bit = 0; bit < 4; bit++)
             {
-                if (((assocFlag >> bit) & 1) != 0)
+                if (((flags >> bit) & 1) == 0)
                 {
-                    WriteOsnapPointRef(refs, ref index);
+                    continue;
+                }
+
+                int from = index;
+                bool whole = index < refs.Count;
+
+                for (bool more = true; more && index < refs.Count; index++)
+                {
+                    var r = new DwgGroups(refs[index], null);
+                    whole &= new List<string>(r.Each(331)).TrueForAll(IsWritten);
+                    whole &= new List<string>(r.Each(332)).TrueForAll(IsWritten);
+                    more = r.Int(75) != 0;
+                }
+
+                if (whole)
+                {
+                    kept.AddRange(refs.GetRange(from, index - from));
+                    written |= 1 << bit;
                 }
             }
+
+            return written;
         }
 
         private void WriteOsnapPointRef(List<List<KeyValuePair<int, string>>> refs, ref int index)

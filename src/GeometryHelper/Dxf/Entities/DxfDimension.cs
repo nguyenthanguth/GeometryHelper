@@ -3254,14 +3254,42 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            DxfDimAssoc kept = DimAssoc;
+            return Tie(this, list);
+        }
+
+        /// <summary>
+        /// Writes the DIMASSOC of a dimension or a leader with references checked already, sorted by their points, and puts
+        /// it among the reactors of the objects they name.
+        /// </summary>
+        internal static DxfDimAssoc Tie(DxfEntity owner, List<DxfOsnapPointRef> list)
+        {
+            DxfFile file = owner.Item.File;
+            var now = new List<string>();
+
+            foreach (DxfOsnapPointRef reference in list)
+            {
+                foreach (string handle in ReferencedHandles(reference))
+                {
+                    if (
+                        file.Database.TryGetObject(handle, out DxfDBObject tied)
+                        && !now.Exists(h => DxfDatabase.SameHandle(h, tied.Handle))
+                    )
+                    {
+                        now.Add(tied.Handle);
+                    }
+                }
+            }
+
+            DxfDBDictionary held = owner.ExtensionDictionary;
+            DxfDimAssoc kept =
+                held != null && held.Contains(DxfDimAssoc.Key) ? held.GetAt(DxfDimAssoc.Key) as DxfDimAssoc : null;
             List<string> before = kept == null ? new List<string>() : TiedObjects(kept);
-            List<KeyValuePair<int, string>> body = DxfDimAssoc.Body(Handle, list);
+            List<KeyValuePair<int, string>> body = DxfDimAssoc.Body(owner.Handle, list);
 
             if (kept == null)
             {
-                CreateExtensionDictionary();
-                DxfItem made = ExtensionDictionary.Add(DxfDimAssoc.Key, "DIMASSOC", b =>
+                owner.CreateExtensionDictionary();
+                DxfItem made = owner.ExtensionDictionary.Add(DxfDimAssoc.Key, "DIMASSOC", b =>
                 {
                     foreach (KeyValuePair<int, string> group in body)
                     {
@@ -3270,7 +3298,7 @@ namespace GeometryHelper.Dxf
                 });
 
                 kept = (DxfDimAssoc)OfObject(made);
-                file.SetReactor(Item, kept.Handle, true);
+                file.SetReactor(owner.Item, kept.Handle, true);
                 file.AddClass("DIMASSOC", "AcDbDimAssoc", 0, DimAssocApplication, 1);
                 file.CountClass("DIMASSOC");
             }
@@ -3340,7 +3368,14 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            DxfFile file = InFile("be untied");
+            InFile("be untied");
+            Release(this, kept);
+        }
+
+        /// <summary>Takes the DIMASSOC of a dimension or a leader out, as <see cref="ReleaseDimAssoc"/> does.</summary>
+        internal static void Release(DxfEntity owner, DxfDimAssoc kept)
+        {
+            DxfFile file = owner.Item.File;
             string handle = kept.Handle;
 
             foreach (string tied in TiedObjects(kept))
@@ -3348,13 +3383,13 @@ namespace GeometryHelper.Dxf
                 React(file, tied, handle, false);
             }
 
-            file.SetReactor(Item, handle, false);
-            DxfDBDictionary dictionary = ExtensionDictionary;
+            file.SetReactor(owner.Item, handle, false);
+            DxfDBDictionary dictionary = owner.ExtensionDictionary;
             dictionary.Remove(DxfDimAssoc.Key);
 
             if (dictionary.Count == 0)
             {
-                ReleaseExtensionDictionary();
+                owner.ReleaseExtensionDictionary();
             }
         }
 
@@ -3402,7 +3437,12 @@ namespace GeometryHelper.Dxf
         /// <summary>Puts a DIMASSOC among the reactors of an object of the drawing, or takes it out; nothing for an object the drawing has not, or has erased.</summary>
         private static void React(DxfFile file, string objectHandle, string assoc, bool present)
         {
-            if (file.Database.TryGetObject(objectHandle, out DxfDBObject tied) && tied.Item != null && !tied.IsErased)
+            if (
+                !file.WasRemoved(objectHandle)
+                && file.Database.TryGetObject(objectHandle, out DxfDBObject tied)
+                && tied.Item != null
+                && !tied.IsErased
+            )
             {
                 file.SetReactor(tied.Item, assoc, present);
             }

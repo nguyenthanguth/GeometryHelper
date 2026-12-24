@@ -45,6 +45,26 @@ pointer at it, as a table cell's at an erased attribute definition or an XRECORD
 the saving naming up to ten of them in the log (Warn) once, not again at each saving after. A table record and a block are
 erased only where nothing uses them, as each says above.
 
+What is tied to an erased entity lets it go then too, as AutoCAD 2021 leaves it after ERASE. Until the file is saved the ties
+stand as they were, so that a program that follows the erasure itself finds them, and what it has untied by then is left as it
+is:
+
+| Tied to it | What the saving leaves | `UneraseObjects` |
+|---|---|---|
+| the association (`DxfDimAssoc`) of a dimension or leader | the points snapped to it go; with none left the association goes, and the extension dictionary it leaves empty. A linear dimension on two lines, one erased, keeps the point on the other; a perpendicular drawn from the end of a line goes with that line | ties it again |
+| an associative hatch, on an outer boundary | the hatch follows nothing any more (`Associative` false), its loops as they were | ties it again |
+| an associative hatch, on an island | that loop and the seed points go, and the hatch follows the others | |
+| an associative array, on its path | the dependency goes out of the array's action, and the array stays | |
+| an associative array, on what the action writes | the action goes out of its network | |
+| a centre mark or centre line | the dependency stays, marked erased | takes the mark off |
+| 2D constraints of a layout or of a block that is not dynamic | the whole group goes, with the variables of its dimensions alone (AutoCAD cuts it to what is left, and takes the constraint dimension too); where something it held is left, a DWG saved counts it in `leftOut` as `ACDBASSOC2DCONSTRAINTGROUP`, and `Save(path, version)` says so | |
+| 2D constraints of a dynamic block | nothing: without its group the block would lose its parameters. AutoCAD 2021 opens the DWG, and its AUDIT counts the constraints of the entity gone, 7 errors in a drawing of four such blocks with one entity erased in each | |
+
+In a drawing older than R2010 the identifiers of the vertices of a polyline, by which constraints name them, move with
+its vertices: `RemoveVertexAt(1)` of a polyline of identifiers 1, 2, 3, 4 leaves 1, 3, 4. Removing the first vertex of a
+constrained polyline leaves the constraint of the segment that went, which AutoCAD 2021's AUDIT counts as one error and
+takes out.
+
 ### Moving
 
 `TransformBy` moves, turns, scales or mirrors an entity as AutoCAD's does: its record is written anew with the

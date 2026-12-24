@@ -2667,6 +2667,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            // What names the entity among its reactors is seen to on saving, as the lists that hold it are.
+            (_toLetGo ?? (_toLetGo = new List<DxfItem>())).Add(item);
             List<Rec> records = RecordsOf(item);
 
             foreach (Rec record in records)
@@ -3778,6 +3780,7 @@ namespace GeometryHelper.Dxf
         {
             Cleanings++;
             HashSet<ulong> gone = _removed;
+            LetGoOfRemoved(gone);
 
             // The data of the bodies removed, which no record owns; in any order, each its own record taken out.
             if (HasSection("ACDSDATA") || _acdsHome != null)

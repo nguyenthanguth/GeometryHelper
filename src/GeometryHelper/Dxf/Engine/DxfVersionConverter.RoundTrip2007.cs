@@ -79,6 +79,38 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>
+        /// The bytes of the round trip record of vertex identifiers, as hexadecimal groups 310: the count of the whole numbers
+        /// and then each identifier, four bytes each, the lowest first.
+        /// </summary>
+        internal static List<string> IdentifierBytes(IReadOnlyList<int> ids)
+        {
+            var bytes = new byte[(ids.Count + 1) * 4];
+            BitConverter.GetBytes(ids.Count + 1).CopyTo(bytes, 0);
+
+            for (int i = 0; i < ids.Count; i++)
+            {
+                BitConverter.GetBytes(ids[i]).CopyTo(bytes, (i + 1) * 4);
+            }
+
+            var groups = new List<string>();
+
+            // A group of bytes holds at most 127 of them.
+            for (int at = 0; at < bytes.Length; at += 127)
+            {
+                var hex = new StringBuilder();
+
+                for (int i = at; i < Math.Min(at + 127, bytes.Length); i++)
+                {
+                    hex.Append(bytes[i].ToString("X2", CultureInfo.InvariantCulture));
+                }
+
+                groups.Add(hex.ToString());
+            }
+
+            return groups;
+        }
+
         /// <summary>The identifiers of the vertices of a LWPOLYLINE (group 91 after each vertex, 0 for a vertex with none) kept in a record.</summary>
         private void VertexIdentifiers(Record polyline)
         {
@@ -116,27 +148,11 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            var bytes = new byte[(ids.Count + 1) * 4];
-            BitConverter.GetBytes(ids.Count + 1).CopyTo(bytes, 0);
-
-            for (int i = 0; i < ids.Count; i++)
-            {
-                BitConverter.GetBytes(ids[i]).CopyTo(bytes, (i + 1) * 4);
-            }
-
             var data = new List<Group> { new Group(102, "VERTEXIDENTIFIER") };
 
-            // A group of bytes holds at most 127 of them.
-            for (int at = 0; at < bytes.Length; at += 127)
+            foreach (string hex in IdentifierBytes(ids))
             {
-                var hex = new StringBuilder();
-
-                for (int i = at; i < Math.Min(at + 127, bytes.Length); i++)
-                {
-                    hex.Append(bytes[i].ToString("X2", CultureInfo.InvariantCulture));
-                }
-
-                data.Add(new Group(310, hex.ToString()));
+                data.Add(new Group(310, hex));
             }
 
             RoundTripRecord(polyline, data);

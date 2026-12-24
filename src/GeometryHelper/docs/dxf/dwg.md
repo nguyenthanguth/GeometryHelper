@@ -374,6 +374,8 @@ call.
   owns), and a user or constraint parameter whose variable or dependency is. None of the 90 graphs of the sample drawings is
   left out of an R2018 any more (18 were, in the `Architectural`, `Civil`, `Electrical`, `Mechanical` and `Structural`
   drawings); a group of version 2 is written to a DWG of R2010 and R2007 in the first layout (see below).
+  A DIMASSOC is written only with the points whose objects are all written, those of a last point among them, and left out
+  where none is: a DWG whose DIMASSOC names no object is refused by AutoCAD 2021 (`ErrorStatus` 53).
   A TABLECONTENT that holds the attributes of a block or a cell's cached geometry is left out too, with its ACAD_TABLE;
   no sample drawing has one (the wall tags of `A-01`, saved by AutoCAD as R2018, have their words in the ACAD_TABLE, which
   is read and written with them). A table of fields and links is read: the cell of a field gives it in group 344 and the

@@ -90,6 +90,8 @@ namespace GeometryHelper.Dxf
             {
                 list[i].Bind(back[i]);
             }
+
+            File.TieAgain(list);
         }
 
         /// <summary>

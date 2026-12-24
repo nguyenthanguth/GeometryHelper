@@ -310,15 +310,19 @@ namespace GeometryHelper.Dxf
                 vertices.Insert(index, vertex);
                 Write(vertices);
                 SetString(43, null);
-                return;
             }
-
-            if (!Splice(index, 0, vertex))
+            else if (!Splice(index, 0, vertex))
             {
                 vertices = Vertices();
                 vertices.Insert(index, vertex);
                 Write(vertices);
             }
+
+            MoveKeptIds(i =>
+                i < index ? i
+                : i == index ? -1
+                : i - 1
+            );
         }
 
         /// <summary>
@@ -348,6 +352,8 @@ namespace GeometryHelper.Dxf
                 vertices.RemoveAt(index);
                 Write(vertices);
             }
+
+            MoveKeptIds(i => i < index ? i : i + 1);
         }
 
         /// <summary>
@@ -384,6 +390,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 Write(all.GetRange(0, keep));
+                MoveKeptIds(i => i);
             }
         }
 
@@ -891,6 +898,7 @@ namespace GeometryHelper.Dxf
             }
 
             Write(reversed);
+            MoveKeptIds(i => closed ? (n - i) % n : n - 1 - i);
         }
 
         /// <summary>
@@ -1446,31 +1454,78 @@ namespace GeometryHelper.Dxf
                 int.TryParse(Text(vertices[i], 91), NumberStyles.Integer, CultureInfo.InvariantCulture, out ids[i]);
             }
 
-            if (
-                Array.TrueForAll(ids, id => id == 0)
-                && DxfDynamicProperties.Entry(ExtensionDictionary, "ACAD_XREC_ROUNDTRIP")?.Item is DxfItem kept
-                && kept.Groups.Any(g => g.TypeCode == 102 && g.Value?.Trim() == "VERTEXIDENTIFIER")
-            )
+            if (Array.TrueForAll(ids, id => id == 0) && KeptIdRecord() is DxfXrecord kept)
             {
-                string hex = string.Concat(kept.Groups.Where(g => g.TypeCode == 310).Select(g => g.Value.Trim()));
-
-                for (int i = 0; i < ids.Length && 8 * (i + 2) <= hex.Length; i++)
-                {
-                    // Four bytes, the lowest first.
-                    for (int at = 3; at >= 0; at--)
-                    {
-                        int.TryParse(
-                            hex.Substring(8 * (i + 1) + 2 * at, 2),
-                            NumberStyles.HexNumber,
-                            CultureInfo.InvariantCulture,
-                            out int one
-                        );
-                        ids[i] = (ids[i] << 8) | one;
-                    }
-                }
+                ReadKeptIds(kept.Item, ids);
             }
 
             return ids;
+        }
+
+        /// <summary>The round trip record that holds the identifiers of the vertices, or null.</summary>
+        private DxfXrecord KeptIdRecord() =>
+            // Asked at every vertex put in: a record that opens with no dictionary is not walked to its end for one.
+            Item.File.OpensWithExtensionDictionary(Item)
+            && DxfDynamicProperties.Entry(ExtensionDictionary, "ACAD_XREC_ROUNDTRIP") is DxfXrecord kept
+            && kept.Item.Groups.Any(g => g.TypeCode == 102 && g.Value?.Trim() == "VERTEXIDENTIFIER")
+                ? kept
+                : null;
+
+        /// <summary>Reads as many identifiers of the round trip record as there are places for.</summary>
+        private static void ReadKeptIds(DxfItem kept, int[] ids)
+        {
+            string hex = string.Concat(kept.Groups.Where(g => g.TypeCode == 310).Select(g => g.Value.Trim()));
+
+            for (int i = 0; i < ids.Length && 8 * (i + 2) <= hex.Length; i++)
+            {
+                // Four bytes, the lowest first.
+                for (int at = 3; at >= 0; at--)
+                {
+                    int.TryParse(
+                        hex.Substring(8 * (i + 1) + 2 * at, 2),
+                        NumberStyles.HexNumber,
+                        CultureInfo.InvariantCulture,
+                        out int one
+                    );
+                    ids[i] = (ids[i] << 8) | one;
+                }
+            }
+        }
+
+        /// <summary>
+        /// After vertices are put in, taken out or turned about, moves the identifiers a drawing older than R2010 keeps in the
+        /// round trip record as the vertices moved: the vertex now of index i had the index <paramref name="was"/> gives, or is
+        /// new where that is below nought, and has nought, as AutoCAD numbers a new vertex. An identifier a vertex holds itself
+        /// (group 91) moves with its groups, and needs nothing here.
+        /// </summary>
+        private void MoveKeptIds(Func<int, int> was)
+        {
+            DxfXrecord kept = KeptIdRecord();
+
+            if (kept == null || Read().Exists(v => (Text(v, 91)?.Trim() ?? "0") != "0"))
+            {
+                return;
+            }
+
+            IReadOnlyList<DxfTypedValue> data = kept.Data;
+            string hex = string.Concat(data.Where(g => g.TypeCode == 310).Select(g => g.Value.Trim()));
+            var before = new int[Math.Max(0, hex.Length / 8 - 1)];
+            ReadKeptIds(kept.Item, before);
+            var ids = new int[Read().Count];
+
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int from = was(i);
+                ids[i] = from >= 0 && from < before.Length ? before[from] : 0;
+            }
+
+            var made = new List<DxfTypedValue>(data.Where(g => g.TypeCode != 310));
+            int at = made.FindIndex(g => g.TypeCode == 102 && g.Value?.Trim() == "VERTEXIDENTIFIER") + 1;
+            made.InsertRange(
+                at,
+                DxfVersionConverter.IdentifierBytes(ids).Select(bytes => new DxfTypedValue(310, bytes))
+            );
+            kept.SetKept(made);
         }
 
         /// <summary>
@@ -1545,6 +1600,9 @@ namespace GeometryHelper.Dxf
 
             Write(vertices);
             SetFlag(1, closed);
+
+            // As the groups of a vertex go by its index, so does its identifier.
+            MoveKeptIds(i => was != null && i < was.Count ? i : -1);
         }
 
         /// <summary>

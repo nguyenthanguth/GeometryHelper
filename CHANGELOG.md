@@ -10,6 +10,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **CHANGED.** Setting a constraint parameter of a block with many shapes is much faster: the equations that share no unknown are solved apart, with the same geometry to the last bit (40 boxes of a Width each, 3.4 s a value before and 0.12 s now; 200 lines, 2.7 s and 0.2 s).
 
+**FIXED.** A drawing saved after what a dimension or leader is snapped to was erased no longer has its association, or the points of it that named the entity, as AutoCAD 2021 leaves it, and `UneraseObjects` ties it again. A DWG saved after the circle of a radius dimension was erased was refused by AutoCAD (`ErrorStatus` 53). An erased hatch boundary, array path, centre mark source or constrained line lets its hatch, array, mark or group go too; a group of constraints that goes while something it held is left is named in `leftOut` of a DWG and by `Save(path, version)`.
+
+**FIXED.** `RemoveVertexAt`, `AddVertexAt` and `ReverseCurve` of a polyline of a drawing older than R2010 move its vertex identifiers with the vertices: AutoCAD found 3 errors in a constrained polyline of R2000 with a vertex removed.
+
 **NEW.** `DxfUnknownEntity.GetWireframe(isolines, tolerance)` gives the wires AutoCAD 2021 draws a 3DSOLID, a BODY, a surface or a REGION by in its 2D Wireframe style: its edges, each once, and the isolines of its curved faces cut to them, as lines, circles, arcs, ellipses and splines, with the box of the faces (a sphere of radius 15 fills 30 each way) and, by name and count, what of the data is not read. A box 30 by 20 by 10 has 12 edges; a cylinder 2 circles and, at ISOLINES 4, four lines.
 
 **NEW.** The seven surfaces of AutoCAD (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE) are read from a DWG into the drawing, with the groups AutoCAD's own DXF has, and written to a DWG from a DWG or a DXF. They were kept as the file holds them: a DXF saved of the drawing held none, and a DXF with surfaces written as a DWG left every one out. What a version cannot hold is named in `leftOut`.
