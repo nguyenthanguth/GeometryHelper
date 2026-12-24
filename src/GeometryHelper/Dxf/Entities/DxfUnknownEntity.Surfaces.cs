@@ -233,55 +233,66 @@ namespace GeometryHelper.Dxf
                 throw NotMovedSurface("it keeps a curve it was made from as ACIS text");
             }
 
-            var data = new List<byte>();
             int end = at + 2;
 
-            for (; end < own.Count && own[end].TypeCode == 310; end++)
+            while (end < own.Count && own[end].TypeCode == 310)
             {
-                string hex = own[end].Value.Trim();
-
-                for (int i = 0; i + 1 < hex.Length; i += 2)
-                {
-                    if (
-                        !byte.TryParse(
-                            hex.Substring(i, 2),
-                            NumberStyles.HexNumber,
-                            CultureInfo.InvariantCulture,
-                            out byte one
-                        )
-                    )
-                    {
-                        throw NotMovedSurface("the data of a curve it was made from are not hexadecimal");
-                    }
-
-                    data.Add(one);
-                }
+                end++;
             }
 
-            byte[] moved = DwgEmbeddedCurve.Moved(code, type, data.ToArray(), bits, RegionVersionSupports2013(), by)
+            var run = new List<KeyValuePair<int, string>>();
+
+            for (int i = at + 2; i < end; i++)
+            {
+                run.Add(new KeyValuePair<int, string>(310, own[i].Value));
+            }
+
+            byte[] data = DwgEmbeddedCurve.Bytes(run, 0, run.Count)
+                ?? throw NotMovedSurface("the data of a curve it was made from are not hexadecimal");
+            byte[] moved = DwgEmbeddedCurve.Moved(code, type, data, bits, RegionVersionSupports2013(), by)
                 ?? throw NotMovedSurface(
                     "it keeps a curve of a kind (" + type + ") whose data the library does not read"
                 );
 
             written.Add(new KeyValuePair<int, string>(code, own[at].Value));
-            written.Add(new KeyValuePair<int, string>(90, (moved.Length * 8).ToString(CultureInfo.InvariantCulture)));
-
-            // AutoCAD writes one byte of CC after the bytes of the bits, 127 bytes a group.
-            var all = new byte[moved.Length + 1];
-            moved.CopyTo(all, 0);
-            all[moved.Length] = 0xCC;
-
-            for (int from = 0; from < all.Length; from += 127)
-            {
-                string hex = BitConverter.ToString(all, from, Math.Min(127, all.Length - from)).Replace("-", "");
-                written.Add(new KeyValuePair<int, string>(310, hex));
-            }
-
+            DwgEmbeddedCurve.AddData(written, moved);
             return end;
         }
 
+        // The groups of a surface's own class, the curves among them in the layout of a version; null for an entity that
+        // is none of the four surfaces or whose curves are as they are. Throws where one cannot be given the layout.
+        private List<KeyValuePair<int, string>> RetargetedSurfaceData(string version)
+        {
+            string name = BuiltSurfaceClass();
+            bool from2013 = RegionVersionSupports2013();
+            bool to2013 = DwgEmbeddedCurve.Has2013Layout(version);
+
+            if (name == null || from2013 == to2013)
+            {
+                return null;
+            }
+
+            IReadOnlyList<DxfTypedValue> own = GetOwnGroups(0);
+            var section = new List<KeyValuePair<int, string>>();
+
+            for (int i = ClassAt(own, name); i < own.Count && (section.Count == 0 || own[i].TypeCode != 100); i++)
+            {
+                section.Add(new KeyValuePair<int, string>(own[i].TypeCode, own[i].Value));
+            }
+
+            return DwgEmbeddedCurve.Retarget(section, from2013, to2013)
+                ? section
+                : throw new ArgumentException(
+                    "The "
+                        + DxfName
+                        + " keeps a spline it was made from, through fit points with knots that a drawing of "
+                        + version
+                        + " has no form for."
+                );
+        }
+
         private bool RegionVersionSupports2013() =>
-            string.CompareOrdinal(RegionVersion ?? DwgWriter.DefaultVersion, "AC1027") >= 0;
+            DwgEmbeddedCurve.Has2013Layout(RegionVersion ?? DwgWriter.DefaultVersion);
 
         private NotSupportedException NotMovedSurface(string why) =>
             new NotSupportedException(

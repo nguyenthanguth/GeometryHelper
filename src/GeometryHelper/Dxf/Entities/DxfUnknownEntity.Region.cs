@@ -647,6 +647,8 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            // Made before anything is written, so that a surface whose curves cannot be turned is left as it was.
+            List<KeyValuePair<int, string>> curves = _copied ? RetargetedSurfaceData(version) : null;
             AcisFormat format = _copied ? AcisFormat.For(version) : null;
             bool region = DxfName == "REGION";
 
@@ -677,6 +679,11 @@ namespace GeometryHelper.Dxf
                         + (version ?? "this drawing")
                         + (region ? ": make it for the drawing it is added to." : ", and cannot be turned into it.")
                 );
+            }
+
+            if (curves != null)
+            {
+                WriteSurfaceData(curves, BuiltSurfaceClass());
             }
 
             _madeFor = version;

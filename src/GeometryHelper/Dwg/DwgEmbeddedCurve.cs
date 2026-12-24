@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 
@@ -34,29 +36,14 @@ namespace GeometryHelper.Dwg
         /// </summary>
         public static byte[] Moved(int code, int type, byte[] data, int bits, bool r2013, Similarity by)
         {
-            if (bits < 0 || bits % 8 != 0 || bits / 8 > data.Length)
+            if (!Reads(type, data, bits, r2013))
             {
                 return null;
             }
 
             try
             {
-                byte[] same = Rewritten(type, data, bits, r2013, null, false);
-
-                if (same == null || same.Length != bits / 8)
-                {
-                    return null;
-                }
-
-                for (int i = 0; i < same.Length; i++)
-                {
-                    if (same[i] != data[i])
-                    {
-                        return null;
-                    }
-                }
-
-                return Rewritten(type, data, bits, r2013, by, code == PathCode);
+                return Rewritten(type, data, bits, r2013, r2013, by, code == PathCode);
             }
             catch (FormatException)
             {
@@ -64,8 +51,180 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        // Whether the data written back unmoved are the data given.
+        private static bool Reads(int type, byte[] data, int bits, bool r2013)
+        {
+            if (bits < 0 || bits % 8 != 0 || bits / 8 > data.Length)
+            {
+                return false;
+            }
+
+            try
+            {
+                byte[] same = Rewritten(type, data, bits, r2013, r2013, null, false);
+
+                if (same == null || same.Length != bits / 8)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < same.Length; i++)
+                {
+                    if (same[i] != data[i])
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Whether a version of drawing, as AC1027, writes the data of R2013 on.</summary>
+        public static bool Has2013Layout(string version) => string.CompareOrdinal(version, "AC1027") >= 0;
+
+        /// <summary>
+        /// Gives the curves among the groups of a surface's class the layout of the data of R2013 on, or that of R2010 and
+        /// before: they differ for a spline alone, which has flags and the choice of knots from R2013, as AutoCAD 2021
+        /// writes it saved in either. False where one cannot be given it, a spline through fit points by square roots or
+        /// even knots, which R2010 has no room for.
+        /// </summary>
+        public static bool Retarget(List<KeyValuePair<int, string>> groups, bool from2013, bool to2013)
+        {
+            if (from2013 == to2013)
+            {
+                return true;
+            }
+
+            for (int i = 0; i + 2 < groups.Count; i++)
+            {
+                int code = groups[i].Key;
+
+                if (code < 90 || code > 92 || groups[i + 1].Key != 90 || groups[i + 2].Key != 310)
+                {
+                    continue;
+                }
+
+                int end = i + 2;
+
+                while (end < groups.Count && groups[end].Key == 310)
+                {
+                    end++;
+                }
+
+                if (
+                    !int.TryParse(
+                        groups[i].Value.Trim(),
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out int type
+                    )
+                    || type != Spline
+                )
+                {
+                    i = end - 1;
+                    continue;
+                }
+
+                byte[] data = Bytes(groups, i + 2, end);
+
+                if (
+                    data == null
+                    || !int.TryParse(
+                        groups[i + 1].Value.Trim(),
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out int bits
+                    )
+                    || !Reads(type, data, bits, from2013)
+                )
+                {
+                    return false;
+                }
+
+                byte[] made;
+
+                try
+                {
+                    made = Rewritten(type, data, bits, from2013, to2013, null, false);
+                }
+                catch (FormatException)
+                {
+                    return false;
+                }
+
+                var written = new List<KeyValuePair<int, string>>();
+                AddData(written, made);
+                groups.RemoveRange(i + 1, end - i - 1);
+                groups.InsertRange(i + 1, written);
+                i += written.Count;
+            }
+
+            return true;
+        }
+
+        /// <summary>The bytes of a run of groups 310, or null where they are not hexadecimal.</summary>
+        public static byte[] Bytes(IReadOnlyList<KeyValuePair<int, string>> groups, int from, int end)
+        {
+            var data = new List<byte>();
+
+            for (int at = from; at < end; at++)
+            {
+                string hex = groups[at].Value.Trim();
+
+                for (int i = 0; i + 1 < hex.Length; i += 2)
+                {
+                    if (
+                        !byte.TryParse(
+                            hex.Substring(i, 2),
+                            NumberStyles.HexNumber,
+                            CultureInfo.InvariantCulture,
+                            out byte one
+                        )
+                    )
+                    {
+                        return null;
+                    }
+
+                    data.Add(one);
+                }
+            }
+
+            return data.ToArray();
+        }
+
+        /// <summary>
+        /// The count of the bits (90) and the data (310) of a curve: AutoCAD writes one byte of CC after the bytes of the
+        /// bits, 127 bytes a group.
+        /// </summary>
+        public static void AddData(List<KeyValuePair<int, string>> groups, byte[] data)
+        {
+            groups.Add(new KeyValuePair<int, string>(90, (data.Length * 8).ToString(CultureInfo.InvariantCulture)));
+            var all = new byte[data.Length + 1];
+            data.CopyTo(all, 0);
+            all[data.Length] = 0xCC;
+
+            for (int from = 0; from < all.Length; from += 127)
+            {
+                string hex = BitConverter.ToString(all, from, Math.Min(127, all.Length - from)).Replace("-", "");
+                groups.Add(new KeyValuePair<int, string>(310, hex));
+            }
+        }
+
         /// <summary>The data read and written again, moved where <paramref name="by"/> is given.</summary>
-        private static byte[] Rewritten(int type, byte[] data, int bits, bool r2013, Similarity by, bool path)
+        private static byte[] Rewritten(
+            int type,
+            byte[] data,
+            int bits,
+            bool r2013,
+            bool as2013,
+            Similarity by,
+            bool path
+        )
         {
             var from = new DwgBitReader(data, 0, bits);
             var to = new DwgBitWriter();
@@ -92,7 +251,7 @@ namespace GeometryHelper.Dwg
                     MoveEllipse(from, to, by);
                     break;
                 case Spline:
-                    MoveSpline(from, to, by, r2013);
+                    MoveSpline(from, to, by, r2013, as2013);
                     break;
                 case Polyline:
                     MovePolyline(from, to, by);
@@ -215,18 +374,45 @@ namespace GeometryHelper.Dwg
             to.BitDouble(from.BitDouble());
         }
 
-        private static void MoveSpline(DwgBitReader from, DwgBitWriter to, Similarity by, bool r2013)
+        private static void MoveSpline(DwgBitReader from, DwgBitWriter to, Similarity by, bool r2013, bool as2013)
         {
             int scenario = from.BitLong();
-            to.BitLong(scenario);
+            int flags = 0;
+            int knots = 0;
+            int written = scenario;
 
             if (r2013)
             {
-                int flags = from.BitLong();
-                int knots = from.BitLong();
+                flags = from.BitLong();
+                knots = from.BitLong();
+                scenario = (flags & 1) != 0 && knots != 15 ? 2 : 1;
+
+                if (!as2013)
+                {
+                    // Before R2013 the fit points are by chord lengths: the flags of the method and of the use of knots
+                    // alone can be left out, with no choice of knots.
+                    written = scenario;
+
+                    if (scenario == 2 && (knots != 0 || (flags & ~9) != 0))
+                    {
+                        throw new FormatException("The knots of a spline have no form before R2013.");
+                    }
+                }
+            }
+            else if (as2013)
+            {
+                // AutoCAD writes the scenario as 1 from R2013, the flags telling which data follow.
+                written = 1;
+                flags = scenario == 2 ? 9 : 0;
+                knots = scenario == 2 ? 0 : 15;
+            }
+
+            to.BitLong(written);
+
+            if (as2013)
+            {
                 to.BitLong(flags);
                 to.BitLong(knots);
-                scenario = (flags & 1) != 0 && knots != 15 ? 2 : 1;
             }
 
             to.BitLong(from.BitLong());

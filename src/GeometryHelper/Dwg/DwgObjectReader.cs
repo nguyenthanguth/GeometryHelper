@@ -1477,6 +1477,9 @@ namespace GeometryHelper.Dwg
                 case "ACDBASSOCPERSSUBENTMANAGER":
                     ReadAssocPersSubentManager();
                     return true;
+                case "ACDBPERSSUBENTMANAGER":
+                    ReadPersSubentManager();
+                    return true;
                 case "ACDBASSOCVARIABLE":
                     ReadAssocVariable();
                     return true;

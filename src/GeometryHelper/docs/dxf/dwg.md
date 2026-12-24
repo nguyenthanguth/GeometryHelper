@@ -299,9 +299,10 @@ The seven surfaces (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVE
 are read from a DWG of AutoCAD 2000 to 2018 with the groups AutoCAD's own DXF of the drawing has: the ACIS data, the U
 and V isolines, and the groups of the class (the profile, the path and the guides with their bits, the matrices, the draft,
 twist and scale, the four points of a NURBS surface). The drawings checked hold 20 surfaces of every kind and 10 of the
-sweep and loft options. A surface whose ACIS data have no form in DXF is kept as the file holds it (see below): the two
-lofts of draft angles and guides of a DWG of AutoCAD 2010, which hold `cl_loft_spl_sur`, and a circle swept along a
-helix in one.
+sweep and loft options. A surface whose ACIS data have no form in DXF is kept as the file holds it (see below). Lofts
+that hold `cl_loft_spl_sur`, sweeps along a helix, revolved ellipses and lofts to a point are read of AutoCAD 2010 too,
+and written to R2010 and later; a loft of `cl_loft_spl_sur` is not written to R2007 or before, whose drawing AutoCAD
+2021 refuses.
 
 They are written to a DWG, from a DWG or a DXF. The ACIS data are converted as those of a solid are, so a surface the
 version cannot hold is left out and named in `leftOut`. Of the 20 surfaces of a drawing of AutoCAD 2010, AutoCAD 2000

@@ -73,6 +73,13 @@ namespace GeometryHelper.Dwg
         /// <summary>The exact spline surface that ends the subtypes of a spline swept, extruded or turned along a curve.</summary>
         private const string ExactTail = "e(0=full) BS3S d / / A / A / A / A / A / A / o(F,T)";
 
+        /// <summary>
+        /// One cross section of a loft: its curve and the surface and curve on it that it keeps, its law (a count, after the
+        /// third whole number of n, of 4 + 2n reals), the direction it takes where it has one, and the splines of the last.
+        /// </summary>
+        private const string LoftSection =
+            "i i CURVE SURF PCUR b(F,T) i i i [ d d ] d d d d b(F,T) oV CURVE i [ BS3C ] i";
+
         /// <summary>The subtypes a spline curve or surface holds between braces, each by its name: AutoCAD's names of R2004 and those of R2007 on.</summary>
         private static readonly Dictionary<string, string> Subtypes = new Dictionary<string, string>(
             StringComparer.Ordinal
@@ -83,6 +90,9 @@ namespace GeometryHelper.Dwg
             ["exact_int_cur"] = "oi " + IntCurve + " / i I I o(0=UNEXTENDED) o(0=UNEXTENDED)",
             ["surfintcur"] = IntCurve,
             ["int_int_cur"] = "oi " + IntCurve + " / i",
+            // A helix: its range of angles, the point it turns about, the radius vectors at its start, the pitch, its handedness
+            // and its axis, then the surfaces and parameter curves it has none of.
+            ["helix_int_cur"] = "i I I / P / V / V / V / d / V / SURF / SURF / PCUR / PCUR /",
             ["parcur"] = IntCurve + " b(surf2,surf1)",
             ["par_int_cur"] = "oi " + IntCurve + " / i b(surf2,surf1) ob",
             ["exppc"] = "BS2C d / SURF /",
@@ -99,8 +109,18 @@ namespace GeometryHelper.Dwg
                 "i b(not_on,on_xy) / i1 CURVE / I I b(!,is_planar) P U P V V V / i b(has_z,no_z) / CURVE / I I d b(no_scale,!) "
                 + "/ RAIL / e(0=full) BS3S d / / A / A / A / A / A / A / b(F,T)",
             ["loft_spl_sur"] =
-                "i i / [ d / i i CURVE SURF PCUR b(F,T) i i i d d d d d d b(F,T) CURVE i i / ] i / I I I I b(F,T) "
+                "i i / [ d / "
+                + LoftSection
+                + " / ] i / I I I I b(F,T) "
                 + "b(F,T) b(F,T) b(F,T) i e(0=full) BS3S d / / A / A / A / A / A / A / b(F,T)",
+            // A loft that closes on itself: its spline first, then the first cross section, then the others, each before its
+            // parameter.
+            ["cl_loft_spl_sur"] =
+                "i e(0=full) BS3S d / / A / A / A / A / A / A / b(F,T) / "
+                + LoftSection
+                + " / i / [ "
+                + LoftSection
+                + " / d / ] b(F,T) b(F,T) / i b(F,T) / b(F,T) / i / V / I I /",
         };
 
         /// <summary>The surfaces a subtype holds in line, each by its name.</summary>
@@ -123,6 +143,7 @@ namespace GeometryHelper.Dwg
         {
             ["null_curve"] = "",
             ["straight"] = "P V I I",
+            ["degenerate_curve"] = "P I I",
             ["intcurve"] = "b(forward,reversed) {} I I",
             ["ellipse"] = "P U V d I I",
         };
@@ -981,6 +1002,9 @@ namespace GeometryHelper.Dwg
                         );
                         return Run(tail, 0, tail.Length);
                     }
+                    case "oV":
+                        // The direction a loft takes at a cross section that has one, as at its point.
+                        return Next != 'V' || (Take("V", out token) && Plain(token));
                     case "oi":
                         return Next != 'i' || (Take("i", out token) && Plain(token));
                     case "/":
@@ -1352,8 +1376,12 @@ namespace GeometryHelper.Dwg
                 Plain(u);
                 Plain(v);
 
-                // A rational surface may name the direction its weights are in (u or v) after the degrees.
-                if (rational && Next == 'N' && (_tokens[_at].Text == "u" || _tokens[_at].Text == "v"))
+                // A rational surface may name the direction its weights are in (u, v or both) after the degrees.
+                if (
+                    rational
+                    && Next == 'N'
+                    && (_tokens[_at].Text == "u" || _tokens[_at].Text == "v" || _tokens[_at].Text == "both")
+                )
                 {
                     Plain(_tokens[_at++]);
                 }
@@ -1361,8 +1389,8 @@ namespace GeometryHelper.Dwg
                 if (
                     !Worded("0=open,1=closed,2=periodic", "e")
                     || !Worded("0=open,1=closed,2=periodic", "e")
-                    || !Worded("0=none", "e")
-                    || !Worded("0=none", "e")
+                    || !Worded("0=none,2=high", "e")
+                    || !Worded("0=none,2=high", "e")
                     || !Take("i", out Token us)
                     || !Take("i", out Token vs)
                     || us.Whole < 0

@@ -158,7 +158,12 @@ namespace GeometryHelper.UnitTest.Dwg
                 * GeoTransform3.RotationZ(0.5)
                 * GeoTransform3.Scaling(2, 2, 2);
 
-            List<DxfUnknownEntity> parts = insert.Explode().Cast<DxfUnknownEntity>().ToList();
+            // The solid the drawing holds too comes out of the INSERT with them and is left aside.
+            List<DxfUnknownEntity> parts = insert
+                .Explode()
+                .Cast<DxfUnknownEntity>()
+                .Where(p => p.DxfName != "3DSOLID")
+                .ToList();
 
             Assert.Equal(surfaces.Count, parts.Count);
 
@@ -183,6 +188,114 @@ namespace GeometryHelper.UnitTest.Dwg
             // Scaled unlike along its axes, the surfaces are left out, as AutoCAD's EXPLODE leaves them.
             insert.ScaleFactors = new GeoVector3(2, 3, 1);
             Assert.Empty(insert.Explode());
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SurfacesBoundFromAReference_ExplodeWhereItsBasePointAndItsInsertPutThem(bool insertBind)
+        {
+            DxfDatabase source = Open("surfmove_curves", "AC1032");
+            source.Insbase = new GeoPoint3(10, 20, 30);
+            var target = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = target.AttachXref("surfaces.dxf", "surfaces");
+            target.BindXref(block, source, insertBind);
+
+            AssertExplodedWhereMoved(
+                source,
+                target,
+                new DxfBlockReference(new GeoPoint3(100, 0, 0), block)
+                {
+                    ScaleFactors = new GeoVector3(2, 2, 2),
+                    Rotation = 0.5,
+                },
+                GeoTransform3.Translation(new GeoVector3(100, 0, 0))
+                    * GeoTransform3.RotationZ(0.5)
+                    * GeoTransform3.Scaling(2, 2, 2)
+                    * GeoTransform3.Translation(new GeoVector3(-10, -20, -30))
+            );
+        }
+
+        [Fact]
+        public void SurfacesOfADrawingInInches_ExplodeScaledByTheUnitsOfTheirBlock()
+        {
+            DxfDatabase source = Open("surfmove_curves", "AC1032");
+            source.Insunits = DxfUnits.Inches;
+            var target = new DxfDatabase("AC1032") { Insunits = DxfUnits.Millimeters };
+            DxfBlockTableRecord block = target.Insert("B", source, true);
+            var insert = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            target.ModelSpace.AppendEntity(insert);
+            Assert.Equal(25.4, insert.UnitFactor, 12);
+            insert.ScaleFactors = new GeoVector3(25.4, 25.4, 25.4);
+
+            AssertExplodedWhereMoved(source, target, insert, GeoTransform3.Scaling(25.4, 25.4, 25.4));
+        }
+
+        [Fact]
+        public void SurfacesClonedIntoAnotherDrawing_AreMovedThereAsInTheirOwn()
+        {
+            DxfDatabase source = Open("surfmove_curves", "AC1032");
+            var target = new DxfDatabase("AC1032");
+            List<DxfUnknownEntity> surfaces = Built(source);
+            List<DxfUnknownEntity> copies = source
+                .WblockCloneObjects(surfaces.Cast<DxfEntity>().ToList(), target.ModelSpace)
+                .Cast<DxfUnknownEntity>()
+                .ToList();
+
+            for (int i = 0; i < copies.Count; i++)
+            {
+                surfaces[i].TransformBy(Turn("turn3"));
+                copies[i].TransformBy(Turn("turn3"));
+            }
+
+            AssertSameSurfaces(source, surfaces, target, copies);
+        }
+
+        private static void AssertExplodedWhereMoved(
+            DxfDatabase source,
+            DxfDatabase target,
+            DxfBlockReference insert,
+            GeoTransform3 placing
+        )
+        {
+            if (insert.BlockTableRecord != null && !target.ModelSpace.Contains(insert))
+            {
+                target.ModelSpace.AppendEntity(insert);
+            }
+
+            // The solid the drawing holds too comes out of the INSERT with them and is left aside.
+            List<DxfUnknownEntity> parts = insert
+                .Explode()
+                .Cast<DxfUnknownEntity>()
+                .Where(p => p.DxfName != "3DSOLID")
+                .ToList();
+            List<DxfUnknownEntity> surfaces = Built(source);
+            Assert.Equal(surfaces.Count, parts.Count);
+
+            for (int i = 0; i < parts.Count; i++)
+            {
+                target.ModelSpace.AppendEntity(parts[i]);
+                surfaces[i].TransformBy(placing);
+            }
+
+            AssertSameSurfaces(source, surfaces, target, parts);
+        }
+
+        private static void AssertSameSurfaces(
+            DxfDatabase source,
+            List<DxfUnknownEntity> surfaces,
+            DxfDatabase target,
+            List<DxfUnknownEntity> others
+        )
+        {
+            Dictionary<string, DwgAnswerKey.Record> expected = Records(Text(source));
+            Dictionary<string, DwgAnswerKey.Record> actual = Records(Text(target));
+            Assert.NotEmpty(others);
+
+            for (int i = 0; i < others.Count; i++)
+            {
+                AssertSame(expected[surfaces[i].Handle], actual[others[i].Handle], 1e-9, true);
+            }
         }
 
         [Fact]
@@ -212,6 +325,46 @@ namespace GeometryHelper.UnitTest.Dwg
             }
         }
 
+        [Theory]
+        [InlineData("AC1032", "AC1024")]
+        [InlineData("AC1024", "AC1032")]
+        public void ASurfaceInsertedIntoADrawingOfAnotherVersion_IsAsAutoCadSavesItThere(string from, string to)
+        {
+            // The splines the surfaces were made from have flags and a choice of knots from R2013: the curves are written
+            // as AutoCAD 2021 writes them in the version they go to.
+            var source = DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key("surfspline_" + from)));
+            var target = new DxfDatabase(to);
+
+            target.Insert(Turn("turn3"), source, true);
+
+            Assert.Empty(target.CopyWarnings);
+            var wanted = DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key("surfspline_" + to)));
+
+            foreach (DxfUnknownEntity surface in Built(wanted))
+            {
+                surface.TransformBy(Turn("turn3"));
+            }
+
+            AssertInOrder(Text(wanted), Text(target), 1e-6);
+        }
+
+        [Theory]
+        [InlineData("AC1032", "AC1024")]
+        [InlineData("AC1024", "AC1032")]
+        public void ASurfaceSavedInAnotherVersion_HasTheCurvesOfThatVersion(string from, string to)
+        {
+            var db = DxfDatabase.Open(new MemoryStream(DwgAnswerKey.Key("surfspline_" + from)));
+            var saved = new MemoryStream();
+
+            db.Save(saved, to);
+
+            AssertInOrder(DwgAnswerKey.Key("surfspline_" + to), saved.ToArray(), 1e-6);
+
+            byte[] dwg = DwgWriter.ToDwg(db, to, out IDictionary<string, int> leftOut);
+            Assert.DoesNotContain(leftOut.Keys, k => k.EndsWith("SURFACE", StringComparison.Ordinal));
+            AssertInOrder(DwgAnswerKey.Key("surfspline_" + to), DwgReader.ToDxf(dwg), 1e-6);
+        }
+
         [Fact]
         public void ATransformedCopyOfASurface_IsMoved_AndItsOriginalIsNot()
         {
@@ -231,6 +384,21 @@ namespace GeometryHelper.UnitTest.Dwg
                     false
                 );
                 AssertSame(Records(before)[surface.Handle], Records(made)[surface.Handle], 1e-9, false);
+            }
+        }
+
+        // The surfaces of two drawings one for one in their order, whatever their handles.
+        private static void AssertInOrder(byte[] expected, byte[] actual, double tolerance)
+        {
+            List<DwgAnswerKey.Record> wanted = Records(expected).Values.ToList();
+            List<DwgAnswerKey.Record> made = Records(actual).Values.ToList();
+            bool r2013 = System.Text.Encoding.UTF8.GetString(expected).Contains("AC1032");
+
+            Assert.Equal(wanted.Count, made.Count);
+
+            for (int i = 0; i < wanted.Count; i++)
+            {
+                AssertSame(wanted[i], made[i], tolerance, r2013);
             }
         }
 

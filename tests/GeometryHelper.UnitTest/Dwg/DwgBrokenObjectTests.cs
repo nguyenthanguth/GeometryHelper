@@ -111,10 +111,10 @@ namespace GeometryHelper.UnitTest.Dwg
         [Fact]
         public void TheEntitiesNotRead_AreCountedByClass()
         {
-            // Two lofts of R2010 whose ACIS data has no form in DXF yet.
-            DxfDatabase db = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("surfaceoptions_AC1024")));
+            // Two helices AutoCAD 2021 drew, a class the library does not read.
+            DxfDatabase db = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("helices_AC1024")));
 
-            Assert.Equal("LOFTEDSURFACE 2", Named(db.UnreadEntityCounts));
+            Assert.Equal("HELIX 2", Named(db.UnreadEntityCounts));
         }
 
         private static string Named(IReadOnlyDictionary<string, int> counts) =>

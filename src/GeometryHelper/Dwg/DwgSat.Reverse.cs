@@ -612,6 +612,8 @@ namespace GeometryHelper.Dwg
                         return Whole('i');
                     case "L":
                         return Whole('L');
+                    case "oV":
+                        return Peek == null || !Export.Numbers.TryRead(Peek, out double _) || Triple('V', false);
                     case "oi":
                         return Peek == null || !IsWhole(Peek) || Whole('i');
                     case "ox":
@@ -947,8 +949,8 @@ namespace GeometryHelper.Dwg
 
                 long v = _last;
 
-                // A rational surface may name the direction its weights are in (u or v) after the degrees.
-                if (rational && (Peek == "u" || Peek == "v"))
+                // A rational surface may name the direction its weights are in (u, v or both) after the degrees.
+                if (rational && (Peek == "u" || Peek == "v" || Peek == "both"))
                 {
                     Name(out string _);
                 }
@@ -956,8 +958,8 @@ namespace GeometryHelper.Dwg
                 if (
                     !Worded("0=open,1=closed,2=periodic", 'e', false)
                     || !Worded("0=open,1=closed,2=periodic", 'e', false)
-                    || !Worded("0=none", 'e', false)
-                    || !Worded("0=none", 'e', false)
+                    || !Worded("0=none,2=high", 'e', false)
+                    || !Worded("0=none,2=high", 'e', false)
                     || !Whole('i')
                 )
                 {
@@ -1057,6 +1059,12 @@ namespace GeometryHelper.Dwg
                 int v = FirstValue(record);
 
                 if (fromAcis4 && !SumToCylinder(record))
+                {
+                    return false;
+                }
+
+                // AutoCAD 2021 refuses a drawing of R2004 or R2007 with a loft closed on itself turned from R2010's records.
+                if (fromForm == 2 && toForm < 2 && record.Exists(t => t.Kind == 'N' && t.Text == "cl_loft_spl_sur"))
                 {
                     return false;
                 }

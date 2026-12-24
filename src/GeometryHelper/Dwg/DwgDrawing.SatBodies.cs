@@ -113,6 +113,13 @@ namespace GeometryHelper.Dwg
                 AcisData.Add(new KeyValuePair<ulong, byte[]>(record.Handle, sab));
                 held.Add(record.Handle);
                 turned++;
+
+                // A surface in text is of R2010 or before, and so are the curves its class keeps: given the layout of
+                // R2013, which they can always be.
+                if (DwgObjectWriter.IsSurface(record.Type))
+                {
+                    DwgEmbeddedCurve.Retarget(record.Body, false, true);
+                }
             }
 
             return turned;

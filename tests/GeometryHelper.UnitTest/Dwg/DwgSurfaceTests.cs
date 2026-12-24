@@ -26,7 +26,7 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("surfaces_AC1018", 20, 0)]
         [InlineData("surfaces_AC1024", 20, 0)]
         [InlineData("surfaces_AC1032", 20, 0)]
-        [InlineData("surfaceoptions_AC1024", 8, 2)]
+        [InlineData("surfaceoptions_AC1024", 10, 0)]
         [InlineData("surfaceoptions_AC1032", 10, 0)]
         public void EverySurface_IsReadWithTheGroupsOfAutoCadsDxf(string name, int surfaces, int kept)
         {
@@ -41,7 +41,6 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(surfaces, read.Count);
             // The extended data 1071 of a NURBS surface AutoCAD holds as a SURFACE before R2013 is made anew at each save.
             Assert.DoesNotContain(result.Differences, d => d.Contains("SURFACE") && !d.Contains(": the key has 1071="));
-            // Two lofts of R2010 hold cl_loft_spl_sur, which has no form in DXF yet: they are kept as the file holds them.
             Assert.Equal(kept, result.Missing.Where(p => IsSurface(p.Key)).Sum(p => p.Value));
         }
 
@@ -67,7 +66,7 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("surfaces_AC1032", "AC1027", "")]
         [InlineData("surfaces_AC1032", "AC1032", "")]
         [InlineData("surfaceoptions_AC1032", "AC1018", "LOFTEDSURFACE 2, SWEPTSURFACE 2")]
-        [InlineData("surfaceoptions_AC1032", "AC1024", "LOFTEDSURFACE 2")]
+        [InlineData("surfaceoptions_AC1032", "AC1024", "")]
         [InlineData("surfaceoptions_AC1032", "AC1032", "")]
         public void ASurfaceOfADxf_IsWrittenOrNamed(string name, string version, string named)
         {
@@ -102,6 +101,58 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.DoesNotContain(result.Differences, d =>
                 d.Contains("SURFACE") && !d.Contains(": the key has 1071=") && !d.Contains("92=")
             );
+        }
+
+        [Theory]
+        [InlineData("AC1024", "EXTRUDEDSURFACE 1")]
+        // A loft closed on itself is not turned into the records of R2007 or before: AutoCAD 2021 refuses such a drawing.
+        [InlineData("AC1021", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 2, SWEPTSURFACE 2")]
+        [InlineData("AC1018", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 2, SWEPTSURFACE 2")]
+        public void SurfacesOfAHelix_ALoftClosedOrToAPoint_AndARevolveOfAnEllipse_AreWrittenAndReadAgain(
+            string version,
+            string named
+        )
+        {
+            // In DWG of R2010 four of these, their records not placed by the library's grammar, were not read at all.
+            byte[] dxf = DwgAnswerKey.Key("surfmove_curves_none_AC1032");
+            int surfaces = DwgAnswerKey.Parse(dxf).Count(r => IsSurface(r.Type) && r.Section == "ENTITIES");
+
+            byte[] dwg = DwgWriter.ToDwg(
+                DxfDatabase.Open(new MemoryStream(dxf)),
+                version,
+                out IDictionary<string, int> leftOut
+            );
+            DxfDatabase read = DwgReader.Open(new MemoryStream(dwg));
+
+            List<KeyValuePair<string, int>> left = leftOut.Where(p => IsSurface(p.Key)).OrderBy(p => p.Key).ToList();
+            Assert.Equal(named, string.Join(", ", left.Select(p => p.Key + " " + p.Value)));
+            Assert.Empty(read.UnreadEntityCounts);
+            Assert.Equal(
+                surfaces - left.Sum(p => p.Value),
+                read.ModelSpace.OfType<DxfEntity>().Count(e => IsSurface(e.DxfName))
+            );
+        }
+
+        [Theory]
+        [InlineData("surfaces_AC1024", "AC1024")]
+        [InlineData("surfaces_AC1032", "AC1032")]
+        public void ADxfOfADwgWithSurfaces_HasThePersistentIdManagerItsDictionaryNames(string name, string version)
+        {
+            // The entry without its object is what AutoCAD's AUDIT of such a DXF reports as permanently erased.
+            DxfDatabase db = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg(name)));
+            byte[] again = DwgWriter.ToDwg(db, version, out _);
+
+            foreach (DxfDatabase read in new[] { db, DwgReader.Open(new MemoryStream(again)) })
+            {
+                var saved = new MemoryStream();
+                read.Save(saved, version);
+                string dxf = Encoding.UTF8.GetString(saved.ToArray()).Replace("\r\n", "\n");
+                int entry = dxf.IndexOf("\nACAD_PERSUBENTMGR\n350\n", StringComparison.Ordinal);
+                Assert.True(entry >= 0);
+                int from = dxf.IndexOf("350\n", entry, StringComparison.Ordinal) + 4;
+                string handle = dxf.Substring(from, dxf.IndexOf('\n', from) - from);
+                Assert.Contains("\nACDBPERSSUBENTMANAGER\n5\n" + handle + "\n", dxf);
+            }
         }
 
         [Fact]
@@ -197,21 +248,57 @@ namespace GeometryHelper.UnitTest.Dwg
         [Theory]
         [InlineData("AC1032")]
         [InlineData("AC1024")]
-        public void ADrawingInsertedAtATurn_LeavesOutTheSurfacesNotMoved_AndSaysSo(string version)
+        public void ADrawingInsertedAtATurn_PutsItsSurfacesWhereItIsPut(string version)
         {
-            // One extruded surface refused the whole drawing, which went in while a DWG's surfaces were not read.
+            // Into AC1024 one extrusion, whose ACIS data is not turned into R2010's, stays behind as it did before.
+            int behind = version == "AC1024" ? 1 : 0;
             DxfDatabase source = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("surfaces_AC1032")));
-            var refused = new[] { "EXTRUDEDSURFACE", "LOFTEDSURFACE", "REVOLVEDSURFACE", "SWEPTSURFACE" };
             var target = new DxfDatabase(version);
 
             target.Insert(GeoTransform3.RotationZ(0.5), source, true);
 
-            Assert.DoesNotContain(target.ModelSpace.OfType<DxfEntity>(), e => refused.Contains(e.DxfName));
+            Assert.Equal(behind, target.CopyWarnings.Count);
             Assert.Equal(
-                source.ModelSpace.OfType<DxfEntity>().Count(e => e.DxfName == "PLANESURFACE"),
-                target.ModelSpace.OfType<DxfEntity>().Count(e => e.DxfName == "PLANESURFACE")
+                source.ModelSpace.OfType<DxfEntity>().Count(e => IsSurface(e.DxfName)) - behind,
+                target.ModelSpace.OfType<DxfEntity>().Count(e => IsSurface(e.DxfName))
             );
-            Assert.Contains(target.CopyWarnings, w => refused.All(w.Contains));
+            byte[] dwg = DwgWriter.ToDwg(target, version, out IDictionary<string, int> leftOut);
+            Assert.DoesNotContain(leftOut.Keys, k => IsSurface(k));
+            Assert.Equal(20 - behind, Surfaces(dwg).Count);
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1024")]
+        public void ADrawingInsertedAtATurn_LeavesOutTheSurfacesNotMoved_AndSaysSo(string version)
+        {
+            // A surface keeping the 3D polyline it was made from as ACIS text, as AutoCAD 2021 writes one before it saves the
+            // polyline again, does not keep the rest of the drawing out.
+            string dxf = Encoding.UTF8.GetString(DwgAnswerKey.Key("surfaces_AC1032")).Replace("\r\n", "\n");
+            int at = dxf.IndexOf("\n100\nAcDbExtrudedSurface\n", StringComparison.Ordinal);
+            int type = dxf.IndexOf("\n 90\n", at, StringComparison.Ordinal);
+            int bits = dxf.IndexOf("\n 90\n", type + 1, StringComparison.Ordinal);
+            int end = bits + 1;
+
+            while (
+                dxf.IndexOf("\n310\n", end - 1, StringComparison.Ordinal) is int next && next >= 0 && next < end + 20
+            )
+            {
+                end = dxf.IndexOf('\n', next + 5) + 1;
+            }
+
+            dxf = dxf.Substring(0, type) + "\n 90\n       16\n 70\n     1\n  1\nnot read" + "\n" + dxf.Substring(end);
+            DxfDatabase source = DxfDatabase.Parse(dxf);
+            var target = new DxfDatabase(version);
+            int extruded = source.ModelSpace.OfType<DxfEntity>().Count(e => e.DxfName == "EXTRUDEDSURFACE");
+
+            target.Insert(GeoTransform3.RotationZ(0.5), source, true);
+
+            Assert.Equal(
+                extruded - 1 - (version == "AC1024" ? 1 : 0),
+                target.ModelSpace.OfType<DxfEntity>().Count(e => e.DxfName == "EXTRUDEDSURFACE")
+            );
+            Assert.Contains(target.CopyWarnings, w => w.Contains("EXTRUDEDSURFACE"));
         }
 
         [Fact]

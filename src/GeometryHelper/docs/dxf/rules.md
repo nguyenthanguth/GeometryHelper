@@ -90,7 +90,14 @@ of lines and arcs is written anew, as before. A 3DSOLID that had a history (grou
 moves the history with it. The associations of an associative surface are left as they are, as AutoCAD leaves them when the
 surface alone is moved; its matrices are composed with the transformation, where AutoCAD works out the path matrix of an
 associative extrusion anew from its profile when it next makes it, and leaves the cross sections of an associative loft of
-lines unmoved under a mirror.
+lines unmoved under a mirror. AutoCAD keeps the tie of a surface it moves, with its profile or without, and moves the
+copy of the profile's edge that the association holds; the library keeps the tie and leaves that copy as it was. A surface
+copied by itself has no tie, as AutoCAD's copy has none; copied with its profile, AutoCAD copies the association too and
+the library does not.
+
+A surface saved or copied into a drawing of another version has the curves it keeps written as that version writes them.
+Only a spline differs: from R2013 it holds flags and a knot parameter more. One through fit points with knots of its own
+has no form before R2013, and its surface is left out by name.
 
 ### Exploding
 
