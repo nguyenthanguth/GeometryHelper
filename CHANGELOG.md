@@ -10,7 +10,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A viewport of a DWG of AutoCAD 2000 takes a true colour for a layer, as AutoCAD 2021's VPLAYER does: `GetViewportOverrides(viewport).Color` refused it. It is kept in every version the drawing is saved in, as DXF or DWG.
 
-**FIXED.** A DXF of AutoCAD 2000, and a new drawing of AutoCAD 2000 an MTEXT is put into, read the mask behind its words as AutoCAD 2021 reads it, and as the DWG saved from them has it: `BackgroundFill` was false. Such a drawing still takes no change to a mask: setting it off throws.
+**FIXED.** A DXF of AutoCAD 2000, and a new drawing of AutoCAD 2000 an MTEXT is put into, read the mask behind its words as AutoCAD 2021 reads it, and as the DWG saved from them has it: `BackgroundFill` was false. A mask read so is changed and set off there, as AutoCAD 2021 writes it back: the scale, the colour, the drawing's colour and off. An MTEXT with no mask is still given none there.
 
 **FIXED.** A HATCH of a gradient copied into a new drawing of AutoCAD 2000, which has no gradient, is filled solid with the index of the gradient's first colour: it came as `ByLayer`.
 

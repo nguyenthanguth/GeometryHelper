@@ -705,19 +705,67 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.True(second.UseBackgroundColor);
         }
 
-        [Fact]
-        public void AMaskOfADxfOfR2000_IsReadAndNotChanged()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AMaskOfADrawingOfR2000_IsChangedInItsDataAsAutoCADDoes(bool fresh)
         {
+            // AutoCAD 2021 changes every part of a mask of a DXF of R2000 and writes it back into the extended data.
             DxfDatabase db = DxfDatabase.Parse(TextOf(Drawing(), "AC1015"));
+
+            if (fresh)
+            {
+                db = new DxfDatabase("AC1015");
+                DxfDatabase made = Drawing();
+                made.WblockCloneObjects(made.ModelSpace.OfType<DxfMText>().ToList<DxfEntity>(), db.ModelSpace);
+            }
+
             DxfMText text = db.ModelSpace.OfType<DxfMText>().Single();
             string before = db.ToText();
 
-            Assert.True(text.BackgroundFill);
             text.BackgroundFill = true;
+            text.UseBackgroundColor = false;
             text.BackgroundFillColor = text.BackgroundFillColor;
-            Assert.Throws<InvalidOperationException>(() => text.BackgroundFill = false);
-            Assert.Throws<InvalidOperationException>(() => text.BackgroundFillColor = null);
+            text.BackgroundScaleFactor = text.BackgroundScaleFactor;
             Assert.Equal(before, db.ToText());
+
+            text.BackgroundScaleFactor = 2.5;
+            Holds(db, "mask 1E3C5A  2.5", false);
+            text.BackgroundFillColor = DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3);
+            Holds(db, "mask index 3 2.5", false);
+            text.UseBackgroundColor = true;
+            Holds(db, "mask index 3 2.5", true);
+            text.UseBackgroundColor = false;
+            Holds(db, "mask index 3 2.5", false);
+            text.BackgroundFillColor = null;
+            Holds(db, "mask index 256 2.5", false);
+            text.BackgroundFill = false;
+            Holds(db, "no mask", false);
+            Assert.DoesNotContain("ACAD_MTEXT_BBRT", db.ToText());
+
+            // A text with no mask is given none, as before.
+            string without = db.ToText();
+            Assert.Throws<InvalidOperationException>(() => text.BackgroundFill = true);
+            Assert.Throws<InvalidOperationException>(() => text.BackgroundScaleFactor = 2);
+            Assert.Equal(without, db.ToText());
+        }
+
+        // In the memory, in the DXF and in the DWG of R2000 saved from it, the mask is the one said; in the drawing itself it is
+        // in the extended data alone.
+        private static void Holds(DxfDatabase db, string mask, bool window)
+        {
+            foreach (DxfDatabase read in new[] { db, DxfDatabase.Parse(db.ToText()), OfDwg(R2000(db)) })
+            {
+                Assert.Equal(new[] { mask }, Shown(read, false).Where(s => s.Contains("mask")));
+                Assert.Equal(window, read.ModelSpace.OfType<DxfMText>().Single().UseBackgroundColor);
+            }
+
+            string saved = db.ToText().Replace("\r\n", "\n");
+            string record = saved.Substring(saved.IndexOf("\nMTEXT\n", StringComparison.Ordinal) + 1);
+            record = record.Substring(0, record.IndexOf("\n  0\n", StringComparison.Ordinal));
+            Assert.DoesNotContain("\n 90\n", record);
+            Assert.DoesNotContain("\n 63\n", record);
+            Assert.DoesNotContain("\n 45\n", record);
         }
 
         [Fact]
