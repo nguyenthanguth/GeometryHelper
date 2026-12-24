@@ -84,7 +84,13 @@ which the library does not measure.
 
 A DWG of R2007 or later also keeps a table's content, which AutoCAD draws the table anew from. It is written as it was
 read where the table shows what it holds, and made anew from the table where it does not: after words, a number, a look, a
-size, a merge or a line's colour, lineweight or hiding was changed, here or before the drawing was saved as a DXF.
+size or a merge was changed, or a line's colour, lineweight or hiding, of a cell or of the rows of a kind, also back to
+BYBLOCK, BYLAYER, lineweight -2 or drawn, here or before the drawing was saved as a DXF.
+
+A table read from a DWG, or from a DXF of AutoCAD's, gives its cells the lines of their rows as their own. The setters of
+the lines of the rows of a kind (`SetGridColor(color, borders, rows)` and the two beside it) write the table's own groups and
+leave the cells, so that a cell that holds the line as it was still gives it, to `GetGridColor`, in the DXF saved and in a
+DWG written. AutoCAD 2021's own setter changes such a cell; set the cells as well to draw as it does.
 
 The INSERT of a block cell is followed by an ATTRIB for each attribute definition of its block that is not constant, an
 invisible one too, in the order of the block, filled and placed by the INSERT's transformation as the INSERT command fills one
