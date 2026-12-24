@@ -124,8 +124,14 @@ namespace GeometryHelper.UnitTest.Dwg
         [Fact]
         public void ASatOfAnUnknownRecord_IsStillLeftOut()
         {
-            // The DXF of R2000 gives ACIS 4.00 text; the loft's splines (the tolerances R2004 adds) the grammars do not place.
-            Written(DwgAnswerKey.Key("splines_AC1015"), out IDictionary<string, int> leftOut);
+            // The DXF of R2000 gives ACIS 4.00 text; the surface of its loft is named here as one no grammar knows. The text of a
+            // DXF is ciphered, and Plain ciphers as it deciphers.
+            string text = DxfDatabase
+                .Open(new MemoryStream(DwgAnswerKey.Key("splines_AC1015"), false))
+                .ToText()
+                .Replace(DxfUnknownEntity.Plain("exactsur"), DxfUnknownEntity.Plain("exactsux"));
+
+            DwgWriter.ToDwg(text, "AC1032", out IDictionary<string, int> leftOut);
 
             Assert.Equal(1, leftOut["3DSOLID"]);
         }

@@ -2751,6 +2751,26 @@ namespace GeometryHelper.Dwg
                 return value is int number ? number : 0;
             }
 
+            // ISOLINES is in no DXF of AutoCAD: one set in a drawing without it in its header is a variable of the objects,
+            // and one read of a DWG is kept beside the text.
+            if (name == "ISOLINES" && _drawing.Header(name) == null)
+            {
+                DwgRecord variable = _drawing.Find(Entry("AcDbVariableDictionary", name));
+
+                foreach (KeyValuePair<int, string> group in variable?.Body ?? new List<KeyValuePair<int, string>>())
+                {
+                    if (group.Key == 1)
+                    {
+                        return DwgRecord.Int(group.Value);
+                    }
+                }
+
+                if (_drawing.Isolines is int read)
+                {
+                    return read;
+                }
+            }
+
             return DwgRecord.Int(Value(name, Default(name)));
         }
 

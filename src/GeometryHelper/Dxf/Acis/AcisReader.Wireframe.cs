@@ -24,6 +24,9 @@ namespace GeometryHelper.Dxf
     {
         /// <summary>The curve, run as the edge runs; null for an edge of no curve (a vertex alone) and for one not read.</summary>
         internal AcisPiece Piece { get; set; }
+
+        /// <summary>The place of the edge's record in the data.</summary>
+        internal int Record { get; set; }
     }
 
     /// <summary>A face of a body: its surface and its loops.</summary>
@@ -582,6 +585,7 @@ namespace GeometryHelper.Dxf
                                         kept = new AcisFrameEdge
                                         {
                                             Piece = EdgePiece(coedge, edge, o, history, subtypes, frame, At, Field),
+                                            Record = (int)Field(coedge, o + 3).Number,
                                         };
                                         edges.Add(edge, kept);
                                         frame.Edges.Add(kept);

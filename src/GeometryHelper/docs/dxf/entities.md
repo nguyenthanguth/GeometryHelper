@@ -371,7 +371,7 @@ DxfWireframe wires = solid.GetWireframe(database.Isolines, Tolerance.Default);
 Every edge is given once. A box 30 by 20 by 10 has 12 edges and no isolines; a cylinder 2 circles and, at ISOLINES 4, four
 lines up its side; a sphere of radius 15 no edge and seven curves. The isolines are cut to their faces, so those of a
 cylinder stop at a hole through its side. A surface is drawn by its own U and V isolines (groups 71 and 72) whatever ISOLINES
-is. A face on a spline has ISOLINES less 4 lines each way, none at the default of 4.
+is. A face on a spline has ISOLINES less 4 lines each way, none at 4.
 
 The member keeps nothing: it reads the data again on each call, about 0.15 ms for a box, 1.5 ms for a cylinder with a hole
 across it, 0.3 s for one with 500, so an application that draws them keeps the result while the entity and ISOLINES do not

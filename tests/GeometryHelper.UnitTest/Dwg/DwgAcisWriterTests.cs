@@ -100,13 +100,13 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void ASolidOfSatText_AsADxfOfR2000GivesIt_IsLeftOut_WhereItsSplinesHaveNoForm()
+        public void TheSplineSolidsOfSatText_AsADxfOfR2000GivesThem_AreWritten()
         {
             // The DXF of R2000 gives its solids as SAT text, which a DWG of R2018 keeps as SAB only: the box and the region are
-            // turned (DwgSatBodiesWriterTests), as is the extrusion of a spline; the loft is not.
+            // turned (DwgSatBodiesWriterTests), as are the extrusion of a spline and the loft.
             DwgWriter.ToDwg(Source("splines_AC1015").ToText(), "AC1032", out IDictionary<string, int> leftOut);
 
-            Assert.Equal(1, leftOut["3DSOLID"]);
+            Assert.DoesNotContain("3DSOLID", leftOut.Keys);
         }
     }
 }
