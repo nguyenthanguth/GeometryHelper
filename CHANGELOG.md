@@ -8,6 +8,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **NEW.** Constraint parameters of a dynamic block are written, not only read: `AddHorizontalConstraintParameter`, `AddVerticalConstraintParameter` and `AddAlignedConstraintParameter`, between points of lines, arcs, circles and polylines (`DxfConstraintReference`), with 0, 1 or 2 grips and a value set, and `AddGeometricConstraint` (coincident, horizontal, vertical, parallel, perpendicular, collinear, equal, tangent, concentric, fix) for the shape they keep. AutoCAD 2021 opened the blocks with no audit error and set them as the library does, in DXF and DWG of R2010, R2013 and R2018.
 
+**NEW.** A block's constraint parameters and geometric constraints are listed (`ConstraintParameters`, `GeometricConstraints`), changed (`SetConstraintParameter`) and removed (`RemoveConstraintParameter`, `RemoveGeometricConstraint`); user parameters are listed, added, changed and removed (`UserParameters`, `AddUserParameter`, `SetUserParameter`, `RemoveUserParameter`), of a distance, an area, a volume, a real, an angle or a text, and a value may be an expression as `Width*0.5`, which an INSERT keeps read only and follows.
+
+**NEW.** A block properties table takes constraint and user parameters as columns, a lookup table constraint parameters.
+
+**CHANGED.** A row of a block properties table that changes a constraint parameter is set on an INSERT, the constraints solved at it, as AutoCAD 2021 solves them once evaluated; it was refused.
+
+**FIXED.** A user parameter of a whole number, or of a distance, area, volume or angle, gives an INSERT its property, scaled as AutoCAD scales it; it gave none.
+
 **NEW.** An aligned constraint parameter is set, and vertical and concentric constraints are worked out. A block table is given no grip or one.
 
 **FIXED.** A dimensional constraint measured straight from point to point, as AutoCAD writes an aligned one, is read from a DWG and converted between versions; the constraint group holding one was lost from a DWG read. An aligned constraint parameter is written to a DWG.

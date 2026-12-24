@@ -13,6 +13,9 @@ namespace GeometryHelper.Dxf
 
         /// <summary>The straight distance, AutoCAD's Aligned (BLOCKALIGNEDCONSTRAINTPARAMETER).</summary>
         Aligned,
+
+        /// <summary>The radius of an arc or a circle, AutoCAD's Radius (BLOCKRADIALCONSTRAINTPARAMETER): read, not made or changed.</summary>
+        Radial,
     }
 
     /// <summary>A geometric constraint of a dynamic block, as AutoCAD's GEOMCONSTRAINT names them.</summary>
@@ -75,7 +78,9 @@ namespace GeometryHelper.Dxf
             GeoPoint3 basePoint,
             GeoPoint3 endPoint,
             double labelOffset,
-            DxfBlockParameterValueSet valueSet
+            DxfBlockParameterValueSet valueSet,
+            int grips,
+            string expression
         )
         {
             Block = block;
@@ -88,6 +93,8 @@ namespace GeometryHelper.Dxf
             EndPoint = endPoint;
             LabelOffset = labelOffset;
             ValueSet = valueSet;
+            Grips = grips;
+            Expression = expression;
         }
 
         /// <summary>The block the parameter is of.</summary>
@@ -96,7 +103,7 @@ namespace GeometryHelper.Dxf
         /// <summary>The id of the parameter's node in the block's evaluation graph (90).</summary>
         internal int Node { get; }
 
-        /// <summary>Gets what the parameter measures: along x, along y or straight.</summary>
+        /// <summary>Gets what the parameter measures: along x, along y, straight or a radius.</summary>
         public DxfConstraintParameterType Type { get; }
 
         /// <summary>Gets the handle of the parameter's object, such as the BLOCKHORIZONTALCONSTRAINTPARAMETER of the OBJECTS section.</summary>
@@ -122,6 +129,12 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Gets the values the distance may take; null where it may take any.</summary>
         public DxfBlockParameterValueSet ValueSet { get; }
+
+        /// <summary>Gets the number of grips the parameter is shown with.</summary>
+        public int Grips { get; }
+
+        /// <summary>Gets the expression of the parameter's variable as the parameters manager shows it, as <c>100</c> or <c>Width*0.5</c>.</summary>
+        public string Expression { get; }
 
         /// <summary>Gets the distance the parameter measures, the value every INSERT of the block shows until its property is set.</summary>
         public double Distance =>

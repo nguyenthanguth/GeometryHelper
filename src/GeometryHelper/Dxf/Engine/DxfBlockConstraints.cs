@@ -72,6 +72,19 @@ namespace GeometryHelper.Dxf
             return constraints;
         }
 
+        /// <summary>Whether a variable of the block is worked out from an expression.</summary>
+        internal bool HasExpressions => _variables.Exists(v => v.Worked);
+
+        /// <summary>Whether the variable of a name is worked out from an expression.</summary>
+        internal bool Expressed(string name) =>
+            _variables.Exists(v => v.Worked && string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase));
+
+        /// <summary>The name of the variable of a handle; null where the network has none.</summary>
+        internal string NameOf(string handle) => _variables.Find(v => DxfDatabase.SameHandle(v.Handle, handle))?.Name;
+
+        /// <summary>The values of the block's variables of numbers, by their names, at the values given to some of them.</summary>
+        internal Dictionary<string, double> Work(IDictionary<string, double> given) => Values(given);
+
         /// <summary>The dimensional constraint a constraint parameter of the block's graph drives, by the parameter's handle; null where none does.</summary>
         internal Dimension DimensionOf(string parameter) =>
             _parameters.TryGetValue(parameter ?? string.Empty, out Rule rule) ? rule.Dimension : null;

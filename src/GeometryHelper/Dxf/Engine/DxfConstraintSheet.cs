@@ -12,7 +12,7 @@ namespace GeometryHelper.Dxf
     /// nodes, in the layout of R2010 (the version 1) or of R2018 (the version 2), added to or taken from, and written anew in
     /// the same layout, every object and group as AutoCAD 2021 wrote a block it was given constraint parameters in.
     /// </summary>
-    internal sealed class DxfConstraintSheet
+    internal sealed partial class DxfConstraintSheet
     {
         /// <summary>The entry that holds a network, in the extension dictionary of a block and the drawing's named object dictionary, and in the dictionary there.</summary>
         internal const string Entry = "ACAD_ASSOCNETWORK";
@@ -1090,6 +1090,12 @@ namespace GeometryHelper.Dxf
             }
 
             DxfItem variable = On(value);
+
+            if (variable != null)
+            {
+                Read(variable).Reads.ForEach(Forget);
+            }
+
             _nodes.Remove(rule);
             _nodes.ForEach(n => n.Links.Remove(rule.Id));
             var doomed = new List<DxfItem>();

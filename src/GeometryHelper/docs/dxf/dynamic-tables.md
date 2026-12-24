@@ -196,6 +196,36 @@ constraints out again and the library does not.
 The constraints go with the block into another drawing (`Insert`, `WblockCloneObjects`, `BindXref`) and into every
 release saved but a DWG of R2004 or R2000, where the block is written without its parameters.
 
+## Changing parameters, user parameters
+
+`ConstraintParameters`, `GeometricConstraints` and `UserParameters` of a block list what it holds; a polyline's sides are
+listed with the Coincident constraints that join them, as AutoCAD joins them. `SetConstraintParameter` changes a
+parameter's name, description, value or expression, value set and grips; a new value moves the block's own geometry, and
+a name changed is changed in the expressions that read it. `RemoveConstraintParameter` and `RemoveGeometricConstraint`
+take them out. Radial parameters are listed and removed but not changed; angular and diametric ones are not listed yet.
+
+A user parameter is a variable of the parameters manager, shown on every INSERT as the property of its name:
+
+```csharp
+{
+    block.AddUserParameter("Gap", DxfUserParameterType.Distance, "10", "Between the holes");
+    var width = block.ConstraintParameters.Single(p => p.Name == "Width");
+    block.SetConstraintParameter(width, "Width", "", "Gap*12", null, 1);
+}
+```
+
+Width then reads 120 and is read only, as AutoCAD 2021 keeps a property worked out from an expression; Gap set to 20 on an
+INSERT moves the side to 240. The types are AutoCAD's: a distance, an area and a volume are shown on an INSERT of scale 2
+as 2, 4 and 8 times the number, an angle is kept in degrees and shown in radians, and a real and a text are shown as they
+are. A change that cannot be is refused by name and nothing is written: a name taken, an expression of no variable of the
+block, one the constraints cannot meet, or a removal of what another expression or a table reads. INSERTs placed before a
+block is changed keep what they show until a property of theirs is set.
+
+A block properties table takes a constraint parameter (`DxfBlockPropertiesTableColumn.Distance`) and a user parameter
+(`DxfBlockPropertiesTableColumn.UserParameter`, not of an angle) as columns, and a lookup table takes a constraint
+parameter (`DxfBlockLookupInput.Distance`). A row set on an INSERT solves the constraints at its values, as AutoCAD 2021
+did once its network was evaluated. A lookup table takes no user parameter: AutoCAD 2021 showed no label for one.
+
 ## Rows, states and matching
 
 A row is read within 1E-7: AutoCAD 2021 read the row of 200 at 200.00000001 and none at 200.0000002 (check D26b). A column

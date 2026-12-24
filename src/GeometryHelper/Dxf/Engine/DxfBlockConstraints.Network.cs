@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -262,44 +263,9 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            // A construction line runs through the points put on it, its point the first's and its direction to the second, as
-            // the block has it.
-            foreach (Node shape in _shapes)
+            if (!Runs(patched, x))
             {
-                List<Node> on =
-                    shape.Kind != Kind.Construction
-                        ? null
-                        : shape.Links.FindAll(r =>
-                            r != null
-                            && r.Class == "AcPointCurveConstraint"
-                            && r.Links.Count > 0
-                            && Is(r.Links[0], Kind.Point)
-                        );
-
-                if (on == null)
-                {
-                    continue;
-                }
-
-                if (on.Count < 2)
-                {
-                    return;
-                }
-
-                double[] p = Point(on[0].Links[0], x);
-                double[] q = Point(on[1].Links[0], x);
-                x[shape.At] = p[0];
-                x[shape.At + 1] = p[1];
-                x[shape.At + 2] = q[0];
-                x[shape.At + 3] = q[1];
-
-                if (
-                    !Put(patched[shape.Group.Handle], shape.DataAt, 0, p)
-                    || !Put(patched[shape.Group.Handle], shape.DataAt, 1, Minus(q, p))
-                )
-                {
-                    return;
-                }
+                return;
             }
 
             var wholes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
@@ -466,6 +432,100 @@ namespace GeometryHelper.Dxf
             }
 
             Indexed(file, top, network, made);
+        }
+
+        /// <summary>
+        /// Takes each construction line through the points put on it, its point the first's and its direction to the second,
+        /// as the block has it; false where one has not two.
+        /// </summary>
+        private bool Runs(Dictionary<string, List<KeyValuePair<int, string>>> patched, double[] x)
+        {
+            // A construction line runs through the points put on it, its point the first's and its direction to the second, as
+            // the block has it.
+            foreach (Node shape in _shapes)
+            {
+                List<Node> on =
+                    shape.Kind != Kind.Construction
+                        ? null
+                        : shape.Links.FindAll(r =>
+                            r != null
+                            && r.Class == "AcPointCurveConstraint"
+                            && r.Links.Count > 0
+                            && Is(r.Links[0], Kind.Point)
+                        );
+
+                if (on == null)
+                {
+                    continue;
+                }
+
+                if (on.Count < 2)
+                {
+                    return false;
+                }
+
+                double[] p = Point(on[0].Links[0], x);
+                double[] q = Point(on[1].Links[0], x);
+                x[shape.At] = p[0];
+                x[shape.At + 1] = p[1];
+                x[shape.At + 2] = q[0];
+                x[shape.At + 3] = q[1];
+
+                if (
+                    !Put(patched[shape.Group.Handle], shape.DataAt, 0, p)
+                    || !Put(patched[shape.Group.Handle], shape.DataAt, 1, Minus(q, p))
+                )
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Writes into the block's own network what it holds once its variables are changed and its entities moved to them:
+        /// each geometry of a constraint group that of its entity now, each value dependency and body the value given (by the
+        /// variables' names), and each variable of no expression its value, as AutoCAD 2021's Parameters Manager leaves them.
+        /// </summary>
+        /// <param name="own">The block's entities, by their handles.</param>
+        /// <param name="given">The values of the variables now.</param>
+        internal void Restate(IReadOnlyDictionary<string, DxfEntity> own, IDictionary<string, double> given)
+        {
+            var patched = new Dictionary<string, List<KeyValuePair<int, string>>>(StringComparer.OrdinalIgnoreCase);
+            double[] x = _start.ToArray();
+
+            foreach (Node shape in _shapes)
+            {
+                if (!patched.TryGetValue(shape.Group.Handle, out List<KeyValuePair<int, string>> groups))
+                {
+                    patched[shape.Group.Handle] = groups = Raw(shape.Group);
+                }
+
+                if (shape.Kind != Kind.Construction && !Snapshot(shape, own, own, groups, x))
+                {
+                    throw new NotSupportedException(
+                        "A geometry of the constraints of the block " + _block + " cannot be written again."
+                    );
+                }
+            }
+
+            Runs(patched, x);
+            var wholes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, double> values = Values(given, wholes);
+            var none = new Dictionary<string, object>();
+
+            foreach (DxfItem item in Tree(_file, _network))
+            {
+                bool moved = patched.TryGetValue(item.Handle, out List<KeyValuePair<int, string>> groups);
+                groups = moved ? groups : Raw(item);
+                Values(item, groups, values, wholes, none);
+
+                if (groups.Count != item.Groups.Count || groups.Where((g, i) => g.Value != item.Groups[i].Value).Any())
+                {
+                    _file.ReplaceTail(item, 0, groups);
+                }
+            }
         }
 
         /// <summary>

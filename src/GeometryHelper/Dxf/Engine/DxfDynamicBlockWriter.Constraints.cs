@@ -202,7 +202,9 @@ namespace GeometryHelper.Dxf
                 start,
                 end,
                 labelOffset,
-                valueSet
+                valueSet,
+                grips,
+                DxfBlockConstraints.Written(distance)
             );
         }
 
@@ -630,19 +632,8 @@ namespace GeometryHelper.Dxf
         private sealed partial class Graph
         {
             /// <summary>The names of the elements of a block's graph, read without changing the drawing; none where it has no graph.</summary>
-            internal static HashSet<string> ElementNames(DxfBlockTableRecord block)
-            {
-                DxfItem item = DxfDynamicProperties.Entry(block.ExtensionDictionary, "ACAD_ENHANCEDBLOCK")?.Item;
-
-                if (item == null || item.Type != "ACAD_EVALUATION_GRAPH")
-                {
-                    return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                }
-
-                var graph = new Graph(block.File, item);
-                graph.Read();
-                return graph._names;
-            }
+            internal static HashSet<string> ElementNames(DxfBlockTableRecord block) =>
+                Existing(block)?._names ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
     }
 }
