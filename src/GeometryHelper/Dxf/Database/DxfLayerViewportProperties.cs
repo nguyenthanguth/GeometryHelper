@@ -55,7 +55,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is BYLAYER, BYBLOCK or another a layer does not take.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the layer or the viewport is erased or in no file, they are of two
-        /// files, the file is older than R2000 (AC1015), or a true colour is set in one older than R2004 (AC1018).</exception>
+        /// files, the file is older than R2000 (AC1015), or a true colour is set in one older than R2004 (AC1018) that is no drawing
+        /// of R2000 opened from a DWG, which takes it as AutoCAD 2021 does and saves it in every version.</exception>
         public DxfColor Color
         {
             get
@@ -104,10 +105,13 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                Writable(
-                    value.IsByColor ? 1018 : 1015,
-                    value.IsByColor ? "true colours" : "overrides of a layer in a viewport"
-                );
+                DxfFile file = Writable(1015, "overrides of a layer in a viewport");
+
+                if (value.IsByColor && !file.TakesTrueColours)
+                {
+                    file.Requires(1018, "true colours", "R2004 (AC1018)");
+                }
+
                 int raw = unchecked(
                     (int)(
                         (value.IsByColor ? 0xC2000000u : 0xC3000000u)
