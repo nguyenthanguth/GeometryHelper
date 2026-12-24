@@ -382,14 +382,14 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         /// <summary>
-        /// A block whose first cell overrides its borders as AutoCAD 2021 overrides a title's, BYBLOCK of lineweight -2,
-        /// gives them on its last cell alone, as in AutoCAD's DXF of such a table; of a block that reaches outside the
-        /// table, the last cell the table has.
+        /// A block whose first cell keeps borders that override neither a colour nor a lineweight gives them on its last
+        /// cell alone, where that takes another cell style, as in AutoCAD's DXF of such a table; of a block that reaches
+        /// outside the table, the last cell the table has. One whose last cell in the table is its first gives none.
         /// </summary>
         [Theory]
         [InlineData(new[] { 2, 1, 2, 2 }, 2, 1, 2, 2, 3)]
         [InlineData(new[] { 2, 1, 2, 5 }, 2, 1, 2, 2, 3)]
-        [InlineData(new[] { 3, 0, 6, 0 }, 3, 0, 3, 0, 5)]
+        [InlineData(new[] { 3, 0, 6, 0 }, 3, 0, 3, 0, 0)]
         public void ABlockOfByBlockBorders_GivesItsEdgesOnItsLastCellInTheTable(
             int[] merged,
             int firstRow,
@@ -887,7 +887,7 @@ namespace GeometryHelper.UnitTest.Dwg
                         data.BitLong(0); // not linked
                         data.BitLong(0); // contents
                         WriteBorderedCellStyle(data, borderHandles, byBlock: true);
-                        data.BitLong(0); // style id
+                        data.BitLong(101 + c); // style id
                         data.BitLong(0); // no geometry
                     }
                 }
@@ -922,7 +922,7 @@ namespace GeometryHelper.UnitTest.Dwg
             }
         }
 
-        /// <summary>A cell style that overrides its top, bottom and right borders, red or BYBLOCK, each of lineweight -2.</summary>
+        /// <summary>A cell style that overrides its top, bottom and right borders, red, or the type alone of ones BYBLOCK, each of lineweight -2.</summary>
         private static void WriteBorderedCellStyle(DwgBitWriter data, DwgBitWriter handles, bool byBlock = false)
         {
             void Colour(short index, int raw)
@@ -957,7 +957,7 @@ namespace GeometryHelper.UnitTest.Dwg
             foreach (int edge in new[] { 1, 4, 0x20 })
             {
                 data.BitLong(edge);
-                data.BitLong(1); // overrides
+                data.BitLong(byBlock ? 1 : 1 | 2 | 8); // overrides: the type alone, or the lineweight and colour too
                 data.BitLong(1); // type
                 if (byBlock)
                 {

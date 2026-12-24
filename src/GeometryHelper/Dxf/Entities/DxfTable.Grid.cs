@@ -47,6 +47,14 @@ namespace GeometryHelper.Dxf
             [140] = 20,
         };
 
+        /// <summary>
+        /// The kinds of row (0 the title, 1 the header, 2 the data, as the flags of 93 to 96 number them) in the order the groups
+        /// of one code stand in for them in the table's own part of a file: the data's, the title's, the header's. AutoCAD 2021
+        /// wrote a table whose title, header and data have inside lines of colours 2, 12 and 22 as <c>65 22</c>, <c>65 2</c>,
+        /// <c>65 12</c>, heights, fills and the rest so too, and read them so.
+        /// </summary>
+        internal static readonly int[] KindsInFile = { 2, 0, 1 };
+
         #region The edges of a cell
 
         /// <summary>
@@ -305,8 +313,8 @@ namespace GeometryHelper.Dxf
         /// after its last cell, or in its head after its flags and before its heights where AutoCAD 2021 writes the table's own
         /// overrides, of the index (64, 65, 66, 63, 68, 69 for the lines across top, inside and bottom and down left,
         /// inside and right), its flag in 94; null where it has none, its table style's then. The groups of one code are read
-        /// in the order of their flags, the title's, the header's, then the data's, and after the table's colours of its rows
-        /// (64 and 63 with their flags in 93), as AutoCAD writes them.
+        /// as AutoCAD 2021 writes and reads them, the data's, the title's, then the header's, and after the table's colours of its
+        /// rows (64 and 63 with their flags in 93).
         /// </summary>
         /// <param name="gridlineType">The line: one of the six.</param>
         /// <param name="type">The rows: one of <see cref="DxfRowType.TitleRow"/>, <see cref="DxfRowType.HeaderRow"/> and <see cref="DxfRowType.DataRow"/>.</param>
@@ -344,8 +352,12 @@ namespace GeometryHelper.Dxf
         /// writes them, its flag set in 94, as AutoCAD 2021 wrote and read them in a drawing of R2018 and of R2000 alike, where
         /// it read those the library put in after the last cell as none (D28e v27); after the last cell only where the table
         /// holds its own there already: the title's lines across the top and inside, <c>SetGridColor(color, HorizontalTop |
-        /// HorizontalInside, TitleRow)</c>, set the flags 1 and 2. The cells' own edges are left as they are. The block AutoCAD
-        /// drew the table with is not drawn anew.
+        /// HorizontalInside, TitleRow)</c>, set the flags 1 and 2. A table read from a DWG, or from a DXF of AutoCAD's, gives each
+        /// cell the lines of its rows as its own, a colour and a lineweight both: such an edge of a cell of the rows that has what
+        /// the line had is given the new one, as AutoCAD 2021 does, and one that has another is the cell's own and stays. So does
+        /// an edge a setter of one cell gave one of the two alone, the value of its rows though it has: AutoCAD 2021 kept the
+        /// blue bottom of a cell set on blue rows when the rows were set yellow. The block AutoCAD drew the table with is not
+        /// drawn anew.
         /// </summary>
         /// <param name="color">The colour: of the index, BYLAYER or BYBLOCK.</param>
         /// <param name="borders">The lines, one or more of the six.</param>
@@ -644,16 +656,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            // A record this table wrote whole is read cell by cell from its own bytes, and the cells that change are written into
-            // their places (SpliceCell) as the setters of one cell write them; a record written otherwise is read as the layout
-            // gives it, and written whole (SpliceLines).
-            CellBytes alone = AloneCells(out DxfFile.PendingCells pending);
-            bool written = alone != null || (_mergedAsLoaded && IsWritten(Item.File.RecordAt(Item, 0)));
-            Layout layout =
-                alone != null ? null
-                : written ? Read()
-                : ReadToWrite();
-            ICells cells = alone != null ? new AloneCellSource(this, alone, pending) : layout;
+            ICells cells = CellsToSet(out CellBytes alone, out bool written, out Layout layout);
             CheckRange(range, cells.Rows, cells.Columns, rangeParameter);
 
             if ((long)range.BottomRow * cells.Columns + range.RightColumn >= cells.Count)
@@ -763,41 +766,69 @@ namespace GeometryHelper.Dxf
 
             if (any)
             {
-                CheckEditable();
+                WriteCells(alone, written, layout, made);
+            }
+        }
 
-                // Each cell that changed is written into its place, in the order of the cells (SpliceCell).
-                if (alone != null)
+        /// <summary>
+        /// The cells a setter of their lines reads and changes. A record this table wrote whole is read cell by cell from its own
+        /// bytes (<paramref name="alone"/>), and the cells that change are written into their places (<see cref="SpliceCell"/>)
+        /// as the setters of one cell write them; a record written otherwise is read as the layout gives it, and written whole
+        /// (<see cref="SpliceLines"/>).
+        /// </summary>
+        private ICells CellsToSet(out CellBytes alone, out bool written, out Layout layout)
+        {
+            alone = AloneCells(out DxfFile.PendingCells pending);
+            written = alone != null || (_mergedAsLoaded && IsWritten(Item.File.RecordAt(Item, 0)));
+            layout =
+                alone != null ? null
+                : written ? Read()
+                : ReadToWrite();
+            return alone != null ? new AloneCellSource(this, alone, pending) : layout;
+        }
+
+        /// <summary>Writes the cells changed of those <see cref="CellsToSet"/> gave into the record.</summary>
+        private void WriteCells(
+            CellBytes alone,
+            bool written,
+            Layout layout,
+            Dictionary<int, List<KeyValuePair<int, string>>> made
+        )
+        {
+            CheckEditable();
+
+            // Each cell that changed is written into its place, in the order of the cells (SpliceCell).
+            if (alone != null)
+            {
+                var changed = new List<int>(made.Keys);
+                changed.Sort();
+
+                foreach (int index in changed)
                 {
-                    var changed = new List<int>(made.Keys);
-                    changed.Sort();
-
-                    foreach (int index in changed)
-                    {
-                        SpliceCell(alone, index, made[index]);
-                    }
-
-                    return;
+                    SpliceCell(alone, index, made[index]);
                 }
 
-                // The cells as the layout gives them.
-                var all = new List<KeyValuePair<int, string>>[layout.CellStart.Count];
+                return;
+            }
 
-                foreach (KeyValuePair<int, List<KeyValuePair<int, string>>> cell in made)
-                {
-                    all[cell.Key] = cell.Value;
-                }
+            // The cells as the layout gives them.
+            var all = new List<KeyValuePair<int, string>>[layout.CellStart.Count];
 
-                if (!written || !SpliceLines(layout, all))
+            foreach (KeyValuePair<int, List<KeyValuePair<int, string>>> cell in made)
+            {
+                all[cell.Key] = cell.Value;
+            }
+
+            if (!written || !SpliceLines(layout, all))
+            {
+                // The record written whole, every group as the file writes one; the cells' own bytes alone from then on.
+                if (Splice(written ? new Layout(Own()) : layout, all))
                 {
-                    // The record written whole, every group as the file writes one; the cells' own bytes alone from then on.
-                    if (Splice(written ? new Layout(Own()) : layout, all))
-                    {
-                        DxfFile.Rec record = Item.File.RecordAt(Item, 0);
-                        _writtenBytes = record.Bytes;
-                        _writtenStart = record.Start;
-                        _writtenEnd = record.End;
-                        _writtenPlaces = null;
-                    }
+                    DxfFile.Rec record = Item.File.RecordAt(Item, 0);
+                    _writtenBytes = record.Bytes;
+                    _writtenStart = record.Start;
+                    _writtenEnd = record.End;
+                    _writtenPlaces = null;
                 }
             }
         }
@@ -1193,8 +1224,11 @@ namespace GeometryHelper.Dxf
             // A record this table wrote whole has the groups it changes written into their places alone (SetTableLinesAlone);
             // else its every group is read, and written once noting the record as one written whole, so that the next call
             // is the first.
-            if (SetTableLinesAlone(kind, text, borders, rows))
+            var set = new LinesSet();
+
+            if (SetTableLinesAlone(kind, text, borders, rows, set))
             {
+                FollowRows(kind, text, set);
                 return;
             }
 
@@ -1202,13 +1236,312 @@ namespace GeometryHelper.Dxf
             DxfDimGroups g = layout.Groups;
             int headTo = layout.CellStart.Count > 0 ? layout.CellStart[0] : layout.CellsEnd;
             int cellsEnd = layout.CellsEnd;
-            EditTableLines(g, ref headTo, ref cellsEnd, kind, text, borders, rows);
+            EditTableLines(g, ref headTo, ref cellsEnd, kind, text, borders, rows, set);
 
             if (!g.Same())
             {
                 CheckEditable();
                 g.Write(Order);
             }
+
+            FollowRows(kind, text, set);
+        }
+
+        /// <summary>
+        /// What a setter of the table's own lines set of one property (colour, lineweight or showing): of the six lines of each
+        /// kind of row, the title's, the header's, then the data's, in the order of <see cref="LineCodes"/>, which were set, and
+        /// what the table gave each before; whether the table itself leaves its title and header out, and its table style's handle.
+        /// </summary>
+        private sealed class LinesSet
+        {
+            internal readonly bool[] Set = new bool[18];
+            internal readonly string[] Was = new string[18];
+            internal bool Any;
+            internal bool NoTitle;
+            internal bool NoHeader;
+            internal string Style;
+        }
+
+        // A line of a cell that is not a whole number, or not given.
+        private const int NoText = int.MinValue;
+
+        /// <summary>
+        /// Gives each edge of a cell that has a line of its rows as its own the text the line was set to (see
+        /// <see cref="SetGridColor(DxfColor, DxfGridLineType, DxfRowType)"/>). The top of a cell is the top line of its kind of
+        /// row and the bottom line of the kind of the row above, its left the left line in the first column and the one down
+        /// inside the rows in the others, as AutoCAD 2021 draws and sets them. An edge follows only where it gives a colour and a
+        /// lineweight both and what the line had before, and where at least half the cells along that line give one so: a file
+        /// of AutoCAD's gives each cell of a kind of row its lines, and an edge given to a cell here stands alone.
+        /// </summary>
+        private void FollowRows(int kind, string text, LinesSet set)
+        {
+            // A table none of whose cells holds an edge has no line of its rows on a cell, whatever is set.
+            if (!set.Any || AloneCells(out _)?.Edged?.Count == 0)
+            {
+                return;
+            }
+
+            ICells cells = CellsToSet(out CellBytes alone, out bool written, out Layout layout);
+            int columns = cells.Columns;
+            int count = (int)Math.Min((long)cells.Rows * columns, cells.Count);
+            List<int> edged = alone?.Edged;
+
+            if (edged == null)
+            {
+                edged = new List<int>();
+
+                for (int index = 0; index < count; index++)
+                {
+                    if ((cells.CellAt(index / columns, index % columns).Whole(172, 0) & 15) != 0)
+                    {
+                        edged.Add(index);
+                    }
+                }
+            }
+
+            if (edged.Count == 0)
+            {
+                if (alone != null)
+                {
+                    alone.Edged = edged;
+                }
+
+                return;
+            }
+
+            // The kind of each row: the title is the first and the header the next, each where the table does not leave it out
+            // (RowType).
+            DxfItem styleItem = set.Style == null || !IsResident ? null : Item.File.ObjectItem(set.Style);
+            var style = styleItem == null ? null : OfObject(styleItem) as DxfTableStyle;
+            int title = set.NoTitle || style?.IsTitleSuppressed == true ? 0 : 1;
+            int header = set.NoHeader || style?.IsHeaderSuppressed == true ? 0 : 1;
+            int KindOf(int row) =>
+                row < title ? 0
+                : row < title + header ? 1
+                : 2;
+
+            // The cells along each line that give it, and all its cells: by the edge, the kind of row and whether the line is one
+            // inside the rows of a kind.
+            var given = new int[24];
+            var places = new int[24];
+            var perRow = new int[cells.Rows][];
+
+            for (int r = 0; r < cells.Rows; r++)
+            {
+                perRow[r] = new int[4];
+
+                for (int edge = 0; edge < 4; edge++)
+                {
+                    int beside = r + (edge == 0 ? -1 : 1);
+                    bool inside = edge % 2 == 0 && beside >= 0 && beside < cells.Rows && KindOf(beside) == KindOf(r);
+                    perRow[r][edge] = edge * 6 + KindOf(r) * 2 + (inside ? 1 : 0);
+                    places[perRow[r][edge]] += edge % 2 == 0 ? columns : 1;
+                    places[perRow[r][edge] + 1] += edge % 2 == 0 ? 0 : columns - 1;
+                }
+            }
+
+            int PlaceOf(int r, int c, int edge) =>
+                perRow[r][edge] + (edge % 2 == 1 && c != (edge == 1 ? columns - 1 : 0) ? 1 : 0);
+
+            foreach (int index in edged)
+            {
+                int[] edges = EdgesOf(cells, alone, index);
+
+                for (int edge = 0; edge < 4; edge++)
+                {
+                    if (edges[3 * edge] != NoText && edges[3 * edge + 1] != NoText)
+                    {
+                        given[PlaceOf(index / columns, index % columns, edge)]++;
+                    }
+                }
+            }
+
+            // What each line had before, by the same places: the kind's own line, and that of the kind of the row beside.
+            var was = new int[24][];
+            var made = new Dictionary<int, List<KeyValuePair<int, string>>>();
+            var give = new string[3];
+            give[kind] = text;
+            int flagsCode = Item.File.Supports(1021) ? 91 : 177;
+            bool any = false;
+
+            foreach (int index in edged)
+            {
+                int r = index / columns;
+                int c = index % columns;
+                int[] edges = null;
+
+                for (int edge = 0; edge < 4; edge++)
+                {
+                    int place = PlaceOf(r, c, edge);
+
+                    if (given[place] == 0 || 2 * given[place] < places[place])
+                    {
+                        continue;
+                    }
+
+                    int beside = r + (edge == 0 ? -1 : 1);
+                    was[place] = was[place]
+                        ?? Before(
+                            style,
+                            set,
+                            kind,
+                            edge,
+                            KindOf(r),
+                            edge % 2 == 1 || beside < 0 || beside >= cells.Rows ? -1 : KindOf(beside),
+                            edge % 2 == 1 && place != perRow[r][edge]
+                        );
+
+                    if (was[place].Length == 0)
+                    {
+                        continue;
+                    }
+
+                    edges = edges ?? EdgesOf(cells, alone, index);
+
+                    if (
+                        edges[3 * edge] != NoText
+                        && edges[3 * edge + 1] != NoText
+                        && edges[3 * edge + kind] != NoText
+                        && Array.IndexOf(was[place], edges[3 * edge + kind]) >= 0
+                    )
+                    {
+                        any |= PutEdge(cells, made, r, c, edge, give, flagsCode);
+                    }
+                }
+            }
+
+            if (any)
+            {
+                WriteCells(alone, written, layout, made);
+            }
+
+            // Only edges of cells that had one were given a line, so that the cells with an edge are those they were.
+            if (alone != null)
+            {
+                alone.Edged = edged;
+            }
+        }
+
+        /// <summary>
+        /// What the line of an edge of the cells of a kind of row had of one property before it was set: what the table gave of
+        /// its own for the kind's line and for that of the kind of the row beside (-1 for none), else the table style's. Empty
+        /// where neither line was set.
+        /// </summary>
+        private static int[] Before(
+            DxfTableStyle style,
+            LinesSet set,
+            int kind,
+            int edge,
+            int rowKind,
+            int beside,
+            bool insideColumns
+        )
+        {
+            // The places of the lines among the six: top 0, inside across 1, bottom 2, left 3, inside down 4, right 5.
+            int line =
+                insideColumns ? 4
+                : edge == 0 ? 0
+                : edge == 1 ? 5
+                : edge == 2 ? 2
+                : 3;
+            int own = rowKind * 6 + line;
+            int other = beside < 0 ? -1 : beside * 6 + 2 - line;
+
+            if (!set.Set[own] && (other < 0 || !set.Set[other]))
+            {
+                return new int[0];
+            }
+
+            var before = new List<int>();
+
+            foreach (int one in new[] { own, other })
+            {
+                if (
+                    one >= 0
+                    && set.Was[one] != null
+                    && int.TryParse(
+                        set.Was[one].Trim(),
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out int value
+                    )
+                )
+                {
+                    before.Add(value);
+                }
+            }
+
+            if (before.Count == 0)
+            {
+                // Between two kinds of row the line above's, where it is not the default and the one below's is.
+                int ofOwn = StyleLine(style, kind, beside == rowKind ? 1 : line, rowKind);
+                int ofOther = beside < 0 || beside == rowKind ? ofOwn : StyleLine(style, kind, 2 - line, beside);
+                int none = StyleLine(null, kind, 0, 0);
+                bool swapped = edge == 0 ? ofOwn == none : ofOther != none;
+                before.Add(swapped ? ofOther : ofOwn);
+            }
+
+            return before.ToArray();
+        }
+
+        /// <summary>
+        /// The colour, lineweight and showing each edge of a cell gives, its top, right, bottom and left; <see cref="NoText"/> for
+        /// each it does not, or of an edge its flags (172) do not name. Kept with the bytes of the cells where those are known.
+        /// </summary>
+        private static int[] EdgesOf(ICells cells, CellBytes alone, int index)
+        {
+            int[] edges = alone?.Edges?[index];
+
+            if (edges != null)
+            {
+                return edges;
+            }
+
+            CellView cell = cells.CellAt(index / cells.Columns, index % cells.Columns);
+            int flags = cell.Whole(172, 0);
+            edges = new int[12];
+
+            for (int i = 0; i < 12; i++)
+            {
+                edges[i] =
+                    (flags & (1 << (i / 3))) != 0
+                    && int.TryParse(
+                        cell.EdgeText(i / 3, i % 3)?.Trim(),
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out int value
+                    )
+                        ? value
+                        : NoText;
+            }
+
+            if (alone != null)
+            {
+                alone.Edges = alone.Edges ?? new int[cells.Count][];
+                alone.Edges[index] = edges;
+            }
+
+            return edges;
+        }
+
+        /// <summary>What a table style gives one of the six lines of the rows of a kind; the default without a style.</summary>
+        private static int StyleLine(DxfTableStyle style, int kind, int line, int rowKind)
+        {
+            var type = (DxfGridLineType)(1 << line);
+            DxfRowType row =
+                rowKind == 0 ? DxfRowType.TitleRow
+                : rowKind == 1 ? DxfRowType.HeaderRow
+                : DxfRowType.DataRow;
+            return style == null
+                    ? (
+                        kind == 0 ? 0
+                        : kind == 1 ? -2
+                        : 1
+                    )
+                : kind == 0 ? style.GridColor(type, row).ColorIndex
+                : kind == 1 ? (int)style.GridLineWeight(type, row)
+                : style.GridVisibility(type, row) ? 1
+                : 0;
         }
 
         /// <summary>
@@ -1224,10 +1557,33 @@ namespace GeometryHelper.Dxf
             int kind,
             string text,
             DxfGridLineType borders,
-            DxfRowType rows
+            DxfRowType rows,
+            LinesSet set
         )
         {
             DxfRowType[] kinds = { DxfRowType.TitleRow, DxfRowType.HeaderRow, DxfRowType.DataRow };
+            int[] ranks = TailRanks(g, headTo, cellsEnd, out int to);
+            int[] headRanks = HeadRanks(g, headTo, out int ownFrom, out int ownTo);
+            set.Style = g.Text(342, g.Sub)?.Trim();
+
+            // What the table gives of its own: after its last cell, else in its head.
+            for (int i = 0; i < headRanks.Length + ranks.Length; i++)
+            {
+                bool inHead = i < headRanks.Length;
+                int rank = inHead ? headRanks[i] : ranks[i - headRanks.Length];
+                string held = g.List[inHead ? ownFrom + i : cellsEnd + i - headRanks.Length].Value;
+
+                if (rank == 0 || rank == 1)
+                {
+                    bool leaves = !SameWhole(held, "0");
+                    set.NoTitle = rank == 0 ? leaves : set.NoTitle;
+                    set.NoHeader = rank == 1 ? leaves : set.NoHeader;
+                }
+                else if (rank / 100 == kind + 1)
+                {
+                    set.Was[rank % 100] = held;
+                }
+            }
 
             for (int rowKind = 0; rowKind < 3; rowKind++)
             {
@@ -1241,14 +1597,18 @@ namespace GeometryHelper.Dxf
                     int bit = rowKind * 6 + line;
                     int wanted = (kind + 1) * 100 + bit;
                     int code = LineCodes[kind][line];
-                    int[] ranks = TailRanks(g, headTo, cellsEnd, out int to);
-                    int[] headRanks = HeadRanks(g, headTo, out int ownFrom, out int ownTo);
                     int at = Array.IndexOf(ranks, wanted);
                     int inHead = Array.IndexOf(headRanks, wanted);
                     at =
                         at >= 0 ? cellsEnd + at
                         : inHead >= 0 ? ownFrom + inHead
                         : -1;
+
+                    if (at < 0 || !SameWhole(g.List[at].Value, text))
+                    {
+                        set.Set[bit] = true;
+                        set.Any = true;
+                    }
 
                     if (at >= 0)
                     {
@@ -1263,7 +1623,7 @@ namespace GeometryHelper.Dxf
                     // In the head after its flags, where AutoCAD 2021 writes and reads them (D28e v27: the data's red lines put in
                     // after the last cell it read as none, in the head as red on each cell of the data); after its last cell only
                     // where the table holds its own there already, or its head has no flags, so that the groups of a code stay in
-                    // the order of their flags.
+                    // their order (KindsInFile).
                     bool tailHeld = Array.Exists(ranks, rank => rank >= 0);
                     var flagged = new DxfDimGroups.Range(g.Sub.From, headTo);
                     bool headPlaced =
@@ -1300,6 +1660,9 @@ namespace GeometryHelper.Dxf
                         headTo++;
                         cellsEnd++;
                     }
+
+                    ranks = TailRanks(g, headTo, cellsEnd, out to);
+                    headRanks = HeadRanks(g, headTo, out ownFrom, out ownTo);
                 }
             }
         }
@@ -1312,7 +1675,7 @@ namespace GeometryHelper.Dxf
         /// them. False, nothing written, where the places of the cells are not known (<see cref="AloneCells"/>), the table holds
         /// no cell, or its record gives no subclass of the table's own.
         /// </summary>
-        private bool SetTableLinesAlone(int kind, string text, DxfGridLineType borders, DxfRowType rows)
+        private bool SetTableLinesAlone(int kind, string text, DxfGridLineType borders, DxfRowType rows, LinesSet set)
         {
             CellBytes cells = AloneCells(out DxfFile.PendingCells pending);
 
@@ -1348,7 +1711,7 @@ namespace GeometryHelper.Dxf
             var g = new DxfDimGroups(all, split);
             int headTo = head.Count;
             int cellsEnd = head.Count;
-            EditTableLines(g, ref headTo, ref cellsEnd, kind, text, borders, rows);
+            EditTableLines(g, ref headTo, ref cellsEnd, kind, text, borders, rows, set);
 
             List<KeyValuePair<int, string>> headMade = all.GetRange(0, headTo);
             List<KeyValuePair<int, string>> tailMade = all.GetRange(headTo, all.Count - headTo);
@@ -1395,10 +1758,12 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Where a new group of the table's own goes after its last cell: after the last of a lower rank in the order AutoCAD
         /// writes them, else before the first of a higher, else at the end of that part; never before a group of its code of a
-        /// lower rank, nor after one of a higher, so that the groups of a code stay in the order of their flags.
+        /// lower rank, nor after one of a higher, so that the groups of a code stay in the order they are read in
+        /// (<see cref="KindsInFile"/>).
         /// </summary>
         private static int PlaceOf(DxfDimGroups g, int[] ranks, int from, int to, int code, int wanted)
         {
+            wanted = InFile(wanted);
             int lower = -1;
             int higher = -1;
             int sameLower = -1;
@@ -1406,13 +1771,12 @@ namespace GeometryHelper.Dxf
 
             for (int i = from; i < to; i++)
             {
-                int rank = ranks[i - from];
-
-                if (rank < 0)
+                if (ranks[i - from] < 0)
                 {
                     continue;
                 }
 
+                int rank = InFile(ranks[i - from]);
                 lower = rank < wanted ? i : lower;
                 higher = rank > wanted && higher < 0 ? i : higher;
                 sameLower = rank < wanted && g.List[i].Key == code ? i : sameLower;
@@ -1427,11 +1791,18 @@ namespace GeometryHelper.Dxf
             return sameLower >= 0 ? Math.Max(at, sameLower + 1) : at;
         }
 
+        /// <summary>A rank (<see cref="TailRanks"/>) with its kind of row in the place it has in a file (<see cref="KindsInFile"/>).</summary>
+        private static int InFile(int rank) =>
+            rank >= 100 ? rank / 100 * 100 + Array.IndexOf(KindsInFile, rank % 100 / 6) * 6 + rank % 100 % 6
+            : rank >= 5 ? rank - (rank - 5) % 3 + Array.IndexOf(KindsInFile, (rank - 5) % 3)
+            : rank;
+
         /// <summary>
-        /// The rank of each of the table's own groups after its last cell in the order AutoCAD writes them, -1 for one of no
+        /// The rank of each of the table's own groups after its last cell, -1 for one of no
         /// rank: its title and header (280, 281), flow and margins (70, 40, 41) 0 to 4, its looks by row kind 5 to 22 by their
         /// flags in 93, then the colours, lineweights and showing of its lines 100, 200 and 300 on by their flags in 94, 95 and
-        /// 96, the title's six lines, the header's, the data's; the groups of a code read in that order, one after another.
+        /// 96, the title's six lines, the header's, the data's; the groups of a code read one after another, the data's first
+        /// (<see cref="KindsInFile"/>).
         /// </summary>
         private static int[] TailRanks(DxfDimGroups g, int headTo, int from, out int to)
         {
@@ -1519,11 +1890,11 @@ namespace GeometryHelper.Dxf
 
             if (RowLooks.TryGetValue(code, out int firstBit))
             {
-                for (int bit = firstBit; bit < firstBit + 3; bit++)
+                foreach (int rowKind in KindsInFile)
                 {
-                    if ((looks & (1 << bit)) != 0)
+                    if ((looks & (1 << (firstBit + rowKind))) != 0)
                     {
-                        slots.Add(bit);
+                        slots.Add(firstBit + rowKind);
                     }
                 }
             }
@@ -1532,11 +1903,11 @@ namespace GeometryHelper.Dxf
             {
                 int line = Array.IndexOf(LineCodes[kind], code);
 
-                for (int rowKind = 0; line >= 0 && rowKind < 3; rowKind++)
+                foreach (int rowKind in KindsInFile)
                 {
                     int bit = rowKind * 6 + line;
 
-                    if ((lineFlags[kind] & (1 << bit)) != 0)
+                    if (line >= 0 && (lineFlags[kind] & (1 << bit)) != 0)
                     {
                         slots.Add((kind + 1) * 100 + bit);
                     }
