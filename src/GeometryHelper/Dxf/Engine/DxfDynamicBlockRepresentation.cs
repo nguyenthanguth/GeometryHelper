@@ -2836,6 +2836,9 @@ namespace GeometryHelper.Dxf
             DxfDatabase database = file.Database;
             DxfBlockTableRecord anonymous = insert.AnonymousBlockTableRecord;
 
+            // A HATCH that cannot follow its reshaped boundary is refused before anything is written.
+            TryBoundaries(dynamic, block, values, state, solution);
+
             // The anonymous block is the INSERT's own where no other INSERT places it.
             bool own = anonymous != null && !fresh;
 
@@ -2922,6 +2925,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            FollowBoundaries(block, state, sources, copyOf, dynamic.Name);
             Copy(block, values, copyOf, database, anonymous);
             GeoVector3 anchor = Anchor(block, values);
 
@@ -3309,6 +3313,370 @@ namespace GeometryHelper.Dxf
             }
 
             Stretch(block, stretches, values, copyOf);
+        }
+
+        /// <summary>
+        /// Works the constraints and the actions out on loose copies where the block has a HATCH that follows other entities, so
+        /// that one <see cref="FollowBoundaries"/> refuses is refused before the drawing is touched.
+        /// </summary>
+        private static void TryBoundaries(
+            DxfBlockTableRecord dynamic,
+            Block block,
+            Dictionary<string, double[]> values,
+            string state,
+            DxfBlockConstraints.Solution solution
+        )
+        {
+            var own = new List<DxfEntity>(dynamic);
+            var followed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfEntity entity in own)
+            {
+                if (entity is DxfHatch hatch && hatch.Associative)
+                {
+                    foreach (List<string> loop in hatch.LoopSources())
+                    {
+                        if (loop.Count > 0)
+                        {
+                            followed.Add(hatch.Handle);
+                            followed.UnionWith(loop);
+                        }
+                    }
+                }
+            }
+
+            if (followed.Count == 0)
+            {
+                return;
+            }
+
+            var copyOf = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfEntity entity in own)
+            {
+                // A solution of constraints writes every entity they hold, none of which is an attribute definition.
+                if (followed.Contains(entity.Handle) || (solution != null && !(entity is DxfAttributeDefinition)))
+                {
+                    copyOf[entity.Handle] = entity.Clone();
+                }
+            }
+
+            solution?.Write(Own(dynamic), copyOf);
+            Act(block, values, copyOf);
+            FollowBoundaries(block, state, own, copyOf, dynamic.Name);
+        }
+
+        /// <summary>
+        /// Makes each associative HATCH follow the objects its loops follow where the actions or the constraints reshaped them,
+        /// as AutoCAD 2021 made its loops anew though the stretch did not take the HATCH: a SOLID hatch of a rectangle 100 by 50
+        /// whose left edge is stretched 50 fills 150 by 50. A HATCH moved, turned, mirrored or scaled together with all of them
+        /// stays as the actions left it. Else each point of a loop goes where the point of its LINEs and polylines went that it
+        /// stood on; a loop with an arc, or with a point that stood on none, is refused.
+        /// </summary>
+        private static void FollowBoundaries(
+            Block block,
+            string state,
+            IReadOnlyList<DxfEntity> own,
+            IReadOnlyDictionary<string, DxfEntity> copyOf,
+            string name
+        )
+        {
+            var originals = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfEntity entity in own)
+            {
+                originals[entity.Handle] = entity;
+            }
+
+            foreach (DxfEntity entity in own)
+            {
+                if (
+                    !(entity is DxfHatch hatch && hatch.Associative)
+                    || !copyOf.TryGetValue(hatch.Handle, out DxfEntity made)
+                    || !(made is DxfHatch copy)
+                )
+                {
+                    continue;
+                }
+
+                List<List<string>> loops = hatch.LoopSources();
+                var reshaped = new List<int>();
+                var before = new List<GeoPoint3>();
+                var after = new List<GeoPoint3>();
+                var lengthsBefore = new List<double>();
+                var lengthsAfter = new List<double>();
+
+                for (int i = 0; i < loops.Count; i++)
+                {
+                    bool changed = false;
+
+                    foreach (string handle in loops[i])
+                    {
+                        if (
+                            !originals.TryGetValue(handle, out DxfEntity source)
+                            || !copyOf.TryGetValue(handle, out DxfEntity now)
+                        )
+                        {
+                            continue;
+                        }
+
+                        int points = before.Count,
+                            lengths = lengthsBefore.Count;
+                        Shape(source, before, lengthsBefore);
+                        Shape(now, after, lengthsAfter);
+                        changed |=
+                            after.Count != before.Count
+                            || Enumerable
+                                .Range(points, before.Count - points)
+                                .Any(k => !before[k].IsEqualTo(after[k], Tolerance.Default))
+                            || Enumerable
+                                .Range(lengths, lengthsBefore.Count - lengths)
+                                .Any(k => Math.Abs(lengthsBefore[k] - lengthsAfter[k]) > Tolerance.Default.EqualPoint);
+                    }
+
+                    if (changed)
+                    {
+                        reshaped.Add(i);
+                    }
+                }
+
+                if (reshaped.Count == 0)
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < loops.Count; i++)
+                {
+                    before.AddRange(LoopPoints(hatch, i, lengthsBefore));
+                    after.AddRange(LoopPoints(copy, i, lengthsAfter));
+                }
+
+                if (Together(before, after, lengthsBefore, lengthsAfter))
+                {
+                    continue;
+                }
+
+                // A HATCH the visibility state hides is drawn by none: left as it is where it cannot follow.
+                bool hidden =
+                    block.Visibility != null
+                    && block.Visibility.Governed.Contains(hatch.Handle)
+                    && !(
+                        block.Visibility.States.Find(s => s.Name == state) ?? block.Visibility.States[0]
+                    ).Shown.Contains(hatch.Handle);
+
+                foreach (int i in reshaped)
+                {
+                    GeoVector3 up = hatch.Normal;
+
+                    if (
+                        (
+                            up.X != 0.0
+                            || up.Y != 0.0
+                            || !(up.Z > 0.0)
+                            || !copy.Normal.IsEqualTo(up, Tolerance.Default)
+                            || !copy.TakeLoop(
+                                i,
+                                hatch,
+                                Moves(hatch.LoopPoints(i, new List<double>()), loops[i], originals, copyOf)
+                            )
+                        ) && !hidden
+                    )
+                    {
+                        throw new NotSupportedException(
+                            "A HATCH of the block "
+                                + name
+                                + " follows entities the values reshape, and its loop is not one the library makes anew: it makes anew a loop of lines or a polyline whose points are those of the LINEs and polylines it follows."
+                        );
+                    }
+                }
+            }
+        }
+
+        /// <summary>The points of a loop of a HATCH in world coordinates, and the radii of its arcs.</summary>
+        private static IEnumerable<GeoPoint3> LoopPoints(DxfHatch hatch, int loop, List<double> radii)
+        {
+            GeoVector3 normal = hatch.Normal;
+            return hatch
+                .LoopPoints(loop, radii)
+                .Select(p => DxfEntity.OcsToWorld(normal, new GeoPoint3(p.X, p.Y, 0.0)));
+        }
+
+        /// <summary>The points and lengths that tell the shape of an entity a HATCH follows.</summary>
+        private static void Shape(DxfEntity entity, List<GeoPoint3> points, List<double> lengths)
+        {
+            switch (entity)
+            {
+                case DxfArc arc:
+                    points.AddRange(new[] { arc.Center, arc.StartPoint, arc.EndPoint });
+                    lengths.Add(arc.Radius);
+                    break;
+                case DxfCircle circle:
+                    points.Add(circle.Center);
+                    lengths.Add(circle.Radius);
+                    break;
+                case DxfEllipse ellipse:
+                    points.Add(ellipse.Center);
+                    points.Add(
+                        new GeoPoint3(
+                            ellipse.Center.X + ellipse.MajorAxis.X,
+                            ellipse.Center.Y + ellipse.MajorAxis.Y,
+                            ellipse.Center.Z + ellipse.MajorAxis.Z
+                        )
+                    );
+                    break;
+                case DxfSpline spline:
+                    for (int i = 0; i < spline.NumControlPoints; i++)
+                    {
+                        points.Add(spline.GetControlPointAt(i));
+                    }
+
+                    break;
+                default:
+                    points.AddRange(DxfBlockTableRecord.StretchPoints(entity, false) ?? new List<GeoPoint3>());
+
+                    if (entity is DxfPolyline polyline)
+                    {
+                        for (int i = 0; i < polyline.NumberOfVertices; i++)
+                        {
+                            lengths.Add(Math.Abs(polyline.GetBulgeAt(i)));
+                        }
+                    }
+
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Whether the points moved as one figure, moved, turned, mirrored or scaled: each as far from three of them, taken far
+        /// apart, as before, by one factor, which the radii keep too.
+        /// </summary>
+        private static bool Together(
+            List<GeoPoint3> before,
+            List<GeoPoint3> after,
+            List<double> lengthsBefore,
+            List<double> lengthsAfter
+        )
+        {
+            if (before.Count != after.Count || before.Count == 0 || lengthsBefore.Count != lengthsAfter.Count)
+            {
+                return false;
+            }
+
+            int b = 0,
+                c = 0;
+
+            for (int i = 1; i < before.Count; i++)
+            {
+                b = before[0].DistanceTo(before[i]) > before[0].DistanceTo(before[b]) ? i : b;
+            }
+
+            double Off(int i) => (before[i] - before[0]).CrossProduct(before[b] - before[0]).Length;
+
+            for (int i = 1; i < before.Count; i++)
+            {
+                c = Off(i) > Off(c) ? i : c;
+            }
+
+            double span = before[0].DistanceTo(before[b]);
+            double scale = span > Tolerance.Default.EqualPoint ? after[0].DistanceTo(after[b]) / span : 1.0;
+
+            for (int i = 0; i < before.Count; i++)
+            {
+                foreach (int anchor in new[] { 0, b, c })
+                {
+                    if (
+                        Math.Abs(after[i].DistanceTo(after[anchor]) - scale * before[i].DistanceTo(before[anchor]))
+                        > Tolerance.Default.EqualPoint
+                    )
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            for (int i = 0; i < lengthsBefore.Count; i++)
+            {
+                // A bulge, which no scale changes, or a radius, which it does.
+                if (
+                    Math.Abs(lengthsAfter[i] - lengthsBefore[i]) > Tolerance.Default.EqualPoint
+                    && Math.Abs(lengthsAfter[i] - scale * lengthsBefore[i]) > Tolerance.Default.EqualPoint
+                )
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Where each point of a loop goes: where the point of the LINEs and polylines it follows went that it stands on; null
+        /// where it stands on none, on two that part, a polyline's bulge changed, or a point of theirs is none of the loop's, which
+        /// is then not their outline.
+        /// </summary>
+        private static Func<GeoPoint2, GeoPoint2?> Moves(
+            List<GeoPoint2> loop,
+            List<string> sources,
+            Dictionary<string, DxfEntity> originals,
+            IReadOnlyDictionary<string, DxfEntity> copyOf
+        )
+        {
+            var was = new List<GeoPoint3>();
+            var now = new List<GeoPoint3>();
+            bool known = true;
+
+            foreach (string handle in sources)
+            {
+                if (
+                    originals.TryGetValue(handle, out DxfEntity source)
+                    && copyOf.TryGetValue(handle, out DxfEntity copy)
+                    && (source is DxfLine || source is DxfPolyline)
+                )
+                {
+                    var bulges = new List<double>();
+                    var bulgesNow = new List<double>();
+                    Shape(source, was, bulges);
+                    Shape(copy, now, bulgesNow);
+                    known &=
+                        was.Count == now.Count
+                        && bulges.Count == bulgesNow.Count
+                        && bulges
+                            .Zip(bulgesNow, (a, b) => Math.Abs(a - b))
+                            .All(d => d <= Tolerance.Default.EqualVector);
+                }
+            }
+
+            known &= was.TrueForAll(p =>
+                loop.Exists(q =>
+                    Math.Abs(p.X - q.X) <= Tolerance.Default.EqualPoint
+                    && Math.Abs(p.Y - q.Y) <= Tolerance.Default.EqualPoint
+                )
+            );
+
+            return point =>
+            {
+                GeoPoint2? found = null;
+
+                for (int i = 0; known && i < was.Count; i++)
+                {
+                    if (
+                        Math.Abs(was[i].X - point.X) <= Tolerance.Default.EqualPoint
+                        && Math.Abs(was[i].Y - point.Y) <= Tolerance.Default.EqualPoint
+                    )
+                    {
+                        var to = new GeoPoint2(now[i].X, now[i].Y);
+
+                        if (found != null && !found.Value.IsEqualTo(to, Tolerance.Default))
+                        {
+                            return null;
+                        }
+
+                        found = to;
+                    }
+                }
+
+                return found;
+            };
         }
 
         /// <summary>Whether a flip and another action give one result in either order, at any values.</summary>

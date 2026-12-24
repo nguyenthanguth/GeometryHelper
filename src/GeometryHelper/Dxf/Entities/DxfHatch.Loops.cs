@@ -461,6 +461,100 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The points of one loop in the system of the normal, as the record holds them: a polyline's vertices, and of edges the
+        /// ends of lines, the centres of arcs and ellipses, the control and fit points of splines; the radii of the arc edges
+        /// added to <paramref name="radii"/>.
+        /// </summary>
+        internal List<GeoPoint2> LoopPoints(int index, List<double> radii)
+        {
+            List<KeyValuePair<int, string>> loop = SnapLoop(index);
+            var points = new List<GeoPoint2>();
+            bool polyline = LoopData.Read(loop).IsPolyline;
+            int body = LoopData.Body(loop);
+            int edge = 0;
+            double x = 0.0;
+            var centre = new GeoPoint2(0.0, 0.0);
+
+            for (int i = 1; i < body; i++)
+            {
+                int code = loop[i].Key;
+
+                if (code == 72 && !polyline)
+                {
+                    edge = Whole(loop[i].Value, 0);
+                }
+                else if (code == 10 || code == 11)
+                {
+                    x = Num(loop[i].Value, 0.0);
+                }
+                else if (code == 20 || code == 21)
+                {
+                    var point = new GeoPoint2(x, Num(loop[i].Value, 0.0));
+
+                    // An ellipse's groups 11 and 21 are its major axis, from the centre.
+                    points.Add(edge == 3 && code == 21 ? new GeoPoint2(centre.X + point.X, centre.Y + point.Y) : point);
+                    centre = code == 20 ? point : centre;
+                }
+                else if (code == 40 && edge == 2)
+                {
+                    radii.Add(Num(loop[i].Value, 0.0));
+                }
+            }
+
+            return points;
+        }
+
+        /// <summary>
+        /// Gives one loop the loop <paramref name="from"/> has at that index, each of its points taken where
+        /// <paramref name="moved"/> says; the objects the loop follows are kept. False, with nothing written, where a point is not
+        /// told where to go, or the loop is neither a polyline nor made of lines alone.
+        /// </summary>
+        internal bool TakeLoop(int index, DxfHatch from, Func<GeoPoint2, GeoPoint2?> moved)
+        {
+            List<KeyValuePair<int, string>> source = from.SnapLoop(index);
+            bool polyline = LoopData.Read(source).IsPolyline;
+            var made = source.GetRange(0, LoopData.Body(source));
+            int x = -1;
+
+            for (int i = 1; i < made.Count; i++)
+            {
+                int code = made[i].Key;
+
+                if (code == 72 && !polyline && Whole(made[i].Value, 0) != 1)
+                {
+                    return false;
+                }
+
+                if (code == 10 || code == 11)
+                {
+                    x = i;
+                }
+                else if ((code == 20 || code == 21) && x >= 0)
+                {
+                    GeoPoint2? to = moved(new GeoPoint2(Num(made[x].Value, 0.0), Num(made[i].Value, 0.0)));
+
+                    if (to == null)
+                    {
+                        return false;
+                    }
+
+                    made[x] = G(made[x].Key, to.Value.X);
+                    made[i] = G(code, to.Value.Y);
+                    x = -1;
+                }
+            }
+
+            Parts record = Record();
+            List<List<KeyValuePair<int, string>>> loops = Loops(record);
+            int sources = LoopData.Body(loops[index]);
+            made.AddRange(loops[index].GetRange(sources, loops[index].Count - sources));
+            loops[index] = made;
+            record.SetPart(Kind.Paths, JoinLoops(loops));
+            Write(record);
+            return true;
+        }
+
+        /// <summary>
         /// Gets the area the HATCH fills, as AutoCAD's <c>Area</c>: that of each loop, worked out exactly on its lines, arcs,
         /// ellipses and splines (a spline by Gauss's rule, sixteen points to each span of its knots), added or taken off by how
         /// deep the loop lies among the others and the <see cref="HatchStyle"/>: in the normal style every other one, from the

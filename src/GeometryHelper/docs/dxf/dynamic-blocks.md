@@ -79,6 +79,15 @@ name, as AutoCAD 2021 follows no rule found there. A block of a constraint or an
 solve is refused with `NotSupportedException`, nothing written, as the paragraph on constraint parameters after the block
 properties tables below sets out.
 
+An associative HATCH follows its boundary, as AutoCAD 2021 makes its loops anew: where the actions or the constraints
+reshape what a loop follows, though no action takes the HATCH, the loop is made anew. A SOLID hatch of a rectangle 100
+by 50, a closed polyline or four LINEs, whose left edge is stretched 50 fills 150 by 50. A HATCH moved, turned, mirrored
+or scaled together with all it follows stays as the actions left it. The library makes anew a loop of lines or a
+polyline whose points are those of the LINEs and polylines it follows; any other loop of a reshaped boundary (with an
+arc, picked inside its objects, or leaving out a corner of them) refuses the value by name, the drawing untouched. A
+HATCH the visibility state hides is left as it is. AutoCAD may also move a HATCH's seed points and start a loop at
+another of its corners; neither is drawn, and the library keeps its own.
+
 ## Drawings saved before R2010
 
 AutoCAD saves a dynamic block into a drawing of R2000, R2004 or R2007 under an anonymous name (`*U1`), its true name in
