@@ -5,11 +5,9 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// Writes the constraint parameters and geometric constraints of a dynamic block, as AutoCAD 2021's BCPARAMETER and
-    /// GEOMCONSTRAINT wrote them: the block's associative network and constraint group (<see cref="DxfConstraintSheet"/>), a
-    /// parameter's node in the evaluation graph with its grips, and the node that stands for the network there.
-    /// </summary>
+    // Writes the constraint parameters and geometric constraints of a dynamic block, as AutoCAD 2021's BCPARAMETER and
+    // GEOMCONSTRAINT wrote them: the block's associative network and constraint group (DxfConstraintSheet), a
+    // parameter's node in the evaluation graph with its grips, and the node that stands for the network there.
     internal static partial class DxfDynamicBlockWriter
     {
         // The version of the object of a constraint parameter's node, its grip and the network's proxy (98 and 99).
