@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -57,7 +58,12 @@ namespace GeometryHelper.UnitTest.Dxf
 
         private static List<Record> Records(DxfDatabase db)
         {
-            string[] lines = db.ToText().Replace("\r", string.Empty).Split('\n');
+            return Records(db.ToText());
+        }
+
+        private static List<Record> Records(string text)
+        {
+            string[] lines = text.Replace("\r", string.Empty).Split('\n');
             var records = new List<Record>();
 
             for (int i = 0; i + 1 < lines.Length; i += 2)
@@ -420,16 +426,16 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void APathArrayInsertedMoved_ComesWithoutItsTieAndIsSaidSo()
+        public void APathArrayInsertedMoved_StaysAnArrayThatNoLongerFollowsItsPath()
         {
             var target = new DxfDatabase("AC1032");
 
             target.Insert(GeoTransform3.Translation(new GeoVector3(100, 0, 0)), Array(true), true);
 
-            Assert.Empty(ArrayOf(target.ModelSpace).GetPersistentReactorIds());
-            Assert.DoesNotContain(Records(target), r => r.Type.StartsWith("ACDBASSOC", StringComparison.Ordinal));
+            AssertTied(target, ArrayOf(target.ModelSpace));
+            Assert.Empty(target.ModelSpace.OfType<DxfLine>().Single().GetPersistentReactorIds());
             Assert.Equal(
-                new[] { "Associative path arrays inserted moved are no longer associative: 1." },
+                new[] { "Associative path arrays inserted moved no longer follow their paths: 1." },
                 target.CopyWarnings
             );
         }
@@ -478,6 +484,145 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains(
                 dependency,
                 ByHandle(records, target.BlockTable[ArrayOf(target.ModelSpace).Name].Handle).Values(330)
+            );
+        }
+
+        [Fact]
+        public void AnArrayWaitingToBeEvaluated_ComesUpToDate()
+        {
+            // AutoCAD 2021 saves the actions and dependencies of an array into R2000 and R2004 as changed (1), listed by
+            // their network to be evaluated; the network of the copy lists none, and then an ARRAYEDIT of the copy made no
+            // items. Its own copies hold 0.
+            string[] lines = Array(false, "AC1024").ToText().Replace("\r", string.Empty).Split('\n');
+            int wholes = 2;
+            int changed = 0;
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                string value = lines[i + 1].Trim();
+
+                if (lines[i].Trim() == "100")
+                {
+                    wholes = value == "AcDbAssocAction" || value == "AcDbAssocDependency" ? 0 : 2;
+                }
+                else if (lines[i].Trim() == "90" && wholes++ == 1)
+                {
+                    lines[i + 1] = "1";
+                    changed++;
+                }
+            }
+
+            Assert.Equal(6, changed);
+            DxfDatabase source = DxfDatabase.Parse(string.Join("\n", lines));
+            var target = new DxfDatabase("AC1024");
+
+            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
+
+            List<Record> records = Records(target);
+            AssertTied(target, ArrayOf(target.ModelSpace));
+            Assert.All(records.Where(r => r.Type == "ACDBASSOCACTION"), r =>
+                Assert.Equal("0", r.After("AcDbAssocAction")[1].Value)
+            );
+            Assert.All(records.Where(r => r.Type == "ACDBASSOCDEPENDENCY"), r =>
+                Assert.Equal("0", r.After("AcDbAssocDependency")[1].Value)
+            );
+        }
+
+        // Keeps a record of a DWG that is not read, as the network of a drawing with associative surfaces is kept.
+        private static void KeepUnread(DxfDatabase db, string name, string handle, string owner) =>
+            db.File.RawObjects = new List<DwgRawObject>
+            {
+                new DwgRawObject
+                {
+                    Name = name,
+                    Handle = Convert.ToUInt64(handle, 16),
+                    Owner = Convert.ToUInt64(owner, 16),
+                },
+            };
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AnArrayCopiedBesideANetworkNotRead_IsAPlainInsertAndIsSaidSo(bool ofTheBlock)
+        {
+            // A second network of the name would take the place of the one kept, whose records the DWG then lost.
+            DxfDatabase source = Array(false);
+            var target = new DxfDatabase("AC1032");
+            target.ModelSpace.CreateExtensionDictionary();
+            DxfDBDictionary holder = ofTheBlock ? target.ModelSpace.ExtensionDictionary : target.NamedObjectsDictionary;
+            DxfDBObject made = DxfDBObject.OfObject(holder.Add("ACAD_ASSOCNETWORK", "DICTIONARY", b =>
+                {
+                    b.Group(100, "AcDbDictionary");
+                    b.Group(281, "1");
+                }));
+            KeepUnread(target, "ACDBASSOCNETWORK", "F00", made.Handle);
+
+            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
+
+            Assert.Empty(ArrayOf(target.ModelSpace).GetPersistentReactorIds());
+            Assert.DoesNotContain(Records(target), r => r.Type.StartsWith("ACDBASSOC", StringComparison.Ordinal));
+            Assert.Equal(new[] { Unread }, target.CopyWarnings);
+        }
+
+        private const string Unread =
+            "Associative arrays copied as plain blocks, beside associative records of a DWG that are not read: 1.";
+
+        [Fact]
+        public void AnArrayWhoseRecordsWereNotRead_IsAPlainInsertAndIsSaidSo()
+        {
+            // The drawing as a DWG with associative surfaces is read: the array's INSERT names a record that is not in it.
+            string[] lines = Array(false).ToText().Replace("\r", string.Empty).Split('\n');
+            var left = new List<string>();
+            bool skipped = false;
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                if (lines[i].Trim() == "0")
+                {
+                    skipped = lines[i + 1].Trim().StartsWith("ACDBASSOC", StringComparison.Ordinal);
+                }
+
+                if (!skipped)
+                {
+                    left.Add(lines[i]);
+                    left.Add(lines[i + 1]);
+                }
+            }
+
+            DxfDatabase source = DxfDatabase.Parse(string.Join("\n", left) + "\n");
+            DxfBlockReference array = ArrayOf(source.ModelSpace);
+            KeepUnread(source, "ACDBASSOCDEPENDENCY", Assert.Single(array.GetPersistentReactorIds()), "F00");
+            var target = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(new[] { array }, target.ModelSpace);
+
+            Assert.Equal(new[] { Unread }, target.CopyWarnings);
+        }
+
+        [Fact]
+        public void AnArrayCopiedAndSavedAsDwg_HasItsBlocksListWhatDrawsByThem()
+        {
+            // Without the lists AutoCAD 2021 takes the block of a replaced item for one drawn nowhere and draws it at 0,0
+            // among the items once more (measured on a polar array, whose extents then reach 0,0).
+            DxfDatabase source = Array(false, changedItem: true);
+            var target = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
+
+            DxfBlockReference array = ArrayOf(target.ModelSpace);
+            List<Record> records = Records(
+                System.Text.Encoding.UTF8.GetString(DwgReader.ToDxf(DwgWriter.ToDwg(target, "AC1032", out _)))
+            );
+            Record items = records.Single(r => r.Type == "BLOCK_RECORD" && r.Value(2) == array.Name);
+            Assert.Equal(new[] { array.Handle }, items.Values(331));
+            string drawn = target.BlockTable[array.Name].OfType<DxfBlockReference>().First().Name;
+            Assert.Equal(
+                target
+                    .BlockTable[array.Name]
+                    .OfType<DxfBlockReference>()
+                    .Where(i => i.Name == drawn)
+                    .Select(i => i.Handle),
+                records.Single(r => r.Type == "BLOCK_RECORD" && r.Value(2) == drawn).Values(331)
             );
         }
     }

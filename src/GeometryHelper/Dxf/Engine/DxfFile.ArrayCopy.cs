@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
@@ -20,7 +21,8 @@ namespace GeometryHelper.Dxf
         /// a path array copied alone, is left out, and the action keeps the curve it holds, so that the array stands where it
         /// is and is still edited as an array. <paramref name="from"/> are the entities copied, those of the blocks brought
         /// among them, and <paramref name="to"/> their copies. Nothing within one drawing. A drawing that cannot hold the
-        /// association (R12) takes a static copy and says so (<see cref="DxfDatabase.CopyWarnings"/>).
+        /// association (R12), or that keeps the network of a DWG unread, takes a static copy and says so
+        /// (<see cref="DxfDatabase.CopyWarnings"/>).
         /// </summary>
         internal void CopyArrays(DxfFile origin, IReadOnlyList<DxfItem> from, IReadOnlyList<DxfItem> to)
         {
@@ -31,6 +33,7 @@ namespace GeometryHelper.Dxf
 
             var actions = new List<KeyValuePair<DxfItem, int>>();
             var met = new HashSet<DxfItem>();
+            HashSet<ulong> unread = origin.Unread("ACDBASSOCDEPENDENCY", raw => raw.Handle);
 
             for (int i = 0; i < from.Count; i++)
             {
@@ -41,6 +44,17 @@ namespace GeometryHelper.Dxf
 
                 foreach (string reactor in origin.ReactorsOf(from[i]))
                 {
+                    if (
+                        unread != null
+                        && TryHex(reactor, out ulong tie)
+                        && unread.Contains(tie)
+                        && IsAnonymous(origin.ValueOf(from[i], 2) ?? string.Empty)
+                    )
+                    {
+                        Losses?.BesideUnread();
+                        continue;
+                    }
+
                     DxfItem action = origin.ArrayActionOf(reactor);
 
                     if (action != null && met.Add(action))
@@ -66,8 +80,11 @@ namespace GeometryHelper.Dxf
             }
 
             // The layout of an array's action changed in R2013: across it, the objects are read from the other drawing as it
-            // would be saved in this version, under the same handles.
-            DxfFile read = origin.Supports(1027) == Supports(1027) ? origin : origin.Database.InVersion(Version);
+            // would be saved in this version, under the same handles: once for all the blocks of an Insert.
+            DxfFile read =
+                origin.Supports(1027) == Supports(1027) ? origin
+                : Losses != null ? Losses.InVersion(origin, Version)
+                : origin.Database.InVersion(Version);
 
             // What the pointers of the objects name: each entity copied, and each block an INSERT copied draws by.
             var entities = new Dictionary<ulong, DxfItem>();
@@ -101,22 +118,29 @@ namespace GeometryHelper.Dxf
             }
 
             string moved = MovesCopies ? Database.ModelSpace.Handle : null;
+            var networks = new Dictionary<DxfItem, Additions>();
+            HashSet<ulong> kept = Unread("ACDBASSOCNETWORK", raw => raw.Owner);
             int copied = 0;
 
             foreach (KeyValuePair<DxfItem, int> found in actions)
             {
                 DxfItem insert = to[found.Value];
 
-                // A path array holds where its items and its path are in the drawing's own coordinates, which moving its
-                // INSERT does not move: AutoCAD 2021 then no longer makes it follow its path, so it comes without the tie.
-                if (moved != null && OwnerOf(insert) == moved && origin.IsPathArray(found.Key))
+                if (kept != null && HasUnreadNetwork(Database.BlockTable.ByHandle(OwnerOf(insert)), kept))
                 {
-                    Losses?.MovedPathArray();
+                    Losses?.BesideUnread();
                     continue;
                 }
 
-                CopyArray(origin, read, found.Key, insert, entities, records, holders, copies);
+                bool alone = moved != null && OwnerOf(insert) == moved;
+                CopyArray(read, found.Key, insert, alone, networks, entities, records, holders, copies);
                 copied++;
+            }
+
+            // Each network's list is written once, however many arrays were copied into its block.
+            foreach (KeyValuePair<DxfItem, Additions> network in networks)
+            {
+                AddToNetwork(network.Key, 360, network.Value.Handles);
             }
 
             GeometryHelperLog.Info(
@@ -131,22 +155,36 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal bool MovesCopies { get; set; }
 
-        private bool IsPathArray(DxfItem action)
+        // A handle of each object of a class that a DWG gave and that was not read; null where there is none.
+        private HashSet<ulong> Unread(string type, Func<Dwg.DwgRawObject, ulong> handle)
         {
-            foreach (DxfTypedValue group in TailOf(action, 0))
+            HashSet<ulong> found = null;
+
+            foreach (Dwg.DwgRawObject raw in RawObjects ?? new List<Dwg.DwgRawObject>())
             {
-                if (
-                    group.TypeCode == 360
-                    && ObjectItem(group.Value.Trim()) is DxfItem body
-                    && body.Type == "ACDBASSOCARRAYACTIONBODY"
-                )
+                if (raw.Name == type)
                 {
-                    return TailOf(body, 0)
-                        .Exists(g => g.TypeCode == 1 && g.Value.Trim() == "AcDbAssocArrayPathParameters");
+                    (found ?? (found = new HashSet<ulong>())).Add(handle(raw));
                 }
             }
 
-            return false;
+            return found;
+        }
+
+        // Whether a network an array copied into the block would be listed by is among those not read (their owners given), as
+        // where the drawing has associative surfaces: a second of its name would take its place, and its records be lost.
+        private bool HasUnreadNetwork(DxfBlockTableRecord block, HashSet<ulong> owners)
+        {
+            DxfDBObject own = DxfDynamicProperties.Entry(block?.ExtensionDictionary, AssocNetworkEntry);
+
+            if (DxfDynamicProperties.Entry(own as DxfDBDictionary, AssocNetworkEntry) != null)
+            {
+                return false;
+            }
+
+            DxfDBObject top = DxfDynamicProperties.Entry(Database.NamedObjectsDictionary, AssocNetworkEntry);
+            return (own != null && TryHex(own.Handle, out ulong held) && owners.Contains(held))
+                || (top != null && TryHex(top.Handle, out ulong shared) && owners.Contains(shared));
         }
 
         private static DxfBlockTableRecord BlockNamed(DxfDatabase database, string name)
@@ -220,12 +258,16 @@ namespace GeometryHelper.Dxf
             return found;
         }
 
-        // Copies the action of one array with those of its changed items, written together as they point at one another.
+        // Copies the action of one array with those of its changed items, written together as they point at one another. One
+        // whose INSERT is moved after comes alone, tied to no path copied with it: a path array holds where its path is in the
+        // drawing's own coordinates, which moving the INSERT does not move, and AutoCAD 2021 would neither edit it nor stand
+        // it on the path. Without the path it is edited where it is, as what AutoCAD's own MOVE of the array leaves.
         private void CopyArray(
-            DxfFile origin,
             DxfFile read,
             DxfItem action,
             DxfItem insert,
+            bool alone,
+            Dictionary<DxfItem, Additions> networks,
             Dictionary<ulong, DxfItem> entities,
             Dictionary<ulong, string> records,
             Dictionary<ulong, DxfItem> holders,
@@ -244,6 +286,7 @@ namespace GeometryHelper.Dxf
             var units = new List<Unit>(actions.Count);
             var dropped = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var kept = new List<KeyValuePair<string, ulong>>();
+            bool untied = false;
 
             foreach (DxfItem source in actions)
             {
@@ -262,10 +305,22 @@ namespace GeometryHelper.Dxf
                         continue;
                     }
 
-                    if (
+                    bool follows =
                         TryHex(read.DependedOn(item), out ulong on)
-                        && (entities.ContainsKey(on) || records.ContainsKey(on))
+                        && (entities.ContainsKey(on) || records.ContainsKey(on));
+
+                    if (
+                        follows
+                        && alone
+                        && entities.TryGetValue(on, out DxfItem copy)
+                        && !ReferenceEquals(copy, insert)
                     )
+                    {
+                        follows = false;
+                        untied = true;
+                    }
+
+                    if (follows)
                     {
                         ties.Add(new KeyValuePair<string, ulong>(unit.Made[handle], on));
                     }
@@ -281,6 +336,11 @@ namespace GeometryHelper.Dxf
                 kept.AddRange(ties);
             }
 
+            if (untied)
+            {
+                Losses?.MovedPathArray();
+            }
+
             DxfItem network = NetworkOf(space, read);
             var made = new Dictionary<ulong, string>(records);
 
@@ -294,17 +354,34 @@ namespace GeometryHelper.Dxf
 
             WriteUnits(read, copies, made, units, out _);
 
+            if (!networks.TryGetValue(network, out Additions added))
+            {
+                networks.Add(network, added = new Additions(NextIndex(network)));
+            }
+
             for (int i = 0; i < actions.Count; i++)
             {
                 TryHex(actions[i].Handle, out ulong key);
                 DxfItem copied = ObjectItem(units[i].Made[key]);
-                SetAction(copied, AddToNetwork(network, 360, copied.Handle), dropped);
+                SetAction(copied, added.Next + added.Handles.Count, dropped);
+                added.Handles.Add(copied.Handle);
             }
 
             foreach (KeyValuePair<string, ulong> tie in kept)
             {
+                SetUpToDate(ObjectItem(tie.Key));
                 SetReactor(entities.TryGetValue(tie.Value, out DxfItem on) ? on : holders[tie.Value], tie.Key, true);
             }
+        }
+
+        // The actions to be listed by a network, and the index the first of them takes there.
+        private sealed class Additions
+        {
+            internal Additions(int next) => Next = next;
+
+            internal int Next { get; }
+
+            internal List<string> Handles { get; } = new List<string>();
         }
 
         // What an ACDBASSOCDEPENDENCY depends on: the first pointer (330) of its subclass.
@@ -327,7 +404,31 @@ namespace GeometryHelper.Dxf
             return string.Empty;
         }
 
-        // Gives a copied action its index in the network and takes out of its list the dependencies left out. Past its
+        // A dependency's status is the second whole number of its subclass: 0, up to date, as SetAction gives the action.
+        private void SetUpToDate(DxfItem dependency)
+        {
+            List<DxfTypedValue> tail = TailOf(dependency, 0);
+            int at = tail.FindIndex(g => g.TypeCode == 100 && g.Value.Trim() == "AcDbAssocDependency") + 2;
+
+            if (at < 2 || at >= tail.Count || tail[at].TypeCode != 90 || Whole(tail[at]) == 0)
+            {
+                return;
+            }
+
+            var groups = new List<KeyValuePair<int, string>>(tail.Count);
+
+            foreach (DxfTypedValue group in tail)
+            {
+                groups.Add(new KeyValuePair<int, string>(group.TypeCode, group.Value));
+            }
+
+            groups[at] = Number(90, 0);
+            ReplaceTail(dependency, 0, groups);
+        }
+
+        // Gives a copied action its index in the network and takes out of its list the dependencies left out. It is up to date
+        // (status 0), as AutoCAD 2021 leaves its own copies: AutoCAD saves one into R2000 and R2004 as changed, to be evaluated
+        // by the network that lists it, and one so marked that no network lists is not evaluated when it is edited. Past its
         // subclass it holds the version, the status, the network, the body, its index, the greatest index of a dependency, the
         // count of them and their handles.
         private void SetAction(DxfItem action, int index, HashSet<string> dropped)
@@ -360,6 +461,11 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            if (Whole(tail[at + 1]) != 0)
+            {
+                groups[at + 1] = Number(90, 0);
+            }
+
             groups[at + 4] = Number(90, index);
             groups[at + 6] = Number(90, left);
             ReplaceTail(action, 0, groups);
@@ -373,26 +479,24 @@ namespace GeometryHelper.Dxf
         private static KeyValuePair<int, string> Number(int code, int value) =>
             new KeyValuePair<int, string>(code, value.ToString(CultureInfo.InvariantCulture));
 
-        // Lists an action (360) or a network (330) at the end of a network's list and gives the index it takes there: past
+        // Lists actions (360) or a network (330) at the end of a network's list, each under the next index there: past
         // AcDbAssocNetwork the network holds 0, the greatest index given, the count and the pointers.
-        private int AddToNetwork(DxfItem network, int code, string handle)
+        private void AddToNetwork(DxfItem network, int code, IReadOnlyList<string> handles)
         {
             List<DxfTypedValue> tail = TailOf(network, 0);
             int at = tail.FindIndex(g => g.TypeCode == 100 && g.Value.Trim() == "AcDbAssocNetwork") + 1;
-            var groups = new List<KeyValuePair<int, string>>(tail.Count + 1);
+            var groups = new List<KeyValuePair<int, string>>(tail.Count + handles.Count);
 
             foreach (DxfTypedValue group in tail)
             {
                 groups.Add(new KeyValuePair<int, string>(group.TypeCode, group.Value));
             }
 
-            int index = Whole(tail[at + 1]) + 1;
             int count = Whole(tail[at + 2]);
-            groups[at + 1] = Number(90, index);
-            groups[at + 2] = Number(90, count + 1);
-            groups.Insert(at + 3 + count, new KeyValuePair<int, string>(code, handle));
+            groups[at + 1] = Number(90, Whole(tail[at + 1]) + handles.Count);
+            groups[at + 2] = Number(90, count + handles.Count);
+            groups.InsertRange(at + 3 + count, handles.Select(h => new KeyValuePair<int, string>(code, h)));
             ReplaceTail(network, 0, groups);
-            return index;
         }
 
         // The associative network of a block: under ACAD_ASSOCNETWORK of a dictionary of the same name in the block record's
@@ -412,7 +516,7 @@ namespace GeometryHelper.Dxf
             DxfDBDictionary shared = DictionaryIn(Database.NamedObjectsDictionary);
             DxfItem top = DxfDynamicProperties.Entry(shared, AssocNetworkEntry)?.Item ?? AddNetwork(shared, "0", 0);
             DxfItem made = AddNetwork(entry, top.Handle, NextIndex(top));
-            AddToNetwork(top, 330, made.Handle);
+            AddToNetwork(top, 330, new[] { made.Handle });
             return made;
         }
 

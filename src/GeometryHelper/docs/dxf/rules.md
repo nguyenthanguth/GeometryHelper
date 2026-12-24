@@ -243,9 +243,12 @@ in the associative network of the block the INSERT is copied into (one is made w
 and the blocks of the array list the dependencies as reactors. A rectangular array of 3 rows by 4 columns so copied takes
 5 columns in AutoCAD's `ARRAYEDIT`. A path array copied with its path follows the copy of the path; copied alone, it
 keeps the curve it had in its parameter and stands as it did. A path array holds its items and its path in the drawing's
-own coordinates, so one that `db.Insert` moves, turns or scales comes without the tie, said in `CopyWarnings`; rectangular
-and polar arrays keep theirs under any of these. A drawing of R12 takes plain INSERTs, and says so. Within one drawing no
-association is copied: a copy of an array's INSERT places the same block and is a plain INSERT.
+own coordinates, so one that `db.Insert` moves, turns or scales comes as if copied without its path: it is edited where it
+is and no longer follows it, said in `CopyWarnings`; rectangular and polar arrays keep all under any of these. After
+`WblockCloneObjects`, a path array and its path moved by `TransformBy` keep the tie, but AutoCAD does not change the array's
+items until its path is touched. A drawing of R12 takes plain INSERTs, and says so; so does one read from a DWG whose
+network is kept unread, as with associative surfaces, for a second network would take the place of that one. Within one
+drawing no association is copied: a copy of an array's INSERT places the same block and is a plain INSERT.
 
 What a copy by `Clone()` and `AppendEntity` leaves behind: a copy of an associative HATCH, in its own drawing or another,
 leaves its boundary objects, each path counting the pointers it keeps (97 of 0 where it keeps none), and is no longer
