@@ -304,8 +304,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains("-14.608825", Shown(reference));
         }
 
+        /// <summary>Vertex 0 has the arc ahead of it and no segment behind: it is the start of the arc, and no other vertex.</summary>
         [Fact]
-        public void The_first_vertex_of_an_open_polyline_that_starts_with_an_arc_is_no_other()
+        public void The_first_vertex_of_an_open_polyline_that_starts_with_an_arc_is_the_start_of_the_arc()
         {
             var db = new DxfDatabase("AC1032");
             DxfBlockTableRecord block = Block(db, "Open");
@@ -314,12 +315,31 @@ namespace GeometryHelper.UnitTest.Dxf
             path.AddVertexAt(1, new GeoPoint2(20, 0), 0, 0, 0);
             path.AddVertexAt(2, new GeoPoint2(80, 0), 0, 0, 0);
             block.AppendEntity(path);
-            string was = db.ToText();
 
-            Assert.Throws<ArgumentException>(() =>
-                block.AddHorizontalConstraintParameter("Reach", string.Empty, At(path, 0), At(path, 1), 5)
+            DxfBlockConstraintParameter reach = block.AddHorizontalConstraintParameter(
+                "Reach",
+                string.Empty,
+                At(path, 0),
+                At(path, 1),
+                5
             );
-            Assert.Equal(was, db.ToText());
+
+            Assert.Equal(new GeoPoint3(0, 0, 0), reach.BasePoint);
+            Assert.Equal(new GeoPoint3(20, 0, 0), reach.EndPoint);
+            Assert.Equal(20.0, reach.Distance, 9);
+
+            // AutoCAD 2021 carried the line whole, to (30, 0) and (90, 0); the library names it and moves nothing.
+            Refused(db, "Open", "Reach", 30, "the line from (20, 0) to (80, 0)");
+
+            // Its length constrained too, it goes as AutoCAD drew it.
+            block.AddAlignedConstraintParameter("Run", string.Empty, At(path, 1), At(path, 2), 5);
+            block.AddGeometricConstraint(
+                DxfGeometricConstraintType.Horizontal,
+                DxfConstraintReference.Segment(path, 1)
+            );
+            DxfBlockReference placed = Insert(db, "Open");
+            Set(placed, "Reach", 30);
+            Assert.Equal("P 0,0 30,0 90,0", Shown(placed));
         }
 
         [Theory]

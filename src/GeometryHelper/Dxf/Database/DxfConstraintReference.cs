@@ -121,6 +121,12 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the line is null.</exception>
         public static DxfConstraintReference MiddleOf(DxfLine line) => new DxfConstraintReference(line, -1, Middle);
 
+        /// <summary>The middle of the curve of an arc, as AutoCAD's Midpoint snap picks it.</summary>
+        /// <param name="arc">An arc of the block.</param>
+        /// <returns>The reference.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the arc is null.</exception>
+        public static DxfConstraintReference MiddleOf(DxfArc arc) => new DxfConstraintReference(arc, -1, Middle);
+
         /// <summary>The centre of an arc or a circle.</summary>
         /// <param name="entity">An arc or a circle of the block.</param>
         /// <returns>The reference.</returns>

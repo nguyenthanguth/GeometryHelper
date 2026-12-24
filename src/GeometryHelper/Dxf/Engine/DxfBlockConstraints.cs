@@ -438,12 +438,14 @@ namespace GeometryHelper.Dxf
                     Unknowns(node, points[2][0], points[2][1], points[3][0], points[3][1]);
                     return;
                 case "AcConstrainedArc":
-                    if (points.Count < 5 || reals.Count < 1 || !Same(points[1], 0, 0) || points[1][2] <= 0.0)
+                    if (points.Count < 5 || reals.Count < 1 || !Same(points[1], 0, 0) || points[1][2] == 0.0)
                     {
                         break;
                     }
 
+                    // About (0, 0, -1), as AutoCAD 2021 writes the edge of a polyline of a negative bulge: clockwise from its start.
                     node.Kind = Kind.Arc;
+                    node.Clockwise = points[1][2] < 0.0;
                     double[] c = points[0];
                     Unknowns(
                         node,
@@ -568,20 +570,25 @@ namespace GeometryHelper.Dxf
                         )
                             ? line
                             : null;
-                    ok = rule.Links.Count == 1 && Is(a, Kind.Line) && Is(rule.Datum, Kind.Datum);
+                    ok =
+                        (rule.Links.Count == 1 ? Is(a, Kind.Line) : Is(a, Kind.Point) && Is(b, Kind.Point))
+                        && rule.Links.Count <= 2
+                        && Is(rule.Datum, Kind.Datum);
                     break;
                 case "AcEqualRadiusConstraint":
                 case "AcConcentricConstraint":
                     ok = (Is(a, Kind.Arc) || Is(a, Kind.Circle)) && (Is(b, Kind.Arc) || Is(b, Kind.Circle));
                     break;
                 case "AcMidPointConstraint":
-                    ok = Is(a, Kind.Point) && Is(b, Kind.Line);
+                    ok = Is(a, Kind.Point) && (Is(b, Kind.Line) || Is(b, Kind.Arc));
                     break;
                 case "AcCenterPointConstraint":
                     ok = Is(a, Kind.Point) && (Is(b, Kind.Arc) || Is(b, Kind.Circle));
                     break;
                 case "AcFixedConstraint":
-                    ok = rule.Links.Count > 0 && rule.Links.TrueForAll(n => Is(n, Kind.Point));
+                    ok =
+                        rule.Links.Count > 0 && rule.Links.TrueForAll(n => Is(n, Kind.Point))
+                        || rule.Links.Count == 1 && (Is(a, Kind.Line) || Is(a, Kind.Arc) || Is(a, Kind.Circle));
                     break;
                 case "AcTangentConstraint":
                     ok =
@@ -692,7 +699,7 @@ namespace GeometryHelper.Dxf
 
         private static bool Is(Node node, Kind kind) => node != null && node.Kind == kind;
 
-        /// <summary>Whether a point is one the library places: the start (0), the end (1) or the middle (2) of a line, the start, the end or the centre (3) of an arc, the centre of a circle.</summary>
+        /// <summary>Whether a point is one the library places: the start (0), the end (1) or the middle (2) of a line or an arc, the centre (3) of an arc or a circle.</summary>
         private static bool Placed(Node point)
         {
             switch (point.Owner.Kind)
@@ -700,7 +707,7 @@ namespace GeometryHelper.Dxf
                 case Kind.Line:
                     return point.PointType >= 0 && point.PointType <= 2;
                 case Kind.Arc:
-                    return point.PointType == 0 || point.PointType == 1 || point.PointType == 3;
+                    return point.PointType >= 0 && point.PointType <= 3;
                 case Kind.Circle:
                     return point.PointType == 3;
                 default:
@@ -943,6 +950,143 @@ namespace GeometryHelper.Dxf
             }
 
             return new Solution(this, Step(start, before, after, bases, set));
+        }
+
+        /// <summary>
+        /// The block's geometry moved the least that meets its constraints to the last digit, their values as they are; null
+        /// where it meets them already, or they hold what the library does not work out. AutoCAD 2021 took a constraint of any
+        /// kind out of the drawing as it read it where the geometry stood 1E-9 off it.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the constraints cannot all be met.</exception>
+        internal Solution Settle()
+        {
+            if (Refusal != null)
+            {
+                return null;
+            }
+
+            double[] start = _start.ToArray();
+            Dictionary<string, double> values = Values(
+                new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+            );
+            List<Func<double[], double>> residuals = Residuals(start, values, values);
+            double[] met = Newton(residuals, start);
+
+            // Points held 1E-7 apart are not met, though Newton's method takes a solution 1E-9 off.
+            double near = 1E-10 + 1E-15 * start.Max(v => Math.Abs(v));
+
+            if (met == null || Evaluate(residuals, met).Any(off => Math.Abs(off) > near))
+            {
+                throw new NotSupportedException(
+                    "The constraints of the block " + _block + " cannot all be met as it is drawn."
+                );
+            }
+
+            var solution = new Solution(this, met);
+            return solution.Unknowns.SequenceEqual(start) ? null : solution;
+        }
+
+        /// <summary>
+        /// The unknowns with the ends of lines a Coincident joins at one place, and every line a Horizontal or a Vertical
+        /// holds exactly so, what met one of its ends kept with it. Newton's method stops within its tolerance, 2E-10 off on
+        /// a line 142 long or at a corner, and AutoCAD 2021 takes a constraint that is so far off out of the drawing as it
+        /// reads it (an audit error in a DWG).
+        /// </summary>
+        private double[] Squared(double[] solved)
+        {
+            var x = (double[])solved.Clone();
+
+            // The one of two numbers that moved the less is given to both, so that a fixed point stays where it is.
+            bool Near(int one, int other) => Math.Abs(x[one] - x[other]) <= 1E-8 * Math.Max(1.0, Math.Abs(x[one]));
+            double Kept(int one, int other) =>
+                Math.Abs(x[one] - _start[one]) <= Math.Abs(x[other] - _start[other]) ? x[one] : x[other];
+
+            foreach (Rule rule in _rules)
+            {
+                if (rule.Class != "AcPointCoincidenceConstraint")
+                {
+                    continue;
+                }
+
+                Node a = rule.Links[0],
+                    b = rule.Links[1];
+
+                if (!End(a) || !End(b))
+                {
+                    continue;
+                }
+
+                for (int axis = 0; axis < 2; axis++)
+                {
+                    int one = a.Owner.At + 2 * a.PointType + axis,
+                        other = b.Owner.At + 2 * b.PointType + axis;
+
+                    if (x[one] != x[other] && Near(one, other))
+                    {
+                        x[one] = x[other] = Kept(one, other);
+                    }
+                }
+            }
+
+            foreach (Rule rule in _rules)
+            {
+                if (rule.Class != "AcHorizontalConstraint" && rule.Class != "AcVerticalConstraint")
+                {
+                    continue;
+                }
+
+                // The coordinate the two ends share: y along a datum that runs along x, else x; none along a turned one.
+                double[] way = rule.Datum.Datum;
+                int axis =
+                    way[1] == 0.0 ? 1
+                    : way[0] == 0.0 ? 0
+                    : -1;
+
+                if (axis < 0)
+                {
+                    continue;
+                }
+
+                // Of a line its two ends; between two points, the two, where each is a number of its own.
+                int first = rule.Links.Count == 1 ? rule.Links[0].At + axis : Slot(rule.Links[0], axis),
+                    second = rule.Links.Count == 1 ? first + 2 : Slot(rule.Links[1], axis);
+
+                if (first < 0 || second < 0 || x[first] == x[second] || !Near(first, second))
+                {
+                    continue;
+                }
+
+                double one = x[first],
+                    other = x[second],
+                    kept = Kept(first, second),
+                    near = 1E-8 * Math.Max(1.0, Math.Abs(one));
+
+                foreach (Node shape in _shapes)
+                {
+                    bool twice = shape.Kind == Kind.Line || shape.Kind == Kind.Construction;
+
+                    for (int at = shape.At + axis; at <= shape.At + axis + (twice ? 2 : 0); at += 2)
+                    {
+                        if (Math.Abs(x[at] - one) <= near || Math.Abs(x[at] - other) <= near)
+                        {
+                            x[at] = kept;
+                        }
+                    }
+                }
+            }
+
+            return x;
+
+            bool End(Node point) =>
+                point.Kind == Kind.Point
+                && point.PointType < 2
+                && (point.Owner.Kind == Kind.Line || point.Owner.Kind == Kind.Construction);
+
+            // The unknown a point's coordinate is: an end of a line, a centre; -1 of one worked out from others.
+            int Slot(Node point, int axis) =>
+                End(point) ? point.Owner.At + 2 * point.PointType + axis
+                : point.PointType == 3 ? point.Owner.At + axis
+                : -1;
         }
 
         /// <summary>The values given but those of variables an expression works out to the same.</summary>
@@ -1578,6 +1722,20 @@ namespace GeometryHelper.Dxf
                 solved = Attempt(start, before, after, none, true, decomposed, out _);
             }
 
+            // A point on an arc or a circle fixed as a whole cannot keep the direction of an aligned distance: it is let go
+            // then, as AutoCAD 2021 slid the end of a fixed arc round it.
+            if (
+                solved == null
+                && kept.Exists(turns.Contains)
+                && _rules.Exists(r =>
+                    r.Class == "AcFixedConstraint" && (Is(r.Links[0], Kind.Arc) || Is(r.Links[0], Kind.Circle))
+                )
+            )
+            {
+                used = kept.FindAll(e => !turns.Contains(e));
+                solved = Attempt(start, before, after, used, true, decomposed, out _);
+            }
+
             // The arms of the angles that stay, at their lengths: AutoCAD 2021 carried the second line of an elbow whole with
             // the end of the first at a new length.
             List<Func<double[], double>> arms = _rules
@@ -1597,6 +1755,36 @@ namespace GeometryHelper.Dxf
                 solved = Attempt(start, before, after, used, false, decomposed, out _);
             }
 
+            // What the constraints leave free held by its ways, not by its unknowns: the centre of a circle tangent to a line
+            // that runs askew is free along the line alone, and keeps its place there at a new radius.
+            if (solved == null)
+            {
+                used = kept.Count > 0 ? kept : none;
+                List<Func<double[], double>> held = used.Concat(
+                        decomposed[used]
+                            .Kernel()
+                            .Select(way =>
+                                (Func<double[], double>)(x => way.Select((v, j) => v * (x[j] - start[j])).Sum())
+                            )
+                    )
+                    .ToList();
+                solved = Attempt(start, before, after, held, false, decomposed, out _);
+
+                // So held, a line whose length changes is stretched to both sides, where AutoCAD kept one end.
+                if (
+                    solved != null
+                    && _shapes.Exists(shape =>
+                        shape.Kind == Kind.Line
+                        && Length(Chord(shape, solved), Chord(shape, start)) > Moved
+                        && Length(Place(shape, 0, solved), Place(shape, 0, start)) > Moved
+                        && Length(Place(shape, 1, solved), Place(shape, 1, start)) > Moved
+                    )
+                )
+                {
+                    solved = null;
+                }
+            }
+
             if (solved == null)
             {
                 throw new NotSupportedException(
@@ -1606,6 +1794,41 @@ namespace GeometryHelper.Dxf
                             + " cannot be met at these values without moving geometry they leave free other than as AutoCAD 2021 moved it (each parameter's base point kept, the rest held, radii and the ends of arcs first): the library does not set them."
                         : "The constraints of the block " + _block + " cannot be met at these values."
                 );
+            }
+
+            // What follows a line, or a point it is level with, across the way between them is carried whole, its place along that
+            // way kept where nothing else says so; what is carried may carry more.
+            for (int round = 0; round <= _rules.Count; round++)
+            {
+                Decomposition now = decomposed[used];
+                var taken = new List<Func<double[], double>>(used);
+
+                foreach (
+                    Func<double[], double> place in _rules.SelectMany(rule => Carried(rule, start, solved)).ToList()
+                )
+                {
+                    if (now.Frees(Gradient(place, start)))
+                    {
+                        taken.Add(place);
+                        List<Func<double[], double>> residuals = Residuals(start, before, after);
+                        residuals.AddRange(taken);
+                        now = Decompose(Jacobian(residuals, start), residuals.Count);
+                    }
+                }
+
+                if (taken.Count == used.Count)
+                {
+                    break;
+                }
+
+                used = taken;
+                solved = Attempt(start, before, after, used, false, decomposed, out _)
+                    ?? Attempt(start, before, after, used, true, decomposed, out _)
+                    ?? throw new NotSupportedException(
+                        "The constraints of the block "
+                            + _block
+                            + " cannot be met at these values with what follows a line or a level carried along it, as AutoCAD 2021 carries it: constrain it too."
+                    );
             }
 
             foreach (Node shape in _shapes)
@@ -1630,6 +1853,7 @@ namespace GeometryHelper.Dxf
             }
 
             RefuseUndecided(start, solved, used, turns, decomposed, before, after);
+            RefuseLeft(start, solved, before, after);
 
             // Nor the length of an arm of an angle where nothing fixes it, nor its direction where no angle changes: AutoCAD 2021
             // kept them where it could, and moved instead other geometry than the library.
@@ -1672,6 +1896,87 @@ namespace GeometryHelper.Dxf
             }
 
             return solved;
+        }
+
+        /// <summary>
+        /// What a constraint keeps of the place of one thing along another, where the solution moves both across that: of two
+        /// points held level how far apart they are, of a point on a line, a circle tangent to one or a line in one with it how
+        /// far from the line's ends. AutoCAD 2021 carried a circle whose centre is level with the end of a line by (23, 15)
+        /// where the end went by (23, 15), and left it where the end went by (23, 0), along the level (review of cp1).
+        /// </summary>
+        private static IEnumerable<Func<double[], double>> Carried(Rule rule, double[] start, double[] solved)
+        {
+            Node a = rule.Links.Count > 0 ? rule.Links[0] : null;
+            Node b = rule.Links.Count > 1 ? rule.Links[1] : null;
+            var pairs = new List<KeyValuePair<Func<double[], double[]>, Func<double[], double[]>>>();
+            Func<double[], double[]> way;
+
+            switch (rule.Class)
+            {
+                case "AcHorizontalConstraint":
+                case "AcVerticalConstraint":
+                    if (b == null)
+                    {
+                        yield break;
+                    }
+
+                    way = x => rule.Datum.Datum;
+                    Pair(x => Point(a, x), x => Point(b, x));
+                    break;
+                case "AcPointCurveConstraint":
+                    if (b.Kind != Kind.Line || a.Owner == b)
+                    {
+                        yield break;
+                    }
+
+                    way = x => Chord(b, x);
+                    Pair(x => Place(b, 0, x), x => Point(a, x));
+                    Pair(x => Place(b, 1, x), x => Point(a, x));
+                    break;
+                case "AcTangentConstraint":
+                    Node line = a.Kind == Kind.Line ? a : b;
+                    Node round = a.Kind == Kind.Line ? b : a;
+
+                    if (line.Kind != Kind.Line)
+                    {
+                        yield break;
+                    }
+
+                    way = x => Chord(line, x);
+                    Pair(x => Place(line, 0, x), x => Centre(round, x));
+                    Pair(x => Place(line, 1, x), x => Centre(round, x));
+                    break;
+                case "AcColinearConstraint":
+                    way = x => Chord(a, x);
+                    Pair(x => Place(a, 0, x), x => Place(b, 0, x));
+                    Pair(x => Place(a, 0, x), x => Place(b, 1, x));
+                    Pair(x => Place(a, 1, x), x => Place(b, 0, x));
+                    break;
+                default:
+                    yield break;
+            }
+
+            double[] own = way(start);
+
+            if (!pairs.Exists(p => Across(p.Key) > Moved && Across(p.Value) > Moved))
+            {
+                yield break;
+            }
+
+            foreach (KeyValuePair<Func<double[], double[]>, Func<double[], double[]>> pair in pairs)
+            {
+                double apart = Dot(Minus(pair.Value(start), pair.Key(start)), own) / Norm(own);
+                yield return x => Dot(Minus(pair.Value(x), pair.Key(x)), way(x)) / Norm(way(x)) - apart;
+            }
+
+            void Pair(Func<double[], double[]> from, Func<double[], double[]> to) =>
+                pairs.Add(new KeyValuePair<Func<double[], double[]>, Func<double[], double[]>>(from, to));
+
+            double Across(Func<double[], double[]> point)
+            {
+                double[] move = Minus(point(solved), point(start));
+                return Math.Abs(own[0] * move[1] - own[1] * move[0]) / Norm(own);
+            }
         }
 
         /// <summary>
@@ -1769,6 +2074,119 @@ namespace GeometryHelper.Dxf
                     throw Undecided(shape);
                 }
             }
+        }
+
+        /// <summary>
+        /// Refuses a solution that leaves behind, or takes only a part of the way, what a constraint ties to a point that moves
+        /// and the constraints leave free to go with it. AutoCAD 2021 carried it whole in some blocks and left it in others: of
+        /// what the library left so in random blocks it carried two of five (review 4 of cp1). It left it each time where the end
+        /// of a line that is stretched moves along the tie, as a hole held at its distance from a plate's side alone.
+        /// </summary>
+        private void RefuseLeft(
+            double[] start,
+            double[] solved,
+            Dictionary<string, double> before,
+            Dictionary<string, double> after
+        )
+        {
+            foreach (
+                Rule rule in _rules.FindAll(r => r.Links.Count > 1 && r.Links[1] != null && !Changed(r, before, after))
+            )
+            {
+                // The two things tied, and the way the constraint does not let one go without the other.
+                Node a = rule.Links[0];
+                Node b = rule.Links[1];
+                double[] said;
+
+                switch (rule.Class)
+                {
+                    case "AcHorizontalConstraint":
+                    case "AcVerticalConstraint":
+                        said = new[] { -rule.Datum.Datum[1], rule.Datum.Datum[0] };
+                        break;
+                    case "AcDistanceConstraint" when a.Kind == Kind.Point && b.Kind == Kind.Point && !Ends(a, b):
+                        said = rule.Along;
+                        break;
+                    case "AcTangentConstraint" when a.Kind != Kind.Line && b.Kind != Kind.Line:
+                        said = null;
+                        break;
+                    case "AcPointCurveConstraint" when b.Kind == Kind.Line && a.Owner != b:
+                        double[] chord = Chord(b, start);
+                        said = new[] { -chord[1], chord[0] };
+                        break;
+                    default:
+                        continue;
+                }
+
+                Left(a, b);
+                Left(b, a);
+
+                void Left(Node driver, Node follower)
+                {
+                    double[] own = Spot(driver, start);
+                    double[] by = Minus(Spot(driver, solved), own);
+                    double[] left = Minus(by, Minus(Spot(follower, solved), Spot(follower, start)));
+
+                    if (
+                        !(Norm(by) > Moved)
+                        || !(Norm(left) > Moved)
+                        || said != null && Math.Abs(Dot(by, said)) <= Moved * Norm(said) && Stretches(own)
+                    )
+                    {
+                        return;
+                    }
+
+                    List<Func<double[], double>> residuals = Residuals(start, before, after);
+                    residuals.Add(x => Spot(driver, x)[0] - own[0]);
+                    residuals.Add(x => Spot(driver, x)[1] - own[1]);
+
+                    if (
+                        Decompose(Jacobian(residuals, start), residuals.Count)
+                            .Frees(Gradient(x => Dot(Spot(follower, x), left), start))
+                    )
+                    {
+                        throw Undecided(
+                            follower.Owner ?? (follower.Kind == Kind.Point ? driver.Owner ?? driver : follower)
+                        );
+                    }
+                }
+            }
+
+            // Where a point is, the centre of an arc or a circle, and of a line the end that moves less.
+            double[] Spot(Node node, double[] x)
+            {
+                if (node.Kind == Kind.Point)
+                {
+                    return Point(node, x);
+                }
+
+                if (node.Kind != Kind.Line)
+                {
+                    return Centre(node, x);
+                }
+
+                double Goes(int end) => Length(Place(node, end, solved), Place(node, end, start));
+                return Place(node, Goes(1) < Goes(0) ? 1 : 0, x);
+            }
+
+            // The two ends of one line or arc: its own length, and how it turns is said above.
+            bool Ends(Node one, Node two) =>
+                _shapes.Exists(shape =>
+                    (shape.Kind == Kind.Line || shape.Kind == Kind.Arc)
+                    && Enumerable
+                        .Range(0, 2)
+                        .Any(end =>
+                            Length(Place(shape, end, start), Point(one, start)) <= Moved
+                            && Length(Place(shape, 1 - end, start), Point(two, start)) <= Moved
+                        )
+                );
+
+            bool Stretches(double[] corner) =>
+                _shapes.Exists(shape =>
+                    shape.Kind == Kind.Line
+                    && Enumerable.Range(0, 2).Any(end => Length(Place(shape, end, start), corner) <= Moved)
+                    && Length(Chord(shape, solved), Chord(shape, start)) > Moved
+                );
         }
 
         private NotSupportedException Undecided(Node shape)
@@ -2275,7 +2693,23 @@ namespace GeometryHelper.Dxf
                     case "AcHorizontalConstraint":
                     case "AcVerticalConstraint":
                         Node datum = rule.Datum;
-                        residuals.Add(x => Sine(Direction(a, x), Direction(datum, x)));
+
+                        if (b == null)
+                        {
+                            residuals.Add(x => Sine(Direction(a, x), Direction(datum, x)));
+                        }
+                        else
+                        {
+                            // Between two points: the second no further across the datum than the first.
+                            double[] way = datum.Datum;
+                            residuals.Add(x =>
+                                (
+                                    way[0] * (Point(b, x)[1] - Point(a, x)[1])
+                                    - way[1] * (Point(b, x)[0] - Point(a, x)[0])
+                                ) / Norm(way)
+                            );
+                        }
+
                         break;
                     case "AcPerpendicularConstraint":
                         residuals.Add(x => Cosine(Direction(a, x), Direction(b, x)));
@@ -2300,8 +2734,8 @@ namespace GeometryHelper.Dxf
                             break;
                         }
 
-                        residuals.Add(x => Point(a, x)[0] - 0.5 * (x[b.At] + x[b.At + 2]));
-                        residuals.Add(x => Point(a, x)[1] - 0.5 * (x[b.At + 1] + x[b.At + 3]));
+                        residuals.Add(x => Point(a, x)[0] - Spot(b, x)[0]);
+                        residuals.Add(x => Point(a, x)[1] - Spot(b, x)[1]);
                         break;
                     case "AcCenterPointConstraint":
                         if (a.Owner == b && a.PointType == 3)
@@ -2313,11 +2747,43 @@ namespace GeometryHelper.Dxf
                         residuals.Add(x => Point(a, x)[1] - x[b.At + 1]);
                         break;
                     case "AcFixedConstraint":
-                        foreach (Node point in rule.Links)
+                        if (a.Kind == Kind.Line)
                         {
-                            double[] own = Point(point, start);
-                            residuals.Add(x => Point(point, x)[0] - own[0]);
-                            residuals.Add(x => Point(point, x)[1] - own[1]);
+                            // A Fix on a line holds the straight line it lies on; its ends may slide along it, as AutoCAD 2021
+                            // slid them when a distance between them was set.
+                            double[] from = Place(a, 0, start);
+                            double[] way = Chord(a, start);
+                            double length = Norm(way);
+
+                            for (int end = 0; end < 2; end++)
+                            {
+                                int which = end;
+                                residuals.Add(x =>
+                                    (
+                                        way[0] * (Place(a, which, x)[1] - from[1])
+                                        - way[1] * (Place(a, which, x)[0] - from[0])
+                                    ) / length
+                                );
+                            }
+                        }
+                        else if (a.Kind == Kind.Arc || a.Kind == Kind.Circle)
+                        {
+                            // On an arc or a circle, its centre and radius; an arc's ends may slide round it.
+                            for (int k = 0; k < 3; k++)
+                            {
+                                int unknown = a.At + k;
+                                double own = start[unknown];
+                                residuals.Add(x => x[unknown] - own);
+                            }
+                        }
+                        else
+                        {
+                            foreach (Node point in rule.Links)
+                            {
+                                double[] own = Point(point, start);
+                                residuals.Add(x => Point(point, x)[0] - own[0]);
+                                residuals.Add(x => Point(point, x)[1] - own[1]);
+                            }
                         }
 
                         break;
@@ -2851,6 +3317,9 @@ namespace GeometryHelper.Dxf
                 return free;
             }
 
+            /// <summary>The ways to move the unknowns the equations leave free, each at right angles to the others.</summary>
+            internal IEnumerable<double[]> Kernel() => Right.Where((way, k) => !(Singular[k] > 1E-8 * Largest));
+
             /// <summary>Whether the equations leave what has this gradient free to change.</summary>
             internal bool Frees(double[] gradient)
             {
@@ -2859,7 +3328,24 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>A point: the start (0), the end (1) or the middle (2) of its line, the start, the end or the centre (3) of its arc, the centre of its circle.</summary>
+        /// <summary>The middle of a line, or of the curve of an arc.</summary>
+        private static double[] Spot(Node shape, double[] x)
+        {
+            int at = shape.At;
+
+            if (shape.Kind != Kind.Arc)
+            {
+                return new[] { 0.5 * (x[at] + x[at + 2]), 0.5 * (x[at + 1] + x[at + 3]) };
+            }
+
+            double sweep = shape.Clockwise
+                ? -DxfDynamicProperties.Normal(x[at + 3] - x[at + 4])
+                : DxfDynamicProperties.Normal(x[at + 4] - x[at + 3]);
+            double angle = x[at + 3] + 0.5 * sweep;
+            return new[] { x[at] + x[at + 2] * Math.Cos(angle), x[at + 1] + x[at + 2] * Math.Sin(angle) };
+        }
+
+        /// <summary>A point: the start (0), the end (1) or the middle (2) of its line or arc, the centre (3) of its arc or circle.</summary>
         private static double[] Point(Node point, double[] x)
         {
             Node owner = point.Owner;
@@ -2874,13 +3360,18 @@ namespace GeometryHelper.Dxf
                     case 1:
                         return new[] { x[at + 2], x[at + 3] };
                     default:
-                        return new[] { 0.5 * (x[at] + x[at + 2]), 0.5 * (x[at + 1] + x[at + 3]) };
+                        return Spot(owner, x);
                 }
             }
 
             if (point.PointType == 3)
             {
                 return new[] { x[at], x[at + 1] };
+            }
+
+            if (point.PointType == 2)
+            {
+                return Spot(owner, x);
             }
 
             return End(owner, point.PointType == 0 ? 0 : 1, x);
@@ -2974,6 +3465,9 @@ namespace GeometryHelper.Dxf
             internal double[] Datum { get; set; }
 
             internal int PointType { get; set; }
+
+            /// <summary>Whether an arc runs clockwise from its start to its end.</summary>
+            internal bool Clockwise { get; set; }
 
             internal Node Owner { get; set; }
 
@@ -3210,7 +3704,7 @@ namespace GeometryHelper.Dxf
             internal Solution(DxfBlockConstraints owner, double[] unknowns)
             {
                 _owner = owner;
-                Unknowns = unknowns;
+                Unknowns = owner.Squared(unknowns);
             }
 
             internal double[] Unknowns { get; }
@@ -3318,8 +3812,9 @@ namespace GeometryHelper.Dxf
                             GeoPoint2 b = own.GetPoint2dAt(j);
                             double bulge = own.GetBulgeAt(i);
                             bool arc = shape.Kind == Kind.Arc;
-                            double[] p = arc ? DxfBlockConstraints.Place(shape, bulge < 0.0 ? 1 : 0, start) : null;
-                            double[] q = arc ? DxfBlockConstraints.Place(shape, bulge < 0.0 ? 0 : 1, start) : null;
+                            int head = (bulge < 0.0) != shape.Clockwise ? 1 : 0;
+                            double[] p = arc ? DxfBlockConstraints.Place(shape, head, start) : null;
+                            double[] q = arc ? DxfBlockConstraints.Place(shape, 1 - head, start) : null;
                             Stands(
                                 shape,
                                 j == (i + 1) % ids.Length && arc != (bulge == 0.0),
@@ -3340,8 +3835,8 @@ namespace GeometryHelper.Dxf
                         }
                         else
                         {
-                            // The arc runs counter-clockwise from its start: from the edge's first vertex where it starts there,
-                            // else backwards, its bulge then negative.
+                            // The arc runs from its start counter-clockwise, or clockwise: from the edge's first vertex where it
+                            // starts there, else backwards, its bulge's sign then the other way.
                             GeoPoint2 vertex = own.GetPoint2dAt(i);
                             double[] begins = Point(new Node { Owner = shape, PointType = 0 }, start);
                             double[] ends = Point(new Node { Owner = shape, PointType = 1 }, start);
@@ -3350,10 +3845,10 @@ namespace GeometryHelper.Dxf
                                 <= Math.Abs(ends[0] - vertex.X) + Math.Abs(ends[1] - vertex.Y);
                             double[] s = Point(new Node { Owner = shape, PointType = 0 }, x);
                             double[] e = Point(new Node { Owner = shape, PointType = 1 }, x);
-                            double sweep = Normal(x[at + 4] - x[at + 3]);
+                            double sweep = Normal(shape.Clockwise ? x[at + 3] - x[at + 4] : x[at + 4] - x[at + 3]);
                             polyline.SetPointAt(i, forward ? new GeoPoint2(s[0], s[1]) : new GeoPoint2(e[0], e[1]));
                             polyline.SetPointAt(j, forward ? new GeoPoint2(e[0], e[1]) : new GeoPoint2(s[0], s[1]));
-                            polyline.SetBulgeAt(i, (forward ? 1.0 : -1.0) * Math.Tan(sweep / 4.0));
+                            polyline.SetBulgeAt(i, (forward != shape.Clockwise ? 1.0 : -1.0) * Math.Tan(sweep / 4.0));
                         }
                     }
                     else
