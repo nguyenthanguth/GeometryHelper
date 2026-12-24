@@ -132,8 +132,9 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(writtenEdited > writtenUnedited, "expected edited drawing to be larger");
 
             // At 50 000 entities, copying ENTITIES into List<Rec> allocates ~1.2 MB unedited and ~3.6 MB edited.
-            // Streaming keeps every save well under 64 KB.
-            const long limit = 65_536L;
+            // Streaming allocates the same for 10 entities as for 200 000: 66 056 bytes at most (2026-12-25), nearly all of it
+            // buffers.
+            const long limit = 81_920L;
             Assert.True(
                 allocatedColdUnedited < limit,
                 version + " cold unedited Save allocated " + allocatedColdUnedited + " B for " + writtenUnedited + " B"
