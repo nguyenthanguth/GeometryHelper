@@ -53,6 +53,9 @@ the next paragraph says. AutoCAD 2021 read the same row, user parameters and con
 INSERT of its thirteen sample drawings. AutoCAD 2021 left the constraints of its Hex Head Bolt as they were when a row set
 DIA from 10 to 6, though it solved them at DIA 6 set alone (check D27); the library solves them at the row.
 
+A column of a linear, XY, polar, point, rotation or flip parameter with no action of its own reads read only, as AutoCAD
+2021 reads it, and is set all the same, as AutoCAD's .NET setter set it (check df4b).
+
 ## Changing and removing a table
 
 The block's `BlockPropertiesTable` also gives the `Description` and the `Columns`, each saying what it sets

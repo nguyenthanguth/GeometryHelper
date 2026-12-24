@@ -416,6 +416,11 @@ namespace GeometryHelper.Dxf
                 block.Sheet.Unmatch(values, users, node, ref state);
             }
 
+            Push(block, before, values, dynamic.Name, value);
+            block.Stands(values, dynamic.Name);
+            block.KeepsLines(before, values, dynamic.Name);
+            GeoVector3 whole = MoveInsert(block, before, values, asked?.Id);
+
             // Each lookup shows the label of the first row of the values now, or its label of no match, the lookup set too, as
             // AutoCAD 2021 read Small after setting Twin, a row of Small's values further down, and South after setting Down, a
             // row of -pi / 2 (plugin D25b); a lookup set of a table of no input keeps its row, and so does a lookup an action is
@@ -473,6 +478,12 @@ namespace GeometryHelper.Dxf
             foreach (KeyValuePair<DxfAttributeReference, GeoTransform3> attribute in follow)
             {
                 attribute.Key.TransformBy(attribute.Value);
+            }
+
+            // A move of the whole block moves the INSERT, its ATTRIBs with it.
+            if (!Still(whole))
+            {
+                insert.Position += insert.BlockTransform.Transform(whole);
             }
 
             // The ATTRIBs stay where they were in the drawing but for what the actions took them, as AutoCAD 2021 left those of a
@@ -576,6 +587,142 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The move the values set give the INSERT where a move carries the base point (<see cref="Block.MoveWhole"/>), in the
+        /// block's coordinates, their parameters given back the values they had: about the base point nothing has moved.
+        /// </summary>
+        private static GeoVector3 MoveInsert(
+            Block block,
+            Dictionary<string, double[]> before,
+            Dictionary<string, double[]> values,
+            string asked
+        )
+        {
+            var moved = new GeoVector3(0.0, 0.0, 0.0);
+
+            foreach (BlockAction action in block.Actions)
+            {
+                // A point a stretch pushed moves nothing of its own, as it does not chain (check df4b).
+                if (
+                    action.MovesInsert
+                    && (
+                        action.Parameter == asked
+                        || !block.Actions.Exists(a => a.Pushed.Exists(p => p.Id == action.Parameter))
+                    )
+                )
+                {
+                    double[] was = Change(block, action, before);
+                    double[] now = Change(block, action, values);
+                    moved += new GeoVector3(now[0] - was[0], now[1] - was[1], 0.0);
+                    values[action.Parameter] = (double[])before[action.Parameter].Clone();
+                }
+            }
+
+            return moved;
+        }
+
+        /// <summary>
+        /// Takes to the other parameters what the values set do to them (see <see cref="Block.HoldPoints"/>): the parameters of
+        /// a tie read the change of the one set, and a parameter whose one point a stretch holds goes by what the stretch moves
+        /// it more than before.
+        /// </summary>
+        private static void Push(
+            Block block,
+            Dictionary<string, double[]> before,
+            Dictionary<string, double[]> values,
+            string name,
+            object value
+        )
+        {
+            double slack = Tolerance.Default.EqualPoint;
+
+            foreach (List<Param> tie in block.Ties)
+            {
+                if (tie.Exists(p => p.ShiftOf(values[p.Id]) != null))
+                {
+                    throw Block.TieMoved(name);
+                }
+
+                List<Param> set = tie.FindAll(p => values[p.Id][0] != before[p.Id][0]);
+
+                if (set.Count == 0)
+                {
+                    continue;
+                }
+
+                double change = values[set[0].Id][0] - set[0].Own[0];
+
+                if (set.Exists(p => Math.Abs(values[p.Id][0] - p.Own[0] - change) > slack))
+                {
+                    throw new NotSupportedException(
+                        "A row of the block "
+                            + name
+                            + " sets parameters tied to one value apart, which the library does not work out."
+                    );
+                }
+
+                foreach (Param member in tie)
+                {
+                    if (!(member.Own[0] + change > slack))
+                    {
+                        throw new ArgumentOutOfRangeException(
+                            nameof(value),
+                            value,
+                            "A distance of a parameter tied to the one set would not be above the point tolerance."
+                        );
+                    }
+
+                    values[member.Id][0] = member.Own[0] + change;
+                }
+            }
+
+            foreach (BlockAction stretch in block.Pushers)
+            {
+                foreach (Param point in stretch.Pushed)
+                {
+                    if (block.Tied(stretch, point))
+                    {
+                        continue;
+                    }
+
+                    double[] was = Change(block, stretch, before);
+                    double[] now = Change(block, stretch, values);
+                    double dx = now[0] - was[0],
+                        dy = now[1] - was[1];
+
+                    if (point is Spot)
+                    {
+                        values[point.Id][0] += dx;
+                        values[point.Id][1] += dy;
+                        continue;
+                    }
+
+                    GeoVector3 along = point.Base.GetVectorTo(point.End);
+
+                    if (Math.Abs(dx * along.Y - dy * along.X) > slack * along.Length)
+                    {
+                        throw Block.OffLine(name);
+                    }
+
+                    if (point is Linear linear)
+                    {
+                        double distance = values[point.Id][0] + dx * linear.UnitX + dy * linear.UnitY;
+
+                        if (!(distance > slack))
+                        {
+                            throw new ArgumentOutOfRangeException(
+                                nameof(value),
+                                value,
+                                "A distance of a parameter whose end point the stretch moves would not be above the point tolerance."
+                            );
+                        }
+
+                        values[point.Id][0] = distance;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
         /// Drags the end grip of a polar parameter to a point in the coordinates of the file, as a grip of AutoCAD's does: the
         /// point worked into the block's coordinates, the distance and the angle from the base point (where the INSERT keeps
         /// it) taken to their value sets, as AutoCAD 2021 took them (plugin GhDy3a); of a linear parameter the distance along
@@ -588,6 +735,13 @@ namespace GeometryHelper.Dxf
             GeoPoint3 to
         )
         {
+            if (parameter is Linear { Middle: true })
+            {
+                throw new NotSupportedException(
+                    "The grips of a linear parameter whose distance is measured from its middle are not ones the library moves."
+                );
+            }
+
             if (
                 !(parameter is Polar)
                 && !(parameter is Linear)
@@ -855,17 +1009,98 @@ namespace GeometryHelper.Dxf
             internal GeoPoint3 To;
         }
 
-        private static Walked Walk(DxfBlockReference insert, Polar polar)
+        /// <summary>The refusal of a set where the reflection line of a flip that is on moves, or has moved.</summary>
+        private static NotSupportedException LineMoved(string name, string first) =>
+            new NotSupportedException(
+                "The reflection line of a flip of the block "
+                    + name
+                    + " moves while the flip is on, and AutoCAD 2021 then draws by the order the values were set in, which the library does not work out: "
+                    + first
+                    + "."
+            );
+
+        /// <summary>
+        /// Whether the history the INSERT keeps tells a move or a stretch that carries the reflection line of a flip taken to
+        /// another value while the flip was on (see <see cref="Block.KeepsLines"/>): AutoCAD 2021 drew A 130, Flip 1 and A 80
+        /// otherwise than A 80 and Flip 1, and what was flipped back after the move stayed off as well.
+        /// </summary>
+        private static bool LineMovedWhileFlipped(DxfBlockReference insert, Block block)
         {
-            DxfDBDictionary cache =
+            List<BlockAction> flips = block.Actions.FindAll(a => block.FlipsAboutCarried(a));
+
+            if (flips.Count == 0)
+            {
+                return false;
+            }
+
+            IReadOnlyList<DxfTypedValue> data = History(insert)?.Data ?? new DxfTypedValue[0];
+
+            foreach (BlockAction flip in flips)
+            {
+                List<Param> carriers = block.Parameters.FindAll(p =>
+                    block.Actions.Exists(a => a.Parameter == p.Id && a.Carried.Contains(flip.Parameter))
+                );
+                Dictionary<string, string> now = carriers.ToDictionary(
+                    p => p.Id,
+                    p => p is Linear ? Real(p.Own[0]) : string.Empty,
+                    StringComparer.Ordinal
+                );
+                Dictionary<string, string> flipped = null;
+
+                bool Moved() => flipped != null && carriers.Exists(p => now[p.Id] != flipped[p.Id]);
+
+                for (int i = 0; i + 2 < data.Count; i++)
+                {
+                    string node = data[i].TypeCode == 1071 ? data[i].Value?.Trim() : null;
+
+                    if (node == flip.Parameter)
+                    {
+                        if (Moved())
+                        {
+                            return true;
+                        }
+
+                        flipped =
+                            data[i + 2].Value?.Trim() == "1"
+                                ? new Dictionary<string, string>(now, StringComparer.Ordinal)
+                                : null;
+                    }
+                    else if (node != null && now.ContainsKey(node))
+                    {
+                        now[node] = string.Join(
+                            " ",
+                            data.Skip(i + 1)
+                                .TakeWhile(g => g.TypeCode != 1071)
+                                .Where(g => g.TypeCode != 300)
+                                .Select(g => Numbers.TryRead(g.Value, out double number) ? Real(number) : g.Value)
+                        );
+                    }
+                }
+
+                if (Moved())
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>The history of the values set and the grips dragged an INSERT keeps (ACAD_ENHANCEDBLOCKHISTORY); null where it keeps none.</summary>
+        private static DxfXrecord History(DxfBlockReference insert) =>
+            DxfDynamicProperties.Entry(
                 DxfDynamicProperties.Entry(
                     DxfDynamicProperties.Entry(insert.ExtensionDictionary, "AcDbBlockRepresentation")
                         as DxfDBDictionary,
                     "AppDataCache"
-                ) as DxfDBDictionary;
+                ) as DxfDBDictionary,
+                "ACAD_ENHANCEDBLOCKHISTORY"
+            ) as DxfXrecord;
 
+        private static Walked Walk(DxfBlockReference insert, Polar polar)
+        {
             // An INSERT of no history has had no edit the library does not know, if it stands where the block has it.
-            var history = DxfDynamicProperties.Entry(cache, "ACAD_ENHANCEDBLOCKHISTORY") as DxfXrecord;
+            DxfXrecord history = History(insert);
             var names = new Dictionary<string, int>(StringComparer.Ordinal);
             names[polar.AngleName] = 1;
             names[polar.DistanceName] = 0;
@@ -1501,6 +1736,11 @@ namespace GeometryHelper.Dxf
             Dictionary<string, double[]> values
         )
         {
+            if (LineMovedWhileFlipped(insert, block))
+            {
+                throw LineMoved(dynamic.Name, "reset the INSERT first");
+            }
+
             Dictionary<string, double[]> bases = DxfDynamicProperties.SavedBases(insert);
             Dictionary<string, double[]> carried = Carried(block, values);
 
@@ -1516,6 +1756,8 @@ namespace GeometryHelper.Dxf
                 }
 
                 GeoPoint3 now = parameter.BaseNow(carried);
+                double[] back = parameter.BaseMoved(values[parameter.Id]);
+                now = new GeoPoint3(now.X + back[0], now.Y + back[1], now.Z);
                 GeoPoint3 kept = new GeoPoint3(saved[0], saved[1], saved[2]) + Anchor(block, values);
                 GeoTransform3 mirrored = Mirrors(block, values, parameter.Id);
 
@@ -1559,6 +1801,8 @@ namespace GeometryHelper.Dxf
                 tail[at + 4] = dy;
                 tail[at + 5] = dz;
             }
+
+            block.Stands(values, dynamic.Name);
         }
 
         /// <summary>
@@ -1579,6 +1823,13 @@ namespace GeometryHelper.Dxf
             GeoVector3 by
         )
         {
+            if (parameter is Linear { Middle: true })
+            {
+                throw new NotSupportedException(
+                    "The grips of a linear parameter whose distance is measured from its middle are not ones the library moves."
+                );
+            }
+
             if (parameter == null || !parameter.Takes)
             {
                 throw new ArgumentException(
@@ -1759,6 +2010,13 @@ namespace GeometryHelper.Dxf
             GeoPoint3 to
         )
         {
+            if (parameter is Linear { Middle: true })
+            {
+                throw new NotSupportedException(
+                    "The Origin of a linear parameter whose distance is measured from its middle is not one the library sets."
+                );
+            }
+
             if (parameter == null || !parameter.Takes)
             {
                 throw new ArgumentException(
@@ -2067,6 +2325,11 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private static double[] Change(Block block, BlockAction action, Dictionary<string, double[]> values)
         {
+            if (action.Idle)
+            {
+                return new double[2];
+            }
+
             Param parameter = block.Parameters.Find(p => p.Id == action.Parameter);
             return Moves(parameter, action, values[parameter.Id]);
         }
@@ -2078,9 +2341,10 @@ namespace GeometryHelper.Dxf
             {
                 // A corner of an XY parameter takes one of x and y from the base point and the other from the end point.
                 double[] delta = parameter.DeltaOf(now);
+                double[] back = parameter.BaseMoved(now);
                 double[] end = action.ByBaseX && action.ByBaseY ? null : parameter.Moved(now);
-                double x = action.ByBaseX ? (delta == null ? 0.0 : delta[0]) : end[0];
-                double y = action.ByBaseY ? (delta == null ? 0.0 : delta[1]) : end[1];
+                double x = action.ByBaseX ? back[0] + (delta == null ? 0.0 : delta[0]) : end[0];
+                double y = action.ByBaseY ? back[1] + (delta == null ? 0.0 : delta[1]) : end[1];
                 return x == 0.0 && y == 0.0 ? new double[2] : action.Factored(new[] { x, y });
             }
 
@@ -2098,7 +2362,7 @@ namespace GeometryHelper.Dxf
 
             foreach (BlockAction action in block.Actions)
             {
-                if (action.Carried.Count == 0 || action.Kind != ActionKind.Move)
+                if (action.Carried.Count == 0 || (action.Kind != ActionKind.Move && action.Kind != ActionKind.Stretch))
                 {
                     continue;
                 }
@@ -3061,6 +3325,37 @@ namespace GeometryHelper.Dxf
         /// block's own; a turn about the base point by the angle less the block's own; a mirror about the reflection line where
         /// flipped; null where it changes nothing.
         /// </summary>
+        /// <summary>
+        /// The point a scale or a rotate works about: the parameter's base point, or its independent one moved by the moves that
+        /// carry the action, those before it in the graph only unless all are asked, as they have moved what it works on by then.
+        /// </summary>
+        private static GeoPoint3 PivotNow(
+            Block block,
+            BlockAction action,
+            Param parameter,
+            Dictionary<string, double[]> values,
+            bool all
+        )
+        {
+            GeoPoint3 pivot = action.Pivot(parameter);
+
+            foreach (BlockAction move in block.Actions)
+            {
+                if (move == action && !all)
+                {
+                    break;
+                }
+
+                if (move.Pivots.Contains(action.Id))
+                {
+                    double[] change = Change(block, move, values);
+                    pivot = new GeoPoint3(pivot.X + change[0], pivot.Y + change[1], pivot.Z);
+                }
+            }
+
+            return pivot;
+        }
+
         private static GeoTransform3 Transform(
             Block block,
             Param parameter,
@@ -3079,12 +3374,18 @@ namespace GeometryHelper.Dxf
                         : GeoTransform3.Translation(new GeoVector3(move[0], move[1], 0.0));
                 case ActionKind.Scale:
                     double factor = now[0] / parameter.Own[0];
-                    return factor == 1.0 ? null : GeoTransform3.Scaling(action.Pivot(parameter), factor);
+                    return factor == 1.0
+                        ? null
+                        : GeoTransform3.Scaling(PivotNow(block, action, parameter, values, false), factor);
                 case ActionKind.Rotate:
                     double angle = now[0] - parameter.Own[0];
                     return angle == 0.0
                         ? null
-                        : GeoTransform3.RotationAxis(action.Pivot(parameter), new GeoVector3(0, 0, 1), angle);
+                        : GeoTransform3.RotationAxis(
+                            PivotNow(block, action, parameter, values, false),
+                            new GeoVector3(0, 0, 1),
+                            angle
+                        );
                 default:
                     if (now[0] != 1.0)
                     {
@@ -3476,6 +3777,48 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Moves the end point of a flip parameter's record, the second of its points, by what the stretches that hold it move
+        /// it, as AutoCAD 2021 kept the end of Swing's line of its Door sample at (-6, -2.5) with Door Size 24.
+        /// </summary>
+        private static void MoveEndPoint(
+            Block block,
+            List<KeyValuePair<int, string>> groups,
+            Param parameter,
+            Dictionary<string, double[]> values
+        )
+        {
+            double dx = 0.0,
+                dy = 0.0;
+
+            foreach (BlockAction stretch in block.Actions)
+            {
+                if (stretch.Pushed.Contains(parameter))
+                {
+                    double[] change = Change(block, stretch, values);
+                    dx += change[0];
+                    dy += change[1];
+                }
+            }
+
+            if (dx == 0.0 && dy == 0.0)
+            {
+                return;
+            }
+
+            int x = groups.FindIndex(groups.FindIndex(g => g.Key == 10) + 1, g => g.Key == 10);
+
+            if (
+                x >= 0
+                && Numbers.TryRead(groups[x].Value, out double atX)
+                && Numbers.TryRead(groups[x + 1].Value, out double atY)
+            )
+            {
+                groups[x] = new KeyValuePair<int, string>(10, Real(atX + dx));
+                groups[x + 1] = new KeyValuePair<int, string>(20, Real(atY + dy));
+            }
+        }
+
+        /// <summary>
         /// The INSERT's extension dictionary as AutoCAD writes it for an INSERT whose value it set: AcDbBlockRepresentation with
         /// the representation data (AcDbRepData) naming the dynamic block, and AppDataCache with a record for each parameter and
         /// action of the graph (ACAD_ENHANCEDBLOCKDATA, by the node's id, in the order of the ids as text), and for a flip
@@ -3523,6 +3866,30 @@ namespace GeometryHelper.Dxf
             Dictionary<string, double[]> carried = Carried(block, values);
             GeoPoint3 Held(BlockAction action, GeoPoint3 at) => Mirrors(block, values, action.Id)?.Transform(at) ?? at;
 
+            // Where the actions that take a lookup or a visibility parameter along put it, its grip with it: AutoCAD 2021
+            // showed the lookup of its Road Intersection sample 120 further out once the road was 240 wider (check df4b).
+            GeoPoint3 Along(string id, GeoPoint3 at)
+            {
+                foreach (BlockAction action in block.Actions)
+                {
+                    if (action.Kind == ActionKind.Move ? action.Carried.Contains(id) : action.Along.Contains(id))
+                    {
+                        double[] change = Change(block, action, values);
+                        at = new GeoPoint3(at.X + change[0], at.Y + change[1], at.Z);
+                    }
+                    else if (
+                        (action.Kind == ActionKind.Scale || action.Kind == ActionKind.Rotate)
+                        && action.Carried.Contains(id)
+                    )
+                    {
+                        Param parameter = block.Parameters.Find(p => p.Id == action.Parameter);
+                        at = Transform(block, parameter, action, values)?.Transform(at) ?? at;
+                    }
+                }
+
+                return Mirrors(block, values, id)?.Transform(at) ?? at;
+            }
+
             // The angle offset of a move or a stretch is written the other way round while an odd number of flips mirrors it,
             // as AutoCAD 2021 turns it then.
             double Turn(BlockAction action) =>
@@ -3566,6 +3933,11 @@ namespace GeometryHelper.Dxf
                     )
                 )
                 {
+                    if (parameter is Mirror && record.Key == parameter.Id)
+                    {
+                        MoveEndPoint(block, record.Value, parameter, values);
+                    }
+
                     // The grip's record beside a flip parameter's holds no point.
                     written.Add(mirrored == null ? record : Mirrored(record, mirrored));
                 }
@@ -3588,11 +3960,11 @@ namespace GeometryHelper.Dxf
                         break;
                     case ActionKind.Scale:
                         groups = Head(ScaleKey);
-                        Point(groups, Held(action, action.Pivot(parameter)));
+                        Point(groups, Held(action, PivotNow(block, action, parameter, values, true)));
                         break;
                     case ActionKind.Rotate:
                         groups = Head(RotateKey);
-                        Point(groups, Held(action, action.Pivot(parameter)));
+                        Point(groups, Held(action, PivotNow(block, action, parameter, values, true)));
                         break;
                     case ActionKind.PolarStretch:
                         groups = Head(PolarStretchKey);
@@ -3608,7 +3980,7 @@ namespace GeometryHelper.Dxf
             foreach (Looked lookup in block.Lookups)
             {
                 List<KeyValuePair<int, string>> groups = Head(LookupKey);
-                Point(groups, lookup.Location);
+                Point(groups, Along(lookup.Id, lookup.Location));
                 groups.Add(
                     new KeyValuePair<int, string>(
                         1,
@@ -3623,7 +3995,7 @@ namespace GeometryHelper.Dxf
             if (block.Visibility != null)
             {
                 List<KeyValuePair<int, string>> groups = Head(VisibilityKey);
-                Point(groups, block.Visibility.Location);
+                Point(groups, Along(block.Visibility.Id, block.Visibility.Location));
                 groups.Add(new KeyValuePair<int, string>(1, state ?? block.Visibility.States[0].Name));
                 written.Add(new KeyValuePair<string, List<KeyValuePair<int, string>>>(block.Visibility.Id, groups));
             }
@@ -3774,6 +4146,130 @@ namespace GeometryHelper.Dxf
 
             internal List<BlockAction> Actions { get; } = new List<BlockAction>();
 
+            /// <summary>The linear parameters tied to one value, as <see cref="Tie"/> finds them.</summary>
+            internal List<List<Param>> Ties { get; } = new List<List<Param>>();
+
+            /// <summary>
+            /// The actions that push a point of another parameter, each after those that push its own, whatever their order in
+            /// the graph, as AutoCAD 2021 moved a chain of two points.
+            /// </summary>
+            internal List<BlockAction> Pushers { get; } = new List<BlockAction>();
+
+            /// <summary>Whether a stretch and a point it holds are of one tie, which goes by one value (see <see cref="Tie"/>).</summary>
+            internal bool Tied(BlockAction stretch, Param point) =>
+                Ties.Exists(t => t.Contains(point) && t.Exists(p => p.Id == stretch.Parameter));
+
+            /// <summary>Whether an action flips about a line that goes with a move or a stretch, the block's base point not flipped with it as the library works it out.</summary>
+            internal bool FlipsAboutCarried(BlockAction action) =>
+                action.Kind == ActionKind.Flip
+                && (!action.Carried.Contains(BasePointId) || BaseRefused != null)
+                && Actions.Exists(a =>
+                    (a.Kind == ActionKind.Move || a.Kind == ActionKind.Stretch) && a.Carried.Contains(action.Parameter)
+                );
+
+            /// <summary>
+            /// Refuses values that take the line of a flip that is on off itself, by the move or the stretch that carries it:
+            /// AutoCAD 2021 then leaves what the flip mirrored where it stood and flips it back about the new line, so the drawing
+            /// depends on the order of the sets (check df4b). A flip that mirrors the block's base point draws about that
+            /// point's image, wherever the line stands, as its Door sample does.
+            /// </summary>
+            internal void KeepsLines(
+                Dictionary<string, double[]> before,
+                Dictionary<string, double[]> values,
+                string name
+            )
+            {
+                Dictionary<string, double[]> was = null,
+                    now = null;
+
+                foreach (BlockAction flip in Actions)
+                {
+                    if (!FlipsAboutCarried(flip) || before[flip.Parameter][0] != 1.0)
+                    {
+                        continue;
+                    }
+
+                    was = was ?? Carried(this, before);
+                    now = now ?? Carried(this, values);
+
+                    if (!was.TryGetValue(flip.Parameter, out double[] from))
+                    {
+                        continue;
+                    }
+
+                    double[] to = now[flip.Parameter];
+                    Param line = Parameters.Find(p => p.Id == flip.Parameter);
+                    GeoVector3 along = line.Base.GetVectorTo(line.End);
+                    double across = (to[0] - from[0]) * along.Y - (to[1] - from[1]) * along.X;
+
+                    if (Math.Abs(across) > Tolerance.Default.EqualPoint * along.Length)
+                    {
+                        throw LineMoved(name, "set the flip back first");
+                    }
+                }
+            }
+
+            /// <summary>
+            /// Refuses values at which AutoCAD 2021 draws, or places, an INSERT otherwise than the library works out (check
+            /// df4b), whether they are being set or an INSERT of AutoCAD's keeps them: the base point of a tied parameter moved,
+            /// a point a stretch took off its parameter's line, and the block's base point taken along by a stretch, which moved
+            /// the INSERT.
+            /// </summary>
+            internal void Stands(Dictionary<string, double[]> values, string name)
+            {
+                double slack = Tolerance.Default.EqualPoint;
+
+                if (Ties.Exists(tie => tie.Exists(p => p.ShiftOf(values[p.Id]) != null)))
+                {
+                    throw TieMoved(name);
+                }
+
+                foreach (BlockAction stretch in Pushers)
+                {
+                    double[] now = Change(this, stretch, values);
+
+                    foreach (Param point in stretch.Pushed.Where(p => !(p is Spot) && !Tied(stretch, p)))
+                    {
+                        GeoVector3 along = point.Base.GetVectorTo(point.End);
+
+                        if (Math.Abs(now[0] * along.Y - now[1] * along.X) > slack * along.Length)
+                        {
+                            throw OffLine(name);
+                        }
+                    }
+                }
+
+                foreach (BlockAction stretch in Actions.Where(a => a.HoldsBase))
+                {
+                    double[] now = Change(this, stretch, values);
+
+                    if (Math.Abs(now[0]) > slack || Math.Abs(now[1]) > slack)
+                    {
+                        throw new NotSupportedException(
+                            "A stretch of the block "
+                                + name
+                                + " holds the base point parameter and would move it, and the block reference with it, which the library does not work out."
+                        );
+                    }
+                }
+            }
+
+            /// <summary>The refusal of a tied parameter whose base point is moved.</summary>
+            internal static NotSupportedException TieMoved(string name) =>
+                new NotSupportedException(
+                    "The base point of a parameter tied to others of the block "
+                        + name
+                        + " is moved, by its grip or its Origin, which the library does not work out."
+                );
+
+            /// <summary>The refusal of a stretch that takes one point of a parameter off its line.</summary>
+            internal static NotSupportedException OffLine(string name) =>
+                new NotSupportedException(
+                    "A stretch of the block "
+                        + name
+                        + " moves the end of a parameter off its line, which the library does not work out."
+                );
+
             internal Visible Visibility { get; private set; }
 
             internal List<Looked> Lookups { get; } = new List<Looked>();
@@ -3799,6 +4295,8 @@ namespace GeometryHelper.Dxf
                 var grips = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 // The nodes a move, a scale or a rotate may carry with nothing to work out: each id and the handle of its object.
                 var inert = new Dictionary<string, string>(StringComparer.Ordinal);
+                // The handle of the base point parameter's object.
+                string basis = null;
                 var tables = new List<KeyValuePair<string, IReadOnlyList<DxfTypedValue>>>();
                 var sheets = new List<KeyValuePair<string, IReadOnlyList<DxfTypedValue>>>();
                 DxfDBObject graph = DxfDynamicProperties.Entry(dynamic.ExtensionDictionary, "ACAD_ENHANCEDBLOCK");
@@ -3921,6 +4419,7 @@ namespace GeometryHelper.Dxf
                             ) ?? new double[3];
                             var nought = new GeoPoint3(0.0, 0.0, 0.0);
                             block.BasePointId = id;
+                            basis = node.Handle;
 
                             if (
                                 !dynamic.Origin.IsEqualTo(nought, Tolerance.Default)
@@ -4027,6 +4526,12 @@ namespace GeometryHelper.Dxf
                 {
                     if (action.Kind == ActionKind.Flip)
                     {
+                        // With no edge to the base point the flip leaves the INSERT where it is, as AutoCAD 2021 did (check df4b).
+                        if (action.Carried.Contains(block.BasePointId) && !block.LeadsToBase(action, graph.Item))
+                        {
+                            action.Carried.Remove(block.BasePointId);
+                        }
+
                         foreach (string id in action.Carried)
                         {
                             block.Parameters.Find(p => p.Id == id)?.Flips.Add(action);
@@ -4043,15 +4548,48 @@ namespace GeometryHelper.Dxf
                         action.Entities.RemoveAll(h => file.ObjectItem(h) != null);
                     }
 
+                    if (action.Kind == ActionKind.Move && action.Carried.Contains(block.BasePointId))
+                    {
+                        if (block.LeadsToBase(action, graph.Item))
+                        {
+                            block.MoveWhole(action, dynamic);
+                            continue;
+                        }
+
+                        // With no edge to it the base point stays and the move moves the block, as AutoCAD 2021 did (check df4b).
+                        action.Carried.Remove(block.BasePointId);
+                        action.Entities.RemoveAll(h => DxfDatabase.SameHandle(h, basis));
+                    }
+
                     foreach (string id in action.Carried)
                     {
                         if (inert.TryGetValue(id, out string node))
                         {
-                            action.Entities.RemoveAll(h => DxfDatabase.SameHandle(h, node));
+                            // Its grip goes with it, as the Road samples' moves list the visibility grip.
+                            var of = DxfDynamicProperties.EdgesInto(graph.Item, id);
+                            action.Entities.RemoveAll(h =>
+                                DxfDatabase.SameHandle(h, node)
+                                || (grips.TryGetValue(h, out string grip) && of.Exists(e => e.Id == grip))
+                            );
                             continue;
                         }
 
                         Param carried = block.Parameters.Find(p => p.Id == id);
+
+                        if (action.Kind == ActionKind.Move && block.CarriesPivot(action, id, file))
+                        {
+                            continue;
+                        }
+
+                        if (action.Kind == ActionKind.Move && carried is Spot && carried.Id != action.Parameter)
+                        {
+                            action.Entities.RemoveAll(h =>
+                                DxfDatabase.SameHandle(h, carried.Handle)
+                                || (grips.TryGetValue(h, out string grip) && carried.Grips.Contains(grip))
+                            );
+                            action.Pushed.Add(carried);
+                            continue;
+                        }
 
                         if (
                             action.Kind != ActionKind.Move
@@ -4064,7 +4602,9 @@ namespace GeometryHelper.Dxf
                                 && (
                                     carried is Mirror
                                         ? a.Kind != ActionKind.Flip
-                                        : a.Kind != ActionKind.Stretch && a.Kind != ActionKind.Move
+                                        : a.Kind != ActionKind.Stretch
+                                            && a.Kind != ActionKind.Move
+                                            && !(a.Kind == ActionKind.Scale && a.Independent != null)
                                 )
                             )
                             // A flip that holds the move that carries its own reflection line has no order to work in.
@@ -4089,6 +4629,8 @@ namespace GeometryHelper.Dxf
                         );
                     }
                 }
+
+                block.HoldPoints(inert, graph.Item, dynamic.Name);
 
                 var entities = new Dictionary<string, DxfEntity>(StringComparer.OrdinalIgnoreCase);
 
@@ -4148,7 +4690,10 @@ namespace GeometryHelper.Dxf
                         flip.Kind == ActionKind.Flip
                         && block.BasePointId != null
                         && flip.Carried.Contains(block.BasePointId)
-                        && block.Actions.Exists(a => a.Kind == ActionKind.Move && a.Carried.Contains(flip.Parameter))
+                        && block.Actions.Exists(a =>
+                            (a.Kind == ActionKind.Move || a.Kind == ActionKind.Stretch)
+                            && a.Carried.Contains(flip.Parameter)
+                        )
                         && dynamic.Any(e =>
                             !Holds(flip, e.Handle)
                             && (!(e is DxfAttributeDefinition) || block.Actions.Exists(a => Holds(a, e.Handle)))
@@ -4262,7 +4807,16 @@ namespace GeometryHelper.Dxf
                 }
 
                 // An entity a rotate or a scale works on and a stretch or a move holds is not worked out: AutoCAD 2021 stretched
-                // such an entity from where its last set left it (plugin v21, 24e-g).
+                // such an entity from where its last set left it (plugin v21, 24e-g). A move that carries the scale's or the
+                // rotate's point is another matter: the two give one result in either order.
+                bool Together(BlockAction move, string handle) =>
+                    move.Kind == ActionKind.Move
+                    && block.Actions.TrueForAll(a =>
+                        (a.Kind != ActionKind.Rotate && a.Kind != ActionKind.Scale)
+                        || !a.Entities.Contains(handle, StringComparer.OrdinalIgnoreCase)
+                        || move.Pivots.Contains(a.Id)
+                    );
+
                 var turned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 block
                     .Actions.FindAll(a => a.Kind == ActionKind.Rotate || a.Kind == ActionKind.Scale)
@@ -4272,7 +4826,10 @@ namespace GeometryHelper.Dxf
                 {
                     if (
                         (action.Kind == ActionKind.Stretch || action.Kind == ActionKind.Move)
-                        && (action.Entities.Exists(turned.Contains) || action.Held.Exists(h => turned.Contains(h.Key)))
+                        && (
+                            action.Entities.Exists(h => turned.Contains(h) && !Together(action, h))
+                            || action.Held.Exists(h => turned.Contains(h.Key))
+                        )
                     )
                     {
                         throw new NotSupportedException(
@@ -4337,6 +4894,312 @@ namespace GeometryHelper.Dxf
                 }
 
                 return block;
+            }
+
+            /// <summary>
+            /// Takes the node of a scale or a rotate of an independent base point a move carries, as the moves of AutoCAD's Roller
+            /// Bearing sample carry the scales of its balls: the point goes with the move, which must move all the action works on
+            /// (else refused, as AutoCAD was not shown it). False where the node is no such action.
+            /// </summary>
+            private bool CarriesPivot(BlockAction move, string id, DxfFile file)
+            {
+                BlockAction carried = Actions.Find(a => a.Id == id);
+
+                if (
+                    carried == null
+                    || (carried.Kind != ActionKind.Scale && carried.Kind != ActionKind.Rotate)
+                    || carried.Independent == null
+                    || !carried.Entities.TrueForAll(h =>
+                        file.ObjectItem(h) != null || move.Entities.Contains(h, StringComparer.OrdinalIgnoreCase)
+                    )
+                )
+                {
+                    return false;
+                }
+
+                move.Pivots.Add(id);
+                move.Entities.RemoveAll(h =>
+                    file.ObjectItem(h)?.Type == "BLOCK" + carried.Kind.ToString().ToUpperInvariant() + "ACTION"
+                );
+                return true;
+            }
+
+            /// <summary>Whether an edge of the graph leads from an action to the base point parameter: without one AutoCAD 2021 left the INSERT where it was.</summary>
+            private bool LeadsToBase(BlockAction action, DxfItem graph) =>
+                DxfDynamicProperties.EdgesInto(graph, BasePointId).Exists(e => e.Id == action.Id);
+
+            /// <summary>
+            /// Takes a move that carries the base point parameter as one that moves the INSERT: it moves every entity and every
+            /// other parameter of the block, so that nothing changes about the base point, and AutoCAD 2021 moved the INSERT of
+            /// its Limit Switch sample by what Connector 1 was set off where it was and read Connector 1 where it had been.
+            /// Refused where it leaves an entity or a parameter, which AutoCAD 2021 then moved against the base point set after
+            /// set, out of what the values hold, as it did an attribute definition not locked in the block and what a second
+            /// action of the parameter moves; where it follows another parameter than a point, whose base point then stays behind;
+            /// where the block has a flip, or where its origin is not nought.
+            /// </summary>
+            private void MoveWhole(BlockAction action, DxfBlockTableRecord dynamic)
+            {
+                var acted = new HashSet<string>(action.Entities, StringComparer.OrdinalIgnoreCase);
+
+                if (
+                    BaseRefused != null
+                    || action.Multiplier != 1.0
+                    || action.Offset != 0.0
+                    || action.ByBaseX
+                    || action.ByBaseY
+                    || !dynamic.Origin.IsEqualTo(new GeoPoint3(0.0, 0.0, 0.0), Tolerance.Default)
+                    || Actions.Exists(a =>
+                        a.Kind == ActionKind.Flip || (a != action && a.Parameter == action.Parameter)
+                    )
+                    || !Parameters.Exists(p => p.Id == action.Parameter && p is Spot)
+                    || dynamic.Any(e =>
+                        !acted.Contains(e.Handle) || e is DxfAttributeDefinition { LockPositionInBlock: false }
+                    )
+                    || Parameters.Exists(p => p.Id != action.Parameter && !action.Carried.Contains(p.Id))
+                )
+                {
+                    throw new NotSupportedException(
+                        "A move of the block "
+                            + dynamic.Name
+                            + " carries the base point parameter, which the library works out for a move that is the one action of a point parameter and moves all the block holds, its attribute definitions locked in it, in a block of no flip and of the origin nought."
+                    );
+                }
+
+                action.MovesInsert = true;
+                action.Carried.Clear();
+
+                // The INSERT goes and the block stays as it is, as AutoCAD 2021 left it.
+                action.Entities.Clear();
+            }
+
+            /// <summary>
+            /// Sorts the parameter points each stretch holds, as AutoCAD 2021 works them: both points of a linear or a flip
+            /// parameter carry it, as a move does (the Tail Width of its Arrows sample goes along with Length); the end point of a
+            /// linear parameter changes its distance by what goes along its line, the end point of a flip parameter moves along
+            /// its reflection line (Door Size of its Door sample moved the end of Swing's by -6), and a point parameter goes with
+            /// its one point (Position Y of its Elevation sample went from 2.125 to 2.875 with Ref Line Length 2.25). A point of
+            /// a parameter that does nothing (an alignment) is left. Any other is refused, as is a parameter moved so whose own
+            /// actions the library cannot tell whether to work: one with actions and Chain actions off, but those of a tie
+            /// (<see cref="Tie"/>). A point parameter's actions go with it where it chains them and the graph leads from the
+            /// stretch to it, as AutoCAD 2021 moved the circle of its Elevation sample with the line, and left it where no edge
+            /// led there.
+            /// </summary>
+            private void HoldPoints(Dictionary<string, string> inert, DxfItem graph, string name)
+            {
+                NotSupportedException Refused() =>
+                    new NotSupportedException(
+                        "A stretch of the block "
+                            + name
+                            + " holds a parameter point the library does not work out: it works out both points of a linear or a flip parameter, the end point of one, and a point parameter's position, moving no parameter that has actions of its own unless it chains them, is tied to the others by the same stretch, or is a point whose moves move the block reference."
+                    );
+
+                foreach (BlockAction action in Actions)
+                {
+                    foreach (KeyValuePair<string, List<int>> held in action.Points)
+                    {
+                        Param point = Parameters.Find(p => p.Id == held.Key);
+
+                        if (point == null)
+                        {
+                            // A stretch by its parameter's base point deltas may hold the base point, as the Road samples of
+                            // AutoCAD 2021 do: refused once a value moves it (see Stands).
+                            bool stays =
+                                held.Key == BasePointId
+                                && action.ByBaseX
+                                && action.ByBaseY
+                                && held.Value.TrueForAll(i => i == 0);
+
+                            if (!inert.ContainsKey(held.Key) && !stays)
+                            {
+                                throw Refused();
+                            }
+
+                            action.HoldsBase |= stays && LeadsToBase(action, graph);
+
+                            if (held.Value.Contains(0))
+                            {
+                                action.Along.Add(held.Key);
+                            }
+
+                            continue;
+                        }
+
+                        bool start = held.Value.Contains(0),
+                            end = held.Value.Contains(1);
+
+                        if (held.Key == action.Parameter || held.Value.Exists(i => i != 0 && i != 1))
+                        {
+                            throw Refused();
+                        }
+
+                        if (start && end && (point is Linear || point is Mirror))
+                        {
+                            if (
+                                point.Chains
+                                || Actions.Exists(a =>
+                                    a.Parameter == point.Id
+                                    && (
+                                        point is Mirror
+                                            ? a.Kind != ActionKind.Flip
+                                            : a.Kind != ActionKind.Stretch && a.Kind != ActionKind.Move
+                                    )
+                                )
+                                || (
+                                    point is Mirror
+                                    && Actions.Exists(a => a.Kind == ActionKind.Flip && a.Carried.Contains(action.Id))
+                                )
+                            )
+                            {
+                                throw Refused();
+                            }
+
+                            action.Carried.Add(point.Id);
+                        }
+                        else if (point is Linear { Middle: true })
+                        {
+                            throw Refused();
+                        }
+                        else if (
+                            (point is Spot && start && !end) || ((point is Linear || point is Mirror) && end && !start)
+                        )
+                        {
+                            action.Pushed.Add(point);
+                        }
+                        else
+                        {
+                            throw Refused();
+                        }
+                    }
+                }
+
+                Tie();
+
+                foreach (BlockAction action in Actions)
+                {
+                    foreach (Param point in action.Pushed)
+                    {
+                        // A flip's actions follow its state alone, whatever its end point does.
+                        if (
+                            !(point is Mirror)
+                            && !Tied(action, point)
+                            && Actions.Exists(a => a.Parameter == point.Id)
+                            && !(
+                                point is Spot
+                                && (
+                                    point.Chains
+                                        ? DxfDynamicProperties.EdgesInto(graph, point.Id).Exists(e => e.Id == action.Id)
+                                        : Actions.TrueForAll(a => a.Parameter != point.Id || a.MovesInsert)
+                                )
+                            )
+                        )
+                        {
+                            throw Refused();
+                        }
+                    }
+                }
+
+                List<BlockAction> left = Actions.FindAll(a => a.Pushed.Count > 0);
+
+                while (left.Count > 0)
+                {
+                    BlockAction next = left.Find(a =>
+                        !left.Exists(b => b.Pushed.Exists(p => p.Id == a.Parameter && !Tied(b, p)))
+                    );
+
+                    if (next == null)
+                    {
+                        throw new NotSupportedException(
+                            "Moves of the block "
+                                + name
+                                + " push each other's points, which the library does not work out."
+                        );
+                    }
+
+                    Pushers.Add(next);
+                    left.Remove(next);
+                }
+            }
+
+            /// <summary>
+            /// Finds the linear parameters tied to one value: each of them with one action, a stretch that holds the end points of
+            /// all the others and the same points of the same entities and parameters as theirs, their lines the same way. Set
+            /// any one and the others read the same change, as AutoCAD 2021 read all eight Shoulder Length properties of its
+            /// Shoulder Screw sample 0.1255 with any one of them set so; one stretch of the tie then makes the one move.
+            /// </summary>
+            private void Tie()
+            {
+                string Shape(BlockAction a) =>
+                    string.Join(
+                        ";",
+                        a.Held.Select(h => h.Key.ToUpperInvariant() + ":" + string.Join(",", h.Value.OrderBy(i => i)))
+                            .OrderBy(t => t, StringComparer.Ordinal)
+                    )
+                    + "|"
+                    + string.Join(",", a.Carried.OrderBy(t => t, StringComparer.Ordinal))
+                    + "|"
+                    + string.Join(
+                        ",",
+                        a.Pushed.Where(q => !(q is Linear)).Select(q => q.Id).OrderBy(t => t, StringComparer.Ordinal)
+                    )
+                    + "|"
+                    + a.ByBaseX
+                    + a.ByBaseY;
+
+                foreach (BlockAction first in Actions)
+                {
+                    if (first.Kind != ActionKind.Stretch || first.Pushed.Count == 0 || first.Idle)
+                    {
+                        continue;
+                    }
+
+                    var tie = new List<Param> { Parameters.Find(p => p.Id == first.Parameter) };
+                    tie.AddRange(first.Pushed.Where(p => p is Linear));
+
+                    if (
+                        tie.Count < 2
+                        || tie.Exists(p => !(p is Linear) || p.Chains || p is Linear { Middle: true })
+                        || Ties.Exists(t => t.Exists(tie.Contains))
+                    )
+                    {
+                        continue;
+                    }
+
+                    var one = (Linear)tie[0];
+                    var stretches = new List<BlockAction>();
+
+                    foreach (Linear member in tie.Cast<Linear>())
+                    {
+                        List<BlockAction> own = Actions.FindAll(a => a.Parameter == member.Id);
+                        BlockAction stretch = own.Count == 1 ? own[0] : null;
+
+                        if (
+                            stretch == null
+                            || stretch.Kind != ActionKind.Stretch
+                            || stretch.ByBaseX
+                            || stretch.ByBaseY
+                            || stretch.Multiplier != 1.0
+                            || stretch.Offset != 0.0
+                            || stretch.Pushed.Count(p => p is Linear) != tie.Count - 1
+                            || !stretch.Pushed.TrueForAll(p => !(p is Linear) || (p != member && tie.Contains(p)))
+                            || Shape(stretch) != Shape(first)
+                            || new GeoVector3(member.UnitX, member.UnitY, member.UnitZ)
+                                .Subtract(new GeoVector3(one.UnitX, one.UnitY, one.UnitZ))
+                                .Length > Tolerance.Default.EqualVector
+                        )
+                        {
+                            stretches = null;
+                            break;
+                        }
+
+                        stretches.Add(stretch);
+                    }
+
+                    if (stretches != null)
+                    {
+                        Ties.Add(tie);
+                        stretches.ForEach(a => a.Idle = a != first);
+                    }
+                }
             }
         }
 
@@ -4469,6 +5332,9 @@ namespace GeometryHelper.Dxf
             /// <summary>The move, in x and y, of the point a stretch or a move follows, at the value given; none for a parameter no stretch or move follows.</summary>
             internal virtual double[] Moved(double[] now) => new double[2];
 
+            /// <summary>The move, in x and y, of the base point at the value given; none but of a linear parameter measured from its middle.</summary>
+            internal virtual double[] BaseMoved(double[] now) => new double[2];
+
             /// <summary>The records of the cache the parameter gives, at the value given, carried by the move given (in x and y), or by none where it is null.</summary>
             internal abstract IEnumerable<KeyValuePair<string, List<KeyValuePair<int, string>>>> Records(
                 double[] now,
@@ -4541,6 +5407,24 @@ namespace GeometryHelper.Dxf
 
             internal double UnitZ { get; private set; }
 
+            /// <summary>
+            /// Whether the distance is measured from the middle (177 1): a value set moves the base point back and the end point
+            /// on, each by half, as AutoCAD 2021 set the Tail Width of its Arrows sample.
+            /// </summary>
+            internal bool Middle { get; private set; }
+
+            /// <summary>The move, in x and y, of the base point at the value given: none, but back by half where the distance is measured from the middle.</summary>
+            internal override double[] BaseMoved(double[] now)
+            {
+                if (!Middle)
+                {
+                    return new double[2];
+                }
+
+                double half = (now[0] - Distance) / 2.0;
+                return new[] { -UnitX * half, -UnitY * half };
+            }
+
             internal static Linear Of(IReadOnlyList<DxfTypedValue> groups, string id, string block)
             {
                 List<DxfTypedValue> two = DxfDynamicProperties.Section(groups, "AcDbBlock2PtParameter");
@@ -4548,12 +5432,17 @@ namespace GeometryHelper.Dxf
                 double[] to = DxfDynamicProperties.PointOf(two, 1011);
                 string location = DxfDynamicProperties.Text(two, 177)?.Trim();
 
-                if (id == null || from == null || to == null || (location != null && location != "0"))
+                if (
+                    id == null
+                    || from == null
+                    || to == null
+                    || (location != null && location != "0" && location != "1")
+                )
                 {
                     throw new NotSupportedException(
                         "A linear parameter of the block "
                             + block
-                            + " is not one the library works out: its points cannot be read, or its distance is measured from its middle."
+                            + " is not one the library works out: its points cannot be read."
                     );
                 }
 
@@ -4579,6 +5468,7 @@ namespace GeometryHelper.Dxf
                     UnitY = dy / length,
                     UnitZ = dz / length,
                     Own = new[] { length },
+                    Middle = location == "1",
                 };
                 linear.ReadGrips(groups);
                 linear._set = Allowed.Of(
@@ -4596,13 +5486,15 @@ namespace GeometryHelper.Dxf
             internal override GeoPoint3 EndOf(double[] now)
             {
                 GeoPoint3 from = BaseOf(now);
+                double[] back = BaseMoved(now);
+                from = new GeoPoint3(from.X + back[0], from.Y + back[1], from.Z);
                 return new GeoPoint3(from.X + UnitX * now[0], from.Y + UnitY * now[0], from.Z + UnitZ * now[0]);
             }
 
             /// <summary>The move of the end point: the base point's move, and along the line the distance now less the block's own.</summary>
             internal override double[] Moved(double[] now)
             {
-                double change = now[0] - Distance;
+                double change = (now[0] - Distance) * (Middle ? 0.5 : 1.0);
                 double[] shift = ShiftOf(now);
                 return shift == null
                     ? new[] { UnitX * change, UnitY * change }
@@ -4624,6 +5516,8 @@ namespace GeometryHelper.Dxf
                     from = new GeoPoint3(from.X + shift[0], from.Y + shift[1], from.Z + shift[2]);
                 }
 
+                double[] back = BaseMoved(now);
+                from = new GeoPoint3(from.X + back[0], from.Y + back[1], from.Z);
                 var end = new GeoPoint3(
                     from.X + UnitX * distance,
                     from.Y + UnitY * distance,
@@ -5598,6 +6492,34 @@ namespace GeometryHelper.Dxf
             /// <summary>The point a scale or a rotate following a parameter works about.</summary>
             internal GeoPoint3 Pivot(Param parameter) => Independent ?? parameter.Base;
 
+            /// <summary>
+            /// The points of other parameters a stretch holds (the 95s its 75 counts, each with its 94s): 0 the base point and 1
+            /// the end point, and 0 the position of a point parameter; none for the others.
+            /// </summary>
+            internal List<KeyValuePair<string, List<int>>> Points { get; } =
+                new List<KeyValuePair<string, List<int>>>();
+
+            /// <summary>The parameters of which a stretch moves one point, their other staying, as <see cref="Block.HoldPoints"/> tells.</summary>
+            internal List<Param> Pushed { get; } = new List<Param>();
+
+            /// <summary>The ids of the scales and rotates of an independent base point a move carries, their points going with it.</summary>
+            internal List<string> Pivots { get; } = new List<string>();
+
+            /// <summary>Whether a move carries the base point with all the block, and so moves the INSERT (<see cref="Block.MoveWhole"/>).</summary>
+            internal bool MovesInsert { get; set; }
+
+            /// <summary>Whether a stretch holds the block's base point, an edge of the graph leading to it (<see cref="Block.Stands"/>).</summary>
+            internal bool HoldsBase { get; set; }
+
+            /// <summary>The nodes a stretch takes along that have nothing to work out: a lookup, a visibility or an alignment parameter.</summary>
+            internal List<string> Along { get; } = new List<string>();
+
+            /// <summary>
+            /// Whether the stretch is one of a tie's that another stretch of the tie works for (<see cref="Block.Tie"/>): it
+            /// moves nothing, so the tie's one move is made once.
+            /// </summary>
+            internal bool Idle { get; set; }
+
             /// <summary>The handles of the entities a polar stretch turns only (its 331s); none for the others.</summary>
             internal List<string> Turned { get; } = new List<string>();
 
@@ -5764,19 +6686,25 @@ namespace GeometryHelper.Dxf
                             stretch.Held.Add(new KeyValuePair<string, List<int>>(text, new List<int>()));
                             break;
                         case 94:
-                            if (
-                                entities
-                                && stretch.Held.Count > 0
-                                && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index)
-                            )
+                            if (int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int index))
                             {
-                                stretch.Held[stretch.Held.Count - 1].Value.Add(index);
+                                if (entities && stretch.Held.Count > 0)
+                                {
+                                    stretch.Held[stretch.Held.Count - 1].Value.Add(index);
+                                }
+                                else if (!entities && stretch.Points.Count > 0)
+                                {
+                                    stretch.Points[stretch.Points.Count - 1].Value.Add(index);
+                                }
                             }
 
                             break;
                         case 75:
                             int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out parameters);
                             entities = false;
+                            break;
+                        case 95:
+                            stretch.Points.Add(new KeyValuePair<string, List<int>>(text, new List<int>()));
                             break;
                         case 140:
                             DxfDynamicProperties.Number(text, out multiplier);
@@ -5800,13 +6728,13 @@ namespace GeometryHelper.Dxf
                     || stretch._x != stretch._y
                     || !(stretch.ByBaseX || stretch._xBy == "EndXDelta")
                     || !(stretch.ByBaseY || stretch._yBy == "EndYDelta")
-                    || parameters != 0
+                    || parameters != stretch.Points.Count
                 )
                 {
                     throw new NotSupportedException(
                         "A stretch of the block "
                             + block
-                            + " is not one the library works out: it works out a stretch by the end point or the base point of a linear, an XY or a polar parameter, moving no other parameter."
+                            + " is not one the library works out: it works out a stretch by the end point or the base point of a linear, an XY or a polar parameter."
                     );
                 }
 
@@ -5990,13 +6918,17 @@ namespace GeometryHelper.Dxf
                             );
                         break;
                     case ActionKind.Scale:
-                        fits = parameter is Linear;
+                        // The base point of a linear measured from its middle moves with the value, and AutoCAD 2021 then scaled
+                        // from where the last set had left the entities (check df4b).
+                        fits = parameter is Linear scaled && (!scaled.Middle || Independent != null);
                         break;
                     case ActionKind.Rotate:
                         fits = parameter is Turning;
                         break;
                     case ActionKind.Array:
-                        fits = parameter is Linear || (parameter is Planar && Rows > Tolerance.Default.EqualPoint);
+                        fits =
+                            parameter is Linear { Middle: false }
+                            || (parameter is Planar && Rows > Tolerance.Default.EqualPoint);
                         break;
                     case ActionKind.PolarStretch:
                         fits = parameter is Polar;
@@ -6055,7 +6987,11 @@ namespace GeometryHelper.Dxf
                 foreach (KeyValuePair<string, List<int>> held in Held)
                 {
                     entities.TryGetValue(held.Key, out DxfEntity entity);
-                    List<GeoPoint3> points = entity == null ? null : DxfBlockTableRecord.StretchPoints(entity, true);
+                    // A point entity goes by its one point, as AutoCAD 2021 moved that of its Road Section sample.
+                    List<GeoPoint3> points =
+                        entity is DxfDBPoint point ? new List<GeoPoint3> { point.Position }
+                        : entity == null ? null
+                        : DxfBlockTableRecord.StretchPoints(entity, true);
                     int count = points?.Count ?? 0;
                     bool whole =
                         entity is DxfLine
@@ -6074,7 +7010,7 @@ namespace GeometryHelper.Dxf
                                 + held.Key
                                 + ", which is not one the library works out with the points it names: lines and polylines by their points, arcs by both ends"
                                 + (Kind == ActionKind.Stretch ? " or, lying flat, by one" : string.Empty)
-                                + ", circles, texts, multiline texts and INSERTs by their one point."
+                                + ", points, circles, texts, multiline texts and INSERTs by their one point."
                         );
                     }
                 }

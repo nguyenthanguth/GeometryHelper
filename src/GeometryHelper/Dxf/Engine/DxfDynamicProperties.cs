@@ -46,8 +46,9 @@ namespace GeometryHelper.Dxf
 
             DxfFile file = graph.Item.File;
             var nodes = new List<DxfItem>();
+            IReadOnlyList<DxfTypedValue> drawn = graph.Item.Groups;
 
-            foreach (DxfTypedValue group in graph.Item.Groups)
+            foreach (DxfTypedValue group in drawn)
             {
                 if (group.TypeCode == 360 && file.ObjectItem(group.Value) is DxfItem node)
                 {
@@ -57,6 +58,10 @@ namespace GeometryHelper.Dxf
 
             Dictionary<string, DxfXrecord> saved = Saved(insert);
             HashSet<string> shown = ShownInState(nodes, saved);
+
+            // The parameters an action of the graph follows, a lookup action among them: AutoCAD 2021 reads the properties of a
+            // linear, an XY, a polar, a point, a rotation or a flip parameter no action follows as read only.
+            HashSet<string> acting = Acting(drawn, file);
 
             // The properties each parameter gave, by its node's id, for a block properties table to read; and each table, by
             // the place of its property.
@@ -144,6 +149,14 @@ namespace GeometryHelper.Dxf
                         break;
                 }
 
+                if (id != null && !acting.Contains(id) && Followed(node.Type))
+                {
+                    for (int p = before; p < properties.Count; p++)
+                    {
+                        properties[p]?.ReadsReadOnly();
+                    }
+                }
+
                 if (id != null && properties.Count > before && properties[before] != null && !given.ContainsKey(id))
                 {
                     given.Add(id, properties.GetRange(before, properties.Count - before));
@@ -161,6 +174,13 @@ namespace GeometryHelper.Dxf
                     if (id != null && properties.Count > origin && !properties[origin].ReadOnly)
                     {
                         properties[origin].Bind(insert, id, origin - before);
+
+                        // AutoCAD 2021 reads it read only where no grip stands at the base point (the first 91), as it did
+                        // the 153 of its sample blocks.
+                        if (Text(Section(groups, "AcDbBlock2PtParameter"), 91)?.Trim() == "0")
+                        {
+                            properties[origin].ReadsReadOnly();
+                        }
                     }
                 }
             }
@@ -222,7 +242,7 @@ namespace GeometryHelper.Dxf
 
                     if (part < held.Count && table.Twice(c))
                     {
-                        held[part].HeldByTable();
+                        held[part].ReadsReadOnly();
                     }
                 }
             }
@@ -749,6 +769,60 @@ namespace GeometryHelper.Dxf
             );
         }
 
+        /// <summary>
+        /// The ids of the parameters an action follows: an edge of the graph leads from each to an action, and not for the
+        /// action carrying it alone, as a rotate and a scale of AutoCAD's samples name what they carry by an edge back.
+        /// </summary>
+        private static HashSet<string> Acting(IReadOnlyList<DxfTypedValue> graph, DxfFile file)
+        {
+            var acting = new HashSet<string>(StringComparer.Ordinal);
+            var heads = new Dictionary<string, List<DxfTypedValue>>(StringComparer.Ordinal);
+
+            foreach ((string from, DxfItem parameter, string to, DxfItem action) in Edges(graph, file))
+            {
+                if (
+                    from == null
+                    || to == null
+                    || action?.Type.EndsWith("ACTION", StringComparison.Ordinal) != true
+                    || !Followed(parameter?.Type)
+                    || acting.Contains(from)
+                )
+                {
+                    continue;
+                }
+
+                if (!heads.TryGetValue(to, out List<DxfTypedValue> head))
+                {
+                    // What the action carries stands in its head (91); the parameter it follows in the first 92 after it.
+                    IReadOnlyList<DxfTypedValue> groups = action.Groups;
+                    head = Section(groups, "AcDbBlockAction").FindAll(g => g.TypeCode == 91);
+                    head.Insert(
+                        0,
+                        groups
+                            .SkipWhile(g => g.TypeCode != 100 || g.Value?.Trim() != "AcDbBlockAction")
+                            .FirstOrDefault(g => g.TypeCode == 92)
+                    );
+                    heads.Add(to, head);
+                }
+
+                if (head[0].Value?.Trim() == from || !head.Exists(g => g.TypeCode == 91 && g.Value?.Trim() == from))
+                {
+                    acting.Add(from);
+                }
+            }
+
+            return acting;
+        }
+
+        /// <summary>Whether a parameter of the type is one actions follow: its properties are read only where none does.</summary>
+        private static bool Followed(string type) =>
+            type == "BLOCKLINEARPARAMETER"
+            || type == "BLOCKXYPARAMETER"
+            || type == "BLOCKPOLARPARAMETER"
+            || type == "BLOCKPOINTPARAMETER"
+            || type == "BLOCKROTATIONPARAMETER"
+            || type == "BLOCKFLIPPARAMETER";
+
         /// <summary>Ties each property a parameter gave, where it gave one, to the INSERT, the parameter's node and its place among them, for its value to be set.</summary>
         private static void Bind(
             List<DxfDynamicBlockReferenceProperty> properties,
@@ -1266,11 +1340,30 @@ namespace GeometryHelper.Dxf
         /// was set to it. An action that lists the lookup with no edge to it, as the scale of Hex Socket Bolt (Side), and a
         /// flip leave it reading its rows (check df4).
         /// </summary>
-        internal static bool KeepsLabel(DxfItem graph, string id)
+        internal static bool KeepsLabel(DxfItem graph, string id) =>
+            EdgesInto(graph, id)
+                .Exists(from =>
+                    from.Type == "BLOCKSCALEACTION"
+                    || from.Type == "BLOCKROTATEACTION"
+                    || from.Type == "BLOCKMOVEACTION"
+                );
+
+        /// <summary>
+        /// The nodes of an evaluation graph an edge leads from to the node of an id, each with its id and its type, in the
+        /// order of the edges; none where the graph has no node of the id.
+        /// </summary>
+        internal static List<(string Id, string Type)> EdgesInto(DxfItem graph, string id) =>
+            Edges(graph.Groups, graph.File).FindAll(e => e.To == id).ConvertAll(e => (e.From, e.FromNode?.Type));
+
+        /// <summary>The edges of an evaluation graph, in their order: the ids of the two nodes of each and the nodes.</summary>
+        private static List<(string From, DxfItem FromNode, string To, DxfItem ToNode)> Edges(
+            IReadOnlyList<DxfTypedValue> groups,
+            DxfFile file
+        )
         {
-            IReadOnlyList<DxfTypedValue> groups = graph.Groups;
             var ids = new List<string>();
-            var handles = new List<string>();
+            var nodes = new List<DxfItem>();
+            var edges = new List<(string From, DxfItem FromNode, string To, DxfItem ToNode)>();
             int at = 0;
 
             while (at < groups.Count && groups[at].TypeCode != 91)
@@ -1281,36 +1374,30 @@ namespace GeometryHelper.Dxf
             for (; at + 7 < groups.Count && groups[at].TypeCode == 91; at += 8)
             {
                 ids.Add(groups[at + 2].Value?.Trim());
-                handles.Add(groups[at + 3].Value);
+                nodes.Add(file.ObjectItem(groups[at + 3].Value));
             }
 
-            int lookup = ids.IndexOf(id);
-
-            for (; lookup >= 0 && at + 9 < groups.Count && groups[at].TypeCode == 92; at += 10)
+            for (; at + 9 < groups.Count && groups[at].TypeCode == 92; at += 10)
             {
                 if (
-                    int.TryParse(groups[at + 4].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int to)
-                    && to == lookup
+                    int.TryParse(groups[at + 3].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int from)
                     && int.TryParse(
-                        groups[at + 3].Value,
+                        groups[at + 4].Value,
                         NumberStyles.Integer,
                         CultureInfo.InvariantCulture,
-                        out int from
+                        out int to
                     )
                     && from >= 0
-                    && from < handles.Count
+                    && from < ids.Count
+                    && to >= 0
+                    && to < ids.Count
                 )
                 {
-                    string type = graph.File.ObjectItem(handles[from])?.Type;
-
-                    if (type == "BLOCKSCALEACTION" || type == "BLOCKROTATEACTION" || type == "BLOCKMOVEACTION")
-                    {
-                        return true;
-                    }
+                    edges.Add((ids[from], nodes[from], ids[to], nodes[to]));
                 }
             }
 
-            return false;
+            return edges;
         }
 
         /// <summary>
