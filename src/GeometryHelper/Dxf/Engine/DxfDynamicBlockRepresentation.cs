@@ -391,7 +391,8 @@ namespace GeometryHelper.Dxf
 
             if (matched)
             {
-                block.Sheet.Match(node, part, values, ref state);
+                double raw = asked is Polar && part == 1 ? Number(value) : 0.0;
+                block.Sheet.Match(asked, node, part, raw, values, block, ref state);
             }
 
             // A property set leaving no row of the table matched gives each column of another parameter its value of no match, as
@@ -424,12 +425,13 @@ namespace GeometryHelper.Dxf
 
             // Each lookup shows the label of the first row of the values now, or its label of no match, the lookup set too, as
             // AutoCAD 2021 read Small after setting Twin, a row of Small's values further down, and South after setting Down, a
-            // row of -pi / 2 (plugin D25b); a lookup set of a table of no input keeps its row.
+            // row of -pi / 2 (plugin D25b); a lookup set of a table of no input keeps its row, and so does a lookup an action is
+            // tied to by the graph, whatever is set (check df4).
             foreach (Looked other in block.Lookups)
             {
-                if (lookup == null || other.Table != lookup.Table || other.Table.HasInputs)
+                if (!other.KeepsLabel && (lookup == null || other.Table != lookup.Table || other.Table.HasInputs))
                 {
-                    other.Table.Relabel(values, labels, state);
+                    labels[other.Id] = other.Table.Label(other.Id, values, state);
                 }
             }
 
@@ -446,20 +448,7 @@ namespace GeometryHelper.Dxf
 
             // Where the values now put the base point, the flips as they were: the INSERT moves by what the flips set take it
             // from there (see Anchor), and what the values alone move stays about the INSERT.
-            var unflipped = new Dictionary<string, double[]>(values, StringComparer.Ordinal);
-
-            foreach (Param parameter in block.Parameters)
-            {
-                if (parameter is Mirror)
-                {
-                    unflipped[parameter.Id] = before[parameter.Id];
-                }
-            }
-
-            GeoVector3 anchored = Anchor(block, values),
-                standing = Anchor(block, unflipped);
-            GeoVector3 moved = insert.BlockTransform.Transform(anchored - standing);
-            GeoVector3 carriedAlong = insert.BlockTransform.Transform(Anchor(block, before) - standing);
+            GeoVector3 moved = insert.BlockTransform.Transform(Anchor(block, values) - Standing(block, before, values));
             Write(insert, dynamic, block, values, state, labels, users, solution, false);
 
             foreach (KeyValuePair<DxfAttributeReference, GeoTransform3> attribute in follow)
@@ -467,16 +456,15 @@ namespace GeometryHelper.Dxf
                 attribute.Key.TransformBy(attribute.Value);
             }
 
+            // The ATTRIBs stay where they were in the drawing but for what the actions took them, as AutoCAD 2021 left those of a
+            // door flipped and then widened, locked in the block or not (check df4): the position set takes them along.
             if (!Still(moved))
             {
                 insert.Position += moved;
-            }
 
-            if (!Still(carriedAlong))
-            {
                 foreach (DxfAttributeReference attribute in insert.AttributeCollection)
                 {
-                    attribute.TransformBy(GeoTransform3.Translation(carriedAlong));
+                    attribute.TransformBy(GeoTransform3.Translation(moved.Negate()));
                 }
             }
 
@@ -2152,7 +2140,8 @@ namespace GeometryHelper.Dxf
 
                 var change = new double[2];
                 GeoTransform3 turned = null;
-                bool locked = definition.LockPositionInBlock;
+                bool locked = definition.LockPositionInBlock,
+                    flips = false;
 
                 if (
                     locked
@@ -2195,7 +2184,16 @@ namespace GeometryHelper.Dxf
                             GeoVector3 to = Flipped(block, action, values, definition);
                             change[0] += to.X - from.X;
                             change[1] += to.Y - from.Y;
+                            flips |= action.Carried.Contains(block.BasePointId);
                         }
+                    }
+
+                    // What the flips hold stays about the INSERT as their lines move with the base point (check df4).
+                    if (flips)
+                    {
+                        GeoVector3 about = Anchor(block, before) - Standing(block, before, values);
+                        change[0] += about.X;
+                        change[1] += about.Y;
                     }
                 }
 
@@ -2234,7 +2232,10 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            GeoTransform3 placing = insert.BlockTransform;
+            // A flip that moved the INSERT left the block's own place where it was: a turn is about its point there (check df4).
+            GeoTransform3 placing = insert.BlockTransform.Multiply(
+                GeoTransform3.Translation(Anchor(block, before).Negate())
+            );
             GeoPoint3 origin = placing.Transform(new GeoPoint3(0, 0, 0));
 
             foreach (DxfAttributeReference attribute in insert.AttributeCollection)
@@ -2703,18 +2704,51 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// How far the flips at the values given take the base point of the block's base point parameter from where the block
-        /// has it, nought where none mirrors it. AutoCAD 2021 keeps that point at the INSERT: it draws the anonymous block and
-        /// the saved records that far back, and moves the INSERT by what a flip set takes the point, as it did with its Door
-        /// sample, whose INSERT of width 750 stands at x 750 once Hinge is flipped, and stays there when its width is set to 900
-        /// (check df4).
+        /// How far the flips that hold the block's base point parameter take the block's origin at the values given, nought
+        /// where none holds it. AutoCAD 2021 keeps that point at the INSERT: it draws the anonymous block and the saved records
+        /// that far back, and moves the INSERT by what a flip set takes the point, as it did with its Door sample, whose INSERT
+        /// of width 750 stands at x 750 once Hinge is flipped, and stays there when its width is set to 900. It is the origin
+        /// wherever the parameter stands: a door of a Base Point at (100, 50) moved by 750 too. Refused with
+        /// <see cref="NotSupportedException"/> where the parameter holds a point of its own (1012) or the block an origin other
+        /// than nought, for which AutoCAD moved the INSERT otherwise, and where the flip's line moves and the flip leaves an
+        /// entity: AutoCAD drew what the flip leaves where the INSERT's earlier sets had put it, not from its values (check df4).
         /// </summary>
         private static GeoVector3 Anchor(Block block, Dictionary<string, double[]> values)
         {
             GeoTransform3 mirrored = block.BasePointId == null ? null : Mirrors(block, values, block.BasePointId);
-            return mirrored == null
-                ? new GeoVector3(0.0, 0.0, 0.0)
-                : block.BasePoint.GetVectorTo(mirrored.Transform(block.BasePoint));
+
+            if (mirrored == null)
+            {
+                return new GeoVector3(0.0, 0.0, 0.0);
+            }
+
+            if (block.BaseRefused != null)
+            {
+                throw new NotSupportedException(block.BaseRefused);
+            }
+
+            var origin = new GeoPoint3(0.0, 0.0, 0.0);
+            return origin.GetVectorTo(mirrored.Transform(origin));
+        }
+
+        /// <summary>The <see cref="Anchor"/> of values set, the flips as they were before.</summary>
+        private static GeoVector3 Standing(
+            Block block,
+            Dictionary<string, double[]> before,
+            Dictionary<string, double[]> values
+        )
+        {
+            var unflipped = new Dictionary<string, double[]>(values, StringComparer.Ordinal);
+
+            foreach (Param parameter in block.Parameters)
+            {
+                if (parameter is Mirror)
+                {
+                    unflipped[parameter.Id] = before[parameter.Id];
+                }
+            }
+
+            return Anchor(block, unflipped);
         }
 
         /// <summary>Whether a vector moves nothing, within the point tolerance.</summary>
@@ -3555,8 +3589,8 @@ namespace GeometryHelper.Dxf
             /// <summary>The node id of the block's base point parameter; null where it has none.</summary>
             internal string BasePointId { get; set; }
 
-            /// <summary>Where the block's base point parameter is.</summary>
-            internal GeoPoint3 BasePoint { get; set; }
+            /// <summary>Why the library does not work out a flip that moves the base point, as <see cref="Anchor"/> says; null where it does.</summary>
+            internal string BaseRefused { get; set; }
 
             internal List<Param> Parameters { get; } = new List<Param>();
 
@@ -3663,6 +3697,10 @@ namespace GeometryHelper.Dxf
                             break;
                         case "BLOCKLOOKUPPARAMETER":
                             block.Lookups.Add(Looked.Of(groups, id, dynamic.Name));
+                            block.Lookups[block.Lookups.Count - 1].KeepsLabel = DxfDynamicProperties.KeepsLabel(
+                                graph.Item,
+                                id
+                            );
                             inert[id] = node.Handle;
                             break;
                         case "BLOCKLOOKUPACTION":
@@ -3696,15 +3734,22 @@ namespace GeometryHelper.Dxf
 
                             break;
                         case "BLOCKBASEPOINTPARAMETER":
-                            double[] based = DxfDynamicProperties.PointOf(
-                                DxfDynamicProperties.Section(groups, "AcDbBlock1PtParameter"),
-                                1010
-                            );
+                            double[] own = DxfDynamicProperties.PointOf(
+                                DxfDynamicProperties.Section(groups, "AcDbBlockBasepointParameter"),
+                                1012
+                            ) ?? new double[3];
+                            var nought = new GeoPoint3(0.0, 0.0, 0.0);
+                            block.BasePointId = id;
 
-                            if (id != null && based != null)
+                            if (
+                                !dynamic.Origin.IsEqualTo(nought, Tolerance.Default)
+                                || !new GeoPoint3(own[0], own[1], own[2]).IsEqualTo(nought, Tolerance.Default)
+                            )
                             {
-                                block.BasePointId = id;
-                                block.BasePoint = new GeoPoint3(based[0], based[1], based[2]);
+                                block.BaseRefused =
+                                    "A flip of the block "
+                                    + dynamic.Name
+                                    + " moves its base point, and the block's origin or the base point parameter's own point is not nought, which the library does not work out.";
                             }
 
                             break;
@@ -3896,6 +3941,27 @@ namespace GeometryHelper.Dxf
                 foreach (BlockAction action in block.Actions)
                 {
                     action.Check(block, entities, dynamic.Name);
+                }
+
+                // What a flip leaves stood where the sets before had put it once the flip's line had moved with the base point.
+                foreach (BlockAction flip in block.Actions)
+                {
+                    if (
+                        flip.Kind == ActionKind.Flip
+                        && block.BasePointId != null
+                        && flip.Carried.Contains(block.BasePointId)
+                        && block.Actions.Exists(a => a.Kind == ActionKind.Move && a.Carried.Contains(flip.Parameter))
+                        && dynamic.Any(e =>
+                            !Holds(flip, e.Handle)
+                            && (!(e is DxfAttributeDefinition) || block.Actions.Exists(a => Holds(a, e.Handle)))
+                        )
+                    )
+                    {
+                        block.BaseRefused = block.BaseRefused
+                            ?? "A flip of the block "
+                                + dynamic.Name
+                                + " moves its base point about a line another parameter moves, and leaves an entity of the block, which AutoCAD 2021 drew where the INSERT's earlier sets had put it: the library does not work it out.";
+                    }
                 }
 
                 // An entity a flip mirrors and another action moves is worked out where the flip holds the action and its
@@ -5714,6 +5780,9 @@ namespace GeometryHelper.Dxf
 
             internal Table Table { get; set; }
 
+            /// <summary>Whether its label stays as last set, as <see cref="DxfDynamicProperties.KeepsLabel"/> says.</summary>
+            internal bool KeepsLabel { get; set; }
+
             internal static Looked Of(IReadOnlyList<DxfTypedValue> groups, string id, string block)
             {
                 double[] at = DxfDynamicProperties.PointOf(
@@ -6248,101 +6317,199 @@ namespace GeometryHelper.Dxf
 
             /// <summary>
             /// Takes the values of a table whose properties must match a row to a row after the property of a column, by its
-            /// node and part, was set, as AutoCAD 2021 took them (plugin D26b, check df4): to the first row that holds the value
-            /// set and the first row's values in the other columns; else, where the column holds no value twice, to the row whose
-            /// value is nearest the one set, the smaller of two as near (an angle the shorter way round), the other columns not
-            /// counted; else the value set stays, beside the first row's values in the other columns, and no row matches. A
-            /// visibility state is taken to the row that holds it in the same way. Of the rows 100 x 50, 200 x 80 and 150 x 60,
-            /// Width 200 took the row 1, Width 130 and Width 126 the row of 150, Width 125 the row of 100, and Width 500 the row
-            /// of 200; of the rows 100 x 50, 200 x 80, 200 x 50 and 150 x 60, Width 200 took 200 x 50, Width 190 stood beside
-            /// Height 50, and Height 60 beside Width 100. Values are compared within <see cref="DxfPropertiesTable.Held"/>; a
-            /// column of an attribute definition is left as it is, as AutoCAD left the attribute; a property of no column changes
-            /// nothing here.
+            /// node and part, was set, as AutoCAD 2021 took them (plugin D26b, check df4): where the column holds no value twice,
+            /// to the row whose value is nearest the one set, the smaller of two as near, the other columns not counted; an angle
+            /// of a rotation parameter is measured the shorter way round, a polar parameter's as the number given. Else the value
+            /// set stands beside the values of the row that holds the block's own, the first row where none does; an XY, a
+            /// polar or a point parameter both of whose values are columns goes then to the nearest point of the rows, its other
+            /// value where it stood, the first row of two as near, and a point parameter of one column to that column's nearest
+            /// value. A visibility state is taken to the row that holds it in the same way. Of the rows 100 x 50, 200 x 80 and
+            /// 150 x 60, Width 200 took the row 1, Width 130 and Width 126 the row of 150, Width 125 the row of 100, and Width 500
+            /// the row of 200; of the rows 100 x 50, 200 x 80, 200 x 50 and 150 x 60, Width 200 took 200 x 50, Width 190 stood
+            /// beside Height 50, and Height 60 beside Width 100, in whatever order the rows are. Values are compared within
+            /// <see cref="DxfPropertiesTable.Held"/>; a column of an attribute definition is left as it is, as AutoCAD left the
+            /// attribute; a property of no column changes nothing here.
             /// </summary>
-            internal void Match(string node, int part, Dictionary<string, double[]> values, ref string state)
+            internal void Match(
+                Param set,
+                string node,
+                int part,
+                double given,
+                Dictionary<string, double[]> values,
+                Block block,
+                ref string state
+            )
             {
-                int set = -1;
+                int column = _nodes.FindIndex(n => n == node);
 
-                for (int c = 0; c < _nodes.Count; c++)
+                while (column >= 0 && (_tags[column] != null || _users[column] || _parts[column] != part))
                 {
-                    if (_tags[c] == null && !_users[c] && _nodes[c] == node && _parts[c] == part)
-                    {
-                        set = c;
-                        break;
-                    }
+                    column = _nodes.FindIndex(column + 1, n => n == node);
                 }
 
-                if (set < 0 || _table.Rows.Count == 0)
+                if (column < 0)
                 {
                     return;
                 }
 
-                object asked = _states[set] ? state : (object)values[node][part];
-                object[] first = _table.Rows[0];
                 int chosen = -1;
 
-                for (int r = 0; r < _table.Rows.Count && chosen < 0; r++)
+                if (_states[column])
                 {
-                    bool all = true;
+                    string asked = state;
+                    chosen = _table.Twice(column)
+                        ? -1
+                        : _table.Rows.FindIndex(cells => DxfPropertiesTable.Same(cells[column], asked, false));
+                }
+                else if (!_table.Twice(column))
+                {
+                    chosen = Nearest(column, set is Polar && _angles[column] ? given : values[node][part]);
+                }
 
-                    for (int c = 0; c < _nodes.Count && all; c++)
+                if (chosen < 0)
+                {
+                    if (set is Planar || set is Polar || set is Spot)
                     {
-                        if (_tags[c] == null && first[c] != null)
-                        {
-                            all = DxfPropertiesTable.Same(_table.Rows[r][c], c == set ? asked : first[c], _angles[c]);
-                        }
+                        Snap(set, column, values[node]);
                     }
 
-                    chosen = all ? r : -1;
+                    var own = new Dictionary<string, double[]>(StringComparer.Ordinal);
+                    block.Parameters.ForEach(p => own[p.Id] = p.Fresh());
+                    string first = block.Visibility?.States[0].Name;
+                    Take(
+                        _table.Rows.Find(cells => Holds(cells, own, first)) ?? _table.Rows[0],
+                        node,
+                        values,
+                        ref state
+                    );
+                    string shown = state;
+                    chosen = _table.Rows.FindIndex(cells => Holds(cells, values, shown));
                 }
 
-                if (chosen < 0 && !_table.Twice(set))
+                if (chosen >= 0)
                 {
-                    chosen = asked is double number
-                        ? Nearest(set, number)
-                        : _table.Rows.FindIndex(cells => DxfPropertiesTable.Same(cells[set], asked, false));
+                    Take(_table.Rows[chosen], null, values, ref state);
                 }
+            }
 
-                object[] taken = chosen < 0 ? first : _table.Rows[chosen];
-
+            /// <summary>Takes the values and the visibility state to the cells of a row, but those of a node.</summary>
+            private void Take(object[] cells, string but, Dictionary<string, double[]> values, ref string state)
+            {
                 for (int c = 0; c < _nodes.Count; c++)
                 {
-                    if (_tags[c] != null || (c == set && chosen < 0))
+                    if (_tags[c] != null || _nodes[c] == but)
                     {
                         continue;
                     }
 
                     if (_states[c])
                     {
-                        state = taken[c] as string ?? state;
+                        state = cells[c] as string ?? state;
                     }
-                    else if (taken[c] is double cell)
+                    else if (cells[c] is double cell)
                     {
                         values[_nodes[c]][_parts[c]] = _angles[c] ? Normal(cell) : cell;
                     }
                 }
             }
 
+            /// <summary>Whether a row holds the values, the columns of attribute definitions not counted.</summary>
+            private bool Holds(object[] cells, Dictionary<string, double[]> values, string state)
+            {
+                for (int c = 0; c < _nodes.Count; c++)
+                {
+                    if (
+                        _tags[c] == null
+                        && cells[c] != null
+                        && !DxfPropertiesTable.Same(
+                            cells[c],
+                            _states[c] ? state : (object)values[_nodes[c]][_parts[c]],
+                            _angles[c]
+                        )
+                    )
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
             /// <summary>
-            /// The row whose number in a column is nearest a value, the smaller number of two as near; an angle's the shorter way
-            /// round, two ways alike within the vector tolerance, so that 3 pi / 2 between pi and 0 takes 0.
+            /// Takes the two values of a parameter, both columns of the table, to the nearest point of its rows, the first of two
+            /// as near, a distance and an angle as the point they reach; a point parameter's one column to its nearest value.
+            /// </summary>
+            private void Snap(Param set, int column, double[] now)
+            {
+                int other = -1;
+
+                for (int c = 0; c < _nodes.Count; c++)
+                {
+                    other = _tags[c] == null && _nodes[c] == set.Id && c != column ? c : other;
+                }
+
+                if (other < 0 && !(set is Spot))
+                {
+                    return;
+                }
+
+                double[] At(double first, double second) =>
+                    set is Polar
+                        ? new[] { first * Math.Cos(second), first * Math.Sin(second) }
+                        : new[] { first, second };
+
+                double[] here = At(now[0], now[1]);
+                double[] nearest = null;
+                double apart = double.MaxValue;
+
+                foreach (object[] cells in _table.Rows)
+                {
+                    var row = new[] { now[0], now[1] };
+
+                    foreach (int c in new[] { column, other })
+                    {
+                        if (c >= 0 && cells[c] is double cell)
+                        {
+                            row[_parts[c]] = _angles[c] ? Normal(cell) : cell;
+                        }
+                    }
+
+                    double[] there = At(row[0], row[1]);
+                    double dx = there[0] - here[0],
+                        dy = there[1] - here[1];
+                    double away = Math.Sqrt(dx * dx + dy * dy);
+
+                    if (away < apart)
+                    {
+                        nearest = row;
+                        apart = away;
+                    }
+                }
+
+                now[0] = nearest[0];
+                now[1] = nearest[1];
+            }
+
+            /// <summary>
+            /// The row whose number in a column is nearest a value, the smaller number of two as near; a rotation parameter's angle
+            /// the shorter way round, two ways alike within the last bits, so that 3 pi / 2 between pi and 0 takes 0. A polar
+            /// parameter's is the plain difference: of the rows 0, 1 and 5.5, AutoCAD 2021 took 5.5 for 6.28 and for 7, and 0 for -1.
             /// </summary>
             private int Nearest(int column, double value)
             {
                 int nearest = -1;
                 double apart = double.MaxValue,
                     held = double.MaxValue;
+                bool round = _angles[column] && _parts[column] == 0;
                 // 3 pi / 2 is as near to pi as to nought but for the last bits; AutoCAD 2021 told pi / 4 + 5E-9 from pi / 4.
-                double alike = _angles[column] ? RoundOff : 0.0;
+                double alike = round ? RoundOff : 0.0;
 
                 for (int r = 0; r < _table.Rows.Count; r++)
                 {
                     if (_table.Rows[r][column] is double cell)
                     {
                         double number = _angles[column] ? Normal(cell) : cell;
-                        double away = _angles[column]
-                            ? DxfDynamicProperties.Round(number, value)
-                            : Math.Abs(number - value);
+                        double away = round ? DxfDynamicProperties.Round(number, value) : Math.Abs(number - value);
 
                         if (away < apart - alike || (away <= apart + alike && number < held))
                         {

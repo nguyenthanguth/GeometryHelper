@@ -334,11 +334,19 @@ it (check D26); AutoCAD's sets continued on the library's INSERTs drew the same.
 
 A move may also carry a flip parameter, its reflection line going with the move, as in the door of AutoCAD's sample
 palettes: the line moves with the Width, and the flip mirrors about it where it stands. A flip that holds the move carrying
-its own line is refused (check df4). Where a flip mirrors the block's base point parameter, AutoCAD 2021 keeps the mirrored
-base point at the INSERT, and so does the library: setting the flip moves the INSERT's position (its ATTRIBs stay with what
-is drawn) and writes the anonymous block and the INSERT's records in the frame of that point, and a later Width grows about
-it. A door 750 wide set to Width 900 and then flipped stands at x 900 of where it was placed, its jamb at 0. Grips and
-`Origin` of an INSERT that stands so are refused with NotSupportedException.
+its own line is refused (check df4).
+
+Where a flip mirrors the block's base point parameter, AutoCAD 2021 keeps the image of the block's origin at the INSERT,
+wherever in the block the parameter stands, and so does the library: setting the flip moves the INSERT's position and
+writes the anonymous block and the INSERT's records in the frame of that point, and a later Width grows about it. A door
+750 wide set to Width 900 and then flipped stands at x 900 of where it was placed, its jamb at 0. The ATTRIBs stay where
+they are in the drawing, locked in the block or not, but for what an action that holds their definition does. Refused with
+NotSupportedException: grips and `Origin` of an INSERT that stands so; such a flip in a block of an origin other than nought,
+or of a base point parameter with a point of its own (1012 not nought); and one about a line that moves which leaves an
+entity of the block, as AutoCAD drew that entity where the INSERT's earlier sets had put it.
+
+`ResetBlock` leaves the INSERT and its ATTRIBs where they stand. AutoCAD's own put the locked ATTRIB of a flipped door off by
+the flip's shift, HELD from x 1740 to 2490, which the library does not copy.
 
 ## Alignment and base point parameters
 

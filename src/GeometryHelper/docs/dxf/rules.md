@@ -334,7 +334,8 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     stretch across the line, a rotate, an array, a polar stretch), an arc a stretch holds by one end and a flip mirrors
     (the mirror swaps its ends), two flips of one entity about lines at any other angle, and a rotate or a scale of an
     entity a stretch or a move holds (check v21). An entity both copied by an array, or turned by a polar stretch, and
-    worked on by another action is refused too, an order no sample of AutoCAD shows.
+    worked on by another action is refused too, an order no sample of AutoCAD shows, but for an entity a stretch of another
+    parameter holds, which the array then copies as stretched (check df4).
   - Not written: a frame of a polygon; a text aligned or fitted between two points and an INSERT of rows and columns in a
     stretch; an attribute definition not locked in its block in any action, or in an array (AutoCAD 2021 refused
     to set an INSERT of an array holding one, eInvalidInput, check D34), or in a flip about a line not square to its
@@ -354,13 +355,13 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     AutoCAD's samples, geometry other than lines, arcs, circles, polyline edges and construction lines flat in the block,
     an expression of another function, or a value the constraints cannot meet; a row of a table that would change a
     constraint parameter; a polar stretch tied to the base grip or of a multiplier or an offset, a move
-    carrying a parameter other than a linear one or one that chains its actions, any other action holding a parameter,
+    carrying a parameter other than a linear one or a flip or one that chains its actions, any other action holding a
+    parameter that gives something to work out,
     an attribute definition in an array, or in a flip as above, a lookup column of another kind than those written above, as
     a visibility state's, a block properties table column of another kind, or a lookup or a user parameter of a block
-    whose table its properties must match, or a parameter of such a table of a column of a user parameter or of the
-    visibility state), and an INSERT that keeps the base point of a linear, an XY, a polar, a
-    rotation or a flip parameter away from the block's own, as the moves carrying it leave it, as a grip moved that of
-    AutoCAD's XY sample, which AutoCAD draws from there.
+    whose table its properties must match, or a parameter of such a table of a column of a user parameter), and an INSERT
+    that keeps the base point of a linear, an XY, a polar, a rotation or a flip parameter away from the block's own, as
+    the moves carrying it leave it, as a grip moved that of AutoCAD's XY sample, which AutoCAD draws from there.
 
   A block whose entities another program changed keeps the values AutoCAD saved. `ConvertToStaticBlock` copies what the
   INSERT draws as it stands; `ResetBlock` is not there. `db.Insert` of another drawing keeps a dynamic block dynamic, as

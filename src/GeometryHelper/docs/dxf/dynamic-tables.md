@@ -28,7 +28,9 @@ apart), a plate's Size Large giving 200 by 80, and 400 by 160 on an INSERT scale
 quarter turn, a needle's Way North a quarter turn, Angle pi then reading West, and an Angle of 1 Custom. An angle is taken
 into a turn and matched within the vector tolerance, not round the circle: a row of 2 pi sets nought and reads Custom, as
 AutoCAD read it. A lookup set reads, as every other, the label of the first row of the values then: set to Twin, a row of
-the values of Small above it, it reads Small, as AutoCAD 2021 read it (check D25b).
+the values of Small above it, it reads Small, as AutoCAD 2021 read it (check D25b). A lookup that a scale, a rotate or a
+move carries, tied to it by an edge of the graph as in AutoCAD's Hex Nut (mm), keeps the label last set instead: it reads
+an empty text until one is set, and no other value set changes it (check df4). The library writes no such lookup.
 
 ## Block properties tables
 
@@ -151,14 +153,20 @@ no fault; an empty cell of a parameter, which AutoCAD's audit refused, and two r
 property it took away once a row was set, are refused.
 
 A table whose properties must match a row (`MustMatch`, as AutoCAD's Block Editor sets it) takes a value set in one of
-its columns as AutoCAD 2021 took it (checks D26b and df4). The first row that holds it beside the first row's values in
-the other columns is taken. Else, where the column holds no value twice, the INSERT takes the row of the nearest value:
-the other columns do not count, of two values equally near the smaller one wins, a value beyond the last row takes that
-row, and angles are measured round the circle. Else the value stands beside the first row's values and no row matches;
-the property of such a column is `ReadOnly`, as AutoCAD shows it, though it can still be set. Of the rows 100 x 50, 200
-x 80 and 150 x 60, Width 120 takes the row of 100 x 50, Width 130 that of 150 x 60, Width 125 that of 100 x 50 and Width
-190 that of 200 x 80; of the rows 100 x 50, 200 x 80, 200 x 50 and 150 x 60, Width 200 takes 200 x 50 and Height 60
-stands beside Width 100. A column of the visibility state goes by the same rule; the attributes are left as they are. A
+its columns as AutoCAD 2021 took it (checks D26b and df4). Where the column holds no value twice, the INSERT takes the row
+of the nearest value: the other columns do not count, of two values equally near the smaller one wins, and a value beyond
+the last row takes that row. The angle of a rotation parameter is measured round the circle, that of a polar parameter as
+the plain number: of the rows 0, 1 and 5.5, -1 takes a rotation to 5.5 and a polar angle to 0.
+
+Where the column holds a value twice, the value stands beside the values of the row that holds the block's own (the first
+row where none does), and the INSERT reads that row or no row. The property of such a column is `ReadOnly`, as AutoCAD
+shows it, though it can still be set. An XY, a polar or a point parameter with both its values in the table goes to the
+nearest point of the rows, and a point parameter with one goes to that column's nearest value.
+
+Of the rows 100 x 50, 200 x 80 and 150 x 60, Width 120 takes the row of 100 x 50, Width 130 that of 150 x 60, Width 125
+that of 100 x 50 and Width 190 that of 200 x 80; of the rows 100 x 50, 200 x 80, 200 x 50 and 150 x 60 of a block 100 x
+50, Width 200 takes 200 x 50 and Height 60 stands beside Width 100. A column of the visibility state goes by the same
+rule, a state in no two rows taking its row; the attributes are left as they are. A
 dimension that names no block, as those of the constraints of AutoCAD's Parking sample, is copied into the anonymous
 block hidden, as AutoCAD keeps them, so that Parking as AutoCAD ships it is set.
 
