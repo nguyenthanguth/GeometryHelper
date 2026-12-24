@@ -314,7 +314,9 @@ what they are on. The parameters hold their values: a side stretched against a W
 shape moved as a whole stays where it was put. `SetDimensionalConstraint` changes a dimensional constraint's name,
 description or expression beside them, keeping its first point where nothing else holds the geometry, as AutoCAD 2021's
 `-PARAMETERS` keeps it: a distance of 100 picked from (0, 0) set to 150 moves the right side, one picked from (100, 0) the
-left. `RemoveDimensionalConstraint` takes it out with its dimension and leaves the geometry.
+left. An angle of two lines turns the second about where they cross: (60, 30) picked second, level first line,
+and 90 stands it up at (0, 67.082). Where the second line is held level, upright or fixed and the first is not, the
+first turns. `RemoveDimensionalConstraint` takes a constraint out with its dimension and leaves the geometry.
 
 `ConvertDimensionalConstraint` makes a dimensional constraint a constraint parameter, as `BCPARAMETER`'s Convert does:
 the name, the expression and the description are kept and the dimension goes. A distance between two points becomes a

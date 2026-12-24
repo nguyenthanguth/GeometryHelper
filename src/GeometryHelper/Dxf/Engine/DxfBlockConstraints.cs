@@ -111,11 +111,12 @@ namespace GeometryHelper.Dxf
             _parameters.TryGetValue(parameter ?? string.Empty, out Rule rule) ? rule.Dimension : null;
 
         /// <summary>
-        /// The first point of each distance, by its variable's name: what AutoCAD 2021 kept where a dimensional constraint that
-        /// is no parameter's was given another value, whichever side of the geometry it was (100 to 150 picked from the right
-        /// moved the left side).
+        /// The base points of the dimensional constraints that are no parameter's, by their variables' names: what AutoCAD
+        /// 2021 kept where one was given another value. Of a distance its first point, whichever side of the geometry it was
+        /// (100 to 150 picked from the right moved the left side); of an angle the far end of its first arm, so that the second
+        /// turns about the vertex, or of the second where <see cref="SecondStands(Rule)"/>.
         /// </summary>
-        /// <remarks>Those distances are solved from then on as a parameter's are, their base points these.</remarks>
+        /// <remarks>They are solved from then on as a parameter's are, their base points these.</remarks>
         internal Dictionary<string, GeoPoint3> FirstPoints()
         {
             var found = new Dictionary<string, GeoPoint3>(StringComparer.OrdinalIgnoreCase);
@@ -123,15 +124,52 @@ namespace GeometryHelper.Dxf
 
             foreach (Rule rule in _rules)
             {
+                double[] at = null;
+
                 if (rule.Class == "AcDistanceConstraint" && rule.Variable != null)
                 {
                     rule.Dimension = rule.Dimension ?? new Dimension(_rules.IndexOf(rule), rule.Variable.Name);
-                    double[] at = Point(rule.Links[0], start);
+                    at = Point(rule.Links[0], start);
+                }
+                else if (IsAngle(rule) && rule.Variable != null)
+                {
+                    at = Tip(rule, SecondStands(rule), start);
+                }
+
+                if (at != null)
+                {
                     found[rule.Variable.Name] = new GeoPoint3(at[0], at[1], 0.0);
                 }
             }
 
             return found;
+        }
+
+        /// <summary>Whether the base point of the angle of a variable's name is to stand on its second arm, as <see cref="SecondStands(Rule)"/> says.</summary>
+        internal bool SecondStands(string variable) =>
+            _rules.Exists(rule =>
+                IsAngle(rule)
+                && string.Equals(rule.Variable?.Name, variable, StringComparison.OrdinalIgnoreCase)
+                && SecondStands(rule)
+            );
+
+        // Whether the second arm of an angle stands and the first turns: a level, upright or fix constraint holds the second's
+        // line and none the first's. AutoCAD 2021 set an angle picked from (60, 30) to a level line by turning the first.
+        private bool SecondStands(Rule rule)
+        {
+            bool Held(int arm)
+            {
+                Node line = rule.Class == "Ac3PointAngleConstraint" ? rule.Links[arm + 1].Owner : rule.Links[arm];
+                return _rules.Exists(r =>
+                    (
+                        r.Class == "AcHorizontalConstraint"
+                        || r.Class == "AcVerticalConstraint"
+                        || r.Class == "AcFixedConstraint"
+                    ) && r.Links.Contains(line)
+                );
+            }
+
+            return Held(1) && !Held(0);
         }
 
         private void Read(DxfItem network)
@@ -1437,10 +1475,31 @@ namespace GeometryHelper.Dxf
             }
 
             int near = moved.At + (Far(rule, moved, start) == 0 ? 2 : 0);
-            Keep(near);
-            Keep(near + 1);
             double[] direction = Direction(moved, start);
             double size = Norm(direction);
+            double[] corner = Crossing(rule, start);
+            double[] end = { start[near], start[near + 1] };
+
+            if (Length(end, corner) <= Moved)
+            {
+                Keep(near);
+                Keep(near + 1);
+            }
+            else
+            {
+                // Lines that do not end at the vertex are turned about it, each end as far from it on the same side: AutoCAD
+                // 2021 took a line from (20, 10) to (60, 30) at 90 degrees from (0, 22.361) up.
+                double along = Dot(Minus(end, corner), direction) / size;
+
+                for (int k = 0; k < 2; k++)
+                {
+                    int axis = k;
+                    held.Add(x =>
+                        x[near + axis] - corner[axis] - along * Direction(moved, x)[axis] / Norm(Direction(moved, x))
+                    );
+                }
+            }
+
             held.Add(x => Norm(Direction(moved, x)) - size);
             return held;
         }

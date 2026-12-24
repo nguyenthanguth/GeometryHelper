@@ -6,11 +6,13 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances between two points, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them.
+**NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances between two points, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them. An angle turns its second line about where the two cross, or its first where the second is held level, upright or fixed, as AutoCAD 2021 turns it.
 
 **NEW.** An angular constraint parameter takes a value set, in radians: a list, a range or steps. AutoCAD 2021 lists and snaps to it.
 
-**FIXED.** A piece of an exploded dynamic block, and any copy of its entity, is tagged with its own handle, as AutoCAD 2021 tags it: after `Purge`, AutoCAD's AUDIT found "XData Handle Unknown" on each.
+**FIXED.** An angular constraint parameter on two lines that do not end where they cross is set about that point, as AutoCAD 2021 sets it: the library turned the line about its own end and drew it elsewhere.
+
+**FIXED.** A piece of an exploded dynamic block, and any copy of its entity in another block, is tagged with its own handle, as AutoCAD 2021 tags it: after `Purge`, AutoCAD's AUDIT found "XData Handle Unknown" on each.
 
 **FIXED.** A layer copied or inserted from a newer drawing into a DWG of AutoCAD 2000 keeps its true colour and colour book, as AutoCAD 2021's -INSERT keeps it: a layer WALL of 10,120,130 came as the index 136.
 

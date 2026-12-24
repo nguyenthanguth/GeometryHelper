@@ -1782,8 +1782,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Changes a dimensional constraint of the block that is no constraint parameter, as DIMCONSTRAINT made it: its name,
         /// description and value or expression, as AutoCAD's Parameters Manager does. The geometry is moved as the constraints
-        /// say, the block's constraint parameters with it. Its DIMENSION keeps the points it was drawn at, the caller's to
-        /// draw again.
+        /// say, the block's constraint parameters with it: a distance keeps its first point, an angle its first line, the second
+        /// turned about where they cross, or the second line where that one is held level, upright or fixed and the first is
+        /// not. Its DIMENSION keeps the points it was drawn at, the caller's to draw again.
         /// </summary>
         /// <param name="name">The constraint's name, as <c>d1</c>.</param>
         /// <param name="newName">Its name from now on.</param>
@@ -6441,7 +6442,7 @@ namespace GeometryHelper.Dxf
             entity.Bind(_file.Adopt(space, entity.Item));
             DxfDBObject.WriteCopiedContexts(entity.Item, carried, origin);
             entity.Appended(madeInCode);
-            TagItself(entity);
+            TagItself(entity, origin);
 
             // A block given an attribute definition says so (flag 2 of its BLOCK), as AutoCAD 2021 marks one, model space too,
             // the definition constant or not, and keeps the mark when the definition goes: without it AutoCAD takes no value
@@ -6462,8 +6463,9 @@ namespace GeometryHelper.Dxf
 
         // The tag of an entity of a dynamic block names the entity itself (its 1005), as AutoCAD translates it in a copy: one
         // still naming the original dangles once PURGE erases the original's block, and AUDIT says "XData Handle Unknown". A
-        // null one, an attribute definition's, names nothing and stays.
-        private static void TagItself(DxfEntity entity)
+        // null one, an attribute definition's, names nothing and stays. A copy within the original's block stays too: by it
+        // the block's next writing as a dynamic block tells the copy and gives it a number of its own.
+        private void TagItself(DxfEntity entity, DxfFile origin)
         {
             IReadOnlyList<DxfTypedValue> tag = entity.GetXDataForApplication("AcDbBlockRepETag");
 
@@ -6478,7 +6480,14 @@ namespace GeometryHelper.Dxf
 
             entity.XData = tag.Select(g => g.TypeCode == 1005 ? new DxfTypedValue(1005, entity.Handle) : g).ToArray();
 
-            bool Stale(string named, string own) => named != "0" && !DxfDatabase.SameHandle(named, own);
+            bool Stale(string named, string own) =>
+                named != "0"
+                && !DxfDatabase.SameHandle(named, own)
+                && !(
+                    origin == _file
+                    && _file.Database.EntityByHandle(named)?.Owner is DxfDBObject of
+                    && DxfDatabase.SameHandle(of.Handle, Handle)
+                );
         }
 
         internal static bool NamesBlockEntity(string type) =>

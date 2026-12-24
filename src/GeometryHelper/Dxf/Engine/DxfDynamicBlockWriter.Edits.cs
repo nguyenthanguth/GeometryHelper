@@ -163,12 +163,20 @@ namespace GeometryHelper.Dxf
                     type = DxfConstraintParameterType.Angular;
                     var corner = DefinedAt(drawn, 15);
                     var on = tied.Select(sheet.Reference).ToArray();
+
+                    if (DxfBlockConstraints.Of(block).SecondStands(target.Name))
+                    {
+                        (on[1], on[2]) = (on[2], on[1]);
+                    }
+
                     measure = Measured(block, type, on, corner.DistanceTo(DefinedAt(drawn, 10)));
+                    Turn(measure, target);
                     break;
                 case "AcAngleConstraint":
                     type = DxfConstraintParameterType.Angular;
                     Spot line = Resolve(block, sheet.Reference(tied[0]), "name");
-                    measure = Between2Lines(drawn, target, line.At, line.To);
+                    bool stands = DxfBlockConstraints.Of(block).SecondStands(target.Name);
+                    measure = Between2Lines(drawn, target, line.At, line.To, stands);
                     break;
                 default:
                     throw new NotSupportedException(
@@ -198,6 +206,30 @@ namespace GeometryHelper.Dxf
             );
             dimension.Erase();
             return ConstraintParameters(block).Find(p => p.Handle == made.Handle);
+        }
+
+        // An angle of three points measured counterclockwise from the base point's arm, turned the other way about where
+        // the constraint holds it so: its arc between the arms clockwise, as AutoCAD 2021 draws a pick made clockwise.
+        private static void Turn(Measure measure, DxfConstraintSheet.Variable variable)
+        {
+            if (Math.Abs(measure.Value - variable.Number) <= 1E-6)
+            {
+                return;
+            }
+
+            if (Math.Abs(360.0 - measure.Value - variable.Number) > 1E-6)
+            {
+                throw new NotSupportedException(
+                    "The dimensional constraint " + variable.Name + " is an angle its points do not stand at."
+                );
+            }
+
+            measure.Value = variable.Number;
+            measure.Arc = new GeoPoint3(
+                2.0 * measure.Vertex.X - measure.Arc.X,
+                2.0 * measure.Vertex.Y - measure.Arc.Y,
+                0.0
+            );
         }
 
         // A distance's measure from its two points and where its dimension line stands.
@@ -250,12 +282,14 @@ namespace GeometryHelper.Dxf
         // An angle of two lines, from the DIMENSION that draws it: its lines from 13 to 14 and from 15 to 10, its arc through
         // 16. The vertex is where the lines cross; each arm is the way along its line that leaves the arc between them, its
         // point the line's end farther that way. The base point is on the constraint's first line, given by its ends, as
-        // AutoCAD 2021 turns the second line of such a constraint at another value.
+        // AutoCAD 2021 turns the second line of such a constraint at another value; on the second where that one is held and
+        // the first is not (secondStands).
         private static Measure Between2Lines(
             DxfItem dimension,
             DxfConstraintSheet.Variable variable,
             GeoPoint2 from,
-            GeoPoint2 to
+            GeoPoint2 to,
+            bool secondStands
         )
         {
             GeoPoint3 a = DefinedAt(dimension, 13),
@@ -298,14 +332,16 @@ namespace GeometryHelper.Dxf
                         )
                     )
                     {
+                        GeoPoint3 kept = secondStands ? second : first,
+                            turned = secondStands ? first : second;
                         return new Measure
                         {
-                            Base = first,
-                            End = second,
+                            Base = kept,
+                            End = turned,
                             Vertex = vertex,
                             Arc = new GeoPoint3(arc.X, arc.Y, 0.0),
                             Value = variable.Number,
-                            Way = new GeoVector3(vertex.Y - second.Y, second.X - vertex.X, 0.0),
+                            Way = new GeoVector3(vertex.Y - turned.Y, turned.X - vertex.X, 0.0),
                         };
                     }
                 }

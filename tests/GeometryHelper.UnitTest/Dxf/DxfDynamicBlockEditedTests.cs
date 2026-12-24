@@ -17,12 +17,12 @@ namespace GeometryHelper.UnitTest.Dxf
     /// </summary>
     public class DxfDynamicBlockEditedTests
     {
-        private static DxfDatabase Fixture()
+        private static DxfDatabase Fixture(string name = "dimensional")
         {
             System.Reflection.Assembly assembly = typeof(DxfDynamicBlockEditedTests).Assembly;
             string found = assembly
                 .GetManifestResourceNames()
-                .Single(n => n.EndsWith(".Dxf.Data.Constraints.dimensional.dxf.gz", StringComparison.Ordinal));
+                .Single(n => n.EndsWith(".Dxf.Data.Constraints." + name + ".dxf.gz", StringComparison.Ordinal));
 
             using (Stream packed = assembly.GetManifestResourceStream(found))
             using (var unpack = new GZipStream(packed, CompressionMode.Decompress))
@@ -335,6 +335,86 @@ namespace GeometryHelper.UnitTest.Dxf
             var after = new MemoryStream();
             db.Save(after);
             Assert.Equal(before.ToArray(), after.ToArray());
+        }
+
+        // The blocks of angles.dxf.gz, each of two lines and ang1 between them, and what AutoCAD 2021 made of the lines when
+        // -PARAMETERS set ang1 to 90: G2 lines along x and to (60, 30), the second picked first; G3 lines that do not meet;
+        // G7 and G8 two skew lines picked one way and the other; T2 an angle of three points picked clockwise.
+        public static TheoryData<string, double[], double[]> AnglesAtNinety =>
+            new TheoryData<string, double[], double[]>
+            {
+                { "G2", new[] { 0.0, 0, 80, 0 }, new[] { 0.0, 0, 0, 67.08203932 } },
+                { "G3", new[] { 20.0, 0, 80, 0 }, new[] { 0, 22.36067977, 0, 67.08203932 } },
+                { "G7", new[] { 0.0, 0, 80, 20 }, new[] { 0, 0, -18.94263787, 75.77055147 } },
+                { "G8", new[] { 0.0, 0, 50, 60 }, new[] { 0, 0, 63.34914959, -52.79095799 } },
+                { "T2", new[] { 100.0, 0, 140, 50 }, new[] { 100, 0, 148.29406872, -38.63525497 } },
+            };
+
+        private static void AssertLines(DxfBlockTableRecord block, params double[][] expected)
+        {
+            foreach (double[] e in expected)
+            {
+                Assert.Contains(Lines(block), l =>
+                    Math.Abs(l.StartPoint.X - e[0]) < 1E-6
+                    && Math.Abs(l.StartPoint.Y - e[1]) < 1E-6
+                    && Math.Abs(l.EndPoint.X - e[2]) < 1E-6
+                    && Math.Abs(l.EndPoint.Y - e[3]) < 1E-6
+                );
+            }
+        }
+
+        [Theory]
+        [MemberData(nameof(AnglesAtNinety))]
+        public void AConvertedAngle_IsSetAsAutoCadSetsIt(string name, double[] first, double[] second)
+        {
+            DxfDatabase db = Fixture("angles");
+            DxfBlockTableRecord block = db.BlockTable[name];
+
+            block.ConvertDimensionalConstraint("ang1");
+
+            DxfBlockReference insert = Place(db, block);
+            double drawn = (double)Property(insert, "ang1").Value;
+            Assert.InRange(drawn, 0.0, Math.PI);
+            Property(insert, "ang1").Value = Math.PI / 2;
+            AssertLines(db.BlockTable[insert.Name], first, second);
+        }
+
+        [Theory]
+        [MemberData(nameof(AnglesAtNinety))]
+        public void ADimensionalAngleSet_TurnsTheLineAutoCadTurns(string name, double[] first, double[] second)
+        {
+            DxfDatabase db = Fixture("angles");
+            DxfBlockTableRecord block = db.BlockTable[name];
+
+            block.SetDimensionalConstraint("ang1", "ang1", null, "90");
+
+            AssertLines(block, first, second);
+        }
+
+        [Fact]
+        public void APieceCopiedWithinItsDynamicBlock_IsGivenATagOfItsOwn()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "D" };
+            db.BlockTable.Add(block);
+            var line = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            block.AppendEntity(line);
+            block.AddLinearParameter("L1", "", new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0), -10, null);
+
+            var copy = (DxfLine)line.Clone();
+            block.AppendEntity(copy);
+            block.AddLinearParameter("L2", "", new GeoPoint3(0, 0, 0), new GeoPoint3(0, 50, 0), -10, null);
+
+            List<string> tags = block
+                .Select(e => e.GetXDataForApplication("AcDbBlockRepETag").Single(g => g.TypeCode == 1071).Value)
+                .ToList();
+            Assert.Equal(tags.Count, tags.Distinct().Count());
+            Assert.All(block, e =>
+                Assert.Equal(
+                    e.Handle,
+                    e.GetXDataForApplication("AcDbBlockRepETag").Single(g => g.TypeCode == 1005).Value
+                )
+            );
         }
 
         private const double Degree = Math.PI / 180.0;
