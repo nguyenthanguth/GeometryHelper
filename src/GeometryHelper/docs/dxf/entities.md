@@ -382,7 +382,7 @@ one body is read for at most five million control points and its loops walked in
 face its own edges do not lie on (`face`), is told in `Skipped`.
 
 For 63 shapes drawn by AutoCAD 2021 at ISOLINES 8, and 48 more, cut, holed, rounded and shelled, at 1, 2, 4, 8, 12 and 30,
-saved as DXF of R2000 to R2018 (and, the solids and regions, as DWG, which the library reads no surfaces from yet), the
+saved as DXF of R2000 to R2018 (and, the solids and regions, as DWG), the
 isolines are those AutoCAD keeps in its DWG of R2018, with these exceptions:
 
 - The data of R2000 gives an extruded or a turned spline no spline surface: its isolines are told in `Skipped` as
@@ -396,6 +396,13 @@ isolines are those AutoCAD keeps in its DWG of R2018, with these exceptions:
 - The box of a face on a spline is that of the control points of what its cut leaves of its surface, as AutoCAD's is to within
   0.04 in the data of R2018 and 0.17 in that of R2007, whose splines are approximated. AutoCAD bounds a torus cut in two by
   the whole torus; the library by what is left. The box of a spring stops up to 1.4 short of AutoCAD's.
+
+### Surfaces
+
+The seven surfaces (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE) have
+no class of their own: each is a `DxfUnknownEntity` with its groups, read from a DXF and from a DWG alike (see
+[DWG](dwg.md#surfaces)). `TransformBy` moves, turns, mirrors and scales alike along the axes a SURFACE, a PLANESURFACE and a
+NURBSURFACE; the other four throw `NotSupportedException` for any transformation but the identity.
 
 ### What it costs
 

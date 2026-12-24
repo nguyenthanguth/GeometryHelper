@@ -174,6 +174,7 @@ namespace GeometryHelper.Dwg
                 out DxfColor currentColor,
                 out HashSet<ulong> skippedHandles,
                 out List<DwgRawObject> rawObjects,
+                out IReadOnlyDictionary<string, int> brokenObjects,
                 options?.SupportFolders,
                 steps,
                 stop
@@ -186,6 +187,7 @@ namespace GeometryHelper.Dwg
             database.File.CurrentTrueColor = currentColor;
             database.File.SetSkippedHandles(skippedHandles);
             database.File.RawObjects = rawObjects;
+            database.File.BrokenObjects = brokenObjects;
             steps?.Done();
             return database;
         }
@@ -201,7 +203,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, out _, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, supportFolders, progress, stop);
 
         private static byte[] ToDxfBuffer(
             byte[] file,
@@ -209,6 +211,7 @@ namespace GeometryHelper.Dwg
             out DxfColor currentColor,
             out HashSet<ulong> skippedHandles,
             out List<DwgRawObject> rawObjects,
+            out IReadOnlyDictionary<string, int> brokenObjects,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
@@ -222,6 +225,7 @@ namespace GeometryHelper.Dwg
                     out currentColor,
                     out skippedHandles,
                     out rawObjects,
+                    out brokenObjects,
                     supportFolders,
                     progress,
                     stop
@@ -290,12 +294,14 @@ namespace GeometryHelper.Dwg
                 out DxfColor currentColor,
                 out HashSet<ulong> skippedHandles,
                 out List<DwgRawObject> rawObjects,
+                out IReadOnlyDictionary<string, int> brokenObjects,
                 options?.SupportFolders
             );
             DxfDatabase database = DxfDatabase.Open(dxf, length);
             database.File.CurrentTrueColor = currentColor;
             database.File.SetSkippedHandles(skippedHandles);
             database.File.RawObjects = rawObjects;
+            database.File.BrokenObjects = brokenObjects;
             return database;
         }
 

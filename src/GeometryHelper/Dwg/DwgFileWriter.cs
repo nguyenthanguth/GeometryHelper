@@ -372,6 +372,13 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private static readonly string[][] ClassesOfExtensions =
         {
+            new[] { "SURFACE", "AcDbSurface", "ObjectDBX Classes", "4095", "1", "0" },
+            new[] { "PLANESURFACE", "AcDbPlaneSurface", "ObjectDBX Classes", "4095", "1", "0" },
+            new[] { "NURBSURFACE", "AcDbNurbSurface", "ObjectDBX Classes", "0", "1", "0" },
+            new[] { "EXTRUDEDSURFACE", "AcDbExtrudedSurface", "ObjectDBX Classes", "0", "1", "0" },
+            new[] { "REVOLVEDSURFACE", "AcDbRevolvedSurface", "ObjectDBX Classes", "0", "1", "0" },
+            new[] { "LOFTEDSURFACE", "AcDbLoftedSurface", "ObjectDBX Classes", "0", "1", "0" },
+            new[] { "SWEPTSURFACE", "AcDbSweptSurface", "ObjectDBX Classes", "0", "1", "0" },
             new[] { "MULTILEADER", "AcDbMLeader", "ACDB_MLEADER_CLASS", "1025", "1", "0" },
             new[] { "ARC_DIMENSION", "AcDbArcDimension", "ObjectDBX Classes", "1025", "1", "0" },
             new[] { "LARGE_RADIAL_DIMENSION", "AcDbRadialDimensionLarge", "ObjectDBX Classes", "1025", "1", "0" },
@@ -1930,6 +1937,7 @@ namespace GeometryHelper.Dwg
                 record.Type == "REGION"
                 || record.Type == "3DSOLID"
                 || record.Type == "BODY"
+                || DwgObjectWriter.IsSurface(record.Type)
                 || record.Raw?.Entity != null
             );
 

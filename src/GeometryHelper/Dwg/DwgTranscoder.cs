@@ -269,6 +269,7 @@ namespace GeometryHelper.Dwg
                 catch (Exception fault) when (IsBrokenObject(fault))
                 {
                     broken++;
+                    CountBroken(reader.NameAt(entry.Value));
                     firstFault = firstFault ?? FaultOf(entry.Key, fault);
                 }
             }
@@ -333,9 +334,12 @@ namespace GeometryHelper.Dwg
                         }
                         catch (Exception fault) when (IsBrokenObject(fault))
                         {
+                            string name = reader.NameAt(map[i].Value);
+
                             lock (gate)
                             {
                                 broken++;
+                                CountBroken(name);
 
                                 if (i < firstBroken)
                                 {
@@ -403,6 +407,36 @@ namespace GeometryHelper.Dwg
         /// <summary>The number of objects left out because they were broken.</summary>
         private int Broken { get; }
 
+        // How many of the broken objects are of each type, by name in ordinal order; empty where none is broken.
+        private readonly SortedDictionary<string, int> _brokenTypes = new SortedDictionary<string, int>(
+            StringComparer.Ordinal
+        );
+
+        private void CountBroken(string name)
+        {
+            _brokenTypes.TryGetValue(name, out int count);
+            _brokenTypes[name] = count + 1;
+        }
+
+        // An entity no block of the drawing owns stands nowhere, read or not: its handles are broken.
+        private void CountUnplaced()
+        {
+            foreach (DwgObject one in _objects)
+            {
+                if (!one.IsEntity || _written.Contains(one.Handle))
+                {
+                    continue;
+                }
+
+                if (one.Decoded || (one.EntityMode == 0 && IsNoOwner(Find(one.Owner))))
+                {
+                    CountBroken(one.Name);
+                }
+            }
+        }
+
+        private static bool IsNoOwner(DwgObject owner) => owner == null || (owner.BlockBody == null && !owner.IsEntity);
+
         /// <summary>
         /// The DXF of the DWG in <paramref name="file"/>, as bytes in the drawing's code page. Throws
         /// <see cref="FormatException"/> for a file that is not a DWG or is broken where nothing can be read past it, and
@@ -442,6 +476,7 @@ namespace GeometryHelper.Dwg
                     stop,
                     out currentColor,
                     out _,
+                    out _,
                     out _
                 )
                 .ToArray();
@@ -459,7 +494,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, out _, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, supportFolders, progress, stop);
 
         /// <summary>
         /// The DXF of the DWG in <paramref name="file"/> as <see cref="ToDxfBuffer(byte[], out int, IList{string}, ProgressSteps, CancellationToken)"/>
@@ -473,6 +508,7 @@ namespace GeometryHelper.Dwg
             out Dxf.DxfColor currentColor,
             out HashSet<ulong> skippedHandles,
             out List<DwgRawObject> rawObjects,
+            out IReadOnlyDictionary<string, int> brokenObjects,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
@@ -486,7 +522,8 @@ namespace GeometryHelper.Dwg
                     stop,
                     out currentColor,
                     out skippedHandles,
-                    out rawObjects
+                    out rawObjects,
+                    out brokenObjects
                 )
                 .Take(out length);
         }
@@ -499,7 +536,9 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => Transcode(container, supportFolders, progress, stop, out _, out skippedHandles, out _).Take(out length);
+        ) =>
+            Transcode(container, supportFolders, progress, stop, out _, out skippedHandles, out _, out _)
+                .Take(out length);
 
         /// <summary>
         /// The DXF of the DWG whose parts <paramref name="container"/> holds, as
@@ -510,7 +549,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => Transcode(container, supportFolders, progress, stop, out _, out _, out _).ToArray();
+        ) => Transcode(container, supportFolders, progress, stop, out _, out _, out _, out _).ToArray();
 
         private static DwgDxfWriter Transcode(
             DwgContainer container,
@@ -519,7 +558,8 @@ namespace GeometryHelper.Dwg
             CancellationToken stop,
             out Dxf.DxfColor currentColor,
             out HashSet<ulong> skippedHandles,
-            out List<DwgRawObject> rawObjects
+            out List<DwgRawObject> rawObjects,
+            out IReadOnlyDictionary<string, int> brokenObjects
         )
         {
             var transcoder = new DwgTranscoder(container, progress, stop) { _supportFolders = supportFolders };
@@ -532,9 +572,11 @@ namespace GeometryHelper.Dwg
             transcoder.WriteDataStore();
             transcoder.WriteThumbnail();
             transcoder._dxf.Write(0, "EOF");
+            transcoder.CountUnplaced();
             transcoder.LogSummary();
             skippedHandles = transcoder.SkippedHandles();
             rawObjects = transcoder.RawObjects();
+            brokenObjects = transcoder._brokenTypes;
             progress?.Report(1.0);
             currentColor = transcoder.CurrentTrueColor();
             return transcoder._dxf;
@@ -2050,18 +2092,10 @@ namespace GeometryHelper.Dwg
         private void WriteBinary(int sizeCode, byte[] bytes)
         {
             _dxf.Write(sizeCode, bytes.Length);
-            var hex = new StringBuilder(254);
 
             for (int at = 0; at < bytes.Length; at += 127)
             {
-                hex.Clear();
-
-                for (int i = at; i < Math.Min(at + 127, bytes.Length); i++)
-                {
-                    hex.Append(bytes[i].ToString("X2", CultureInfo.InvariantCulture));
-                }
-
-                _dxf.Write(310, hex.ToString());
+                _dxf.WriteHex(310, bytes, at, Math.Min(127, bytes.Length - at));
             }
         }
 

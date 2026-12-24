@@ -56,7 +56,7 @@ each.
 | Classes | every class of the file |
 | Tables | VPORT, LTYPE, LAYER, STYLE, VIEW, UCS, APPID, DIMSTYLE, BLOCK_RECORD |
 | Blocks | every block with its entities; the layouts as `*Paper_Space`, `*Paper_Space0` and on, with their viewports |
-| Entities | LINE, POINT, CIRCLE, ARC, ELLIPSE, SPLINE, RAY, XLINE, LWPOLYLINE, POLYLINE (2D, 3D, polygon mesh, polyface mesh) with its vertices, TEXT, MTEXT, ATTDEF, INSERT, alone or as an array, with its ATTRIBs (of several lines too), SOLID, TRACE, 3DFACE, SHAPE (see below), DIMENSION (linear, aligned, angular by two lines or three points, radius, diameter, ordinate), ARC_DIMENSION, LARGE_RADIAL_DIMENSION, VIEWPORT, HATCH (every boundary kind, pattern, solid fill, gradient), LEADER, MULTILEADER, TOLERANCE, MLINE, OLE2FRAME, IMAGE, WIPEOUT, REGION, 3DSOLID and BODY (see below), ACAD_TABLE |
+| Entities | LINE, POINT, CIRCLE, ARC, ELLIPSE, SPLINE, RAY, XLINE, LWPOLYLINE, POLYLINE (2D, 3D, polygon mesh, polyface mesh) with its vertices, TEXT, MTEXT, ATTDEF, INSERT, alone or as an array, with its ATTRIBs (of several lines too), SOLID, TRACE, 3DFACE, SHAPE (see below), DIMENSION (linear, aligned, angular by two lines or three points, radius, diameter, ordinate), ARC_DIMENSION, LARGE_RADIAL_DIMENSION, VIEWPORT, HATCH (every boundary kind, pattern, solid fill, gradient), LEADER, MULTILEADER, TOLERANCE, MLINE, OLE2FRAME, IMAGE, WIPEOUT, REGION, 3DSOLID and BODY (see below), SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE and SWEPTSURFACE (see below), ACAD_TABLE |
 | Objects | DICTIONARY, XRECORD, LAYOUT, GROUP, MLINESTYLE, MLEADERSTYLE, IMAGEDEF, IMAGEDEF_REACTOR, DBCOLOR, TABLESTYLE, MATERIAL, VISUALSTYLE, the detail and section view styles (ACDBDETAILVIEWSTYLE, ACDBSECTIONVIEWSTYLE), the manager of the persistent names of subentities beside solids (ACDBASSOCPERSSUBENTMANAGER), the fields and the draw order (FIELD, FIELDLIST, SORTENTSTABLE), the link of a table to data (DATALINK), the cell styles a table style of AutoCAD 2000 to 2007 keeps for a round trip (CELLSTYLEMAP), the data of a dynamic block (the evaluation graph ACAD_EVALUATION_GRAPH with the linear, visibility, flip, rotation, XY, polar, point, base point, lookup and alignment parameters, their grips, the stretch, polar stretch, move, scale, rotate, flip, array and lookup actions and the components of the grip locations, written BLOCKLINEARPARAMETER, BLOCKSTRETCHACTION and so on; ACDB_BLOCKREPRESENTATION_DATA, ACDB_DYNAMICBLOCKPURGEPREVENTER_VERSION, and the block properties table with its grip, the user and the constraint parameters, the proxy node and the associative network of variables, dependencies and groups of constraints, written ACDBASSOCNETWORK, ACDBASSOCVARIABLE and so on), and the small objects a new drawing holds (ACDBDICTIONARYWDFLT, DICTIONARYVAR, ACDBPLACEHOLDER, SCALE) |
 | Of each | layer, linetype, colour (from AutoCAD 2004 with its true colour and transparency, and a colour of a book with its name), linetype scale, visibility, lineweight, plot style (`ByLayer`, `ByBlock`, `ByDictionaryDefault`, or named handle), owner, reactors, extension dictionary, extended data, and the proxy graphics where AutoCAD saved them |
 | Preview | the picture of the file's preview, where it holds one, as the section `THUMBNAILIMAGE` of the DXF, last: a bitmap of Windows without its file header (`DxfDatabase.ThumbnailBitmap` gives its bytes), or a PNG file |
@@ -293,6 +293,23 @@ of AutoCAD 2010 with 17 bitmaps pasted (frames of 0.4 to 6 MB each) gives 17 fra
 The extended data AutoCAD keeps beside the object (OLEBEGIN to OLEEND) is read and written as that of any entity. The
 OLEFRAME of AutoCAD R13 (type 0x2B, an object of OLE 1) is still left out.
 
+## Surfaces
+
+The seven surfaces (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE)
+are read from a DWG of AutoCAD 2000 to 2018 with the groups AutoCAD's own DXF of the drawing has: the ACIS data, the U
+and V isolines, and the groups of the class (the profile, the path and the guides with their bits, the matrices, the draft,
+twist and scale, the four points of a NURBS surface). The drawings checked hold 20 surfaces of every kind and 10 of the
+sweep and loft options. A surface whose ACIS data have no form in DXF is kept as the file holds it (see below): the two
+lofts of draft angles and guides of a DWG of AutoCAD 2010, which hold `cl_loft_spl_sur`, and a circle swept along a
+helix in one.
+
+They are written to a DWG, from a DWG or a DXF. The ACIS data are converted as those of a solid are, so a surface the
+version cannot hold is left out and named in `leftOut`. Of the 20 surfaces of a drawing of AutoCAD 2010, AutoCAD 2000
+takes 16 (not the two lofts, the revolved spline and one sweep), 2004 and 2007 take 17 (not the two lofts and a sweep),
+and 2010 to 2018 take all; of the drawing of AutoCAD 2018, 2010 leaves out the tapered extrusion, whose taper AutoCAD 2010
+writes as another surface. Each drawing written opens in AutoCAD 2021, `AUDIT` finds 0 errors, and each surface has the
+area and extents it has in the drawing read, to a millionth. A surface without its associativity is written so.
+
 ## Objects of classes not read
 
 An object of a class that is not read, such as the `VLO-VL_U` `vlax-ldata-put` writes or the object of an application that
@@ -308,8 +325,8 @@ owner is left out or gone, where the dictionary that owned it no longer names it
 extension dictionary with it), and where it holds an object that is not written by a hard handle: the history of a solid
 goes so where its evaluation graph is not written.
 
-An entity of a class that is not read, such as a surface (PLANESURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE,
-LOFTEDSURFACE, SWEPTSURFACE, SURFACE, NURBSURFACE), a MESH, a HELIX, a LIGHT or a section plane, is kept the same way: with
+An entity of a class that is not read, such as a MESH, a HELIX, a LIGHT or a section plane, and a surface whose ACIS data
+have no form in DXF, is kept the same way: with
 its layer, linetype, colour, material, plot style, proxy graphics and SAB data, in the block that owns it, where it stood
 among the other entities. It is written in the version read, and one of R2013 or R2018 in either. It is no part of the
 drawing in the memory: it is not drawn, selected or erased. A layer, linetype or material renamed stays its own. What a kept entity or
@@ -326,6 +343,9 @@ changed, holds none of those of the dynamic block.
 
 Every entity that is not read is named where the drawing is saved without it, with its count: in `leftOut` of the DWG
 writer, and in what `Save` tells for a DXF, which holds none of them (a Warn line where no version is given).
+`DxfDatabase.UnreadEntityCounts` gives them by class at any time, and `DxfDatabase.BrokenObjects` the objects of the DWG
+that were broken (`LINE 1` for a line whose data do not match its check sum), which no save holds: `leftOut` of the DWG
+writer and a save in a version name them too.
 
 Not kept are the proxy objects of AutoCAD's own type, an object whose data lie in the data store of
 R2013, and the indexes of layers and of space (LAYER_INDEX, SPATIAL_INDEX), which AutoCAD makes again. A save to DXF does
@@ -339,7 +359,7 @@ A type that is not read is left out, with what it owns, and counted: one Debug l
 call.
 
 - Entities: a REGION, 3DSOLID or BODY of AutoCAD 2004 to 2010 whose SAB holds a record or subtype the grammars do not
-  know (see above), proxies, the surfaces (EXTRUDEDSURFACE, REVOLVEDSURFACE and the others), and every
+  know (see above), proxies, and every
   entity of a class the list above does not name. No drawing on the machine the reader was checked on holds a proxy
   (AutoCAD 2021's own 113 sample drawings do not), and so it is neither read nor written until a drawing of AutoCAD's own
   shows how it lays it out.
@@ -833,8 +853,8 @@ with such a 3DSOLID saved as R2013 says `3DSOLID 1`. Every handle to a record
 left out is written as 0, every dictionary entry naming one is dropped, and the vertices and attributes it owns go
 with it. A record that has no handle (a DXF of AutoCAD 12 has none) cannot be named by the DWG and is left out the same
 way, counted under its type. Left out so far: a REGION, 3DSOLID or BODY
-of a SAT whose records the grammars do not place, and of R2000 one that is not ACIS 4.00 (see below), a SHAPE
-given by its name, and the surfaces. A new drawing of AutoCAD 2018 is written whole: nothing of it is left out.
+or surface of a SAT whose records the grammars do not place, and of R2000 one that is not ACIS 4.00 (see below), and a
+SHAPE given by its name. A new drawing of AutoCAD 2018 is written whole: nothing of it is left out.
 
 The text style of a file of shapes has no name in the DXF read of a DWG, as in AutoCAD's own DXF: the style of a
 reference's file of shapes is stored as `SHAPE|REF`, and AutoCAD refused a DXF that said so (`Invalid textstyle name for

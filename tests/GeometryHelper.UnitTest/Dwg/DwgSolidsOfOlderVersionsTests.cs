@@ -53,6 +53,41 @@ namespace GeometryHelper.UnitTest.Dwg
         private static List<DwgAnswerKey.Record> Entities(byte[] dxf, string type) =>
             DwgAnswerKey.Parse(dxf).Where(r => r.Section == "ENTITIES" && r.Type == type).ToList();
 
+        /// <summary>
+        /// A cylinder and a revolve in part, each mirrored: the cone of each is <c>reversed</c>, which the grammar of a cone did
+        /// not take, so that the solid was left out of the DXF of an R2004 to R2010 DWG.
+        /// </summary>
+        [Theory]
+        [InlineData("mirrored_AC1018", "AC1018")]
+        [InlineData("mirrored_AC1024", "AC1024")]
+        public void AMirroredSolid_IsReadFromItsDwg_AndWrittenBackWithAutoCadsSat(string key, string version)
+        {
+            byte[] read = DwgReader.ToDxf(DwgAnswerKey.Dwg(key));
+            byte[] written = DwgReader.ToDxf(
+                DwgWriter.ToDwg(TextOf(key), version, out IDictionary<string, int> leftOut)
+            );
+
+            Assert.DoesNotContain("3DSOLID", leftOut.Keys);
+
+            List<DwgAnswerKey.Record> autoCad = Entities(DwgAnswerKey.Key(key), "3DSOLID");
+            Assert.Equal(2, autoCad.Count);
+
+            foreach (byte[] ours in new[] { read, written })
+            {
+                List<DwgAnswerKey.Record> solids = Entities(ours, "3DSOLID");
+                Assert.Equal(2, solids.Count);
+
+                for (int i = 0; i < 2; i++)
+                {
+                    // The second line holds the date, which AutoCAD writes anew.
+                    Assert.Equal(
+                        Sat(autoCad[i]).Where((_, line) => line != 1),
+                        Sat(solids[i]).Where((_, line) => line != 1)
+                    );
+                }
+            }
+        }
+
         [Theory]
         [InlineData("acis_AC1018", "AC1018")]
         [InlineData("acis_AC1024", "AC1024")]
