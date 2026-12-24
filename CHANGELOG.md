@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** More of the dynamic blocks real drawings hold are set, as AutoCAD 2021 sets them: a stretch reaches LEADERs, old 2D POLYLINEs, WIPEOUTs, ELLIPSEs and HATCHes; a move takes along the parameters, actions, grips and arrays it lists; a stretch takes the base point of another parameter or of the block, the INSERT following the latter; and a flip stands beside an array of a parameter it holds and beside moves along its line. `AddStretchAction` takes leaders, old 2D polylines, wipeouts, ellipses and hatches too.
+
 **FIXED.** An associative HATCH of a dynamic block follows its boundary objects where a stretch, a move or a constraint reshapes them, as AutoCAD 2021 makes its loops anew: the HATCH kept its old outline while the lines under it moved (a window stretched from 1.398 to 2.098 drew its glass 1.398 wide). Each loop goes with its own objects: a hole whose circle stays is not carried off by a move of the HATCH. A loop the library cannot make anew refuses the value by name.
 
 **FIXED.** An arc of a polyline that a stretch or a polar stretch of a dynamic block holds by one end keeps the height of its middle off its chord, as AutoCAD 2021 draws it and as an ARC did: it kept its bulge, so one 25 high on a chord of 100 stretched to 200 rose 50 where AutoCAD draws 25.

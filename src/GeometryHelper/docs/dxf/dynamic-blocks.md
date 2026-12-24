@@ -79,6 +79,13 @@ name, as AutoCAD 2021 follows no rule found there. A block of a constraint or an
 solve is refused with `NotSupportedException`, nothing written, as the paragraph on constraint parameters after the block
 properties tables below sets out.
 
+A stretch of such a block also reaches a LEADER, an old 2D POLYLINE of straight segments, a WIPEOUT, an ELLIPSE and a
+HATCH: the held vertices of the first three move, an ellipse and a hatch move whole. A move takes along the parameters,
+actions and grips it lists, an array of a carried parameter and the base point parameter's stretch among them; a stretch
+may take the base point of another parameter, whose distance takes up the change (B 100 reads 150 once A takes its start
+50 further), or the block's base point, which the INSERT follows. A flip stands beside an array of a parameter it holds
+and beside a move along its reflection line.
+
 An associative HATCH follows its boundary, as AutoCAD 2021 makes its loops anew: where the actions or the constraints
 reshape what a loop follows, though no action takes the HATCH, the loop is made anew. A SOLID hatch of a rectangle 100
 by 50, a closed polyline or four LINEs, whose left edge is stretched 50 fills 150 by 50. Each loop is looked at by
