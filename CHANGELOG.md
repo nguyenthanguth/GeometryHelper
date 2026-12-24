@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfDatabase.TransformAssociativeArrays` keeps associative arrays through a move, turn, scaling or mirroring as AutoCAD 2021 keeps them: called after `TransformBy`, it scales the spacings, the radius, the start offset and the source objects in place of the INSERT, keeps a path array tied to a path transformed with it, and lets go of one left behind. An array it cannot keep (scaled unevenly, or scaled while another INSERT draws its items) is not among the INSERTs it returns.
+
+**FIXED.** A path array of a drawing before R2013 whose path is erased no longer keeps a parameter naming the dependency that was removed.
+
 **NEW.** More of the dynamic blocks real drawings hold are set, as AutoCAD 2021 sets them: a stretch reaches LEADERs, old 2D POLYLINEs, WIPEOUTs, ELLIPSEs and HATCHes; a move takes along the parameters, actions, grips and arrays it lists; a stretch takes the base point of another parameter or of the block, the INSERT following the latter; and a flip stands beside an array of a parameter it holds and beside moves along its line. `AddStretchAction` takes leaders, old 2D polylines, wipeouts, ellipses and hatches too. Where AutoCAD's drawing follows the order the values were set in, which the INSERT does not tell, the value is refused by name: the angle of a polar parameter beside a move of what it turns, a move of a HATCH without its boundary beside a stretch of either, a leader and its note taken apart or stretched together, and a flip that is on and mirrors the base point of the block without the stretch that takes it, or the other way about.
 
 **FIXED.** An entity the stretch of a dynamic block lists and names no point of moves whole, as AutoCAD 2021 moves it: it stayed where it was. AutoCAD's Block Editor lists a HATCH so where its boundary alone reaches into the frame, and one of a rectangle whose right side was stretched by 30 kept its pattern 30 behind AutoCAD's.

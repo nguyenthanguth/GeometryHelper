@@ -289,11 +289,22 @@ and the blocks of the array list the dependencies as reactors. A rectangular arr
 keeps the curve it had in its parameter and stands as it did. A path array holds its items and its path in the drawing's
 own coordinates, so one that `db.Insert` moves, turns or scales comes as if copied without its path: it is edited where it
 is and no longer follows it, said in `CopyWarnings`; rectangular and polar arrays keep all under any of these. After
-`WblockCloneObjects`, a path array and its path moved by `TransformBy` keep the tie, but AutoCAD does not change the array's
-items until its path is touched. A drawing of R12 takes plain INSERTs, and says so; so do the arrays copied from a
+`WblockCloneObjects`, a path array and its path moved by `TransformBy` keep the tie when
+`db.TransformAssociativeArrays` is called after it (below). A drawing of R12 takes plain INSERTs, and says so; so do the arrays copied from a
 drawing read from a DWG that did not give their records, as one with associative surfaces. Copied into such a drawing, an
 array stays an array: the network made for it and the one kept unread are one in the DWG saved. Within one drawing no
 association is copied: a copy of an array's INSERT places the same block and is a plain INSERT.
+
+`db.TransformAssociativeArrays(entities, transform)`, called once after `TransformBy`, keeps the arrays among the
+entities as AutoCAD 2021's MOVE, ROTATE, SCALE, MIRROR and ALIGN keep them. An array never ends with a scaled INSERT:
+its spacings, radius, start offset and source objects are scaled instead, so that a rectangular array with columns 15 apart scaled by
+2 has columns 30 apart; an item replaced by another object moves with its place and keeps its size, and a spacing
+given by an expression becomes a number. A path array transformed with its path stays tied to it, and one transformed
+without it keeps the curve and no path. It returns the INSERTs it kept. An array scaled unevenly, one scaled while
+another INSERT draws its blocks too, and one with a source object that cannot be scaled are not among them: they are drawn
+as `TransformBy` left them, but their records are those of before, and AutoCAD puts the items back by them at the next
+change of the array or its path. To undo the call, put back the records of before: the inverse transformation does not
+bring back the tie to a path left behind.
 
 The 2D constraints of entities copied together come with them by `db.CloneWithConstraints` (within a drawing too),
 `db.Insert` and `db.BindXref`, as AutoCAD 2021's copies bring them. `WblockCloneObjects` leaves those of the entities
