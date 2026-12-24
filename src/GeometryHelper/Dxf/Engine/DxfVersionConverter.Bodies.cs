@@ -45,6 +45,11 @@ namespace GeometryHelper.Dxf
 
                 foreach (Record record in section.Records)
                 {
+                    if (!record.Dropped && !TurnSurfaceCurves(record))
+                    {
+                        Drop(record, _left);
+                    }
+
                     if (record.Dropped || record.Rebuilt || !Bodies.Contains(record.Type))
                     {
                         continue;
@@ -59,6 +64,51 @@ namespace GeometryHelper.Dxf
             {
                 Keep(written);
             }
+        }
+
+        // The curves an extruded, revolved, lofted or swept surface keeps, in the layout of the target's version; false where
+        // one cannot be given it.
+        private bool TurnSurfaceCurves(Record record)
+        {
+            if (
+                (_source >= 1027) == (_target >= 1027)
+                || (
+                    record.Type != "EXTRUDEDSURFACE"
+                    && record.Type != "REVOLVEDSURFACE"
+                    && record.Type != "LOFTEDSURFACE"
+                    && record.Type != "SWEPTSURFACE"
+                )
+            )
+            {
+                return true;
+            }
+
+            int start = record.Groups.FindIndex(g => g.Code == 100 && g.Value.Trim() == "AcDbSurface");
+
+            if (start < 0)
+            {
+                return true;
+            }
+
+            int end = start;
+
+            while (end < record.Groups.Count && record.Groups[end].Code < 1000 && record.Groups[end].Code != 102)
+            {
+                end++;
+            }
+
+            List<KeyValuePair<int, string>> groups = record
+                .Groups.GetRange(start, end - start)
+                .ConvertAll(g => new KeyValuePair<int, string>(g.Code, g.Value));
+
+            if (!DwgEmbeddedCurve.Retarget(groups, _source >= 1027, _target >= 1027))
+            {
+                return false;
+            }
+
+            record.Groups.RemoveRange(start, end - start);
+            record.Groups.InsertRange(start, groups.ConvertAll(g => new Group(g.Key, g.Value)));
+            return true;
         }
 
         private void Body(

@@ -212,6 +212,21 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// An ACDBPERSSUBENTMANAGER, which the named object dictionary holds as ACAD_PERSUBENTMGR beside solids and surfaces:
+        /// whole numbers to the end of its data, such as 2, 0, 2, 20, 0 and 0, as AutoCAD's DXF gives them. Left out, that
+        /// entry names no object, and AutoCAD's AUDIT of the DXF reports it as permanently erased.
+        /// </summary>
+        private void ReadPersSubentManager()
+        {
+            _object.Add(100, "AcDbPersSubentManager");
+
+            while (_data.Remaining >= 2)
+            {
+                _object.Add(90, _data.BitLong());
+            }
+        }
+
+        /// <summary>
         /// An ACDBASSOCPERSSUBENTMANAGER, which AutoCAD keeps beside solids: whole numbers to the end of its data, among them
         /// the count of the identifiers given out and those identifiers, then a yes or no. AutoCAD's DXF of a drawing it opened
         /// gives them all. In the session that made the solids it gives a count of 0 and no identifiers where the two numbers

@@ -38,7 +38,8 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// The entities of the groups of a class of surface: the code (90, 91 or 92) with the type, 90 with the count of the
-        /// bits, then the bits under 310. Null where one holds fewer bytes than its bits, or lacks the count.
+        /// bits, then the bits under 310. Null where one holds fewer bytes than its bits, or is kept as ACIS text, as a REGION
+        /// is: a loft written without that cross section would be another loft.
         /// </summary>
         private static List<SurfaceEntity> SurfaceEntities(DwgGroups groups)
         {
@@ -49,9 +50,14 @@ namespace GeometryHelper.Dwg
             {
                 int code = all[i].Key;
 
-                if (code < 90 || code > 92 || i + 2 >= all.Count || all[i + 1].Key != 90 || all[i + 2].Key != 310)
+                if (code < 90 || code > 92)
                 {
                     continue;
+                }
+
+                if (i + 2 >= all.Count || all[i + 1].Key != 90 || all[i + 2].Key != 310)
+                {
+                    return null;
                 }
 
                 var entity = new SurfaceEntity

@@ -315,18 +315,23 @@ namespace GeometryHelper.Dxf
             return AcisSpline.FromHomogeneous(degree, knots, Controls(tokens, ref at, points, rational), rational);
         }
 
-        // version, the range of the angle, the center at nought, the two radii at right angles, the rise of a turn, the taper,
-        // the axis. ACIS gives a helix by its numbers alone: a spline of the third degree through its points and tangents
+        // version (from R2010), the range of the angle, the center at nought, the two radii at right angles, the rise of a turn,
+        // the taper, the axis. ACIS gives a helix by its numbers alone: a spline of the third degree through its points and tangents
         // each 5 degrees, off by less than 2E-7 of its radius.
         private static AcisSpline Helix(List<Token> tokens, int at)
         {
+            if (at < tokens.Count && tokens[at].Kind == 'd' && tokens[at].Number > 1.0)
+            {
+                at++;
+            }
+
             var n = new double[13];
-            double from = Number(tokens, at + 2);
-            double to = Number(tokens, at + 4);
+            double from = Number(tokens, at + 1);
+            double to = Number(tokens, at + 3);
 
             for (int i = 0; i < 13; i++)
             {
-                n[i] = Number(tokens, at + 5 + i);
+                n[i] = Number(tokens, at + 4 + i);
             }
 
             double spans = Math.Ceiling((to - from) / (Math.PI / 36.0));
@@ -658,7 +663,8 @@ namespace GeometryHelper.Dxf
                         frame.Read(1);
                         int block = Block(tokens, open, false);
                         AcisSpline whole =
-                            IsWord(tokens, open + 1, "helix_int_cur") ? Helix(tokens, open + 2)
+                            IsWord(tokens, open + 1, "helix_int_cur") || IsWord(tokens, open + 1, "helixintcur")
+                                ? Helix(tokens, open + 2)
                             : block < 0 ? null
                             : SplineCurve(tokens, block);
 

@@ -365,7 +365,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("LOFTEDSURFACE")]
         [InlineData("REVOLVEDSURFACE")]
         [InlineData("SWEPTSURFACE")]
-        public void ASurfaceMadeFromAProfile_IsRefusedByName_AndNothingIsWritten(string kind)
+        public void ASurfaceThatLacksTheGroupsOfItsClass_IsRefusedByName_AndNothingIsWritten(string kind)
         {
             DxfDatabase db = DxfDatabase.Parse(
                 Encoding.UTF8.GetString(DwgAnswerKey.Key("acis_AC1032")).Replace("\n3DSOLID\r", "\n" + kind + "\r")

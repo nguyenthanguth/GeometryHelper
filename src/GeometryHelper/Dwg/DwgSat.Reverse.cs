@@ -365,6 +365,7 @@ namespace GeometryHelper.Dwg
             private readonly int _version;
             private readonly int _sabVersion;
             private int _at;
+            private int _depth;
             private long _last;
 
             public Reader(List<RawToken> raw, int version, int sabVersion)
@@ -612,6 +613,32 @@ namespace GeometryHelper.Dwg
                         return Whole('i');
                     case "L":
                         return Whole('L');
+                    case "LAW":
+                        // The count of the spans of a loft's law and n, then of each span 4 + 2n reals.
+                        if (!Whole('i'))
+                        {
+                            return false;
+                        }
+
+                        long spans = _last;
+
+                        if (!Whole('i') || spans < 0 || _last < 0 || spans + _last > _raw.Count)
+                        {
+                            return false;
+                        }
+
+                        for (long n = spans * (4 + (2 * _last)); n > 0; n--)
+                        {
+                            if (!Number('d'))
+                            {
+                                return false;
+                            }
+                        }
+
+                        return true;
+                    case "bV":
+                        bool directed = Peek == "T";
+                        return Worded("F,T", 'b', false) && (!directed || Triple('V', false));
                     case "oi":
                         return Peek == null || !IsWhole(Peek) || Whole('i');
                     case "ox":
@@ -701,6 +728,8 @@ namespace GeometryHelper.Dwg
                         return true;
                     case "BS3C":
                         return Spline(3);
+                    case "oBS3C":
+                        return (Peek != "nubs" && Peek != "nurbs") || Spline(3);
                     case "BS2C":
                         return Spline(2);
                     case "BS3S":
@@ -791,7 +820,7 @@ namespace GeometryHelper.Dwg
 
             private bool Subtype()
             {
-                if (Peek != "{")
+                if (++_depth > Deepest || Peek != "{")
                 {
                     return false;
                 }
@@ -818,6 +847,7 @@ namespace GeometryHelper.Dwg
 
                 _at++;
                 Result.Add(new Token { Kind = '}' });
+                _depth--;
                 return true;
             }
 
@@ -947,8 +977,8 @@ namespace GeometryHelper.Dwg
 
                 long v = _last;
 
-                // A rational surface may name the direction its weights are in (u or v) after the degrees.
-                if (rational && (Peek == "u" || Peek == "v"))
+                // A rational surface may name the direction its weights are in (u, v or both) after the degrees.
+                if (rational && (Peek == "u" || Peek == "v" || Peek == "both"))
                 {
                     Name(out string _);
                 }
@@ -956,8 +986,8 @@ namespace GeometryHelper.Dwg
                 if (
                     !Worded("0=open,1=closed,2=periodic", 'e', false)
                     || !Worded("0=open,1=closed,2=periodic", 'e', false)
-                    || !Worded("0=none", 'e', false)
-                    || !Worded("0=none", 'e', false)
+                    || !Worded("0=none,1=low,2=high,3=both", 'e', false)
+                    || !Worded("0=none,1=low,2=high,3=both", 'e', false)
                     || !Whole('i')
                 )
                 {
@@ -1057,6 +1087,12 @@ namespace GeometryHelper.Dwg
                 int v = FirstValue(record);
 
                 if (fromAcis4 && !SumToCylinder(record))
+                {
+                    return false;
+                }
+
+                // AutoCAD 2021 refuses a drawing of R2004 or R2007 with a loft closed on itself turned from R2010's records.
+                if (fromForm == 2 && toForm < 2 && record.Exists(t => t.Kind == 'N' && t.Text == "cl_loft_spl_sur"))
                 {
                     return false;
                 }
@@ -1326,8 +1362,9 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// Between the forms of R2004 and R2007: the names of the exact curve and surface and the parametric curve of intersection
         /// change (exactcur, exactsur, parcur, exppc to exact_int_cur, exact_spl_sur, par_int_cur, exp_par_cur), the first and the
-        /// third hold a whole number of nought before what they ended with, and the surface the number 22600 at its head and a
-        /// word that says it is unextended at its tail. False for the others, whose forms are not known.
+        /// third hold a whole number of nought before what they ended with, the surface the number 22600 at its head and a
+        /// word that says it is unextended at its tail, and a helix (helixintcur, helix_int_cur) the axis it rises along and
+        /// the two surfaces and two parameter curves it has none of. False for the others, whose forms are not known.
         /// </summary>
         private static bool Step(List<Token> record, bool up)
         {
@@ -1425,6 +1462,57 @@ namespace GeometryHelper.Dwg
                         }
 
                         break;
+                    case "helixintcur":
+                        if (up)
+                        {
+                            // The range, the center, the radii, the rise of a turn and the taper: the axis runs along the rise.
+                            double[] rise = close < 3 ? null : record[close - 2].Triple;
+                            double length =
+                                rise == null
+                                    ? 0.0
+                                    : Math.Sqrt(rise[0] * rise[0] + rise[1] * rise[1] + rise[2] * rise[2]);
+
+                            // A flat spiral does not say which way its axis points.
+                            if (!(length > 0.0) || double.IsInfinity(length))
+                            {
+                                return false;
+                            }
+
+                            record.Insert(
+                                close++,
+                                new Token
+                                {
+                                    Kind = 'V',
+                                    Triple = new[] { rise[0] / length, rise[1] / length, rise[2] / length },
+                                }
+                            );
+
+                            foreach (string none in NoSides)
+                            {
+                                record.Insert(close++, new Token { Kind = 'N', Text = none });
+                            }
+
+                            break;
+                        }
+
+                        for (int n = NoSides.Length - 1; n >= 0; n--)
+                        {
+                            // A helix that lies on a surface has no form known in R2004.
+                            if (record[--close].Kind != 'N' || record[close].Text != NoSides[n])
+                            {
+                                return false;
+                            }
+
+                            record.RemoveAt(close);
+                        }
+
+                        if (record[close - 1].Kind != 'V')
+                        {
+                            return false;
+                        }
+
+                        record.RemoveAt(close - 1);
+                        break;
                     case "surfintcur":
                     case "int_int_cur":
                         return false;
@@ -1435,6 +1523,9 @@ namespace GeometryHelper.Dwg
 
             return true;
         }
+
+        // What a helix of R2007 on ends with: the surfaces and the parameter curves of an intersection, none of which it has.
+        private static readonly string[] NoSides = { "null_surface", "null_surface", "nullbs", "nullbs" };
 
         /// <summary>The name of a subtype of R2004 in R2007 and later; the name itself where it has no other.</summary>
         private static string Newer(string name)
@@ -1449,6 +1540,8 @@ namespace GeometryHelper.Dwg
                     return "par_int_cur";
                 case "exppc":
                     return "exp_par_cur";
+                case "helixintcur":
+                    return "helix_int_cur";
                 case "cylsur":
                     return "cyl_spl_sur";
                 case "sumsur":
@@ -1473,6 +1566,8 @@ namespace GeometryHelper.Dwg
                     return "parcur";
                 case "exp_par_cur":
                     return "exppc";
+                case "helix_int_cur":
+                    return "helixintcur";
                 case "cyl_spl_sur":
                     return "cylsur";
                 case "sum_spl_sur":
@@ -1516,9 +1611,9 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// Between the forms of R2007 and R2010: the curves of intersection of the exact, interpolated and parametric kinds carry
-        /// the number of their version after their name (22600), and the exact curve two words that say it is unextended before its
-        /// closing brace.
+        /// Between the forms of R2007 and R2010: the curves of intersection of the exact, interpolated and parametric kinds and
+        /// the helices carry the number of their version after their name (22600), which in a helix of R2007 makes AutoCAD 2021
+        /// refuse the file, and the exact curve two words that say it is unextended before its closing brace.
         /// </summary>
         private static bool Numbers(List<Token> record, bool put)
         {
@@ -1570,7 +1665,12 @@ namespace GeometryHelper.Dwg
                     continue;
                 }
 
-                if (name != "exact_int_cur" && name != "int_int_cur" && name != "par_int_cur")
+                if (
+                    name != "exact_int_cur"
+                    && name != "int_int_cur"
+                    && name != "par_int_cur"
+                    && name != "helix_int_cur"
+                )
                 {
                     continue;
                 }

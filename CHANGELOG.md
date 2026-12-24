@@ -14,13 +14,25 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** `RemoveVertexAt`, `AddVertexAt` and `ReverseCurve` of a polyline of a drawing older than R2010 move its vertex identifiers with the vertices: AutoCAD found 3 errors in a constrained polyline of R2000 with a vertex removed.
 
+**NEW.** An EXTRUDEDSURFACE, a REVOLVEDSURFACE, a LOFTEDSURFACE and a SWEPTSURFACE are moved, turned, mirrored and scaled alike by `TransformBy`, and so by everything that goes through it (`GetTransformedCopy`, an INSERT exploded, `Insert` of a drawing at a place, a turn and a scale), with the matrices, the sweep vector or axis and the curves they were made from, as AutoCAD 2021 moves them. They threw `NotSupportedException` for any transformation but the identity, and were left out of an exploded INSERT. One that keeps a curve as ACIS text (a REGION, a 3DFACE, a SOLID or a TRACE it was made from, and a polyline of splines or of 3D points AutoCAD has not yet saved again) is still refused. The height of an associative extrusion, the distance of an offset and the radius of a fillet are scaled with the surface, in a DXF and in a DWG. Saved or copied into a drawing of another version, such a surface has the curves it keeps written as that version writes them (a spline holds more from R2013 on); AutoCAD 2021 gave the same area and extents after `EXPLODE` and a grip edit as after its own SAVEAS.
+
+**FIXED.** A DWG of AutoCAD 2010 reads the surfaces whose ACIS data hold a sweep along a helix, a closed loft, a loft to a point, between guides or with a tangent, or a revolved ellipse: 4 of 11 surfaces of one drawing were not read, and a DXF saved of it held none of them. A closed loft is written to R2010 and later, not to R2007 or before. A sweep of a helix with a twist is still not read of AutoCAD 2004 to 2010.
+
+**FIXED.** A surface made of a helix is written to R2007 and R2004 in the words of those versions, as AutoCAD writes them, and read from them: AutoCAD 2021 refused the whole DWG or DXF (ErrorStatus 53), and `GetWireframe` told the helix edges of such files as skipped.
+
+**FIXED.** A lofted surface that keeps a region as ACIS text is left out of a DWG and named, where it was written without that section. A surface left out of an earlier version is counted once, not twice.
+
+**FIXED.** ACIS data whose curves and surfaces are nested more than 64 deep are left unread; a text nested 1 000 deep ended the process with a stack overflow. AutoCAD's own are nested 3 deep.
+
+**FIXED.** A DXF of a DWG with solids or surfaces holds the ACDBPERSSUBENTMANAGER that its dictionary names, and a DWG written from either holds it too. Without it AutoCAD 2021's `AUDIT` reported 1 error, `ACAD_PERSUBENTMGR ePermanentlyErased`.
+
 **NEW.** `DxfUnknownEntity.GetWireframe(isolines, tolerance)` gives the wires AutoCAD 2021 draws a 3DSOLID, a BODY, a surface or a REGION by in its 2D Wireframe style: its edges, each once, and the isolines of its curved faces cut to them, as lines, circles, arcs, ellipses and splines, with the box of the faces (a sphere of radius 15 fills 30 each way) and, by name and count, what of the data is not read. A box 30 by 20 by 10 has 12 edges; a cylinder 2 circles and, at ISOLINES 4, four lines.
 
 **NEW.** The seven surfaces of AutoCAD (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE) are read from a DWG into the drawing, with the groups AutoCAD's own DXF has, and written to a DWG from a DWG or a DXF. They were kept as the file holds them: a DXF saved of the drawing held none, and a DXF with surfaces written as a DWG left every one out. What a version cannot hold is named in `leftOut`.
 
 **NEW.** `DxfDatabase.BrokenObjects` and `DxfDatabase.UnreadEntityCounts` name, by type and count, the objects of a DWG that were broken and the entities that are not read. A broken object was only a line of the log; `leftOut` of a DWG and a save in a version now name it too. An entity that no block of the drawing owns, as where the end of its record is lost, is one of them: it was in no block and named nowhere.
 
-**CHANGED.** `Insert` of a drawing by a transformation leaves out a surface that cannot be moved so (an extruded, lofted, revolved or swept one, or any where the scale is unlike along the axes) and inserts the rest, as `CopyWarnings` says: "Left out of the copy, which the library cannot move so: SWEPTSURFACE 2.". One such surface refused the whole drawing, and a DWG with one, whose surfaces were not read before, would have been refused where it was inserted.
+**CHANGED.** `Insert` of a drawing by a transformation leaves out a surface that cannot be moved so (where the scale is unlike along the axes, or where it keeps a curve as ACIS text) and inserts the rest, as `CopyWarnings` says: "Left out of the copy, which the library cannot move so: SWEPTSURFACE 2.". One such surface refused the whole drawing, and a DWG with one, whose surfaces were not read before, would have been refused where it was inserted.
 
 **CHANGED.** The SAB data of the bodies of a DWG of R2013 and later, its proxy graphics and its preview are written as hex faster: a drawing of 1 000 surfaces opens in 42 ms where it took 100, with 67 MB allocated where it was 225 (.NET 10). The DXF of 213 drawings is byte for byte as it was.
 

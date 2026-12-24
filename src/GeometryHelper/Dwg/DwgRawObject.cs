@@ -72,6 +72,131 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// Whether it is the dependency (ACDBASSOCDEPENDENCY) of the action that makes the entity of a handle: its second flag
+        /// says the action writes what it depends on, its first handle.
+        /// </summary>
+        public bool Makes(ulong entity)
+        {
+            if (Bytes == null || Name != "ACDBASSOCDEPENDENCY")
+            {
+                return false;
+            }
+
+            var data = new DwgBitReader(Bytes, DataAt, DataAt + DataBits);
+            data.BitLong();
+            data.BitLong();
+            data.Bit();
+            return data.Bit()
+                && new DwgBitReader(Bytes, HandlesAt, HandlesAt + HandleBits).Handle(Handle, out _) == entity;
+        }
+
+        /// <summary>
+        /// The same action (ACDBASSOCACTION), or body of one, with the lengths among its values scaled, those whose unit is 1;
+        /// itself where it holds none. An action holds its values from version 2 on, the version of R2013, its body before.
+        /// </summary>
+        public DwgRawObject WithLengthsScaled(double scale)
+        {
+            bool action = Name == "ACDBASSOCACTION";
+
+            if (Bytes == null || (!action && !Name.EndsWith("ACTIONBODY", System.StringComparison.Ordinal)))
+            {
+                return this;
+            }
+
+            var data = new DwgBitReader(Bytes, DataAt, DataAt + DataBits);
+            var made = new DwgBitWriter();
+            long copied = DataAt;
+
+            if (action != data.BitLong() >= 2)
+            {
+                return this;
+            }
+
+            // The status and two indices of an action, then a flag for each dependency; the version of the values of a body.
+            for (int i = 0; i < (action ? 3 : 1); i++)
+            {
+                data.BitLong();
+            }
+
+            for (int left = action ? data.BitLong() : 0; left > 0; left--)
+            {
+                data.Bit();
+            }
+
+            // A number, the count of the parameters, which are handles, and a number.
+            for (int i = 0; i < 3; i++)
+            {
+                data.BitLong();
+            }
+
+            for (int left = data.BitLong(); left > 0; left--)
+            {
+                data.BitLong();
+
+                // The texts stand apart from R2007 on.
+                if (Version < 1021)
+                {
+                    data.Text();
+                }
+
+                bool length = data.BitLong() == 1;
+
+                for (int values = data.BitLong(); values > 0; values--)
+                {
+                    switch (data.BitShort())
+                    {
+                        case -9999:
+                            break;
+                        case 1 when Version < 1021:
+                            data.Text();
+                            break;
+                        case 1:
+                            break;
+                        case 40:
+                            long at = data.Position;
+                            double value = data.BitDouble();
+
+                            if (length)
+                            {
+                                made.Append(Bytes, copied, at - copied);
+                                made.BitDouble(value * scale);
+                                copied = data.Position;
+                            }
+
+                            break;
+                        case 70:
+                            data.BitShort();
+                            break;
+                        case 90:
+                            data.BitLong();
+                            break;
+                        default:
+                            return this;
+                    }
+                }
+            }
+
+            if (copied == DataAt)
+            {
+                return this;
+            }
+
+            // The new data go before the bytes of the object, whose texts and handles stay as they are.
+            made.Append(Bytes, copied, DataAt + DataBits - copied);
+            var scaled = (DwgRawObject)MemberwiseClone();
+            scaled.DataAt = 0;
+            scaled.DataBits = (int)made.Position;
+            made.PadToByte();
+            byte[] head = made.ToArray();
+            scaled.Bytes = new byte[head.Length + Bytes.Length];
+            head.CopyTo(scaled.Bytes, 0);
+            Bytes.CopyTo(scaled.Bytes, head.Length);
+            scaled.StringsAt += 8 * head.Length;
+            scaled.HandlesAt += 8 * head.Length;
+            return scaled;
+        }
+
+        /// <summary>
         /// Adds to <paramref name="handles"/> the handles it names: of an entity its layer, linetype, material, plot style
         /// and colour of a book; every handle of its class; the applications of its extended data and the layers that data
         /// name (1003). What it names so is in use.

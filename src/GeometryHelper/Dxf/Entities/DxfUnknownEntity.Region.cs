@@ -415,8 +415,8 @@ namespace GeometryHelper.Dxf
         /// the loops kept in their order, the data written as the drawing's version writes it, in place of the old (the SAT groups,
         /// or the record of the data store). Every other body, a REGION with a spline among them, keeps its records and is moved by
         /// its transform record (<see cref="DwgSat"/>), in the form and the version its data has; a 3DSOLID with its history
-        /// pointer made nought. The four surfaces built from a profile are refused: AutoCAD moves the matrices and the profile
-        /// their entity keeps with them.
+        /// pointer made nought. Of the four surfaces built from a profile, the matrices, vectors and curves their entity keeps
+        /// are moved with the body.
         /// </summary>
         private void TransformBody(GeoTransform3 transform)
         {
@@ -427,15 +427,6 @@ namespace GeometryHelper.Dxf
 
             switch (DxfName)
             {
-                case "EXTRUDEDSURFACE":
-                case "LOFTEDSURFACE":
-                case "REVOLVEDSURFACE":
-                case "SWEPTSURFACE":
-                    throw new NotSupportedException(
-                        (DxfName == "EXTRUDEDSURFACE" ? "An " : "A ")
-                            + DxfName
-                            + " is not moved by the library yet: AutoCAD moves with its body the profile it was made from, which the entity keeps and the library does not rewrite. Move it in AutoCAD."
-                    );
                 case "REGION":
                     AcisBody body = ReadBody();
 
@@ -457,6 +448,10 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            // A surface built from a profile keeps the curves and matrices it was made by, moved with its body; they are
+            // made before anything is written, so that one that cannot be moved leaves the surface as it was.
+            string built = BuiltSurfaceClass();
+            List<KeyValuePair<int, string>> data = built == null ? null : MovedSurfaceData(transform, built);
             List<string> lines = SatLines(out bool binary);
 
             if (binary)
@@ -486,6 +481,19 @@ namespace GeometryHelper.Dxf
             if (DxfName == "3DSOLID" && GetOwnGroups(0).Any(g => g.TypeCode == 350 && g.Value != "0"))
             {
                 ReplaceGroups(0, new[] { 350 }, new KeyValuePair<int, string>(350, "0"));
+            }
+
+            if (data != null)
+            {
+                WriteSurfaceData(data, built);
+            }
+
+            double scale = new DwgEmbeddedCurve.Similarity(transform).Scale;
+
+            // A turn scales by 1 but for its rounding.
+            if (IsResident && Math.Abs(scale - 1.0) > 1E-12 && DxfName.EndsWith("SURFACE", StringComparison.Ordinal))
+            {
+                Item.File.ScaleSurfaceAction(Item, scale);
             }
         }
 
@@ -647,6 +655,8 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
+            // Made before anything is written, so that a surface whose curves cannot be turned is left as it was.
+            List<KeyValuePair<int, string>> curves = _copied ? RetargetedSurfaceData(version) : null;
             AcisFormat format = _copied ? AcisFormat.For(version) : null;
             bool region = DxfName == "REGION";
 
@@ -677,6 +687,11 @@ namespace GeometryHelper.Dxf
                         + (version ?? "this drawing")
                         + (region ? ": make it for the drawing it is added to." : ", and cannot be turned into it.")
                 );
+            }
+
+            if (curves != null)
+            {
+                WriteSurfaceData(curves, BuiltSurfaceClass());
             }
 
             _madeFor = version;

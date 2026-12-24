@@ -427,6 +427,57 @@ namespace GeometryHelper.Dxf
             ChangeUnread(raw => raw.Entity != null && raw.Entity.Layer == source ? raw.OnLayer(target) : raw);
         }
 
+        /// <summary>
+        /// Scales the lengths the actions not read keep for the entity they make, as <see cref="DxfFile.ScaleSurfaceAction"/>
+        /// does those of a DXF: a DWG keeps the network of its associative surfaces unread.
+        /// </summary>
+        internal void ScaleUnreadActionOf(ulong entity, double scale)
+        {
+            var actions = new HashSet<ulong>();
+
+            foreach (Dwg.DwgRawObject raw in File.RawObjects ?? new List<Dwg.DwgRawObject>())
+            {
+                if (IsMaker(raw))
+                {
+                    actions.Add(raw.Owner);
+                }
+            }
+
+            if (actions.Count == 0)
+            {
+                return;
+            }
+
+            ChangeUnread(raw =>
+            {
+                if (!actions.Contains(raw.Handle) && !actions.Contains(raw.Owner))
+                {
+                    return raw;
+                }
+
+                try
+                {
+                    return raw.WithLengthsScaled(scale);
+                }
+                catch (FormatException)
+                {
+                    return raw;
+                }
+            });
+
+            bool IsMaker(Dwg.DwgRawObject raw)
+            {
+                try
+                {
+                    return raw.Makes(entity);
+                }
+                catch (FormatException)
+                {
+                    return false;
+                }
+            }
+        }
+
         // A list of its own where anything changes, for the steps of an undo list share the one they were kept with.
         private void ChangeUnread(Func<Dwg.DwgRawObject, Dwg.DwgRawObject> change)
         {

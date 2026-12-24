@@ -277,6 +277,20 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// An ACDBPERSSUBENTMANAGER: its whole numbers (90) in their order.
+        /// </summary>
+        private void WritePersSubentManager()
+        {
+            foreach (KeyValuePair<int, string> group in _record.Of("AcDbPersSubentManager").All)
+            {
+                if (group.Key == 90)
+                {
+                    _data.BitLong(DwgRecord.Int(group.Value));
+                }
+            }
+        }
+
+        /// <summary>
         /// An ACDBASSOCPERSSUBENTMANAGER: its whole numbers (90) and reals (40) in their order, then its yes or no (290), as
         /// its DXF gives them; where the DXF gives a count of 0 and no identifiers, none are written.
         /// </summary>

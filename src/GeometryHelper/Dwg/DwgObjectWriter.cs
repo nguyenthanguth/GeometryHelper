@@ -562,6 +562,8 @@ namespace GeometryHelper.Dwg
                     return WriteDataLink;
                 case "ACDBASSOCPERSSUBENTMANAGER":
                     return WriteAssocPersSubentManager;
+                case "ACDBPERSSUBENTMANAGER":
+                    return WritePersSubentManager;
                 case "ACDBASSOCVARIABLE":
                     return WriteAssocVariable;
                 case "ACDBASSOCNETWORK":

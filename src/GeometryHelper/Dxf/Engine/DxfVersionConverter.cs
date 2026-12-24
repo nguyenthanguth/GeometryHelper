@@ -1205,6 +1205,12 @@ namespace GeometryHelper.Dxf
 
                 foreach (Record record in section.Records)
                 {
+                    // A surface whose curves have no form in the version was left out with the bodies, and is counted once.
+                    if (record.Dropped)
+                    {
+                        continue;
+                    }
+
                     string type = record.Type;
 
                     if (
