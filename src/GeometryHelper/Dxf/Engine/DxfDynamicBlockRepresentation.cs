@@ -184,6 +184,7 @@ namespace GeometryHelper.Dxf
                 before.Add(now.Key, (double[])now.Value.Clone());
             }
 
+            string shownBefore = state;
             Param asked = block.Parameters.Find(p => p.Id == node);
             Looked lookup = block.Lookups.Find(l => l.Id == node);
             User given = block.Users.Find(u => u.Id == node);
@@ -402,6 +403,20 @@ namespace GeometryHelper.Dxf
                 block.Sheet.Match(asked, node, part, raw, values, users, block, ref state);
             }
 
+            // A property set runs the tables a chained lookup joins, a grip or a row only where it changes a value.
+            bool asProperty = !by.HasValue && !to.HasValue && !(value is GeoPoint3) && !row;
+            Chain(
+                block,
+                asProperty ? node : null,
+                lookup,
+                before,
+                values,
+                labels,
+                shownBefore,
+                ref state,
+                dynamic.Name
+            );
+
             // A property set leaving no row of the table matched gives each column of another parameter its value of no match, as
             // AutoCAD 2021 read Spaces Custom once Width was set off the rows of its Parking sample (plugin D26); a user parameter
             // set keeps the value given. A constraint parameter of no column leaves them, as AutoCAD 2021 kept Size 1 of its Hex
@@ -427,7 +442,11 @@ namespace GeometryHelper.Dxf
             // tied to by the graph, whatever is set (check df4).
             foreach (Looked other in block.Lookups)
             {
-                if (!other.KeepsLabel && (lookup == null || other.Table != lookup.Table || other.Table.HasInputs))
+                if (
+                    !other.KeepsLabel
+                    && other.Chained.Count == 0
+                    && (lookup == null || other.Table != lookup.Table || other.Table.HasInputs)
+                )
                 {
                     labels[other.Id] = other.Table.Label(other.Id, values, state);
                 }
@@ -1423,7 +1442,8 @@ namespace GeometryHelper.Dxf
                         // UpdateAnonymousBlocks left Second of a row renamed or taken out.
                         foreach (Looked lookup in block.Lookups)
                         {
-                            if (lookup.KeepsLabel)
+                            // A chained lookup keeps the label its driving table gave.
+                            if (lookup.KeepsLabel || lookup.Chained.Count > 0)
                             {
                                 continue;
                             }
@@ -1650,6 +1670,127 @@ namespace GeometryHelper.Dxf
                         || DxfPropertiesTable.Same(row.Values[c], own[c], columns[c].IsAngle)
                     )
             );
+        }
+
+        /// <summary>
+        /// Runs the tables a chained lookup joins, after the values are set, as AutoCAD 2021 ran them: the table an input of
+        /// which was set or changed gives the label, and each other table of the lookup is set to its row of that label, the
+        /// visibility state or the distances it holds; where it has no row of it, it keeps what it has. A lookup set itself has
+        /// set its own table, and sets the others. What is set of no input of them leaves the label as it is.
+        /// </summary>
+        /// <param name="block">The block's parameters, lookups and state.</param>
+        /// <param name="node">The node of the property set; null of a grip or a row.</param>
+        /// <param name="lookup">The lookup set; null where another property is.</param>
+        /// <param name="before">The values before the set.</param>
+        /// <param name="values">The values now, which a table's row sets.</param>
+        /// <param name="labels">The label of each lookup.</param>
+        /// <param name="shownBefore">The visibility state before the set.</param>
+        /// <param name="state">The visibility state now, which a table's row sets.</param>
+        /// <param name="name">The block's name.</param>
+        private static void Chain(
+            Block block,
+            string node,
+            Looked lookup,
+            Dictionary<string, double[]> before,
+            Dictionary<string, double[]> values,
+            Dictionary<string, string> labels,
+            string shownBefore,
+            ref string state,
+            string name
+        )
+        {
+            List<Looked> chains = block.Lookups.FindAll(l => l.Chained.Count > 0);
+
+            if (chains.Count == 0)
+            {
+                return;
+            }
+
+            var taken = new List<string>();
+
+            foreach (Looked chain in chains)
+            {
+                var own = new List<string>(chain.Table.Inputs);
+                chain.Chained.ForEach(t => own.AddRange(t.Inputs));
+
+                if (own.Exists(taken.Contains))
+                {
+                    throw new NotSupportedException(
+                        "The block "
+                            + name
+                            + " chains two lookup properties that read one parameter, whose working the library was not shown."
+                    );
+                }
+
+                taken.AddRange(own);
+            }
+
+            var touched = new List<string>();
+
+            foreach (Param parameter in block.Parameters)
+            {
+                double[] was = before[parameter.Id];
+                double[] now = values[parameter.Id];
+
+                for (int i = 0; i < now.Length; i++)
+                {
+                    if (Math.Abs(now[i] - was[i]) > Tolerance.Default.EqualPoint)
+                    {
+                        touched.Add(parameter.Id);
+                        break;
+                    }
+                }
+            }
+
+            if (block.Visibility != null && !string.Equals(state, shownBefore, StringComparison.Ordinal))
+            {
+                touched.Add(block.Visibility.Id);
+            }
+
+            // A lookup of one table sets that table's inputs, which run whether or not their values change.
+            if (lookup != null && lookup.Chained.Count == 0)
+            {
+                touched.AddRange(lookup.Table.Inputs);
+            }
+
+            foreach (Looked chain in chains)
+            {
+                var tables = new List<Table> { chain.Table };
+                tables.AddRange(chain.Chained);
+                Table driver = null;
+                string label;
+
+                if (chain == lookup)
+                {
+                    driver = chain.Table;
+
+                    if (!labels.TryGetValue(chain.Id, out label))
+                    {
+                        continue;
+                    }
+                }
+                else
+                {
+                    driver = tables.Find(t => t.Inputs.Contains(node))
+                        ?? tables.Find(t => t.Inputs.Any(touched.Contains));
+
+                    if (driver == null)
+                    {
+                        continue;
+                    }
+
+                    label = driver.Label(chain.Id, values, state);
+                    labels[chain.Id] = label;
+                }
+
+                foreach (Table other in tables)
+                {
+                    if (other != driver && other.Holds(chain.Id, label))
+                    {
+                        other.Choose(chain, label, values, labels, ref state, name);
+                    }
+                }
+            }
         }
 
         /// <summary>
@@ -4556,6 +4697,24 @@ namespace GeometryHelper.Dxf
                         );
                 }
 
+                // A lookup action no parameter names writes the lookups its table looks up beside their own tables, as AutoCAD 2021
+                // ran the table of a size and a view that chooses the visibility state.
+                foreach (KeyValuePair<string, IReadOnlyList<DxfTypedValue>> table in tables)
+                {
+                    if (block.Lookups.Exists(l => l.Action == table.Key))
+                    {
+                        continue;
+                    }
+
+                    List<Looked> written = block.Lookups.FindAll(l => DxfDynamicProperties.LooksUp(table.Value, l.Id));
+
+                    if (written.Count > 0)
+                    {
+                        Table chained = Table.Of(table.Value, block, dynamic.Name);
+                        written.ForEach(l => l.Chained.Add(chained));
+                    }
+                }
+
                 // A move or a polar stretch may list its own parameter's grips among what it moves, as AutoCAD's point sample and
                 // its Annotation sample's polar stretch do: the grips follow the parameter anyway, and are left out.
                 foreach (BlockAction action in block.Actions)
@@ -6220,8 +6379,8 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                polar.DistanceName = DxfReader.NameOf(DxfDynamicProperties.Text(own, 305) ?? string.Empty);
-                polar.AngleName = DxfReader.NameOf(DxfDynamicProperties.Text(own, 307) ?? string.Empty);
+                polar.DistanceName = DxfReader.Decode(DxfDynamicProperties.Text(own, 305) ?? string.Empty);
+                polar.AngleName = DxfReader.Decode(DxfDynamicProperties.Text(own, 307) ?? string.Empty);
                 polar._distance = Allowed.Of(own, 96, 141, 175);
                 polar._angle = Allowed.Of(own, 97, 145, 176);
                 polar.Own = new[] { polar.Base.GetVectorTo(polar.End).Length, Normal(Math.Atan2(dy, dx)) };
@@ -7084,6 +7243,9 @@ namespace GeometryHelper.Dxf
             internal string Action { get; private set; }
 
             internal Table Table { get; set; }
+
+            /// <summary>The tables of the lookup actions no parameter names that look this lookup up too, in the graph's order.</summary>
+            internal List<Table> Chained { get; } = new List<Table>();
 
             /// <summary>Whether its label stays as last set, as <see cref="DxfDynamicProperties.KeepsLabel"/> says.</summary>
             internal bool KeepsLabel { get; set; }

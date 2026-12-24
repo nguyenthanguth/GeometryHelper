@@ -73,7 +73,7 @@ namespace GeometryHelper.Dxf
         /// Gets the flags of the block (group 70), as <see cref="DxfBlock.Flags"/> numbers them: 1 for a block AutoCAD names
         /// itself, 2 for one with attributes, 4 for an external reference; nought for an ordinary block or one that gives none.
         /// </summary>
-        public int Flags { get; }
+        public int Flags { get; internal set; }
 
         /// <summary>
         /// Gets the entities between the block's BLOCK and its ENDBLK, in the order of the file, a POLYLINE with its vertices

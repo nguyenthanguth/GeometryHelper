@@ -79,6 +79,18 @@ name, as AutoCAD 2021 follows no rule found there. A block of a constraint or an
 solve is refused with `NotSupportedException`, nothing written, as the paragraph on constraint parameters after the block
 properties tables below sets out.
 
+## Drawings saved before R2010
+
+AutoCAD saves a dynamic block into a drawing of R2000, R2004 or R2007 under an anonymous name (`*U1`), its true name in
+the extended data of its BLOCK_RECORD, and gives the name back on opening. `Open` and `Parse` do the same, of DXF and
+DWG: the record, its BLOCK and every INSERT of it take the true name, so the block is dynamic and its INSERTs know their
+block and values. A true name another block has is given a number after it (`GH_PANEL$0$`), as AutoCAD gives one; an
+empty name, one starting with `*`, and a block without its evaluation graph are left as they are. `Save` to a version
+before R2010 writes the anonymous name and the true name again. A DWG of R2000 or R2004 is written without the evaluation
+graph of a block that has 2D constraints or constraint parameters ([tables and constraints](dynamic-tables.md)); such a
+block keeps its true name there, as a block that is not dynamic. Inserting or cloning a dynamic block into a drawing
+older than R2010 still gives a copy that is not dynamic.
+
 ## Reading the properties of an INSERT
 
 A dynamic block is found as
@@ -308,6 +320,14 @@ has the row "150,200" shows its label at Width 150 and at 200, and choosing the 
 (not flipped) or 1, and the visibility state one of its name. A range such as [600,900] is not worked out: a table
 holding one broke the properties of an INSERT in AutoCAD 2021, in every form tried. A lookup parameter with no action
 (`AddLookupParameter` of a name, a description and a location) shows an empty text, read only.
+
+A block made in AutoCAD may chain two lookup tables to one lookup property: the property's own table, such as one whose
+input is the visibility state, and a second that no parameter names, whose inputs are distances. A distance set runs
+the second table and the label it gives chooses the state; a state set runs the first and gives the distances back; the
+lookup set does both. A property that neither table reads leaves the label as it is. A new INSERT of such a block reads
+the state its sizes are the row of, not the block's first state, as AutoCAD 2021 read it, though the block itself is
+drawn until a property is set. Where the values are no row, the label reads `Custom` and the state stays. The library
+reads and runs such a chain; it does not make one. Two chained lookups that read one parameter are refused by name.
 
 ## See also
 

@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A dynamic block of a drawing saved in AutoCAD 2000 to 2007, DXF or DWG, is read under its true name and is dynamic, as AutoCAD 2021 opens it: it was read as the anonymous block `*U1` and no property of its INSERTs was known. `Save` to such a version writes the anonymous name and the true name again.
+
+**FIXED.** A lookup property two tables write, as a size table that chooses a visibility state, runs both as AutoCAD 2021 does: a distance set changes the state shown, a state set changes the distances, and a new INSERT reads the state its sizes lead to. The state stayed as it was.
+
+**FIXED.** The name of a dynamic property keeps a space it ends in, as AutoCAD 2021 lists it: setting it by that name said the property was not listed.
+
 **NEW.** `DxfDatabase.CloneWithConstraints(entities, block, move, out brought)` copies entities together with their 2D constraints, cut to what was copied, as AutoCAD 2021 brings them: the constraint group, put where `move` will take the copies, the variables of its dimensions (renamed where the name is taken) and the constraint dimensions of the geometry copied, told in `brought`. `WblockCloneObjects` adds nothing it does not give back, as before: constraints of the entities given stay behind, those inside a block it brings come with the block.
 
 **NEW.** `Insert` and `BindXref` carry the 2D constraints of the drawing, those in its blocks too, as AutoCAD 2021 does. A scaled `Insert` leaves the dimensional constraints out.
