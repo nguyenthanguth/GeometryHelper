@@ -110,6 +110,44 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(DxfUnits.Meters, block.Units);
         }
 
+        [Theory]
+        [InlineData("AC1015", "AC1021")]
+        [InlineData("AC1015", "AC1032")]
+        [InlineData("AC1018", "AC1027")]
+        [InlineData("AC1018", "AC1032")]
+        public void ABlockOfAnOlderDrawing_SavedInALaterVersion_KeepsItsUnit(string version, string later)
+        {
+            DxfDatabase db = WithABlock(version, DxfUnits.Millimeters);
+
+            foreach (byte[] dwg in new[] { DwgWriter.ToDwg(db, later), DwgWriter.ToDwg(db.ToText(), later) })
+            {
+                DxfBlockTableRecord block = DwgReader.Open(new MemoryStream(dwg, false)).BlockTable["PLATE"];
+
+                Assert.Equal(DxfUnits.Millimeters, block.Units);
+                Assert.Null(block.GetXDataForApplication("ACAD"));
+            }
+
+            var dxf = new MemoryStream();
+            db.Save(dxf, later);
+            DxfBlockTableRecord saved = Opened(dxf.ToArray()).BlockTable["PLATE"];
+            Assert.Equal(DxfUnits.Millimeters, saved.Units);
+            Assert.Null(saved.GetXDataForApplication("ACAD"));
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        public void ABlockNotToBeExploded_StaysSoThroughAnOlderDwg(string version)
+        {
+            DxfDatabase db = WithABlock("AC1032", DxfUnits.Undefined);
+            db.BlockTable["PLATE"].Explodable = false;
+
+            DxfDatabase older = DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(db, version), false));
+            DxfDatabase again = DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(older, "AC1032"), false));
+
+            Assert.False(again.BlockTable["PLATE"].Explodable);
+        }
+
         [Fact]
         public void AnR12Drawing_HoldsNoUnit()
         {

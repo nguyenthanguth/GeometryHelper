@@ -262,10 +262,10 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ASolidOfR2000WithSplines_IsLeftOutOfR2013_AndKeptInTheOthers()
+        public void AnExtrusionOfR2000_GoesUp_AndALoftIsLeftOutOfR2013_AndKeptInTheOthers()
         {
-            // The spline surfaces and their parameter curves of ACIS 4.00 are other curves than the ones ASM writes of the same
-            // body (R2000 has 110 and 187 lines where R2004 has 112 and 216): no rule turns the one into the other.
+            // The side face of the extrusion has a rule that turns it. The splines of the loft are other curves in ACIS 4.00 than
+            // the ones ASM writes of the same body: no rule turns the one into the other.
             byte[] r2000 = DwgAnswerKey.Key("splines_AC1015");
             int solids = Solids(r2000).Count;
 

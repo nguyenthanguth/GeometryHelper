@@ -1920,8 +1920,6 @@ namespace GeometryHelper.Dwg
         /// R2013 the data is SAT text in blocks, each character but a line end kept as 0x9F less it, and DXF writes it so,
         /// a line a group 1 (pieces past 255 under 3). From R2013 the data is in the data store of the file, which DXF
         /// writes in its own section; the entity carries its GUID, after the wireframe and silhouettes, which are read past.
-        /// AutoCAD 2021 holds the SAB in the entity itself, as R2004 does, for some solids of R2018 (those with the face of a
-        /// spline extruded, revolved or swept), saying so by the bit that ends the wireframe.
         /// From R2004 AutoCAD keeps the data as SAB (version 2), which <see cref="DwgSat"/> turns into the SAT AutoCAD
         /// writes of it; false where it cannot.
         /// </summary>
@@ -1992,16 +1990,7 @@ namespace GeometryHelper.Dwg
             }
             else
             {
-                if (!ReadWireframe())
-                {
-                    _data.Bit();
-
-                    if (_data.BitShort() != 2 || (_object.InlineSab = DwgSat.Read(_data)) == null)
-                    {
-                        return false;
-                    }
-                }
-
+                ReadWireframe();
                 ReadModelerMaterials();
 
                 _object.Add(290, _data.Bit() ? 1 : 0);
@@ -2070,14 +2059,15 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// The wireframe and the silhouettes of an ACIS entity from R2007, read past. False where the bit after them says that
-        /// the ACIS data follow in the entity.
+        /// The wireframe and the silhouettes of an ACIS entity from R2007, read past. The bit after them says whether ACIS data
+        /// of their own follow (clear where they do): the curves drawn on a face of a spline extruded, revolved or swept,
+        /// edges without a body. The body is in the entity or in the data store as any other.
         /// </summary>
-        private bool ReadWireframe()
+        private void ReadWireframe()
         {
             if (!_data.Bit())
             {
-                return true;
+                return;
             }
 
             if (_data.Bit())
@@ -2108,7 +2098,28 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            return _data.Bit();
+            if (_data.Bit())
+            {
+                return;
+            }
+
+            _data.Bit();
+            int version = _data.BitShort();
+
+            if (version == 2 ? DwgSat.Read(_data) == null : version != 1)
+            {
+                throw new FormatException("The curves of the ACIS data of the entity are of another kind.");
+            }
+
+            for (int size = version == 1 ? _data.BitLong() : 0; size != 0; size = _data.BitLong())
+            {
+                if (size < 0 || size * 8L > _data.Remaining)
+                {
+                    throw new FormatException("The curves of the ACIS data of the entity run past its end.");
+                }
+
+                _data.Bytes(size);
+            }
         }
 
         private void ReadWires()

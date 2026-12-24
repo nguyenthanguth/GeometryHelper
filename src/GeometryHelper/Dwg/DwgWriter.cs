@@ -310,12 +310,23 @@ namespace GeometryHelper.Dwg
         private static bool HasMTextData(DwgDrawing drawing, string block) =>
             drawing.All.Any(r => r.Type == "MTEXT" && r.XData.Exists(g => g.Key == 1000 && g.Value.Trim() == block));
 
+        // R2000 and R2004 keep the unit of a block in the extended data of ACAD, and whether it may be exploded and its scaling in
+        // its extension dictionary: from R2007 they are the record's own.
+        private static bool HasBlockRecordData(DwgDrawing drawing) =>
+            drawing.All.Any(r =>
+                r.Type == "BLOCK_RECORD" && r.XData.Exists(g => g.Key == 1000 && g.Value.Trim() == "DesignCenter Data")
+            )
+            || drawing.Objects.Exists(r =>
+                r.Type == "DICTIONARY" && r.Body.Exists(g => g.Key == 3 && g.Value.Trim() == "AcDbBlockTableRecordData")
+            );
+
         private static bool NeedsPostParseConversion(DwgDrawing drawing, int source, int target) =>
             source >= DxfVersions.Number("AC1015")
             && (
                 (target < 1027 && HasListedVisualStyle(drawing))
                 || (target < 1032 && HasEmbeddedAttribute(drawing))
                 || (target >= 1032 && source < 1032 && HasAcadMlatt(drawing))
+                || (target >= 1032 && source < 1021 && HasBlockRecordData(drawing))
                 || (target >= 1032 && source < 1018 && HasMTextData(drawing, "ACAD_MTEXT_BBRT"))
                 || (target >= 1032 && source < 1032 && HasMTextData(drawing, "ACAD_MTEXT_TEXT_BORDERS_BEGIN"))
                 || (target >= 1032 && source < 1032 && HasMTextData(drawing, "ACAD_MTEXT_COLUMN_INFO_BEGIN"))

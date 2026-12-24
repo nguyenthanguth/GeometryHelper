@@ -2733,29 +2733,25 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private void WriteDataStore()
         {
-            DwgDataStore store = null;
+            if (_container.DataStore == null)
+            {
+                return;
+            }
+
+            DwgDataStore store;
 
             try
             {
-                store = _container.DataStore == null ? null : DwgDataStore.Read(_container.DataStore);
+                store = DwgDataStore.Read(_container.DataStore);
             }
             catch (FormatException fault)
             {
                 GeometryHelperLog.Warn("DwgReader: the data store of the ACIS data was left out: " + fault.Message);
+                return;
             }
 
-            _acisRecords = store?.Records ?? _acisRecords;
-
-            // Data an entity holds itself join those of the store, where the DXF holds them all.
-            foreach (DwgObject one in _objects)
-            {
-                if (one.InlineSab != null)
-                {
-                    _acisRecords.Add(new KeyValuePair<ulong, byte[]>(one.Handle, one.InlineSab));
-                }
-            }
-
-            List<KeyValuePair<ulong, byte[]>> records = _acisRecords.FindAll(r => _written.Contains(r.Key));
+            _acisRecords = store.Records;
+            List<KeyValuePair<ulong, byte[]>> records = store.Records.FindAll(r => _written.Contains(r.Key));
 
             if (records.Count == 0)
             {
@@ -2764,9 +2760,8 @@ namespace GeometryHelper.Dwg
 
             _dxf.Write(0, "SECTION");
             _dxf.Write(2, "ACDSDATA");
-            // The version and the flags of the store AutoCAD 2021 writes, for a drawing whose data are all in the entities.
-            _dxf.Write(70, store?.Version ?? 2);
-            _dxf.Write(71, store?.Flags ?? 8);
+            _dxf.Write(70, store.Version);
+            _dxf.Write(71, store.Flags);
 
             foreach (string schema in AcisSchemas)
             {

@@ -99,9 +99,10 @@ grammars of the records and of the subtypes of splines AutoCAD writes for those 
 they do not know (a cone whose sense is reversed, a sweep of another kind) leaves the entity out, counted with the types
 not read, so that no SAT is written that is not AutoCAD's.
 
-A DWG of R2013 and later keeps most bodies in its data store, but AutoCAD 2021 writes some into the entity itself, among
-them a solid with a face that is a spline swept, extruded or turned: these are read too, and leave the reader as the
-others do. A drawing of 14 bodies of which five are such reads whole.
+From R2007 the entity holds after its wireframe, for a face that is a spline swept, extruded or turned, the curves AutoCAD
+has drawn on it: ACIS data of their own, edges without a body. They are read past, as the wireframe is; the body itself is in
+the entity up to R2010 and in the data store from R2013. A drawing of 25 solids with such faces, saved by AutoCAD 2021 as
+R2013 and R2018, reads whole.
 
 From AutoCAD 2013 the data is in a store of the file that DXF writes in a section of its own,
 ACDSDATA, and it comes out there as AutoCAD writes it: the five schemas AutoCAD gives ACIS data, then a record for each
@@ -874,7 +875,7 @@ versions in the index of this guide), as the box and the region of AutoCAD's own
 
 The side face of the extrusion of a spline is one surface in two forms: ACIS 4.00 writes a sum (`sumsur`) of the curve and
 a straight line, every later version a swept cylinder (`cylsur`, `cyl_spl_sur`), and the one is turned into the other both
-ways. A spline closed by a line and extruded 25 and a closed spline extruded 30, AutoCAD 2021's own, written from R2018
+ways, but for the extrusion at a slant of a later version, which is `sum_spl_sur` there and is left out of a DWG of R2000. A spline closed by a line and extruded 25 and a closed spline extruded 30, AutoCAD 2021's own, written from R2018
 into each version from R2000 and from R2000 into each later one, DWG and DXF, open with `AUDIT` finding 0 errors and
 `MASSPROP` gives the two together the volume 61 315.0962 and the centroid of the original. The solids whose splines have
 another form in ACIS 4.00 that is not turned (a revolved spline, an edge where two curved faces meet, a sweep along a
@@ -1081,8 +1082,8 @@ read and written again to the very bytes of each entity (4 of 4). The box, the s
 from the DXF of R2004, R2010, R2013 and R2018, the box with its region (`solids`) and the plate of 400 holes (`acisbig`, 515 873
 bytes of SAB) written to R2000 open in AutoCAD with `AUDIT` finding 0 errors, and `MASSPROP` gives the
 volume AutoCAD gives the original and its own SaveAs to R2000 (9 087.1384 for the three solids, area 153.9380 and perimeter 43.9823
-for the region; 6 000 and 314.1593; 1 398 938.0702 for the plate). A body whose ACIS the DXF versions cannot place as 4.00 (the two
-spline solids of each of the DXF of R2004, R2007 and R2010) is left out of R2000 as before: R2000 holds that version alone.
+for the region; 6 000 and 314.1593; 1 398 938.0702 for the plate). A body whose ACIS the DXF versions cannot place as 4.00 (the
+lofted solid of each of the DXF of R2004, R2007 and R2010) is left out of R2000: R2000 holds that version alone.
 
 A 2D polyline of R2010 and later puts the id of a vertex (group 91) between its bulge and its tangent direction (group
 50). It was written after the tangent and not read, so a polyline AutoCAD had curve-fitted (a vertex with a tangent of
