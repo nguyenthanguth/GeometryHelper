@@ -39,6 +39,12 @@ namespace GeometryHelper.Dxf
         /// <summary>The curve of constant <c>v</c> from one <c>u</c> to another; null where it is of no length.</summary>
         internal abstract AcisPiece AlongU(double v, double u0, double u1);
 
+        /// <summary>The angle about the axis a <c>v</c> stands for on a surface a spline gives of a turn; elsewhere v itself.</summary>
+        internal virtual double AngleOf(double v) => v;
+
+        /// <summary>The <c>v</c> of an angle <see cref="AngleOf"/> gives.</summary>
+        internal virtual double AtAngle(double angle) => angle;
+
         /// <summary>An arc of the ellipse of two axes at right angles, from one parameter to another.</summary>
         protected static AcisPiece Arc(AcisVec center, AcisVec major, AcisVec minor, double t0, double t1)
         {
@@ -231,7 +237,15 @@ namespace GeometryHelper.Dxf
         /// <summary>The radius of the tube.</summary>
         internal double Minor { get; }
 
-        internal override double VPeriod => Turn;
+        // The tube of a spindle (an apple) and of a lemon meets the axis: the surface is the part on its one side, from one
+        // tip to the other, and v goes round no more.
+        private bool HasTips => Math.Abs(Major) < Minor * (1.0 + 1E-9);
+
+        internal override double VPeriod => HasTips ? 0.0 : Turn;
+
+        internal override double VMin => HasTips ? -VMax : double.NegativeInfinity;
+
+        internal override double VMax => HasTips ? Math.Acos(Math.Max(-1.0, -Major / Minor)) : double.PositiveInfinity;
 
         internal AcisVec Out(double u) => _x * Math.Cos(u) + _y * Math.Sin(u);
 
@@ -252,20 +266,6 @@ namespace GeometryHelper.Dxf
             }
 
             u = Math.Atan2(y, x);
-
-            // Of a spindle or a lemon the point may lie past the axis: the side that gives the tube's radius.
-            if (Math.Abs(Major) < Minor)
-            {
-                double near = Math.Abs(Math.Sqrt((across - Major) * (across - Major) + z * z) - Minor);
-                double far = Math.Abs(Math.Sqrt((across + Major) * (across + Major) + z * z) - Minor);
-
-                if (far < near)
-                {
-                    u = Math.Atan2(-y, -x);
-                    across = -across;
-                }
-            }
-
             v = Math.Atan2(z, across - Major);
             return true;
         }
@@ -298,8 +298,11 @@ namespace GeometryHelper.Dxf
         private readonly double _uPeriod;
         private readonly double _vPeriod;
         private double[][] _grid;
+        private int _lost;
+        private bool? _isTurned;
 
         private const int Grid = 24;
+        private const int MostLost = 1000;
 
         // How far off a point may lie, in the body's own units, and still be taken for one of the surface.
         private const double Near = 1E-2;
@@ -318,15 +321,98 @@ namespace GeometryHelper.Dxf
             _vPeriod = Closes(false) ? VMax - VMin : 0.0;
         }
 
-        internal IEnumerable<AcisVec> ControlPoints
+        /// <summary>How many control points the surface has.</summary>
+        internal int Count => _pw.Count;
+
+        /// <summary>The curves along v the control points of the surface run by, of the part of it in a range each way.</summary>
+        internal List<AcisPiece> Patch(double u0, double u1, double v0, double v1)
+        {
+            var across = new List<List<double[]>>();
+
+            // A part over the seam of a closed surface is bounded with all of it.
+            bool cutU = u0 >= UMin && u1 <= UMax && u1 > u0;
+            bool cutV = v0 >= VMin && v1 <= VMax && v1 > v0;
+
+            for (int j = 0; j < _nv; j++)
+            {
+                List<double[]> row = _pw.GetRange(j * _nu, _nu);
+
+                if (cutU)
+                {
+                    AcisSpline cut = AcisSpline.FromHomogeneous(_pu, _u, row, true).Piece(u0, u1);
+                    row = DxfNurbsEdit.Homogeneous(cut.Points, cut.Weights);
+                }
+
+                across.Add(row);
+            }
+
+            var patch = new List<AcisPiece>();
+
+            for (int i = 0; i < across[0].Count; i++)
+            {
+                AcisSpline column = AcisSpline.FromHomogeneous(_pv, _v, across.ConvertAll(row => row[i]), _rational);
+                patch.Add(new AcisPiece(cutV ? column.Piece(v0, v1) : column));
+            }
+
+            return patch;
+        }
+
+        /// <summary>Whether the data makes the surface by turning a curve about an axis, v the angle; a sphere made into a spline
+        /// is divided by the spline's own parameter.</summary>
+        internal bool Revolved { get; set; }
+
+        /// <summary>Whether v is an angle: of a revolved surface, arcs of the second degree over knots as far apart as each arc
+        /// turns.</summary>
+        internal bool IsTurned
         {
             get
             {
-                foreach (double[] c in _pw)
+                if (_isTurned == null)
                 {
-                    yield return new AcisVec(c[0] / c[3], c[1] / c[3], c[2] / c[3]);
+                    _isTurned = Revolved && _pv == 2 && _rational && _nv % 2 == 1;
+
+                    for (int j = 0; _isTurned.Value && j + 2 < _nv; j += 2)
+                    {
+                        double angle = _v[j + 3] - _v[j + 2];
+                        double weight = Math.Cos(0.5 * angle) * _pw[j * _nu][3];
+                        _isTurned =
+                            _v[j + 1] == _v[j + 2]
+                            && _v[j + 3] == _v[j + 4]
+                            && angle > 0.0
+                            && angle < Math.PI
+                            && Math.Abs(_pw[(j + 1) * _nu][3] - weight) <= 1E-9 * weight
+                            && Math.Abs(_pw[(j + 2) * _nu][3] - _pw[j * _nu][3]) <= 1E-9 * weight;
+                    }
                 }
+
+                return _isTurned.Value;
             }
+        }
+
+        internal override double AngleOf(double v) => Turned(v, true);
+
+        internal override double AtAngle(double angle) => Turned(angle, false);
+
+        // At the knots the angle and the parameter agree; between them the parameter runs r / (1 + r), where r is
+        // sin(a / 2) / sin(h - a / 2) for the angle a from the arc's start and h half the arc.
+        private double Turned(double value, bool toAngle)
+        {
+            if (!IsTurned)
+            {
+                return value;
+            }
+
+            double at = Wrap(value, VMin, VMax, _vPeriod);
+            int span = DxfNurbsEdit.Span(_pv, _v, _nv, at);
+            double start = _v[span];
+            double length = _v[span + 1] - start;
+            double half = 0.5 * length;
+            double share = (at - start) / length;
+            double sine = Math.Sin(share * half);
+            double turned = toAngle
+                ? 2.0 * Math.Atan2(share * Math.Sin(half), 1.0 - share + share * Math.Cos(half))
+                : length * sine / (sine + Math.Sin(half - share * half));
+            return value + start + turned - at;
         }
 
         internal double UMin => _u[_pu];
@@ -444,7 +530,11 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                Newton(point, ref s, ref t);
+                // Loops that do not lie on the surface: each point would be looked for all over it in vain.
+                if (!Newton(point, ref s, ref t) && ++_lost > MostLost)
+                {
+                    throw new FormatException("The edges of a face do not lie on its surface.");
+                }
             }
 
             u = s;
@@ -455,6 +545,10 @@ namespace GeometryHelper.Dxf
         // Gauss-Newton to the point; whether it came to rest on it.
         private bool Newton(AcisVec target, ref double u, ref double v)
         {
+            // A guess off the surface, as nought is of one that starts at 0.25, is no parameter of it.
+            u = Wrap(u, UMin, UMax, _uPeriod);
+            v = Wrap(v, VMin, VMax, _vPeriod);
+
             for (int i = 0; i < 30; i++)
             {
                 Evaluate(u, v, out AcisVec point, out AcisVec du, out AcisVec dv);

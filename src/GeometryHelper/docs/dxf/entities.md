@@ -373,19 +373,29 @@ lines up its side; a sphere of radius 15 no edge and seven curves. The isolines 
 cylinder stop at a hole through its side. A surface is drawn by its own U and V isolines (groups 71 and 72) whatever ISOLINES
 is. A face on a spline has ISOLINES less 4 lines each way, none at the default of 4.
 
-The member keeps nothing: it reads the data again on each call, about 0.2 ms for a box, 4 ms for a cylinder with a hole
-across it, so an application that draws them keeps the result while the entity and ISOLINES do not change. AutoCAD's object
-snaps END, MID, CEN and QUA work on the edges and not on the isolines. Silhouettes (`DISPSILH`) depend on the view and are
-not given. For 63 shapes drawn by AutoCAD 2021 at ISOLINES 8, saved as DXF of R2000 to R2018 (and, the solids and regions, as
-DWG, which the library reads no surfaces from yet), the isolines are those
-AutoCAD keeps in its DWG of R2018, with these exceptions:
+The member keeps nothing: it reads the data again on each call, about 0.15 ms for a box, 1.5 ms for a cylinder with a hole
+across it, 0.3 s for one with 500, so an application that draws them keeps the result while the entity and ISOLINES do not
+change. When a solid is moved, turned, mirrored or scaled evenly, its new wires are the old ones transformed alike
+(`GetTransformedCopy` of each curve), so nothing need be read again but for `Extents`. AutoCAD's object snaps END, MID, CEN
+and QUA work on the edges and not on the isolines. Silhouettes (`DISPSILH`) depend on the view and are not given. The data of
+one body is read for at most five million control points and its loops walked in three million steps; what is past that, and a
+face its own edges do not lie on (`face`), is told in `Skipped`.
 
-- The data of R2000 gives an extruded spline no spline surface: its isolines are told in `Skipped` as `spline-surface`, its
-  edges are given.
+For 63 shapes drawn by AutoCAD 2021 at ISOLINES 8, and 48 more, cut, holed, rounded and shelled, at 1, 2, 4, 8, 12 and 30,
+saved as DXF of R2000 to R2018 (and, the solids and regions, as DWG, which the library reads no surfaces from yet), the
+isolines are those AutoCAD keeps in its DWG of R2018, with these exceptions:
+
+- The data of R2000 gives an extruded or a turned spline no spline surface: its isolines are told in `Skipped` as
+  `spline-surface`, its edges are given.
 - At an odd ISOLINES AutoCAD starts some whole faces elsewhere than the library does: a cone to its point, an elliptical
-  cylinder and a hole half a turn on, a sphere cut by a plane a quarter turn on.
-- The box of a face on a spline is that of the control points of its surface, as AutoCAD's mostly is; of a lofted face
-  AutoCAD's is up to 0.17 tighter. AutoCAD bounds a torus cut in two by the whole torus; the library by what is left.
+  cylinder and a hole half a turn on, a sphere cut by a plane a quarter turn on (which shows at 2 and at 30 too). The
+  meridians of a sphere cut aslant start elsewhere at any ISOLINES.
+- AutoCAD draws an isoline that runs along an edge; the library leaves it to the edge. One that touches a hole is one line
+  here and two in AutoCAD.
+- The lines each way across a spline face cut aslant lie up to 0.07 from AutoCAD's, which bounds the face a little wide.
+- The box of a face on a spline is that of the control points of what its cut leaves of its surface, as AutoCAD's is to within
+  0.04 in the data of R2018 and 0.17 in that of R2007, whose splines are approximated. AutoCAD bounds a torus cut in two by
+  the whole torus; the library by what is left. The box of a spring stops up to 1.4 short of AutoCAD's.
 
 ### What it costs
 

@@ -18,7 +18,8 @@ namespace GeometryHelper.UnitTest.Dxf
     /// <c>Dxf\Data\Wireframe</c> were drawn headless by AutoCAD 2021; the <c>.txt</c> beside them lists for each shape its
     /// handle, its <c>GeometricExtents</c> and the isolines of the wireframe AutoCAD saved in the DWG of 2018, each as its
     /// length and points on it. <c>s</c> holds the plain shapes and the surfaces, <c>c</c> shapes cut, turned, mirrored and
-    /// scaled, <c>m</c> more of the same, <c>r</c> a box with a filleted edge; all at ISOLINES 8.
+    /// scaled, <c>m</c> more of the same, <c>r</c> a box with a filleted edge, <c>x</c> spline faces cut and turned, apples and
+    /// lemons, holes that touch an isoline and a line imprinted on a cylinder, <c>y</c> three quarters of a loft; all at ISOLINES 8.
     /// </summary>
     public class DxfWireframeTests
     {
@@ -195,17 +196,218 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Empty(wrong);
         }
 
+        // AutoCAD keeps a line that touches a hole in two pieces and ends the parallels of a sliced loft 0.07 off, so here its
+        // points are looked for on our lines and the lengths added up.
+        [Theory]
+        [InlineData("x", "x_18.dxf", 1E-3)]
+        [InlineData("y", "y_07.dxf", 0.07)]
+        public void The_isolines_of_cut_faces_lie_where_AutoCAD_s_do(string set, string file, double off)
+        {
+            DxfDatabase database = Open(file);
+            var wrong = new List<string>();
+
+            foreach (Shape shape in Expected(set))
+            {
+                DxfWireframe wires = Entity(database, shape.Handle).GetWireframe(8, Tolerance.Default);
+                Assert.Empty(wires.Skipped);
+                double length = shape.Isolines.Sum(w => w.Length);
+                double ours = wires.Isolines.Sum(Length);
+                double farthest = shape
+                    .Isolines.SelectMany(w => w.Points)
+                    .Max(p =>
+                        wires
+                            .Isolines.Select(c => c.GetClosestPointTo(p, false).DistanceTo(p))
+                            .DefaultIfEmpty(1E9)
+                            .Min()
+                    );
+
+                if (Math.Abs(length - ours) > 1E-3 * length || farthest > (shape.Name == "loftslice" ? 0.07 : off))
+                {
+                    wrong.Add(shape.Name + ": " + ours + " for " + length + ", " + farthest + " off");
+                }
+            }
+
+            Assert.Empty(wrong);
+        }
+
+        // The round of a cylinder's rim takes a quarter of 30 circles about the axis, 7.5: AutoCAD draws 8, beside the 30 lines
+        // of the side and the 30 arcs of the round.
+        [Fact]
+        public void Half_a_circle_of_a_torus_is_one()
+        {
+            DxfWireframe wires = Named(Open("x_18.dxf"), "x", "roundcyl").GetWireframe(30, Tolerance.Default);
+
+            Assert.Equal(68, wires.Isolines.Count);
+        }
+
+        // A body of faces with one edge each, or none: the surface, the curve and the two ends of the edge.
+        private static DxfUnknownEntity Solid(IReadOnlyList<string[]> faces)
+        {
+            var records = new List<string>
+            {
+                "body $-1 $1 $-1 $-1 #",
+                "lump $-1 $-1 $2 $0 #",
+                "shell $-1 $-1 $-1 $3 $-1 $1 #",
+            };
+
+            for (int i = 0; i < faces.Count; i++)
+            {
+                string[] f = faces[i];
+                int at = records.Count;
+                string next = i + 1 < faces.Count ? "$" + (at + (f.Length == 1 ? 2 : 10)) : "$-1";
+                string loop = f.Length == 1 ? "$-1" : "$" + (at + 2);
+                records.Add("face $-1 " + next + " " + loop + " $2 $-1 $" + (at + 1) + " forward single #");
+                records.Add(f[0]);
+
+                if (f.Length > 1)
+                {
+                    records.Add("loop $-1 $-1 $" + (at + 3) + " $" + at + " #");
+                    records.Add(
+                        "coedge $-1 $"
+                            + (at + 3)
+                            + " $"
+                            + (at + 3)
+                            + " $-1 $"
+                            + (at + 4)
+                            + " forward $"
+                            + (at + 2)
+                            + " $-1 #"
+                    );
+                    records.Add(
+                        "edge $-1 $" + (at + 6) + " $" + (at + 7) + " $" + (at + 3) + " $" + (at + 5) + " forward #"
+                    );
+                    records.Add(f[1]);
+                    records.Add("vertex $-1 $" + (at + 4) + " $" + (at + 8) + " #");
+                    records.Add("vertex $-1 $" + (at + 4) + " $" + (at + 9) + " #");
+                    records.Add("point $-1 " + f[2] + " #");
+                    records.Add("point $-1 " + f[3] + " #");
+                }
+            }
+
+            records.InsertRange(
+                0,
+                new[]
+                {
+                    "400 " + records.Count + " 1 0 ",
+                    "16 Autodesk AutoCAD 20 ASM 226.0.0.65535 NT 0 ",
+                    "25.4 1e-06 1e-10 ",
+                }
+            );
+            var groups = new List<DxfTypedValue>
+            {
+                new DxfTypedValue(100, "AcDbModelerGeometry"),
+                new DxfTypedValue(70, "1"),
+            };
+            groups.AddRange(DxfUnknownEntity.SatGroups(records).Select(g => new DxfTypedValue(g.Key, g.Value)));
+            return new DxfUnknownEntity(DxfFile.Detached("3DSOLID", groups.ToArray()));
+        }
+
+        private const string Plane = "plane-surface $-1 0 0 0 0 0 1 1 0 0 forward_v I I I I #";
+
+        // A flat spline surface of count points each way, 0 to count - 1.
+        private static string Flat(int count)
+        {
+            string knots = string.Join(" ", Enumerable.Range(0, count).Select(i => i + " 1"));
+            var points = new StringBuilder();
+
+            for (int j = 0; j < count; j++)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    points.Append(i).Append(' ').Append(j).Append(" 0 ");
+                }
+            }
+
+            return "spline-surface $-1 forward { exactsur nubs 1 1 open open none none "
+                + count
+                + " "
+                + count
+                + " "
+                + knots
+                + " "
+                + knots
+                + " "
+                + points
+                + "0 0 0 0 0 0 0 } I I I I #";
+        }
+
+        [Fact]
+        public void The_edge_of_a_spring_is_a_helix_given_by_its_numbers()
+        {
+            const string Helix =
+                "intcurve-curve $-1 forward { helix_int_cur 22600 F 0 F 18.849555921538759 100 0 0 20 0 0 0 20 0 0 0 10 0 0 0 1 "
+                + "null_surface null_surface nullbs nullbs I I } I I #";
+
+            DxfWireframe wires = Solid(new[] { new[] { Plane, Helix, "120 0 0", "120 0 30" } })
+                .GetWireframe(8, Tolerance.Default);
+
+            DxfCurve edge = Assert.Single(wires.Edges);
+            Assert.Empty(wires.Skipped);
+            Assert.True(edge.StartPoint.DistanceTo(new GeoPoint3(120, 0, 0)) < 1E-9);
+            Assert.True(edge.EndPoint.DistanceTo(new GeoPoint3(120, 0, 30)) < 1E-9);
+            Assert.Equal(Math.Sqrt(Math.Pow(120 * Math.PI, 2) + 900), Length(edge), 4);
+            var half = new GeoPoint3(80, 0, 15);
+            Assert.True(edge.GetClosestPointTo(half, false).DistanceTo(half) < 1E-5);
+        }
+
+        // A reference is a few bytes and names a spline of any size: 1 000 faces of one of 90 000 points are 90 million.
+        [Fact]
+        public void A_body_that_names_one_big_spline_over_and_over_is_read_so_far_and_the_rest_told()
+        {
+            var faces = Enumerable
+                .Range(0, 1000)
+                .Select(i => new[] { i == 0 ? Flat(300) : "spline-surface $-1 forward { ref 0 } I I I I #" })
+                .ToList();
+
+            DxfWireframe wires = Solid(faces).GetWireframe(0, Tolerance.Default);
+
+            KeyValuePair<string, int> skipped = Assert.Single(wires.Skipped);
+            Assert.Equal("spline-surface", skipped.Key);
+            Assert.InRange(skipped.Value, 940, 950);
+        }
+
+        [Fact]
+        public void A_face_its_edges_do_not_lie_on_is_told_and_keeps_them()
+        {
+            // 3 000 points a long way off the surface, each looked for in vain.
+            string knots = string.Join(" ", Enumerable.Range(0, 3000).Select(i => i + " 1"));
+            string points = string.Join(" ", Enumerable.Range(0, 3000).Select(i => i + " " + 50 * (i % 2) + " 500"));
+            string away =
+                "intcurve-curve $-1 forward { exactcur nubs 1 open 3000 "
+                + knots
+                + " "
+                + points
+                + " 0 null_surface } I I #";
+
+            DxfWireframe wires = Solid(
+                    new[]
+                    {
+                        new[] { Flat(4), away, "0 0 500", "2999 50 500" },
+                        new[] { "sphere-surface $-1 0 0 0 5 1 0 0 0 0 1 forward_v I I I I #" },
+                    }
+                )
+                .GetWireframe(8, Tolerance.Default);
+
+            Assert.Equal("face", Assert.Single(wires.Skipped).Key);
+            Assert.Single(wires.Edges);
+            Assert.Equal(15, wires.Isolines.Count);
+        }
+
         // Where the two boxes differ, and by how much at most: AutoCAD bounds a torus cut in two by the whole torus, and a
         // lofted spline face a little more tightly than its control points.
-        private static double Past(string shape) => shape == "loft" || shape == "loftsurf" ? 0.31 : 1E-2;
+        private static double Past(string shape) => shape == "loft" || shape == "loftsurf" ? 0.18 : 1E-2;
 
-        private static double Short(string shape) => shape == "slicedtorus" ? 34.0 : 1E-2;
+        private static double Short(string shape) =>
+            shape == "slicedtorus" ? 34.0
+            : shape == "loftslice" ? 0.04
+            : 1E-2;
 
         [Theory]
         [InlineData("s", "s_07.dxf")]
         [InlineData("s", "s_18.dwg")]
         [InlineData("c", "c_07.dxf")]
         [InlineData("m", "m_07.dxf")]
+        [InlineData("x", "x_18.dxf")]
         public void The_extents_are_AutoCAD_s(string set, string file)
         {
             DxfDatabase database = Open(file);

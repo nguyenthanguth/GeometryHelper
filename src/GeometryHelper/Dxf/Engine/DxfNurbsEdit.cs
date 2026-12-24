@@ -159,7 +159,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Turns knots and points the other way, each knot made its negative, which is exact.</summary>
-        private static void Reverse(List<double> u, List<double[]> pw)
+        internal static void Reverse(List<double> u, List<double[]> pw)
         {
             u.Reverse();
 

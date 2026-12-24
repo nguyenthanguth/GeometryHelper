@@ -54,7 +54,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <remarks>
         /// A face on a spline counts by the control points of its surface, as AutoCAD counts it, which may lie past the face:
-        /// a spline through (0, 0), (20, 15), (40, 5) and (60, 20) extruded 25 fills from y = -3.2 to 23.2, not 0 to 20. Of a lofted\n        /// face AutoCAD's box is up to 0.3 tighter than this.
+        /// a spline through (0, 0), (20, 15), (40, 5) and (60, 20) extruded 25 fills from y = -3.2 to 23.2, not 0 to 20. A face
+        /// made by turning a spline counts by the circles its control points run round, and one that is cut only as far as it is
+        /// left.
         /// </remarks>
         public GeoAabb3? Extents { get; }
     }

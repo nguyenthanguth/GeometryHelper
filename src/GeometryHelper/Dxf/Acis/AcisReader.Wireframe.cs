@@ -51,6 +51,40 @@ namespace GeometryHelper.Dxf
         /// <summary>The body's transformation; null for the identity.</summary>
         internal GeoTransform3 Transform { get; set; }
 
+        // What the data of one body may ask for, as a reference costs a few bytes and names a spline of any size: the control
+        // points of its splines, those looked through for where an edge ends, and the steps its loops are walked by.
+        private const int MostPoints = 5000000;
+        private const int MostSearched = 1000000;
+        private const int MostSteps = 3000000;
+
+        private int _points;
+        private int _searched;
+        private int _steps;
+
+        /// <summary>Counts the control points of a spline read.</summary>
+        /// <exception cref="FormatException">Thrown when the body has more than any real one.</exception>
+        internal void Read(long points) => Spend(ref _points, points, MostPoints);
+
+        /// <summary>Counts the control points of a spline looked through for a point on it.</summary>
+        /// <exception cref="FormatException">Thrown when the body asks for more than any real one.</exception>
+        internal void Search(long points) => Spend(ref _searched, points, MostSearched);
+
+        /// <summary>Counts the steps the loops of a face are walked by.</summary>
+        /// <exception cref="FormatException">Thrown when the body has more than any real one.</exception>
+        internal void Walk(long steps) => Spend(ref _steps, steps, MostSteps);
+
+        private static void Spend(ref int spent, long more, int most)
+        {
+            if (spent + more > most)
+            {
+                // Nothing more is read once it is, not even to find out how much it is.
+                spent = most;
+                throw new FormatException("The data names more than a body is read for.");
+            }
+
+            spent += (int)more;
+        }
+
         internal SortedDictionary<string, int> Skipped { get; } =
             new SortedDictionary<string, int>(StringComparer.Ordinal);
 
@@ -281,6 +315,62 @@ namespace GeometryHelper.Dxf
             return AcisSpline.FromHomogeneous(degree, knots, Controls(tokens, ref at, points, rational), rational);
         }
 
+        // version, the range of the angle, the center at nought, the two radii at right angles, the rise of a turn, the taper,
+        // the axis. ACIS gives a helix by its numbers alone: a spline of the third degree through its points and tangents
+        // each 5 degrees, off by less than 2E-7 of its radius.
+        private static AcisSpline Helix(List<Token> tokens, int at)
+        {
+            var n = new double[13];
+            double from = Number(tokens, at + 2);
+            double to = Number(tokens, at + 4);
+
+            for (int i = 0; i < 13; i++)
+            {
+                n[i] = Number(tokens, at + 5 + i);
+            }
+
+            double spans = Math.Ceiling((to - from) / (Math.PI / 36.0));
+
+            // A helix that narrows is left out with the curves not read.
+            if (!(spans >= 1.0) || spans * 3.0 > MaxControlPoints || n[12] != 0.0)
+            {
+                return null;
+            }
+
+            var center = new AcisVec(n[0], n[1], n[2]);
+            var x = new AcisVec(n[3], n[4], n[5]);
+            var y = new AcisVec(n[6], n[7], n[8]);
+            AcisVec rise = new AcisVec(n[9], n[10], n[11]) * (0.5 / Math.PI);
+            double step = (to - from) / spans;
+            var knots = new List<double> { from, from, from, from };
+            var points = new List<GeoPoint3>();
+
+            void Put(AcisVec p) => points.Add(new GeoPoint3(p.X, p.Y, p.Z));
+
+            for (int i = 0; i <= (int)spans; i++)
+            {
+                double t = i < (int)spans ? from + i * step : to;
+                AcisVec point = center + x * Math.Cos(t) + y * Math.Sin(t) + rise * t;
+                AcisVec arm = (y * Math.Cos(t) - x * Math.Sin(t) + rise) * (step / 3.0);
+
+                if (i > 0)
+                {
+                    Put(point - arm);
+                    knots.AddRange(new[] { t, t, t });
+                }
+
+                Put(point);
+
+                if (i < (int)spans)
+                {
+                    Put(point + arm);
+                }
+            }
+
+            knots.Add(to);
+            return new AcisSpline(3, knots, points, null);
+        }
+
         // nubs degreeU degreeV [rational direction] closureU closureV singularU singularV knotsU knotsV ... points
         private static AcisSplineSurface SplineSurface(List<Token> tokens, int at)
         {
@@ -303,7 +393,12 @@ namespace GeometryHelper.Dxf
             return new AcisSplineSurface(pu, pv, u, v, Controls(tokens, ref at, (int)(nu * nv), rational), rational);
         }
 
-        private static AcisSurface Surface(Record surface, int o, List<KeyValuePair<Record, int>> subtypes)
+        private static AcisSurface Surface(
+            Record surface,
+            int o,
+            List<KeyValuePair<Record, int>> subtypes,
+            AcisFrame frame
+        )
         {
             List<Token> t = surface.Tokens;
             AcisVec Triple(int at) => new AcisVec(Number(t, at), Number(t, at + 1), Number(t, at + 2));
@@ -376,12 +471,15 @@ namespace GeometryHelper.Dxf
                     }
 
                     // The surface's own block, or the approximation of the shape it is made by, is the last of the subtype.
+                    frame.Read(1);
                     int block = Block(tokens, open, true);
                     AcisSplineSurface read = block < 0 ? null : SplineSurface(tokens, block);
 
                     if (read != null)
                     {
+                        frame.Read(read.Count);
                         read.Inward = Set(o);
+                        read.Revolved = IsWord(tokens, open + 1, "rot_spl_sur");
                     }
 
                     return read;
@@ -442,7 +540,7 @@ namespace GeometryHelper.Dxf
                         {
                             try
                             {
-                                known = Surface(surface, o, subtypes);
+                                known = Surface(surface, o, subtypes, frame);
                             }
                             catch (Exception e) when (IsBroken(e))
                             {
@@ -557,16 +655,25 @@ namespace GeometryHelper.Dxf
                         && Subtype(curve, o, subtypes, out List<Token> tokens, out int open)
                     )
                     {
+                        frame.Read(1);
                         int block = Block(tokens, open, false);
-                        AcisSpline whole = block < 0 ? null : SplineCurve(tokens, block);
+                        AcisSpline whole =
+                            IsWord(tokens, open + 1, "helix_int_cur") ? Helix(tokens, open + 2)
+                            : block < 0 ? null
+                            : SplineCurve(tokens, block);
 
                         if (whole != null)
                         {
+                            frame.Read(whole.Points.Count);
                             AcisVec a = PointOf(start, o, at, field);
                             AcisVec b = PointOf(end, o, at, field);
 
                             // The curve runs from the edge's start to its end, or back where one of the two is turned over.
-                            return new AcisPiece(reversed != turned ? Between(whole, b, a) : Between(whole, a, b));
+                            return new AcisPiece(
+                                reversed != turned
+                                    ? Between(whole, b, a, frame).Reversed()
+                                    : Between(whole, a, b, frame)
+                            );
                         }
                     }
                 }
@@ -581,7 +688,7 @@ namespace GeometryHelper.Dxf
         }
 
         // The piece of a spline from one point to another as its parameter grows, over its seam where it is closed.
-        private static AcisSpline Between(AcisSpline whole, AcisVec from, AcisVec to)
+        private static AcisSpline Between(AcisSpline whole, AcisVec from, AcisVec to, AcisFrame frame)
         {
             double near = 1E-6 * (1.0 + from.Length * 1E-3);
             bool closed = whole.At(whole.Start).DistanceTo(whole.At(whole.End)) <= near;
@@ -591,8 +698,8 @@ namespace GeometryHelper.Dxf
                 return whole;
             }
 
-            double a = whole.ParameterOf(from);
-            double b = whole.ParameterOf(to);
+            double a = Parameter(from);
+            double b = Parameter(to);
             double tiny = 1E-7 * (whole.End - whole.Start);
 
             if (closed && a >= whole.End - tiny)
@@ -616,6 +723,23 @@ namespace GeometryHelper.Dxf
             }
 
             return whole.Piece(b, a);
+
+            // Most edges end where their curve does, which saves looking all along it.
+            double Parameter(AcisVec point)
+            {
+                if (point.DistanceTo(whole.At(whole.Start)) <= near)
+                {
+                    return whole.Start;
+                }
+
+                if (point.DistanceTo(whole.At(whole.End)) <= near)
+                {
+                    return whole.End;
+                }
+
+                frame.Search(whole.Points.Count);
+                return whole.ParameterOf(point);
+            }
         }
     }
 }

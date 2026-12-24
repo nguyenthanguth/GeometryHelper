@@ -100,6 +100,15 @@ namespace GeometryHelper.Dxf
             return cut;
         }
 
+        /// <summary>The curve run the other way.</summary>
+        internal AcisSpline Reversed()
+        {
+            var knots = new List<double>(Knots);
+            List<double[]> pw = DxfNurbsEdit.Homogeneous(Points, Weights);
+            DxfNurbsEdit.Reverse(knots, pw);
+            return FromHomogeneous(Degree, knots, pw, Weights != null);
+        }
+
         /// <summary>This curve with another of the same degree run after it, from where this one ends.</summary>
         internal AcisSpline Then(AcisSpline next)
         {
@@ -158,6 +167,8 @@ namespace GeometryHelper.Dxf
     /// </summary>
     internal sealed class AcisPiece
     {
+        private AcisVec[] _atKnots;
+
         internal AcisPiece(AcisCurve conic)
         {
             Conic = conic;
@@ -187,6 +198,75 @@ namespace GeometryHelper.Dxf
                 ? new AcisPiece(Spline.Transformed(transform))
                 : new AcisPiece(Conic.Transformed(transform, mirrors));
 
+        private AcisVec[] AtKnots()
+        {
+            if (_atKnots == null)
+            {
+                _atKnots = new AcisVec[Spline.Points.Count - Spline.Degree + 1];
+
+                for (int i = 0; i < _atKnots.Length; i++)
+                {
+                    _atKnots[i] = At(Spline.Knots[Spline.Degree + i]);
+                }
+            }
+
+            return _atKnots;
+        }
+
+        // The farthest point of a span along a direction: between knots a spline turns at most a few times, so the farthest
+        // of nine samples, then closed in on by the golden section.
+        private AcisVec Farthest(double a, double b, AcisVec direction)
+        {
+            const double Golden = 0.6180339887498949;
+            AcisVec best = At(a);
+            int nearest = 0;
+
+            for (int i = 1; i <= 8; i++)
+            {
+                AcisVec sample = At(a + (b - a) * i / 8.0);
+
+                if (sample.Dot(direction) > best.Dot(direction))
+                {
+                    best = sample;
+                    nearest = i;
+                }
+            }
+
+            double low = a + (b - a) * Math.Max(0, nearest - 1) / 8.0;
+            double high = a + (b - a) * Math.Min(8, nearest + 1) / 8.0;
+            double t0 = high - Golden * (high - low);
+            double t1 = low + Golden * (high - low);
+            AcisVec p0 = At(t0);
+            AcisVec p1 = At(t1);
+
+            for (int i = 0; i < 18; i++)
+            {
+                if (p0.Dot(direction) < p1.Dot(direction))
+                {
+                    low = t0;
+                    t0 = t1;
+                    p0 = p1;
+                    t1 = low + Golden * (high - low);
+                    p1 = At(t1);
+                }
+                else
+                {
+                    high = t1;
+                    t1 = t0;
+                    p1 = p0;
+                    t0 = high - Golden * (high - low);
+                    p0 = At(t0);
+                }
+            }
+
+            foreach (AcisVec point in new[] { p0, p1 })
+            {
+                best = point.Dot(direction) > best.Dot(direction) ? point : best;
+            }
+
+            return best;
+        }
+
         // The farthest of the control points that span k of the spline is made of.
         private double Hull(int k, AcisVec direction)
         {
@@ -201,59 +281,53 @@ namespace GeometryHelper.Dxf
             return far;
         }
 
-        /// <summary>Gives each point where the wire can reach farthest along a direction: its ends and its turns.</summary>
-        internal void Reach(AcisVec direction, Action<AcisVec> take)
+        /// <summary>
+        /// Gives the points where the wire can reach farthest along a direction, its ends and its turns, but for those of a
+        /// spline that reach no farther than <paramref name="known"/>, a reach already found.
+        /// </summary>
+        internal void Reach(AcisVec direction, double known, Action<AcisVec> take)
         {
             take(At(T0));
             take(At(T1));
 
             if (Spline != null)
             {
-                // Between knots a spline turns at most a few times: the farthest of samples, then closed in on.
-                double[] sample = new double[9];
-                double found = Math.Max(At(T0).Dot(direction), At(T1).Dot(direction));
+                AcisVec? turn = null;
+
+                foreach (AcisVec knot in AtKnots())
+                {
+                    if (knot.Dot(direction) > known)
+                    {
+                        known = knot.Dot(direction);
+                        turn = knot;
+                    }
+                }
+
+                double slack = 1E-10 * (1.0 + Math.Abs(known));
 
                 for (int k = Spline.Degree; k < Spline.Points.Count; k++)
                 {
                     double a = Spline.Knots[k];
                     double b = Spline.Knots[k + 1];
 
-                    // A span stays within its control points: one whose points reach no farther than found is passed over.
-                    if (!(b > a) || Hull(k, direction) <= found + 1E-9)
+                    // A span stays within its control points: one whose points reach no farther than known is passed over.
+                    if (!(b > a) || Hull(k, direction) <= known + slack)
                     {
                         continue;
                     }
 
-                    int best = 0;
+                    AcisVec far = Farthest(a, b, direction);
 
-                    for (int i = 0; i < sample.Length; i++)
+                    if (far.Dot(direction) > known)
                     {
-                        sample[i] = At(a + (b - a) * i / 8.0).Dot(direction);
-                        best = sample[i] > sample[best] ? i : best;
+                        known = far.Dot(direction);
+                        turn = far;
                     }
+                }
 
-                    double low = a + (b - a) * Math.Max(0, best - 1) / 8.0;
-                    double high = a + (b - a) * Math.Min(8, best + 1) / 8.0;
-
-                    for (int i = 0; i < 24; i++)
-                    {
-                        double m0 = low + (high - low) / 3.0;
-                        double m1 = high - (high - low) / 3.0;
-
-                        if (At(m0).Dot(direction) < At(m1).Dot(direction))
-                        {
-                            low = m0;
-                        }
-                        else
-                        {
-                            high = m1;
-                        }
-                    }
-
-                    AcisVec far = At(0.5 * (low + high));
-                    found = Math.Max(found, Math.Max(far.Dot(direction), sample[best]));
-                    take(far);
-                    take(At(a + (b - a) * best / 8.0));
+                if (turn.HasValue)
+                {
+                    take(turn.Value);
                 }
             }
             else if (!Conic.IsLine)

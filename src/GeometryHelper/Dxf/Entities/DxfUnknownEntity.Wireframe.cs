@@ -30,10 +30,12 @@ namespace GeometryHelper.Dxf
         /// lines each way. A whole turn starts at nought of the surface's own angle on a cone and a cylinder and half way round
         /// on a sphere and a torus, so the lines turn with the solid. Each line is cut to its face: the isolines of a cylinder
         /// stop at a hole through its side. At an odd ISOLINES AutoCAD starts some whole faces elsewhere (a cone to its point,
-        /// an elliptical cylinder and a hole half a turn on, a sphere cut by a plane a quarter turn on), which is not followed.
+        /// an elliptical cylinder and a hole half a turn on, a sphere cut by a plane a quarter turn on, at 2 and 30 too, and one
+        /// cut aslant at any), which is not followed.
         /// </para>
         /// <para>
-        /// Every wire is exactly a curve of the library, so none is flattened into a polyline. Nothing is kept: the data is read
+        /// Every wire is exactly a curve of the library, so none is flattened into a polyline; only a helix, which the data
+        /// gives by its numbers, becomes a spline within 2E-7 of its radius. Nothing is kept: the data is read
         /// again on each call, in well under a millisecond for a box, so keep the result while the entity and ISOLINES do not
         /// change. What of the data is not read is told in <see cref="DxfWireframe.Skipped"/>; broken data gives no wires and
         /// does not throw. Silhouettes, which AutoCAD draws by the view (<c>DISPSILH</c>), are not among them.
@@ -77,12 +79,14 @@ namespace GeometryHelper.Dxf
 
             void Keep(List<DxfCurve> into, AcisPiece piece)
             {
+                piece = frame.Transform == null ? piece : piece.Transformed(frame.Transform, mirrors);
+
                 if (IsShort(piece, tolerance.EqualPoint))
                 {
                     return;
                 }
 
-                DxfCurve curve = ToCurve(frame.Transform == null ? piece : piece.Transformed(frame.Transform, mirrors));
+                DxfCurve curve = ToCurve(piece);
                 GiveLook(curve);
                 into.Add(curve);
             }
@@ -100,17 +104,30 @@ namespace GeometryHelper.Dxf
 
             foreach (AcisFrameFace face in frame.Faces)
             {
-                if (face.Surface == null)
+                // A flat face of a solid has no isolines, and its edges bound it.
+                if (face.Surface == null || (face.Surface is AcisPlaneSurface && !density.IsSurface))
                 {
                     continue;
                 }
 
-                var trimmed = new AcisTrimmedFace(face);
-                faces.Add(trimmed);
+                int before = lines.Count;
 
-                foreach (AcisPiece piece in trimmed.Isolines(density))
+                try
                 {
-                    Keep(lines, piece);
+                    var trimmed = new AcisTrimmedFace(face, frame);
+
+                    foreach (AcisPiece piece in trimmed.Isolines(density))
+                    {
+                        Keep(lines, piece);
+                    }
+
+                    faces.Add(trimmed);
+                }
+                catch (Exception e) when (AcisReader.IsBroken(e))
+                {
+                    // Of a face the loops of which its surface does not hold only the edges are drawn.
+                    lines.RemoveRange(before, lines.Count - before);
+                    frame.Skip("face");
                 }
             }
 
@@ -156,14 +173,22 @@ namespace GeometryHelper.Dxf
 
                 foreach (AcisVec way in new[] { direction, -direction })
                 {
+                    double farthest = double.NegativeInfinity;
+
+                    void Far(AcisVec point)
+                    {
+                        farthest = Math.Max(farthest, point.Dot(way));
+                        Take(point);
+                    }
+
                     foreach (AcisFrameEdge edge in frame.Edges)
                     {
-                        edge.Piece?.Reach(way, Take);
+                        edge.Piece?.Reach(way, farthest, Far);
                     }
 
                     foreach (AcisTrimmedFace face in faces)
                     {
-                        face.Reach(way, Take);
+                        face.Reach(way, farthest, Far);
                     }
                 }
 

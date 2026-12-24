@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
@@ -75,14 +76,23 @@ namespace GeometryHelper.Dxf
             internal readonly bool Enters;
         }
 
+        private sealed class FaceRange
+        {
+            internal double From;
+            internal double To;
+            internal bool Whole;
+        }
+
         private readonly AcisSurface _surface;
         private readonly int _orientation;
         private readonly List<Step> _steps = new List<Step>();
         private readonly HashSet<int> _seamSteps = new HashSet<int>();
         private readonly double? _seamU;
         private readonly double? _seamV;
+        private List<AcisPiece> _patch;
+        private readonly FaceRange[] _ranges = new FaceRange[2];
 
-        internal AcisTrimmedFace(AcisFrameFace face)
+        internal AcisTrimmedFace(AcisFrameFace face, AcisFrame frame)
         {
             _surface = face.Surface;
             _orientation = _surface.Inward != face.Reversed ? -1 : 1;
@@ -101,6 +111,7 @@ namespace GeometryHelper.Dxf
 
                     int from = _steps.Count;
                     Walk(piece, coedge.Reversed ? -1 : 1);
+                    frame.Walk(_steps.Count - from);
                     var walked = new KeyValuePair<int, int>(from, _steps.Count);
 
                     if (!first.TryGetValue(coedge.Edge, out KeyValuePair<int, int> before))
@@ -135,6 +146,37 @@ namespace GeometryHelper.Dxf
                     }
                 }
             }
+
+            _seamU = Bounding(true, _seamU);
+            _seamV = Bounding(false, _seamV);
+        }
+
+        // A seam a face starts at runs right across it. An edge walked both ways that ends within the face, as one imprinted
+        // on it, is a slit: the face goes round behind its ends and starts where a face without a seam does.
+        private double? Bounding(bool ofU, double? seam)
+        {
+            if (!seam.HasValue)
+            {
+                return null;
+            }
+
+            double walked = 0.0;
+            double across = 0.0;
+
+            for (int i = 0; i < _steps.Count; i++)
+            {
+                if (_seamSteps.Contains(i))
+                {
+                    walked += 0.5 * Math.Abs(ofU ? _steps[i].V1 - _steps[i].V0 : _steps[i].U1 - _steps[i].U0);
+                }
+            }
+
+            foreach (KeyValuePair<double, double> part in Intervals(ofU, seam.Value))
+            {
+                across += part.Value - part.Key;
+            }
+
+            return walked < 0.98 * across ? null : seam;
         }
 
         // Whether both walks of an edge stay at one u (or v) of a closed surface, the ends aside, where a pole says nothing;
@@ -258,6 +300,10 @@ namespace GeometryHelper.Dxf
             var crossings = new List<Crossing>();
             double period = constantU ? _surface.UPeriod : _surface.VPeriod;
 
+            // The parameters of a spline come from an iteration that rests at a ten-thousand-millionth of its range.
+            Bounds(constantU, out double least, out double most);
+            double close = _surface is AcisSplineSurface ? 1E-10 * (most - least) : 1E-13 * (1.0 + Math.Abs(value));
+
             // A hair to one side, so that no vertex lies on the line.
             value += 1.234E-9;
 
@@ -280,12 +326,17 @@ namespace GeometryHelper.Dxf
 
                 double low = step.T0;
                 double high = step.T1;
+                double atLow = a;
+                double atHigh = a + change;
                 double u = step.U0;
                 double v = step.V0;
+                int kept = 0;
 
+                // By the chord between the two ends, an end that stays twice counted half (the Illinois rule).
                 for (int i = 0; i < 40; i++)
                 {
-                    double t = 0.5 * (low + high);
+                    double share = atLow / (atLow - atHigh);
+                    double t = low + (high - low) * (share > 0.0 && share < 1.0 ? share : 0.5);
                     u = step.U0;
                     v = step.V0;
 
@@ -296,13 +347,24 @@ namespace GeometryHelper.Dxf
 
                     double here = a + Near(constantU ? u : v, from, period) - from;
 
+                    if (Math.Abs(here) <= close || t <= low || t >= high)
+                    {
+                        break;
+                    }
+
                     if ((here < 0.0) == (a < 0.0))
                     {
                         low = t;
+                        atLow = here;
+                        atHigh = kept > 0 ? 0.5 * atHigh : atHigh;
+                        kept = 1;
                     }
                     else
                     {
                         high = t;
+                        atHigh = here;
+                        atLow = kept < 0 ? 0.5 * atLow : atLow;
+                        kept = -1;
                     }
                 }
 
@@ -312,24 +374,28 @@ namespace GeometryHelper.Dxf
             }
 
             // An edge walked both ways, a slit in the face, is crossed in and out at one place: neither counts.
-            for (int i = crossings.Count - 1; i > 0; i--)
+            crossings.Sort((x, y) => x.At != y.At ? x.At.CompareTo(y.At) : x.Enters.CompareTo(y.Enters));
+            var left = new List<Crossing>(crossings.Count);
+
+            foreach (Crossing crossing in crossings)
             {
-                for (int j = i - 1; j >= 0; j--)
+                Crossing before = left.Count > 0 ? left[left.Count - 1] : default(Crossing);
+
+                if (
+                    left.Count > 0
+                    && before.Enters != crossing.Enters
+                    && crossing.At - before.At <= 1E-7 * (1.0 + Math.Abs(crossing.At))
+                )
                 {
-                    if (
-                        crossings[i].Enters != crossings[j].Enters
-                        && Math.Abs(crossings[i].At - crossings[j].At) <= 1E-7 * (1.0 + Math.Abs(crossings[i].At))
-                    )
-                    {
-                        crossings.RemoveAt(i);
-                        crossings.RemoveAt(j);
-                        i--;
-                        break;
-                    }
+                    left.RemoveAt(left.Count - 1);
+                }
+                else
+                {
+                    left.Add(crossing);
                 }
             }
 
-            return crossings;
+            return left;
         }
 
         /// <summary>The parts of the line of constant u (or v) that lie on the face, as ranges of the other parameter.</summary>
@@ -456,9 +522,19 @@ namespace GeometryHelper.Dxf
             }
 
             // Neither line meets a loop: along the one asked about the face is all or nothing, and a line that crosses a loop
-            // tells which.
-            foreach (Step step in _steps)
+            // tells which. A step of a seam crosses none that counts; broken data may have no other, so a few are asked.
+            int asked = 0;
+
+            for (int i = 0; i < _steps.Count && asked < 64; i++)
             {
+                if (_seamSteps.Contains(i))
+                {
+                    continue;
+                }
+
+                asked++;
+                Step step = _steps[i];
+
                 if (!double.IsNaN(u) && step.V0 != step.V1 && Side(false, 0.5 * (step.V0 + step.V1), u, out inside))
                 {
                     return inside;
@@ -512,6 +588,82 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void Range(bool ofU, out double from, out double to, out bool whole)
         {
+            FaceRange known = _ranges[ofU ? 0 : 1];
+
+            if (known == null)
+            {
+                known = new FaceRange();
+                Span(ofU, out known.From, out known.To, out known.Whole);
+                _ranges[ofU ? 0 : 1] = known;
+            }
+
+            from = known.From;
+            to = known.To;
+            whole = known.Whole;
+        }
+
+        // How far the loops turn back in u (or v) between the ends of two steps, which the steps alone would cut off.
+        private void Turns(bool ofU, List<KeyValuePair<double, double>> covered)
+        {
+            double period = ofU ? _surface.UPeriod : _surface.VPeriod;
+
+            for (int i = 1; i < _steps.Count; i++)
+            {
+                Step one = _steps[i - 1];
+                Step other = _steps[i];
+
+                if (one.Piece != other.Piece || one.T1 != other.T0)
+                {
+                    continue;
+                }
+
+                double a = ofU ? one.U0 : one.V0;
+                double middle = ofU ? one.U1 : one.V1;
+                double b = middle + (ofU ? other.U1 - other.U0 : other.V1 - other.V0);
+                double side = middle > a ? 1.0 : -1.0;
+
+                // An edge along u (or v) wavers by less than anything drawn.
+                if (!((middle - a) * side > 1E-5 && (middle - b) * side > 1E-5))
+                {
+                    continue;
+                }
+
+                double low = one.T0;
+                double high = other.T1;
+                double farthest = middle;
+
+                double Side(double t)
+                {
+                    double u = one.U1;
+                    double v = one.V1;
+                    double here = _surface.TryParam(one.Piece.At(t), ref u, ref v)
+                        ? Near(ofU ? u : v, middle, period)
+                        : middle;
+                    farthest = here * side > farthest * side ? here : farthest;
+                    return here * side;
+                }
+
+                for (int k = 0; k < 20; k++)
+                {
+                    double t0 = low + (high - low) / 3.0;
+                    double t1 = high - (high - low) / 3.0;
+
+                    if (Side(t0) < Side(t1))
+                    {
+                        low = t0;
+                    }
+                    else
+                    {
+                        high = t1;
+                    }
+                }
+
+                covered.Add(new KeyValuePair<double, double>(Math.Min(middle, farthest), Math.Max(middle, farthest)));
+            }
+        }
+
+        private void Span(bool ofU, out double from, out double to, out bool whole)
+        {
             double period = ofU ? _surface.UPeriod : _surface.VPeriod;
             double? seam = ofU ? _seamU : _seamV;
             Bounds(ofU, out double min, out double max);
@@ -523,11 +675,17 @@ namespace GeometryHelper.Dxf
             {
                 double a = ofU ? step.U0 : step.V0;
                 double b = ofU ? step.U1 : step.V1;
-                double low = Math.Min(a, b);
-                double high = Math.Max(a, b);
+                covered.Add(new KeyValuePair<double, double>(Math.Min(a, b), Math.Max(a, b)));
+            }
 
-                if (period > 0.0)
+            Turns(ofU, covered);
+
+            if (period > 0.0)
+            {
+                for (int i = covered.Count - 1; i >= 0; i--)
                 {
+                    double low = covered[i].Key;
+                    double high = covered[i].Value;
                     double shift = period * Math.Floor(low / period);
                     low -= shift;
                     high -= shift;
@@ -537,9 +695,9 @@ namespace GeometryHelper.Dxf
                         covered.Add(new KeyValuePair<double, double>(0.0, high - period));
                         high = period;
                     }
-                }
 
-                covered.Add(new KeyValuePair<double, double>(low, high));
+                    covered[i] = new KeyValuePair<double, double>(low, high);
+                }
             }
 
             covered.Sort((a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : a.Value.CompareTo(b.Value));
@@ -548,20 +706,17 @@ namespace GeometryHelper.Dxf
             {
                 from = 0.0;
                 to = period;
-                double widest = 0.0;
+                whole = true;
+                var gaps = new List<KeyValuePair<double, double>>();
                 double reach = covered.Count == 0 ? 0.0 : covered[0].Value;
 
                 for (int i = 1; i <= covered.Count; i++)
                 {
                     double next = i < covered.Count ? covered[i].Key : covered[0].Key + period;
-                    double gap = next - reach;
 
-                    // A gap the face does not reach into bounds it.
-                    if (gap > 1E-6 && gap > widest && Intervals(ofU, reach + 0.5 * gap).Count == 0)
+                    if (next - reach > 1E-6)
                     {
-                        widest = gap;
-                        from = next - period * Math.Floor(next / period);
-                        to = from + period - gap;
+                        gaps.Add(new KeyValuePair<double, double>(next, next - reach));
                     }
 
                     if (i < covered.Count)
@@ -570,17 +725,27 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                if (widest == 0.0)
+                gaps.Sort((a, b) => a.Value != b.Value ? b.Value.CompareTo(a.Value) : a.Key.CompareTo(b.Key));
+
+                // The widest gap the face does not reach into bounds it; those of broken data are not all asked.
+                for (int i = 0; i < gaps.Count && i < 64; i++)
                 {
-                    if (seam.HasValue)
+                    double gap = gaps[i].Value;
+
+                    if (Intervals(ofU, gaps[i].Key - 0.5 * gap).Count == 0)
                     {
-                        from = seam.Value;
-                        to = from + period;
+                        from = gaps[i].Key - period * Math.Floor(gaps[i].Key / period);
+                        to = from + period - gap;
+                        whole = false;
+                        return;
                     }
-                    else
-                    {
-                        whole = true;
-                    }
+                }
+
+                if (seam.HasValue)
+                {
+                    from = seam.Value;
+                    to = from + period;
+                    whole = false;
                 }
 
                 return;
@@ -632,16 +797,22 @@ namespace GeometryHelper.Dxf
                 yield break;
             }
 
+            // A face turned about an axis is divided by its angle, which a spline's parameter is not quite.
+            double first = ofU ? from : _surface.AngleOf(from);
+            double last = ofU ? to : _surface.AngleOf(to);
+
             for (int k = 1; k <= count; k++)
             {
                 if (whole)
                 {
                     double start = _surface is AcisSphereSurface || _surface is AcisTorusSurface ? 0.5 : 0.0;
-                    yield return (ofU ? _surface.UPeriod : _surface.VPeriod) * (start + (double)k / count);
+                    double at = (ofU ? _surface.UPeriod : _surface.VPeriod) * (start + (double)k / count);
+                    yield return ofU ? at : _surface.AtAngle(at);
                 }
                 else
                 {
-                    yield return from + (to - from) * k / (count + 1);
+                    double at = first + (last - first) * k / (count + 1);
+                    yield return ofU ? at : _surface.AtAngle(at);
                 }
             }
         }
@@ -655,7 +826,11 @@ namespace GeometryHelper.Dxf
             }
 
             Range(ofU, out double from, out double to, out _);
-            return Math.Max(1, (int)Math.Round(count * (to - from) / Turn, MidpointRounding.AwayFromZero));
+
+            // Half a line counts as one. On a cylinder, a cone or a sphere the last digit of the angle decides, in AutoCAD as
+            // here (a quarter turn is 7 of 30 lines on the rounded edge of a box, 2 of 6 on a turned quarter); a torus has 8.
+            double share = count * (to - from) / Turn + (_surface is AcisTorusSurface ? 1E-6 : 0.0);
+            return Math.Max(1, (int)Math.Round(share, MidpointRounding.AwayFromZero));
         }
 
         /// <summary>The isolines of the face, cut to it: those of constant u first, then those of constant v.</summary>
@@ -679,7 +854,8 @@ namespace GeometryHelper.Dxf
                     break;
                 case AcisTorusSurface _:
                     alongV = Share(true, density.U);
-                    alongU = Share(false, density.V);
+                    // An apple or a lemon runs from tip to tip, not round its tube.
+                    alongU = _surface.VPeriod > 0.0 ? Share(false, density.V) : density.V;
                     break;
                 case AcisSplineSurface _:
                     // A solid's spline face has four lines fewer each way than ISOLINES; a surface as many as its U and V.
@@ -713,9 +889,10 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives the points inside the face where its surface reaches farthest along a direction, the edges aside.
+        /// Gives the points inside the face where its surface reaches farthest along a direction, the edges aside; those that
+        /// reach no farther than <paramref name="known"/> may be left out.
         /// </summary>
-        internal void Reach(AcisVec direction, Action<AcisVec> take)
+        internal void Reach(AcisVec direction, double known, Action<AcisVec> take)
         {
             switch (_surface)
             {
@@ -760,12 +937,32 @@ namespace GeometryHelper.Dxf
                     AcisVec unit = direction.Unit;
                     double up = unit.Dot(torus.Axis);
 
+                    // The ends of an apple or a lemon, or where the face stops short of them.
+                    void Tips(double u)
+                    {
+                        if (torus.VPeriod == 0.0)
+                        {
+                            foreach (KeyValuePair<double, double> part in Intervals(true, u))
+                            {
+                                take(torus.Point(u, part.Key));
+                                take(torus.Point(u, part.Value));
+                            }
+                        }
+                    }
+
                     if (Math.Abs(up) > 1.0 - 1E-12)
                     {
                         // Along the axis the farthest points are the two circles on top and below the tube.
                         foreach (double v in new[] { Math.PI / 2.0, 3.0 * Math.PI / 2.0 })
                         {
-                            List<KeyValuePair<double, double>> parts = Intervals(false, v);
+                            double within = v > Math.PI && torus.VPeriod == 0.0 ? v - Turn : v;
+
+                            if (within < torus.VMin || within > torus.VMax)
+                            {
+                                continue;
+                            }
+
+                            List<KeyValuePair<double, double>> parts = Intervals(false, within);
 
                             if (parts.Count > 0)
                             {
@@ -773,6 +970,7 @@ namespace GeometryHelper.Dxf
                             }
                         }
 
+                        Tips(0.0);
                         break;
                     }
 
@@ -781,10 +979,13 @@ namespace GeometryHelper.Dxf
                     foreach (double u in new[] { turn, turn + Math.PI })
                     {
                         double v = Math.Atan2(up, unit.Dot(torus.Out(u)));
+                        Tips(u);
 
                         foreach (double at in new[] { v, v + Math.PI })
                         {
-                            if (Contains(u, at))
+                            double within = torus.VPeriod > 0.0 ? at : Math.IEEERemainder(at, Turn);
+
+                            if (within >= torus.VMin && within <= torus.VMax && Contains(u, within))
                             {
                                 take(torus.Point(u, at));
                             }
@@ -794,10 +995,26 @@ namespace GeometryHelper.Dxf
                     break;
                 }
                 case AcisSplineSurface spline:
-                    // AutoCAD bounds a spline face by the control points of its surface, not by the surface.
-                    foreach (AcisVec point in spline.ControlPoints)
+                    if (_patch == null)
                     {
-                        take(point);
+                        Range(true, out double u0, out double u1, out _);
+                        Range(false, out double v0, out double v1, out _);
+                        _patch = spline.Patch(u0, u1, v0, v1);
+                    }
+
+                    // AutoCAD bounds a spline face by the control points of its surface; a turned one by the arcs they run by.
+                    foreach (AcisPiece column in _patch)
+                    {
+                        if (spline.IsTurned)
+                        {
+                            column.Reach(direction, known, take);
+                            continue;
+                        }
+
+                        foreach (GeoPoint3 point in column.Spline.Points)
+                        {
+                            take(new AcisVec(point.X, point.Y, point.Z));
+                        }
                     }
 
                     break;
