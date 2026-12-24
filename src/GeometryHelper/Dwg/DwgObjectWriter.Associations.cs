@@ -706,7 +706,22 @@ namespace GeometryHelper.Dwg
             ulong dependency = DwgRecord.Hex(Take(groups, ref at, 330, "0"));
             T(Take(groups, ref at, 305));
             T(Take(groups, ref at, 306));
+            // An angular one keeps its vertex and a point of its arc before its value, and a flag after it.
+            bool angular = at < groups.Count && groups[at].Key == 1011;
+
+            if (angular)
+            {
+                _data.Point3(Point(groups, ref at, 1011));
+                _data.Point3(Point(groups, ref at, 1012));
+            }
+
             _data.BitDouble(Real(groups, ref at, 140));
+
+            if (angular)
+            {
+                _data.Bit(Whole(groups, ref at, 280) != 0);
+            }
+
             WriteParameterValueSet(groups, ref at, 307, 96, 141, 175);
             H(4, dependency);
         }

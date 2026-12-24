@@ -25,6 +25,10 @@ namespace GeometryHelper.Dxf
                     return DxfConstraintParameterType.Aligned;
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
                     return DxfConstraintParameterType.Radial;
+                case "BLOCKANGULARCONSTRAINTPARAMETER":
+                    return DxfConstraintParameterType.Angular;
+                case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
+                    return DxfConstraintParameterType.Diametric;
                 default:
                     return null;
             }
@@ -58,9 +62,7 @@ namespace GeometryHelper.Dxf
             List<DxfTypedValue> two = DxfDynamicProperties.Section(item.Groups, "AcDbBlock2PtParameter");
             List<DxfTypedValue> own = DxfDynamicProperties.Section(
                 item.Groups,
-                type == DxfConstraintParameterType.Radial
-                    ? "AcDbBlockRadialConstraintParameter"
-                    : "AcDbBlockLinearConstraintParameter"
+                DxfDynamicProperties.ConstraintSubclass(item.Type)
             );
             double[] p = DxfDynamicProperties.PointOf(two, 1010) ?? new double[3];
             double[] q = DxfDynamicProperties.PointOf(two, 1011) ?? new double[3];
@@ -69,6 +71,19 @@ namespace GeometryHelper.Dxf
             DxfConstraintSheet.Variable variable = driven == null ? null : sheet.Read(driven);
             var start = new GeoPoint3(p[0], p[1], p[2]);
             var end = new GeoPoint3(q[0], q[1], q[2]);
+            bool angular = type == DxfConstraintParameterType.Angular;
+            var vertex = default(GeoPoint3);
+            double offset = label * Side(type, end.X - start.X, end.Y - start.Y);
+
+            // An angle keeps its arc by a point of it (1012) about its vertex (1011), and not by the number (140).
+            if (angular)
+            {
+                double[] o = DxfDynamicProperties.PointOf(own, 1011) ?? new double[3];
+                double[] arc = DxfDynamicProperties.PointOf(own, 1012) ?? o;
+                vertex = new GeoPoint3(o[0], o[1], o[2]);
+                offset = vertex.DistanceTo(new GeoPoint3(arc[0], arc[1], arc[2]));
+            }
+
             return new DxfBlockConstraintParameter(
                 block,
                 type,
@@ -78,10 +93,11 @@ namespace GeometryHelper.Dxf
                 DxfReader.Decode(DxfDynamicProperties.Text(own, 306) ?? string.Empty),
                 start,
                 end,
-                label * Side(type, end.X - start.X, end.Y - start.Y),
-                DxfBlockAuthoring.ValueSetOf(own, 96, 141, 175, false),
+                offset,
+                angular ? null : DxfBlockAuthoring.ValueSetOf(own, 96, 141, 175, false),
                 two.FindAll(g => g.TypeCode == 91).Take(2).Count(g => g.Value?.Trim() != "0"),
-                variable?.Shown ?? string.Empty
+                variable?.Shown ?? string.Empty,
+                vertex
             );
         }
 
@@ -215,13 +231,12 @@ namespace GeometryHelper.Dxf
         {
             DxfItem item = Held(block, parameter);
 
-            if (parameter.Type == DxfConstraintParameterType.Radial)
-            {
-                throw new NotSupportedException(
-                    "The parameter " + parameter.Name + " is radial, which the library reads but does not change."
-                );
-            }
-
+            bool angular = parameter.Type == DxfConstraintParameterType.Angular;
+            Guard.Argument(
+                !angular || valueSet == null,
+                nameof(valueSet),
+                "The library writes no value set of an angle."
+            );
             DxfConstraintSheet sheet = DxfConstraintSheet.Of(block);
             List<DxfConstraintSheet.Variable> variables = sheet.ReadVariables();
             DxfItem driven = sheet.VariableOf(item);
@@ -251,13 +266,17 @@ namespace GeometryHelper.Dxf
             DxfFile file = block.File;
             List<DxfTypedValue> groups = file.TailOf(item, 0);
             int element = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlockElement");
-            int labelled = groups.FindIndex(g =>
-                g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlockLinearConstraintParameter"
-            );
+            string subclass = DxfDynamicProperties.ConstraintSubclass(item.Type);
+            int labelled = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == subclass);
             file.SetValueAt(item, groups.FindIndex(element, g => g.TypeCode == 300), target.Name);
             file.SetValueAt(item, groups.FindIndex(labelled, g => g.TypeCode == 305), target.Name);
             file.SetValueAt(item, groups.FindIndex(labelled, g => g.TypeCode == 306), description);
-            SetValues(file, item, labelled, valueSet);
+
+            // The set of an angle stays as AutoCAD made it.
+            if (!angular)
+            {
+                SetValues(file, item, labelled, valueSet);
+            }
 
             if (grips != parameter.Grips)
             {
@@ -272,6 +291,7 @@ namespace GeometryHelper.Dxf
             List<DxfTypedValue> groups = file.TailOf(item, 0);
             int from = groups.FindIndex(labelled, g => g.TypeCode == 96);
             int to = groups.FindIndex(from, g => g.TypeCode == 100);
+            to = to < 0 ? groups.Count : to;
             var written = new List<KeyValuePair<int, string>>();
             written.Add(
                 Pair2(
@@ -329,7 +349,12 @@ namespace GeometryHelper.Dxf
             var start = new GeoPoint3(p[0], p[1], p[2]);
             var end = new GeoPoint3(q[0], q[1], q[2]);
             var ids = new Dictionary<int, int>();
-            GeoVector3 way = Way(ConstraintType(item).Value, start, end);
+            DxfConstraintParameterType type = ConstraintType(item).Value;
+            double[] o = DxfDynamicProperties.PointOf(
+                DxfDynamicProperties.Section(item.Groups, DxfDynamicProperties.ConstraintSubclass(item.Type)),
+                1011
+            );
+            GeoVector3 way = Way(type, start, end, o);
 
             // The end's grip is the first made, as for a new parameter.
             foreach (int slot in new[] { 1, 0 }.Take(count))
@@ -360,8 +385,17 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The direction of the end grip of a constraint parameter.</summary>
-        private static GeoVector3 Way(DxfConstraintParameterType type, GeoPoint3 start, GeoPoint3 end) =>
-            type == DxfConstraintParameterType.Horizontal ? new GeoVector3(Math.Sign(end.X - start.X), 0, 0)
+        private static GeoVector3 Way(
+            DxfConstraintParameterType type,
+            GeoPoint3 start,
+            GeoPoint3 end,
+            double[] vertex
+        ) =>
+            // An angle's grip points along its arc at the end, as AutoCAD 2021 wrote it.
+            type == DxfConstraintParameterType.Angular
+            && vertex != null
+                ? new GeoVector3(vertex[1] - end.Y, end.X - vertex[0], 0)
+            : type == DxfConstraintParameterType.Horizontal ? new GeoVector3(Math.Sign(end.X - start.X), 0, 0)
             : type == DxfConstraintParameterType.Vertical ? new GeoVector3(0, Math.Sign(end.Y - start.Y), 0)
             : start.GetVectorTo(end);
 
@@ -471,7 +505,14 @@ namespace GeometryHelper.Dxf
                 {
                     moved = true;
 
-                    if (!(value > Tolerance.Default.EqualPoint))
+                    // An angle, unlike a length or a radius, may be nought: AutoCAD 2021 took an angular parameter to it.
+                    bool turn = parameters.Exists(p =>
+                        ConstraintType(p.Value) == DxfConstraintParameterType.Angular
+                        && sheet.VariableOf(p.Value) is DxfItem of
+                        && DxfDatabase.SameHandle(of.Handle, now.Item.Handle)
+                    );
+
+                    if (!(value > Tolerance.Default.EqualPoint) && !(turn && value >= 0.0))
                     {
                         throw new ArgumentOutOfRangeException(
                             "expression",
@@ -497,15 +538,18 @@ namespace GeometryHelper.Dxf
                 );
                 bases[dimension.Variable] = new GeoPoint3(at[0], at[1], at[2]);
                 DxfBlockParameterValueSet set =
-                    parameter.Key == node
-                        ? valueSet
-                        : DxfBlockAuthoring.ValueSetOf(
-                            DxfDynamicProperties.Section(parameter.Value.Groups, "AcDbBlockLinearConstraintParameter"),
-                            96,
-                            141,
-                            175,
-                            false
-                        );
+                    ConstraintType(parameter.Value) == DxfConstraintParameterType.Angular ? null
+                    : parameter.Key == node ? valueSet
+                    : DxfBlockAuthoring.ValueSetOf(
+                        DxfDynamicProperties.Section(
+                            parameter.Value.Groups,
+                            DxfDynamicProperties.ConstraintSubclass(parameter.Value.Type)
+                        ),
+                        96,
+                        141,
+                        175,
+                        false
+                    );
 
                 if (set != null && given.TryGetValue(dimension.Variable, out double value) && !set.Holds(value))
                 {
@@ -636,18 +680,58 @@ namespace GeometryHelper.Dxf
                 List<DxfTypedValue> two = DxfDynamicProperties.Section(item.Groups, "AcDbBlock2PtParameter");
                 double[] p = DxfDynamicProperties.PointOf(two, 1010);
                 double[] q = DxfDynamicProperties.PointOf(two, 1011);
-                constraints.Places(
-                    dimension,
-                    solution,
-                    new GeoPoint3(p[0], p[1], p[2]),
-                    new GeoPoint3(q[0], q[1], q[2]),
-                    out GeoPoint3 start,
-                    out GeoPoint3 end
-                );
+                var ownStart = new GeoPoint3(p[0], p[1], p[2]);
+                var ownEnd = new GeoPoint3(q[0], q[1], q[2]);
+                string subclass = DxfDynamicProperties.ConstraintSubclass(item.Type);
+                double[] o = null;
+                GeoPoint3 start,
+                    end;
+
+                if (ConstraintType(item) == DxfConstraintParameterType.Angular)
+                {
+                    List<DxfTypedValue> own = DxfDynamicProperties.Section(item.Groups, subclass);
+                    double[] was = DxfDynamicProperties.PointOf(own, 1011);
+                    double[] arc = DxfDynamicProperties.PointOf(own, 1012);
+                    var corner = new GeoPoint3(was[0], was[1], was[2]);
+                    constraints.PlacesAngle(
+                        dimension,
+                        solution,
+                        corner,
+                        ownStart,
+                        ownEnd,
+                        out GeoPoint3 vertex,
+                        out start,
+                        out end
+                    );
+                    o = new[] { vertex.X, vertex.Y, vertex.Z };
+                    double radius = Math.Sqrt(
+                        (arc[0] - was[0]) * (arc[0] - was[0]) + (arc[1] - was[1]) * (arc[1] - was[1])
+                    );
+                    double first = Math.Atan2(start.Y - vertex.Y, start.X - vertex.X);
+                    double middle =
+                        first + DxfDynamicProperties.Sweep(o, new[] { start.X, start.Y }, new[] { end.X, end.Y }) / 2.0;
+                    SetPoint(file, item, subclass, 1011, vertex);
+                    SetPoint(
+                        file,
+                        item,
+                        subclass,
+                        1012,
+                        new GeoPoint3(
+                            vertex.X + radius * Math.Cos(middle),
+                            vertex.Y + radius * Math.Sin(middle),
+                            vertex.Z
+                        )
+                    );
+                }
+                else
+                {
+                    constraints.Places(dimension, solution, ownStart, ownEnd, out start, out end);
+                }
+
                 List<int> grips = two.FindAll(g => g.TypeCode == 91).Take(2).Select(g => Number(g.Value)).ToList();
                 SetPoint(file, item, "AcDbBlock2PtParameter", 1010, start);
                 SetPoint(file, item, "AcDbBlock2PtParameter", 1011, end);
-                GeoVector3 way = Way(ConstraintType(item).Value, start, end);
+                GeoVector3 way = Way(ConstraintType(item).Value, start, end, o);
 
                 for (int slot = 0; slot < grips.Count; slot++)
                 {

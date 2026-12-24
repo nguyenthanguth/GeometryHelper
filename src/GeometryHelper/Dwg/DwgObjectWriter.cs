@@ -581,6 +581,8 @@ namespace GeometryHelper.Dwg
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
                 case "BLOCKALIGNEDCONSTRAINTPARAMETER":
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
+                case "BLOCKANGULARCONSTRAINTPARAMETER":
+                case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
                     return R2007Plus ? WriteBlockConstraintParameter : (Action)null;
                 case "BREAKDATA":
                     return WriteBreakData;

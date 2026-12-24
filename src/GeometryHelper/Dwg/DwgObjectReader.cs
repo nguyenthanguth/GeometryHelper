@@ -1561,6 +1561,12 @@ namespace GeometryHelper.Dwg
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
                     ReadBlockConstraintParameter("AcDbBlockRadialConstraintParameter");
                     return true;
+                case "BLOCKANGULARCONSTRAINTPARAMETER":
+                    ReadBlockConstraintParameter("AcDbBlockAngularConstraintParameter");
+                    return true;
+                case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
+                    ReadBlockConstraintParameter("AcDbBlockDiametricConstraintParameter");
+                    return true;
                 default:
                     return false;
             }

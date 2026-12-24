@@ -32,29 +32,127 @@ namespace GeometryHelper.Dxf
             internal bool IsRound => !IsPoint && (Entity is DxfArc || Entity is DxfCircle);
         }
 
-        /// <summary>
-        /// Writes a constraint parameter: the geometry of its two points and their points in the constraint group, the variable of
-        /// its value with the group's dependency on it, the parameter's node, the group's dependency on the parameter, the distance
-        /// that ties the four, its grips and their edges. Everything is checked before anything is written.
-        /// </summary>
-        internal static DxfBlockConstraintParameter AddConstraint(
+        /// <summary>What a constraint parameter to be written measures: the points it is put between and the value there.</summary>
+        private sealed class Measure
+        {
+            internal Spot[] On; // the geometry the dimensional constraint ties, in its order
+            internal GeoPoint3 Base;
+            internal GeoPoint3 End;
+            internal GeoPoint3 Vertex; // of an angle
+            internal GeoPoint3 Arc; // of an angle
+            internal double Value; // of its variable: a length, or degrees
+            internal double[] Along; // the direction a distance is measured along; null where straight
+            internal GeoVector3 Way; // of the end grip
+            internal double Label; // the number written (140)
+        }
+
+        private static Measure Measured(
             DxfBlockTableRecord block,
             DxfConstraintParameterType type,
-            string name,
-            string description,
-            DxfConstraintReference basePoint,
-            DxfConstraintReference endPoint,
-            double labelOffset,
-            DxfBlockParameterValueSet valueSet,
-            int grips
+            IReadOnlyList<DxfConstraintReference> on,
+            double labelOffset
         )
         {
-            Spot first = Resolve(block, basePoint, nameof(basePoint));
-            Spot second = Resolve(block, endPoint, nameof(endPoint));
-            Guard.Argument(first.IsPoint, nameof(basePoint), "A constraint parameter is put between two points.");
-            Guard.Argument(second.IsPoint, nameof(endPoint), "A constraint parameter is put between two points.");
-            double dx = second.At.X - first.At.X;
-            double dy = second.At.Y - first.At.Y;
+            var measure = new Measure { Label = labelOffset };
+
+            if (type == DxfConstraintParameterType.Radial || type == DxfConstraintParameterType.Diametric)
+            {
+                Spot round = Resolve(block, on[0], "arcOrCircle");
+                Guard.Argument(
+                    round.IsRound,
+                    "arcOrCircle",
+                    "A radius is measured of an arc or a circle itself, DxfConstraintReference.Object."
+                );
+                double radius = round.Radius;
+
+                // Along x of a circle, and to the middle of an arc's curve.
+                double at = 0.0;
+
+                if (round.Entity is DxfArc arc)
+                {
+                    double sweep = DxfDynamicProperties.Normal((arc.EndAngle - arc.StartAngle) * Math.PI / 180.0);
+                    at = arc.StartAngle * Math.PI / 180.0 + sweep / 2.0;
+                }
+
+                var way = new GeoVector3(Math.Cos(at), Math.Sin(at), 0.0);
+                bool diametric = type == DxfConstraintParameterType.Diametric;
+                var centre = new GeoPoint3(round.At.X, round.At.Y, 0.0);
+                measure.On = new[] { round };
+                measure.End = centre + way * radius;
+                measure.Base = diametric ? centre - way * radius : centre;
+                measure.Value = diametric ? 2.0 * radius : radius;
+                measure.Way = measure.Base.GetVectorTo(measure.End);
+                Guard.Argument(
+                    radius > Tolerance.Default.EqualPoint,
+                    "arcOrCircle",
+                    "An arc or a circle of no radius holds no constraint."
+                );
+                return measure;
+            }
+
+            if (type == DxfConstraintParameterType.Angular)
+            {
+                Spot vertex = Resolve(block, on[0], "vertex");
+                Spot first = Resolve(block, on[1], "basePoint");
+                Spot second = Resolve(block, on[2], "endPoint");
+                Guard.Argument(vertex.IsPoint, "vertex", "An angular parameter is put on three points.");
+                Guard.Argument(first.IsPoint, "basePoint", "An angular parameter is put on three points.");
+                Guard.Argument(second.IsPoint, "endPoint", "An angular parameter is put on three points.");
+                double[] o = { vertex.At.X, vertex.At.Y };
+                double[] p = { first.At.X, first.At.Y };
+                double[] q = { second.At.X, second.At.Y };
+                Guard.Argument(
+                    Length(vertex.At, first.At) > Tolerance.Default.EqualPoint,
+                    "basePoint",
+                    "The points of an angle stand apart from its vertex."
+                );
+                Guard.Argument(
+                    Length(vertex.At, second.At) > Tolerance.Default.EqualPoint,
+                    "endPoint",
+                    "The points of an angle stand apart from its vertex."
+                );
+                double sweep = DxfDynamicProperties.Sweep(o, p, q);
+
+                if (
+                    !(sweep > Tolerance.Default.EqualVector) || !(sweep < 2.0 * Math.PI - Tolerance.Default.EqualVector)
+                )
+                {
+                    throw new ArgumentException(
+                        "The two points of an angle are seen from its vertex in two directions.",
+                        "endPoint"
+                    );
+                }
+
+                if (!(labelOffset > 0.0))
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(labelOffset),
+                        "The arc of an angle stands a distance above nought from its vertex."
+                    );
+                }
+
+                double middle = Math.Atan2(p[1] - o[1], p[0] - o[0]) + sweep / 2.0;
+                measure.On = new[] { vertex, first, second };
+                measure.Vertex = new GeoPoint3(o[0], o[1], 0.0);
+                measure.Base = new GeoPoint3(p[0], p[1], 0.0);
+                measure.End = new GeoPoint3(q[0], q[1], 0.0);
+                measure.Arc = new GeoPoint3(
+                    o[0] + labelOffset * Math.Cos(middle),
+                    o[1] + labelOffset * Math.Sin(middle),
+                    0.0
+                );
+                measure.Value = DxfBlockConstraints.Rounded(sweep * 180.0 / Math.PI);
+                measure.Way = new GeoVector3(o[1] - q[1], q[0] - o[0], 0.0);
+                measure.Label = 0.0;
+                return measure;
+            }
+
+            Spot from = Resolve(block, on[0], "basePoint");
+            Spot to = Resolve(block, on[1], "endPoint");
+            Guard.Argument(from.IsPoint, "basePoint", "A constraint parameter is put between two points.");
+            Guard.Argument(to.IsPoint, "endPoint", "A constraint parameter is put between two points.");
+            double dx = to.At.X - from.At.X;
+            double dy = to.At.Y - from.At.Y;
             double distance =
                 type == DxfConstraintParameterType.Horizontal ? Math.Abs(dx)
                 : type == DxfConstraintParameterType.Vertical ? Math.Abs(dy)
@@ -64,17 +162,63 @@ namespace GeometryHelper.Dxf
             {
                 throw new ArgumentException(
                     "The points of a constraint parameter are apart along what it measures, beyond the point tolerance.",
-                    nameof(endPoint)
+                    "endPoint"
                 );
             }
 
-            if (valueSet != null && !valueSet.Holds(distance))
+            // The way the distance is measured, from the second point to the first, as AutoCAD writes it.
+            measure.On = new[] { from, to };
+            measure.Base = new GeoPoint3(from.At.X, from.At.Y, 0);
+            measure.End = new GeoPoint3(to.At.X, to.At.Y, 0);
+            measure.Value = distance;
+            measure.Along =
+                type == DxfConstraintParameterType.Horizontal ? new double[] { -Math.Sign(dx), 0 }
+                : type == DxfConstraintParameterType.Vertical ? new double[] { 0, -Math.Sign(dy) }
+                : null;
+            measure.Way =
+                type == DxfConstraintParameterType.Horizontal ? new GeoVector3(Math.Sign(dx), 0, 0)
+                : type == DxfConstraintParameterType.Vertical ? new GeoVector3(0, Math.Sign(dy), 0)
+                : measure.Base.GetVectorTo(measure.End);
+            measure.Label =
+                type == DxfConstraintParameterType.Horizontal ? Math.Sign(dx) * labelOffset
+                : type == DxfConstraintParameterType.Vertical ? -Math.Sign(dy) * labelOffset
+                : labelOffset;
+            return measure;
+        }
+
+        /// <summary>
+        /// Writes a constraint parameter: the geometry it measures and its points in the constraint group, the variable of its
+        /// value with the group's dependency on it, the parameter's node, the group's dependency on the parameter, the dimensional
+        /// constraint that ties them, its grips and their edges. Everything is checked before anything is written.
+        /// </summary>
+        internal static DxfBlockConstraintParameter AddConstraint(
+            DxfBlockTableRecord block,
+            DxfConstraintParameterType type,
+            string name,
+            string description,
+            IReadOnlyList<DxfConstraintReference> on,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet,
+            int grips
+        )
+        {
+            Measure measure = Measured(block, type, on, labelOffset);
+            bool radial = type == DxfConstraintParameterType.Radial;
+            bool diametric = type == DxfConstraintParameterType.Diametric;
+            bool angular = type == DxfConstraintParameterType.Angular;
+            Guard.Argument(
+                !angular || valueSet == null,
+                nameof(valueSet),
+                "The library writes no value set of an angle."
+            );
+
+            if (valueSet != null && !valueSet.Holds(measure.Value))
             {
                 throw new ArgumentException(
                     "The value set "
                         + (valueSet.IsList ? "lists" : "steps through")
                         + " no distance of "
-                        + distance.ToString("R", CultureInfo.InvariantCulture)
+                        + measure.Value.ToString("R", CultureInfo.InvariantCulture)
                         + ", the block's own between the two points.",
                     nameof(valueSet)
                 );
@@ -101,30 +245,20 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            // The way the distance is measured, from the second point to the first, as AutoCAD writes it.
-            double[] along =
-                type == DxfConstraintParameterType.Horizontal ? new double[] { -Math.Sign(dx), 0 }
-                : type == DxfConstraintParameterType.Vertical ? new double[] { 0, -Math.Sign(dy) }
-                : null;
-            Refuse(block, sheet, first, second, along);
+            Refuse(block, sheet, type, measure);
 
             Graph graph = Graph.Of(block);
             DxfFile file = graph.File;
-            DxfConstraintSheet.Node from = Ensure(sheet, first);
-            DxfConstraintSheet.Node to = Ensure(sheet, second);
-            string value = sheet.AddVariable(name, distance);
-            var start = new GeoPoint3(first.At.X, first.At.Y, 0);
-            var end = new GeoPoint3(second.At.X, second.At.Y, 0);
+            DxfConstraintSheet.Node[] tied = Array.ConvertAll(measure.On, spot => Ensure(sheet, spot));
+            string value = sheet.AddVariable(name, measure.Value);
+            GeoPoint3 start = measure.Base;
+            GeoPoint3 end = measure.End;
 
             Proxy(graph, block);
             int p = graph.NextId;
             graph.FreeName(name);
             int endGrip = grips > 0 ? p + 1 : 0;
             int baseGrip = grips > 1 ? p + 4 : 0;
-            double label =
-                type == DxfConstraintParameterType.Horizontal ? Math.Sign(dx) * labelOffset
-                : type == DxfConstraintParameterType.Vertical ? -Math.Sign(dy) * labelOffset
-                : labelOffset;
             string upper = type.ToString().ToUpperInvariant();
             string subclass = "AcDbBlock" + type + "ConstraintParameter";
 
@@ -146,16 +280,34 @@ namespace GeometryHelper.Dxf
                 GripConnection(b, 172, 93, baseGrip, "DisplacementY");
                 GripConnection(b, 173, 94, endGrip, "DisplacementX");
                 GripConnection(b, 174, 95, endGrip, "DisplacementY");
-                b.Group(177, "0");
+                b.Group(177, diametric ? "1" : "0");
                 b.Group(100, "AcDbBlockConstraintParameter");
                 b.Group(330, "0");
-                b.Group(100, "AcDbBlockLinearConstraintParameter");
+                bool linear = !radial && !diametric && !angular;
+                b.Group(100, linear ? "AcDbBlockLinearConstraintParameter" : subclass);
                 b.Group(305, name);
                 b.Group(306, description);
-                b.Group(140, Real(label));
+
+                if (angular)
+                {
+                    Point(b, 1011, measure.Vertex);
+                    Point(b, 1012, measure.Arc);
+                }
+
+                b.Group(140, Real(measure.Label));
+
+                if (angular)
+                {
+                    b.Group(280, "0");
+                }
+
                 b.Group(307, string.Empty);
                 Values(b, valueSet);
-                b.Group(100, subclass);
+
+                if (linear)
+                {
+                    b.Group(100, subclass);
+                }
             });
 
             graph.Add(p, parameter.Handle);
@@ -163,15 +315,40 @@ namespace GeometryHelper.Dxf
             List<DxfTypedValue> written = file.TailOf(parameter, 0);
             int marker = written.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlockConstraintParameter");
             file.SetValueAt(parameter, marker + 1, driver);
-            sheet.Distance(from, to, along, value, driver);
+
+            if (angular)
+            {
+                sheet.Angle(
+                    tied[0],
+                    tied[1],
+                    tied[2],
+                    new[] { measure.Vertex.X, measure.Vertex.Y },
+                    Way(measure.On[1], start),
+                    Way(measure.On[2], end),
+                    value,
+                    driver
+                );
+
+                // The way from the vertex to a point of an arm that is not on the geometry the vertex is a point of.
+                double[] Way(Spot point, GeoPoint3 to) =>
+                    ReferenceEquals(point.Entity, measure.On[0].Entity) && point.Segment == measure.On[0].Segment
+                        ? null
+                        : new[] { to.X - measure.Vertex.X, to.Y - measure.Vertex.Y };
+            }
+            else if (radial || diametric)
+            {
+                sheet.Radius(tied[0], diametric, value, driver);
+            }
+            else
+            {
+                sheet.Distance(tied[0], tied[1], measure.Along, value, driver);
+            }
+
             sheet.Save();
 
             if (grips > 0)
             {
-                GeoVector3 way =
-                    type == DxfConstraintParameterType.Horizontal ? new GeoVector3(Math.Sign(dx), 0, 0)
-                    : type == DxfConstraintParameterType.Vertical ? new GeoVector3(0, Math.Sign(dy), 0)
-                    : start.GetVectorTo(end);
+                GeoVector3 way = measure.Way;
                 ConstraintGrip(graph, p, p + 1, "End Grip", end, way, "UpdatedEnd");
                 graph.Link(p, p + 2, 1);
                 graph.Link(p, p + 3, 1);
@@ -204,7 +381,8 @@ namespace GeometryHelper.Dxf
                 labelOffset,
                 valueSet,
                 grips,
-                DxfBlockConstraints.Written(distance)
+                DxfBlockConstraints.Written(measure.Value),
+                angular ? measure.Vertex : default(GeoPoint3)
             );
         }
 
@@ -404,29 +582,45 @@ namespace GeometryHelper.Dxf
             return spot.IsPoint ? sheet.Attach(geometry, spot.Type) : geometry;
         }
 
-        /// <summary>Refuses a distance the block's constraints fix already, as AutoCAD refuses one that over-constrains.</summary>
+        /// <summary>Refuses a value the block's constraints fix already, as AutoCAD refuses one that over-constrains.</summary>
         private static void Refuse(
             DxfBlockTableRecord block,
             DxfConstraintSheet sheet,
-            Spot first,
-            Spot second,
-            double[] along
+            DxfConstraintParameterType type,
+            Measure measure
         )
         {
-            DxfConstraintSheet.Node from = Held(first, out int a);
-            DxfConstraintSheet.Node to = Held(second, out int b);
+            var nodes = new DxfConstraintSheet.Node[measure.On.Length];
+            var points = new int[measure.On.Length];
+
+            for (int i = 0; i < nodes.Length; i++)
+            {
+                nodes[i] = Held(measure.On[i], out points[i]);
+            }
 
             if (
-                from != null
-                && to != null
+                Array.TrueForAll(nodes, n => n != null)
                 && DxfBlockConstraints.Of(block) is DxfBlockConstraints held
-                && held.Determines(sheet.Group, from.Id, a, to.Id, b, along)
+                && (
+                    type == DxfConstraintParameterType.Angular
+                        ? held.DeterminesAngle(
+                            sheet.Group,
+                            nodes[0].Id,
+                            points[0],
+                            nodes[1].Id,
+                            points[1],
+                            nodes[2].Id,
+                            points[2]
+                        )
+                    : nodes.Length == 1 ? held.DeterminesRadius(sheet.Group, nodes[0].Id)
+                    : held.Determines(sheet.Group, nodes[0].Id, points[0], nodes[1].Id, points[1], measure.Along)
+                )
             )
             {
                 throw new InvalidOperationException(
                     "The constraints of the block "
                         + block.Name
-                        + " fix this distance already: a parameter on it would over-constrain the block."
+                        + " fix this value already: a parameter on it would over-constrain the block."
                 );
             }
 

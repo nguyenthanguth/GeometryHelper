@@ -105,7 +105,7 @@ erased leaves its column, and the rows are worked out by the other columns.
 
 ## Constraint parameters
 
-A horizontal, a vertical, an aligned or a radial constraint parameter is set by solving the block's constraints, which AutoCAD keeps in
+A horizontal, a vertical, an aligned, a radial, a diameter or an angular constraint parameter is set by solving the block's constraints, which AutoCAD keeps in
 the associative network of its BLOCK_RECORD (`ACAD_ASSOCNETWORK`), in drawings of R2010 and of R2018 alike: the distance
 is taken to its value set and to twelve significant digits, as AutoCAD 2021 solved Height 612.3456789012345 of its
 Fluorescent sample at 612.345678901 (check D27b), given to the variable of the dimensional constraint the parameter drives,
@@ -188,7 +188,16 @@ constrained whole it gave AutoCAD's own geometry to 1E-6 in 577, and refused the
 ```
 
 Width 150 and Height 80 set on an INSERT of it give the rectangle 150 by 80, in AutoCAD 2021 and in the library alike, in
-DXF and DWG of R2010, R2013 and R2018. Refused, nothing written: a name taken or not a variable's name, a point or line
+DXF and DWG of R2010, R2013 and R2018.
+
+`AddRadialConstraintParameter` and `AddDiametricConstraintParameter` are put on an arc or a circle itself
+(`DxfConstraintReference.Object`), `AddAngularConstraintParameter` on three points: the vertex, the point the angle is
+measured from and the point it is measured to, anticlockwise. On lines from (0, 0) to (100, 0) and to (70, 70), their
+starts Coincident, the angle set to pi / 2 turns the second line to (0, 98.99), its length kept; a diameter of 60 set on
+a circle of radius 20 draws it with radius 30 about its centre. AutoCAD 2021 drew each as the library does, with no
+audit error, in DXF and DWG of R2018. An angle is from 0 up to a turn: -1 is taken as 5.283185, as AutoCAD takes it.
+
+Refused, nothing written: a name taken or not a variable's name, a point or line
 of another block or off the block's xy plane, a distance the constraints fix already (AutoCAD calls it over-constraining),
 a geometric constraint the geometry does not meet or holds already, and a symmetric one. Redundancy among geometric
 constraints alone is not checked. A polyline a constraint is put on is given vertex identifiers, by which AutoCAD names
@@ -211,7 +220,7 @@ listed with the Coincident constraints that join them, as AutoCAD joins them. `S
 parameter's name, description, value or expression, value set and grips; a new value moves the block's own geometry, and
 a name changed is changed in the expressions that read it. `RemoveConstraintParameter` and `RemoveGeometricConstraint`
 take them out; an expression that read the parameter is emptied and keeps the value it had, as AutoCAD 2021 leaves it.
-Radial parameters are listed and removed but not changed; angular and diametric ones are not listed yet.
+An angular parameter takes no value set here, and its expression is in degrees, as the parameters manager's.
 
 A user parameter is a variable of the parameters manager, shown on every INSERT as the property of its name:
 

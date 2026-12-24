@@ -606,7 +606,7 @@ namespace GeometryHelper.Dxf
                         rule.Links.Count == 1
                         && (Is(a, Kind.Arc) || Is(a, Kind.Circle))
                         && Dimensional(rule, false)
-                        && Flag(rule, 280) == 0;
+                        && (Flag(rule, 280) == 0 || Flag(rule, 280) == 1);
                     break;
                 default:
                     Refuse("an " + rule.Class);
@@ -740,6 +740,48 @@ namespace GeometryHelper.Dxf
                 start
             );
             return FixedBy(residuals, start, gradient);
+        }
+
+        /// <summary>Whether the constraints fix the radius of an arc's or a circle's node already, as <see cref="Determines"/> says of a distance.</summary>
+        internal bool DeterminesRadius(string group, int node) =>
+            Refusal == null
+            && _nodes.TryGetValue(group + ":" + node.ToString(CultureInfo.InvariantCulture), out Node round)
+            && Fixes(x => x[round.At + 2]);
+
+        /// <summary>Whether the constraints fix the angle at a point from a second point to a third already, each given as in <see cref="Determines"/>.</summary>
+        internal bool DeterminesAngle(
+            string group,
+            int vertex,
+            int vertexPoint,
+            int from,
+            int fromPoint,
+            int to,
+            int toPoint
+        )
+        {
+            if (
+                Refusal != null
+                || !_nodes.TryGetValue(group + ":" + vertex.ToString(CultureInfo.InvariantCulture), out Node at)
+                || !_nodes.TryGetValue(group + ":" + from.ToString(CultureInfo.InvariantCulture), out Node first)
+                || !_nodes.TryGetValue(group + ":" + to.ToString(CultureInfo.InvariantCulture), out Node second)
+            )
+            {
+                return false;
+            }
+
+            var o = new Node { Owner = at, PointType = vertexPoint };
+            var a = new Node { Owner = first, PointType = fromPoint };
+            var b = new Node { Owner = second, PointType = toPoint };
+            return Fixes(x => Angle(o, a, b, x));
+        }
+
+        private bool Fixes(Func<double[], double> measure)
+        {
+            double[] start = _start.ToArray();
+            Dictionary<string, double> values = Values(
+                new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+            );
+            return FixedBy(Residuals(start, values, values), start, Gradient(measure, start));
         }
 
         /// <summary>
@@ -1077,6 +1119,59 @@ namespace GeometryHelper.Dxf
                 .ToList();
         }
 
+        /// <summary>
+        /// What an angular parameter keeps of the geometry of its constraint: the line, or the point, its base point stands on,
+        /// whole; the other line's end at the vertex, or the vertex; and the other's length. AutoCAD 2021 set the angle of two
+        /// lines of 100 and 99 by turning the second about their common end, its length kept.
+        /// </summary>
+        private static List<Func<double[], double>> Arm(Rule rule, GeoPoint3 basePoint, double[] start)
+        {
+            var held = new List<Func<double[], double>>();
+            double[] at = { basePoint.X, basePoint.Y };
+
+            void Keep(int unknown) => held.Add(x => x[unknown] - start[unknown]);
+
+            if (rule.Class == "Ac3PointAngleConstraint")
+            {
+                Node vertex = rule.Links[0];
+                double[] o = Point(vertex, start);
+                bool second =
+                    Cosine(Minus(at, o), Minus(Point(rule.Links[2], start), o))
+                    > Cosine(Minus(at, o), Minus(Point(rule.Links[1], start), o));
+                Node still = rule.Links[second ? 2 : 1],
+                    turning = rule.Links[second ? 1 : 2];
+                double length = Length(o, Point(turning, start));
+                held.Add(x => Point(vertex, x)[0] - o[0]);
+                held.Add(x => Point(vertex, x)[1] - o[1]);
+                held.Add(x => Point(still, x)[0] - Point(still, start)[0]);
+                held.Add(x => Point(still, x)[1] - Point(still, start)[1]);
+                held.Add(x => Length(Point(vertex, x), Point(turning, x)) - length);
+                return held;
+            }
+
+            bool other = Math.Abs(Across(rule.Links[1], at, start)) < Math.Abs(Across(rule.Links[0], at, start));
+            Node fixedLine = rule.Links[other ? 1 : 0],
+                moved = rule.Links[other ? 0 : 1];
+
+            for (int k = 0; k < 4; k++)
+            {
+                Keep(fixedLine.At + k);
+            }
+
+            double[] corner = Crossing(rule, start);
+            int near =
+                Length(corner, new[] { start[moved.At], start[moved.At + 1] })
+                <= Length(corner, new[] { start[moved.At + 2], start[moved.At + 3] })
+                    ? moved.At
+                    : moved.At + 2;
+            Keep(near);
+            Keep(near + 1);
+            double[] direction = Direction(moved, start);
+            double size = Norm(direction);
+            held.Add(x => Norm(Direction(moved, x)) - size);
+            return held;
+        }
+
         /// <summary>The geometry at the values after, from where it is at the values before.</summary>
         private double[] Step(
             double[] start,
@@ -1120,6 +1215,21 @@ namespace GeometryHelper.Dxf
                         whole.Add(kept[kept.Count - 1]);
                         whole.Add(x => Dot(Minus(Point(at, x), own), new[] { -along[1], along[0] }));
                     }
+                }
+            }
+
+            foreach (Rule rule in _rules)
+            {
+                if (
+                    Changed(rule, before, after)
+                    && (rule.Class == "AcAngleConstraint" || rule.Class == "Ac3PointAngleConstraint")
+                    && bases != null
+                    && bases.TryGetValue(rule.Variable.Name, out GeoPoint3 basePoint)
+                )
+                {
+                    List<Func<double[], double>> held = Arm(rule, basePoint, start);
+                    kept.AddRange(held);
+                    whole.AddRange(held);
                 }
             }
 
@@ -1732,7 +1842,8 @@ namespace GeometryHelper.Dxf
                         residuals.Add(x => Dot(Minus(Point(b, x), Point(a, x)), along) - side * distance);
                         break;
                     case "AcRadiusDiameterConstraint":
-                        double radius = after[rule.Variable.Name];
+                        // 280 of 1 measures the diameter, as AutoCAD writes a diameter parameter's.
+                        double radius = after[rule.Variable.Name] / (Flag(rule, 280) == 1 ? 2.0 : 1.0);
                         residuals.Add(x => x[a.At + 2] - radius);
                         break;
                     case "AcAngleConstraint":
@@ -1746,7 +1857,7 @@ namespace GeometryHelper.Dxf
                                     + " measures its lines in a way the library does not read."
                             );
                         double angle = after[rule.Variable.Name] * Math.PI / 180.0;
-                        residuals.Add(x => read(Angle(a, b, x)) - angle);
+                        residuals.Add(x => Math.IEEERemainder(read(Angle(a, b, x)) - angle, Turn));
                         break;
                     case "Ac3PointAngleConstraint":
                         // The angle at the first point from the second to the third, as the Hex Head Bolt holds each fillet's
@@ -1762,7 +1873,7 @@ namespace GeometryHelper.Dxf
                                     + " measures its points in a way the library does not read."
                             );
                         double turned = after[rule.Variable.Name] * Math.PI / 180.0;
-                        residuals.Add(x => reads(Angle(a, b, c, x)) - turned);
+                        residuals.Add(x => Math.IEEERemainder(reads(Angle(a, b, c, x)) - turned, Turn));
                         break;
                 }
             }
@@ -1983,56 +2094,94 @@ namespace GeometryHelper.Dxf
                 nought = Math.Max(nought, 1E-200 * size);
             }
 
+            // The columns that share no row, by others in between, have no part in one another: their products are exactly
+            // nought and no rotation is made of them, so each set of those that hang together is turned by itself, in its own
+            // rows. The values are the same to the bit, and those of 40 boxes apart come 40 times as fast.
+            List<KeyValuePair<int[], int[]>> parts = Parts(a, m);
+            var squares = new double[n];
+
+            for (int j = 0; j < n; j++)
+            {
+                double sum = 0.0;
+
+                for (int i = 0; i < m; i++)
+                {
+                    sum += a[j][i] * a[j][i];
+                }
+
+                squares[j] = sum;
+            }
+
             for (int sweep = 0; sweep < 80; sweep++)
             {
                 bool rotated = false;
 
-                for (int p = 0; p < n - 1; p++)
+                foreach (KeyValuePair<int[], int[]> part in parts)
                 {
-                    double[] ap = a[p];
-                    double[] vp = right[p];
+                    int[] columns = part.Key,
+                        rows = part.Value;
 
-                    for (int q = p + 1; q < n; q++)
+                    for (int first = 0; first < columns.Length - 1; first++)
                     {
-                        double[] aq = a[q];
-                        double alpha = 0.0,
-                            beta = 0.0,
-                            gamma = 0.0;
+                        int p = columns[first];
+                        double[] ap = a[p];
+                        double[] vp = right[p];
 
-                        for (int i = 0; i < m; i++)
+                        for (int second = first + 1; second < columns.Length; second++)
                         {
-                            alpha += ap[i] * ap[i];
-                            beta += aq[i] * aq[i];
-                            gamma += ap[i] * aq[i];
-                        }
+                            int q = columns[second];
+                            double[] aq = a[q];
+                            double alpha = squares[p],
+                                beta = squares[q];
 
-                        if (alpha <= nought || beta <= nought || Math.Abs(gamma) <= 1E-15 * Math.Sqrt(alpha * beta))
-                        {
-                            continue;
-                        }
+                            if (alpha <= nought || beta <= nought)
+                            {
+                                continue;
+                            }
 
-                        rotated = true;
-                        double zeta = (beta - alpha) / (2.0 * gamma);
-                        double t = (zeta >= 0.0 ? 1.0 : -1.0) / (Math.Abs(zeta) + Math.Sqrt(1.0 + zeta * zeta));
-                        double c = 1.0 / Math.Sqrt(1.0 + t * t);
-                        double s = c * t;
+                            double gamma = 0.0;
 
-                        for (int i = 0; i < m; i++)
-                        {
-                            double p0 = ap[i];
-                            double q0 = aq[i];
-                            ap[i] = c * p0 - s * q0;
-                            aq[i] = s * p0 + c * q0;
-                        }
+                            foreach (int i in rows)
+                            {
+                                gamma += ap[i] * aq[i];
+                            }
 
-                        double[] vq = right[q];
+                            if (Math.Abs(gamma) <= 1E-15 * Math.Sqrt(alpha * beta))
+                            {
+                                continue;
+                            }
 
-                        for (int i = 0; i < n; i++)
-                        {
-                            double p0 = vp[i];
-                            double q0 = vq[i];
-                            vp[i] = c * p0 - s * q0;
-                            vq[i] = s * p0 + c * q0;
+                            rotated = true;
+                            double zeta = (beta - alpha) / (2.0 * gamma);
+                            double t = (zeta >= 0.0 ? 1.0 : -1.0) / (Math.Abs(zeta) + Math.Sqrt(1.0 + zeta * zeta));
+                            double c = 1.0 / Math.Sqrt(1.0 + t * t);
+                            double s = c * t;
+                            double ahead = 0.0,
+                                behind = 0.0;
+
+                            foreach (int i in rows)
+                            {
+                                double p0 = ap[i];
+                                double q0 = aq[i];
+                                double p1 = c * p0 - s * q0;
+                                double q1 = s * p0 + c * q0;
+                                ap[i] = p1;
+                                aq[i] = q1;
+                                ahead += p1 * p1;
+                                behind += q1 * q1;
+                            }
+
+                            squares[p] = ahead;
+                            squares[q] = behind;
+                            double[] vq = right[q];
+
+                            foreach (int i in columns)
+                            {
+                                double p0 = vp[i];
+                                double q0 = vq[i];
+                                vp[i] = c * p0 - s * q0;
+                                vq[i] = s * p0 + c * q0;
+                            }
                         }
                     }
                 }
@@ -2060,6 +2209,77 @@ namespace GeometryHelper.Dxf
             }
 
             return new Decomposition(m, a, singular, right, largest);
+        }
+
+        /// <summary>
+        /// The columns of a matrix of the rows given in the sets that hang together, two columns by a row neither has nought
+        /// in: each set's columns and rows, both from the least up, the sets by their least column.
+        /// </summary>
+        private static List<KeyValuePair<int[], int[]>> Parts(double[][] a, int m)
+        {
+            int n = a.Length;
+            var head = new int[n];
+            var row = new int[m]; // a column of the row, one above; nought where none was seen
+
+            int Head(int j)
+            {
+                while (head[j] != j)
+                {
+                    j = head[j] = head[head[j]];
+                }
+
+                return j;
+            }
+
+            for (int j = 0; j < n; j++)
+            {
+                head[j] = j;
+
+                for (int i = 0; i < m; i++)
+                {
+                    if (a[j][i] == 0.0)
+                    {
+                        continue;
+                    }
+
+                    if (row[i] == 0)
+                    {
+                        row[i] = j + 1;
+                    }
+                    else
+                    {
+                        head[Head(j)] = Head(row[i] - 1);
+                    }
+                }
+            }
+
+            var at = new int[n];
+            var columns = new List<List<int>>();
+            var rows = new List<List<int>>();
+
+            for (int j = 0; j < n; j++)
+            {
+                int top = Head(j);
+
+                if (at[top] == 0)
+                {
+                    columns.Add(new List<int>());
+                    rows.Add(new List<int>());
+                    at[top] = columns.Count;
+                }
+
+                columns[at[top] - 1].Add(j);
+            }
+
+            for (int i = 0; i < m; i++)
+            {
+                if (row[i] != 0)
+                {
+                    rows[at[Head(row[i] - 1)] - 1].Add(i);
+                }
+            }
+
+            return columns.Select((c, k) => new KeyValuePair<int[], int[]>(c.ToArray(), rows[k].ToArray())).ToList();
         }
 
         /// <summary>
@@ -2361,11 +2581,12 @@ namespace GeometryHelper.Dxf
                     dy = ownEnd.Y - ownBase.Y;
                 double length = Math.Sqrt(dx * dx + dy * dy);
                 double r = x[a.At + 2];
-                basePoint = new GeoPoint3(x[a.At], x[a.At + 1], ownBase.Z);
-                endPoint =
-                    length > 0.0
-                        ? new GeoPoint3(x[a.At] + dx / length * r, x[a.At + 1] + dy / length * r, ownEnd.Z)
-                        : new GeoPoint3(x[a.At] + r, x[a.At + 1], ownEnd.Z);
+                double ux = length > 0.0 ? dx / length : 1.0,
+                    uy = length > 0.0 ? dy / length : 0.0;
+                // A diameter's two points stand across the circle from each other; a radius's base is its centre.
+                double back = Flag(rule, 280) == 1 ? r : 0.0;
+                basePoint = new GeoPoint3(x[a.At] - ux * back, x[a.At + 1] - uy * back, ownBase.Z);
+                endPoint = new GeoPoint3(x[a.At] + ux * r, x[a.At + 1] + uy * r, ownEnd.Z);
                 return;
             }
 
@@ -2379,6 +2600,88 @@ namespace GeometryHelper.Dxf
             double[] q = Point(turned ? a : b, x);
             basePoint = new GeoPoint3(p[0], p[1], ownBase.Z);
             endPoint = new GeoPoint3(q[0], q[1], ownEnd.Z);
+        }
+
+        /// <summary>
+        /// The vertex and the two points an angular parameter shows at a solution, from its own: the vertex where the two lines
+        /// of the constraint cross, or its first point; each point as far from the vertex as the parameter's own, along the line
+        /// or towards the point it stands on in the block.
+        /// </summary>
+        internal void PlacesAngle(
+            Dimension dimension,
+            Solution solution,
+            GeoPoint3 ownVertex,
+            GeoPoint3 ownBase,
+            GeoPoint3 ownEnd,
+            out GeoPoint3 vertex,
+            out GeoPoint3 basePoint,
+            out GeoPoint3 endPoint
+        )
+        {
+            Rule rule = _rules[dimension.Index];
+            double[] start = _start.ToArray();
+            double[] x = solution.Unknowns;
+            bool points = rule.Class == "Ac3PointAngleConstraint";
+            double[] was = points ? Point(rule.Links[0], start) : Crossing(rule, start);
+            double[] now = points ? Point(rule.Links[0], x) : Crossing(rule, x);
+            double dx = now[0] - was[0],
+                dy = now[1] - was[1];
+            var corner = new GeoPoint3(ownVertex.X + dx, ownVertex.Y + dy, ownVertex.Z);
+            vertex = corner;
+            basePoint = Towards(ownBase);
+            endPoint = Towards(ownEnd);
+
+            GeoPoint3 Towards(GeoPoint3 own)
+            {
+                double[] arm = { own.X - ownVertex.X, own.Y - ownVertex.Y };
+                double length = Norm(arm);
+                double[] best = arm;
+                double most = double.NegativeInfinity;
+
+                foreach (Node link in rule.Links.Skip(points ? 1 : 0))
+                {
+                    double[] before = points ? Minus(Point(link, start), was) : Direction(link, start);
+                    double[] after = points ? Minus(Point(link, x), now) : Direction(link, x);
+                    double cosine = Cosine(arm, before);
+                    // A line is followed either way along it, a point only towards it.
+                    double match = points ? cosine : Math.Abs(cosine);
+
+                    if (match > most)
+                    {
+                        most = match;
+                        double way = (cosine < 0.0 && !points ? -1.0 : 1.0) / Norm(after);
+                        best = new[] { after[0] * way, after[1] * way };
+                    }
+                }
+
+                return new GeoPoint3(corner.X + best[0] * length, corner.Y + best[1] * length, own.Z);
+            }
+        }
+
+        /// <summary>Where the two lines of an angle constraint cross; the start of the first where they run alike.</summary>
+        private static double[] Crossing(Rule rule, double[] x)
+        {
+            Node a = rule.Links[0],
+                b = rule.Links[1];
+            double[] u = Direction(a, x),
+                v = Direction(b, x);
+            double cross = u[0] * v[1] - u[1] * v[0];
+
+            if (Math.Abs(cross) <= 1E-9 * Norm(u) * Norm(v))
+            {
+                // Two lines of an angle of nought or of half a turn share the end they are joined at.
+                double[][] ends = { new[] { x[a.At], x[a.At + 1] }, new[] { x[a.At + 2], x[a.At + 3] } };
+                return ends.OrderBy(p =>
+                        Math.Min(
+                            Length(p, new[] { x[b.At], x[b.At + 1] }),
+                            Length(p, new[] { x[b.At + 2], x[b.At + 3] })
+                        )
+                    )
+                    .First();
+            }
+
+            double along = ((x[b.At] - x[a.At]) * v[1] - (x[b.At + 1] - x[a.At + 1]) * v[0]) / cross;
+            return new[] { x[a.At] + u[0] * along, x[a.At + 1] + u[1] * along };
         }
 
         /// <summary>The geometry solved: the unknowns, and the writing of them into the copies of the block's entities.</summary>

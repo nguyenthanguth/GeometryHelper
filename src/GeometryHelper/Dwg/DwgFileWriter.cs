@@ -966,6 +966,8 @@ namespace GeometryHelper.Dwg
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
                 case "BLOCKALIGNEDCONSTRAINTPARAMETER":
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
+                case "BLOCKANGULARCONSTRAINTPARAMETER":
+                case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
                     return !PointersAreWritten(record, 330, "AcDbBlockConstraintParameter", true);
                 case "BLOCKUSERPARAMETER":
                     return !PointersAreWritten(record, 330, "AcDbBlockUserParameter", true);

@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** Radius, diameter and angle constraint parameters of a dynamic block are read, set and written: `AddRadialConstraintParameter`, `AddDiametricConstraintParameter` (of an arc or a circle) and `AddAngularConstraintParameter` (between three points), and a radius parameter is changed too. They are listed and set on an INSERT, in DXF and DWG; AutoCAD 2021 opened the blocks with no audit error and drew every value set as the library does.
+
+**CHANGED.** Setting a constraint parameter of a block with many shapes is much faster: the equations that share no unknown are solved apart, with the same geometry to the last bit (40 boxes of a Width each, 3.4 s a value before and 0.12 s now; 200 lines, 2.7 s and 0.2 s).
+
 **NEW.** Constraint parameters of a dynamic block are written, not only read: `AddHorizontalConstraintParameter`, `AddVerticalConstraintParameter` and `AddAlignedConstraintParameter`, between points of lines, arcs, circles and polylines (`DxfConstraintReference`), with 0, 1 or 2 grips and a value set, and `AddGeometricConstraint` (coincident, horizontal, vertical, parallel, perpendicular, collinear, equal, tangent, concentric, fix) for the shape they keep. AutoCAD 2021 opened the blocks with no audit error and set them as the library does, in DXF and DWG of R2010, R2013 and R2018.
 
 **NEW.** A block's constraint parameters and geometric constraints are listed (`ConstraintParameters`, `GeometricConstraints`), changed (`SetConstraintParameter`) and removed (`RemoveConstraintParameter`, `RemoveGeometricConstraint`); user parameters are listed, added, changed and removed (`UserParameters`, `AddUserParameter`, `SetUserParameter`, `RemoveUserParameter`), of a distance, an area, a volume, a real, an angle or a text, and a value may be an expression as `Width*0.5`, which an INSERT keeps read only and follows. One that read a parameter taken out keeps the value it had.

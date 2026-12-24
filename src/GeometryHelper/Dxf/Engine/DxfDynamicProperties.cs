@@ -102,6 +102,8 @@ namespace GeometryHelper.Dxf
                     case "BLOCKVERTICALCONSTRAINTPARAMETER":
                     case "BLOCKRADIALCONSTRAINTPARAMETER":
                     case "BLOCKALIGNEDCONSTRAINTPARAMETER":
+                    case "BLOCKANGULARCONSTRAINTPARAMETER":
+                    case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
                         constraints = constrained ? constraints : DxfBlockConstraints.Of(dynamic, expressed: true);
                         constrained = true;
                         string driven = constraints?.DimensionOf(node.Handle)?.Variable;
@@ -336,12 +338,7 @@ namespace GeometryHelper.Dxf
             if (constraint)
             {
                 set = DxfBlockAuthoring.ValueSetOf(
-                    Section(
-                        node.Groups,
-                        node.Type == "BLOCKRADIALCONSTRAINTPARAMETER"
-                            ? "AcDbBlockRadialConstraintParameter"
-                            : "AcDbBlockLinearConstraintParameter"
-                    ),
+                    Section(node.Groups, ConstraintSubclass(node.Type)),
                     96,
                     141,
                     175,
@@ -407,7 +404,9 @@ namespace GeometryHelper.Dxf
                 case "BLOCKVISIBILITYPARAMETER":
                     return Name(Section(groups, "AcDbBlockVisibilityParameter"), 301);
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
-                    return Name(Section(groups, "AcDbBlockRadialConstraintParameter"), 305);
+                case "BLOCKANGULARCONSTRAINTPARAMETER":
+                case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
+                    return Name(Section(groups, ConstraintSubclass(node.Type)), 305);
                 case "BLOCKUSERPARAMETER":
                     DxfItem variable = file.ObjectItem(Text(Section(groups, "AcDbBlockUserParameter"), 330));
                     List<DxfTypedValue> held =
@@ -619,20 +618,40 @@ namespace GeometryHelper.Dxf
             List<DxfDynamicBlockReferenceProperty> properties
         )
         {
-            List<DxfTypedValue> own = Section(
-                groups,
-                type == "BLOCKRADIALCONSTRAINTPARAMETER"
-                    ? "AcDbBlockRadialConstraintParameter"
-                    : "AcDbBlockLinearConstraintParameter"
-            );
+            List<DxfTypedValue> own = Section(groups, ConstraintSubclass(type));
 
             if (!TwoPoints(groups, cache, out double[] from, out double[] to))
             {
                 return;
             }
 
-            double distance = Constrained(type, from, to);
-            DxfDynamicBlockReferenceProperty property = Length(own, 305, 306, distance * scale, List(own, 175, scale));
+            DxfDynamicBlockReferenceProperty property;
+
+            if (type == "BLOCKANGULARCONSTRAINTPARAMETER")
+            {
+                List<double[]> points = Points(cache);
+                double[] vertex = points.Count >= 4 ? points[3] : PointOf(own, 1011);
+                double[] ownVertex = PointOf(own, 1011);
+
+                if (vertex == null || ownVertex == null)
+                {
+                    return;
+                }
+
+                double angle = Sweep(vertex, from, to);
+                double ownAngle = Own(groups, (f, t) => Sweep(ownVertex, f, t));
+                property = Angle(
+                    own,
+                    305,
+                    306,
+                    Mirrored(cache) ? Normal(-angle) : angle,
+                    List(own, 175, 1.0, ownAngle, true)
+                );
+            }
+            else
+            {
+                property = Length(own, 305, 306, Constrained(type, from, to) * scale, List(own, 175, scale));
+            }
 
             // AutoCAD 2021 keeps a distance worked out from an expression read only.
             if (worked)
@@ -642,6 +661,19 @@ namespace GeometryHelper.Dxf
 
             properties.Add(property);
         }
+
+        /// <summary>The name of the subclass a constraint parameter of a type keeps its label and value set in.</summary>
+        internal static string ConstraintSubclass(string type) =>
+            type == "BLOCKRADIALCONSTRAINTPARAMETER" ? "AcDbBlockRadialConstraintParameter"
+            : type == "BLOCKANGULARCONSTRAINTPARAMETER" ? "AcDbBlockAngularConstraintParameter"
+            : type == "BLOCKDIAMETRICCONSTRAINTPARAMETER" ? "AcDbBlockDiametricConstraintParameter"
+            : "AcDbBlockLinearConstraintParameter";
+
+        /// <summary>The angle round a vertex from one point to another, anticlockwise in x and y, from 0 up to a turn.</summary>
+        internal static double Sweep(double[] vertex, double[] from, double[] to) =>
+            Normal(
+                Math.Atan2(to[1] - vertex[1], to[0] - vertex[0]) - Math.Atan2(from[1] - vertex[1], from[0] - vertex[0])
+            );
 
         /// <summary>The distance a constraint parameter of a type gives between its two points: along x of a horizontal one, along y of a vertical one, else straight.</summary>
         private static double Constrained(string type, double[] from, double[] to) =>
@@ -678,6 +710,8 @@ namespace GeometryHelper.Dxf
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
                 case "BLOCKALIGNEDCONSTRAINTPARAMETER":
+                case "BLOCKANGULARCONSTRAINTPARAMETER":
+                case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
                     fixedBase = true;
                     break;
                 default:
@@ -1325,6 +1359,7 @@ namespace GeometryHelper.Dxf
                 }
                 else if (
                     parameter?.Type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal) == true
+                    && parameter.Type != "BLOCKANGULARCONSTRAINTPARAMETER"
                     && connection == "UpdatedDistance"
                     && TwoPoints(parameter.Groups, cache, out from, out to)
                 )

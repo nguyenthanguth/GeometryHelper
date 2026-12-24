@@ -47,6 +47,8 @@ namespace GeometryHelper.Dxf
         private static readonly string[] VerticalKey = { "758938381", "1206874891" };
         private static readonly string[] RadialKey = { "517989848", "1481701003" };
         private static readonly string[] AlignedKey = { "82586766", "1667780381" };
+        private static readonly string[] AngularKey = { "83505859", "1667804191" };
+        private static readonly string[] DiametricKey = { "1080052318", "1063778050" };
 
         // A tolerance of nought: two transformations agree only to the bit.
         private static readonly Tolerance Exactly = new Tolerance(0.0, 0.0);
@@ -335,6 +337,10 @@ namespace GeometryHelper.Dxf
                 {
                     values[node][1] = polar.Take(1, Normal(Number(value)), scale);
                 }
+            }
+            else if (asked is Dimensional { Angular: true } angular)
+            {
+                values[node][0] = angular.TakeAngle(Number(value), dynamic.Name);
             }
             else if (asked is Dimensional dimensional)
             {
@@ -2530,7 +2536,10 @@ namespace GeometryHelper.Dxf
             {
                 if (parameter is Dimensional dimensional && dimensional.Dimension != null)
                 {
-                    given[dimensional.Dimension.Variable] = DxfBlockConstraints.Rounded(values[parameter.Id][0]);
+                    double now = values[parameter.Id][0];
+                    given[dimensional.Dimension.Variable] = DxfBlockConstraints.Rounded(
+                        dimensional.Angular ? now * 180.0 / Math.PI : now
+                    );
                 }
             }
 
@@ -2584,7 +2593,8 @@ namespace GeometryHelper.Dxf
                 )
                 {
                     var now = (double[])values[parameter.Id].Clone();
-                    now[0] = worked[dimensional.Dimension.Variable];
+                    double value = worked[dimensional.Dimension.Variable];
+                    now[0] = dimensional.Angular ? Normal(value * Math.PI / 180.0) : value;
                     values[parameter.Id] = now;
                 }
             }
@@ -2737,14 +2747,35 @@ namespace GeometryHelper.Dxf
             foreach (Param parameter in dimensions)
             {
                 var dimensional = (Dimensional)parameter;
-                block.Constraints.Places(
-                    dimensional.Dimension,
-                    solution,
-                    dimensional.Base,
-                    dimensional.End,
-                    out GeoPoint3 basePoint,
-                    out GeoPoint3 endPoint
-                );
+                GeoPoint3 basePoint,
+                    endPoint;
+
+                if (dimensional.Angular)
+                {
+                    block.Constraints.PlacesAngle(
+                        dimensional.Dimension,
+                        solution,
+                        dimensional.Vertex,
+                        dimensional.Base,
+                        dimensional.End,
+                        out GeoPoint3 vertex,
+                        out basePoint,
+                        out endPoint
+                    );
+                    dimensional.PlacedVertex = vertex;
+                }
+                else
+                {
+                    block.Constraints.Places(
+                        dimensional.Dimension,
+                        solution,
+                        dimensional.Base,
+                        dimensional.End,
+                        out basePoint,
+                        out endPoint
+                    );
+                }
+
                 dimensional.PlacedBase = basePoint;
                 dimensional.PlacedEnd = endPoint;
             }
@@ -3515,6 +3546,9 @@ namespace GeometryHelper.Dxf
                         {
                             dimensional.PlacedBase = (dimensional.PlacedBase ?? dimensional.Base).TransformBy(mirror);
                             dimensional.PlacedEnd = (dimensional.PlacedEnd ?? dimensional.End).TransformBy(mirror);
+                            dimensional.PlacedVertex = (dimensional.PlacedVertex ?? dimensional.Vertex).TransformBy(
+                                mirror
+                            );
                             dimensional.Mirrored = !dimensional.Mirrored;
                         }
                     }
@@ -3821,6 +3855,8 @@ namespace GeometryHelper.Dxf
                         case "BLOCKVERTICALCONSTRAINTPARAMETER":
                         case "BLOCKRADIALCONSTRAINTPARAMETER":
                         case "BLOCKALIGNEDCONSTRAINTPARAMETER":
+                        case "BLOCKANGULARCONSTRAINTPARAMETER":
+                        case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
                             block.Parameters.Add(Dimensional.Of(node.Type, groups, id, dynamic.Name));
                             break;
                         case "BLOCKSTRETCHACTION":
@@ -4428,7 +4464,8 @@ namespace GeometryHelper.Dxf
                 IReadOnlyList<DxfTypedValue> groups,
                 string id,
                 string kind,
-                string block
+                string block,
+                string across = "0"
             )
             {
                 List<DxfTypedValue> two = DxfDynamicProperties.Section(groups, "AcDbBlock2PtParameter");
@@ -4436,7 +4473,12 @@ namespace GeometryHelper.Dxf
                 double[] to = DxfDynamicProperties.PointOf(two, 1011);
                 string location = DxfDynamicProperties.Text(two, 177)?.Trim();
 
-                if (id == null || from == null || to == null || (location != null && location != "0"))
+                if (
+                    id == null
+                    || from == null
+                    || to == null
+                    || (location != null && location != "0" && location != across)
+                )
                 {
                     throw new NotSupportedException(
                         "A "
@@ -4596,36 +4638,65 @@ namespace GeometryHelper.Dxf
 
             internal GeoPoint3? PlacedEnd { get; set; }
 
+            /// <summary>Whether it is an angular parameter, its value an angle in radians from its base point round its vertex to its end point, anticlockwise.</summary>
+            internal bool Angular => _key == AngularKey;
+
+            /// <summary>The vertex of an angular parameter, the block's own.</summary>
+            internal GeoPoint3 Vertex { get; private set; }
+
+            /// <summary>The vertex of an angular parameter as the last solution placed it, where one did.</summary>
+            internal GeoPoint3? PlacedVertex { get; set; }
+
+            /// <summary>Whether the arc of an angular parameter stands outside the sweep from its base point to its end point, which was not measured in AutoCAD.</summary>
+            private bool _reflex;
+
             /// <summary>Whether a flip has mirrored the parameter's points: its record's normal is then up (0, 0, 1), as AutoCAD 2021 wrote DoorWidth's flipped.</summary>
             internal bool Mirrored { get; set; }
 
             internal static Dimensional Of(string type, IReadOnlyList<DxfTypedValue> groups, string id, string block)
             {
                 var dimensional = new Dimensional();
-                TwoPoints(dimensional, groups, id, "constraint", block);
+                bool diametric = type == "BLOCKDIAMETRICCONSTRAINTPARAMETER";
+                TwoPoints(dimensional, groups, id, "constraint", block, diametric ? "1" : "0");
                 GeoPoint3 from = dimensional.Base;
                 GeoPoint3 to = dimensional.End;
                 bool radial = type == "BLOCKRADIALCONSTRAINTPARAMETER";
+                bool angular = type == "BLOCKANGULARCONSTRAINTPARAMETER";
+                List<DxfTypedValue> subclass = DxfDynamicProperties.Section(
+                    groups,
+                    DxfDynamicProperties.ConstraintSubclass(type)
+                );
                 dimensional._key =
-                    radial ? RadialKey
+                    angular ? AngularKey
+                    : diametric ? DiametricKey
+                    : radial ? RadialKey
                     : type == "BLOCKALIGNEDCONSTRAINTPARAMETER" ? AlignedKey
                     : type == "BLOCKHORIZONTALCONSTRAINTPARAMETER" ? HorizontalKey
                     : VerticalKey;
                 dimensional.Own = new[]
                 {
-                    radial || type == "BLOCKALIGNEDCONSTRAINTPARAMETER" ? from.DistanceTo(to)
+                    radial || diametric || type == "BLOCKALIGNEDCONSTRAINTPARAMETER" ? from.DistanceTo(to)
                     : type == "BLOCKHORIZONTALCONSTRAINTPARAMETER" ? Math.Abs(to.X - from.X)
                     : Math.Abs(to.Y - from.Y),
                 };
-                dimensional._set = Allowed.Of(
-                    DxfDynamicProperties.Section(
-                        groups,
-                        radial ? "AcDbBlockRadialConstraintParameter" : "AcDbBlockLinearConstraintParameter"
-                    ),
-                    96,
-                    141,
-                    175
-                );
+                dimensional._set = Allowed.Of(subclass, 96, 141, 175);
+
+                if (angular)
+                {
+                    double[] vertex = DxfDynamicProperties.PointOf(subclass, 1011)
+                        ?? throw new NotSupportedException(
+                            "A constraint parameter of the block " + block + " has no vertex that can be read."
+                        );
+                    dimensional.Vertex = new GeoPoint3(vertex[0], vertex[1], vertex[2]);
+                    double[] line = { vertex[0], vertex[1], vertex[2] };
+                    double[] first = { from.X, from.Y, from.Z };
+                    double[] second = { to.X, to.Y, to.Z };
+                    dimensional.Own = new[] { DxfDynamicProperties.Sweep(line, first, second) };
+                    double[] arc = DxfDynamicProperties.PointOf(subclass, 1012);
+                    dimensional._reflex =
+                        arc != null && DxfDynamicProperties.Sweep(line, first, arc) > dimensional.Own[0];
+                }
+
                 return dimensional;
             }
 
@@ -4645,11 +4716,34 @@ namespace GeometryHelper.Dxf
                     groups[groups.Count - 1] = new KeyValuePair<int, string>(30, Real(1.0));
                 }
 
+                if (Angular)
+                {
+                    Point(groups, PlacedVertex ?? Vertex);
+                }
+
                 yield return Record(Id, groups);
             }
 
             /// <summary>A value, in the INSERT's units (the block's scaled), taken to the value set, as <see cref="Allowed.Distance"/> says.</summary>
             internal double Take(double value, double scale) => _set.Distance(value, scale, Own[0] * scale);
+
+            /// <summary>
+            /// An angle in radians, taken into a turn: AutoCAD 2021 read 5.283185 of an angular constraint parameter set to -1
+            /// and 0.216815 of one set to 6.5.
+            /// </summary>
+            internal double TakeAngle(double value, string block)
+            {
+                if (_reflex || !_set.AllTurn)
+                {
+                    throw new NotSupportedException(
+                        "An angular constraint parameter of the block "
+                            + block
+                            + " is not one the library sets: it has a value set, or its arc stands outside the angle from its first point to its second."
+                    );
+                }
+
+                return Normal(value);
+            }
         }
 
         /// <summary>
@@ -4723,6 +4817,12 @@ namespace GeometryHelper.Dxf
                 set._list.Sort();
                 return set;
             }
+
+            /// <summary>Whether the set bounds no angle of a turn: no list, no increment, no minimum above nought, and no maximum below a turn, as AutoCAD 2021 keeps the angular parameters it makes, from 0 to 6.283185.</summary>
+            internal bool AllTurn =>
+                (_flags & ~3) == 0
+                && ((_flags & 1) == 0 || _minimum <= 0.0)
+                && ((_flags & 2) == 0 || _maximum >= 2.0 * Math.PI - Tolerance.Default.EqualVector);
 
             /// <summary>
             /// A distance of a linear, an XY or a polar parameter, in the INSERT's units (the block's scaled), taken to the value
@@ -6027,7 +6127,11 @@ namespace GeometryHelper.Dxf
                         : column.IsState
                             || (parameter is Mirror && connection == "UpdatedFlip")
                             || (
-                                (parameter is Linear || parameter is Polar || parameter is Dimensional)
+                                (
+                                    parameter is Linear
+                                    || parameter is Polar
+                                    || parameter is Dimensional { Angular: false }
+                                )
                                 && connection == "UpdatedDistance"
                             )
                             || (parameter is Spot && (connection == "UpdatedX" || connection == "UpdatedY"))
@@ -6367,7 +6471,7 @@ namespace GeometryHelper.Dxf
                         || user
                         || shown
                         || (
-                            (parameter is Linear || parameter is Polar || parameter is Dimensional)
+                            (parameter is Linear || parameter is Polar || parameter is Dimensional { Angular: false })
                             && connection == "UpdatedDistance"
                         )
                         || (parameter is Spot && (connection == "UpdatedX" || connection == "UpdatedY"))
