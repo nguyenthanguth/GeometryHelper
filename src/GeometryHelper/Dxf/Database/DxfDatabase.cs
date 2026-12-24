@@ -854,6 +854,7 @@ namespace GeometryHelper.Dxf
 
             DxfFile completed = Completed(target == DxfVersions.R12 ? target : 1032, false, target);
             DxfFile input = completed ?? File;
+            input = (asSaved ? WithRoundTripData(input, target, false) : null) ?? input;
             input = (asSaved ? WithAnonymousNames(input, target) : null) ?? input;
             string inputText =
                 target != DxfVersions.R12 && File.HasSkippedHandles

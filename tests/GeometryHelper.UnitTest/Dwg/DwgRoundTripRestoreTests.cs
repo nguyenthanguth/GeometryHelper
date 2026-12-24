@@ -133,6 +133,34 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
+        public void AMultilineAttributeInTheDrawing_TakesNoColourOutOfItsDxfOfR2000()
+        {
+            string Dxf(DxfDatabase db)
+            {
+                var stream = new MemoryStream();
+                OfDwg(R2000(db)).Save(stream);
+                return Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+            }
+
+            DxfDatabase made = Drawing();
+            List<string> expected = Shown(DxfDatabase.Parse(Dxf(made)));
+            Assert.Contains("line C81E5A ", expected);
+            made.ModelSpace.AppendEntity(
+                new DxfAttributeDefinition(new GeoPoint3(0, -50, 0), "one", "NOTE", "Note", null)
+                {
+                    IsMTextAttributeDefinition = true,
+                }
+            );
+
+            string text = Dxf(made);
+
+            // An MTEXT within an attribute is written in the older form of R2000: the rest of the drawing stays as it is.
+            Assert.Contains("ACAD_MLATT", text);
+            Assert.Contains("Gradient1", text);
+            Assert.Equal(expected, Shown(DxfDatabase.Parse(text)));
+        }
+
+        [Fact]
         public void ADwgOfR2000_SavedAgainAsR2000_KeepsThemAll()
         {
             DxfDatabase made = Drawing();
@@ -359,6 +387,217 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal("C81E5A ", Look(again.ModelSpace.OfType<DxfLine>().Last().Color));
             Assert.Equal(2, again.ModelSpace.OfType<DxfLine>().Count());
             Assert.Equal("C81E5A ", Look(OfDwg(R2000(other)).ModelSpace.OfType<DxfLine>().Single().Color));
+        }
+
+        // The drawing as a program that knows nothing of the data has it: the data as extended data and records, the index shown.
+        private static DxfDatabase WithItsData() =>
+            DxfDatabase.Parse(Encoding.UTF8.GetString(DwgReader.ToDxf(R2000(Drawing()))));
+
+        private static string TextOf(DxfDatabase db, string version)
+        {
+            var stream = new MemoryStream();
+            db.Save(stream, version);
+            return Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n");
+        }
+
+        [Fact]
+        public void AMaskedTextCopied_KeepsItsMask_AndAnotherIsGivenOne()
+        {
+            DxfDatabase read = OfDwg(R2000(Drawing()));
+            DxfMText masked = read.ModelSpace.OfType<DxfMText>().Single();
+            var copy = (DxfMText)masked.Clone();
+
+            read.ModelSpace.AppendEntity(copy);
+
+            Assert.True(copy.BackgroundFill);
+            Assert.Equal(masked.BackgroundFillColor, copy.BackgroundFillColor);
+            copy.BackgroundFillColor = DxfColor.FromRgb(1, 2, 250);
+            copy.BackgroundScaleFactor = 2.0;
+            masked.BackgroundFill = false;
+
+            List<string> texts = Shown(OfDwg(R2000(read))).Where(s => s.Contains("mask")).ToList();
+            Assert.Equal(new[] { "no mask", "mask 0102FA  2" }, texts);
+        }
+
+        [Fact]
+        public void AHatchOfANewerDrawingWithGradientGroupsOfNone_LeavesNoneInADxfOfR2000()
+        {
+            // AutoCAD writes the groups of a gradient (450 of 0) into every solid HATCH of R2004 on. Left in a DXF of R2000,
+            // AutoCAD 2021 throws the drawing away.
+            DxfDatabase newer = DxfDatabase.Parse(TextOf(Drawing(), "AC1032").Replace("\n450\n1\n", "\n450\n0\n"));
+            Assert.All(newer.ModelSpace.OfType<DxfHatch>(), h => Assert.False(h.IsGradient));
+            Assert.Contains("\n450\n0\n", TextOf(newer, "AC1032"));
+            DxfDatabase read = OfDwg(R2000(Drawing()));
+            DxfBlockTableRecord block = read.Insert("BROUGHT", newer, true);
+            read.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(500, 0, 0), block));
+            var stream = new MemoryStream();
+
+            read.Save(stream);
+
+            Assert.DoesNotContain("\n450\n", Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n"));
+            Assert.DoesNotContain("\n450\n", TextOf(read, "AC1015"));
+            Assert.Equal(2, block.OfType<DxfHatch>().Count());
+        }
+
+        [Fact]
+        public void ALayerWithAnExtensionDictionaryOfItsOwn_KeepsItsTrueColourAndTheDictionary()
+        {
+            DxfDatabase made = Drawing();
+            DxfLayerTableRecord layer = made.LayerTable["TINTED"];
+            layer.CreateExtensionDictionary();
+            layer.ExtensionDictionary.SetAt("MINE", new DxfXrecord { Data = new[] { new DxfTypedValue(1, "kept") } });
+
+            DxfDatabase read = OfDwg(R2000(OfDwg(R2000(made))));
+
+            DxfLayerTableRecord again = read.LayerTable["TINTED"];
+            Assert.Equal("FF8040 ", Look(again.Color));
+            Assert.Equal("MINE", Assert.Single(again.ExtensionDictionary).Key);
+            Assert.Equal("kept", Assert.Single(((DxfXrecord)again.ExtensionDictionary.GetAt("MINE")).Data).Value);
+        }
+
+        [Fact]
+        public void WhatElseTheRecordOfAHatchHolds_Stays()
+        {
+            DxfDatabase kept = WithItsData();
+            DxfHatch hatch = kept.ModelSpace.OfType<DxfHatch>().First();
+            var record = (DxfXrecord)hatch.ExtensionDictionary.GetAt("ACAD_XREC_ROUNDTRIP");
+            record.SetKept(record.Data.Concat(new[] { new DxfTypedValue(102, "OTHER"), new DxfTypedValue(70, "9") }));
+
+            DxfDatabase read = OfDwg(R2000(kept));
+
+            hatch = read.ModelSpace.OfType<DxfHatch>().First();
+            Assert.True(hatch.IsGradient);
+            record = (DxfXrecord)hatch.ExtensionDictionary.GetAt("ACAD_XREC_ROUNDTRIP");
+            Assert.Equal(new[] { "OTHER", "9" }, record.Data.Select(g => g.Value.Trim()));
+
+            // Saved again, the record holds both, and a save as R2018 the rest alone.
+            read = OfDwg(R2000(read));
+            hatch = read.ModelSpace.OfType<DxfHatch>().First();
+            Assert.True(hatch.IsGradient);
+            record = (DxfXrecord)hatch.ExtensionDictionary.GetAt("ACAD_XREC_ROUNDTRIP");
+            Assert.Equal(new[] { "OTHER", "9" }, record.Data.Select(g => g.Value.Trim()));
+        }
+
+        [Theory]
+        [InlineData("AC1018")]
+        [InlineData("AC1032")]
+        public void AColourSetOnADrawingThatHoldsTheDataAsRead_IsTheColourOfANewerDwg(string version)
+        {
+            // A DXF of an R2000 DWG that keeps the data beside the index: written by a release before this one.
+            DxfDatabase kept = WithItsData();
+            kept.LayerTable["TINTED"].ColorIndex = 3;
+            kept.ModelSpace.OfType<DxfLine>().First().ColorIndex = 3;
+
+            List<string> shown = Shown(OfDwg(DwgWriter.ToDwg(kept, version)));
+
+            Assert.Equal("layer index 3", shown[0]);
+            Assert.Equal("line index 3", shown[1]);
+        }
+
+        [Fact]
+        public void APatternGivenToAHatch_IsNotFilledWithItsGradientAgain()
+        {
+            // By this library, in a drawing that keeps the data as read: the data go.
+            DxfDatabase kept = WithItsData();
+            DxfHatch hatch = kept.ModelSpace.OfType<DxfHatch>().First();
+            hatch.SetHatchPattern(DxfHatchPatternType.UserDefined, "_USER");
+            Assert.DoesNotContain("Gradient1", string.Join(" ", RecordsOf(hatch)));
+            hatch = OfDwg(R2000(kept)).ModelSpace.OfType<DxfHatch>().First();
+            Assert.Equal("_USER", hatch.PatternName);
+            Assert.False(hatch.IsGradient);
+
+            // By an older program, which leaves them: AutoCAD 2021 leaves the HATCH with neither the gradient nor its lines.
+            string text = kept.ToText().Replace("\r\n", "\n");
+            int second = text.LastIndexOf("\n  0\nHATCH\n", StringComparison.Ordinal);
+            second = second < 0 ? text.LastIndexOf("\n0\nHATCH\n", StringComparison.Ordinal) : second;
+            int name = text.IndexOf("SOLID\n", second, StringComparison.Ordinal);
+            text = text.Substring(0, name) + "_USER\n" + text.Substring(name + 6);
+            int solid = text.IndexOf("70\n", name, StringComparison.Ordinal) + 3;
+            text = text.Substring(0, solid) + "0" + text.Substring(text.IndexOf('\n', solid));
+
+            hatch = OfDwg(R2000(DxfDatabase.Parse(text))).ModelSpace.OfType<DxfHatch>().Last();
+
+            Assert.Equal("_USER", hatch.PatternName);
+            Assert.False(hatch.IsSolidFill);
+            Assert.False(hatch.IsGradient);
+        }
+
+        private static IEnumerable<string> RecordsOf(DxfHatch hatch) =>
+            hatch.ExtensionDictionary == null
+                ? new string[0]
+                : hatch
+                    .ExtensionDictionary.Select(e => e.Value)
+                    .OfType<DxfXrecord>()
+                    .SelectMany(r => r.Data.Select(g => g.Value));
+
+        [Fact]
+        public void ColourDataThereTwice_GoTogether()
+        {
+            DxfDatabase kept = WithItsData();
+            DxfLine line = kept.ModelSpace.OfType<DxfLine>().First();
+            List<DxfTypedValue> data = line.GetXDataForApplication("ACAD").ToList();
+            line.WriteXData(data.Concat(data.Skip(1)).ToList(), false);
+
+            DxfDatabase read = OfDwg(R2000(kept));
+
+            line = read.ModelSpace.OfType<DxfLine>().First();
+            Assert.Equal("C81E5A ", Look(line.Color));
+            Assert.Null(line.GetXDataForApplication("ACAD"));
+        }
+
+        [Fact]
+        public void ADrawingOfR2018SavedAsADxfOfR2000_KeepsAGradientAsData()
+        {
+            string text = TextOf(Drawing(), "AC1015");
+
+            Assert.Contains("Gradient1", text);
+            Assert.DoesNotContain("\n450\n", text);
+            // As AutoCAD 2021's own, which gives the gradient back once the drawing is a DWG.
+            Assert.Equal(
+                Shown(Drawing()).Where(s => s.Contains("LINEAR") || s.Contains("CYLINDER")),
+                Shown(OfDwg(R2000(DxfDatabase.Parse(text)))).Where(s => s.Contains("LINEAR") || s.Contains("CYLINDER"))
+            );
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1032")]
+        public void AnIndexSet_TakesTheTrueColourOut(string version)
+        {
+            DxfDatabase read = OfDwg(DwgWriter.ToDwg(Drawing(), version));
+            List<DxfLine> lines = read.ModelSpace.OfType<DxfLine>().ToList();
+
+            // As AutoCAD's ColorIndex: the colour is the index from then on, the one it was nearest to among them.
+            lines[0].ColorIndex = lines[0].ColorIndex;
+            lines[1].ColorIndex = 3;
+            read.LayerTable["TINTED"].ColorIndex = 5;
+
+            Assert.Equal("index " + lines[0].ColorIndex, Look(lines[0].Color));
+            Assert.Equal("index 3", Look(lines[1].Color));
+            Assert.Equal("index 5", Look(read.LayerTable["TINTED"].Color));
+            Assert.Throws<ArgumentOutOfRangeException>(() => lines[0].ColorIndex = 300);
+            lines[0].Color = DxfColor.FromRgb(9, 90, 190);
+            Assert.Throws<ArgumentOutOfRangeException>(() => lines[0].ColorIndex = 300);
+            Assert.Equal("095ABE ", Look(lines[0].Color));
+            read.LayerTable["TINTED"].Color = DxfColor.FromRgb(9, 90, 190);
+            Assert.Equal("095ABE ", Look(read.LayerTable["TINTED"].Color));
+        }
+
+        [Fact]
+        public void ATrueColourWithNoIndex_IsSavedAsR2000WithTheNearest()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.ModelSpace.AppendEntity(Line(0));
+            db.ModelSpace.OfType<DxfLine>().Single().TrueColor = 0xFF8000;
+
+            DxfLine line = DxfDatabase
+                .Parse(Encoding.UTF8.GetString(DwgReader.ToDxf(R2000(db))))
+                .ModelSpace.OfType<DxfLine>()
+                .Single();
+
+            // What a program that knows nothing of the data shows.
+            Assert.Equal(30, line.ColorIndex);
+            Assert.Equal("FF8000 ", Look(OfDwg(R2000(db)).ModelSpace.OfType<DxfLine>().Single().Color));
         }
     }
 }

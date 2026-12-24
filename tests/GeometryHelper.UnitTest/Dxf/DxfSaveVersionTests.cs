@@ -1709,6 +1709,49 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(new[] { "0", "2", "300" }, layout.Skip(shade).Take(3).Select(g => g.Value.Trim()).ToArray());
         }
 
+        /// <summary>
+        /// AutoCAD 2021 throws a DXF of R2000 away that has a true colour in an MLINESTYLE ("Premature end of object", its fill
+        /// and its elements coloured so in a drawing it saved as R2018), and writes the indexes alone saving one itself.
+        /// </summary>
+        [Fact]
+        public void TheTrueColoursOfAMultilineStyle_AreNotInADxfOfR2000()
+        {
+            string text = File(
+                "AC1032",
+                objects: G(0, "DICTIONARY", 5, "C", 330, "0", 100, "AcDbDictionary", 281, 1)
+                    + G(3, "ACAD_MLINESTYLE", 350, "D")
+                    + G(0, "DICTIONARY", 5, "D", 330, "C", 100, "AcDbDictionary", 281, 1, 3, "WALL", 350, "E")
+                    + G(0, "MLINESTYLE", 5, "E", 330, "D", 100, "AcDbMlineStyle", 2, "WALL", 70, 1, 3, "")
+                    + G(62, 178, 420, 65892, 51, "90.0", 52, "90.0", 71, 2)
+                    + G(
+                        49,
+                        "0.5",
+                        62,
+                        98,
+                        420,
+                        91137,
+                        6,
+                        "Continuous",
+                        49,
+                        "-0.5",
+                        62,
+                        18,
+                        420,
+                        6553857,
+                        6,
+                        "Continuous"
+                    )
+            );
+
+            List<KeyValuePair<int, string>> old = Record(As(text, "AC1015"), "OBJECTS", "MLINESTYLE");
+            Assert.False(Has(old, 420));
+            Assert.Equal(
+                new[] { "178", "98", "18" },
+                old.Where(g => g.Key == 62).Select(g => g.Value.Trim()).ToArray()
+            );
+            Assert.True(Has(Record(As(text, "AC1018"), "OBJECTS", "MLINESTYLE"), 420));
+        }
+
         #endregion
     }
 }

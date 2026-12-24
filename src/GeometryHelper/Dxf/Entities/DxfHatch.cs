@@ -544,6 +544,7 @@ namespace GeometryHelper.Dxf
             }
 
             _fromFiles = false;
+            DxfDatabase.DropGradientData(this);
             record.Set(2, name);
             record.Set(76, ((int)patternType).ToString(CultureInfo.InvariantCulture));
             record.SetPart(Kind.Gradient, null);
@@ -2168,6 +2169,17 @@ namespace GeometryHelper.Dxf
         {
             List<KeyValuePair<int, string>> run = record.Groups();
             ReplaceGroups(0, Codes(GetOwnGroups(0), run), run.ToArray());
+        }
+
+        // Whether the HATCH has the groups of a gradient (450 to 470), of one or of none.
+        internal bool HasGradientGroups => Record().Part(Kind.Gradient) != null;
+
+        // Takes out the groups of a gradient, which a HATCH without one has from R2004 on (450 of 0).
+        internal void RemoveGradientGroups()
+        {
+            Parts record = Record();
+            record.SetPart(Kind.Gradient, null);
+            Write(record);
         }
 
         // The gradient's groups (450 to 470) as they stand, for a save into R2000, which keeps them as data.

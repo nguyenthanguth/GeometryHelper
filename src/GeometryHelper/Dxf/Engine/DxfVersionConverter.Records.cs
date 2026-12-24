@@ -216,7 +216,23 @@ namespace GeometryHelper.Dxf
                     }
                     else
                     {
-                        drop = DxfVersions.SinceOfGroup(subclass, group.Code) > _target;
+                        int since = DxfVersions.SinceOfGroup(subclass, group.Code);
+                        drop = since > _target;
+
+                        // A drawing of R2000 converted for its attributes of several lines alone keeps the true colours, gradients
+                        // and backgrounds of the DWG it was read from, as one that has none of those attributes does.
+                        drop &= !(
+                            since == 1018
+                            && _source == _target
+                            && !_forDwg
+                            && (
+                                subclass == "AcDbEntity"
+                                || subclass == "AcDbLayerTableRecord"
+                                || subclass == "AcDbHatch"
+                                || subclass == "AcDbMText"
+                                || subclass == "AcDbColor"
+                            )
+                        );
 
                         // Of a table, the version of its data is the 280 first in it: a later one says the title is left out.
                         drop &= !(group.Code == 280 && subclass == "AcDbTable" && groups[i - 1].Code != 100);

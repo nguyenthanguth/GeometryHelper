@@ -12,6 +12,16 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A colour of a gradient AutoCAD writes with a 63 beside it is read as the true colour it is, not as the nearest of the index.
 
+**CHANGED.** `ColorIndex` set on an entity or a layer that has a true colour or a colour of a book replaces it, as AutoCAD's does: `line.ColorIndex = 3` makes a line of the colour 200,30,90 green, in a drawing of any version. The true colour was left beside the index and still shown.
+
+**FIXED.** A true colour set with no index beside it is saved as R2000 with the nearest index, as AutoCAD saves it: FF8000 is 30. Programs older than AutoCAD 2004 showed the colour of the layer.
+
+**FIXED.** A drawing with a multiline style of true colours is opened by AutoCAD 2021 when it is saved as a DXF of R2000: the 420 of the MLINESTYLE stayed in it, and AutoCAD threw the drawing away ("Premature end of object").
+
+**FIXED.** A drawing AutoCAD saved as R2000 with annotative objects can be inserted into another or bound to it: the layer AutoCAD makes for them (`0 @ 1`) was copied with extended data that stands for an extension dictionary not copied, and AutoCAD 2021 refused the whole drawing (ErrorStatus 53), DXF and DWG of every version. The layer is a plain one now.
+
+**FIXED.** A DWG of R2000 with a multiline attribute in it keeps its true colours and gradients saved as a DXF of R2000: the attribute is written in the form of R2000, and the whole drawing lost them on the way.
+
 **FIXED.** A 3DSOLID of R2010 or before whose data are a head with no body, or a pointer to a data store it has none of, is left out of a DXF saved in its own version too: AutoCAD 2021 throws the file away.
 
 **FIXED.** A drawing saved after an entity held by 2D constraints was erased keeps the rest of the group, as AutoCAD 2021's ERASE leaves it: the constraints of the entity go, with the geometry they alone held, and the variable and dimension of each length that went; a variable that read one of them gets its value in its place and goes on reading the others (`d3 = d1+d2` without `d1` is `50+d2`). The whole group was left out (in model space, a layout or a plain block), or a DWG of a dynamic block had up to 4 `AUDIT` errors. Erasing a constraint dimension takes its length alone. `RemoveVertexAt` and `Reset` of a constrained polyline cut the constraints of the segments that went (1 `AUDIT` error in a DWG before).

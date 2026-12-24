@@ -34,12 +34,15 @@ namespace GeometryHelper.Dxf
 
         private DxfFile Kept(DxfFile file, int target, bool dwg)
         {
+            // A drawing of a newer version loses the groups of no gradient (450 of 0) in the conversion.
+            bool old = !file.Supports(1018);
+
             // Every entity with something to keep, the attributes of an INSERT among them.
             IEnumerable<DxfEntity> Held(DxfDatabase of)
             {
                 foreach (DxfItem item in of._blockTable.SelectMany(b => b.AllItems()).ToList())
                 {
-                    // The background of an MTEXT, which the DWG writer keeps as it finds it in a drawing of R2000.
+                    // A HATCH with the groups of a gradient; the background of an MTEXT, which the DWG writer keeps as it finds it in a drawing of R2000.
                     bool masked = dwg && item.Type == "MTEXT" && item.File.ValueOf(item, 90) != null;
 
                     if (
@@ -54,7 +57,7 @@ namespace GeometryHelper.Dxf
                         if (
                             masked
                             || (dwg && entity.TrueColor.HasValue)
-                            || (entity is DxfHatch hatch && hatch.IsGradient)
+                            || (entity is DxfHatch hatch && (hatch.IsGradient || (old && hatch.HasGradientGroups)))
                         )
                         {
                             yield return entity;
@@ -87,6 +90,11 @@ namespace GeometryHelper.Dxf
                 {
                     KeepGradient(hatch);
                 }
+                else if (entity is DxfHatch plain && plain.HasGradientGroups)
+                {
+                    // Of a HATCH of a newer drawing: AutoCAD 2021 throws a DXF of R2000 away that has them.
+                    plain.RemoveGradientGroups();
+                }
 
                 if (dwg && entity is DxfMText mtext)
                 {
@@ -96,6 +104,12 @@ namespace GeometryHelper.Dxf
 
                 if (dwg && entity.TrueColor is int rgb)
                 {
+                    if (entity.ColorIndex < 1 || entity.ColorIndex > 255)
+                    {
+                        // TrueColor alone was set: AutoCAD writes the nearest index beside it, which an older program shows.
+                        entity.Item.Colour = DxfColor.OfRgb(rgb, null).ColorIndex;
+                    }
+
                     string book = entity.Color.ColorName;
                     KeepColour(entity, "RTTcAl", (book == null ? 0x8000 : 0xC000) | entity.ColorIndex, rgb, book);
                 }
@@ -139,50 +153,157 @@ namespace GeometryHelper.Dxf
         {
             var data = new List<DxfTypedValue>(
                 of.GetXDataForApplication("ACAD") ?? new[] { new DxfTypedValue(1001, "ACAD") }
-            )
+            );
+
+            // Those of another colour, of a drawing that kept them as read: AutoCAD takes the first.
+            for (int at; (at = data.FindIndex(g => g.TypeCode == 1000 && g.Value.Trim() == tag)) >= 0; )
             {
-                new DxfTypedValue(1000, tag),
-                new DxfTypedValue(1070, unchecked((short)index).ToString(CultureInfo.InvariantCulture)),
-                new DxfTypedValue(
-                    1071,
-                    unchecked((int)(0xC2000000u | (uint)(rgb & 0xFFFFFF))).ToString(CultureInfo.InvariantCulture)
-                ),
-                new DxfTypedValue(1000, string.IsNullOrEmpty(book) ? "$$NoName$$" : book),
-            };
+                int end = data.FindIndex(at + 1, g => g.TypeCode != 1070 && g.TypeCode != 1071);
+                data.RemoveRange(
+                    at,
+                    (
+                        end < 0 ? data.Count
+                        : data[end].TypeCode == 1000 ? end + 1
+                        : end
+                    ) - at
+                );
+            }
+
+            data.AddRange(
+                new[]
+                {
+                    new DxfTypedValue(1000, tag),
+                    new DxfTypedValue(1070, unchecked((short)index).ToString(CultureInfo.InvariantCulture)),
+                    new DxfTypedValue(
+                        1071,
+                        unchecked((int)(0xC2000000u | (uint)(rgb & 0xFFFFFF))).ToString(CultureInfo.InvariantCulture)
+                    ),
+                    new DxfTypedValue(1000, string.IsNullOrEmpty(book) ? "$$NoName$$" : book),
+                }
+            );
             of.WriteXData(data, false);
         }
 
-        // The colour of a layer goes into an XRECORD alone in an extension dictionary of its own.
+        private static bool OfColour(string key) => key.StartsWith("COLOR", StringComparison.Ordinal);
+
+        private static bool OfGradient(string key) => key.StartsWith("Gradient", StringComparison.Ordinal);
+
+        /// <summary>
+        /// Takes the runs of an XRECORD of round-trip data, each a 102 with its name and what follows it, whose name is given,
+        /// out of the record, and the record, its entry and a dictionary with no other where nothing is left.
+        /// </summary>
+        /// <returns>The groups left, empty for none.</returns>
+        private static List<DxfTypedValue> WithoutRuns(DxfDBObject of, Func<string, bool> named)
+        {
+            var left = new List<DxfTypedValue>();
+            DxfDBDictionary dictionary = of.ExtensionDictionary;
+
+            if (dictionary == null || !dictionary.Contains(RoundTripEntry))
+            {
+                return left;
+            }
+
+            if (dictionary.GetAt(RoundTripEntry) is DxfXrecord record)
+            {
+                bool taken = false;
+
+                foreach (DxfTypedValue group in record.Data)
+                {
+                    taken = group.TypeCode == 102 ? named(group.Value.Trim()) : taken;
+
+                    if (!taken)
+                    {
+                        left.Add(group);
+                    }
+                }
+
+                if (left.Count > 0)
+                {
+                    if (left.Count < record.Data.Count)
+                    {
+                        record.SetKept(left);
+                    }
+
+                    return left;
+                }
+            }
+
+            dictionary.Remove(RoundTripEntry);
+
+            if (dictionary.Count == 0)
+            {
+                of.ReleaseExtensionDictionary();
+            }
+
+            return left;
+        }
+
+        // Puts runs into the round-trip record of an object, in the place of those of the names given, after what else it holds.
+        private static void Keep(DxfDBObject of, Func<string, bool> named, params DxfTypedValue[] runs)
+        {
+            List<DxfTypedValue> left = WithoutRuns(of, named);
+
+            if (left.Count > 0)
+            {
+                ((DxfXrecord)of.ExtensionDictionary.GetAt(RoundTripEntry)).SetKept(left.Concat(runs));
+                return;
+            }
+
+            of.CreateExtensionDictionary();
+            of.ExtensionDictionary.Add(RoundTripEntry, "XRECORD", b =>
+            {
+                b.Group(100, "AcDbXrecord");
+                b.Group(280, "1");
+
+                foreach (DxfTypedValue group in runs)
+                {
+                    b.Group(group.TypeCode, group.Value);
+                }
+            });
+        }
+
+        /// <summary>
+        /// Takes out the gradient a HATCH keeps as data, in a drawing that has them as read, for one filled anew: AutoCAD would
+        /// give it back over the filling once the drawing is a DWG of R2000.
+        /// </summary>
+        internal static void DropGradientData(DxfHatch hatch)
+        {
+            if (hatch.IsResident)
+            {
+                WithoutRuns(hatch, OfGradient);
+            }
+        }
+
+        // The colour of a layer goes into the round-trip record of its extension dictionary, beside what else that holds.
         private static void KeepLayerColour(DxfLayerTableRecord layer)
         {
             DxfColor colour = layer.Color;
 
-            if (colour.ColorMethod != DxfColorMethod.ByColor || layer.ExtensionDictionary != null)
+            if (colour.ColorMethod != DxfColorMethod.ByColor)
             {
                 return;
             }
 
-            layer.CreateExtensionDictionary();
             int index = Math.Abs(colour.ColorIndex);
             string book = colour.ColorName;
-            layer.ExtensionDictionary.Add(RoundTripEntry, "XRECORD", b =>
+            var runs = new List<DxfTypedValue>
             {
-                b.Group(100, "AcDbXrecord");
-                b.Group(280, "1");
-                b.Group(102, "COLORACI");
-                b.Group(70, index.ToString(CultureInfo.InvariantCulture));
-                b.Group(102, "COLORTRUE");
-                b.Group(
+                new DxfTypedValue(102, "COLORACI"),
+                new DxfTypedValue(70, index.ToString(CultureInfo.InvariantCulture)),
+                new DxfTypedValue(102, "COLORTRUE"),
+                new DxfTypedValue(
                     90,
                     unchecked((int)(0xC2000000u | (uint)colour.ColorValue)).ToString(CultureInfo.InvariantCulture)
-                );
+                ),
+            };
 
-                if (book != null)
-                {
-                    b.Group(102, "COLORNAME");
-                    b.Group(1, book);
-                }
-            });
+            if (book != null)
+            {
+                runs.Add(new DxfTypedValue(102, "COLORNAME"));
+                runs.Add(new DxfTypedValue(1, book));
+            }
+
+            Keep(layer, OfColour, runs.ToArray());
         }
 
         // The gradient as the bytes DwgTranscoder.RoundTrip reads, and the HATCH left filled solid.
@@ -276,26 +397,20 @@ namespace GeometryHelper.Dxf
             Array.Copy(BitConverter.GetBytes(made1.Length - (named ? 24 : 0)), made1, 4);
             hatch.HatchObjectType = DxfHatchObjectType.HatchObject;
             // AutoCAD leaves the hatch of R2000 in the index of the gradient's first colour.
-            hatch.ColorIndex = index;
-
-            if (hatch.ExtensionDictionary == null)
+            hatch.Item.Colour = index;
+            var runs = new List<DxfTypedValue>
             {
-                hatch.CreateExtensionDictionary();
+                new DxfTypedValue(102, "Gradient1"),
+                new DxfTypedValue(1004, BitConverter.ToString(made1).Replace("-", string.Empty)),
+            };
+
+            if (named)
+            {
+                runs.Add(new DxfTypedValue(102, "Gradient4"));
+                runs.Add(new DxfTypedValue(1004, BitConverter.ToString(name.ToArray()).Replace("-", string.Empty)));
             }
 
-            hatch.ExtensionDictionary.Add(RoundTripEntry, "XRECORD", b =>
-            {
-                b.Group(100, "AcDbXrecord");
-                b.Group(280, "1");
-                b.Group(102, "Gradient1");
-                b.Group(1004, BitConverter.ToString(made1).Replace("-", string.Empty));
-
-                if (named)
-                {
-                    b.Group(102, "Gradient4");
-                    b.Group(1004, BitConverter.ToString(name.ToArray()).Replace("-", string.Empty));
-                }
-            });
+            Keep(hatch, OfGradient, runs.ToArray());
         }
     }
 }

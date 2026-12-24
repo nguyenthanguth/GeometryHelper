@@ -107,6 +107,7 @@ namespace GeometryHelper.Dwg
         private void TakeEntityColour(DwgObject entity)
         {
             List<DwgGroup> data = entity.XData;
+            // There twice, AutoCAD takes the first.
             int at = DataOfAcad(data, "RTTcAl", 1070, 1071, 1000);
 
             if (at < 0)
@@ -130,7 +131,10 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            RemoveData(data, at, 4);
+            for (; at >= 0; at = DataOfAcad(data, "RTTcAl", 1070, 1071, 1000))
+            {
+                RemoveData(data, at, 4);
+            }
         }
 
         /// <summary><c>DBColXD</c> of a DBCOLOR: the index, the colour and the name of its colour of a book.</summary>
@@ -211,9 +215,20 @@ namespace GeometryHelper.Dwg
             return null;
         }
 
-        // Leaves the consumed XRECORD out of the DXF, and its dictionary where it held nothing else.
-        private void Consume(DwgObject owner, DwgObject dictionary, int entry, DwgObject record)
+        // Takes the runs of the XRECORD whose 102 begins so out of it, and leaves the record out of the DXF, and its dictionary,
+        // where they held nothing else.
+        private void Consume(DwgObject owner, DwgObject dictionary, int entry, DwgObject record, string tags)
         {
+            bool taken = false;
+            record.Body.RemoveAll(g =>
+                taken = g.Code == 102 ? Text(g.Value).StartsWith(tags, StringComparison.Ordinal) : taken
+            );
+
+            if (record.Body.Exists(g => g.Code == 102))
+            {
+                return;
+            }
+
             dictionary.Body.RemoveRange(entry, 2);
             _written.Add(record.Handle);
 
@@ -282,7 +297,7 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            Consume(layer, dictionary, entry, record);
+            Consume(layer, dictionary, entry, record, "COLOR");
         }
 
         /// <summary>
@@ -337,8 +352,14 @@ namespace GeometryHelper.Dwg
                 return;
             }
 
-            hatch.Body.AddRange(gradient);
-            Consume(hatch, dictionary, entry, record);
+            // A HATCH an older program filled with a pattern since keeps it: AutoCAD 2021 leaves such a one with the pattern's
+            // name and lines gone and no gradient either.
+            if (hatch.Body.Exists(g => g.Code == 70 && Number(g) == 1))
+            {
+                hatch.Body.AddRange(gradient);
+            }
+
+            Consume(hatch, dictionary, entry, record, "Gradient");
         }
 
         private static byte[] Bytes(string hex)

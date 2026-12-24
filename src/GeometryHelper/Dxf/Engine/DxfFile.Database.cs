@@ -461,7 +461,7 @@ namespace GeometryHelper.Dxf
 
         // A drawing of R2000 that holds true colours got them from a DWG's round-trip data or from a DXF AutoCAD reads them in:
         // another of R2000 takes them, as the fragment a copy to the Clipboard makes.
-        private bool BothR2000(DxfFile origin) =>
+        internal bool BothR2000(DxfFile origin) =>
             origin != null && origin.Style.Version == 1015 && Style.Version == 1015;
 
         /// <summary>
@@ -2243,6 +2243,7 @@ namespace GeometryHelper.Dxf
                 int markers = 0;
                 bool braced = false;
                 bool owned = false;
+                bool scaled = false;
                 bool older = Style.Version < origin.Style.Version;
                 int seventies = 0;
                 var dropped = new List<string>();
@@ -2267,10 +2268,17 @@ namespace GeometryHelper.Dxf
                     {
                         if (code == 1001)
                         {
-                            applications.Add(text.Trim());
+                            // The layer AutoCAD makes for annotative objects in R2000 names its scale in its extension
+                            // dictionary, left out here: AutoCAD 2021 refuses a drawing with this data and no dictionary.
+                            scaled = table == "LAYER" && text.Trim() == "AcadAnnotativeDecomposition";
+
+                            if (!scaled)
+                            {
+                                applications.Add(text.Trim());
+                            }
                         }
 
-                        if (code != 1005)
+                        if (code != 1005 && !scaled)
                         {
                             groups.Add(new KeyValuePair<int, string>(code, text));
                         }

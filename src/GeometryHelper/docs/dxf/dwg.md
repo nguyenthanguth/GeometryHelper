@@ -450,26 +450,34 @@ call.
   vertical, right). A table style with cell styles of its own (101 on) is given the CELLSTYLEMAP AutoCAD writes in DXF
   alone, with every cell style of the style, under its extension dictionary as
   `ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP`, with the next handles of the drawing.
-- A true colour does not exist in the format of AutoCAD 2000, nor does a gradient or the background of an MTEXT.
-  AutoCAD keeps them as round-trip data: extended data of the application `ACAD` that starts with `RTT` on an entity
-  (`RTTcAl`), `ACAD_XREC_ROUNDTRIP` in the extension dictionary of a layer (`COLORACI`, `COLORTRUE`, `COLORNAME`) and of
-  a HATCH (`Gradient1`, and `Gradient4` for the name where a colour is of a book), `DBColXD` on the DBCOLOR of a colour
-  of a book, and the extended data `ACAD_MTEXT_BBRT` of an MTEXT. Opening a DWG of R2000 gives them back to the objects
-  and takes the data away, as AutoCAD does: the drawing stays AC1015 and shows its true colours, colour books, gradients
-  and masks, which it may then set, copy and erase. A colour of an entity or a layer whose index an older program changed
-  since is not given back; a gradient is, whatever the index. Saving a DWG of R2000 keeps them as data again, from a
-  drawing of any version, and a HATCH with a gradient takes the index of its first colour, as AutoCAD leaves it. A DXF of
-  R2000 keeps the true colours as they are (AutoCAD reads them there, and not the data) and a gradient as data: AutoCAD
-  2021 throws a DXF of AC1015 away whose HATCH has the groups of a gradient. Reading a DXF does not give the data back, as
-  AutoCAD's does not. `DwgReader.ToDxf` gives the file as it holds it. A transparency is not in the round-trip data of
-  R2000, nor is a true colour of a multiline style. Measured with drawings AutoCAD 2021 saved as R2000: opened by the
-  library and saved as R2000 and as R2018, AutoCAD opens them with `AUDIT` 0, with the colours, gradients and masks of its
-  own. In the same way an AutoCAD 2004 file keeps the material of an
-  entity, which its format has no place for, as extended data of `ACAD` starting with `RTMaterial` and the handle of
-  the material. Written to R2018 it is taken into the entity's material, as AutoCAD does reading the file and saving it as
-  R2018: the entity has the material and no extended data (the LINE of `matvis` with the handle 78 is AutoCAD's own bytes,
-  and so are the BLOCK and ENDBLK of `xclip` with the handle 0, which have none), and AutoCAD's DXF of the rewrite holds
-  no `RTMaterial`.
+- A true colour does not exist in the format of AutoCAD 2000, nor does a gradient or the background of an MTEXT. AutoCAD
+  keeps them as round-trip data: extended data of the application `ACAD` that starts with `RTT` on an entity (`RTTcAl`),
+  `ACAD_XREC_ROUNDTRIP` in the extension dictionary of a layer (`COLORACI`, `COLORTRUE`, `COLORNAME`) and of a HATCH
+  (`Gradient1`, and `Gradient4` for the name where a colour is of a book), `DBColXD` on the DBCOLOR of a colour of a
+  book, and the extended data `ACAD_MTEXT_BBRT` of an MTEXT. Opening a DWG of R2000 gives them back to the objects and
+  takes the data away, as AutoCAD does: the drawing stays AC1015 and shows its true colours, colour books, gradients and
+  masks, which it may then set, copy and erase. A colour of an entity or a layer whose index an older program changed
+  since is not given back; a gradient is, whatever the index, unless that program filled the HATCH with a pattern, which
+  stays (AutoCAD 2021 leaves such a HATCH solid, without the pattern and without the gradient). What else a record of
+  round-trip data holds stays in it. Saving a DWG of R2000 keeps them as data again, from a drawing of any version, a
+  layer's beside what its extension dictionary has, and a HATCH with a gradient takes the index of its first colour, as
+  AutoCAD leaves it. A colour set in the meantime is the one kept, not that of data read from a DXF. A DXF of R2000 made
+  of such a drawing keeps the true colours as they are (AutoCAD reads them there, and not the data) and a gradient, of a
+  drawing of any version, as data: AutoCAD 2021 throws a DXF of AC1015 away whose HATCH has the groups of a gradient,
+  those that say it has none (450 of 0) too, or whose MLINESTYLE has a true colour. The true colour of a table itself is
+  not in such a DXF, and a drawing of R2004 or later saved as a DXF of R2000 has the indexes alone, as AutoCAD's own.
+  Reading a DXF does not give the data back, as AutoCAD's does not. `DwgReader.ToDxf` gives the file as it holds it. A
+  transparency is not in the round-trip data of R2000, nor is a true colour of a multiline style. Measured with drawings
+  AutoCAD 2021 saved as R2000: opened by the library and saved as R2000 and as R2018, AutoCAD opens them with `AUDIT` 0,
+  with the colours, gradients and masks of its own. The other records of the kind (the shade plot of a layout; the shade
+  plot, visual style, grid and lighting of a viewport; of a MATERIAL, a VISUALSTYLE and a view style) stay data: saved
+  as R2000 again they are all there, and saved as R2018 AutoCAD does not take them from a file of that version (of a
+  drawing with three viewports, each lost its visual style, 348, and the model view showed its grid with the flags 7 for
+  3). In the same way an AutoCAD 2004 file keeps the material of an entity, which its format has no place for, as
+  extended data of `ACAD` starting with `RTMaterial` and the handle of the material. Written to R2018 it is taken into
+  the entity's material, as AutoCAD does reading the file and saving it as R2018: the entity has the material and no
+  extended data (the LINE of `matvis` with the handle 78 is AutoCAD's own bytes, and so are the BLOCK and ENDBLK of
+  `xclip` with the handle 0, which have none), and AutoCAD's DXF of the rewrite holds no `RTMaterial`.
 - `$TDCREATE` and `$TDUPDATE` are not given: the file holds the two times as universal time, and they are given as
   `$TDUCREATE` and `$TDUUPDATE`.
 - The normal (210) of a planar SPLINE that is not drawn in the XY plane is worked out from its points, its sign by the

@@ -127,9 +127,11 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets the colour of the entity (group 62), as AutoCAD's <c>ColorIndex</c>: 1 to 255 for a colour of AutoCAD's
-        /// index, 0 for BYBLOCK and 256 for BYLAYER, which an entity that gives none has.
+        /// index, 0 for BYBLOCK and 256 for BYLAYER, which an entity that gives none has. An entity of a true colour has the
+        /// index nearest it.
         /// </summary>
-        /// <value>Set, from 0 to 256. The vertices of a POLYLINE follow it, as AutoCAD keeps them, and so they do the
+        /// <value>Set, from 0 to 256: the colour of the entity from then on, a true colour (420) and the name of its book (430)
+        /// taken out. The vertices of a POLYLINE follow it, as AutoCAD keeps them, and so they do the
         /// linetype, lineweight, linetype scale, visibility, true colour and transparency; a face of a polyface mesh keeps a
         /// colour of its own.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the colour set is below 0 or above 256.</exception>
@@ -139,10 +141,18 @@ namespace GeometryHelper.Dxf
             get => Item.Colour ?? 256;
             set
             {
-                if (value != ColorIndex)
+                bool coloured = Item.TrueColour.HasValue;
+
+                if (value != ColorIndex || coloured)
                 {
                     LookChanging();
                     Item.Colour = value;
+                }
+
+                if (coloured)
+                {
+                    Item.TrueColour = null;
+                    Item.File.SetCommon(Item, 430, null);
                 }
             }
         }
@@ -200,7 +210,7 @@ namespace GeometryHelper.Dxf
                         LookChanging();
                         TrueColor = value.ColorValue;
                         Item.File.SetCommon(Item, 430, null);
-                        ColorIndex = value.ColorIndex;
+                        Item.Colour = value.ColorIndex;
                         break;
                     default:
                         throw new ArgumentException(

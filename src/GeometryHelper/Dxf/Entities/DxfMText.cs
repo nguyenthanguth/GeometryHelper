@@ -2393,7 +2393,10 @@ namespace GeometryHelper.Dxf
                 NameMaintenance(owner.File.Database);
             }
 
-            TakeForm(owner.File, true);
+            // A drawing of R2000 opened from a DWG holds a mask as R2004 does, in groups the trimming takes out: it goes through
+            // the data R2000 keeps it in.
+            bool ofR2000 = owner.File != null && owner.File.TakesTrueColours && !owner.File.Supports(1018);
+            TakeForm(owner.File, true, ofR2000 ? 1015 : 0);
             Unlink();
             ColumnSet columns = Columns();
 
@@ -2409,6 +2412,11 @@ namespace GeometryHelper.Dxf
             }
 
             TrimToVersion(owner.File);
+
+            if (ofR2000)
+            {
+                TakeForm(owner.File, false);
+            }
         }
 
         /// <summary>
@@ -2438,7 +2446,9 @@ namespace GeometryHelper.Dxf
             mine.AddRange(data);
             List<DxfTypedValue> made = DxfVersionConverter.FillForm(
                 mine,
-                version > 0 ? version : DxfVersions.Number(file.Version)
+                version > 0 ? version
+                    : file.TakesTrueColours ? Math.Max(1018, DxfVersions.Number(file.Version))
+                    : DxfVersions.Number(file.Version)
             );
             var changed = new List<KeyValuePair<int, string>>();
 
@@ -4589,7 +4599,8 @@ namespace GeometryHelper.Dxf
 
         private void Since(int version, string what)
         {
-            if (!Item.File.Supports(version))
+            // A drawing of R2000 opened from a DWG holds backgrounds as R2004 does, and is saved with them as data.
+            if (!Item.File.Supports(version) && !(version == 1018 && Item.File.TakesTrueColours))
             {
                 string release =
                     version == 1018 ? "R2004"
