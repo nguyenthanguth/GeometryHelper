@@ -456,7 +456,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AMoveListingAnotherParametersGrip_IsStillNotWorkedOut()
+        public void AMoveListingAnotherParametersGrip_LeavesThatParameterWhereItIs()
         {
             DxfDatabase db = Panel(out DxfBlockTableRecord block, out DxfBlockLinearParameter width, out _);
             DxfCircle middle = Add(block, new DxfCircle(new GeoPoint3(50, 25, 0), GeoVector3.ZAxis, 5));
@@ -466,8 +466,16 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfItem grip = nodes.First(n => n.Type == "BLOCKXYGRIP");
             Select(nodes.Last(), grip.Handle);
 
-            Assert.Throws<NotSupportedException>(() => Property(TheInsert(db), "Width").Value = 200.0);
-            Assert.Equal("GH_PANEL", TheInsert(db).Name);
+            // AutoCAD 2021 set the same block: the circle at x 150 with Width 200, at 0 with 50 and at 50 again with 100, Tag
+            // at (50, 25) throughout (review of dyn2).
+            foreach ((double set, double x) in new[] { (200.0, 150.0), (50.0, 0.0), (100.0, 50.0) })
+            {
+                Property(TheInsert(db), "Width").Value = set;
+                DxfBlockReference back = TheInsert(Reopened(db));
+                Assert.True(At(Assert.Single(Shown<DxfCircle>(back)).Center, x, 25));
+                Assert.Equal(50.0, ValueOf(back, "Tag X"), Close);
+                Assert.Equal(25.0, ValueOf(back, "Tag Y"), Close);
+            }
         }
 
         [Fact]

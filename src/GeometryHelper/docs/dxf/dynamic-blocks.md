@@ -79,6 +79,25 @@ name, as AutoCAD 2021 follows no rule found there. A block of a constraint or an
 solve is refused with `NotSupportedException`, nothing written, as the paragraph on constraint parameters after the block
 properties tables below sets out.
 
+A stretch of such a block also reaches a LEADER, an old 2D POLYLINE of straight segments, a WIPEOUT, an ELLIPSE and a
+HATCH: the held vertices of the first three move, an ellipse and a hatch move whole. A move takes along the parameters,
+actions and grips it lists, an array of a carried parameter and the base point parameter's stretch among them; a stretch
+may take the base point of another parameter, whose distance takes up the change (B 100 reads 150 once A takes its start
+50 further), or the block's base point, which the INSERT follows. A flip stands beside an array of a parameter it holds
+and beside a move along its reflection line. A wipeout whose corners a stretch brings onto one line is written as that line
+and opens again with the next value, as AutoCAD writes it.
+
+An entity a stretch lists and names no point of moves whole by the stretch's change. AutoCAD's Block Editor lists a HATCH so
+where its boundary alone reaches into the frame: of a rectangle from x 20 to 100 stretched to 130 the HATCH fills 20 to 130,
+and its pattern and its seed points stand 30 further along.
+
+AutoCAD works a value out from where the last one left the INSERT, and where two actions give another drawing in another
+order the INSERT does not tell which was first. Such a value is refused by name, nothing written: a polar parameter's angle
+beside a move of an entity it turns (its distance alone is set); a move of a HATCH without the entities it follows beside
+another action on either; a leader or its note taken without the other, and both by one stretch, since AutoCAD lays the
+leader's end by the note anew; a stretch that takes the block's base point while a flip on mirrors either that point or the
+stretch's parameter alone; and an INSERT on which a stretch took the base point of a parameter past its end point.
+
 An associative HATCH follows its boundary, as AutoCAD 2021 makes its loops anew: where the actions or the constraints
 reshape what a loop follows, though no action takes the HATCH, the loop is made anew. A SOLID hatch of a rectangle 100
 by 50, a closed polyline or four LINEs, whose left edge is stretched 50 fills 150 by 50. Each loop is looked at by
@@ -88,8 +107,7 @@ action takes stays where it is while the rectangle and the HATCH move by 30: 4 6
 loop of lines and arcs whose points are those of the LINEs, ARCs and polylines it follows, an arc of it bent as the
 object's is; any other loop of a reshaped boundary (a circle moved without the HATCH, one picked inside its objects, or
 one whose objects no longer meet) refuses the value by name, the drawing untouched. A HATCH the visibility state hides
-is left as it is. AutoCAD may also move a HATCH's seed points and start a loop at another of its corners; neither is
-drawn, and the library keeps its own.
+is left as it is. AutoCAD may also start a loop at another of its corners, which draws the same; the library keeps its own.
 
 ## Drawings saved before R2010
 

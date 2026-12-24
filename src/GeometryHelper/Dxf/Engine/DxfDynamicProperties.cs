@@ -1960,8 +1960,9 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The base point the INSERT saved of each node it saved two points or more of, by the node's id: the first point of the
-        /// record of a linear, an XY, a polar, a rotation or a flip parameter; none where it saved none.
+        /// The base point the INSERT saved of each node it saved two points or more of, by the node's id, and the point saved
+        /// after it, the end point: the first two points of the record of a linear, an XY, a polar, a rotation or a flip
+        /// parameter, six numbers; none where it saved none.
         /// </summary>
         internal static Dictionary<string, double[]> SavedBases(DxfBlockReference insert)
         {
@@ -1973,7 +1974,7 @@ namespace GeometryHelper.Dxf
 
                 if (points.Count >= 2)
                 {
-                    bases.Add(saved.Key, points[0]);
+                    bases.Add(saved.Key, points[0].Concat(points[1]).ToArray());
                 }
             }
 

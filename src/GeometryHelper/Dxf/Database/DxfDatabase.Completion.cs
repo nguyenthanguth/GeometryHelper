@@ -17,7 +17,7 @@ namespace GeometryHelper.Dxf
         /// list (<paramref name="forState"/>) is read back by the library alone: the pointers to the objects kept as the DWG
         /// holds them stay, and no application is added.
         /// </summary>
-        private DxfFile Completed(int target = 0, bool forState = false)
+        private DxfFile Completed(int target = 0, bool forState = false, int written = 0)
         {
             // A step of an undo list is the drawing's own, whatever it lacks: nothing is made whole at every edit.
             DxfFile whole = forState ? null : Whole();
@@ -29,11 +29,11 @@ namespace GeometryHelper.Dxf
                 var completed = new DxfDatabase(whole) { FontSearchPath = FontSearchPath };
                 completed.File.SetSkippedHandles(File.SkippedHandles);
                 completed._wholeAt = completed.File.EditCount;
-                return completed.Completed(target) ?? whole;
+                return completed.Completed(target, false, written) ?? whole;
             }
 
             // A modeler object with no data is left out of a DXF: AutoCAD 2021 throws the file away with it. R12 has none.
-            List<KeyValuePair<string, string>> empty = forState ? null : File.ModelersWithoutData();
+            List<KeyValuePair<string, string>> empty = forState ? null : File.ModelersWithoutData(written);
 
             if (empty != null && empty.Count > 0)
             {
@@ -50,7 +50,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 GeometryHelperLog.Warn(ModelersSaid(empty));
-                return without.Completed(target) ?? without.File;
+                return without.Completed(target, false, written) ?? without.File;
             }
 
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);

@@ -328,8 +328,16 @@ namespace GeometryHelper.Dwg
                 | (LineWeightIndex(layer.Int(370, -3)) << 5);
             _data.BitShort(values);
             RoundTripColour kept = layer.Has(420) || !R2004Plus ? null : RoundTripColourOfLayer(_record);
+            int index = colour == int.MinValue ? 7 : Math.Abs(colour);
+
+            if (kept != null && kept.Index != index)
+            {
+                // Changed since the data were written: the index is the colour, as AutoCAD has it.
+                kept = null;
+            }
+
             WriteColour(
-                colour == int.MinValue ? 7 : Math.Abs(colour),
+                index,
                 layer.Has(420) ? layer.Int(420) : kept?.Rgb ?? -1,
                 layer.Has(430) ? layer.Text(430) : kept?.Name
             );

@@ -67,6 +67,7 @@ namespace GeometryHelper.Dxf
             "AcDbVisualStyle 421 422 423 424 425:1018",
             "AcDbPlotSettings 76 77 78:1018",
             "AcDbColor 62 420 430:1018",
+            "AcDbMlineStyle 420 430:1018",
             "AcDbDetailViewStyle 62 420:1018",
             "AcDbSectionViewStyle 62 420:1018",
             "AcDbModelDocViewStyle 90 300:1032",
