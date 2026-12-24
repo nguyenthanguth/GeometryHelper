@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
@@ -189,7 +190,8 @@ namespace GeometryHelper.Dxf
         /// ST1 as ST11 (or ST12 where ST11 is taken), and its multilines draw by that: STANDARD too, as STANDARD1. It differs
         /// by its fill, caps, joints, end angles or an element's offset, colour or linetype, not by its description. The groups
         /// of the drawing whose entities are all in its model space come into the block as anonymous groups, G1 as <c>*A2</c>
-        /// with its description and selectability, as after -XREF Bind.
+        /// with its description and selectability, as after -XREF Bind. A dimension of this drawing tied to an object in the
+        /// model space of the reference is tied to its copy in the block, through the INSERT, and follows it still.
         /// </para>
         /// <para>
         /// A drawing of a line on WALL, its base point (100, 50, 0), bound as GRID gives the block GRID drawn about (100, 50, 0)
@@ -289,6 +291,7 @@ namespace GeometryHelper.Dxf
             DxfFile.CopyLosses begun = File.BeginLosses();
             File.Losses.LeavesGiven = true;
             bool done = false;
+            DxfFile.InsertCopies copied;
 
             try
             {
@@ -304,7 +307,8 @@ namespace GeometryHelper.Dxf
                         xrefBlock.MakeBound();
                         xrefBlock.Origin = source.Insbase;
                         return xrefBlock;
-                    }
+                    },
+                    out copied
                 );
                 done = true;
             }
@@ -312,6 +316,8 @@ namespace GeometryHelper.Dxf
             {
                 File.EndLosses(begun, done);
             }
+
+            TieToBound(xrefBlock, copied);
 
             GeometryHelperLog.Info(
                 "DxfDatabase: the external reference "
@@ -322,6 +328,52 @@ namespace GeometryHelper.Dxf
                     + entities.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)
                     + " entities."
             );
+        }
+
+        /// <summary>
+        /// Ties the dimensions tied to objects of an external reference to their copies in the block it was bound to, as
+        /// AutoCAD 2021 does: the INSERT becomes the way into the block, and the object is named by the handle of its copy, not
+        /// by its handle in the other file. AutoCAD's own file names that handle still and loses the tie once it is opened again.
+        /// A tie to an object of a block of the reference is left as it was.
+        /// </summary>
+        private void TieToBound(DxfBlockTableRecord bound, DxfFile.InsertCopies copied)
+        {
+            foreach (DxfBlockTableRecord block in BlockTable)
+            {
+                foreach (DxfDimension dimension in block.OfType<DxfDimension>().ToList())
+                {
+                    DxfDimAssoc assoc = dimension.DimAssoc;
+
+                    if (assoc == null)
+                    {
+                        continue;
+                    }
+
+                    // Only a tie into the reference is written anew; one to an object the drawing has not stays as it was.
+                    IReadOnlyList<DxfOsnapPointRef> were = assoc.PointReferences;
+                    List<DxfOsnapPointRef> references = were.Select(r => r.Bound(Bound)).ToList();
+
+                    if (!references.SequenceEqual(were))
+                    {
+                        DxfDimension.Tie(dimension, references);
+                    }
+                }
+            }
+
+            // The copy of an object of the reference, by the handles of the INSERT it is seen through and its own there.
+            string Bound(string insert, string named) =>
+                ItemByHandle(insert.Trim()) is DxfItem item
+                && DxfEntity.Of(item) is DxfBlockReference placed
+                && string.Equals(placed.Name, bound.Name, StringComparison.OrdinalIgnoreCase)
+                && ulong.TryParse(
+                    named.Trim(),
+                    System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out ulong was
+                )
+                && copied.Entities.TryGetValue(was, out string now)
+                    ? now
+                    : null;
         }
 
         /// <summary>

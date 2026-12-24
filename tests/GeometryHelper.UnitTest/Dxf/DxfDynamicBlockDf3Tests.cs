@@ -104,6 +104,70 @@ namespace GeometryHelper.UnitTest.Dxf
             return db;
         }
 
+        [Fact]
+        public void ARowsLabelChanged_IsReadOfAReferenceSetToIt_OnceTheBlockIsWorkedOutAnew()
+        {
+            DxfDatabase db = Lookups(out DxfBlockTableRecord block);
+            string[] names = { "Width", "Size", "Code" };
+            Assert.Equal("400 Large C-3", Set(db, "Size", "Large", names));
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            grid.Rows[2][2] = "Huge";
+            grid.Rows[2][3] = "D-4";
+            DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+
+            DxfDynamicBlockRepresentation.UpdateAnonymous(block);
+
+            Assert.Equal("400 Huge D-4", Read(db, names));
+            Assert.Equal("400 Huge D-4", Read(DxfDatabase.Parse(db.ToText()), names));
+        }
+
+        [Fact]
+        public void ALabelOfATableWithNoInput_StaysAsItWasSet_WhenTheBlockIsWorkedOutAnew()
+        {
+            DxfDatabase db = Panel(out DxfBlockTableRecord block);
+            block.AddLookupParameter("Grade", null, new GeoPoint3(50, -40, 0));
+            DxfDynamicBlockWriter.AddLookupAction(Labelled(block, "Grade"), new GeoPoint3(60, -50, 0));
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            grid.Rows.Add(new[] { "First" });
+            grid.Rows.Add(new[] { "Second" });
+            DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            string[] names = { "Width", "Grade" };
+            Set(db, "Width", 250.0);
+            Assert.Equal("250 Second", Set(db, "Grade", "Second", names));
+
+            DxfDynamicBlockRepresentation.UpdateAnonymous(block);
+
+            Assert.Equal("250 Second", Read(db, names));
+
+            // Its row renamed, AutoCAD 2021 shows an empty text.
+            grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            grid.Rows[1][0] = "Middle";
+            DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+            DxfDynamicBlockRepresentation.UpdateAnonymous(block);
+
+            Assert.Equal("250 ", Read(db, names));
+            Assert.Equal("250 Middle", Set(db, "Grade", "Middle", names));
+        }
+
+        [Fact]
+        public void ARowTakenOut_LeavesAReferenceSetToIt_WithTheLabelOfNoMatch()
+        {
+            DxfDatabase db = Lookups(out DxfBlockTableRecord block);
+            string[] names = { "Width", "Size", "Code" };
+            Assert.Equal("400 Large C-3", Set(db, "Size", "Large", names));
+            DxfBlockElement action = Element(block, DxfBlockElementKind.LookupAction);
+            DxfBlockLookupGrid grid = DxfDynamicBlockWriter.LookupGridOf(action);
+            grid.Rows.RemoveAt(2);
+            DxfDynamicBlockWriter.SetLookupGrid(action, grid);
+
+            DxfDynamicBlockRepresentation.UpdateAnonymous(block);
+
+            Assert.Equal("400 Other size No code", Read(db, names));
+        }
+
         // A rectangle 100 by 50 with one parameter and its action, of the kind named.
         private static DxfDatabase Acting(string kind, out DxfBlockTableRecord block, out List<DxfLine> sides)
         {

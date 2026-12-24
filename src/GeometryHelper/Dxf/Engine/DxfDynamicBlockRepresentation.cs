@@ -1417,6 +1417,29 @@ namespace GeometryHelper.Dxf
                         states.Add(ReadNow(insert, dynamic, block, scale, now, labelled, held));
                         ReadShifts(insert, dynamic, block, now);
                         Trails(insert, dynamic, block, scale, now, now);
+
+                        // The labels of the rows as the block holds them now, not those the INSERT saved. A table of no input
+                        // keeps the label set while a row of it has it, and shows an empty text once none has, as AutoCAD 2021's
+                        // UpdateAnonymousBlocks left Second of a row renamed or taken out.
+                        foreach (Looked lookup in block.Lookups)
+                        {
+                            if (lookup.KeepsLabel)
+                            {
+                                continue;
+                            }
+
+                            if (lookup.Table.HasInputs)
+                            {
+                                labelled[lookup.Id] = lookup.Table.Label(lookup.Id, now, states[states.Count - 1]);
+                            }
+                            else if (
+                                labelled.TryGetValue(lookup.Id, out string set) && !lookup.Table.Holds(lookup.Id, set)
+                            )
+                            {
+                                labelled[lookup.Id] = string.Empty;
+                            }
+                        }
+
                         blocks.Add(block);
                         values.Add(now);
                         labels.Add(labelled);
@@ -7250,6 +7273,13 @@ namespace GeometryHelper.Dxf
                 }
 
                 return _columns[column].Unmatched;
+            }
+
+            /// <summary>Whether a row of the table gives a lookup, by its node's id, a label.</summary>
+            internal bool Holds(string lookup, string label)
+            {
+                int column = _columns.FindIndex(c => c.LookedUp && c.Node == lookup);
+                return column >= 0 && _rows.Exists(r => r[column] == label);
             }
 
             /// <summary>Whether the table has an input column, which a row sets.</summary>

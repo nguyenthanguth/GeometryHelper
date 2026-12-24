@@ -99,7 +99,9 @@ namespace GeometryHelper.Dxf
         /// the copy of that line, the second still on the second line, which lists the new DIMASSOC too; BLOCK of the dimension
         /// alone ties it to the lines it was tied to), and is left out in another drawing (WBLOCK of the same two: one point
         /// tied, to the copy of the first line; the dimension alone, copied into another drawing, is tied to nothing). A point
-        /// tied through a nested block or an external reference is left out. This holds for the entities given and not for those
+        /// tied into a block, or into an external reference, is kept where the INSERT on the way there is copied, to the same
+        /// object of the block within a drawing and to its copy in another, and left out where the INSERT is not copied or the
+        /// drawing copied into has a block of the name already, whose objects are not the ones named. This holds for the entities given and not for those
         /// of the anonymous blocks they bring. <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/>
         /// moves the points the DIMASSOC keeps with the copies it moves.
         /// </para>
@@ -457,7 +459,7 @@ namespace GeometryHelper.Dxf
 
             target.CopyExtensionEntries(File, fromItems, toItems, target.Copies);
             target.CopyArrays(File, fromItems, toItems);
-            TieCopiedDimensions(entities, copies, copyOf);
+            TieCopiedDimensions(entities, copies, copyOf, inBlocks, target.Copies);
 
             if (groups)
             {
@@ -542,14 +544,20 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Ties the copy of each associative dimension to the copies of the objects its DIMASSOC names, as AutoCAD's deep clone
         /// keeps a dimension tied to what is copied with it: a reference to an object not copied with it is left out, and a
-        /// copy whose objects were none of them copied is tied to nothing.
+        /// copy whose objects were none of them copied is tied to nothing. A tie into a block is kept where the INSERT in the
+        /// space was copied: to the same objects of the block within a drawing, to their copies in another, the blocks brought
+        /// with the copies being in <paramref name="inBlocks"/>, those an Insert merged before in <paramref name="merged"/>.
         /// </summary>
         private void TieCopiedDimensions(
             List<DxfEntity> entities,
             List<DxfEntity> copies,
-            Dictionary<DxfItem, DxfEntity> copyOf
+            Dictionary<DxfItem, DxfEntity> copyOf,
+            List<KeyValuePair<DxfItem, DxfItem>> inBlocks,
+            DxfFile.InsertCopies merged
         )
         {
+            Dictionary<DxfItem, DxfItem> brought = null;
+
             for (int i = 0; i < entities.Count; i++)
             {
                 if (
@@ -567,20 +575,58 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfOsnapPointRef reference in dimension.DimAssoc.PointReferences)
                 {
-                    DxfOsnapPointRef mapped = reference.Mapped(handle =>
+                    string Copied(string handle) =>
+                        ItemByHandle(handle.Trim()) is DxfItem named
+                        && copyOf.TryGetValue(named, out DxfEntity made)
+                        && made.IsResident
+                            ? made.Handle
+                            : null;
+
+                    // An object left out stays the one the copy is tied to in this drawing, as AutoCAD's BLOCK leaves it, and
+                    // is no object of another drawing.
+                    string Map(string handle) =>
+                        Copied(handle) ?? (copy.Item.File == File ? ItemByHandle(handle.Trim())?.Handle : null);
+
+                    // An object in a block is shared with the copy within the drawing; in another it is what was brought.
+                    string Inside(string handle)
                     {
-                        DxfItem named = ItemByHandle(handle.Trim());
-                        if (named == null)
+                        if (copy.Item.File == File)
                         {
-                            return null;
+                            return ItemByHandle(handle.Trim())?.Handle;
                         }
 
-                        // An object left out stays the one the copy is tied to in this drawing, as AutoCAD's BLOCK leaves it, and
-                        // is no object of another drawing.
-                        return copyOf.TryGetValue(named, out DxfEntity made) && made.IsResident ? made.Handle
-                            : copy.Item.File == File ? named.Handle
+                        if (ItemByHandle(handle.Trim()) is DxfItem named && inBlocks != null)
+                        {
+                            if (brought == null)
+                            {
+                                brought = new Dictionary<DxfItem, DxfItem>();
+
+                                foreach (KeyValuePair<DxfItem, DxfItem> pair in inBlocks)
+                                {
+                                    brought[pair.Key] = pair.Value;
+                                }
+                            }
+
+                            if (brought.TryGetValue(named, out DxfItem there))
+                            {
+                                return there.Handle;
+                            }
+                        }
+
+                        return
+                            merged != null
+                            && ulong.TryParse(
+                                handle.Trim(),
+                                NumberStyles.HexNumber,
+                                CultureInfo.InvariantCulture,
+                                out ulong was
+                            )
+                            && merged.Entities.TryGetValue(was, out string now)
+                            ? now
                             : null;
-                    });
+                    }
+
+                    DxfOsnapPointRef mapped = reference.Mapped(Map, Copied, Inside);
 
                     if (mapped != null)
                     {
