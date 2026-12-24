@@ -466,6 +466,17 @@ namespace GeometryHelper.Dxf
 
                 double[] p = Point(on[0].Links[0], x);
                 double[] q = Point(on[1].Links[0], x);
+
+                // Two points a value has brought to one place say no direction: the line keeps the one it had.
+                if (Length(p, q) <= Moved)
+                {
+                    q = new[]
+                    {
+                        p[0] + _start[shape.At + 2] - _start[shape.At],
+                        p[1] + _start[shape.At + 3] - _start[shape.At + 1],
+                    };
+                }
+
                 x[shape.At] = p[0];
                 x[shape.At + 1] = p[1];
                 x[shape.At + 2] = q[0];

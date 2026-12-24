@@ -347,7 +347,7 @@ namespace GeometryHelper.Dxf
         /// where the group has none. Two points that are no two ends of one line stand on a construction line of their own
         /// through the first, at its place given, as AutoCAD 2021 writes them.
         /// </summary>
-        internal void Level(bool vertical, double[] at, params Node[] on)
+        internal Node Level(bool vertical, double[] at, params Node[] on)
         {
             double[] way = vertical ? new double[] { 0, 1 } : new double[] { 1, 0 };
             Node datum = _nodes.Find(n =>
@@ -374,6 +374,7 @@ namespace GeometryHelper.Dxf
 
             Node rule = Constrain(vertical ? "AcVerticalConstraint" : "AcHorizontalConstraint", false, on);
             rule.Fields.Add(Pair(90, Text(datum.Id)));
+            return rule;
 
             bool OfOneLine(Node a, Node b) =>
                 a.Fields.Count > 4
@@ -397,10 +398,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>A Fix on a line, an arc or a circle itself, whose node and centre AutoCAD 2021 then writes with no flag.</summary>
-        internal void Fix(Node geometry)
+        internal Node Fix(Node geometry)
         {
-            Constrain("AcFixedConstraint", false, geometry);
+            Node rule = Constrain("AcFixedConstraint", false, geometry);
             Flagged(geometry, 0);
+            return rule;
         }
 
         /// <summary>The flag of a node of geometry and of its centre.</summary>
@@ -1191,11 +1193,11 @@ namespace GeometryHelper.Dxf
                         && n.Links.Contains(vertex)
                         && n.Links.Contains(point)
                     || n.Class == "Ac3PointAngleConstraint"
-                    && n.Links.Count == 3
-                    && (
-                        n.Links[0] == vertex && (n.Links[1] == point || n.Links[2] == point)
-                        || n.Links[0] == point && (n.Links[1] == vertex || n.Links[2] == vertex)
-                    )
+                        && n.Links.Count == 3
+                        && (
+                            n.Links[0] == vertex && (n.Links[1] == point || n.Links[2] == point)
+                            || n.Links[0] == point && (n.Links[1] == vertex || n.Links[2] == vertex)
+                        )
                 )
             )
             {

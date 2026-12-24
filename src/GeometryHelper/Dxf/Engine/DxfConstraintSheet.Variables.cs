@@ -502,9 +502,7 @@ namespace GeometryHelper.Dxf
             _nodes.Remove(node);
             _nodes.ForEach(n => n.Links.Remove(id));
 
-            if (
-                (node.Class == "AcHorizontalConstraint" || node.Class == "AcVerticalConstraint") && on.Count == 2
-            )
+            if ((node.Class == "AcHorizontalConstraint" || node.Class == "AcVerticalConstraint") && on.Count == 2)
             {
                 RemoveArms(on[0], on[1]);
             }

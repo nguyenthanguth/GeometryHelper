@@ -1424,19 +1424,22 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Puts a geometric constraint on the geometry of the block, as AutoCAD's GEOMCONSTRAINT: two points (or a point and a
         /// line, arc or circle) coincident, a line horizontal or vertical, two lines parallel, perpendicular or collinear, two
-        /// lines or two arcs equal, tangent, concentric, a point fixed. What the block's constraint parameters move, they move
-        /// only as these allow.
+        /// lines or two arcs equal, tangent, concentric, a point, a line, an arc or a circle fixed, two points horizontal or
+        /// vertical. What the block's constraint parameters move, they move only as these allow.
         /// </summary>
         /// <param name="type">The constraint.</param>
-        /// <param name="on">One point, line or arc for horizontal, vertical and fix; two for the others.</param>
+        /// <param name="on">One line or two points for horizontal and vertical, one of any for fix; two for the others.</param>
         /// <exception cref="ArgumentException">Thrown when the references do not fit the constraint, are not geometry of this block,
-        /// or the geometry does not meet the constraint as it stands.</exception>
+        /// the geometry does not meet the constraint within the point tolerance as it stands, or the other constraints hold it a hair
+        /// away from it, or two points held level stand at one place.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic, or holds the constraint already.</exception>
         /// <exception cref="NotSupportedException">Thrown for a symmetric constraint, which the library does not work out, or when the
         /// block's constraints hold what it cannot write again.</exception>
         /// <remarks>
         /// The segments of one polyline that are constrained are joined at their corners by the library, as AutoCAD joins them;
-        /// separate lines are joined by a coincident constraint of their ends.
+        /// separate lines are joined by a coincident constraint of their ends. Geometry that stands off the constraint within the
+        /// point tolerance is moved onto it, with what the other constraints tie to it, as AutoCAD 2021 takes a constraint out
+        /// of the drawing whose geometry stands 1E-9 off.
         /// </remarks>
         public void AddGeometricConstraint(DxfGeometricConstraintType type, params DxfConstraintReference[] on)
         {
@@ -1536,7 +1539,10 @@ namespace GeometryHelper.Dxf
             PlaceAgain(placed);
         }
 
-        /// <summary>The INSERTs that place an anonymous block of this one, each with the values it has.</summary>
+        /// <summary>
+        /// The INSERTs that place an anonymous block of this one, each with the values it has; not those scaled unlike along
+        /// their axes, which are no dynamic block's and stay as they are drawn.
+        /// </summary>
         private List<KeyValuePair<DxfBlockReference, List<KeyValuePair<string, object>>>> Placed()
         {
             var names = new HashSet<string>(GetAnonymousBlocks().Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
@@ -1550,7 +1556,12 @@ namespace GeometryHelper.Dxf
             {
                 foreach (DxfEntity entity in owner)
                 {
-                    if (entity is DxfBlockReference insert && !insert.IsErased && names.Contains(insert.Name))
+                    if (
+                        entity is DxfBlockReference insert
+                        && !insert.IsErased
+                        && names.Contains(insert.Name)
+                        && insert.IsDynamicBlock
+                    )
                     {
                         placed.Add(
                             new KeyValuePair<DxfBlockReference, List<KeyValuePair<string, object>>>(
@@ -1585,33 +1596,83 @@ namespace GeometryHelper.Dxf
                 insert.BlockTableRecord = this;
                 insert.ExtensionDictionary?.Remove("AcDbBlockRepresentation");
 
-                foreach (KeyValuePair<string, object> value in pair.Value)
+                // One value may be met only once another is set, or on the way to it, as the sides of a triangle: those not
+                // met are tried again as long as one is, then taken half of the way first.
+                List<KeyValuePair<string, object>> left = pair.Value;
+                string why = null;
+
+                for (int round = 0, halves = 0; left.Count > 0 && round < 32 && halves < 8; round++)
                 {
-                    DxfDynamicBlockReferenceProperty property =
-                        insert.DynamicBlockReferencePropertyCollection.FirstOrDefault(p => p.PropertyName == value.Key);
+                    int before = left.Count;
+                    left = left.FindAll(value => !Give(insert, value.Key, value.Value, ref why));
 
-                    if (property == null || property.ReadOnly || Equals(property.Value, value.Value))
+                    // Set again what one set after it changed.
+                    if (left.Count == 0)
                     {
-                        continue;
+                        left = pair.Value.FindAll(value => Differs(insert, value.Key, value.Value));
                     }
+                    else if (left.Count == before)
+                    {
+                        halves++;
 
-                    try
-                    {
-                        property.Value = value.Value;
+                        foreach (KeyValuePair<string, object> value in left)
+                        {
+                            string none = null;
+
+                            if (value.Value is double wanted && Property(insert, value.Key)?.Value is double now)
+                            {
+                                Give(insert, value.Key, now + (wanted - now) / 2.0, ref none);
+                            }
+                        }
                     }
-                    catch (Exception e) when (e is NotSupportedException || e is ArgumentException)
-                    {
-                        GeometryHelperLog.Info(
-                            "DxfDatabase: the INSERT "
-                                + insert.Handle
-                                + " of the block "
-                                + Name
-                                + " keeps the block's own "
-                                + value.Key
-                                + ": "
-                                + e.Message
-                        );
-                    }
+                }
+
+                foreach (KeyValuePair<string, object> value in pair.Value.FindAll(v => Differs(insert, v.Key, v.Value)))
+                {
+                    GeometryHelperLog.Warn(
+                        "DxfDatabase: the INSERT "
+                            + insert.Handle
+                            + " of the block "
+                            + Name
+                            + " could not be given its "
+                            + value.Key
+                            + " of before again"
+                            + (why == null ? "." : ": " + why)
+                    );
+                }
+            }
+
+            DxfDynamicBlockReferenceProperty Property(DxfBlockReference insert, string name) =>
+                insert.DynamicBlockReferencePropertyCollection.FirstOrDefault(p =>
+                    p.PropertyName == name && !p.ReadOnly
+                );
+
+            bool Differs(DxfBlockReference insert, string name, object value) =>
+                Property(insert, name) is DxfDynamicBlockReferenceProperty property
+                && !(
+                    property.Value is double now && value is double was
+                        ? Math.Abs(now - was) <= 1E-9 * Math.Max(1.0, Math.Abs(was))
+                        : Equals(property.Value, value)
+                );
+
+            // Whether the property has the value now, or the block has it no longer.
+            bool Give(DxfBlockReference insert, string name, object value, ref string why)
+            {
+                if (!Differs(insert, name, value))
+                {
+                    return true;
+                }
+
+                try
+                {
+                    Property(insert, name).Value = value;
+                    return true;
+                }
+                catch (Exception e)
+                    when (e is NotSupportedException || e is ArgumentException || e is InvalidOperationException)
+                {
+                    why = e.Message;
+                    return false;
                 }
             }
         }

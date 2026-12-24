@@ -159,12 +159,23 @@ set on a new INSERT at once but its geometry only when the next property is set;
 BCPARAMETER does, between two points of the block's lines, arcs, circles and polyline segments, straight or arcs
 ([`DxfConstraintReference`](xref:GeometryHelper.Dxf.DxfConstraintReference)), with no grip, one or two, and a value set
 or none. `AddGeometricConstraint` puts the constraints that keep the rest of the shape, and is written only where the
-block's geometry meets it already.
+block's geometry meets it within the point tolerance. Geometry that stands off it by less is moved onto it, the least that
+meets all the constraints: AutoCAD 2021 takes a constraint of any kind out of the drawing as it reads it where the geometry
+stands 1E-9 off, a tangent circle or a coincident end as well as a level line.
 
 Constrain the shape whole. A Width alone on a rectangle whose sides are not made level and upright does not say what
 becomes of the other corners: AutoCAD 2021 then moved either side of the shape, by no rule found, at 348 values of random outlines
 constrained in part, so the library refuses the value and names the line nothing holds. In 600 values of outlines
 constrained whole it gave AutoCAD's own geometry to 1E-6 in 577, and refused the rest: values AutoCAD did not meet itself.
+
+What hangs on a point or a line that moves is carried whole where it is taken across the constraint between them: a circle
+at (120, 40), its centre level with the end of a line from (0, 0) to (30, 40), goes to (150, 80) with the end at (60, 80),
+not to (120, 80), as AutoCAD 2021 drew it, and so do a line the end lies on, a line collinear with one that moves and a
+circle tangent to it. Where a distance alone ties the circle, or the end moves along the level, AutoCAD carried it in some
+blocks and left it in others, and the library refuses the value unless the moving point is the end of a line that is
+stretched along the level, where AutoCAD left it each time. Blocks constrained in part may still come out otherwise than
+AutoCAD draws them: of 1,136 values set on random blocks with levels between points, fixed objects and polyline arcs, 345
+came out as AutoCAD's, 745 were refused and 46 were drawn otherwise. Constrain the shape whole.
 
 ```csharp
 {
@@ -213,13 +224,15 @@ and its arm is the one that stands.
 
 Refused, nothing written: a name taken or not a variable's name, a point or line
 of another block or off the block's xy plane, a distance the constraints fix already (AutoCAD calls it over-constraining),
-a geometric constraint the geometry does not meet or holds already, and a symmetric one. Redundancy among geometric
+a geometric constraint the geometry does not meet or holds already, or that the others hold it a hair away from, a level
+between two points at one place, which AutoCAD takes out, and a symmetric one. Redundancy among geometric
 constraints alone is not checked. A polyline a constraint is put on is given vertex identifiers, by which AutoCAD names
 its vertices. Taken out in the block's editing, a constraint parameter takes its variable and dimensional constraint with
 it and leaves the geometric constraints. An entity erased takes the constraints on it out of the solution: the other
 parameters are set as before, and one that measured it is refused. The INSERTs placed before a constraint parameter is
 taken out are made anew from the block as it is then, their other values kept, as AutoCAD 2021 updates them: of Width 130
-and Height 70, once Height is out, Width 130 and the block's own height.
+and Height 70, once Height is out, Width 130 and the block's own height. A value that cannot be given again is the
+block's own and is logged as a warning; an INSERT scaled unlike along its axes, no dynamic block's, stays as it is drawn.
 
 What the library writes meets the constraints to the last digit: a line held Horizontal or Vertical is exactly level or
 upright, two ends a Coincident joins are one point, and each variable is the length its geometry has. AutoCAD 2021 takes

@@ -524,5 +524,377 @@ namespace GeometryHelper.UnitTest.Dxf
                 )
             );
         }
+
+        /// <summary>
+        /// A block of two entities that meet a constraint to within <paramref name="off"/>, and how far they stand off it now: a
+        /// length for points and circles, across a line 100 long for lines.
+        /// </summary>
+        private static Func<double> Near(DxfBlockTableRecord block, DxfGeometricConstraintType type, double off)
+        {
+            DxfConstraintReference On(DxfEntity e) => DxfConstraintReference.Object(e);
+
+            DxfLine a = Line(block, 0, 0, 100, type == DxfGeometricConstraintType.Horizontal ? off : 0);
+
+            switch (type)
+            {
+                case DxfGeometricConstraintType.Horizontal:
+                    Put(block, type, On(a));
+                    return () => a.EndPoint.Y - a.StartPoint.Y;
+                case DxfGeometricConstraintType.Vertical:
+                    DxfLine v = Line(block, 100 + off, 40, 130, 70);
+                    Put(block, type, DxfConstraintReference.EndOf(a), DxfConstraintReference.StartOf(v));
+                    return () => a.EndPoint.X - v.StartPoint.X;
+                case DxfGeometricConstraintType.Parallel:
+                    DxfLine p = Line(block, 0, 50, 100, 50 + off);
+                    Put(block, type, On(a), On(p));
+                    return () => 100 * a.Delta.CrossProduct(p.Delta).Length / a.Length / p.Length;
+                case DxfGeometricConstraintType.Perpendicular:
+                    DxfLine q = Line(block, 0, 50, off, 150);
+                    Put(block, type, On(a), On(q));
+                    return () => 100 * a.Delta.DotProduct(q.Delta) / a.Length / q.Length;
+                case DxfGeometricConstraintType.Collinear:
+                    DxfLine c = Line(block, 150, off, 250, off);
+                    Put(block, type, On(a), On(c));
+                    return () => a.Delta.CrossProduct(c.StartPoint - a.StartPoint).Length / a.Length;
+                case DxfGeometricConstraintType.Equal:
+                    DxfLine e = Line(block, 0, 50, 100 + off, 50);
+                    Put(block, type, On(a), On(e));
+                    return () => a.Length - e.Length;
+                case DxfGeometricConstraintType.Tangent:
+                    DxfCircle t = Circle(block, 50, 20 + off, 20);
+                    Put(block, type, On(a), On(t));
+                    return () => a.Delta.CrossProduct(t.Center - a.StartPoint).Length / a.Length - t.Radius;
+                case DxfGeometricConstraintType.Concentric:
+                    DxfCircle i = Circle(block, 0, 0, 20);
+                    DxfCircle o = Circle(block, off, 0, 40);
+                    Put(block, type, On(i), On(o));
+                    return () => i.Center.DistanceTo(o.Center);
+                default:
+                    DxfLine n = Line(block, 100, off, 100, 50);
+                    Put(block, type, DxfConstraintReference.EndOf(a), DxfConstraintReference.StartOf(n));
+                    return () => a.EndPoint.DistanceTo(n.StartPoint);
+            }
+        }
+
+        /// <summary>AutoCAD 2021 took each of these out of the drawing where the geometry stood 1E-9 off it.</summary>
+        [Theory]
+        [InlineData(DxfGeometricConstraintType.Coincident)]
+        [InlineData(DxfGeometricConstraintType.Horizontal)]
+        [InlineData(DxfGeometricConstraintType.Vertical)]
+        [InlineData(DxfGeometricConstraintType.Parallel)]
+        [InlineData(DxfGeometricConstraintType.Perpendicular)]
+        [InlineData(DxfGeometricConstraintType.Collinear)]
+        [InlineData(DxfGeometricConstraintType.Equal)]
+        [InlineData(DxfGeometricConstraintType.Tangent)]
+        [InlineData(DxfGeometricConstraintType.Concentric)]
+        public void Geometry_a_hair_off_a_constraint_is_taken_to_it(DxfGeometricConstraintType type)
+        {
+            foreach (double off in new[] { 1E-9, 1E-7, 5E-4 })
+            {
+                var db = new DxfDatabase("AC1032");
+                DxfBlockTableRecord block = Block(db);
+                Func<double> stands = Near(block, type, off);
+                Assert.InRange(Math.Abs(stands()), 0.0, 5E-11);
+                DxfBlockGeometricConstraint put = Assert.Single(block.GeometricConstraints);
+                Assert.Equal(type, put.Type);
+            }
+        }
+
+        [Fact]
+        public void A_constraint_the_others_hold_a_hair_away_from_is_refused_and_moves_nothing()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            DxfLine line = Line(block, 0, 0, 100, 1E-7);
+            Fix(block, DxfConstraintReference.StartOf(line));
+            Fix(block, DxfConstraintReference.EndOf(line));
+
+            ArgumentException refused = Assert.Throws<ArgumentException>(() =>
+                Put(block, DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Object(line))
+            );
+
+            Assert.Contains("Horizontal", refused.Message);
+            Assert.Contains("the others", refused.Message);
+            Assert.Equal("Fix/1 Fix/1", Kinds(block));
+            Assert.Equal(1E-7, line.EndPoint.Y);
+        }
+
+        private static DxfCircle Circle(DxfBlockTableRecord block, double x, double y, double radius)
+        {
+            var circle = new DxfCircle(new GeoPoint3(x, y, 0), GeoVector3.ZAxis, radius);
+            block.AppendEntity(circle);
+            return circle;
+        }
+
+        /// <summary>A line from (0, 0) to (30, 40) on its fixed straight line, its length the parameter L.</summary>
+        private static DxfLine Driver(DxfBlockTableRecord block)
+        {
+            DxfLine line = Line(block, 0, 0, 30, 40);
+            Fix(block, DxfConstraintReference.StartOf(line));
+            Fix(block, DxfConstraintReference.Object(line));
+            block.AddAlignedConstraintParameter(
+                "L",
+                string.Empty,
+                DxfConstraintReference.StartOf(line),
+                DxfConstraintReference.EndOf(line),
+                10
+            );
+            return line;
+        }
+
+        /// <summary>
+        /// The end of the driver goes by (30, 40). What it takes across is carried by (30, 40) too, not moved by the 40 alone the
+        /// constraint asks for, as AutoCAD 2021 drew each.
+        /// </summary>
+        [Theory]
+        [InlineData("level", "L 0,0 60,80; C 150,80 r10")]
+        [InlineData("point on a line", "L 0,0 60,80; L 40,80 120,80")]
+        [InlineData("tangent and collinear", "L 0,0 60,80; L 60,80 120,80; C 90,100 r20; L 150,80 180,80")]
+        public void What_a_point_or_a_line_takes_across_is_carried_whole(string on, string placed)
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            DxfConstraintReference end = DxfConstraintReference.EndOf(Driver(block));
+
+            if (on == "level")
+            {
+                Put(
+                    block,
+                    DxfGeometricConstraintType.Horizontal,
+                    end,
+                    DxfConstraintReference.CentreOf(Circle(block, 120, 40, 10))
+                );
+            }
+            else if (on == "point on a line")
+            {
+                DxfConstraintReference line = DxfConstraintReference.Object(Line(block, 10, 40, 90, 40));
+                Put(block, DxfGeometricConstraintType.Coincident, end, line);
+                Put(block, DxfGeometricConstraintType.Horizontal, line);
+            }
+            else
+            {
+                DxfLine rail = Line(block, 30, 40, 90, 40);
+                DxfConstraintReference line = DxfConstraintReference.Object(rail);
+                Put(block, DxfGeometricConstraintType.Coincident, end, DxfConstraintReference.StartOf(rail));
+                Put(block, DxfGeometricConstraintType.Horizontal, line);
+                block.AddAlignedConstraintParameter(
+                    "K",
+                    string.Empty,
+                    DxfConstraintReference.StartOf(rail),
+                    DxfConstraintReference.EndOf(rail),
+                    10
+                );
+                Put(
+                    block,
+                    DxfGeometricConstraintType.Tangent,
+                    line,
+                    DxfConstraintReference.Object(Circle(block, 60, 60, 20))
+                );
+                Put(
+                    block,
+                    DxfGeometricConstraintType.Collinear,
+                    line,
+                    DxfConstraintReference.Object(Line(block, 120, 40, 150, 40))
+                );
+            }
+
+            Assert.Equal(placed, Set(db, ("L", 100)));
+        }
+
+        [Fact]
+        public void A_circle_a_distance_alone_ties_to_a_point_that_moves_is_refused_not_left_behind()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            DxfConstraintReference end = DxfConstraintReference.EndOf(Driver(block));
+            block.AddHorizontalConstraintParameter(
+                "D",
+                string.Empty,
+                end,
+                DxfConstraintReference.CentreOf(Circle(block, 120, 70, 10)),
+                10
+            );
+
+            // AutoCAD 2021 drew C 150,110 r10; moved by what the distance asks for alone it would stand at (150, 70).
+            NotSupportedException refused = Assert.Throws<NotSupportedException>(() => Set(db, ("L", 100)));
+
+            Assert.Contains("the circle about (120, 70)", refused.Message);
+            Assert.Equal("L 0,0 30,40; C 80,70 r10", Set(db, ("D", 50)));
+        }
+
+        [Theory]
+        [InlineData(35, "L 0,0 60,80; C 58,19 r35")]
+        [InlineData(10, "L 0,0 60,80; C 38,34 r10")]
+        public void A_circle_tangent_to_a_line_askew_keeps_its_place_along_it_at_a_new_radius(
+            double radius,
+            string placed
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            DxfLine line = Line(block, 0, 0, 60, 80);
+            Fix(block, DxfConstraintReference.StartOf(line));
+            Fix(block, DxfConstraintReference.Object(line));
+            DxfConstraintReference circle = DxfConstraintReference.Object(Circle(block, 46, 28, 20));
+            Put(block, DxfGeometricConstraintType.Tangent, DxfConstraintReference.Object(line), circle);
+            block.AddRadialConstraintParameter("R", string.Empty, circle, 10);
+
+            Assert.Equal(placed, Set(db, ("R", radius)));
+        }
+
+        [Fact]
+        public void A_level_whose_two_points_a_value_brings_together_still_holds_them()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            DxfPolyline p = Polyline(block, true, 0, 0, 0, 100, 0, 0, 100, 50, 0, 0, 50, 0);
+
+            for (int side = 0; side < 4; side++)
+            {
+                Put(
+                    block,
+                    side % 2 == 0 ? DxfGeometricConstraintType.Horizontal : DxfGeometricConstraintType.Vertical,
+                    DxfConstraintReference.Segment(p, side)
+                );
+            }
+
+            Fix(block, DxfConstraintReference.Vertex(p, 0));
+            DxfConstraintReference corner = DxfConstraintReference.Vertex(p, 2);
+            block.AddHorizontalConstraintParameter(
+                "Width",
+                string.Empty,
+                DxfConstraintReference.Vertex(p, 0),
+                DxfConstraintReference.Vertex(p, 1),
+                -20
+            );
+            block.AddVerticalConstraintParameter(
+                "Height",
+                string.Empty,
+                DxfConstraintReference.Vertex(p, 1),
+                corner,
+                -20
+            );
+            Put(
+                block,
+                DxfGeometricConstraintType.Horizontal,
+                corner,
+                DxfConstraintReference.CentreOf(Circle(block, 150, 50, 4))
+            );
+
+            Assert.Equal("P 0,0 150,0 150,80 0,80; C 150,80 r4", Set(db, ("Width", 150), ("Height", 80)));
+        }
+
+        [Fact]
+        public void A_level_between_two_points_at_one_place_is_refused()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            DxfLine first = Line(block, 0, 0, 10, 50);
+            DxfLine second = Line(block, 10, 50, 90, 50);
+
+            // AutoCAD 2021 took it out of the drawing as it read it.
+            ArgumentException refused = Assert.Throws<ArgumentException>(() =>
+                Put(
+                    block,
+                    DxfGeometricConstraintType.Horizontal,
+                    DxfConstraintReference.EndOf(first),
+                    DxfConstraintReference.StartOf(second)
+                )
+            );
+
+            Assert.Contains("at one place", refused.Message);
+            Assert.Empty(block.GeometricConstraints);
+        }
+
+        [Fact]
+        public void Taking_a_parameter_out_leaves_an_insert_scaled_unlike_and_makes_those_after_it_anew()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            DxfLine line = Line(block, 0, 0, 100, 0);
+            DxfLine other = Line(block, 0, 50, 40, 50);
+
+            foreach (DxfLine each in new[] { line, other })
+            {
+                Put(block, DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Object(each));
+                block.AddAlignedConstraintParameter(
+                    each == line ? "A" : "X",
+                    string.Empty,
+                    DxfConstraintReference.StartOf(each),
+                    DxfConstraintReference.EndOf(each),
+                    10
+                );
+            }
+
+            Set(db, ("A", 130), ("X", 70));
+            Set(db, ("A", 150), ("X", 70));
+            DxfBlockReference[] placed = db.ModelSpace.Cast<DxfBlockReference>().ToArray();
+            placed[0].ScaleFactors = new GeoVector3(2, 1, 1);
+
+            block.RemoveConstraintParameter(block.ConstraintParameters.Single(p => p.Name == "X"));
+
+            Assert.Equal(
+                new[] { "L 0,0 130,0; L 0,50 70,50", "L 0,0 150,0; L 0,50 40,50" },
+                placed.Select(i => string.Join("; ", i.BlockTableRecord.Select(Shown).Where(e => e != null)))
+            );
+        }
+
+        /// <summary>Of the sides 100, 72 and 85 none can be given its value while the others keep theirs.</summary>
+        [Fact]
+        public void Values_that_only_go_together_are_all_given_again_when_a_parameter_is_taken_out()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            DxfLine[] sides =
+            {
+                Line(block, 0, 0, 100, 0),
+                Line(block, 100, 0, 60, 60),
+                Line(block, 60, 60, 0, 0),
+                Line(block, 0, -50, 40, -50),
+            };
+
+            for (int i = 0; i < 3; i++)
+            {
+                Put(
+                    block,
+                    DxfGeometricConstraintType.Coincident,
+                    DxfConstraintReference.EndOf(sides[i]),
+                    DxfConstraintReference.StartOf(sides[(i + 1) % 3])
+                );
+            }
+
+            Fix(block, DxfConstraintReference.StartOf(sides[0]));
+            Put(block, DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Object(sides[0]));
+            Put(block, DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Object(sides[3]));
+
+            for (int i = 0; i < 4; i++)
+            {
+                block.AddAlignedConstraintParameter(
+                    "ABCX".Substring(i, 1),
+                    string.Empty,
+                    DxfConstraintReference.StartOf(sides[i]),
+                    DxfConstraintReference.EndOf(sides[i]),
+                    10
+                );
+            }
+
+            const string triangle = "L 0,0 300,0; L 300,0 66.666667,188.561808; L 66.666667,188.561808 0,0";
+            Assert.Equal(
+                triangle + "; L 0,-50 70,-50",
+                Set(db, ("A", 150), ("C", 200), ("B", 300), ("A", 300), ("X", 70))
+            );
+
+            block.RemoveConstraintParameter(block.ConstraintParameters.Single(p => p.Name == "X"));
+
+            Assert.Equal(
+                triangle + "; L 0,-50 40,-50",
+                string.Join(
+                    "; ",
+                    ((DxfBlockReference)Assert.Single(db.ModelSpace))
+                        .BlockTableRecord.Select(Shown)
+                        .Where(e => e != null)
+                )
+            );
+        }
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -404,8 +405,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentOutOfRangeException(nameof(type));
             }
 
-            bool level =
-                type == DxfGeometricConstraintType.Horizontal || type == DxfGeometricConstraintType.Vertical;
+            bool level = type == DxfGeometricConstraintType.Horizontal || type == DxfGeometricConstraintType.Vertical;
             bool single = level || type == DxfGeometricConstraintType.Fix;
             Guard.Argument(
                 on.Count == (single ? 1 : 2) || level && on.Count == 2,
@@ -449,6 +449,13 @@ namespace GeometryHelper.Dxf
                 "A constraint is put between two different things."
             );
 
+            // AutoCAD 2021 takes a level of two points at one place out of the drawing: they give its line no direction.
+            Guard.Argument(
+                !level || spots.Count == 1 || Length(spots[0].At, spots[1].At) > Tolerance.Default.EqualPoint,
+                nameof(on),
+                "A " + type + " constraint is not put between two points at one place."
+            );
+
             if (!Met(type, spots))
             {
                 throw new ArgumentException(
@@ -482,26 +489,71 @@ namespace GeometryHelper.Dxf
             }
 
             // Segments of one polyline are joined as they are tied in: a constraint that joins them again is not written twice.
+            DxfConstraintSheet.Node rule = null;
+
             if (!sheet.Ties(kind, nodes) && !(kind == "AcPointCoincidenceConstraint" && nodes[0] == nodes[1]))
             {
                 if (level)
                 {
                     var at = new[] { spots[0].At.X, spots[0].At.Y };
-                    sheet.Level(type == DxfGeometricConstraintType.Vertical, at, nodes);
+                    rule = sheet.Level(type == DxfGeometricConstraintType.Vertical, at, nodes);
                 }
                 else if (type == DxfGeometricConstraintType.Fix && !spots[0].IsPoint)
                 {
-                    sheet.Fix(nodes[0]);
+                    rule = sheet.Fix(nodes[0]);
                 }
                 else
                 {
-                    sheet.Constrain(kind, false, nodes);
+                    rule = sheet.Constrain(kind, false, nodes);
                 }
             }
 
             sheet.Save();
             Proxy(graph, block);
             graph.Write();
+
+            try
+            {
+                Settle(block);
+            }
+            catch (NotSupportedException e) when (rule != null)
+            {
+                sheet.RemoveConstraint(rule.Id);
+                throw new ArgumentException(
+                    "The block's geometry stands a hair off the "
+                        + type
+                        + " constraint and cannot be moved to it with the others the block holds: "
+                        + e.Message,
+                    nameof(on),
+                    e
+                );
+            }
+        }
+
+        /// <summary>
+        /// Moves the block's geometry the hair it stands off its constraints, the points and grips of the constraint parameters
+        /// with it: AutoCAD 2021 takes a constraint out of the drawing whose geometry stands 1E-9 off it.
+        /// </summary>
+        private static void Settle(DxfBlockTableRecord block)
+        {
+            DxfBlockConstraints constraints = DxfBlockConstraints.Of(block);
+            DxfBlockConstraints.Solution solution = constraints?.Settle();
+
+            if (solution == null)
+            {
+                return;
+            }
+
+            var own = block.ToDictionary(e => e.Handle, StringComparer.OrdinalIgnoreCase);
+            solution.Write(own, null);
+            solution.Write(own, own);
+            PlaceParameters(
+                block,
+                constraints,
+                solution,
+                Graph.Items(block).FindAll(n => ConstraintType(n.Value) != null)
+            );
+            constraints.Restate(own, new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase));
         }
 
         private static string Kind(DxfGeometricConstraintType type, List<Spot> on)
@@ -693,8 +745,7 @@ namespace GeometryHelper.Dxf
                         : polyline.Closed ? count - 1
                         : -1;
                     bool ahead =
-                        index < count
-                        && (Straight(polyline, index) || behind < 0 || !Straight(polyline, behind));
+                        index < count && (Straight(polyline, index) || behind < 0 || !Straight(polyline, behind));
                     spot.Segment = ahead ? index : behind;
                     spot.Type = ahead ? DxfConstraintReference.Start : DxfConstraintReference.End;
                 }
