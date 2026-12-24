@@ -74,12 +74,12 @@ namespace GeometryHelper.UnitTest.Dxf
             );
 
             DxfDatabase r2000 = DxfDatabase.Parse(DxfFileEzdxfDrawings.R2000);
-            Assert.Throws<InvalidOperationException>(() => r2000.BlockTable["BOLT"].Units = DxfUnits.Meters);
+            Assert.Throws<InvalidOperationException>(() => r2000.BlockTable["BOLT"].Explodable = false);
             Assert.Throws<InvalidOperationException>(() =>
                 DxfDatabase.Parse(DxfFileEzdxfDrawings.R12).BlockTable["BOLT"].Comments = "x"
             );
             Assert.Throws<ArgumentException>(() =>
-                r2000.BlockTable.Add(new DxfBlockTableRecord { Name = "GH_MM", Units = DxfUnits.Millimeters })
+                r2000.BlockTable.Add(new DxfBlockTableRecord { Name = "GH_FIXED", Explodable = false })
             );
         }
 

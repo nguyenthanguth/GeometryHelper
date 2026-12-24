@@ -80,6 +80,9 @@ namespace GeometryHelper.Dwg
         /// </summary>
         public readonly List<KeyValuePair<ulong, byte[]>> AcisData = new List<KeyValuePair<ulong, byte[]>>();
 
+        /// <summary>What the conversion to the version written left out, counted by type; null where nothing was converted.</summary>
+        public IDictionary<string, int> LeftByVersion;
+
         /// <summary>
         /// The picture of the section THUMBNAILIMAGE, a bitmap of Windows without its file header or a PNG file, which the
         /// writer keeps as the preview of the DWG; null where the file has none.
@@ -181,8 +184,11 @@ namespace GeometryHelper.Dwg
             // Escapes (\U+XXXX, \M+...) come from the source file when it is R2004 (1018) or older, not from the target version.
             int source = DxfVersions.Number(file.CurrentVersion());
             var builder = new Builder(source > 0 && source < 1021);
-            DxfVersionConverter.ConvertGroups(file, target, told, progress, builder.Add);
-            return builder.Finish(progress);
+            var left = new Dictionary<string, int>(StringComparer.Ordinal);
+            DxfVersionConverter.ConvertGroups(file, target, told, progress, builder.Add, left);
+            DwgDrawing drawing = builder.Finish(progress);
+            drawing.LeftByVersion = left;
+            return drawing;
         }
 
         /// <summary>

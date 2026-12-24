@@ -240,7 +240,9 @@ the table names itself: `*D1`, or `*U1`, the first number no block, INSERT, dime
 [the block that draws a dimension](annotation.md#the-block-that-draws-a-dimension)). A block given an attribute definition is marked as one (`HasAttributeDefinitions`, flag 2 of its
 BLOCK), model space too, and keeps the mark when the definition is erased, as AutoCAD does; AutoCAD takes no value a
 multileader gives the attributes of a block without it. A block has its
-`Comments` (the BLOCK's 4), `Units`, `Explodable` and `BlockScaling` (its BLOCK_RECORD's 70, 280 and 281, from R2007 on),
+`Comments` (the BLOCK's 4), `Units`, `Explodable` and `BlockScaling` (its BLOCK_RECORD's 70, 280 and 281, from R2007 on; `Units` of R2000 and R2004
+is the extended data `DesignCenter Data` of the application `ACAD` on that record, as AutoCAD keeps it, and R12 holds
+none, as AutoCAD's own R12 holds none),
 `PreviewIcon` (the bytes of its 310), `IsDynamicBlock` and `Hyperlinks`. `GetBlockReferences(true)` gives its INSERTs, as
 AutoCAD's `GetBlockReferenceIds` gives their ids, and `GetBlockReferences(false)` those of the blocks that hold one of it too
 (all of 2 000 nested blocks in 0.02 seconds); `GetAnonymousBlocks()` gives the blocks AutoCAD made of a dynamic block.
