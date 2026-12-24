@@ -140,7 +140,7 @@ namespace GeometryHelper.Dxf
                         Bind(properties, before, insert, id);
                         break;
                     case "BLOCKVISIBILITYPARAMETER":
-                        Visibility(groups, cache, properties);
+                        Visibility(groups, cache, Led(nodes, saved), properties);
                         Bind(properties, before, insert, id);
                         break;
                     case "BLOCKLOOKUPPARAMETER":
@@ -1074,12 +1074,14 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// A visibility parameter: the state the INSERT saved (1 of its data), else the first of the parameter's states (each
-        /// a 303 of its own), as AutoCAD inserts a block in it; every state allowed.
+        /// A visibility parameter: the state the INSERT saved (1 of its data), else the one its values lead to by chained
+        /// lookup tables (<see cref="Led"/>), else the first of the parameter's states (each a 303 of its own), as AutoCAD
+        /// inserts a block in it; every state allowed.
         /// </summary>
         private static void Visibility(
             IReadOnlyList<DxfTypedValue> groups,
             IReadOnlyList<DxfTypedValue> cache,
+            string led,
             List<DxfDynamicBlockReferenceProperty> properties
         )
         {
@@ -1094,7 +1096,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            string state = Saved(cache) ?? (states.Count > 0 ? (string)states[0] : string.Empty);
+            string state = Saved(cache) ?? led ?? (states.Count > 0 ? (string)states[0] : string.Empty);
             properties.Add(
                 new DxfDynamicBlockReferenceProperty(
                     Name(own, 301),
@@ -1106,6 +1108,158 @@ namespace GeometryHelper.Dxf
                     states.ToArray()
                 )
             );
+        }
+
+        /// <summary>Whether the table of a lookup action, of its node's groups, looks the lookup of a node up.</summary>
+        internal static bool LooksUp(IReadOnlyList<DxfTypedValue> action, string id) =>
+            LookupTable(Section(action, "AcDbBlockLookupAction")).Columns.Exists(c => c.LookedUp && c.Node == id);
+
+        /// <summary>
+        /// The tables of the lookup actions no lookup parameter names (94) that look the lookup of a node up beside its own, in
+        /// the graph's order: as AutoCAD writes a block where a size and a view choose the visibility state, and runs them.
+        /// </summary>
+        private static List<List<DxfTypedValue>> Chained(List<DxfItem> nodes, string id)
+        {
+            var named = new List<string>();
+
+            foreach (DxfItem node in nodes)
+            {
+                if (node.Type == "BLOCKLOOKUPPARAMETER")
+                {
+                    named.Add(Text(Section(node.Groups, "AcDbBlockLookUpParameter"), 94)?.Trim());
+                }
+            }
+
+            var chained = new List<List<DxfTypedValue>>();
+
+            foreach (DxfItem node in nodes)
+            {
+                if (
+                    node.Type == "BLOCKLOOKUPACTION"
+                    && !named.Contains(Text(Section(node.Groups, "AcDbEvalExpr"), 90)?.Trim())
+                    && LooksUp(node.Groups, id)
+                )
+                {
+                    chained.Add(Section(node.Groups, "AcDbBlockLookupAction"));
+                }
+            }
+
+            return chained;
+        }
+
+        /// <summary>
+        /// The label of a chained lookup the values give: of the first of its tables, its own and the chained ones, that reads
+        /// no visibility state and has a row of them, whichever of them the parameter names; null where none has. AutoCAD 2021
+        /// showed a new INSERT by its sizes and not by the state the block is drawn in.
+        /// </summary>
+        private static string ChainedLabel(
+            List<List<DxfTypedValue>> tables,
+            string id,
+            List<DxfItem> nodes,
+            Dictionary<string, DxfXrecord> saved
+        )
+        {
+            foreach (List<DxfTypedValue> table in tables)
+            {
+                LookupTableRead read = LookupTable(table);
+                int column = read.Columns.FindIndex(c => c.LookedUp && c.Node == id);
+                string label =
+                    read.IsWhole && column >= 0 && !ReadsState(read)
+                        ? Matched(read.Cells, read.Columns, read.Width, column, nodes, saved)
+                        : null;
+
+                if (label != null)
+                {
+                    return label;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Whether a column of a lookup table takes the visibility state.</summary>
+        private static bool ReadsState(LookupTableRead read) =>
+            read.Columns.Exists(c => !c.LookedUp && c.Connection == "VisibilityState");
+
+        /// <summary>
+        /// The visibility state of an INSERT that saved none, of a block whose lookup tables are chained: the state of the
+        /// first row, of a lookup's own table, of the label the chained tables give the values, as AutoCAD 2021 showed a new
+        /// INSERT in the state its sizes are the row of and not in the block's first; null where the block has no such tables,
+        /// no row holds the values or the INSERT saved a state.
+        /// </summary>
+        private static string Led(List<DxfItem> nodes, Dictionary<string, DxfXrecord> saved)
+        {
+            DxfItem visibility = nodes.Find(n => n.Type == "BLOCKVISIBILITYPARAMETER");
+            string state = visibility == null ? null : Text(Section(visibility.Groups, "AcDbEvalExpr"), 90)?.Trim();
+
+            if (state == null || saved.ContainsKey(state))
+            {
+                return null;
+            }
+
+            foreach (DxfItem parameter in nodes)
+            {
+                if (parameter.Type != "BLOCKLOOKUPPARAMETER")
+                {
+                    continue;
+                }
+
+                string id = Text(Section(parameter.Groups, "AcDbEvalExpr"), 90)?.Trim();
+                string action = Text(Section(parameter.Groups, "AcDbBlockLookUpParameter"), 94)?.Trim();
+                DxfItem own = nodes.Find(n =>
+                    n.Type == "BLOCKLOOKUPACTION" && Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == action
+                );
+                List<List<DxfTypedValue>> chained = id == null ? null : Chained(nodes, id);
+
+                if (own == null || chained == null || chained.Count == 0)
+                {
+                    continue;
+                }
+
+                var tables = new List<List<DxfTypedValue>> { Section(own.Groups, "AcDbBlockLookupAction") };
+                tables.AddRange(chained);
+                LookupTableRead read = tables.Select(LookupTable).FirstOrDefault(r => r.IsWhole && ReadsState(r));
+                int column = read?.Columns.FindIndex(c => c.LookedUp && c.Node == id) ?? -1;
+                int states = read?.Columns.FindIndex(c => c.Node == state && c.Connection == "VisibilityState") ?? -1;
+                string label =
+                    saved.TryGetValue(id, out DxfXrecord record) && Saved(record.Data) is string kept
+                        ? kept
+                        : ChainedLabel(tables, id, nodes, saved);
+
+                if (column < 0 || states < 0 || label == null)
+                {
+                    continue;
+                }
+
+                for (int row = 0; row < read.Rows; row++)
+                {
+                    if (read.Cells[row * read.Width + column] != label)
+                    {
+                        continue;
+                    }
+
+                    string cell = read.Cells[row * read.Width + states].Trim();
+
+                    foreach (DxfTypedValue group in Section(visibility.Groups, "AcDbBlockVisibilityParameter"))
+                    {
+                        if (
+                            group.TypeCode == 303
+                            && string.Equals(
+                                DxfReader.Decode(group.Value ?? string.Empty).Trim(),
+                                cell,
+                                StringComparison.OrdinalIgnoreCase
+                            )
+                        )
+                        {
+                            return DxfReader.Decode(group.Value ?? string.Empty);
+                        }
+                    }
+
+                    break;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>One column of a lookup table, as <see cref="LookupTable"/> reads it: the first group of each code of its description.</summary>
@@ -1305,9 +1459,22 @@ namespace GeometryHelper.Dxf
 
             bool inputs = columns.Exists(c => !c.LookedUp);
             string unmatched = columns[column].Unmatched;
+            List<List<DxfTypedValue>> chained = Chained(nodes, id);
+            string sized = null;
+
+            if (chained.Count > 0)
+            {
+                var tables = new List<List<DxfTypedValue>> { table };
+                tables.AddRange(chained);
+
+                // A table of sizes of its own with no row of them shows its label of no match.
+                sized = ChainedLabel(tables, id, nodes, saved) ?? (ReadsState(read) ? null : unmatched);
+            }
+
             string value = Saved(cache)
                 ?? (
                     keepsLabel ? string.Empty
+                    : sized != null ? sized
                     : inputs ? Matched(cells, columns, width, column, nodes, saved) ?? unmatched
                     : allowed.Count > 0 ? (string)allowed[0]
                     : unmatched
@@ -1526,7 +1693,7 @@ namespace GeometryHelper.Dxf
                 else if (parameter?.Type == "BLOCKVISIBILITYPARAMETER" && connection == "VisibilityState")
                 {
                     var shown = new List<DxfDynamicBlockReferenceProperty>();
-                    Visibility(parameter.Groups, cache, shown);
+                    Visibility(parameter.Groups, cache, null, shown);
                     states.Add(new KeyValuePair<int, string>(c, (string)shown[0].Value));
                 }
                 else if (
@@ -1863,9 +2030,11 @@ namespace GeometryHelper.Dxf
             return null;
         }
 
-        /// <summary>A label: the first group of a code, its escapes read and its ends trimmed, as a name is.</summary>
-        private static string Name(List<DxfTypedValue> groups, int code) =>
-            DxfReader.NameOf(Text(groups, code) ?? string.Empty);
+        /// <summary>
+        /// A label: the first group of a code, its escapes read, its spaces kept, as AutoCAD 2021 lists a property whose
+        /// label ends in one.
+        /// </summary>
+        private static string Name(List<DxfTypedValue> groups, int code) => Words(groups, code);
 
         /// <summary>A description: the first group of a code, its escapes read, its spaces kept.</summary>
         private static string Words(List<DxfTypedValue> groups, int code) =>

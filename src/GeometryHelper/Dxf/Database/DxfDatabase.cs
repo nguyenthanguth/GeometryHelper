@@ -48,7 +48,8 @@ namespace GeometryHelper.Dxf
         private DxfTextStyleTable _textStyleTable;
         private DxfDimStyleTable _dimStyleTable;
 
-        private DxfDatabase(DxfFile file)
+        // asWritten: the records as they stand, for a copy made to be saved.
+        private DxfDatabase(DxfFile file, bool asWritten = false)
         {
             File = file;
             file.Database = this;
@@ -59,8 +60,13 @@ namespace GeometryHelper.Dxf
             _paper = new DxfBlockTableRecord(file, DxfSpaceKind.Paper);
             _blockTable = new DxfBlockTable(this, file.TableItem("BLOCK_RECORD"));
             _blockTable.Load();
-            DxfPdfDefinition.MigrateLegacyDictionary(this);
-            ReassembleMTextAttributes();
+
+            if (!asWritten)
+            {
+                DxfPdfDefinition.MigrateLegacyDictionary(this);
+                ReassembleMTextAttributes();
+                TakeTrueNames();
+            }
         }
 
         /// <summary>
@@ -229,9 +235,16 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(path));
             }
 
-            SaveFile(Completed() ?? File, path, File.HasSkippedHandles);
+            SaveFile(Written(), path, File.HasSkippedHandles);
             _filename = Path.GetFullPath(path);
             WarnOfUnreadEntities();
+        }
+
+        // The file a save in the drawing's own version writes.
+        private DxfFile Written()
+        {
+            DxfFile file = Completed() ?? File;
+            return WithAnonymousNames(file, DxfVersions.Number(File.Version)) ?? file;
         }
 
         /// <summary>
@@ -246,7 +259,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(stream));
             }
 
-            SaveFile(Completed() ?? File, stream, File.HasSkippedHandles);
+            SaveFile(Written(), stream, File.HasSkippedHandles);
             WarnOfUnreadEntities();
         }
 
@@ -756,7 +769,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal DxfFile InVersion(string version)
         {
-            DxfFile converted = Converted(version, out _, out byte[] raw, out int length, out _);
+            DxfFile converted = Converted(version, out _, out byte[] raw, out int length, out _, false);
             return converted ?? (raw != null ? DxfFile.OpenText(raw, length) : File);
         }
 
@@ -772,7 +785,8 @@ namespace GeometryHelper.Dxf
             out IReadOnlyList<string> said,
             out byte[] raw,
             out int length,
-            out bool filterSkipped
+            out bool filterSkipped,
+            bool asSaved = true
         )
         {
             raw = null;
@@ -808,11 +822,13 @@ namespace GeometryHelper.Dxf
                     said = new[] { WholeSaid };
                 }
 
-                return Completed(target);
+                DxfFile same = Completed(target);
+                return (asSaved ? WithAnonymousNames(same ?? File, target) : null) ?? same;
             }
 
             DxfFile completed = Completed(target == DxfVersions.R12 ? target : 1032);
             DxfFile input = completed ?? File;
+            input = (asSaved ? WithAnonymousNames(input, target) : null) ?? input;
             string inputText =
                 target != DxfVersions.R12 && File.HasSkippedHandles
                     ? input.ToTextWithoutSkipped(File.SkippedHandles)

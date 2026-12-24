@@ -282,13 +282,16 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Writes new names in one walk of the file, as the <c>Rename</c> of one name writes one: each group that names one of
         /// the old names, letters of either case the same, given the new name the map gives it.
+        /// Where <c>types</c> is given and no code of extended data is, a record of a type it is false of is passed over
+        /// without being taken apart, but for one with the overrides of a dimension.
         /// </summary>
         internal int Rename(
             ICollection<string> sections,
             Func<string, int, bool> names,
             int dataCode,
             IDictionary<string, string> renamed,
-            bool arrows = false
+            bool arrows = false,
+            Func<string, bool> types = null
         )
         {
             int written = 0;
@@ -306,6 +309,16 @@ namespace GeometryHelper.Dxf
                 VisitInside(section, (Rec record, out Rec? now) =>
                 {
                     now = null;
+
+                    if (
+                        types != null
+                        && !types(record.Type)
+                        && !(dimensions && Holds(record.Bytes, record.Start, record.End, "DSTYLE"))
+                    )
+                    {
+                        return false;
+                    }
+
                     List<Pair> pairs = PairsOf(record);
                     int data = DataAt(record, pairs);
                     bool braced = false;

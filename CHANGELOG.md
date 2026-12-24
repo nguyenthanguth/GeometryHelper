@@ -8,6 +8,18 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A drawing saved after an entity held by 2D constraints was erased keeps the rest of the group, as AutoCAD 2021's ERASE leaves it: the constraints of the entity go, with the geometry they alone held, and the variable and dimension of each length that went; a variable that read one of them gets its value in its place. The whole group was left out (in model space, a layout or a plain block), or a DWG of a dynamic block had up to 4 `AUDIT` errors. Erasing a constraint dimension takes its length alone. `RemoveVertexAt` and `Reset` of a constrained polyline cut the constraints of the segments that went (1 `AUDIT` error in a DWG before).
 
+**FIXED.** An associative HATCH of a dynamic block follows its boundary objects where a stretch, a move or a constraint reshapes them, as AutoCAD 2021 makes its loops anew: the HATCH kept its old outline while the lines under it moved (a window stretched from 1.398 to 2.098 drew its glass 1.398 wide). Each loop goes with its own objects: a hole whose circle stays is not carried off by a move of the HATCH. A loop the library cannot make anew refuses the value by name.
+
+**FIXED.** An arc of a polyline that a stretch or a polar stretch of a dynamic block holds by one end keeps the height of its middle off its chord, as AutoCAD 2021 draws it and as an ARC did: it kept its bulge, so one 25 high on a chord of 100 stretched to 200 rose 50 where AutoCAD draws 25.
+
+**FIXED.** The visibility state shown by an INSERT is read from the visibility parameter alone: the empty text of a lookup with no action could be taken for it.
+
+**FIXED.** A dynamic block of a drawing saved in AutoCAD 2000 to 2007, DXF or DWG, is read under its true name and is dynamic, as AutoCAD 2021 opens it: it was read as the anonymous block `*U1` and no property of its INSERTs was known. `Save` to such a version writes the anonymous name and the true name again.
+
+**FIXED.** A lookup property two tables write, as a size table that chooses a visibility state, runs both as AutoCAD 2021 does: a distance set changes the state shown, a state set changes the distances, and a new INSERT reads the state its sizes lead to. The state stayed as it was. A value that leads to a label only one of the tables has is refused by name.
+
+**FIXED.** The name of a dynamic property keeps a space it ends in, as AutoCAD 2021 lists it: setting it by that name said the property was not listed.
+
 **CHANGED.** `DxfTable.Explode()` gives the parts as AutoCAD 2021's EXPLODE does: each on the table's layer (the hidden lines were on Defpoints), and a colour, linetype, lineweight or transparency by block the table's own (they stayed by block). A save as R12 writes the parts of a table so too.
 
 **FIXED.** A table mirrored to run from bottom to top and saved as a DWG of R2010 or later from a drawing that keeps the table's content runs from the bottom there: it opened running from the top.
