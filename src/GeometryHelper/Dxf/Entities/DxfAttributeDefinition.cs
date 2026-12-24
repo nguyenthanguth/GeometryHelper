@@ -179,7 +179,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets whether the attribute keeps its place in the block when the block is edited (the group 280 after its tag),
-        /// as AutoCAD's <c>LockPositionInBlock</c>; false where the record gives none.
+        /// as AutoCAD's <c>LockPositionInBlock</c>; false where the record gives none, as in a file older than R2007, which keeps
+        /// it in the extended data of <c>AcDbAttr</c>: saved as a later version, the attribute has its group.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the definition is erased, or set in a file older than R2007 (AC1021).</exception>
         public bool LockPositionInBlock

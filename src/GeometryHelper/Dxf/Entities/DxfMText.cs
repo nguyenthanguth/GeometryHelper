@@ -2993,6 +2993,25 @@ namespace GeometryHelper.Dxf
         [DxfType("MTEXT")]
         internal static DxfEntity Create(DxfItem item) => new DxfMText(item);
 
+        /// <summary>
+        /// The width factor the words open with, <c>\W2.0000;</c>, as AutoCAD 2021 opens those of an attribute of several lines
+        /// whose text is wider or narrower than its style; 1 where they open with none.
+        /// </summary>
+        internal double OpeningWidthFactor
+        {
+            get { return OpeningWidthOf(Written, out _); }
+        }
+
+        /// <summary>The width factor words open with, and where the words after it begin; 1 and 0 where they open with none.</summary>
+        internal static double OpeningWidthOf(string words, out int after)
+        {
+            int end = words.StartsWith("\\W", StringComparison.Ordinal) ? words.IndexOf(';') : -1;
+            double width = 1.0;
+            bool opens = end > 0 && Numbers.TryRead(words.Substring(2, end - 2), out width) && width > 0.0;
+            after = opens ? end + 1 : 0;
+            return opens ? width : 1.0;
+        }
+
         /// <summary>A new MTEXT in no file of the groups an ATTRIB or ATTDEF embeds of one (those after its 101), as AutoCAD's <c>MTextAttribute</c> gives it.</summary>
         internal static DxfMText OfEmbedded(IEnumerable<DxfTypedValue> groups) =>
             new DxfMText(new[] { new DxfTypedValue(100, "AcDbMText") }.Concat(groups));

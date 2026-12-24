@@ -113,6 +113,12 @@ namespace GeometryHelper.Dwg
         /// bottom, left, top) its lineweight, its showing (0 hidden) and its colour's index; null for what they do not give.
         /// </summary>
         public readonly int?[] Given = new int?[12];
+
+        /// <summary>
+        /// The colours of <see cref="Given"/> that are true ones or of a book, by side, each as its one number and its name; null
+        /// where the cell gives none, a side of an index alone 0.
+        /// </summary>
+        public KeyValuePair<int, string>[] GivenColours;
     }
 
     /// <summary>One content of a cell: a value (1), a field (2) or a block (4), with its format overrides.</summary>
@@ -204,6 +210,9 @@ namespace GeometryHelper.Dwg
         /// <summary>The colour of the content, as its one number.</summary>
         public int Colour = unchecked((int)0xC1000000);
 
+        /// <summary>The name of the colour in its book, as DXF writes it (<c>book$colour</c>); null for none.</summary>
+        public string ColourName;
+
         /// <summary>The text style.</summary>
         public ulong TextStyle;
 
@@ -228,6 +237,9 @@ namespace GeometryHelper.Dwg
 
         /// <summary>The background colour, as its one number.</summary>
         public int Background = unchecked((int)0xC8000000);
+
+        /// <summary>The name of the background colour in its book; null for none.</summary>
+        public string BackgroundName;
 
         /// <summary>How the contents are laid out.</summary>
         public int Layout = 1;
@@ -259,6 +271,9 @@ namespace GeometryHelper.Dwg
 
         /// <summary>The colour, as its one number.</summary>
         public int Colour = unchecked((int)0xC0000000);
+
+        /// <summary>The name of the colour in its book; null for none.</summary>
+        public string ColourName;
 
         /// <summary>The lineweight.</summary>
         public int LineWeight = -2;

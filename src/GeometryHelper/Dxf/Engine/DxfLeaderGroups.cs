@@ -29,6 +29,49 @@ namespace GeometryHelper.Dxf
         internal static double Num(string text, double fallback) =>
             Numbers.TryRead(text, out double value) && Guard.IsFinite(value) ? value : fallback;
 
+        /// <summary>
+        /// Whether a multileader (295) or a multileader style (298) runs its leaders on to the words: its own group where it has
+        /// one (<paramref name="value"/>); without it, in a file of R2013 or later it does, as AutoCAD 2021 reads it, in an older
+        /// one what the round trip record under it keeps as <paramref name="name"/>, and in no file it does not.
+        /// </summary>
+        internal static bool Extends(DxfDBObject of, string value, int code, string name)
+        {
+            if (value != null || of.Item == null)
+            {
+                return Whole(value, 0) != 0;
+            }
+
+            if (of.Item.File.Supports(1027))
+            {
+                return true;
+            }
+
+            DxfDBDictionary extension = of.ExtensionDictionary;
+
+            if (
+                extension == null
+                || !extension.Contains("ACAD_XREC_ROUNDTRIP")
+                || !(extension.GetAt("ACAD_XREC_ROUNDTRIP") is DxfXrecord kept)
+            )
+            {
+                return false;
+            }
+
+            bool marked = false;
+
+            foreach (DxfTypedValue group in kept.Data)
+            {
+                if (marked && group.TypeCode == code)
+                {
+                    return Whole(group.Value, 0) != 0;
+                }
+
+                marked = group.TypeCode == 102 && group.Value?.Trim() == name;
+            }
+
+            return false;
+        }
+
         /// <summary>The whole number of a text; the fallback where it is none.</summary>
         internal static int Whole(string text, int fallback) =>
             int.TryParse(text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)

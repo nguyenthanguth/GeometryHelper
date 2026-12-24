@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
+using GeometryHelper.UnitTest.Dwg;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dxf
@@ -528,7 +530,34 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
-        // Keeps a record of a DWG that is not read, as the network of a drawing with associative surfaces is kept.
+        // The network kept unread and the one the copy makes are one network in the DWG, so the array comes tied.
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1027")]
+        public void AnArrayCopiedIntoADrawingWithSurfaces_ComesTiedInTheirNetwork(string version)
+        {
+            DxfDatabase source = Array(false);
+            DxfDatabase target = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("assocsurface_AC1032")));
+            List<ulong> surfaces = target
+                .File.RawObjects.Single(o => o.Name == "ACDBASSOCNETWORK" && o.Entry == "ACAD_ASSOCNETWORK")
+                .Actions.Select(a => a.Value)
+                .ToList();
+
+            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
+            byte[] dwg = DwgWriter.ToDwg(target, version, out IDictionary<string, int> leftOut);
+            DxfDatabase back = DwgReader.Open(new MemoryStream(dwg));
+
+            Assert.Empty(target.CopyWarnings);
+            Assert.Empty(leftOut);
+            DwgRawObject network = Assert.Single(back.File.RawObjects, o =>
+                o.Name == "ACDBASSOCNETWORK" && o.Entry == "ACAD_ASSOCNETWORK"
+            );
+            Assert.Equal(surfaces.Count + 1, network.Actions.Count);
+            Assert.Equal(surfaces, network.Actions.Take(surfaces.Count).Select(a => a.Value));
+            Assert.Single(ArrayOf(back.ModelSpace).GetPersistentReactorIds());
+        }
+
+        // Keeps a record of a DWG that is not read, as the records of a drawing with associative surfaces are kept.
         private static void KeepUnread(DxfDatabase db, string name, string handle, string owner) =>
             db.File.RawObjects = new List<DwgRawObject>
             {
@@ -539,30 +568,6 @@ namespace GeometryHelper.UnitTest.Dxf
                     Owner = Convert.ToUInt64(owner, 16),
                 },
             };
-
-        [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void AnArrayCopiedBesideANetworkNotRead_IsAPlainInsertAndIsSaidSo(bool ofTheBlock)
-        {
-            // A second network of the name would take the place of the one kept, whose records the DWG then lost.
-            DxfDatabase source = Array(false);
-            var target = new DxfDatabase("AC1032");
-            target.ModelSpace.CreateExtensionDictionary();
-            DxfDBDictionary holder = ofTheBlock ? target.ModelSpace.ExtensionDictionary : target.NamedObjectsDictionary;
-            DxfDBObject made = DxfDBObject.OfObject(holder.Add("ACAD_ASSOCNETWORK", "DICTIONARY", b =>
-                {
-                    b.Group(100, "AcDbDictionary");
-                    b.Group(281, "1");
-                }));
-            KeepUnread(target, "ACDBASSOCNETWORK", "F00", made.Handle);
-
-            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
-
-            Assert.Empty(ArrayOf(target.ModelSpace).GetPersistentReactorIds());
-            Assert.DoesNotContain(Records(target), r => r.Type.StartsWith("ACDBASSOC", StringComparison.Ordinal));
-            Assert.Equal(new[] { Unread }, target.CopyWarnings);
-        }
 
         private const string Unread =
             "Associative arrays copied as plain blocks, beside associative records of a DWG that are not read: 1.";

@@ -296,8 +296,10 @@ namespace GeometryHelper.Dwg
                 kinds[i] = new DwgCellStyle { Type = 2 };
             }
 
-            foreach (KeyValuePair<int, string> group in own)
+            for (int at = 0; at < own.Count; at++)
             {
+                KeyValuePair<int, string> group = own[at];
+
                 // The slots of the code: the single ones, those of 93, then those of the lines.
                 var slots = new List<int>();
                 int single = Array.IndexOf(new[] { 280, 281, 70, 40, 41 }, group.Key);
@@ -335,7 +337,7 @@ namespace GeometryHelper.Dwg
 
                 if (n < slots.Count)
                 {
-                    TableOverride(content, kinds, slots[n], group.Value);
+                    TableOverride(content, kinds, slots[n], group.Value, OwnColourAt(own, at, out string named), named);
                 }
             }
 
@@ -350,7 +352,14 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>One override of the table's own, of its slot: 3 and 4 the margins, 5 to 22 the looks of 93, 100 on the lines.</summary>
-        private void TableOverride(DwgTableContent content, DwgCellStyle[] kinds, int slot, string text)
+        private void TableOverride(
+            DwgTableContent content,
+            DwgCellStyle[] kinds,
+            int slot,
+            string text,
+            int colour = 0,
+            string named = null
+        )
         {
             if (slot >= 2 && slot <= 4)
             {
@@ -398,7 +407,8 @@ namespace GeometryHelper.Dwg
                 {
                     case 0:
                         looks.Overrides |= 0x20;
-                        looks.Format.Colour = RawOf(value);
+                        looks.Format.Colour = colour;
+                        looks.Format.ColourName = named;
                         break;
                     case 1:
                         looks.Overrides |= 0x200;
@@ -406,12 +416,14 @@ namespace GeometryHelper.Dwg
                         if (value != 0)
                         {
                             looks.Background = unchecked((int)0xC8000000);
+                            looks.BackgroundName = null;
                         }
 
                         break;
                     case 2:
                         looks.Overrides |= 0x200;
-                        looks.Background = RawOf(value);
+                        looks.Background = colour;
+                        looks.BackgroundName = named;
                         break;
                     case 3:
                         looks.Overrides |= 0x10;
@@ -433,7 +445,18 @@ namespace GeometryHelper.Dwg
             int kind = slot / 100 - 1;
             int bit = slot % 100;
             DwgCellBorder border = BorderOf(KindOf(kinds[bit / 6]), 1 << (bit % 6));
-            SetBorder(border, kind, text);
+            SetBorder(border, kind, text, colour, named);
+        }
+
+        /// <summary>
+        /// The one number of the colour whose index stands at a place of a table's groups, with the true colour (358 codes on)
+        /// and the name of a colour of a book (368 on) AutoCAD 2021 writes after it.
+        /// </summary>
+        private static int OwnColourAt(List<KeyValuePair<int, string>> groups, int at, out string named)
+        {
+            int code = groups[at].Key;
+            var after = new Cursor(groups, at + 1);
+            return after.Raw(DwgRecord.Int(groups[at].Value), code + 358, out named);
         }
 
         /// <summary>The cell style of a kind of row, given data on first use.</summary>
@@ -468,7 +491,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>One property of a border from a group of R2007: its colour (0), lineweight (1) or showing (2, 0 hidden).</summary>
-        private static void SetBorder(DwgCellBorder border, int kind, string text)
+        private static void SetBorder(DwgCellBorder border, int kind, string text, int colour, string named)
         {
             int value = DwgRecord.Int(text);
 
@@ -476,7 +499,8 @@ namespace GeometryHelper.Dwg
             {
                 case 0:
                     border.Overrides |= 8;
-                    border.Colour = RawOf(value);
+                    border.Colour = colour;
+                    border.ColourName = named;
                     break;
                 case 1:
                     border.Overrides |= 2;
@@ -700,6 +724,7 @@ namespace GeometryHelper.Dwg
                 }
 
                 into.Colour = (lookFlags & 0x20) != 0 ? looks.Colour : into.Colour;
+                into.ColourName = (lookFlags & 0x20) != 0 ? looks.ColourName : into.ColourName;
                 into.TextStyle = (lookFlags & 0x40) != 0 ? looks.TextStyle : into.TextStyle;
                 into.Height = (lookFlags & 0x80) != 0 ? looks.Height : into.Height;
             }
@@ -730,7 +755,8 @@ namespace GeometryHelper.Dwg
         private int OwnOverrides(Cursor table, DwgTableCell cell, DwgContentFormat looks, int held)
         {
             int lookFlags = 0;
-            int background = -1;
+            int? background = null;
+            string backgroundName = null;
             int fill = -1;
             int[] codes = { 69, 65, 66, 68, 279, 275, 276, 278, 289, 285, 286, 288 };
             int[] edges = { 1, 0x20, 4, 8 };
@@ -747,7 +773,7 @@ namespace GeometryHelper.Dwg
                 }
                 else if (code == 63)
                 {
-                    background = table.Int(63);
+                    background = table.Raw(table.Int(63), 421, out backgroundName);
                 }
                 else if (code == 283)
                 {
@@ -756,7 +782,7 @@ namespace GeometryHelper.Dwg
                 else if (code == 64)
                 {
                     lookFlags |= 0x20;
-                    looks.Colour = RawOf(table.Int(64));
+                    looks.Colour = table.Raw(table.Int(64), 422, out looks.ColourName);
                 }
                 else if (code == 7)
                 {
@@ -773,6 +799,8 @@ namespace GeometryHelper.Dwg
                     string text = table.Text(code);
                     int value = DwgRecord.Int(text);
                     int kind = edge / 4;
+                    string named = null;
+                    int colour = kind == 0 ? table.Raw(value, code + 358, out named) : 0;
 
                     // The groups' order of sides is top, right, bottom, left, and of kinds colour, lineweight, showing.
                     if ((held & (1 << (edge % 4))) != 0)
@@ -785,11 +813,17 @@ namespace GeometryHelper.Dwg
                                     : 1
                                 )
                         ] = value;
+
+                        if (colour != 0 && colour != RawOf(value))
+                        {
+                            cell.GivenColours = cell.GivenColours ?? new KeyValuePair<int, string>[4];
+                            cell.GivenColours[(edge + 3) % 4] = new KeyValuePair<int, string>(colour, named);
+                        }
                     }
 
                     if (kind == 2 || (kind == 0 && value != 0) || (kind == 1 && value != -2))
                     {
-                        SetBorder(BorderOf(KindOf(cell.Style), edges[edge % 4]), kind, text);
+                        SetBorder(BorderOf(KindOf(cell.Style), edges[edge % 4]), kind, text, colour, named);
                     }
                 }
                 else
@@ -798,10 +832,12 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            if (background >= 0 || fill >= 0)
+            if (background != null || fill >= 0)
             {
                 KindOf(cell.Style).Overrides |= 0x200;
-                cell.Style.Background = fill > 0 || background < 0 ? unchecked((int)0xC8000000) : RawOf(background);
+                bool filled = fill <= 0 && background != null;
+                cell.Style.Background = filled ? background.Value : unchecked((int)0xC8000000);
+                cell.Style.BackgroundName = filled ? backgroundName : null;
             }
 
             cell.Style.Borders.Sort((a, b) => a.Edge.CompareTo(b.Edge));
@@ -1092,6 +1128,7 @@ namespace GeometryHelper.Dwg
                         DwgCellBorder into = BorderOf(KindOf(row.Style), border.Edge);
                         into.Overrides |= differs;
                         into.Colour = (differs & 8) != 0 ? border.Colour : into.Colour;
+                        into.ColourName = (differs & 8) != 0 ? border.ColourName : into.ColourName;
                         into.LineWeight = (differs & 2) != 0 ? border.LineWeight : into.LineWeight;
                         into.Invisible = (differs & 0x10) != 0 ? border.Invisible : into.Invisible;
                         row.Style.Borders.Sort((a, b) => a.Edge.CompareTo(b.Edge));
@@ -1205,7 +1242,7 @@ namespace GeometryHelper.Dwg
                 return read;
             }
 
-            (int weight, int colour) = DwgObjectReader.WrittenOf(border, under);
+            (int weight, int colour, _) = DwgObjectReader.WrittenOf(border, under);
             read.HeldWeight = weight;
             read.HeldColour = DwgObjectReader.IndexOf(colour);
             read.LineWeight = (border.Overrides & 2) != 0 || under != null ? weight : -2;
@@ -1338,7 +1375,7 @@ namespace GeometryHelper.Dwg
                                 changes.Add(
                                     (
                                         cell,
-                                        SideEdges[side],
+                                        side,
                                         kind == 0 ? 1
                                         : kind == 1 ? 2
                                         : 0,
@@ -1351,9 +1388,17 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            foreach ((DwgTableCell cell, int edge, int kind, int value) in changes)
+            foreach ((DwgTableCell cell, int side, int kind, int value) in changes)
             {
-                SetBorder(BorderOf(KindOf(cell.Style), edge), kind, value.ToString(CultureInfo.InvariantCulture));
+                KeyValuePair<int, string> held =
+                    kind == 0 && cell.GivenColours != null ? cell.GivenColours[side] : default;
+                SetBorder(
+                    BorderOf(KindOf(cell.Style), SideEdges[side]),
+                    kind,
+                    value.ToString(CultureInfo.InvariantCulture),
+                    held.Key != 0 ? held.Key : RawOf(value),
+                    held.Value
+                );
                 cell.Style.Borders.Sort((a, b) => a.Edge.CompareTo(b.Edge));
             }
         }
@@ -1387,6 +1432,7 @@ namespace GeometryHelper.Dwg
                 }
 
                 bottom.Colour = (top.Overrides & 8) != 0 ? top.Colour : bottom.Colour;
+                bottom.ColourName = (top.Overrides & 8) != 0 ? top.ColourName : bottom.ColourName;
                 bottom.LineWeight = (top.Overrides & 2) != 0 ? top.LineWeight : bottom.LineWeight;
                 bottom.Invisible = (top.Overrides & 0x10) != 0 ? top.Invisible : bottom.Invisible;
                 bottom.Overrides |= top.Overrides;
@@ -1460,6 +1506,7 @@ namespace GeometryHelper.Dwg
                 DwgCellBorder into = BorderOf(style, other);
                 into.Overrides = lines[i].Overrides;
                 into.Colour = lines[i].Colour;
+                into.ColourName = lines[i].ColourName;
                 into.LineWeight = lines[i].LineWeight;
                 into.Invisible = lines[i].Invisible;
                 style.Borders.Sort((a, b) => a.Edge.CompareTo(b.Edge));
@@ -1814,7 +1861,7 @@ namespace GeometryHelper.Dwg
             _data.BitDouble(format.Rotation);
             _data.BitDouble(format.Scale);
             _data.BitLong(format.Alignment);
-            WriteRawColour(format.Colour, true);
+            WriteRawColour(format.Colour, true, format.ColourName);
             H(5, format.TextStyle);
             _data.BitDouble(format.Height);
         }
@@ -1831,7 +1878,7 @@ namespace GeometryHelper.Dwg
 
             _data.BitLong(style.Overrides);
             _data.BitLong(style.Merge);
-            WriteRawColour(style.Background, true);
+            WriteRawColour(style.Background, true, style.BackgroundName);
             _data.BitLong(style.Layout);
             WriteContentFormat(style.Format);
             _data.BitShort(style.MarginFlags);
@@ -1857,7 +1904,7 @@ namespace GeometryHelper.Dwg
 
                 _data.BitLong(border.Overrides);
                 _data.BitLong(border.Type);
-                WriteRawColour(border.Colour, true);
+                WriteRawColour(border.Colour, true, border.ColourName);
                 _data.BitLong(border.LineWeight);
                 H(5, border.Linetype);
                 _data.BitLong(border.Invisible);
@@ -1890,8 +1937,8 @@ namespace GeometryHelper.Dwg
                 textStyles[row] = _drawing.HandleOf("STYLE", style.At(7) ? style.Text(7) : "Standard");
                 _data.BitDouble(style.Double(140));
                 _data.BitShort(style.Int(170));
-                WriteColour(style.Int(62), -1, null, true);
-                WriteColour(style.Int(63, 7), -1, null, true);
+                WriteColour(style.Int(62), style.TrueColour(420, out string named), named, true);
+                WriteColour(style.Int(63, 7), style.TrueColour(421, out string filled), filled, true);
                 _data.Bit(style.Int(283) != 0);
                 int dataType = style.Int(90, 512);
                 int unitType = style.Int(91);
@@ -1901,7 +1948,7 @@ namespace GeometryHelper.Dwg
                 {
                     _data.BitShort(style.Int(274 + i, -2));
                     _data.Bit(style.Int(284 + i, 1) != 0);
-                    WriteColour(style.Int(64 + i), -1, null, true);
+                    WriteColour(style.Int(64 + i), style.TrueColour(422 + i, out string line), line, true);
                 }
 
                 if (R2007Plus)
@@ -2134,10 +2181,11 @@ namespace GeometryHelper.Dwg
             {
                 Height = style.Double(140),
                 Alignment = style.Int(170),
-                Colour = RawOf(style.Int(62)),
+                Colour = style.Raw(style.Int(62), 420, out string named),
                 TextStyle = textStyle,
             };
-            int fill = style.Int(63, 7);
+            format.ColourName = named;
+            int fill = style.Raw(style.Int(63, 7), 421, out string fillName);
             bool filled = style.Int(283) != 0;
             format.DataType = style.Int(90, 512);
             format.UnitType = style.Int(91);
@@ -2146,7 +2194,8 @@ namespace GeometryHelper.Dwg
             {
                 Type = 5,
                 HasData = true,
-                Background = filled ? RawOf(fill) : unchecked((int)0xC8000000),
+                Background = filled ? fill : unchecked((int)0xC8000000),
+                BackgroundName = filled ? fillName : null,
                 Format = format,
             };
 
@@ -2157,14 +2206,16 @@ namespace GeometryHelper.Dwg
                 int weight = style.Int(274 + i, -2);
                 bool shown = style.Int(284 + i, 1) != 0;
                 int colour = style.Int(64 + i);
+                int raw = style.Raw(colour, 422 + i, out string line);
 
-                if (weight != -2 || colour != 0 || !shown)
+                if (weight != -2 || raw != RawOf(0) || !shown)
                 {
                     row.Borders.Add(
                         new DwgCellBorder
                         {
                             Edge = 1 << i,
-                            Colour = RawOf(colour),
+                            Colour = raw,
+                            ColourName = line,
                             LineWeight = weight,
                             Invisible = shown ? 0 : 1,
                         }
@@ -2491,8 +2542,7 @@ namespace GeometryHelper.Dwg
             {
                 style.Overrides = g.Int(91);
                 style.Merge = g.Int(92);
-                int background = g.Int(62);
-                style.Background = background == 257 ? unchecked((int)0xC8000000) : RawOf(background);
+                style.Background = g.Raw(g.Int(62), 420, out style.BackgroundName);
                 style.Layout = g.Int(93);
                 Need(g, 300);
                 style.Format = ContentFormatOf(g);
@@ -2523,7 +2573,7 @@ namespace GeometryHelper.Dwg
                         Need(g, 1);
                         border.Overrides = g.Int(90);
                         border.Type = g.Int(91);
-                        border.Colour = RawOf(g.Int(62));
+                        border.Colour = g.Raw(g.Int(62), 420, out border.ColourName);
                         border.LineWeight = g.Int(92);
                         border.Linetype = g.Handle(340);
                         border.Invisible = g.Int(93);
@@ -2553,10 +2603,11 @@ namespace GeometryHelper.Dwg
                 Rotation = g.Double(40),
                 Scale = g.Double(140, 1.0),
                 Alignment = g.Int(94),
-                Colour = RawOf(g.Int(62)),
+                Colour = g.Raw(g.Int(62), 420, out string named),
                 TextStyle = g.Handle(340),
                 Height = g.Double(144),
             };
+            format.ColourName = named;
             Need(g, 309);
             return format;
         }

@@ -2374,7 +2374,7 @@ namespace GeometryHelper.Dxf
         {
             CellView cell = CellToEdit(row, col);
 
-            if (same(cell.Override(code, Layout.CellOverrides[code])))
+            if (same(cell.Override(code, Layout.CellOverrides[code])) && cell.WithColour(code) == null)
             {
                 return;
             }
@@ -2794,7 +2794,7 @@ namespace GeometryHelper.Dxf
 
                 for (int i = end - 1; i >= own; i--)
                 {
-                    if (TableOverrides.Contains(g.List[i].Key))
+                    if (TableOverrides.Contains(g.List[i].Key) || Layout.ColourOf(g.List[i].Key) != 0)
                     {
                         g.RemoveAt(i);
                     }
@@ -2936,7 +2936,7 @@ namespace GeometryHelper.Dxf
 
                 for (int i = ownTo - 1; i >= ownFrom; i--)
                 {
-                    if (TableOverrides.Contains(g.List[i].Key))
+                    if (TableOverrides.Contains(g.List[i].Key) || Layout.ColourOf(g.List[i].Key) != 0)
                     {
                         g.RemoveAt(i);
                     }

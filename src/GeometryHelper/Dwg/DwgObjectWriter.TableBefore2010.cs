@@ -309,7 +309,12 @@ namespace GeometryHelper.Dwg
                     if ((named & slot[0]) != 0)
                     {
                         // A line with no group of its showing is drawn.
-                        WriteFlagged((char)slot[2], FirstOf(own, slot[1], slot[2] == 'V' ? "1" : "0"));
+                        WriteFlagged(
+                            (char)slot[2],
+                            own,
+                            own.FindIndex(group => group.Key == slot[1]),
+                            slot[2] == 'V' ? "1" : "0"
+                        );
                     }
                 }
             }
@@ -321,9 +326,14 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        /// <summary>A value that a flag names, of the kind of the flag: <c>S</c> a bit short, <c>B</c> a bit, <c>C</c> a colour, <c>H</c> a text style, <c>D</c> a bit double.</summary>
-        private void WriteFlagged(char kind, string text)
+        /// <summary>
+        /// A value that a flag names, of the group at a place (below nought for none, <paramref name="otherwise"/>) and of the
+        /// kind of the flag: <c>S</c> a bit short, <c>B</c> a bit, <c>C</c> a colour, <c>H</c> a text style, <c>D</c> a bit double.
+        /// </summary>
+        private void WriteFlagged(char kind, List<KeyValuePair<int, string>> groups, int at, string otherwise = "0")
         {
+            string text = at < 0 ? otherwise : groups[at].Value;
+
             switch (kind)
             {
                 case 'S':
@@ -337,7 +347,9 @@ namespace GeometryHelper.Dwg
                     _data.BitShort(DwgRecord.Int(text) == 0 ? 1 : 0);
                     break;
                 case 'C':
-                    WriteColour(DwgRecord.Int(text), -1, null, true);
+                    string named = null;
+                    int rgb = at < 0 ? -1 : new Cursor(groups, at + 1).TrueColour(groups[at].Key + 358, out named);
+                    WriteColour(DwgRecord.Int(text), rgb, named, true);
                     break;
                 case 'H':
                     // DXF names the text style; a file read by this library names its handle.
@@ -419,29 +431,30 @@ namespace GeometryHelper.Dwg
         /// </summary>
         private void WriteTableOverrides(List<KeyValuePair<int, string>> own, int[] flags)
         {
-            var queues = new Dictionary<int, Queue<string>>();
+            // The places of the groups of each code, in order.
+            var queues = new Dictionary<int, Queue<int>>();
 
-            foreach (KeyValuePair<int, string> group in own)
+            for (int i = 0; i < own.Count; i++)
             {
-                if (!queues.TryGetValue(group.Key, out Queue<string> queue))
+                if (!queues.TryGetValue(own[i].Key, out Queue<int> queue))
                 {
-                    queues[group.Key] = queue = new Queue<string>();
+                    queues[own[i].Key] = queue = new Queue<int>();
                 }
 
-                queue.Enqueue(group.Value);
+                queue.Enqueue(i);
             }
 
-            string Next(int code) =>
-                queues.TryGetValue(code, out Queue<string> queue) && queue.Count > 0 ? queue.Dequeue() : "0";
+            int Next(int code) =>
+                queues.TryGetValue(code, out Queue<int> queue) && queue.Count > 0 ? queue.Dequeue() : -1;
 
-            // The values of the kinds of row a code names, by kind: in the groups the data's come first, in the file the title's.
-            string[] NextOfKinds(int code, int set, int first, int step)
+            // The places of the values of the kinds of row a code names, by kind: in the groups the data's come first, in the file the title's.
+            int?[] NextOfKinds(int code, int set, int first, int step)
             {
-                var values = new string[3];
+                var values = new int?[3];
 
                 foreach (int k in DxfTable.KindsInFile)
                 {
-                    values[k] = (set & (1 << (first + k * step))) != 0 ? Next(code) : null;
+                    values[k] = (set & (1 << (first + k * step))) != 0 ? Next(code) : (int?)null;
                 }
 
                 return values;
@@ -462,17 +475,17 @@ namespace GeometryHelper.Dwg
                     {
                         if ((flags[0] & slot[0]) != 0)
                         {
-                            WriteFlagged((char)slot[2], Next(slot[1]));
+                            WriteFlagged((char)slot[2], own, Next(slot[1]));
                         }
 
                         continue;
                     }
 
-                    foreach (string value in NextOfKinds(slot[1], flags[0], i + 1, 1))
+                    foreach (int? value in NextOfKinds(slot[1], flags[0], i + 1, 1))
                     {
                         if (value != null)
                         {
-                            WriteFlagged((char)slot[2], value);
+                            WriteFlagged((char)slot[2], own, value.Value);
                         }
                     }
 
@@ -493,7 +506,7 @@ namespace GeometryHelper.Dwg
                 }
 
                 _data.BitLong(set);
-                var values = new string[6][];
+                var values = new int?[6][];
 
                 for (int line = 0; line < 6; line++)
                 {
@@ -512,7 +525,8 @@ namespace GeometryHelper.Dwg
                             kind == 0 ? 'C'
                                 : kind == 2 ? 'V'
                                 : 'S',
-                            values[i % 6][i / 6]
+                            own,
+                            values[i % 6][i / 6].Value
                         );
                     }
                 }

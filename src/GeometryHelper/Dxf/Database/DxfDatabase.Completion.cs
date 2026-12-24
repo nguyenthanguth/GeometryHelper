@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
@@ -30,6 +32,27 @@ namespace GeometryHelper.Dxf
                 return completed.Completed(target) ?? whole;
             }
 
+            // A modeler object with no data is left out of a DXF: AutoCAD 2021 throws the file away with it. R12 has none.
+            List<KeyValuePair<string, string>> empty = forState ? null : File.ModelersWithoutData();
+
+            if (empty != null && empty.Count > 0)
+            {
+                var without = new DxfDatabase(DxfFile.Parse(File.ToText())) { FontSearchPath = FontSearchPath };
+                without.File.SetSkippedHandles(File.SkippedHandles);
+                without._seedAlone = _seedAlone;
+
+                foreach (KeyValuePair<string, string> modeler in empty)
+                {
+                    if (without.TryGetObject(modeler.Key, out DxfDBObject found))
+                    {
+                        found.Erase();
+                    }
+                }
+
+                GeometryHelperLog.Warn(ModelersSaid(empty));
+                return without.Completed(target) ?? without.File;
+            }
+
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
             bool needTables = effectiveTarget != DxfVersions.R12 && File.Supports(1021);
             bool mayNeedMlatt = effectiveTarget >= 1015 && effectiveTarget < 1032;
@@ -51,8 +74,16 @@ namespace GeometryHelper.Dxf
 
             bool needMlatt = mayNeedMlatt && File.HasEmbeddedMTextAttribute();
             List<string> applications = forState ? null : File.UnregisteredApplications();
+            bool oldStyles =
+                !forState
+                && effectiveTarget == 1015
+                && DxfVersions.Number(File.Version) == 1015
+                && File.HasTableColoursOfR2004();
 
-            if (!needTables && !needMlatt && applications == null)
+            // A step of an undo list is read by the library alone, which takes the blocks in any order.
+            DxfFile ordered = forState || needTables || needMlatt ? null : File.ConstraintBlocksFirst();
+
+            if (!needTables && !needMlatt && applications == null && ordered == null && !oldStyles)
             {
                 _completedAt = File.EditCount;
                 _completedTarget = forState ? -effectiveTarget : effectiveTarget;
@@ -60,7 +91,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            DxfFile made = needTables ? Complete() : null;
+            DxfFile made = needTables ? Complete() : ordered;
 
             if (needMlatt)
             {
@@ -77,6 +108,18 @@ namespace GeometryHelper.Dxf
                     out _
                 );
                 made = converted != null ? DxfFile.OpenText(converted, convertedLength) : DxfFile.Parse(convertedText);
+            }
+
+            // A DXF of R2000 has no true colours in its tables and their styles; the drawing keeps what a DWG it was read from holds.
+            if (oldStyles)
+            {
+                made = DxfVersionConverter.WithoutTableColoursOfR2004(made ?? File) ?? made;
+            }
+
+            // The blocks the constraints name are put first in what was made above, too.
+            if (!forState && (needTables || needMlatt))
+            {
+                made = (made ?? File).ConstraintBlocksFirst() ?? made;
             }
 
             // An application that extended data names and the table of applications lacks gets its record, as AutoCAD's AUDIT
@@ -327,6 +370,18 @@ namespace GeometryHelper.Dxf
                 rt.SetKept(data);
             }
         }
+
+        // What a save says of the modeler objects it leaves out, the types in order.
+        private static string ModelersSaid(List<KeyValuePair<string, string>> empty) =>
+            "Left out of the drawing, having no ACIS data: "
+            + string.Join(
+                ", ",
+                empty
+                    .GroupBy(e => e.Value)
+                    .OrderBy(g => g.Key, StringComparer.Ordinal)
+                    .Select(g => g.Key + " " + g.Count().ToString(CultureInfo.InvariantCulture))
+            )
+            + ".";
 
         /// <summary>The copy of the file with the content of its tables and styles made, as <see cref="Completed"/> describes it; null where there is nothing to make.</summary>
         private DxfFile Complete()

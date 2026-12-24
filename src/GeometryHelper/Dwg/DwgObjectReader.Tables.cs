@@ -571,7 +571,7 @@ namespace GeometryHelper.Dwg
                 _object.Add(282, lightingType);
                 _object.Add(141, brightness);
                 _object.Add(142, contrast);
-                AddColour(_object.Body, ambient, false, 63, 421);
+                AddColour(_object.Body, ambient, false, 63, 421, 431);
             }
         }
 
