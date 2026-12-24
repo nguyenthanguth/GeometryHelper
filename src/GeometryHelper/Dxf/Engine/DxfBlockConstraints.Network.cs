@@ -466,6 +466,17 @@ namespace GeometryHelper.Dxf
 
                 double[] p = Point(on[0].Links[0], x);
                 double[] q = Point(on[1].Links[0], x);
+
+                // Two points a value has brought to one place say no direction: the line keeps the one it had.
+                if (Length(p, q) <= Moved)
+                {
+                    q = new[]
+                    {
+                        p[0] + _start[shape.At + 2] - _start[shape.At],
+                        p[1] + _start[shape.At + 3] - _start[shape.At + 1],
+                    };
+                }
+
                 x[shape.At] = p[0];
                 x[shape.At + 1] = p[1];
                 x[shape.At + 2] = q[0];
@@ -681,7 +692,13 @@ namespace GeometryHelper.Dxf
 
                         if (!variable.Worked)
                         {
-                            groups[at + 2] = new KeyValuePair<int, string>(1, Written(values[variable.Name]));
+                            // A length kept past twelve digits as its geometry has it: AutoCAD 2021 works the text out, and
+                            // dropped a variable whose text stood 2.4E-10 off its line.
+                            double number = values[variable.Name];
+                            groups[at + 2] = new KeyValuePair<int, string>(
+                                1,
+                                Rounded(number) == number ? Written(number) : Numbers.Exact(number + 0.0)
+                            );
                         }
                     }
 
@@ -917,7 +934,7 @@ namespace GeometryHelper.Dxf
                     centre = new[] { 0.5 * (a.X + b.X) - dy * off, 0.5 * (a.Y + b.Y) + dx * off };
                     radius = chord * (1.0 + bulge * bulge) / (4.0 * Math.Abs(bulge));
 
-                    if (bulge < 0.0)
+                    if (bulge < 0.0 && !shape.Clockwise)
                     {
                         double[] swap = start;
                         start = end;

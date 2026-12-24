@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -22,12 +23,13 @@ namespace GeometryHelper.Dxf
             internal GeoPoint2 At; // a point's own place; a line's start, a circle's centre
             internal GeoPoint2 To; // a line's end
             internal double Radius;
+            internal bool Curved; // an arc segment of a polyline
 
             internal bool IsPoint => Type != DxfConstraintReference.Whole;
 
-            internal bool IsLine => !IsPoint && (Entity is DxfLine || Entity is DxfPolyline);
+            internal bool IsLine => !IsPoint && (Entity is DxfLine || Entity is DxfPolyline && !Curved);
 
-            internal bool IsRound => !IsPoint && (Entity is DxfArc || Entity is DxfCircle);
+            internal bool IsRound => !IsPoint && (Entity is DxfArc || Entity is DxfCircle || Curved);
         }
 
         /// <summary>What a constraint parameter to be written measures: the points it is put between and the value there.</summary>
@@ -69,6 +71,11 @@ namespace GeometryHelper.Dxf
                 if (round.Entity is DxfArc arc)
                 {
                     at = arc.StartAngle + DxfDynamicProperties.Normal(arc.EndAngle - arc.StartAngle) / 2.0;
+                }
+                else if (round.Curved)
+                {
+                    GeoArc2 curve = ((DxfPolyline)round.Entity).GetArcSegment2dAt(round.Segment);
+                    at = curve.StartAngle + curve.SweptAngle / 2.0;
                 }
 
                 var way = new GeoVector3(Math.Cos(at), Math.Sin(at), 0.0);
@@ -398,14 +405,19 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentOutOfRangeException(nameof(type));
             }
 
-            bool single =
-                type == DxfGeometricConstraintType.Horizontal
-                || type == DxfGeometricConstraintType.Vertical
-                || type == DxfGeometricConstraintType.Fix;
+            bool level = type == DxfGeometricConstraintType.Horizontal || type == DxfGeometricConstraintType.Vertical;
+            bool single = level || type == DxfGeometricConstraintType.Fix;
             Guard.Argument(
-                on.Count == (single ? 1 : 2),
+                on.Count == (single ? 1 : 2) || level && on.Count == 2,
                 nameof(on),
-                "A " + type + " constraint is put on " + (single ? "one." : "two.")
+                "A "
+                    + type
+                    + " constraint is put on "
+                    + (
+                        level ? "one line or two points."
+                        : single ? "one."
+                        : "two."
+                    )
             );
             var spots = new List<Spot>();
 
@@ -435,6 +447,13 @@ namespace GeometryHelper.Dxf
                     || spots[0].IsPoint && spots[1].IsPoint && spots[0].Type != spots[1].Type,
                 nameof(on),
                 "A constraint is put between two different things."
+            );
+
+            // AutoCAD 2021 takes a level of two points at one place out of the drawing: they give its line no direction.
+            Guard.Argument(
+                !level || spots.Count == 1 || Length(spots[0].At, spots[1].At) > Tolerance.Default.EqualPoint,
+                nameof(on),
+                "A " + type + " constraint is not put between two points at one place."
             );
 
             if (!Met(type, spots))
@@ -470,21 +489,71 @@ namespace GeometryHelper.Dxf
             }
 
             // Segments of one polyline are joined as they are tied in: a constraint that joins them again is not written twice.
+            DxfConstraintSheet.Node rule = null;
+
             if (!sheet.Ties(kind, nodes) && !(kind == "AcPointCoincidenceConstraint" && nodes[0] == nodes[1]))
             {
-                if (type == DxfGeometricConstraintType.Horizontal || type == DxfGeometricConstraintType.Vertical)
+                if (level)
                 {
-                    sheet.Level(nodes[0], type == DxfGeometricConstraintType.Vertical);
+                    var at = new[] { spots[0].At.X, spots[0].At.Y };
+                    rule = sheet.Level(type == DxfGeometricConstraintType.Vertical, at, nodes);
+                }
+                else if (type == DxfGeometricConstraintType.Fix && !spots[0].IsPoint)
+                {
+                    rule = sheet.Fix(nodes[0]);
                 }
                 else
                 {
-                    sheet.Constrain(kind, false, nodes);
+                    rule = sheet.Constrain(kind, false, nodes);
                 }
             }
 
             sheet.Save();
             Proxy(graph, block);
             graph.Write();
+
+            try
+            {
+                Settle(block);
+            }
+            catch (NotSupportedException e) when (rule != null)
+            {
+                sheet.RemoveConstraint(rule.Id);
+                throw new ArgumentException(
+                    "The block's geometry stands a hair off the "
+                        + type
+                        + " constraint and cannot be moved to it with the others the block holds: "
+                        + e.Message,
+                    nameof(on),
+                    e
+                );
+            }
+        }
+
+        /// <summary>
+        /// Moves the block's geometry the hair it stands off its constraints, the points and grips of the constraint parameters
+        /// with it: AutoCAD 2021 takes a constraint out of the drawing whose geometry stands 1E-9 off it.
+        /// </summary>
+        private static void Settle(DxfBlockTableRecord block)
+        {
+            DxfBlockConstraints constraints = DxfBlockConstraints.Of(block);
+            DxfBlockConstraints.Solution solution = constraints?.Settle();
+
+            if (solution == null)
+            {
+                return;
+            }
+
+            var own = block.ToDictionary(e => e.Handle, StringComparer.OrdinalIgnoreCase);
+            solution.Write(own, null);
+            solution.Write(own, own);
+            PlaceParameters(
+                block,
+                constraints,
+                solution,
+                Graph.Items(block).FindAll(n => ConstraintType(n.Value) != null)
+            );
+            constraints.Restate(own, new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase));
         }
 
         private static string Kind(DxfGeometricConstraintType type, List<Spot> on)
@@ -499,9 +568,9 @@ namespace GeometryHelper.Dxf
                         : b.IsPoint ? "AcPointCoincidenceConstraint"
                         : "AcPointCurveConstraint";
                 case DxfGeometricConstraintType.Horizontal:
-                    return a.IsLine ? "AcHorizontalConstraint" : null;
+                    return (b == null ? a.IsLine : a.IsPoint && b.IsPoint) ? "AcHorizontalConstraint" : null;
                 case DxfGeometricConstraintType.Vertical:
-                    return a.IsLine ? "AcVerticalConstraint" : null;
+                    return (b == null ? a.IsLine : a.IsPoint && b.IsPoint) ? "AcVerticalConstraint" : null;
                 case DxfGeometricConstraintType.Parallel:
                     return a.IsLine && b.IsLine ? "AcParallelConstraint" : null;
                 case DxfGeometricConstraintType.Perpendicular:
@@ -517,7 +586,7 @@ namespace GeometryHelper.Dxf
                 case DxfGeometricConstraintType.Concentric:
                     return a.IsRound && b.IsRound ? "AcConcentricConstraint" : null;
                 default:
-                    return a.IsPoint ? "AcFixedConstraint" : null;
+                    return a.IsPoint || a.IsLine || a.IsRound ? "AcFixedConstraint" : null;
             }
         }
 
@@ -534,9 +603,9 @@ namespace GeometryHelper.Dxf
                         : b.IsLine ? Math.Abs(Off(b, a.At)) <= near
                         : Math.Abs(Length(a.At, b.At) - b.Radius) <= near;
                 case DxfGeometricConstraintType.Horizontal:
-                    return Math.Abs(a.To.Y - a.At.Y) <= near;
+                    return Math.Abs((b == null ? a.To.Y : b.At.Y) - a.At.Y) <= near;
                 case DxfGeometricConstraintType.Vertical:
-                    return Math.Abs(a.To.X - a.At.X) <= near;
+                    return Math.Abs((b == null ? a.To.X : b.At.X) - a.At.X) <= near;
                 case DxfGeometricConstraintType.Parallel:
                     return Math.Abs(Off(a, b.At) - Off(a, b.To)) <= near;
                 case DxfGeometricConstraintType.Perpendicular:
@@ -668,26 +737,41 @@ namespace GeometryHelper.Dxf
 
                 if (reference.IsVertex)
                 {
-                    // A vertex is the start of the segment from it, or the end of the one to it where that is an arc or none.
+                    // A vertex is the start of the segment from it, or the end of the one to it where that one alone is
+                    // straight, or there is none from it.
                     int index = reference.SegmentIndex;
-                    bool ahead = index < count && Straight(polyline, index);
-                    spot.Segment =
-                        ahead ? index
-                        : index > 0 ? index - 1
+                    int behind =
+                        index > 0 ? index - 1
                         : polyline.Closed ? count - 1
                         : -1;
+                    bool ahead =
+                        index < count && (Straight(polyline, index) || behind < 0 || !Straight(polyline, behind));
+                    spot.Segment = ahead ? index : behind;
                     spot.Type = ahead ? DxfConstraintReference.Start : DxfConstraintReference.End;
                 }
 
                 Guard.Argument(
-                    spot.Segment >= 0 && spot.Segment < count && Straight(polyline, spot.Segment),
+                    spot.Segment >= 0 && spot.Segment < count,
                     argument,
-                    "A constraint is put on a straight segment of a polyline, or a vertex of one."
+                    "A constraint is put on a segment of a polyline, or a vertex of one."
                 );
                 DxfConstraintSheet.Ends(polyline, spot.Segment, out GeoPoint2 start, out GeoPoint2 end);
                 Guard.Argument(Length(start, end) > near, argument, "A segment of no length holds no constraint.");
                 spot.At = spot.Type == DxfConstraintReference.End ? end : start;
                 spot.To = end;
+
+                if (!Straight(polyline, spot.Segment))
+                {
+                    GeoArc2 curve = polyline.GetArcSegment2dAt(spot.Segment);
+                    spot.Curved = true;
+                    spot.Radius = curve.Radius;
+
+                    if (!spot.IsPoint)
+                    {
+                        spot.At = curve.Center;
+                    }
+                }
+
                 return spot;
             }
 
@@ -708,9 +792,12 @@ namespace GeometryHelper.Dxf
             if (entity is DxfArc arc)
             {
                 Flat(Math.Abs(arc.Center.Z) <= near && Upright(arc.Normal), argument);
+                double middle = arc.StartAngle + DxfDynamicProperties.Normal(arc.EndAngle - arc.StartAngle) / 2.0;
                 GeoPoint3 at =
                     spot.Type == DxfConstraintReference.Start ? arc.StartPoint
                     : spot.Type == DxfConstraintReference.End ? arc.EndPoint
+                    : spot.Type == DxfConstraintReference.Middle
+                        ? arc.Center + new GeoVector3(Math.Cos(middle), Math.Sin(middle), 0.0) * arc.Radius
                     : arc.Center;
                 spot.At = new GeoPoint2(at.X, at.Y);
                 spot.Radius = arc.Radius;

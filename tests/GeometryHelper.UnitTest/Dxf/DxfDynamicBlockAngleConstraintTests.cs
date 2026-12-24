@@ -521,6 +521,49 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void A_line_held_horizontal_or_vertical_is_left_exactly_so_by_a_value()
+        {
+            // AutoCAD 2021 keeps no Horizontal whose line runs 1.4E-12 off its way: its audit takes the constraint out.
+            foreach (bool vertical in new[] { false, true })
+            {
+                GeoPoint3 P(double x, double y) => vertical ? At(-y, x) : At(x, y);
+                DxfDatabase db = Drawing(out DxfBlockTableRecord block);
+                DxfLine L(double x, double y, double toX, double toY)
+                {
+                    var line = new DxfLine(P(x, y), P(toX, toY));
+                    block.AppendEntity(line);
+                    return line;
+                }
+
+                DxfLine bottom = L(0, 0, 142, 0);
+                DxfLine right = L(142, 0, 191, 73);
+                DxfLine top = L(-39, 86, 191, 73);
+                DxfLine left = L(0, 0, -39, 86);
+                Hold(block, DxfGeometricConstraintType.Coincident, End(bottom), Start(right));
+                Hold(block, DxfGeometricConstraintType.Coincident, End(right), End(top));
+                Hold(block, DxfGeometricConstraintType.Coincident, Start(top), End(left));
+                Hold(block, DxfGeometricConstraintType.Coincident, Start(left), Start(bottom));
+                Hold(block, DxfGeometricConstraintType.Fix, Start(bottom));
+                Hold(
+                    block,
+                    vertical ? DxfGeometricConstraintType.Vertical : DxfGeometricConstraintType.Horizontal,
+                    DxfConstraintReference.Object(bottom)
+                );
+                block.AddAlignedConstraintParameter("L0", string.Empty, End(bottom), Start(bottom), -20);
+                block.AddAlignedConstraintParameter("L2", string.Empty, End(top), Start(top), -20);
+                Angle(block, "A2", Start(top), End(top), Start(left));
+                Angle(block, "A3", Start(left), End(left), End(bottom));
+                DxfBlockReference reference = Insert(db);
+
+                Set(reference, "A2", 4.5204027626653129);
+
+                DxfLine drawn = reference.BlockTableRecord.OfType<DxfLine>().First();
+                double off = vertical ? drawn.EndPoint.X - drawn.StartPoint.X : drawn.EndPoint.Y - drawn.StartPoint.Y;
+                Assert.Equal(0.0, off);
+            }
+        }
+
+        [Fact]
         public void A_point_a_broken_group_puts_on_itself_is_refused_and_not_followed_for_ever()
         {
             DxfDatabase db = Drawing(out DxfBlockTableRecord block, "AC1024");

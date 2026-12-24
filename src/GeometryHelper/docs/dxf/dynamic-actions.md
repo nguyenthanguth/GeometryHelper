@@ -288,7 +288,7 @@ AutoCAD 2021 works the grip edits of a polar parameter out one after the other, 
 
 ### The Origin set
 
-`Origin` of a linear, an XY or a polar parameter is set to a point in the coordinates of the file (`GeoPoint3`), as AutoCAD 2021 sets it (probe GhDb4a): the point is taken into the block's coordinates, and the parameter's base point and its end point move together to it, the distances and the angle kept. A pointer at (1 000, 500) whose `Origin` is set to (1 030, 520, 0) reads (30, 20, 0), keeps Length 100 and Angle 0 and leaves its lines where they were, the polar stretch measuring the end point from the base point; a panel 100 wide from (0, 100) whose `Origin` is set to (30, 120) runs from (30, 120) to (130, 120) and the edges its stretches hold move by (30, 20), off the line too, so that a linear parameter's base point may stand beside its line. On an INSERT turned a quarter turn at the scale 2 the same point reads (10, -15, 0). The `Origin` of a rotation or a constraint parameter is read only (`InvalidOperationException`). Edits after it work from where the base point went: the end grip to block point (80, 60) after `Origin` (30, 20) leaves Length 64.03 and the first line from (19.07, -14.36) to (69.07, 25.64).
+`Origin` of a linear, an XY or a polar parameter is set to a point in the coordinates of the file (`GeoPoint3`), as AutoCAD 2021 sets it (probe GhDb4a): the point is taken into the block's coordinates, and the parameter's base point and its end point move together to it, the distances and the angle kept. A pointer at (1 000, 500) whose `Origin` is set to (1 030, 520, 0) reads (30, 20, 0), keeps Length 100 and Angle 0 and leaves its lines where they were, the polar stretch measuring the end point from the base point; a panel 100 wide from (0, 100) whose `Origin` is set to (30, 120) runs from (30, 120) to (130, 120) and the edges its stretches hold move by (30, 20), off the line too, so that a linear parameter's base point may stand beside its line. On an INSERT turned a quarter turn at the scale 2 the same point reads (10, -15, 0). The `Origin` of a rotation or a constraint parameter is read only (`InvalidOperationException`); that of a parameter with no grip at its base point reads read only and is set all the same, as AutoCAD 2021's was (check df4b). Edits after it work from where the base point went: the end grip to block point (80, 60) after `Origin` (30, 20) leaves Length 64.03 and the first line from (19.07, -14.36) to (69.07, 25.64).
 
 ### The history of grip edits
 
@@ -320,9 +320,10 @@ high, to (485, 150), 7.5 high, as AutoCAD 2021 scaled the library's (check D30).
 action only an attribute locked so, and every one an action holds in AutoCAD's Dynamic Blocks samples is; AutoCAD 2021
 left an unlocked one of the library's move, scale and rotate where it was, and moved one a stretch held in the anonymous
 block but not its ATTRIB, and the library works such a block of another writer out the same way (check D30). Still
-refused, with NotSupportedException and nothing written: a move carrying a parameter other than a linear one, or its own,
-or a parameter that chains its actions or that a scale or an array follows; a move holding a grip of a parameter it does
-not carry; a stretch, a scale, a rotate or an array holding other parameters; an attribute definition in a polar
+refused, with NotSupportedException and nothing written: a move carrying a parameter other than a linear one, a flip, a
+point or the base point, or its own, or a parameter that chains its actions or that a scale or an array follows; a move holding a grip of a parameter it does
+not carry; a scale, a rotate or an array holding other parameters, and a stretch holding them otherwise than the
+[limits](rules.md#what-the-model-does-not-do) say; an attribute definition in a polar
 stretch, a flip or an array; and attribute definitions of one tag that the actions change apart, where the INSERT has an
 ATTRIB of that tag. A block of three linear
 parameters, a point parameter, six stretches and five moves of these kinds, drawn in AutoCAD, is set this way, its
@@ -334,7 +335,10 @@ it (check D26); AutoCAD's sets continued on the library's INSERTs drew the same.
 
 A move may also carry a flip parameter, its reflection line going with the move, as in the door of AutoCAD's sample
 palettes: the line moves with the Width, and the flip mirrors about it where it stands. A flip that holds the move carrying
-its own line is refused (check df4).
+its own line is refused (check df4). So is a Width set while the flip is on, unless the flip mirrors the block's base
+point, and any set after one AutoCAD made so: AutoCAD 2021 goes by the order the values were set in, and drew a line from
+150 to 170 where the values alone give 50 to 70 (check df4b). Flip back first, or reset the INSERT where its history has
+such a set.
 
 Where a flip mirrors the block's base point parameter, AutoCAD 2021 keeps the image of the block's origin at the INSERT,
 wherever in the block the parameter stands, and so does the library: setting the flip moves the INSERT's position and

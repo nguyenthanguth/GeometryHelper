@@ -53,6 +53,9 @@ the next paragraph says. AutoCAD 2021 read the same row, user parameters and con
 INSERT of its thirteen sample drawings. AutoCAD 2021 left the constraints of its Hex Head Bolt as they were when a row set
 DIA from 10 to 6, though it solved them at DIA 6 set alone (check D27); the library solves them at the row.
 
+A column of a linear, XY, polar, point, rotation or flip parameter with no action of its own reads read only, as AutoCAD
+2021 reads it, and is set all the same, as AutoCAD's .NET setter set it (check df4b).
+
 ## Changing and removing a table
 
 The block's `BlockPropertiesTable` also gives the `Description` and the `Columns`, each saying what it sets
@@ -118,8 +121,8 @@ real 2; a variable named pi reads as pi; and what AutoCAD would not work out, as
 or random, which it draws anew each time, is refused), and
 the lines, arcs, circles, polyline edges and construction lines the constraints hold moved from the block's own by Newton's
 method, each step the least that meets them, before any action works on what they give. The constraints read are those of
-AutoCAD's samples: coincident points, a point on a curve, parallel, perpendicular, horizontal and vertical (to a datum line), colinear,
-tangent, a middle, a centre, concentric, fixed, equal lengths and radii, a distance along x or y or straight (of an aligned
+AutoCAD's samples: coincident points, a point on a curve, parallel, perpendicular, horizontal and vertical (of a line or between two points, to a datum line), colinear,
+tangent, a middle of a line or an arc, a centre, concentric, fixed (a point, or a line, an arc or a circle as a whole), equal lengths and radii, a distance along x or y or straight (of an aligned
 parameter, which keeps its base point and, where nothing else gives one, its direction), an angle of two lines or of three
 points and a radius. Geometry the constraints leave free keeps the base point of each parameter set where it is along its
 distance, as AutoCAD kept the left side of its Door Elevation, fixed nowhere, at a new Width where the least change moves
@@ -156,15 +159,26 @@ set on a new INSERT at once but its geometry only when the next property is set;
 
 `AddHorizontalConstraintParameter`, `AddVerticalConstraintParameter` and `AddAlignedConstraintParameter` of a
 [`DxfBlockTableRecord`](xref:GeometryHelper.Dxf.DxfBlockTableRecord) write a constraint parameter as AutoCAD's
-BCPARAMETER does, between two points of the block's lines, arcs, circles and straight polyline segments
+BCPARAMETER does, between two points of the block's lines, arcs, circles and polyline segments, straight or arcs
 ([`DxfConstraintReference`](xref:GeometryHelper.Dxf.DxfConstraintReference)), with no grip, one or two, and a value set
 or none. `AddGeometricConstraint` puts the constraints that keep the rest of the shape, and is written only where the
-block's geometry meets it already.
+block's geometry meets it within the point tolerance. Geometry that stands off it by less is moved onto it, the least that
+meets all the constraints: AutoCAD 2021 takes a constraint of any kind out of the drawing as it reads it where the geometry
+stands 1E-9 off, a tangent circle or a coincident end as well as a level line.
 
 Constrain the shape whole. A Width alone on a rectangle whose sides are not made level and upright does not say what
 becomes of the other corners: AutoCAD 2021 then moved either side of the shape, by no rule found, at 348 values of random outlines
 constrained in part, so the library refuses the value and names the line nothing holds. In 600 values of outlines
 constrained whole it gave AutoCAD's own geometry to 1E-6 in 577, and refused the rest: values AutoCAD did not meet itself.
+
+What hangs on a point or a line that moves is carried whole where it is taken across the constraint between them: a circle
+at (120, 40), its centre level with the end of a line from (0, 0) to (30, 40), goes to (150, 80) with the end at (60, 80),
+not to (120, 80), as AutoCAD 2021 drew it, and so do a line the end lies on, a line collinear with one that moves and a
+circle tangent to it. Where a distance alone ties the circle, or the end moves along the level, AutoCAD carried it in some
+blocks and left it in others, and the library refuses the value unless the moving point is the end of a line that is
+stretched along the level, where AutoCAD left it each time. Blocks constrained in part may still come out otherwise than
+AutoCAD draws them: of 1,136 values set on random blocks with levels between points, fixed objects and polyline arcs, 345
+came out as AutoCAD's, 745 were refused and 46 were drawn otherwise. Constrain the shape whole.
 
 ```csharp
 {
@@ -189,8 +203,14 @@ constrained whole it gave AutoCAD's own geometry to 1E-6 in 577, and refused the
 Width 150 and Height 80 set on an INSERT of it give the rectangle 150 by 80, in AutoCAD 2021 and in the library alike, in
 DXF and DWG of R2010, R2013 and R2018.
 
+Horizontal and Vertical take one line or two points (`EndOf(left)` and `EndOf(right)`), as AutoCAD's 2Points does. Fix
+takes a point, or a line, an arc, a circle or a polyline segment as a whole. A line fixed as a whole stays on its straight
+line while its ends may slide along it, and an arc or a circle keeps its centre and radius while an arc's ends may slide
+round it: a fixed line from (0, 0) to (100, 0) takes a length of 120, and a fixed quarter arc of radius 50 a chord of 80,
+its end then at (-14, 48), as AutoCAD 2021 drew both. `MiddleOf` takes a line or an arc.
+
 `AddRadialConstraintParameter` and `AddDiametricConstraintParameter` are put on an arc or a circle itself
-(`DxfConstraintReference.Object`), `AddAngularConstraintParameter` on three points: the vertex, the point the angle is
+(`DxfConstraintReference.Object`, or `Segment` of an arc of a polyline), `AddAngularConstraintParameter` on three points: the vertex, the point the angle is
 measured from and the point it is measured to, anticlockwise. On lines from (0, 0) to (100, 0) and to (70, 70), their
 starts Coincident, the angle set to pi / 2 turns the second line to (0, 98.99), its length kept; a diameter of 60 set on
 a circle of radius 20 draws it with radius 30 about its centre. AutoCAD 2021 drew each as the library does, with no
@@ -207,11 +227,21 @@ and its arm is the one that stands.
 
 Refused, nothing written: a name taken or not a variable's name, a point or line
 of another block or off the block's xy plane, a distance the constraints fix already (AutoCAD calls it over-constraining),
-a geometric constraint the geometry does not meet or holds already, and a symmetric one. Redundancy among geometric
+a geometric constraint the geometry does not meet or holds already, or that the others hold it a hair away from, a level
+between two points at one place, which AutoCAD takes out, and a symmetric one. Redundancy among geometric
 constraints alone is not checked. A polyline a constraint is put on is given vertex identifiers, by which AutoCAD names
 its vertices. Taken out in the block's editing, a constraint parameter takes its variable and dimensional constraint with
 it and leaves the geometric constraints. An entity erased takes the constraints on it out of the solution: the other
-parameters are set as before, and one that measured it is refused.
+parameters are set as before, and one that measured it is refused. The INSERTs placed before a constraint parameter is
+taken out are made anew from the block as it is then, their other values kept, as AutoCAD 2021 updates them: of Width 130
+and Height 70, once Height is out, Width 130 and the block's own height. A value that cannot be given again is the
+block's own and is logged as a warning; an INSERT scaled unlike along its axes, no dynamic block's, stays as it is drawn.
+
+What the library writes meets the constraints to the last digit: a line held Horizontal or Vertical is exactly level or
+upright, two ends a Coincident joins are one point, and each variable is the length its geometry has. AutoCAD 2021 takes
+out what stands 1E-10 off. Where AutoCAD itself is given a value it cannot meet, on an INSERT of these blocks as of its
+own Hex Head Bolt sample, it takes the value, moves nothing and reports audit errors until the drawing is opened again;
+the library refuses such a value.
 
 An entity moved, or a polyline given or losing a vertex, after it was constrained is refused when a value is set, as its
 constraints hold it where it was: take its parameters out, or draw it before it is constrained. So is an action (a

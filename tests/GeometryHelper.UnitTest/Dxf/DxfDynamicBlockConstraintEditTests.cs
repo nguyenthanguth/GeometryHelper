@@ -171,6 +171,123 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void A_length_no_value_changes_is_held_to_the_last_digit()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(block);
+            var bottom = new DxfLine(new GeoPoint3(99, 0, 0), new GeoPoint3(0, 0, 0));
+            var right = new DxfLine(new GeoPoint3(155, 84, 0), new GeoPoint3(99, 0, 0));
+            var slope = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(155, 84, 0));
+
+            foreach (DxfLine line in new[] { bottom, right, slope })
+            {
+                block.AppendEntity(line);
+            }
+
+            void Hold(DxfGeometricConstraintType type, params DxfConstraintReference[] on) =>
+                block.AddGeometricConstraint(type, on);
+            Hold(
+                DxfGeometricConstraintType.Coincident,
+                DxfConstraintReference.StartOf(bottom),
+                DxfConstraintReference.EndOf(right)
+            );
+            Hold(
+                DxfGeometricConstraintType.Coincident,
+                DxfConstraintReference.StartOf(right),
+                DxfConstraintReference.EndOf(slope)
+            );
+            Hold(
+                DxfGeometricConstraintType.Coincident,
+                DxfConstraintReference.StartOf(slope),
+                DxfConstraintReference.EndOf(bottom)
+            );
+            Hold(DxfGeometricConstraintType.Fix, DxfConstraintReference.EndOf(bottom));
+            Hold(DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Object(bottom));
+
+            foreach (DxfLine line in new[] { bottom, slope })
+            {
+                block.AddAlignedConstraintParameter(
+                    line == bottom ? "A" : "S",
+                    string.Empty,
+                    DxfConstraintReference.EndOf(line),
+                    DxfConstraintReference.StartOf(line),
+                    -20
+                );
+            }
+
+            DxfBlockReference reference = Insert(db, "B");
+
+            foreach (double to in new[] { 130.0, 121.0 })
+            {
+                reference.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "A").Value = to;
+            }
+
+            // S is not set: taken at twelve digits, 4.8E-10 off the line, its variable was dropped by AutoCAD 2021.
+            DxfLine[] drawnLines = reference.BlockTableRecord.OfType<DxfLine>().ToArray();
+
+            // The corners meet exactly: 1E-10 apart, AutoCAD 2021 took the coincidence out.
+            for (int i = 0; i < 3; i++)
+            {
+                Assert.InRange(drawnLines[(i + 1) % 3].EndPoint.DistanceTo(drawnLines[i].StartPoint), 0.0, 1E-11);
+            }
+
+            DxfLine drawn = drawnLines[2];
+            double length = Math.Sqrt((155.0 * 155.0) + (84.0 * 84.0));
+            Assert.InRange(drawn.StartPoint.DistanceTo(drawn.EndPoint) - length, -1E-8, 1E-8);
+            var text = new MemoryStream();
+            db.Save(text);
+            string[] saved = System
+                .Text.Encoding.UTF8.GetString(text.ToArray())
+                .Split('\n')
+                .Select(l => l.Trim())
+                .ToArray();
+            // The last variable named S is the representation's own.
+            int named = Enumerable
+                .Range(1, saved.Length - 1)
+                .Last(i => saved[i] == "S" && saved[i - 1] == "1" && saved[i - 4] == "AcDbAssocVariable");
+            int value = Array.IndexOf(saved, "40", named);
+            double kept = double.Parse(saved[value + 1], CultureInfo.InvariantCulture);
+            Assert.InRange(kept - drawn.StartPoint.DistanceTo(drawn.EndPoint), -1E-11, 1E-11);
+            double worked = double.Parse(saved[named + 2], CultureInfo.InvariantCulture);
+            Assert.InRange(worked - drawn.StartPoint.DistanceTo(drawn.EndPoint), -1E-11, 1E-11);
+        }
+
+        [Fact]
+        public void A_parameter_renamed_leaves_the_other_values_as_they_are_to_the_last_digit()
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(block);
+            var first = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            var second = new DxfLine(new GeoPoint3(172, 68, 0), new GeoPoint3(-23, 93, 0));
+            block.AppendEntity(first);
+            block.AppendEntity(second);
+
+            foreach (DxfLine line in new[] { first, second })
+            {
+                block.AddGeometricConstraint(DxfGeometricConstraintType.Fix, DxfConstraintReference.StartOf(line));
+                block.AddAlignedConstraintParameter(
+                    line == first ? "A" : "L",
+                    string.Empty,
+                    DxfConstraintReference.StartOf(line),
+                    DxfConstraintReference.EndOf(line),
+                    -20
+                );
+            }
+
+            DxfBlockConstraintParameter renamed = Parameter(block, "A");
+
+            block.SetConstraintParameter(renamed, "Short", "changed", renamed.Expression, null, renamed.Grips);
+
+            // 196.596032513375: written again to the twelve digits of an expression, it stood 3.8E-10 off its line, and
+            // AutoCAD 2021 dropped the variable and its dependencies from a DXF without a word, and found them in a DWG.
+            double length = Math.Sqrt((195.0 * 195.0) + (25.0 * 25.0));
+            string kept = Parameter(block, "L").Expression;
+            Assert.InRange(double.Parse(kept, CultureInfo.InvariantCulture) - length, -1E-11, 1E-11);
+        }
+
+        [Fact]
         public void A_width_set_on_an_insert_takes_a_height_that_follows_it()
         {
             var db = new DxfDatabase("AC1032");

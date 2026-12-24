@@ -579,7 +579,8 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(750.0, Real(saved), Close);
             Assert.Equal(DxfDynamicBlockReferencePropertyUnitsType.Distance, saved.UnitsType);
             Assert.Equal(1, saved.PropertyTypeCode);
-            Assert.False(saved.ReadOnly);
+            // No action follows it, and AutoCAD 2021 reads such a parameter read only (check df4b).
+            Assert.True(saved.ReadOnly);
             Assert.Equal("Width of the panel", saved.Description);
             Assert.Empty(saved.GetAllowedValues());
 
