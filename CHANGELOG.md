@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfUnknownEntity.GetWireframe(isolines, tolerance)` gives the wires AutoCAD 2021 draws a 3DSOLID, a BODY, a surface or a REGION by in its 2D Wireframe style: its edges, each once, and the isolines of its curved faces cut to them, as lines, circles, arcs, ellipses and splines, with the box of the faces (a sphere of radius 15 fills 30 each way) and, by name and count, what of the data is not read. A box 30 by 20 by 10 has 12 edges; a cylinder 2 circles and, at ISOLINES 4, four lines.
+
 **NEW.** Constraint parameters of a dynamic block are written, not only read: `AddHorizontalConstraintParameter`, `AddVerticalConstraintParameter` and `AddAlignedConstraintParameter`, between points of lines, arcs, circles and polylines (`DxfConstraintReference`), with 0, 1 or 2 grips and a value set, and `AddGeometricConstraint` (coincident, horizontal, vertical, parallel, perpendicular, collinear, equal, tangent, concentric, fix) for the shape they keep. AutoCAD 2021 opened the blocks with no audit error and set them as the library does, in DXF and DWG of R2010, R2013 and R2018.
 
 **NEW.** A block's constraint parameters and geometric constraints are listed (`ConstraintParameters`, `GeometricConstraints`), changed (`SetConstraintParameter`) and removed (`RemoveConstraintParameter`, `RemoveGeometricConstraint`); user parameters are listed, added, changed and removed (`UserParameters`, `AddUserParameter`, `SetUserParameter`, `RemoveUserParameter`), of a distance, an area, a volume, a real, an angle or a text, and a value may be an expression as `Width*0.5`, which an INSERT keeps read only and follows. One that read a parameter taken out keeps the value it had.
