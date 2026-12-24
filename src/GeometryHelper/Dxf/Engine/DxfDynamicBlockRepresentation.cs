@@ -43,6 +43,7 @@ namespace GeometryHelper.Dxf
         private static readonly string[] HorizontalKey = { "105960582", "676247459" };
         private static readonly string[] VerticalKey = { "758938381", "1206874891" };
         private static readonly string[] RadialKey = { "517989848", "1481701003" };
+        private static readonly string[] AlignedKey = { "82586766", "1667780381" };
 
         // A tolerance of nought: two transformations agree only to the bit.
         private static readonly Tolerance Exactly = new Tolerance(0.0, 0.0);
@@ -3503,6 +3504,7 @@ namespace GeometryHelper.Dxf
                         case "BLOCKHORIZONTALCONSTRAINTPARAMETER":
                         case "BLOCKVERTICALCONSTRAINTPARAMETER":
                         case "BLOCKRADIALCONSTRAINTPARAMETER":
+                        case "BLOCKALIGNEDCONSTRAINTPARAMETER":
                             block.Parameters.Add(Dimensional.Of(node.Type, groups, id, dynamic.Name));
                             break;
                         case "BLOCKSTRETCHACTION":
@@ -3559,7 +3561,7 @@ namespace GeometryHelper.Dxf
                                     + dynamic.Name
                                     + " holds a "
                                     + node.Type
-                                    + ", which the library does not work out: it works out linear, XY, polar, point, rotation, flip, visibility and lookup parameters with stretch, polar stretch, move, scale, rotate, flip, array and lookup actions, alignment and base point parameters, horizontal, vertical and radial constraint parameters, and a block properties table with the user parameters it makes."
+                                    + ", which the library does not work out: it works out linear, XY, polar, point, rotation, flip, visibility and lookup parameters with stretch, polar stretch, move, scale, rotate, flip, array and lookup actions, alignment and base point parameters, horizontal, vertical, aligned and radial constraint parameters, and a block properties table with the user parameters it makes."
                             );
                     }
 
@@ -4204,11 +4206,12 @@ namespace GeometryHelper.Dxf
                 bool radial = type == "BLOCKRADIALCONSTRAINTPARAMETER";
                 dimensional._key =
                     radial ? RadialKey
+                    : type == "BLOCKALIGNEDCONSTRAINTPARAMETER" ? AlignedKey
                     : type == "BLOCKHORIZONTALCONSTRAINTPARAMETER" ? HorizontalKey
                     : VerticalKey;
                 dimensional.Own = new[]
                 {
-                    radial ? from.DistanceTo(to)
+                    radial || type == "BLOCKALIGNEDCONSTRAINTPARAMETER" ? from.DistanceTo(to)
                     : type == "BLOCKHORIZONTALCONSTRAINTPARAMETER" ? Math.Abs(to.X - from.X)
                     : Math.Abs(to.Y - from.Y),
                 };

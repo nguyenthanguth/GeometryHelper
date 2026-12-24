@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** Constraint parameters of a dynamic block are written, not only read: `AddHorizontalConstraintParameter`, `AddVerticalConstraintParameter` and `AddAlignedConstraintParameter`, between points of lines, arcs, circles and polylines (`DxfConstraintReference`), with 0, 1 or 2 grips and a value set, and `AddGeometricConstraint` (coincident, horizontal, vertical, parallel, perpendicular, collinear, equal, tangent, concentric, fix) for the shape they keep. AutoCAD 2021 opened the blocks with no audit error and set them as the library does, in DXF and DWG of R2010, R2013 and R2018.
+
+**NEW.** An aligned constraint parameter is set, and vertical and concentric constraints are worked out. A block table is given no grip or one.
+
+**FIXED.** A dimensional constraint measured straight from point to point, as AutoCAD writes an aligned one, is read from a DWG and converted between versions; the constraint group holding one was lost from a DWG read. An aligned constraint parameter is written to a DWG.
+
 **NEW.** A block properties table is read, changed, audited and removed as AutoCAD's BTABLE does. `DxfBlockPropertiesTable` gives its `Description` and its `Columns` (`Kind`, `Name`, `Handle`, `UnmatchedValue`), `SetBlockPropertiesTable` changes its name, description, must match, columns and rows (a constraint parameter's column kept as it is, a table given back as read leaving the file byte for byte), `AuditBlockPropertiesTable` lists the faults with their rows and columns, and `RemoveBlockPropertiesTable` removes it with its grip. New columns of a point parameter's x and y: `DxfBlockPropertiesTableColumn.X` and `Y`.
 
 **FIXED.** A visibility state renamed is renamed in the rows of the block properties table too. The rows kept the old name, and AutoCAD 2021 took the property of the table off every INSERT once a row was set.

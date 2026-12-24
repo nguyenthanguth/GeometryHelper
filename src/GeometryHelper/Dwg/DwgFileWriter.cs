@@ -955,6 +955,7 @@ namespace GeometryHelper.Dwg
                     return !PointersAreWritten(record, 360, "AcDbAssocAction") || !IsWritten(record.Owner);
                 case "BLOCKHORIZONTALCONSTRAINTPARAMETER":
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
+                case "BLOCKALIGNEDCONSTRAINTPARAMETER":
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
                     return !PointersAreWritten(record, 330, "AcDbBlockConstraintParameter", true);
                 case "BLOCKUSERPARAMETER":

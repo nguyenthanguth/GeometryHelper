@@ -195,6 +195,18 @@ namespace GeometryHelper.Dxf
 
                 foreach (int code in DxfConstraintNodes.FieldCodes(node.Kind, true))
                 {
+                    if (
+                        DxfConstraintNodes.Ends(
+                            node.Kind,
+                            code,
+                            node.Fields.Count > 0 ? node.Fields[node.Fields.Count - 1].Code : 0,
+                            node.Fields.Count > 0 ? node.Fields[node.Fields.Count - 1].Value : null
+                        )
+                    )
+                    {
+                        break;
+                    }
+
                     if (at >= groups.Count || groups[at].Code != code)
                     {
                         return null;
@@ -678,6 +690,18 @@ namespace GeometryHelper.Dxf
 
                 foreach (int code in DxfConstraintNodes.FieldCodes(kind, false))
                 {
+                    if (
+                        DxfConstraintNodes.Ends(
+                            kind,
+                            code,
+                            node.Fields.Count > 0 ? node.Fields[node.Fields.Count - 1].Code : 0,
+                            node.Fields.Count > 0 ? node.Fields[node.Fields.Count - 1].Value : null
+                        )
+                    )
+                    {
+                        break;
+                    }
+
                     if (at >= groups.Count || groups[at].Code != code)
                     {
                         return null;

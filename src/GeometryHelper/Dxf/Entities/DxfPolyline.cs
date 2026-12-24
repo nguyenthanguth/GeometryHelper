@@ -1430,6 +1430,58 @@ namespace GeometryHelper.Dxf
             return Vertices();
         }
 
+        /// <summary>The identifiers (91) of the vertices, by which a constraint names them; nought for a vertex with none.</summary>
+        internal int[] VertexIds()
+        {
+            List<List<KeyValuePair<int, string>>> vertices = Read();
+            var ids = new int[vertices.Count];
+
+            for (int i = 0; i < ids.Length; i++)
+            {
+                int.TryParse(Text(vertices[i], 91), NumberStyles.Integer, CultureInfo.InvariantCulture, out ids[i]);
+            }
+
+            return ids;
+        }
+
+        /// <summary>
+        /// The identifiers of the vertices, each vertex that has none, or another's, given one above the highest, as AutoCAD
+        /// numbers the vertices of a polyline a constraint is put on.
+        /// </summary>
+        internal int[] IdentifyVertices()
+        {
+            int[] ids = VertexIds();
+            int last = 0;
+            Array.ForEach(ids, id => last = Math.Max(last, id));
+            var taken = new HashSet<int>();
+            List<List<KeyValuePair<int, string>>> vertices = null;
+
+            for (int i = 0; i < ids.Length; i++)
+            {
+                if (ids[i] > 0 && taken.Add(ids[i]))
+                {
+                    continue;
+                }
+
+                ids[i] = ++last;
+                taken.Add(ids[i]);
+                vertices = vertices ?? Vertices();
+                vertices[i].RemoveAll(g => g.Key == 91);
+                vertices[i]
+                    .Insert(
+                        Math.Min(2, vertices[i].Count),
+                        new KeyValuePair<int, string>(91, ids[i].ToString(CultureInfo.InvariantCulture))
+                    );
+            }
+
+            if (vertices != null)
+            {
+                Write(vertices);
+            }
+
+            return ids;
+        }
+
         /// <summary>
         /// Writes the vertices of the editing's model, the groups of a vertex as they were (<paramref name="was"/>, by index)
         /// where a number is the same to the bit, and the polyline closed or not, in one writing of the record and its count.

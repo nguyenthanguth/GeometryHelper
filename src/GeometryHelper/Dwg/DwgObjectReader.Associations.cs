@@ -447,9 +447,11 @@ namespace GeometryHelper.Dwg
                     {
                         _object.Add(340, H());
                         _object.Add(340, H());
-                        _object.Add(280, _data.RawChar());
+                        var directed = _data.RawChar();
+                        _object.Add(280, directed);
 
-                        if (kind == "AcDistanceConstraint")
+                        // A distance measured from point to point (0), an aligned one, has no direction.
+                        if (kind == "AcDistanceConstraint" && directed != 0)
                         {
                             _object.AddPoint(10, _data.Point3());
                         }

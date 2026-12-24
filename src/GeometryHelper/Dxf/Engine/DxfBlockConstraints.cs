@@ -496,6 +496,7 @@ namespace GeometryHelper.Dxf
                     ok = Is(a, Kind.Line) && Is(b, Kind.Line);
                     break;
                 case "AcHorizontalConstraint":
+                case "AcVerticalConstraint":
                     rule.Datum =
                         rule.Rest.Count > 3
                         && Whole(rule.Rest[3], out int datum)
@@ -508,6 +509,7 @@ namespace GeometryHelper.Dxf
                     ok = rule.Links.Count == 1 && Is(a, Kind.Line) && Is(rule.Datum, Kind.Datum);
                     break;
                 case "AcEqualRadiusConstraint":
+                case "AcConcentricConstraint":
                     ok = (Is(a, Kind.Arc) || Is(a, Kind.Circle)) && (Is(b, Kind.Arc) || Is(b, Kind.Circle));
                     break;
                 case "AcMidPointConstraint":
@@ -583,7 +585,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            if (distance)
+            // A distance of 280 0 is measured straight from point to point, along no direction, as AutoCAD writes an aligned one.
+            if (distance && Flag(rule, 280) != 0)
             {
                 List<double[]> along = Points(rule.Rest);
 
@@ -644,6 +647,66 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Whether the constraints fix the distance between two points of a group already, along a direction or straight (null):
+        /// whether no way to move the geometry that meets them, from where the block has it, changes it.
+        /// </summary>
+        internal bool Determines(string group, int first, int second, double[] along)
+        {
+            if (
+                Refusal != null
+                || !_nodes.TryGetValue(group + ":" + first.ToString(CultureInfo.InvariantCulture), out Node a)
+                || !_nodes.TryGetValue(group + ":" + second.ToString(CultureInfo.InvariantCulture), out Node b)
+            )
+            {
+                return false;
+            }
+
+            double[] start = _start.ToArray();
+            Dictionary<string, double> values = Values(
+                new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+            );
+            List<Func<double[], double>> residuals = Residuals(start, values, values);
+
+            if (residuals.Count == 0)
+            {
+                return false;
+            }
+
+            Decomposition plain = Decompose(Jacobian(residuals, start), residuals.Count);
+            var distance = new List<Func<double[], double>>
+            {
+                along == null
+                    ? x => Length(Point(a, x), Point(b, x))
+                    : (Func<double[], double>)(x => Dot(Minus(Point(b, x), Point(a, x)), along)),
+            };
+            double[][] gradient = Jacobian(distance, start);
+            double size = 0.0;
+            double weight = 0.0;
+
+            for (int j = 0; j < start.Length; j++)
+            {
+                size += gradient[j][0] * gradient[j][0];
+            }
+
+            for (int k = 0; k < plain.Singular.Length; k++)
+            {
+                if (!(plain.Singular[k] > 1E-8 * plain.Largest))
+                {
+                    double part = 0.0;
+
+                    for (int j = 0; j < start.Length; j++)
+                    {
+                        part += gradient[j][0] * plain.Right[k][j];
+                    }
+
+                    weight += part * part;
+                }
+            }
+
+            return size > 0.0 && Math.Sqrt(weight / size) <= 1E-6;
+        }
+
+        /// <summary>
         /// Solves the constraints at the values of the variables given, by name (letters of either case the same), the others
         /// at the values the network keeps, those of an expression worked out from it: null where no dimensional constraint
         /// then measures other than at the block's own values, else the geometry solved; the base point of each parameter whose
@@ -701,7 +764,21 @@ namespace GeometryHelper.Dxf
                             : rule.Links[1];
                     double[] own = Point(at, start);
                     double[] along = rule.Along;
-                    kept.Add(x => Dot(Minus(Point(at, x), own), along));
+
+                    // An aligned one keeps its base point and, where nothing else gives it one, its direction, as AutoCAD 2021
+                    // took a line from (300, 0) to (330, 40) alone to (360, 80) at twice its length.
+                    if (along == null)
+                    {
+                        Node other = at == rule.Links[0] ? rule.Links[1] : rule.Links[0];
+                        double[] way = Minus(Point(other, start), own);
+                        kept.Add(x => Point(at, x)[0] - own[0]);
+                        kept.Add(x => Point(at, x)[1] - own[1]);
+                        kept.Add(x => Sine(Minus(Point(other, x), Point(at, x)), way));
+                    }
+                    else
+                    {
+                        kept.Add(x => Dot(Minus(Point(at, x), own), along));
+                    }
                 }
             }
 
@@ -1028,6 +1105,7 @@ namespace GeometryHelper.Dxf
                         residuals.Add(x => Sine(Direction(a, x), Direction(b, x)));
                         break;
                     case "AcHorizontalConstraint":
+                    case "AcVerticalConstraint":
                         Node datum = rule.Datum;
                         residuals.Add(x => Sine(Direction(a, x), Direction(datum, x)));
                         break;
@@ -1043,6 +1121,10 @@ namespace GeometryHelper.Dxf
                         break;
                     case "AcEqualRadiusConstraint":
                         residuals.Add(x => x[a.At + 2] - x[b.At + 2]);
+                        break;
+                    case "AcConcentricConstraint":
+                        residuals.Add(x => x[a.At] - x[b.At]);
+                        residuals.Add(x => x[a.At + 1] - x[b.At + 1]);
                         break;
                     case "AcMidPointConstraint":
                         if (a.Owner == b && a.PointType == 2)
@@ -1077,6 +1159,13 @@ namespace GeometryHelper.Dxf
                     case "AcDistanceConstraint":
                         double[] along = rule.Along;
                         double distance = after[rule.Variable.Name];
+
+                        if (along == null)
+                        {
+                            residuals.Add(x => Length(Point(b, x), Point(a, x)) - distance);
+                            break;
+                        }
+
                         double side = Dot(Minus(Point(b, start), Point(a, start)), along) < 0.0 ? -1.0 : 1.0;
                         residuals.Add(x => Dot(Minus(Point(b, x), Point(a, x)), along) - side * distance);
                         break;
