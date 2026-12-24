@@ -16,7 +16,7 @@ namespace GeometryHelper.Dwg
     /// the entities and the objects, each object as the record DXF has for it, in the order AutoCAD writes them. The DXF
     /// reader then makes the document, so a drawing read from a DWG is the drawing read from its DXF.
     /// </summary>
-    internal sealed class DwgTranscoder
+    internal sealed partial class DwgTranscoder
     {
         /// <summary>
         /// The header variables in the order DXF writes them, each with its first group code and, where it came later
@@ -517,7 +517,8 @@ namespace GeometryHelper.Dwg
             out int isolines,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
-            CancellationToken stop = default
+            CancellationToken stop = default,
+            bool restore = false
         )
         {
             progress?.Stage(0.0, 0.05);
@@ -530,7 +531,8 @@ namespace GeometryHelper.Dwg
                     out skippedHandles,
                     out rawObjects,
                     out brokenObjects,
-                    out isolines
+                    out isolines,
+                    restore
                 )
                 .Take(out length);
         }
@@ -567,11 +569,18 @@ namespace GeometryHelper.Dwg
             out HashSet<ulong> skippedHandles,
             out List<DwgRawObject> rawObjects,
             out IReadOnlyDictionary<string, int> brokenObjects,
-            out int isolines
+            out int isolines,
+            bool restore = false
         )
         {
             var transcoder = new DwgTranscoder(container, progress, stop) { _supportFolders = supportFolders };
             progress?.Stage(0.6, 1.0);
+
+            if (restore)
+            {
+                transcoder.TakeRoundTripData();
+            }
+
             transcoder.WriteHeader();
             transcoder.WriteClasses();
             transcoder.WriteTables();

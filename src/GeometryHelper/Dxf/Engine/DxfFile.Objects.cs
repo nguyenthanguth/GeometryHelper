@@ -1105,16 +1105,21 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Whether any <c>ATTDEF</c> or <c>ATTRIB</c> in BLOCKS or ENTITIES currently carries an inline embedded MTEXT (group 101).</summary>
+        // Whether a HATCH has the groups of a gradient, read without making an item of any record.
+        internal bool HasGradient() => RecordsOfType(IsEntitySection, t => t == "HATCH").Any(r => HasGroupCode(r, 450));
+
         internal bool HasEmbeddedMTextAttribute() =>
             RecordsOfType(IsEntitySection, DxfVersionConverter.IsMTextAttributeEntity)
                 .Any(r => HasGroupCode(r, DxfVersionConverter.EmbeddedMTextGroupCode));
 
         /// <summary>
         /// The handle and the type of each 3DSOLID, BODY and REGION in BLOCKS and ENTITIES that holds no ACIS data: no line of
-        /// its solid (1) and nothing of the data store (290), as an <c>entmake</c> of the marker alone makes one.
+        /// its solid (1) and nothing of the data store (290), as an <c>entmake</c> of the marker alone makes one. Before R2013,
+        /// which has no data store, the head of the modeler's data with no body is none either, where the version
+        /// <paramref name="written"/> (0: the file's own) is as old.
         /// AutoCAD 2021 throws away a DXF holding such a record, and leaves off its own of R2000 or R2010 where it comes to one.
         /// </summary>
-        internal List<KeyValuePair<string, string>> ModelersWithoutData()
+        internal List<KeyValuePair<string, string>> ModelersWithoutData(int written = 0)
         {
             var found = new List<KeyValuePair<string, string>>();
 
@@ -1123,6 +1128,10 @@ namespace GeometryHelper.Dxf
                 string handle = null;
                 bool modeler = false;
                 bool data = false;
+                // The lines of the data where they are few enough to be a head alone: three of the header, the head of the
+                // file and its end.
+                var lines = new List<string>(6);
+                string pieces = string.Empty;
                 var walk = new GroupWalk(record);
 
                 while (walk.Next(out int code, out int start, out int end))
@@ -1135,12 +1144,40 @@ namespace GeometryHelper.Dxf
                     {
                         modeler = true;
                     }
-                    else if (modeler && (code == 1 || code == 290))
+                    else if (modeler && code == 290)
                     {
                         data = true;
                         break;
                     }
+                    else if (modeler && code == 3)
+                    {
+                        pieces += Text(record, start, end);
+                    }
+                    else if (modeler && code == 1)
+                    {
+                        lines.Add(pieces + Text(record, start, end));
+                        pieces = string.Empty;
+
+                        if (lines.Count > 5)
+                        {
+                            break;
+                        }
+                    }
                 }
+
+                // A head alone is the three lines of the header and no line past them but the head of the file and its end.
+                bool head =
+                    lines.Count >= 4
+                    && lines.Count <= 5
+                    && lines
+                        .Skip(3)
+                        .Select(DxfUnknownEntity.Plain)
+                        .All(l =>
+                            l.StartsWith("asmheader ", StringComparison.Ordinal)
+                            || l.StartsWith("End-of-", StringComparison.Ordinal)
+                        );
+                // The file's version is asked for only here, as finding it reads the whole file.
+                data = data || (lines.Count > 0 && !(head && (written > 0 ? written < 1027 : !Supports(1027))));
 
                 if (modeler && !data && handle != null)
                 {

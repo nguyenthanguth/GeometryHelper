@@ -420,9 +420,10 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     of polar and rotation parameters; one block properties table of those columns and of attribute definitions, set by
     its row, its user parameters set where AutoCAD wrote them;
     and one alignment and one base point parameter, which give no property. Linear, XY, polar and rotation parameters take
-    value sets. A stretch holds lines and polylines by their points, arcs by both ends or, lying flat, by one, and circles,
-    texts, multiline texts and INSERTs by their one point, in a frame of a rectangle; a stretch and a move take a distance
-    multiplier and an angle offset. A polar stretch holds them so but an arc by one end, and turns other entities only. A
+    value sets. A stretch holds lines, polylines, leaders, old 2D polylines of straight segments and wipeouts by their
+    points, arcs by both ends or, lying flat, by one, and circles, texts, multiline texts, INSERTs, ellipses and hatches
+    whole, in a frame of a rectangle; a stretch and a move take a distance multiplier and an angle offset. A polar stretch
+    holds lines, polylines, arcs by both ends, circles, texts, multiline texts and INSERTs so, and turns other entities only. A
     stretch, a move, a scale and a rotate take attribute definitions locked in their block, the INSERTs' ATTRIBs following
     (check D30), and so does a polar stretch, to stretch or to turn only: AutoCAD 2021 turned and moved such an ATTDEF
     and its ATTRIB, and turned one it turned only, as the library does within 3E-13, on INSERTs plain, turned a quarter at
@@ -438,7 +439,8 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     (the mirror swaps its ends), two flips of one entity about lines at any other angle, and a rotate or a scale of an
     entity a stretch or a move holds (check v21). An entity both copied by an array, or turned by a polar stretch, and
     worked on by another action is refused too, an order no sample of AutoCAD shows, but for an entity a stretch of another
-    parameter holds, which the array then copies as stretched (check df4).
+    parameter holds, which the array then copies as stretched (check df4). In a block of another writer a move may take
+    what a polar stretch holds: its distance is set, its angle only while the move's parameter keeps the block's own value.
   - Not written: a frame of a polygon; a text aligned or fitted between two points and an INSERT of rows and columns in a
     stretch; an attribute definition not locked in its block in any action, or in an array (AutoCAD 2021 refused
     to set an INSERT of an array holding one, eInvalidInput, check D34), or in a flip about a line not square to its
@@ -449,8 +451,10 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     column of a lookup parameter, or of empty cells of a parameter.
   - Set where another writer wrote them: stretches and moves tied to a parameter's base grip and moves carrying other
     linear parameters; a stretch that holds points of other parameters: both points of a linear or a flip parameter, which
-    go along with it, the end point of one, which changes its distance, and the position of a point parameter, so eight
-    linear parameters tied to one stretch read one value (check df4b); a move carrying the base point parameter and all
+    go along with it, the end point of one or the base point of one, which change its distance, the base point of the block,
+    which takes the INSERT along, and the position of a point parameter, so eight linear parameters tied to one stretch
+    read one value (check df4b); a stretch that lists an entity and names no point of it, which moves whole; a move that
+    lists actions, the grips of parameters it does not carry, and a parameter an array follows (check dyn2); a move carrying the base point parameter and all
     else the block holds, which moves the INSERT by the change and leaves the block as it was (a Base Point move of -3
     on an INSERT at (30, 40) puts it at (27, 40)); a linear parameter measured from its middle, a Size of 20 set to 30
     moving each end by 5, whose grips the library does not move; a move carrying the scale or rotate of an independent

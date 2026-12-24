@@ -885,10 +885,10 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AMoveHoldingAGripOfAnotherParameterButNotTheParameter_IsNotSet()
+        public void AMoveHoldingAGripOfAnotherParameterButNotTheParameter_MovesNothingOfIt()
         {
-            // The move of Depth's end point made to hold Bottom's end grip alone: that would move one end of Bottom, an edit no
-            // sample shows, so nothing is set.
+            // The move of Depth's end point made to hold Bottom's end grip alone: AutoCAD 2021 left Bottom's distance as it was
+            // and drew its corners by Bottom and Depth, each its own way (review of dyn2).
             DxfDatabase db = Frame(out DxfBlockTableRecord block, out _, out _);
             Holding(
                 Nodes(block, "BLOCKMOVEACTION")[3],
@@ -896,10 +896,17 @@ namespace GeometryHelper.UnitTest.Dxf
                 new[] { GripOf(block, new GeoPoint3(100, 0, 0)) }
             );
             db = Reopened(db);
-            string before = db.ToText();
+            Property(TheInsert(db), "Bottom").Value = 130.0;
+            Property(TheInsert(db), "Depth").Value = 100.0;
 
-            Assert.Throws<NotSupportedException>(() => Property(TheInsert(db), "Depth").Value = 100.0);
-            Assert.Equal(before, db.ToText());
+            DxfBlockReference back = TheInsert(Reopened(db));
+            Assert.Equal(130.0, ValueOf(back, "Bottom"), Close);
+            DxfPolyline outline = Assert.Single(back.BlockTableRecord.OfType<DxfPolyline>());
+            Assert.True(At(outline.GetPoint3dAt(0), 0, 60));
+            Assert.True(At(outline.GetPoint3dAt(1), 100, 60));
+            Assert.True(At(outline.GetPoint3dAt(2), 130, -40));
+            Assert.True(At(outline.GetPoint3dAt(3), 0, -40));
+            Assert.True(At(Assert.Single(back.BlockTableRecord.OfType<DxfCircle>()).Center, 40, 10));
         }
 
         [Fact]

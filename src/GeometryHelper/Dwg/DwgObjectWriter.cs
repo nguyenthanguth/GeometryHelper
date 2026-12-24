@@ -1711,6 +1711,13 @@ namespace GeometryHelper.Dwg
             }
 
             RoundTripColour kept = all.Has(420) ? null : RoundTripColourOf(_record);
+
+            if (kept != null && kept.Index != index)
+            {
+                // The index was changed since the data were written: it is the colour, as AutoCAD has it.
+                kept = null;
+            }
+
             bool rgb = all.Has(420) || kept != null;
             bool transparency = all.Has(440);
             string bookName = all.Has(430) ? all.Text(430) : kept?.Name;

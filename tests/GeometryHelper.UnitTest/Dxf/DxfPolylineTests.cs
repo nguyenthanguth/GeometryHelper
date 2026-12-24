@@ -174,7 +174,14 @@ namespace GeometryHelper.UnitTest.Dxf
                     polyline.Normal = polyline.Normal;
                     polyline.Thickness = polyline.Thickness;
                     polyline.Layer = polyline.Layer;
-                    polyline.ColorIndex = polyline.ColorIndex;
+                    polyline.Color = polyline.Color;
+
+                    // An index takes a true colour away, whichever index it is, as AutoCAD's ColorIndex does.
+                    if (!polyline.TrueColor.HasValue)
+                    {
+                        polyline.ColorIndex = polyline.ColorIndex;
+                    }
+
                     polyline.LineWeight = polyline.LineWeight;
                     polyline.Reset(true, polyline.NumberOfVertices);
                     polyline.TransformBy(GeoTransform3.Identity);

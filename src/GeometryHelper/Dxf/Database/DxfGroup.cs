@@ -600,7 +600,7 @@ namespace GeometryHelper.Dxf
 
             List<DxfEntity> members = Checked("be given a colour");
 
-            if (color.ColorMethod == DxfColorMethod.ByColor && members.Count > 0)
+            if (color.ColorMethod == DxfColorMethod.ByColor && members.Count > 0 && !Item.File.TakesTrueColours)
             {
                 Item.File.Requires(1018, "true colours", "R2004 (AC1018)");
             }

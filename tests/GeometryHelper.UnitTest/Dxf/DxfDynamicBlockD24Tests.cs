@@ -725,15 +725,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 null
             );
             string written = db.ToText();
-            var circle = new DxfEllipse(
-                new GeoPoint3(100, 25, 0),
-                new GeoVector3(0, 0, 1),
-                new GeoVector3(5, 0, 0),
-                0.5,
-                0,
-                2 * Math.PI
-            );
-            block.AppendEntity(circle);
+            var solid = new DxfSolid(new GeoPoint3(95, 20, 0), new GeoPoint3(105, 20, 0), new GeoPoint3(95, 30, 0));
+            block.AppendEntity(solid);
             var stray = new DxfLine(new GeoPoint3(100, 0, 0), new GeoPoint3(100, 50, 0));
             db.ModelSpace.AppendEntity(stray);
             written = db.ToText();
@@ -746,7 +739,7 @@ namespace GeometryHelper.UnitTest.Dxf
                     width,
                     new GeoPoint2(90, -10),
                     new GeoPoint2(110, 60),
-                    new DxfEntity[] { lines[0], circle }
+                    new DxfEntity[] { lines[0], solid }
                 )
             );
             Assert.Throws<ArgumentException>(() =>
@@ -767,6 +760,48 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Throws<InvalidOperationException>(() =>
                 old.AddLinearParameter("Width", null, new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0), -20, null)
             );
+        }
+
+        [Fact]
+        public void AnEllipseInTheFrame_MovesWholeWithTheEdge()
+        {
+            // AutoCAD 2021 set the same block: the ellipse about (200, 25) with Width 200, about (50, 25) with 50, its axes as
+            // they were (review of dyn2).
+            DxfDatabase db = Panel(out DxfBlockTableRecord block, out DxfLine[] lines);
+            DxfBlockLinearParameter width = block.AddLinearParameter(
+                "Width",
+                null,
+                new GeoPoint3(0, 0, 0),
+                new GeoPoint3(100, 0, 0),
+                -20,
+                null
+            );
+            var ellipse = new DxfEllipse(
+                new GeoPoint3(100, 25, 0),
+                new GeoVector3(0, 0, 1),
+                new GeoVector3(5, 0, 0),
+                0.5,
+                0,
+                2 * Math.PI
+            );
+            block.AppendEntity(ellipse);
+            block.AddStretchAction(
+                width,
+                new GeoPoint2(90, -10),
+                new GeoPoint2(110, 60),
+                new DxfEntity[] { lines[0], ellipse }
+            );
+
+            DxfBlockReference insert = TheInsert(db);
+
+            foreach (double set in new[] { 200.0, 50.0, 100.0 })
+            {
+                insert.DynamicBlockReferencePropertyCollection.Single(p => p.PropertyName == "Width").Value = set;
+                DxfEllipse made = Assert.Single(insert.BlockTableRecord.OfType<DxfEllipse>());
+                Assert.True(made.Center.IsEqualTo(new GeoPoint3(set, 25, 0), new Tolerance(1E-9, 1E-9)));
+                Assert.True(made.MajorAxis.IsEqualTo(new GeoVector3(5, 0, 0), new Tolerance(1E-9, 1E-9)));
+                Assert.Equal(0.5, made.RadiusRatio, 9);
+            }
         }
 
         [Fact]

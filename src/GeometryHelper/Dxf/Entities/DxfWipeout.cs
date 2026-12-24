@@ -196,6 +196,17 @@ namespace GeometryHelper.Dxf
                 nameof(points),
                 "The corners of a wipeout close no area: they lie on one line."
             );
+            Lay(points, normal);
+        }
+
+        /// <summary>
+        /// Lays the frame and the polygon of <see cref="SetFrom"/> with nothing checked: a stretch of a dynamic block may bring
+        /// the corners onto one line, which AutoCAD 2021 writes and reads (review of dyn2).
+        /// </summary>
+        internal void Lay(IReadOnlyList<GeoPoint2> points, GeoVector3 normal)
+        {
+            double length = normal.Length;
+            int count = points.Count;
 
             // The frame as AutoCAD 2021 lays it: the square on the box of the corners and the origin of their plane.
             double minX = 0.0;
@@ -212,6 +223,12 @@ namespace GeometryHelper.Dxf
             }
 
             double side = Math.Max(maxX - minX, maxY - minY);
+
+            // Corners all at the origin leave no box to measure by.
+            if (side <= 0.0)
+            {
+                side = 1.0;
+            }
 
             // The frame in its pixels, one across and one up as AutoCAD writes a wipeout, more where the record holds more.
             double across = ImageWidth > 0.0 ? ImageWidth : 1.0;

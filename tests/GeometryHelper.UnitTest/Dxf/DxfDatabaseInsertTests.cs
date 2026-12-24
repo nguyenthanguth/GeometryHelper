@@ -222,6 +222,33 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        /// <summary>
+        /// A layer AutoCAD 2021 makes for the annotative objects of a drawing saved as R2000 ("0 @ 1") says so in extended data
+        /// and names its scale and its layer in the extension dictionary, which is not copied: with the one and not the other
+        /// AutoCAD refuses the whole drawing (ErrorStatus 53).
+        /// </summary>
+        [Fact]
+        public void ALayerOfAnAnnotationScale_IsCopiedAsAPlainLayer()
+        {
+            DxfDatabase source = Source();
+            source.LayerTable.Add(new DxfLayerTableRecord { Name = "0 @ 1", Description = "scaled" });
+            source.LayerTable["0 @ 1"].XData = new[]
+            {
+                new DxfTypedValue(1001, "AcadAnnotativeDecomposition"),
+                new DxfTypedValue(1000, "AnnotativeData"),
+                new DxfTypedValue(1002, "{"),
+                new DxfTypedValue(1070, "1"),
+                new DxfTypedValue(1070, "1"),
+                new DxfTypedValue(1002, "}"),
+            };
+            DxfDatabase db = NewDrawing();
+
+            db.Insert("PLATE", source, true);
+
+            Assert.Equal("scaled", db.LayerTable["0 @ 1"].Description);
+            Assert.DoesNotContain("AcadAnnotativeDecomposition", db.ToText());
+        }
+
         [Fact]
         public void ADrawing_IsNotInsertedIntoItself_NorAsABlockOfANameTaken()
         {
