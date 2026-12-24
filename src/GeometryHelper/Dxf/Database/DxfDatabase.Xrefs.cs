@@ -205,7 +205,9 @@ namespace GeometryHelper.Dxf
         /// bound in its turn; one overlaid is left out, as a drawing that references this one does not see it. The drawing
         /// given is left as it is: it is copied, and the copy renamed. Every entity is checked before anything is written, as
         /// <c>Insert</c> checks it, and a body this drawing's version cannot be given is left out as there:
-        /// <see cref="CopyWarnings"/> says which.
+        /// <see cref="CopyWarnings"/> says which. The bound block has no <see cref="DxfBlockTableRecord.Units"/>, whatever the
+        /// reference gave it: a reference in millimetres attached and bound in AutoCAD 2021 leaves a block of no unit, while
+        /// the blocks it brought keep their own.
         /// </para>
         /// </remarks>
         /// <param name="xrefBlock">The block of the external reference, of this drawing.</param>
@@ -305,6 +307,9 @@ namespace GeometryHelper.Dxf
                     {
                         File.BringDefinitions(source.File, BroughtDictionaries);
                         xrefBlock.MakeBound();
+
+                        // A bound block keeps no unit of the reference's, as AutoCAD 2021 leaves it (Bind and Insert alike).
+                        xrefBlock.Units = DxfUnits.Undefined;
                         xrefBlock.Origin = source.Insbase;
                         return xrefBlock;
                     },

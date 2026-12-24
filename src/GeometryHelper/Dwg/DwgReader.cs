@@ -175,6 +175,7 @@ namespace GeometryHelper.Dwg
                 out HashSet<ulong> skippedHandles,
                 out List<DwgRawObject> rawObjects,
                 out IReadOnlyDictionary<string, int> brokenObjects,
+                out int isolines,
                 options?.SupportFolders,
                 steps,
                 stop
@@ -188,6 +189,7 @@ namespace GeometryHelper.Dwg
             database.File.SetSkippedHandles(skippedHandles);
             database.File.RawObjects = rawObjects;
             database.File.BrokenObjects = brokenObjects;
+            database.File.DwgIsolines = isolines;
             steps?.Done();
             return database;
         }
@@ -203,7 +205,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, out _, supportFolders, progress, stop);
 
         private static byte[] ToDxfBuffer(
             byte[] file,
@@ -212,6 +214,7 @@ namespace GeometryHelper.Dwg
             out HashSet<ulong> skippedHandles,
             out List<DwgRawObject> rawObjects,
             out IReadOnlyDictionary<string, int> brokenObjects,
+            out int isolines,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
@@ -226,6 +229,7 @@ namespace GeometryHelper.Dwg
                     out skippedHandles,
                     out rawObjects,
                     out brokenObjects,
+                    out isolines,
                     supportFolders,
                     progress,
                     stop
@@ -295,6 +299,7 @@ namespace GeometryHelper.Dwg
                 out HashSet<ulong> skippedHandles,
                 out List<DwgRawObject> rawObjects,
                 out IReadOnlyDictionary<string, int> brokenObjects,
+                out int isolines,
                 options?.SupportFolders
             );
             DxfDatabase database = DxfDatabase.Open(dxf, length);
@@ -302,6 +307,7 @@ namespace GeometryHelper.Dwg
             database.File.SetSkippedHandles(skippedHandles);
             database.File.RawObjects = rawObjects;
             database.File.BrokenObjects = brokenObjects;
+            database.File.DwgIsolines = isolines;
             return database;
         }
 

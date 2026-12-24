@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dwg
 {
@@ -35,7 +37,11 @@ namespace GeometryHelper.Dwg
 
         /// <summary>The subtypes of a spline that ACIS 4.00 has, by the names R2004 gives them (R2007 renamed four of them).</summary>
         private static bool IsOfAcis4(string subtype) =>
-            HasFullWord(subtype) || subtype == "exppc" || subtype == "ref" || subtype == "sumsur";
+            HasFullWord(subtype)
+            || subtype == "exppc"
+            || subtype == "ref"
+            || subtype == "sumsur"
+            || subtype == "rotsur";
 
         /// <summary>The grammar of a record in ACIS 4.00: that of ASM without the history number and pointer.</summary>
         private static string Acis4Grammar(string name, string grammar)
@@ -304,10 +310,10 @@ namespace GeometryHelper.Dwg
 
         private static double[] Minus(double[] a, double[] b) => new[] { a[0] - b[0], a[1] - b[1], a[2] - b[2] };
 
-        private static bool Near(double[] a, double[] b)
+        private static bool Near(double[] a, double[] b, double within = 1E-6)
         {
             double[] d = Minus(a, b);
-            return Math.Sqrt(Dot(d, d)) < 1E-6;
+            return Math.Sqrt(Dot(d, d)) < within;
         }
 
         /// <summary>The parameters at <paramref name="start"/> and <paramref name="end"/> on a curve record; false where it is a curve not known.</summary>
@@ -343,7 +349,7 @@ namespace GeometryHelper.Dwg
 
                 from = Dot(Minus(start, root), direction) / length2;
                 to = Dot(Minus(end, root), direction) / length2;
-                Snap(curve, v + 5, ref from, ref to);
+                Snap(curve, v + 5, 0.0, ref from, ref to);
                 return from < to;
             }
 
@@ -395,7 +401,7 @@ namespace GeometryHelper.Dwg
                     to += 2.0 * Math.PI;
                 }
 
-                Snap(curve, v + 7, ref from, ref to);
+                Snap(curve, v + 7, 2.0 * Math.PI, ref from, ref to);
                 return true;
             }
 
@@ -461,9 +467,12 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// Sets a parameter that lies at a bound of the curve to the bound itself (the bounds are the pair of an <c>I</c> or an
         /// <c>F</c> and its value that end the curve's values, from <paramref name="at"/>): the angle of a vertex is a few
-        /// 1E-15 off where the curve starts, and AutoCAD gives the edge the curve's own bound.
+        /// 1E-15 off where the curve starts, and AutoCAD gives the edge the curve's own bound. On a closed curve of a
+        /// <paramref name="turn"/> both are first moved by whole turns to where its lower bound begins one: the circle of a spline
+        /// turned by 359 degrees goes from -6.283 to -0.017, and with an edge from 0 to 6.266 on it the solid was cut to a
+        /// twentieth of its volume.
         /// </summary>
-        private static void Snap(List<Token> curve, int at, ref double from, ref double to)
+        private static void Snap(List<Token> curve, int at, double turn, ref double from, ref double to)
         {
             double? lower = null;
             double? upper = null;
@@ -487,6 +496,13 @@ namespace GeometryHelper.Dwg
                 {
                     upper = value;
                 }
+            }
+
+            if (lower.HasValue && turn > 0.0)
+            {
+                double turns = Math.Ceiling((lower.Value - 1E-9 - from) / turn) * turn;
+                from += turns;
+                to += turns;
             }
 
             if (lower.HasValue && Math.Abs(from - lower.Value) < 1E-9)
@@ -517,6 +533,7 @@ namespace GeometryHelper.Dwg
                             record[i + 1].Text == "exact_int_cur"
                             || record[i + 1].Text == "int_int_cur"
                             || record[i + 1].Text == "par_int_cur"
+                            || record[i + 1].Text == "rot_spl_sur"
                         )
                         && record[i + 2].Kind == 'i'
                         && record[i + 2].Whole == 22600
@@ -571,7 +588,11 @@ namespace GeometryHelper.Dwg
             if (
                 open < 0
                 || open + 6 >= curve.Count
-                || (curve[open + 1].Text != "exactcur" && curve[open + 1].Text != "parcur")
+                || (
+                    curve[open + 1].Text != "exactcur"
+                    && curve[open + 1].Text != "parcur"
+                    && curve[open + 1].Text != "surfintcur"
+                )
                 || curve[open + 2].Kind != 'e'
             )
             {
@@ -647,7 +668,68 @@ namespace GeometryHelper.Dwg
                 (from, to) = (-to, -from);
             }
 
-            return Near(begin, start) && Near(finish, end) && from < to;
+            // The spline of a curve on a surface is fitted: AutoCAD 2021's own ends up to 3E-4 from the vertices of a swept solid.
+            double within = curve[open + 1].Text == "exactcur" ? 1E-6 : Tolerance.Default.EqualPoint;
+
+            // A closed curve whose one vertex is not at its seam, as the helix round a swept solid's end: AutoCAD 2021 gives
+            // the edge the vertex's parameter and a period on.
+            if (Near(start, end, within) && Near(begin, finish, within) && !Near(begin, start, within))
+            {
+                bool backwards = curve[open - 1].Kind == 'b' && curve[open - 1].Whole != 0;
+
+                if (!Parameter(curve, at, degree, knots, start, out double found, within))
+                {
+                    return false;
+                }
+
+                double period = to - from;
+                from = backwards ? -found : found;
+                to = from + period;
+                return period > 0.0;
+            }
+
+            return Near(begin, start, within) && Near(finish, end, within) && from < to;
+        }
+
+        // The parameter of a point on the spline that begins at a token; false where it is not on it.
+        private static bool Parameter(
+            List<Token> curve,
+            int at,
+            long degree,
+            long knots,
+            double[] point,
+            out double parameter,
+            double within
+        )
+        {
+            bool rational = curve[at].Text == "nurbs";
+            int size = rational ? 4 : 3;
+            var all = new List<double>();
+            int next = at + 4;
+
+            for (int i = 0; i < knots; i++, next += 2)
+            {
+                // ACIS writes each end of the knots one time short of a spline's.
+                long times = curve[next + 1].Whole + (i == 0 || i == knots - 1 ? 1 : 0);
+
+                for (long n = 0; n < times; n++)
+                {
+                    all.Add(curve[next].Real);
+                }
+            }
+
+            var points = new List<GeoPoint3>();
+            var weights = rational ? new List<double>() : null;
+
+            for (long i = 0; i < all.Count - degree - 1; i++, next += size)
+            {
+                points.Add(new GeoPoint3(curve[next].Real, curve[next + 1].Real, curve[next + 2].Real));
+                weights?.Add(curve[next + 3].Real);
+            }
+
+            var spline = new DxfNurbs((int)degree, all, points, weights);
+            parameter = spline.Closest(new GeoPoint3(point[0], point[1], point[2]), out GeoPoint3 nearest);
+            return Near(new[] { nearest.X, nearest.Y, nearest.Z }, point, within);
         }
 
         /// <summary>
@@ -741,7 +823,7 @@ namespace GeometryHelper.Dwg
                     record.RemoveAt(enums + 3);
                 }
 
-                if (!CylinderToSum(record))
+                if (!CylinderToSum(record) || !SurfaceToBounds(record))
                 {
                     return false;
                 }

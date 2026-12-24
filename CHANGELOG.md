@@ -12,6 +12,20 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A dimension tied to geometry inside a block keeps its tie as AutoCAD 2021 keeps it: `SetDimAssoc` lists the tie on the INSERT in the space alone (it listed it on the object in the block), and a copy (`Insert`, `WblockCloneObjects`, a copy within the drawing) takes it where the dimension and that INSERT are copied together. It was dropped. `BindXref` ties a dimension tied to an object of the reference to the object's copy in the block: it kept the handle the object had in the other file, and the dimension followed nothing.
 
+**FIXED.** Solids and surfaces cross between AutoCAD 2000 and 2004 to 2018, both ways, in a DWG and a DXF: revolved splines and elliptical arcs, curves swept along a direction or a curve, and the edges where curved faces cross were left out (of 20 of one drawing of AutoCAD 2000, AutoCAD 2007 got 4). AutoCAD 2021 opens the drawings with `AUDIT` 0, their volumes and boxes those of the originals. Into a DWG below AutoCAD 2010, sweeps and lofts go as the spline surface their data hold, as AutoCAD saves them, and in AutoCAD 2004 and 2007 with tolerant edges where an edge is off it; surfaces of them, left out before, are written. Still left out and named: a solid or surface swept along a helix in a DWG of AutoCAD 2000, and, as before, the exact spline surfaces of AutoCAD 2004 and 2007 going to AutoCAD 2010 or later.
+
+**FIXED.** A DWG saved of an imprinted solid keeps it (two of 48 solids of one drawing were lost writing R2007), and a DWG keeps the materials ByBlock and Global of its objects.
+
+**FIXED.** A drawing of AutoCAD 2007 or 2010 saved from one of 2018 whose solid keeps a spline in its history (a profile, a path or a section of a loft) opens in AutoCAD 2021, which never finished opening it; the histories are left out. So they are the other way, where AutoCAD read the spline as one of no points.
+
+**FIXED.** An arc of a solid of AutoCAD 2000 keeps its place on its circle in later versions: a spline revolved by 359 or 360 degrees was cut to a twentieth of its volume in AutoCAD 2021 (3,388 for 62,846), with nothing said.
+
+**FIXED.** A solid whose ACIS data are cut short or broken is left out of a DWG or DXF of another version and named; some ended the save with an exception.
+
+**FIXED.** `ISOLINES` of a DWG is read and written: 12 opened as 4 and was saved as 8. `DxfDatabase.Isolines` is 8, not 4, for a drawing that gives none, as AutoCAD 2021 opens a DXF.
+
+**CHANGED.** `BindXref` leaves the bound block without `Units`, as AutoCAD 2021's -XREF Bind does.
+
 **NEW.** More of AutoCAD 2021's sample dynamic blocks are set on an INSERT, in DXF and DWG: a stretch that holds points of other parameters (the eight Shoulder Length properties of its Shoulder Screw sample read one value), a move that carries the base point parameter and moves the INSERT (its switches and relay contacts), a linear parameter measured from its middle and a move that carries the scale of an independent base point (Road Intersection, Road Section, Roller Bearing). Of the sets of its thirteen sample drawings, 578 now come out as AutoCAD's, where 316 did; 74 are refused by name and 11 differ, as before.
 
 **CHANGED.** `ReadOnly` is true for the properties of a parameter no action follows, not even a lookup's, as AutoCAD 2021 reads it, also where a rotate or a scale only carries the parameter; its value is still set, as AutoCAD's .NET setter sets it. The `Origin` of a linear, an XY or a polar parameter with no grip at its base point reads read only too, and is still set.

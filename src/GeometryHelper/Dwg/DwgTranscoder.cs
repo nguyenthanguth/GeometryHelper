@@ -477,6 +477,7 @@ namespace GeometryHelper.Dwg
                     out currentColor,
                     out _,
                     out _,
+                    out _,
                     out _
                 )
                 .ToArray();
@@ -494,7 +495,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, out _, supportFolders, progress, stop);
 
         /// <summary>
         /// The DXF of the DWG in <paramref name="file"/> as <see cref="ToDxfBuffer(byte[], out int, IList{string}, ProgressSteps, CancellationToken)"/>
@@ -509,6 +510,7 @@ namespace GeometryHelper.Dwg
             out HashSet<ulong> skippedHandles,
             out List<DwgRawObject> rawObjects,
             out IReadOnlyDictionary<string, int> brokenObjects,
+            out int isolines,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
@@ -523,7 +525,8 @@ namespace GeometryHelper.Dwg
                     out currentColor,
                     out skippedHandles,
                     out rawObjects,
-                    out brokenObjects
+                    out brokenObjects,
+                    out isolines
                 )
                 .Take(out length);
         }
@@ -537,7 +540,7 @@ namespace GeometryHelper.Dwg
             ProgressSteps progress = null,
             CancellationToken stop = default
         ) =>
-            Transcode(container, supportFolders, progress, stop, out _, out skippedHandles, out _, out _)
+            Transcode(container, supportFolders, progress, stop, out _, out skippedHandles, out _, out _, out _)
                 .Take(out length);
 
         /// <summary>
@@ -549,7 +552,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => Transcode(container, supportFolders, progress, stop, out _, out _, out _, out _).ToArray();
+        ) => Transcode(container, supportFolders, progress, stop, out _, out _, out _, out _, out _).ToArray();
 
         private static DwgDxfWriter Transcode(
             DwgContainer container,
@@ -559,7 +562,8 @@ namespace GeometryHelper.Dwg
             out Dxf.DxfColor currentColor,
             out HashSet<ulong> skippedHandles,
             out List<DwgRawObject> rawObjects,
-            out IReadOnlyDictionary<string, int> brokenObjects
+            out IReadOnlyDictionary<string, int> brokenObjects,
+            out int isolines
         )
         {
             var transcoder = new DwgTranscoder(container, progress, stop) { _supportFolders = supportFolders };
@@ -579,6 +583,7 @@ namespace GeometryHelper.Dwg
             brokenObjects = transcoder._brokenTypes;
             progress?.Report(1.0);
             currentColor = transcoder.CurrentTrueColor();
+            isolines = transcoder._header.Int("ISOLINES");
             return transcoder._dxf;
         }
 
@@ -1515,6 +1520,21 @@ namespace GeometryHelper.Dwg
                             ? JoinBook(colour.BookName, colour.Name)
                             : colour.Name
                     );
+                }
+            }
+            else if (group.Value is DwgStandardMaterial standard)
+            {
+                // The names of the materials are those of their dictionary; a file without the object names none.
+                DwgObject material = _objects.Find(o =>
+                    o.Name == "MATERIAL"
+                    && o.BodyIfAny?.Find(g => g.Code == 1) is DwgGroup named
+                    && named.Value is byte[] bytes
+                    && Same(bytes, standard.Name)
+                );
+
+                if (material != null)
+                {
+                    _dxf.WriteValue(group.Code, material.Handle);
                 }
             }
             else if (group.Value is DwgLinetypeIndex linetype)

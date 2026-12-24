@@ -95,6 +95,9 @@ namespace GeometryHelper.Dwg
         /// </summary>
         internal DxfColor CurrentTrueColor;
 
+        /// <summary>The <c>ISOLINES</c> of the DWG the drawing was opened from, for a header that gives none; null for none.</summary>
+        internal int? Isolines;
+
         /// <summary>The version the file names, <c>$ACADVER</c>.</summary>
         public string Version => HeaderText("ACADVER", "AC1032");
 
