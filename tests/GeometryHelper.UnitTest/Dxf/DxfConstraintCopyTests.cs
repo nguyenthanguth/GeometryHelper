@@ -592,7 +592,8 @@ namespace GeometryHelper.UnitTest.Dxf
         public void CopyingToBeMoved_TellsWhatItBrought_AndPutsTheGroupWhereTheCopiesGo()
         {
             Fixture f = Drawing();
-            var to = new DxfDatabase("AC1032");
+            // DIMZIN 0: the block takes its values anew by the units of the drawing, 50.0000 as the dimension shows it.
+            var to = new DxfDatabase("AC1032") { Dimzin = 0 };
             DxfBlockTableRecord block = to.Insert("PART", f.Db, true);
             GeoTransform3 move = GeoTransform3.Translation(new GeoVector3(900, 400, 0));
 
@@ -866,7 +867,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfDatabase read = Reopened(f.Db, dwg, version);
 
             Assert.Equal(new[] { "Wide:7", "d1:50", "d2:d1/2+Wide" }, Read(read, read.BlockTable["B"]).Variables);
-            Assert.Equal(new[] { "50.0000", "25" }, TextsOf(read.BlockTable["B"]));
+            Assert.Equal(new[] { "50", "25" }, TextsOf(read.BlockTable["B"]));
         }
 
         // d1 = d2*2 of the first line alone: AutoCAD 2021 brings d2 too, though its line stays behind.
@@ -905,11 +906,12 @@ namespace GeometryHelper.UnitTest.Dxf
         public void CopyingOutOfABlockDefinition_ShowsNameAndExpressionAgain()
         {
             Fixture f = Drawing();
+            f.Db.Dimzin = 0;
             ReadingAlso(f, "Wide", "7");
             var block = new DxfBlockTableRecord { Name = "B" };
             f.Db.BlockTable.Add(block);
             f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, block, null, out _);
-            var to = new DxfDatabase("AC1032");
+            var to = new DxfDatabase("AC1032") { Dimzin = 0 };
 
             f.Db.CloneWithConstraints(block.OfType<DxfLine>().ToArray(), to.ModelSpace, null, out _);
 
@@ -932,7 +934,46 @@ namespace GeometryHelper.UnitTest.Dxf
                 new[] { "Wide:7", "d1:50", "d2:d1/2+Wide", "d3:50", "d4:d3/2+Wide" },
                 Read(f.Db, block).Variables
             );
-            Assert.Equal(new[] { "50.0000", "25", "50.0000", "25" }, TextsOf(block));
+            Assert.Equal(new[] { "50", "25", "50", "25" }, TextsOf(block));
+        }
+
+        // A block made after LUPREC was changed: AutoCAD 2021 writes every value anew by the units of the drawing, a plain
+        // number too (d1=50.0000 goes in as 50.00 at LUPREC 2 with DIMZIN 0).
+        [Fact]
+        public void ADimensionPutIntoABlock_WritesItsValueByTheUnitsOfTheDrawing()
+        {
+            Fixture f = Drawing();
+            f.Db.Luprec = 2;
+            f.Db.Dimzin = 0;
+            var block = new DxfBlockTableRecord { Name = "B" };
+            f.Db.BlockTable.Add(block);
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, block, null, out _);
+
+            Assert.Equal(new[] { "50.00", "25.00" }, TextsOf(block));
+        }
+
+        // A definition whose dimensions show names, as the Block Editor writes them, keeps what it shows where it is copied
+        // into another definition, of the same drawing or another, as a block brought with its INSERT is.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ABlockDefinitionCopiedToAnother_KeepsTheTextsItHas(bool another)
+        {
+            Fixture f = Drawing();
+            var block = new DxfBlockTableRecord { Name = "B" };
+            f.Db.BlockTable.Add(block);
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, block, null, out _);
+            var dimensions = block.OfType<DxfDimension>().ToList();
+            dimensions[0].DimensionText = "d1=50.0000";
+            dimensions[1].DimensionText = "d2=d1/2";
+            DxfDatabase to = another ? new DxfDatabase("AC1032") : f.Db;
+            var other = new DxfBlockTableRecord { Name = "C" };
+            to.BlockTable.Add(other);
+
+            f.Db.CloneWithConstraints(block.OfType<DxfLine>().ToArray(), other, null, out _);
+
+            Assert.Equal(new[] { "d1=50.0000", "d2=d1/2" }, TextsOf(other));
         }
 
         // What AutoCAD 2021 draws in the picture of each dimension that goes into a block, and out of it again.
@@ -942,6 +983,7 @@ namespace GeometryHelper.UnitTest.Dxf
         public void ADimensionPutIntoABlock_DrawsItsValueAlone(bool radial, string was, string shown)
         {
             Fixture f = Drawing(radial: radial);
+            f.Db.Dimzin = 0;
             f.Length.DimBlock.AppendEntity(
                 new DxfMText
                 {

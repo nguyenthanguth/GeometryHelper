@@ -52,7 +52,8 @@ namespace GeometryHelper.Dxf
         private int _anonymousAt;
 
         // The blocks by the handle of their record, letters of either case the same: made when a block is first looked up by
-        // handle, and again after a block is added or erased.
+        // handle, a block added or erased since taken in or out, so that 4 000 arrays copied, two blocks each and each looked
+        // up by handle as it is made, do not read every block 8 000 times; made again once an audit has given other handles.
         private Dictionary<string, DxfBlockTableRecord> _byHandle;
 
         internal DxfBlockTable(DxfDatabase database, DxfItem item)
@@ -140,18 +141,24 @@ namespace GeometryHelper.Dxf
 
                 foreach (DxfBlockTableRecord record in Read())
                 {
-                    string own = record.Handle;
-
-                    if (own != null && !byHandle.ContainsKey(own))
-                    {
-                        byHandle.Add(own, record);
-                    }
+                    Index(byHandle, record);
                 }
 
                 Volatile.Write(ref _byHandle, byHandle);
             }
 
             return handle != null && byHandle.TryGetValue(handle.Trim(), out DxfBlockTableRecord block) ? block : null;
+        }
+
+        /// <summary>Takes a block last in the order of the table into the blocks by handle, where none before it has its handle.</summary>
+        private static void Index(Dictionary<string, DxfBlockTableRecord> byHandle, DxfBlockTableRecord record)
+        {
+            string own = byHandle == null ? null : record.Handle;
+
+            if (own != null && !byHandle.ContainsKey(own))
+            {
+                byHandle.Add(own, record);
+            }
         }
 
         /// <summary>Takes a block last in the order of the table into the blocks by name, where none before it has its name; its name among those of more than one where one has.</summary>
@@ -209,7 +216,7 @@ namespace GeometryHelper.Dxf
 
             records.Add(block);
             Index(_named, _twice, block);
-            _byHandle = null;
+            Index(_byHandle, block);
         }
 
         /// <summary>Whether a name is <c>*U</c>, <c>*D</c> or <c>*T</c>, letters of either case, which AutoCAD takes for an anonymous block it names itself.</summary>
@@ -231,7 +238,7 @@ namespace GeometryHelper.Dxf
             var adopted = new DxfBlockTableRecord(_database.File, record, block);
             _records.Add(adopted);
             Index(_named, _twice, adopted);
-            _byHandle = null;
+            Index(_byHandle, adopted);
         }
 
         /// <summary>The blocks by handle forgotten, to be made again when next looked up, once an audit has given records other handles.</summary>
@@ -242,7 +249,23 @@ namespace GeometryHelper.Dxf
         {
             Read().Remove(block);
             _anonymousFrom = null;
-            _byHandle = null;
+            string handle = block.Handle;
+
+            // A block out of the blocks by handle; where it is not the one they give for its handle, they are made again.
+            if (
+                _byHandle != null
+                && handle != null
+                && _byHandle.TryGetValue(handle, out DxfBlockTableRecord own)
+                && ReferenceEquals(own, block)
+            )
+            {
+                _byHandle.Remove(handle);
+            }
+            else
+            {
+                _byHandle = null;
+            }
+
             Dictionary<string, DxfBlockTableRecord> named = _named;
             HashSet<string> twice = _twice;
             string name = block.Name;

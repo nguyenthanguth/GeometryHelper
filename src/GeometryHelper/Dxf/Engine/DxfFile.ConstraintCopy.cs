@@ -347,7 +347,8 @@ namespace GeometryHelper.Dxf
             internal bool Whole { get; }
 
             // Whether the groups go into a block definition, and not into model or paper space, and whether they come from
-            // one.
+            // one. A dimension copied from one definition into another shows what it showed: the Block Editor's "d1=50"
+            // stays so.
             internal bool Definition { get; }
 
             internal bool FromDefinition { get; set; }
@@ -1174,7 +1175,10 @@ namespace GeometryHelper.Dxf
                 bool follows = renamed.Count > 0 && Renamed(variable.Expression, renamed) != variable.Expression;
                 bool rewritten = changed || emptied || follows || variable.Fixed.Count > 0;
 
-                if (!rewritten && !shared && !source.Definition && !source.FromDefinition)
+                bool into = source.Definition && !source.FromDefinition;
+                bool outOf = source.FromDefinition && !source.Definition;
+
+                if (!rewritten && !shared && !into && !outOf)
                 {
                     continue;
                 }
@@ -1206,16 +1210,15 @@ namespace GeometryHelper.Dxf
                     int equals = was.IndexOf('=');
                     bool named = string.Equals(was.Trim(), variable.Name, StringComparison.OrdinalIgnoreCase);
 
-                    if (source.Definition)
+                    if (into)
                     {
-                        // A number the dimension shows stays written as it is; what an expression gives is written anew.
-                        string held = equals < 0 ? null : was.Substring(equals + 1);
-                        return held != null && Numbers.TryRead(held, out double _) ? held
-                            : value != null && (equals >= 0 || named) ? value
+                        // AutoCAD 2021 writes the value anew by the drawing's units, a plain number too.
+                        return value != null && (equals >= 0 || named || Numbers.TryRead(was, out double _))
+                            ? value
                             : was;
                     }
 
-                    if (source.FromDefinition && equals < 0 && !named && value != null && was.Length > 0)
+                    if (outOf && equals < 0 && !named && value != null && was.Length > 0)
                     {
                         string expression = Renamed(variable.Expression, renamed);
                         bool plain = expression.Length == 0 || Numbers.TryRead(expression, out double _);

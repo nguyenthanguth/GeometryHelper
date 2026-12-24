@@ -323,8 +323,10 @@ variables.
 Into a block of a drawing, as BLOCK makes one, `CloneWithConstraints` brings every variable the expressions read, and
 those they read in turn, each under its own name and with its expression, as AutoCAD 2021 does: `d2 = d1*2 - wide`
 of one line brings `d1`, though its line stays behind, and `wide`; a variable no expression reads is not brought. The
-constraint dimensions in the block hold their values alone (`50.0100`, `R10.0000` in the picture of a radius), and
-show name and expression again (`d2=d1*2-wide`) when they are copied out of it. Every dimension copied has a picture
+constraint dimensions in the block hold their values alone (`50.0100`, `R10.0000` in the picture of a radius), written
+anew by the units of the drawing (`d1=50.00` goes in as `50` at `LUPREC` 2 with `DIMZIN` 8), and show name and
+expression again (`d2=d1*2-wide`) when they are copied out of it; from one block into another they show what they
+showed. Every dimension copied has a picture
 of its own. A drawing that cannot hold them takes plain copies and says how many groups are left out (`CopyWarnings`), as does a drawing inserted with one axis scaled
 more than another, whose groups cannot keep their shapes.
 

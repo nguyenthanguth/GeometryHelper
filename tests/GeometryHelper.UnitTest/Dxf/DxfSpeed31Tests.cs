@@ -12,7 +12,8 @@ namespace GeometryHelper.UnitTest.Dxf
 {
     /// <summary>
     /// The classes of the CLASSES section, listed and counted once for every object written: a class listed and counted
-    /// already costs no walk of the section, and the counts written stay those AutoCAD reads.
+    /// already costs no walk of the section, and the counts written stay those AutoCAD reads. And a block looked up by its
+    /// handle between blocks added and erased, which reads no block table anew.
     /// </summary>
     public class DxfSpeed31Tests
     {
@@ -88,6 +89,37 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.InRange(watch.ElapsedMilliseconds, 0, 200);
             Assert.All(Names, name => Assert.Equal("1", Counts(db)[name]));
+        }
+
+        [Fact]
+        public void BlocksAddedAndErasedBetweenLookupsByHandle_CostNoWalkOfTheTable()
+        {
+            var db = new DxfDatabase("AC1032");
+            var blocks = new List<DxfBlockTableRecord>();
+            var watch = Stopwatch.StartNew();
+
+            // As 16 000 blocks of arrays copied, each looked up by its handle as it is made. Reading every block for each took
+            // over ten seconds.
+            for (int i = 0; i < 16000; i++)
+            {
+                var block = new DxfBlockTableRecord { Name = "B" + i.ToString(CultureInfo.InvariantCulture) };
+                db.BlockTable.Add(block);
+                Assert.Same(block, db.BlockTable.ByHandle(block.Handle));
+                blocks.Add(block);
+            }
+
+            Assert.InRange(watch.ElapsedMilliseconds, 0, 4000);
+            watch.Restart();
+
+            foreach (DxfBlockTableRecord block in blocks.Take(500))
+            {
+                string handle = block.Handle;
+                block.Erase();
+                Assert.Null(db.BlockTable.ByHandle(handle));
+                Assert.Same(blocks[15999], db.BlockTable.ByHandle(blocks[15999].Handle));
+            }
+
+            Assert.InRange(watch.ElapsedMilliseconds, 0, 2000);
         }
 
         [Fact]
