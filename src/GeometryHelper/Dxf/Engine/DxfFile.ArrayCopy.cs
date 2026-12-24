@@ -42,16 +42,13 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                bool lost = false;
+
                 foreach (string reactor in origin.ReactorsOf(from[i]))
                 {
-                    if (
-                        unread != null
-                        && TryHex(reactor, out ulong tie)
-                        && unread.Contains(tie)
-                        && IsAnonymous(origin.ValueOf(from[i], 2) ?? string.Empty)
-                    )
+                    if (unread != null && TryHex(reactor, out ulong tie) && unread.Contains(tie))
                     {
-                        Losses?.BesideUnread();
+                        lost = true;
                         continue;
                     }
 
@@ -61,6 +58,11 @@ namespace GeometryHelper.Dxf
                     {
                         actions.Add(new KeyValuePair<DxfItem, int>(action, i));
                     }
+                }
+
+                if (lost && DrawsItems(BlockNamed(origin.Database, origin.ValueOf(from[i], 2))))
+                {
+                    Losses?.BesideUnread();
                 }
             }
 
@@ -186,6 +188,11 @@ namespace GeometryHelper.Dxf
             return (own != null && TryHex(own.Handle, out ulong held) && owners.Contains(held))
                 || (top != null && TryHex(top.Handle, out ulong shared) && owners.Contains(shared));
         }
+
+        // Whether a block may be the items of an array: an anonymous one that draws INSERTs and nothing else, which a dynamic
+        // block's seldom is.
+        private static bool DrawsItems(DxfBlockTableRecord block) =>
+            block != null && IsAnonymous(block.Name) && block.Any() && block.All(e => e is DxfBlockReference);
 
         private static DxfBlockTableRecord BlockNamed(DxfDatabase database, string name)
         {

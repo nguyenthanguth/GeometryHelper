@@ -567,6 +567,37 @@ namespace GeometryHelper.UnitTest.Dxf
         private const string Unread =
             "Associative arrays copied as plain blocks, beside associative records of a DWG that are not read: 1.";
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AnInsertWithTwoTiesNotRead_IsOneArray_OrNoneWhereItsBlockDrawsMoreThanItems(bool items)
+        {
+            // An array dimensioned to has two; an anonymous block that is a dynamic block's draws lines of its own.
+            DxfDatabase source = Array(false);
+            DxfBlockReference array = ArrayOf(source.ModelSpace);
+
+            if (!items)
+            {
+                array.BlockTableRecord.AppendEntity(new DxfLine(GeoPoint3.Origin, new GeoPoint3(1, 0, 0)));
+            }
+
+            string tie = Assert.Single(array.GetPersistentReactorIds());
+            source.File.SetReactor(array.Item, "F01", true);
+            source.File.RawObjects = new[] { tie, "F01" }
+                .Select(handle => new DwgRawObject
+                {
+                    Name = "ACDBASSOCDEPENDENCY",
+                    Handle = Convert.ToUInt64(handle, 16),
+                    Owner = 0xF00,
+                })
+                .ToList();
+            var target = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(new[] { array }, target.ModelSpace);
+
+            Assert.Equal(items ? new[] { Unread } : new string[0], target.CopyWarnings);
+        }
+
         [Fact]
         public void AnArrayWhoseRecordsWereNotRead_IsAPlainInsertAndIsSaidSo()
         {
