@@ -81,12 +81,15 @@ properties tables below sets out.
 
 An associative HATCH follows its boundary, as AutoCAD 2021 makes its loops anew: where the actions or the constraints
 reshape what a loop follows, though no action takes the HATCH, the loop is made anew. A SOLID hatch of a rectangle 100
-by 50, a closed polyline or four LINEs, whose left edge is stretched 50 fills 150 by 50. A HATCH moved, turned, mirrored
-or scaled together with all it follows stays as the actions left it. The library makes anew a loop of lines or a
-polyline whose points are those of the LINEs and polylines it follows; any other loop of a reshaped boundary (with an
-arc, picked inside its objects, or leaving out a corner of them) refuses the value by name, the drawing untouched. A
-HATCH the visibility state hides is left as it is. AutoCAD may also move a HATCH's seed points and start a loop at
-another of its corners; neither is drawn, and the library keeps its own.
+by 50, a closed polyline or four LINEs, whose left edge is stretched 50 fills 150 by 50. Each loop is looked at by
+itself: one moved, turned, mirrored or scaled together with all it follows stays as the actions left it, and one whose
+objects stay where they are stays with them, though an action moves the HATCH. So the hole of a circle of radius 10 no
+action takes stays where it is while the rectangle and the HATCH move by 30: 4 685.84 filled. The library makes anew a
+loop of lines and arcs whose points are those of the LINEs, ARCs and polylines it follows, an arc of it bent as the
+object's is; any other loop of a reshaped boundary (a circle moved without the HATCH, one picked inside its objects, or
+one whose objects no longer meet) refuses the value by name, the drawing untouched. A HATCH the visibility state hides
+is left as it is. AutoCAD may also move a HATCH's seed points and start a loop at another of its corners; neither is
+drawn, and the library keeps its own.
 
 ## Drawings saved before R2010
 
@@ -336,7 +339,8 @@ the second table and the label it gives chooses the state; a state set runs the 
 lookup set does both. A property that neither table reads leaves the label as it is. A new INSERT of such a block reads
 the state its sizes are the row of, not the block's first state, as AutoCAD 2021 read it, though the block itself is
 drawn until a property is set. Where the values are no row, the label reads `Custom` and the state stays. The library
-reads and runs such a chain; it does not make one. Two chained lookups that read one parameter are refused by name.
+reads and runs such a chain; it does not make one. Two chained lookups that read one parameter are refused by name, and
+so is a value that leads to a label only one of the two tables has: AutoCAD takes the value back there.
 
 ## See also
 

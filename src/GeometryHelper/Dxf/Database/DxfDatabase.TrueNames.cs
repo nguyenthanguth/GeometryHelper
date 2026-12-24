@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 
 namespace GeometryHelper.Dxf
@@ -111,15 +110,13 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            DxfDatabase copy;
-
-            using (var stream = new MemoryStream())
-            {
-                file.Save(stream);
-                copy = new DxfDatabase(DxfFile.Open(stream.ToArray(), (int)stream.Length), true);
-            }
-
-            var taken = new HashSet<string>(copy._blockTable.Select(b => b.Name), StringComparer.OrdinalIgnoreCase);
+            var copy = new DxfDatabase(file.Copy(), true);
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // A name of two blocks, which only a drawing of another program has, says of no INSERT which it places: kept.
+            var twice = new HashSet<string>(
+                copy._blockTable.Select(b => b.Name).Where(n => !taken.Add(n)),
+                StringComparer.OrdinalIgnoreCase
+            );
             var blocks = new List<DxfBlockTableRecord>();
             var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var rest = new List<DxfBlockTableRecord>();
@@ -128,7 +125,7 @@ namespace GeometryHelper.Dxf
             {
                 DxfBlockTableRecord block = copy._blockTable.ByHandle(handle);
 
-                if (block == null)
+                if (block == null || twice.Contains(block.Name))
                 {
                     continue;
                 }

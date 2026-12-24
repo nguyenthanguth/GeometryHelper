@@ -272,6 +272,28 @@ namespace GeometryHelper.UnitTest.Dxf
             );
         }
 
+        // A name is met twice in drawings other programs wrote: the drawing is saved, and both keep it.
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1021")]
+        public void TwoDynamicBlocksOfOneName_AreSavedToAnOldVersion(string version)
+        {
+            DxfDatabase db = Panels(out string placed, out _);
+            var second = new DxfBlockTableRecord { Name = "GH_SECOND" };
+            db.BlockTable.Add(second);
+            second.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0)));
+            second.AddLinearParameter("Length", null, new GeoPoint3(0, 0, 0), new GeoPoint3(10, 0, 0), -5, null);
+            DxfDatabase read = DxfDatabase.Parse(db.ToText().Replace("GH_SECOND", Panel));
+
+            string text = Saved(read, version);
+
+            DxfDatabase again = DxfDatabase.Parse(text);
+            Assert.Equal(2, again.BlockTable.Count(b => b.Name == Panel && b.IsDynamicBlock));
+            var insert = (DxfBlockReference)again.GetObject(placed);
+            Assert.True(insert.IsDynamicBlock);
+            Assert.Equal(100.0, (double)Property(insert).Value, 9);
+        }
+
         // AutoCAD 2021 gives no name back to a block with no evaluation graph, and none that is empty or begins with *.
         [Theory]
         [InlineData("")]

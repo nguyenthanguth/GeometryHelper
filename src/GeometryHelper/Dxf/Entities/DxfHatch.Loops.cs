@@ -463,9 +463,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The points of one loop in the system of the normal, as the record holds them: a polyline's vertices, and of edges the
         /// ends of lines, the centres of arcs and ellipses, the control and fit points of splines; the radii of the arc edges
-        /// added to <paramref name="radii"/>.
+        /// added to <paramref name="radii"/>, the bulges a polyline gives to <paramref name="bulges"/>.
         /// </summary>
-        internal List<GeoPoint2> LoopPoints(int index, List<double> radii)
+        internal List<GeoPoint2> LoopPoints(int index, List<double> radii, List<double> bulges)
         {
             List<KeyValuePair<int, string>> loop = SnapLoop(index);
             var points = new List<GeoPoint2>();
@@ -499,6 +499,10 @@ namespace GeometryHelper.Dxf
                 {
                     radii.Add(Num(loop[i].Value, 0.0));
                 }
+                else if (code == 42 && polyline)
+                {
+                    bulges.Add(Num(loop[i].Value, 0.0));
+                }
             }
 
             return points;
@@ -506,41 +510,81 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gives one loop the loop <paramref name="from"/> has at that index, each of its points taken where
-        /// <paramref name="moved"/> says; the objects the loop follows are kept. False, with nothing written, where a point is not
-        /// told where to go, or the loop is neither a polyline nor made of lines alone.
+        /// <paramref name="moved"/> says and each edge, of its two points as they were, given the bulge
+        /// <paramref name="bent"/> says; the objects the loop follows are kept. The loop as it is, of any edges, where nothing is
+        /// said to move it (null). False, with nothing written, where a point or a bulge is not told, or the loop is neither a
+        /// polyline nor made of lines alone.
         /// </summary>
-        internal bool TakeLoop(int index, DxfHatch from, Func<GeoPoint2, GeoPoint2?> moved)
+        internal bool TakeLoop(
+            int index,
+            DxfHatch from,
+            Func<GeoPoint2, GeoPoint2?> moved,
+            Func<GeoPoint2, GeoPoint2, double, double?> bent
+        )
         {
             List<KeyValuePair<int, string>> source = from.SnapLoop(index);
             bool polyline = LoopData.Read(source).IsPolyline;
             var made = source.GetRange(0, LoopData.Body(source));
-            int x = -1;
 
-            for (int i = 1; i < made.Count; i++)
+            if (moved != null)
             {
-                int code = made[i].Key;
+                // The points, by the place of their x; their y follows it, and a polyline's bulge that.
+                var at = new List<int>();
 
-                if (code == 72 && !polyline && Whole(made[i].Value, 0) != 1)
+                for (int i = 1; i < made.Count; i++)
                 {
-                    return false;
+                    int code = made[i].Key;
+
+                    if (code == 72 && !polyline && Whole(made[i].Value, 0) != 1)
+                    {
+                        return false;
+                    }
+
+                    if ((code == 10 || code == 11) && i + 1 < made.Count && made[i + 1].Key == code + 10)
+                    {
+                        at.Add(i);
+                    }
                 }
 
-                if (code == 10 || code == 11)
+                List<GeoPoint2> points = at.ConvertAll(i => new GeoPoint2(
+                    Num(made[i].Value, 0.0),
+                    Num(made[i + 1].Value, 0.0)
+                ));
+
+                for (int k = 0; k < at.Count; k++)
                 {
-                    x = i;
-                }
-                else if ((code == 20 || code == 21) && x >= 0)
-                {
-                    GeoPoint2? to = moved(new GeoPoint2(Num(made[x].Value, 0.0), Num(made[i].Value, 0.0)));
+                    int i = at[k];
+                    GeoPoint2? to = moved(points[k]);
 
                     if (to == null)
                     {
                         return false;
                     }
 
-                    made[x] = G(made[x].Key, to.Value.X);
-                    made[i] = G(code, to.Value.Y);
-                    x = -1;
+                    made[i] = G(made[i].Key, to.Value.X);
+                    made[i + 1] = G(made[i + 1].Key, to.Value.Y);
+
+                    if (!polyline && k % 2 != 0)
+                    {
+                        continue;
+                    }
+
+                    bool bowed = polyline && i + 2 < made.Count && made[i + 2].Key == 42;
+                    double? bulge = bent(
+                        points[k],
+                        points[(k + 1) % points.Count],
+                        bowed ? Num(made[i + 2].Value, 0.0) : 0.0
+                    );
+
+                    if (bulge == null)
+                    {
+                        return false;
+                    }
+
+                    if (bowed)
+                    {
+                        made[i + 2] = G(42, bulge.Value);
+                    }
                 }
             }
 

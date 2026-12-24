@@ -5578,7 +5578,8 @@ namespace GeometryHelper.Dxf
                     || (type == "DIMSTYLE" && code >= 5 && code <= 7),
                 0,
                 renamed,
-                true
+                true,
+                type => NamesBlockEntity(type) || type == "BLOCK" || type == "BLOCK_RECORD" || type == "DIMSTYLE"
             );
 
             foreach (string variable in new[] { "$DIMBLK", "$DIMBLK1", "$DIMBLK2", "$DIMLDRBLK" })

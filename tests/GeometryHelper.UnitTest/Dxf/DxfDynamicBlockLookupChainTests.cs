@@ -86,10 +86,10 @@ namespace GeometryHelper.UnitTest.Dxf
 
         /// <summary>
         /// The block of <see cref="Authored"/> with the two tables chained: the table of Spare takes the visibility state
-        /// (Plan is large, Front is small) and writes Kind, as the table of Width does. Kind names the one or the other, the
+        /// (Plan is large, Front is small or as given) and writes Kind, as the table of Width does. Kind names the one or the other, the
         /// state's where <paramref name="namesState"/>; no parameter names the second.
         /// </summary>
-        private static DxfDatabase Chained(bool namesState, out string handle)
+        private static DxfDatabase Chained(bool namesState, out string handle, string front = "small")
         {
             DxfDatabase db = Authored();
             handle = db.ModelSpace.OfType<DxfBlockReference>().Single(r => r.Name == Chain).Handle;
@@ -97,7 +97,7 @@ namespace GeometryHelper.UnitTest.Dxf
             using (var stream = new MemoryStream())
             {
                 db.Save(stream);
-                return DxfDatabase.Parse(Rewired(Encoding.UTF8.GetString(stream.ToArray()), namesState));
+                return DxfDatabase.Parse(Rewired(Encoding.UTF8.GetString(stream.ToArray()), namesState, front));
             }
         }
 
@@ -154,7 +154,7 @@ namespace GeometryHelper.UnitTest.Dxf
         private static void Set(List<(string Code, string Value)> pairs, int at, string value) =>
             pairs[at] = (pairs[at].Code, value);
 
-        private static string Rewired(string text, bool namesState)
+        private static string Rewired(string text, bool namesState, string front)
         {
             List<(string Code, string Value)> pairs = Pairs(text);
             int width = Object(pairs, "BLOCKLOOKUPACTION", "small");
@@ -168,7 +168,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Set(pairs, After(pairs, state, "302", "50"), "Plan");
             Set(pairs, After(pairs, After(pairs, state, "302", "Plan") + 1, "302"), "large");
             Set(pairs, After(pairs, state, "302", "80"), "Front");
-            Set(pairs, After(pairs, After(pairs, state, "302", "Front") + 1, "302"), "small");
+            Set(pairs, After(pairs, After(pairs, state, "302", "Front") + 1, "302"), front);
 
             // Its input column: the visibility state (a text, not a real); its looked-up column: Kind.
             int column = After(pairs, state, "303");
@@ -351,6 +351,58 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Property(Placed(db, handle), "Kind").Value = "large";
 
+            Shows(Placed(db, handle), "Plan", "large", 200);
+        }
+
+        // AutoCAD 2021 kept Front, and drew it: Spare, a lookup that names no action and shows nothing, is not the state.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ADistanceOfNoRow_KeepsTheStateShown(bool namesState)
+        {
+            DxfDatabase db = Chained(namesState, out string handle);
+
+            Property(Placed(db, handle), "Width").Value = 150.0;
+
+            Assert.Equal("Front", (string)Property(Placed(db, handle), "State").Value);
+            Assert.Equal(20.0, Marked(Placed(db, handle)), 6);
+
+            Property(Placed(db, handle), "Width").Value = 200.0;
+            Property(Placed(db, handle), "Width").Value = 150.0;
+
+            Assert.Equal("Plan", (string)Property(Placed(db, handle), "State").Value);
+            Assert.Equal(10.0, Marked(Placed(db, handle)), 6);
+        }
+
+        /// <summary>Where the mark drawn starts: 10 up in the state Plan, 20 up in Front.</summary>
+        private static double Marked(DxfBlockReference reference) =>
+            reference.BlockTableRecord.OfType<DxfLine>().Single(l => l.Visible && l.StartPoint.X == 10).StartPoint.Y;
+
+        // The state Front labelled medium, which the table of the widths has no row of: AutoCAD 2021 went back to Plan and
+        // large at once, and drew neither Front at 200 nor at 100.
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ALabelTheOtherTableHasNoRowOf_IsRefusedAndNothingChanged(bool namesState)
+        {
+            DxfDatabase db = Chained(namesState, out string handle, "medium");
+            Property(Placed(db, handle), "Width").Value = 200.0;
+            Shows(Placed(db, handle), "Plan", "large", 200);
+
+            foreach ((string name, object value) in new[] { ("State", (object)"Front"), ("Width", 100.0) })
+            {
+                NotSupportedException refused = Assert.Throws<NotSupportedException>(() =>
+                    Property(Placed(db, handle), name).Value = value
+                );
+
+                Assert.Contains(Chain, refused.Message);
+                Assert.Contains(name == "State" ? "medium" : "small", refused.Message);
+                Shows(Placed(db, handle), "Plan", "large", 200);
+            }
+
+            Assert.Throws<NotSupportedException>(() =>
+                Property(Placed(db, handle), "Kind").Value = namesState ? "medium" : "small"
+            );
             Shows(Placed(db, handle), "Plan", "large", 200);
         }
     }

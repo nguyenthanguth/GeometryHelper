@@ -1675,8 +1675,9 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Runs the tables a chained lookup joins, after the values are set, as AutoCAD 2021 ran them: the table an input of
         /// which was set or changed gives the label, and each other table of the lookup is set to its row of that label, the
-        /// visibility state or the distances it holds; where it has no row of it, it keeps what it has. A lookup set itself has
-        /// set its own table, and sets the others. What is set of no input of them leaves the label as it is.
+        /// visibility state or the distances it holds. A label another table has no row of is refused: AutoCAD 2021 put back the
+        /// state set, or set the distance alone and kept the label. A lookup set itself has set its own table, and sets the others.
+        /// What is set of no input of them leaves the label as it is, and so do values that are no row of a table the state.
         /// </summary>
         /// <param name="block">The block's parameters, lookups and state.</param>
         /// <param name="node">The node of the property set; null of a grip or a row.</param>
@@ -1785,10 +1786,23 @@ namespace GeometryHelper.Dxf
 
                 foreach (Table other in tables)
                 {
-                    if (other != driver && other.Holds(chain.Id, label))
+                    if (other == driver || !driver.Holds(chain.Id, label))
                     {
-                        other.Choose(chain, label, values, labels, ref state, name);
+                        continue;
                     }
+
+                    if (!other.Holds(chain.Id, label))
+                    {
+                        throw new NotSupportedException(
+                            "Two lookup tables of the block "
+                                + name
+                                + " write one property, and one of them has no row labelled "
+                                + label
+                                + ", which the values lead to: the visibility state and the sizes would not belong together."
+                        );
+                    }
+
+                    other.Choose(chain, label, values, labels, ref state, name);
                 }
             }
         }
@@ -1840,8 +1854,9 @@ namespace GeometryHelper.Dxf
                     {
                         labels[property.Node] = name;
                     }
-                    else
+                    else if (property.Node == block.Visibility?.Id)
                     {
+                        // A lookup parameter of no action is no lookup of the block, and its empty text no state.
                         state = name;
                     }
                 }
@@ -3367,11 +3382,12 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Makes each associative HATCH follow the objects its loops follow where the actions or the constraints reshaped them,
-        /// as AutoCAD 2021 made its loops anew though the stretch did not take the HATCH: a SOLID hatch of a rectangle 100 by 50
-        /// whose left edge is stretched 50 fills 150 by 50. A HATCH moved, turned, mirrored or scaled together with all of them
-        /// stays as the actions left it. Else each point of a loop goes where the point of its LINEs and polylines went that it
-        /// stood on; a loop with an arc, or with a point that stood on none, is refused.
+        /// Makes each associative HATCH follow the objects its loops follow, as AutoCAD 2021 made its loops anew of them whatever
+        /// the actions did to the HATCH: a SOLID hatch of a rectangle 100 by 50 whose left edge is stretched 50 fills 150 by 50,
+        /// and one moved without its rectangle, or without its island, stays on it. Each loop by itself: one that moved, turned,
+        /// mirrored or scaled as one figure with what it follows stays as the actions left it, one whose objects stand still is
+        /// that of the block, and of any other each point goes where the point of the LINEs and polylines went that it stood on
+        /// and each arc is the polyline's; a loop with an edge that is none of theirs is refused.
         /// </summary>
         private static void FollowBoundaries(
             Block block,
@@ -3400,87 +3416,66 @@ namespace GeometryHelper.Dxf
                 }
 
                 List<List<string>> loops = hatch.LoopSources();
-                var reshaped = new List<int>();
-                var before = new List<GeoPoint3>();
-                var after = new List<GeoPoint3>();
-                var lengthsBefore = new List<double>();
-                var lengthsAfter = new List<double>();
 
                 for (int i = 0; i < loops.Count; i++)
                 {
-                    bool changed = false;
+                    var before = new Figure();
+                    var after = new Figure();
 
                     foreach (string handle in loops[i])
                     {
                         if (
-                            !originals.TryGetValue(handle, out DxfEntity source)
-                            || !copyOf.TryGetValue(handle, out DxfEntity now)
+                            originals.TryGetValue(handle, out DxfEntity source)
+                            && copyOf.TryGetValue(handle, out DxfEntity now)
                         )
                         {
-                            continue;
+                            before.Add(source);
+                            after.Add(now);
                         }
-
-                        int points = before.Count,
-                            lengths = lengthsBefore.Count;
-                        Shape(source, before, lengthsBefore);
-                        Shape(now, after, lengthsAfter);
-                        changed |=
-                            after.Count != before.Count
-                            || Enumerable
-                                .Range(points, before.Count - points)
-                                .Any(k => !before[k].IsEqualTo(after[k], Tolerance.Default))
-                            || Enumerable
-                                .Range(lengths, lengthsBefore.Count - lengths)
-                                .Any(k => Math.Abs(lengthsBefore[k] - lengthsAfter[k]) > Tolerance.Default.EqualPoint);
                     }
 
-                    if (changed)
+                    if (before.Points.Count == 0)
                     {
-                        reshaped.Add(i);
+                        continue;
                     }
-                }
 
-                if (reshaped.Count == 0)
-                {
-                    continue;
-                }
+                    bool still = before.IsAt(after);
+                    int points = before.Points.Count;
+                    before.Add(hatch, i);
+                    after.Add(copy, i);
 
-                for (int i = 0; i < loops.Count; i++)
-                {
-                    before.AddRange(LoopPoints(hatch, i, lengthsBefore));
-                    after.AddRange(LoopPoints(copy, i, lengthsAfter));
-                }
+                    if (still ? before.IsAt(after) : before.MovedTo(after))
+                    {
+                        continue;
+                    }
 
-                if (Together(before, after, lengthsBefore, lengthsAfter))
-                {
-                    continue;
-                }
-
-                // A HATCH the visibility state hides is drawn by none: left as it is where it cannot follow.
-                bool hidden =
-                    block.Visibility != null
-                    && block.Visibility.Governed.Contains(hatch.Handle)
-                    && !(
-                        block.Visibility.States.Find(s => s.Name == state) ?? block.Visibility.States[0]
-                    ).Shown.Contains(hatch.Handle);
-
-                foreach (int i in reshaped)
-                {
                     GeoVector3 up = hatch.Normal;
+                    bool taken =
+                        up.X == 0.0
+                        && up.Y == 0.0
+                        && up.Z > 0.0
+                        && copy.Normal.IsEqualTo(up, Tolerance.Default)
+                        && (
+                            still
+                                ? copy.TakeLoop(i, hatch, null, null)
+                                : before.Outlines(points)
+                                    && copy.TakeLoop(
+                                        i,
+                                        hatch,
+                                        point => before.Went(after, points, point),
+                                        (from, to, bulge) => before.Bent(after, from, to, bulge)
+                                    )
+                        );
 
-                    if (
-                        (
-                            up.X != 0.0
-                            || up.Y != 0.0
-                            || !(up.Z > 0.0)
-                            || !copy.Normal.IsEqualTo(up, Tolerance.Default)
-                            || !copy.TakeLoop(
-                                i,
-                                hatch,
-                                Moves(hatch.LoopPoints(i, new List<double>()), loops[i], originals, copyOf)
-                            )
-                        ) && !hidden
-                    )
+                    // A HATCH the visibility state hides is drawn by none: left as it is where it cannot follow.
+                    bool hidden =
+                        block.Visibility != null
+                        && block.Visibility.Governed.Contains(hatch.Handle)
+                        && !(
+                            block.Visibility.States.Find(s => s.Name == state) ?? block.Visibility.States[0]
+                        ).Shown.Contains(hatch.Handle);
+
+                    if (!taken && !hidden)
                     {
                         throw new NotSupportedException(
                             "A HATCH of the block "
@@ -3492,179 +3487,179 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>The points of a loop of a HATCH in world coordinates, and the radii of its arcs.</summary>
-        private static IEnumerable<GeoPoint3> LoopPoints(DxfHatch hatch, int loop, List<double> radii)
+        /// <summary>What tells the shape and the place of the objects a loop of a HATCH follows, and of the loop.</summary>
+        private sealed class Figure
         {
-            GeoVector3 normal = hatch.Normal;
-            return hatch
-                .LoopPoints(loop, radii)
-                .Select(p => DxfEntity.OcsToWorld(normal, new GeoPoint3(p.X, p.Y, 0.0)));
-        }
+            /// <summary>The segments of the LINEs and polylines: the indices of their two points and their bulge.</summary>
+            private readonly List<(int From, int To, double Bulge)> _segments = new List<(int, int, double)>();
 
-        /// <summary>The points and lengths that tell the shape of an entity a HATCH follows.</summary>
-        private static void Shape(DxfEntity entity, List<GeoPoint3> points, List<double> lengths)
-        {
-            switch (entity)
+            // The radii, and the bulges as they are seen from above.
+            private readonly List<double> _radii = new List<double>();
+            private readonly List<double> _bulges = new List<double>();
+
+            // Whether every object is a LINE or a polyline lying flat.
+            private bool _outlined = true;
+
+            internal List<GeoPoint3> Points { get; } = new List<GeoPoint3>();
+
+            internal void Add(DxfEntity entity)
             {
-                case DxfArc arc:
-                    points.AddRange(new[] { arc.Center, arc.StartPoint, arc.EndPoint });
-                    lengths.Add(arc.Radius);
-                    break;
-                case DxfCircle circle:
-                    points.Add(circle.Center);
-                    lengths.Add(circle.Radius);
-                    break;
-                case DxfEllipse ellipse:
-                    points.Add(ellipse.Center);
-                    points.Add(
-                        new GeoPoint3(
-                            ellipse.Center.X + ellipse.MajorAxis.X,
-                            ellipse.Center.Y + ellipse.MajorAxis.Y,
-                            ellipse.Center.Z + ellipse.MajorAxis.Z
-                        )
-                    );
-                    break;
-                case DxfSpline spline:
-                    for (int i = 0; i < spline.NumControlPoints; i++)
-                    {
-                        points.Add(spline.GetControlPointAt(i));
-                    }
+                _outlined &= entity is DxfLine || entity is DxfPolyline;
+                int first = Points.Count;
 
-                    break;
-                default:
-                    points.AddRange(DxfBlockTableRecord.StretchPoints(entity, false) ?? new List<GeoPoint3>());
-
-                    if (entity is DxfPolyline polyline)
-                    {
-                        for (int i = 0; i < polyline.NumberOfVertices; i++)
-                        {
-                            lengths.Add(Math.Abs(polyline.GetBulgeAt(i)));
-                        }
-                    }
-
-                    break;
-            }
-        }
-
-        /// <summary>
-        /// Whether the points moved as one figure, moved, turned, mirrored or scaled: each as far from three of them, taken far
-        /// apart, as before, by one factor, which the radii keep too.
-        /// </summary>
-        private static bool Together(
-            List<GeoPoint3> before,
-            List<GeoPoint3> after,
-            List<double> lengthsBefore,
-            List<double> lengthsAfter
-        )
-        {
-            if (before.Count != after.Count || before.Count == 0 || lengthsBefore.Count != lengthsAfter.Count)
-            {
-                return false;
-            }
-
-            int b = 0,
-                c = 0;
-
-            for (int i = 1; i < before.Count; i++)
-            {
-                b = before[0].DistanceTo(before[i]) > before[0].DistanceTo(before[b]) ? i : b;
-            }
-
-            double Off(int i) => (before[i] - before[0]).CrossProduct(before[b] - before[0]).Length;
-
-            for (int i = 1; i < before.Count; i++)
-            {
-                c = Off(i) > Off(c) ? i : c;
-            }
-
-            double span = before[0].DistanceTo(before[b]);
-            double scale = span > Tolerance.Default.EqualPoint ? after[0].DistanceTo(after[b]) / span : 1.0;
-
-            for (int i = 0; i < before.Count; i++)
-            {
-                foreach (int anchor in new[] { 0, b, c })
+                switch (entity)
                 {
-                    if (
-                        Math.Abs(after[i].DistanceTo(after[anchor]) - scale * before[i].DistanceTo(before[anchor]))
-                        > Tolerance.Default.EqualPoint
-                    )
-                    {
-                        return false;
-                    }
+                    case DxfLine line:
+                        Points.Add(line.StartPoint);
+                        Points.Add(line.EndPoint);
+                        _segments.Add((first, first + 1, 0.0));
+                        break;
+                    case DxfPolyline polyline:
+                        int count = polyline.NumberOfVertices;
+                        _outlined &= DxfBlockTableRecord.Flat(polyline.Normal);
+
+                        for (int i = 0; i < count; i++)
+                        {
+                            double bulge = polyline.GetBulgeAt(i) * (polyline.Normal.Z < 0.0 ? -1.0 : 1.0);
+                            Points.Add(polyline.GetPoint3dAt(i));
+                            _bulges.Add(bulge);
+
+                            if (polyline.Closed || i + 1 < count)
+                            {
+                                _segments.Add((first + i, first + (i + 1) % count, bulge));
+                            }
+                        }
+
+                        break;
+                    case DxfArc arc:
+                        Points.Add(arc.StartPoint);
+                        Points.Add(arc.GetPointAtParameter((arc.StartParam + arc.EndParam) / 2.0));
+                        Points.Add(arc.EndPoint);
+                        _radii.Add(arc.Radius);
+                        break;
+                    case DxfCircle circle:
+                        Points.Add(circle.Center);
+                        _radii.Add(circle.Radius);
+                        break;
+                    case DxfEllipse ellipse:
+                        Points.Add(ellipse.Center);
+                        Points.Add(ellipse.Center + ellipse.MajorAxis);
+                        break;
+                    case DxfSpline spline:
+                        for (int i = 0; i < spline.NumControlPoints; i++)
+                        {
+                            Points.Add(spline.GetControlPointAt(i));
+                        }
+
+                        break;
+                    case DxfBlockReference insert:
+                        GeoTransform3 placed = insert.BlockTransform;
+                        Points.Add(placed.Transform(new GeoPoint3(0, 0, 0)));
+                        Points.Add(placed.Transform(new GeoPoint3(1, 0, 0)));
+                        Points.Add(placed.Transform(new GeoPoint3(0, 1, 0)));
+                        break;
+                    default:
+                        Points.AddRange(DxfBlockTableRecord.StretchPoints(entity, false) ?? new List<GeoPoint3>());
+                        break;
                 }
             }
 
-            for (int i = 0; i < lengthsBefore.Count; i++)
+            /// <summary>Adds a loop of a HATCH, in world coordinates.</summary>
+            internal void Add(DxfHatch hatch, int loop)
             {
-                // A bulge, which no scale changes, or a radius, which it does.
+                GeoVector3 normal = hatch.Normal;
+                var bulges = new List<double>();
+                Points.AddRange(
+                    hatch
+                        .LoopPoints(loop, _radii, bulges)
+                        .Select(p => DxfEntity.OcsToWorld(normal, new GeoPoint3(p.X, p.Y, 0.0)))
+                );
+                _bulges.AddRange(bulges.Select(b => normal.Z < 0.0 ? -b : b));
+            }
+
+            /// <summary>Whether another figure of the same objects stands where this one does.</summary>
+            internal bool IsAt(Figure other) =>
+                Alike(other)
+                && Same(_radii, other._radii, 1.0, Tolerance.Default.EqualPoint)
+                && Same(_bulges, other._bulges, 1.0, Tolerance.Default.EqualVector)
+                && Points.Zip(other.Points, (a, b) => a.IsEqualTo(b, Tolerance.Default)).All(same => same);
+
+            /// <summary>
+            /// Whether another figure of the same objects is this one moved, turned, mirrored or scaled: each point as far from
+            /// three of them, taken far apart, as before, by one factor, which the radii keep too, and the bulges all as they were
+            /// or all to the other side.
+            /// </summary>
+            internal bool MovedTo(Figure other)
+            {
                 if (
-                    Math.Abs(lengthsAfter[i] - lengthsBefore[i]) > Tolerance.Default.EqualPoint
-                    && Math.Abs(lengthsAfter[i] - scale * lengthsBefore[i]) > Tolerance.Default.EqualPoint
+                    !Alike(other)
+                    || !(
+                        Same(_bulges, other._bulges, 1.0, Tolerance.Default.EqualVector)
+                        || Same(_bulges, other._bulges, -1.0, Tolerance.Default.EqualVector)
+                    )
                 )
                 {
                     return false;
                 }
-            }
 
-            return true;
-        }
+                int b = 0,
+                    c = 0;
 
-        /// <summary>
-        /// Where each point of a loop goes: where the point of the LINEs and polylines it follows went that it stands on; null
-        /// where it stands on none, on two that part, a polyline's bulge changed, or a point of theirs is none of the loop's, which
-        /// is then not their outline.
-        /// </summary>
-        private static Func<GeoPoint2, GeoPoint2?> Moves(
-            List<GeoPoint2> loop,
-            List<string> sources,
-            Dictionary<string, DxfEntity> originals,
-            IReadOnlyDictionary<string, DxfEntity> copyOf
-        )
-        {
-            var was = new List<GeoPoint3>();
-            var now = new List<GeoPoint3>();
-            bool known = true;
-
-            foreach (string handle in sources)
-            {
-                if (
-                    originals.TryGetValue(handle, out DxfEntity source)
-                    && copyOf.TryGetValue(handle, out DxfEntity copy)
-                    && (source is DxfLine || source is DxfPolyline)
-                )
+                for (int i = 1; i < Points.Count; i++)
                 {
-                    var bulges = new List<double>();
-                    var bulgesNow = new List<double>();
-                    Shape(source, was, bulges);
-                    Shape(copy, now, bulgesNow);
-                    known &=
-                        was.Count == now.Count
-                        && bulges.Count == bulgesNow.Count
-                        && bulges
-                            .Zip(bulgesNow, (a, b) => Math.Abs(a - b))
-                            .All(d => d <= Tolerance.Default.EqualVector);
+                    b = Points[0].DistanceTo(Points[i]) > Points[0].DistanceTo(Points[b]) ? i : b;
                 }
+
+                double Off(int i) => (Points[i] - Points[0]).CrossProduct(Points[b] - Points[0]).Length;
+
+                for (int i = 1; i < Points.Count; i++)
+                {
+                    c = Off(i) > Off(c) ? i : c;
+                }
+
+                double span = Points[0].DistanceTo(Points[b]);
+                double scale =
+                    span > Tolerance.Default.EqualPoint ? other.Points[0].DistanceTo(other.Points[b]) / span : 1.0;
+
+                for (int i = 0; i < Points.Count; i++)
+                {
+                    foreach (int anchor in new[] { 0, b, c })
+                    {
+                        if (
+                            Math.Abs(
+                                other.Points[i].DistanceTo(other.Points[anchor])
+                                    - scale * Points[i].DistanceTo(Points[anchor])
+                            ) > Tolerance.Default.EqualPoint
+                        )
+                        {
+                            return false;
+                        }
+                    }
+                }
+
+                return Same(_radii, other._radii, scale, Tolerance.Default.EqualPoint);
             }
 
-            known &= was.TrueForAll(p =>
-                loop.Exists(q =>
-                    Math.Abs(p.X - q.X) <= Tolerance.Default.EqualPoint
-                    && Math.Abs(p.Y - q.Y) <= Tolerance.Default.EqualPoint
-                )
-            );
+            /// <summary>
+            /// Whether the loop, its points those from <paramref name="loop"/> on, may be the outline of the objects: they are
+            /// LINEs and polylines lying flat, each of whose points is one of the loop's.
+            /// </summary>
+            internal bool Outlines(int loop) =>
+                _outlined && Points.Take(loop).All(p => Points.Skip(loop).Any(q => At(p, new GeoPoint2(q.X, q.Y))));
 
-            return point =>
+            /// <summary>
+            /// Where a point of the loop goes: where the point of the objects went that it stands on; null where it stands on
+            /// none, or on two that part.
+            /// </summary>
+            internal GeoPoint2? Went(Figure after, int count, GeoPoint2 point)
             {
                 GeoPoint2? found = null;
 
-                for (int i = 0; known && i < was.Count; i++)
+                for (int i = 0; i < count; i++)
                 {
-                    if (
-                        Math.Abs(was[i].X - point.X) <= Tolerance.Default.EqualPoint
-                        && Math.Abs(was[i].Y - point.Y) <= Tolerance.Default.EqualPoint
-                    )
+                    if (At(Points[i], point))
                     {
-                        var to = new GeoPoint2(now[i].X, now[i].Y);
+                        var to = new GeoPoint2(after.Points[i].X, after.Points[i].Y);
 
                         if (found != null && !found.Value.IsEqualTo(to, Tolerance.Default))
                         {
@@ -3676,7 +3671,48 @@ namespace GeometryHelper.Dxf
                 }
 
                 return found;
-            };
+            }
+
+            /// <summary>
+            /// The bulge an edge of the loop takes: that of the segment of the objects it runs along, either way; null where
+            /// one between its points has another bulge and none its own, or it is an arc and runs along none.
+            /// </summary>
+            internal double? Bent(Figure after, GeoPoint2 from, GeoPoint2 to, double bulge)
+            {
+                bool other = Math.Abs(bulge) > Tolerance.Default.EqualVector;
+
+                for (int i = 0; i < _segments.Count; i++)
+                {
+                    (int a, int b, double own) = _segments[i];
+
+                    for (double way = 1.0; way > -2.0; way -= 2.0)
+                    {
+                        if (At(Points[way > 0.0 ? a : b], from) && At(Points[way > 0.0 ? b : a], to))
+                        {
+                            if (Math.Abs(way * own - bulge) <= Tolerance.Default.EqualVector)
+                            {
+                                return way * after._segments[i].Bulge;
+                            }
+
+                            other = true;
+                        }
+                    }
+                }
+
+                return other ? (double?)null : bulge;
+            }
+
+            private bool Alike(Figure other) =>
+                Points.Count == other.Points.Count
+                && _radii.Count == other._radii.Count
+                && _bulges.Count == other._bulges.Count;
+
+            private static bool Same(List<double> a, List<double> b, double scale, double tolerance) =>
+                a.Zip(b, (x, y) => Math.Abs(scale * x - y) <= tolerance).All(same => same);
+
+            private static bool At(GeoPoint3 point, GeoPoint2 at) =>
+                Math.Abs(point.X - at.X) <= Tolerance.Default.EqualPoint
+                && Math.Abs(point.Y - at.Y) <= Tolerance.Default.EqualPoint;
         }
 
         /// <summary>Whether a flip and another action give one result in either order, at any values.</summary>
@@ -4018,6 +4054,8 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
+                List<double> chords = copy is DxfPolyline bowed ? Chords(bowed) : null;
+
                 if (copy is DxfArc arc)
                 {
                     moves[handle].TryGetValue(0, out double[] start);
@@ -4062,6 +4100,52 @@ namespace GeometryHelper.Dxf
                         }
 
                         break;
+                    }
+                }
+
+                KeepHeights(copy as DxfPolyline, chords);
+            }
+        }
+
+        /// <summary>The length of the chord of each arc of a polyline, by the vertex it leaves; nought for a straight segment.</summary>
+        private static List<double> Chords(DxfPolyline polyline)
+        {
+            int count = polyline.NumberOfVertices;
+            var chords = new List<double>(count);
+
+            for (int i = 0; i < count; i++)
+            {
+                chords.Add(
+                    polyline.GetBulgeAt(i) != 0.0 && (polyline.Closed || i + 1 < count)
+                        ? polyline.GetPoint3dAt(i).DistanceTo(polyline.GetPoint3dAt((i + 1) % count))
+                        : 0.0
+                );
+            }
+
+            return chords;
+        }
+
+        /// <summary>
+        /// Gives each arc of a polyline whose chord is another than before the height off it it had, as AutoCAD 2021 kept the
+        /// 25 of the bulge 0.5 over a chord of 100 stretched to 130, 60 and 200: the bulges 0.3846, 0.8333 and 0.25;
+        /// <see cref="Bend"/> keeps an ARC's so too.
+        /// </summary>
+        private static void KeepHeights(DxfPolyline polyline, List<double> chords)
+        {
+            for (int i = 0; polyline != null && i < chords.Count; i++)
+            {
+                if (chords[i] > 0.0)
+                {
+                    double now = polyline
+                        .GetPoint3dAt(i)
+                        .DistanceTo(polyline.GetPoint3dAt((i + 1) % polyline.NumberOfVertices));
+
+                    if (
+                        now > Tolerance.Default.EqualPoint
+                        && Math.Abs(now - chords[i]) > Tolerance.Default.EqualVector * chords[i]
+                    )
+                    {
+                        polyline.SetBulgeAt(i, polyline.GetBulgeAt(i) * chords[i] / now);
                     }
                 }
             }
@@ -4129,6 +4213,8 @@ namespace GeometryHelper.Dxf
                 }
                 else if (copy is DxfPolyline polyline)
                 {
+                    List<double> chords = Chords(polyline);
+
                     for (int i = 0; i < polyline.NumberOfVertices; i++)
                     {
                         GeoTransform3 move = entity.Value.Contains(i) ? full : turn;
@@ -4142,6 +4228,8 @@ namespace GeometryHelper.Dxf
                             polyline.SetPointAt(i, new GeoPoint2(inPlane.X, inPlane.Y));
                         }
                     }
+
+                    KeepHeights(polyline, chords);
                 }
                 else
                 {
