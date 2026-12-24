@@ -664,11 +664,13 @@ namespace GeometryHelper.Dxf
         /// as AutoCAD's <c>TransformBy</c> leaves a region. A 3DSOLID, a BODY, a SURFACE, a PLANESURFACE, a NURBSURFACE and any other REGION
         /// keep their geometry as it is, and the transformation is composed into the transform record of their data, SAT or
         /// SAB, one added where a body has none: a 3DSOLID box of 72 000 scaled by 2 has the volume 576 000. A 3DSOLID moved so
-        /// loses its history (350 of nought), which would build it where it was. The identity changes nothing.
+        /// loses its history (350 of nought), which would build it where it was. An EXTRUDEDSURFACE, a REVOLVEDSURFACE, a
+        /// LOFTEDSURFACE and a SWEPTSURFACE have the matrices, the sweep vector or axis, and the profile, path and cross
+        /// sections their entity keeps moved with the body. The identity changes nothing.
         /// </summary>
         /// <param name="transform">The transformation.</param>
-        /// <exception cref="NotSupportedException">Thrown for every other type, an EXTRUDEDSURFACE, a REVOLVEDSURFACE, a
-        /// LOFTEDSURFACE and a SWEPTSURFACE among them; for a transformation that does not scale alike, which AutoCAD refuses as
+        /// <exception cref="NotSupportedException">Thrown for every other type; for a surface built from a profile that keeps
+        /// a curve the library does not read; for a transformation that does not scale alike, which AutoCAD refuses as
         /// eCannotScaleNonUniformly; and for a body with no ACIS data that can be moved. Nothing is written then.</exception>
         /// <exception cref="InvalidOperationException">Thrown for an MLINE whose drawing has no style of its handle or name.</exception>
         private protected override void TransformEntity(GeoTransform3 transform)

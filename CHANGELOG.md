@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** An EXTRUDEDSURFACE, a REVOLVEDSURFACE, a LOFTEDSURFACE and a SWEPTSURFACE are moved, turned, mirrored and scaled alike by `TransformBy`, and so by everything that goes through it (`GetTransformedCopy`, an INSERT exploded, `Insert` of a drawing at a place, a turn and a scale), with the matrices, the sweep vector or axis and the curves they were made from, as AutoCAD 2021 moves them. They threw `NotSupportedException` for any transformation but the identity, and were left out of an exploded INSERT. One that keeps a curve as ACIS text (a 3D polyline AutoCAD has not yet saved again) is still refused.
+
 **NEW.** The seven surfaces of AutoCAD (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE) are read from a DWG into the drawing, with the groups AutoCAD's own DXF has, and written to a DWG from a DWG or a DXF. They were kept as the file holds them: a DXF saved of the drawing held none, and a DXF with surfaces written as a DWG left every one out. What a version cannot hold is named in `leftOut`.
 
 **NEW.** `DxfDatabase.BrokenObjects` and `DxfDatabase.UnreadEntityCounts` name, by type and count, the objects of a DWG that were broken and the entities that are not read. A broken object was only a line of the log; `leftOut` of a DWG and a save in a version now name it too.
