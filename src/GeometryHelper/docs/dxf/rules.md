@@ -380,7 +380,13 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     symmetric constraint, a value set of an angular constraint parameter, and a block properties table of a
     column of a lookup parameter, or of empty cells of a parameter.
   - Set where another writer wrote them: stretches and moves tied to a parameter's base grip and moves carrying other
-    linear parameters; attribute definitions not locked in their block, which a move, a scale and a rotate leave where they
+    linear parameters; a stretch that holds points of other parameters: both points of a linear or a flip parameter, which
+    go along with it, the end point of one, which changes its distance, and the position of a point parameter, so eight
+    linear parameters tied to one stretch read one value (check df4b); a move carrying the base point parameter and all
+    else the block holds, which moves the INSERT by the change and leaves the block as it was (a Base Point move of -3
+    on an INSERT at (30, 40) puts it at (27, 40)); a linear parameter measured from its middle, a Size of 20 set to 30
+    moving each end by 5, whose grips the library does not move; a move carrying the scale or rotate of an independent
+    base point, the point going with it (check df4b); attribute definitions not locked in their block, which a move, a scale and a rotate leave where they
     are and a stretch moves without their ATTRIBs, as AutoCAD 2021 did (check D30); a polar stretch naming an entity to
     turn only in its selection too, or its parameter's grip; constraint parameters, by
     solving the block's constraints, and a flip carrying them (check D27). The network is copied into the anonymous block
@@ -390,12 +396,18 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     AutoCAD's samples, geometry other than lines, arcs, circles, polyline edges and construction lines flat in the block,
     an expression of another function, or a value the constraints cannot meet; a line or an arc they do not tell the fate of, geometry changed since it was
     constrained, or an action that moves some of what a constraint ties; a polar stretch tied to the base grip or of a multiplier or an offset, a move
-    carrying a parameter other than a linear one or a flip or one that chains its actions, any other action holding a
-    parameter that gives something to work out,
+    carrying a parameter other than a linear one, a flip, a point or the base point, or one that chains its actions, a
+    move carrying the base point that leaves an entity or a parameter of the block, a stretch holding one point of a
+    parameter that has actions of its own unless it chains them, is tied to the others by the stretch, or is a point whose
+    moves move the INSERT, any other action holding a parameter that gives something to work out,
     an attribute definition in an array, or in a flip as above, a lookup column of another kind than those written above, as
     a visibility state's, a block properties table column of another kind, or a lookup of a block whose table its properties must match), and an INSERT
     that keeps the base point of a linear, an XY, a polar, a rotation or a flip parameter away from the block's own, as
     the moves carrying it leave it, as a grip moved that of AutoCAD's XY sample, which AutoCAD draws from there.
+
+  A linear, XY, polar, point, rotation or flip parameter with no action is read only, as AutoCAD 2021 reads it, unless a
+  lookup takes it as input; a block properties table column of such a parameter reads read only and is still set, as
+  AutoCAD's .NET setter set it (check df4b).
 
   A block whose entities another program changed keeps the values AutoCAD saved. `ConvertToStaticBlock` copies what the
   INSERT draws as it stands; `ResetBlock` is not there. `db.Insert` of another drawing keeps a dynamic block dynamic, as
