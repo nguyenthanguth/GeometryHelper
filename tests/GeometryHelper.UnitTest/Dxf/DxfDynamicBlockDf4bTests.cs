@@ -14,7 +14,7 @@ namespace GeometryHelper.UnitTest.Dxf
     /// action, which is read only. The library writes none of the first three, so each block is built by it and its nodes
     /// edited, and AutoCAD 2021 set the same block to the values asserted.
     /// </summary>
-    public class DxfDynamicBlockDf4bTests
+    public partial class DxfDynamicBlockDf4bTests
     {
         private static readonly Tolerance Exact = new Tolerance(1E-9, 1E-9);
 

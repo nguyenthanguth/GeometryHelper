@@ -1949,6 +1949,15 @@ namespace GeometryHelper.Dxf
         /// the block but left its ATTRIB, and such a one is refused, as AutoCAD's Block Editor refuses it. An entity given twice
         /// is taken once.
         /// </para>
+        /// <para>
+        /// A stretch also takes a leader (<see cref="DxfLeader"/>) by its vertices, an old 2D POLYLINE
+        /// (<see cref="DxfPolyline2d"/>) of straight segments lying flat by its vertices, a wipeout
+        /// (<see cref="DxfWipeout"/>) lying in the block's plane by the corners of its polygon, an ellipse
+        /// (<see cref="DxfEllipse"/>) by its centre and the ends of its axes, all five in the frame or none, and a hatch
+        /// (<see cref="DxfHatch"/>) by the middle of its extents; an ellipse and a hatch move whole. A leader from (60, 60)
+        /// to (100, 80) with its end in the frame ends at (130, 80) once the width is 30 more (check dyn2). A polar stretch
+        /// takes none of these.
+        /// </para>
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when the parameter, a corner, the entities or one of them is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the parameter is of another block or no longer in its graph, the
@@ -2364,7 +2373,7 @@ namespace GeometryHelper.Dxf
 
                 List<GeoPoint3> points = StretchPoints(entity, true)
                     ?? throw new ArgumentException(
-                        "A stretch action takes lines, polylines, arcs, circles, texts and attribute definitions held by one point, multiline texts and INSERTs; the entity "
+                        "A stretch action takes lines, polylines, arcs, circles, ellipses, hatches, leaders, wipeouts, texts and attribute definitions held by one point, multiline texts and INSERTs; the entity "
                             + entity.Handle
                             + " is a "
                             + entity.GetType().Name
@@ -2395,6 +2404,16 @@ namespace GeometryHelper.Dxf
                         "The entity "
                             + entity.Handle
                             + " has no point in the stretch frame, so nothing of it would move.",
+                        nameof(entities)
+                    );
+                }
+
+                if (entity is DxfEllipse && inside.Count < points.Count)
+                {
+                    throw new ArgumentException(
+                        "The ellipse "
+                            + entity.Handle
+                            + " has some of its five points only in the stretch frame: a stretch moves an ellipse whole.",
                         nameof(entities)
                     );
                 }
@@ -2452,11 +2471,21 @@ namespace GeometryHelper.Dxf
             Guard.Finite(angle, "angleOffset", "The angle offset of an action is a finite number of radians.");
         }
 
+        /// <summary>Whether an entity is of a kind a stretch moves by its points and a polar stretch does not turn.</summary>
+        internal static bool MovedByItsPoints(DxfEntity entity) =>
+            entity is DxfLeader
+            || entity is DxfPolyline2d
+            || entity is DxfWipeout
+            || entity is DxfEllipse
+            || entity is DxfHatch;
+
         /// <summary>
         /// The points a stretch action numbers of an entity, in AutoCAD's order where its files show it: a line's start and end,
-        /// a polyline's vertices, an arc's two ends, the centre of a circle, the point a text is held by, the location of a
-        /// multiline text, the insertion point of an INSERT, and that of an attribute definition, as a text's, where attributes
-        /// are taken (a stretch's, not a polar stretch's); null for a kind not taken.
+        /// a polyline's vertices (an old POLYLINE's too, of straight segments, lying flat), a leader's vertices, the corners of
+        /// a wipeout's polygon (lying flat in the block's plane), an arc's two ends, the centre of a circle, the five points of an ellipse (its
+        /// centre and the ends of its axes), the one point of a hatch, the point a text is held by, the location of a multiline
+        /// text, the insertion point of an INSERT, and that of an attribute definition, as a text's, where attributes are taken
+        /// (a stretch's, not a polar stretch's); null for a kind not taken. An ellipse and a hatch are moved whole.
         /// </summary>
         internal static List<GeoPoint3> StretchPoints(DxfEntity entity, bool attributes)
         {
@@ -2494,6 +2523,42 @@ namespace GeometryHelper.Dxf
                     return new List<GeoPoint3> { left ? text.Position : text.AlignmentPoint };
                 case DxfMText mtext:
                     return new List<GeoPoint3> { mtext.Location };
+                case DxfLeader leader when attributes:
+                    return Enumerable.Range(0, leader.NumVertices).Select(leader.VertexAt).ToList();
+                case DxfPolyline2d heavy
+                    when attributes
+                        && heavy.PolyType == DxfPoly2dType.SimplePoly
+                        && Flat(heavy.Normal)
+                        && heavy.All(v => v.Bulge == 0.0):
+                    return heavy.Select(heavy.VertexPosition).ToList();
+                case DxfWipeout wipeout when attributes:
+                    var corners = wipeout.GetVertices().ToList();
+
+                    if (corners.Count < 4 || corners.Exists(p => Math.Abs(p.Z) > Tolerance.Default.EqualPoint))
+                    {
+                        return null;
+                    }
+
+                    corners.RemoveAt(corners.Count - 1);
+                    return corners;
+                case DxfEllipse ellipse when attributes:
+                    GeoPoint3 middle = ellipse.Center;
+                    return new List<GeoPoint3>
+                    {
+                        middle,
+                        middle + ellipse.MajorAxis,
+                        middle + ellipse.MinorAxis,
+                        middle - ellipse.MajorAxis,
+                        middle - ellipse.MinorAxis,
+                    };
+                case DxfHatch hatch when attributes:
+                    GeoAabb3 box = hatch.GeometricExtents;
+                    return box.IsEmpty
+                        ? null
+                        : new List<GeoPoint3>
+                        {
+                            new GeoPoint3((box.Min.X + box.Max.X) / 2.0, (box.Min.Y + box.Max.Y) / 2.0, box.Min.Z),
+                        };
                 case DxfMInsertBlock _:
                     return null;
                 case DxfBlockReference insert:
@@ -3285,7 +3350,7 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                List<GeoPoint3> points = StretchPoints(entity, true)
+                List<GeoPoint3> points = (MovedByItsPoints(entity) ? null : StretchPoints(entity, true))
                     ?? throw new ArgumentException(
                         "A polar stretch takes lines, polylines, arcs, circles, texts and attribute definitions held by one point, multiline texts and INSERTs; the entity "
                             + entity.Handle

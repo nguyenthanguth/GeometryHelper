@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** More of the dynamic blocks real drawings hold are set, as AutoCAD 2021 sets them: a stretch reaches LEADERs, old 2D POLYLINEs, WIPEOUTs, ELLIPSEs and HATCHes; a move takes along the parameters, actions, grips and arrays it lists; a stretch takes the base point of another parameter or of the block, the INSERT following the latter; and a flip stands beside an array of a parameter it holds and beside moves along its line. `AddStretchAction` takes leaders, old 2D polylines, wipeouts, ellipses and hatches too. Where AutoCAD's drawing follows the order the values were set in, which the INSERT does not tell, the value is refused by name: the angle of a polar parameter beside a move of what it turns, a move of a HATCH without its boundary beside a stretch of either, a leader and its note taken apart or stretched together, and a flip that is on and mirrors the base point of the block without the stretch that takes it, or the other way about.
+
+**FIXED.** An entity the stretch of a dynamic block lists and names no point of moves whole, as AutoCAD 2021 moves it: it stayed where it was. AutoCAD's Block Editor lists a HATCH so where its boundary alone reaches into the frame, and one of a rectangle whose right side was stretched by 30 kept its pattern 30 behind AutoCAD's.
+
 **FIXED.** A DWG of AutoCAD 2000 opens with its true colours, colour books, gradients and MTEXT backgrounds, as AutoCAD 2021 opens it from the round-trip data: it showed the nearest colour of the index, solid fills and no mask. A colour whose index an older program changed since is not given back. Saved as a DWG of R2000, a drawing of any version keeps them as that data again; a DXF of R2000 keeps a gradient as data, where AutoCAD threw the file away.
 
 **FIXED.** A drawing with a gradient of true colours saved as R2000 leaves the HATCH in the index of the first colour: a `SetGradientColors` gradient left it `ByLayer`.
