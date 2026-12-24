@@ -134,7 +134,10 @@ entity out from where its last set left it, stretching a shaft turned a quarter 
 150 set after 200, where the block's values give (50, 105) (check v21). A turn and a stretch of different entities of one
 block are written and worked out. A scale or a rotate turns about its parameter's base
 point as AutoCAD writes it, 1012 nought: AutoCAD 2021 adds 1012 to the base point, and turned an arrow about (100, 50) for
-a base point of (50, 25) when the library wrote that point there (check v20). The flip has no value set; a distance of an XY parameter is above the point
+a base point of (50, 25) when the library wrote that point there (check v20). A scale or a rotate of another writer may
+hold its own base point instead (the action's "independent" base type), and then turns about that point, 1011 and 1012
+together, as AutoCAD 2021 did; what such an action lists of a lookup, an alignment or a visibility parameter has nothing to
+work out (check df4). The flip has no value set; a distance of an XY parameter is above the point
 tolerance. The block keeps its own values: an INSERT shows them until its property is set. Writing a point, a rotation, a flip
 and an XY parameter with their actions takes about a millisecond, and setting any of them on an INSERT of a drawing of 1 000
 INSERTs about half a millisecond under .NET 10 and one under .NET Framework 4.8. A polar parameter and its polar stretch,
@@ -250,7 +253,8 @@ entities cell by cell, row by row, each cell's in the order the array was given 
 AutoCAD 2021 drew them (check D30): the seat and the back of a chair arrayed every 600 come as seat 0, back 0, seat 600,
 back 600 and on, where the library drew every seat and then every back. The copies keep the entity's tag and are
 tagged as AutoCAD tags the copies of its arrays (AcDbBlockArrayActionTag). An entity an array copies is worked on by no
-other action, and a block's own distance that holds the spacing twice draws one copy still, as AutoCAD's block itself does.
+other action but a stretch of another parameter, which is worked out first and whose result the array copies, as AutoCAD
+2021 set its Stud sample: its Height stretches the web that its other parameter arrays (check df4). Also, a block's own distance that holds the spacing twice draws one copy still, as AutoCAD's block itself does.
 The linear parameter's array is written as the XY sample's with no rows (140 nought). AutoCAD 2021 refused to set again an
 INSERT whose array the library had set while its copies were not tagged (eInvalidInput, check v21); with the tags it set
 each again (check v21b), a fence of a post every 60 from four posts at 250 to one at 119 and three at 222, and a plate of
@@ -327,6 +331,14 @@ own sets of such a block, each of its five properties alone, all five, two set b
 sets continued (check v22), are the library's: its values, its 44 entities and its 15 ATTRIBs within 2E-12 (check D25b).
 AutoCAD kept the INSERT's history of grip edits when it set a value, and so does the library, adding the value set after
 it (check D26); AutoCAD's sets continued on the library's INSERTs drew the same. The history of a block with a polar parameter is started by the first value set or grip dragged, as AutoCAD 2021 started it (probe GhDy3a): the node's id, the property's name and the value, and for a grip dragged the name GRIPLOC and how far the grip went in that drag, in the block's coordinates (`1071` the grip's node, `300` GRIPLOC, `11` the vector): the pointer's end grip dragged to (0, 50) writes (-100, 50, 0), and dragged on to (10, 0) one record of (-90, 0, 0). A record of the node and the name of the last one is merged into it (the value of a property replaced, the vectors added), as AutoCAD 2021 kept Width 120 alone of 140 and then 120.
+
+A move may also carry a flip parameter, its reflection line going with the move, as in the door of AutoCAD's sample
+palettes: the line moves with the Width, and the flip mirrors about it where it stands. A flip that holds the move carrying
+its own line is refused (check df4). Where a flip mirrors the block's base point parameter, AutoCAD 2021 keeps the mirrored
+base point at the INSERT, and so does the library: setting the flip moves the INSERT's position (its ATTRIBs stay with what
+is drawn) and writes the anonymous block and the INSERT's records in the frame of that point, and a later Width grows about
+it. A door 750 wide set to Width 900 and then flipped stands at x 900 of where it was placed, its jamb at 0. Grips and
+`Origin` of an INSERT that stands so are refused with NotSupportedException.
 
 ## Alignment and base point parameters
 

@@ -387,6 +387,25 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
+        /// <summary>Whether two rows hold the same value in a column.</summary>
+        internal bool Twice(int column)
+        {
+            bool angle = Columns[column].Connection == "UpdatedAngle";
+
+            for (int a = 0; a < Rows.Count; a++)
+            {
+                for (int b = a + 1; b < Rows.Count; b++)
+                {
+                    if (Rows[a][column] != null && Same(Rows[a][column], Rows[b][column], angle))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>Whether a cell holds a value: numbers within <see cref="Held"/>, texts alike; an empty cell holds nothing.</summary>
         internal static bool Same(object cell, object value, bool angle)
         {

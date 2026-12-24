@@ -190,28 +190,40 @@ namespace GeometryHelper.Dxf
                     properties[at].Bind(insert, id, 0);
                 }
 
-                // A constraint parameter's distance a table to match holds reads as read only, as AutoCAD 2021 read Width and
-                // Height of its Fluorescent sample (plugin D27b).
-                foreach (
-                    DxfPropertiesTable.Column column in table.MustMatch
-                        ? table.Columns
-                        : new List<DxfPropertiesTable.Column>()
-                )
+                // What a table to match holds reads as read only where its column holds a value twice, as AutoCAD 2021 read Width
+                // of the rows 100 x 50, 200 x 80 and 200 x 50, and a constraint parameter's distance whatever its column holds, as
+                // Width and Height of its Fluorescent sample (plugin D27b, check df4).
+                for (int c = 0; table.MustMatch && c < table.Columns.Count; c++)
                 {
-                    string type =
-                        column.Node == null
-                            ? null
-                            : nodes.Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == column.Node)?.Type;
+                    DxfPropertiesTable.Column column = table.Columns[c];
 
                     if (
-                        type != null
-                        && type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal)
-                        && column.Connection == "UpdatedDistance"
-                        && given.TryGetValue(column.Node, out List<DxfDynamicBlockReferenceProperty> held)
-                        && held.Count > 0
+                        column.IsAttribute
+                        || column.Node == null
+                        || column.Connection == "UserVariable"
+                        || !given.TryGetValue(column.Node, out List<DxfDynamicBlockReferenceProperty> held)
                     )
                     {
-                        held[0].HeldByTable();
+                        continue;
+                    }
+
+                    string type = nodes
+                        .Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == column.Node)
+                        ?.Type;
+                    int part =
+                        column.Connection == "UpdatedY"
+                        || column.Connection == "UpdatedDistanceY"
+                        || (column.Connection == "UpdatedAngle" && type == "BLOCKPOLARPARAMETER")
+                            ? 1
+                            : 0;
+                    bool constraint =
+                        type != null
+                        && type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal)
+                        && column.Connection == "UpdatedDistance";
+
+                    if (part < held.Count && (constraint || table.Twice(c)))
+                    {
+                        held[part].HeldByTable();
                     }
                 }
             }

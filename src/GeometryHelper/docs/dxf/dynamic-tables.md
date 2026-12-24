@@ -148,14 +148,19 @@ of the visibility state (`DxfBlockPropertiesTableColumn.Visibility(block)`, the 
 `AddItem` wrote it) gives each row the name of a state, which the row shows and the row is matched by; an attribute
 definition's cell may be empty (null), which gives the attribute an empty text, as AutoCAD 2021 gave MARK, its audit finding
 no fault; an empty cell of a parameter, which AutoCAD's audit refused, and two rows the same, which it refused too and whose
-property it took away once a row was set, are refused. A table whose properties must match a row (`MustMatch`, as AutoCAD's
-Block Editor sets it) takes a distance or an angle of a column set to the first row that holds it beside the first row's
-values in the other columns; else, where the column holds no value twice, to the row that holds it; else the value stands
-beside the first row's values and no row matches. Of the rows 100 x 50, 200 x 80 and 150 x 60, Width 200 takes the row 1
-and Width 120 stands beside Height 50; of the rows 100 x 50, 200 x 80, 200 x 50 and 150 x 60, Width 200 takes 200 x 50 and
-Height 60 stands beside Width 100, as AutoCAD 2021 set them (check D26b); the attributes are left as they are. A dimension
-that names no block, as those of the constraints of AutoCAD's Parking sample, is copied into the anonymous block hidden, as
-AutoCAD keeps them, so that Parking as AutoCAD ships it is set.
+property it took away once a row was set, are refused.
+
+A table whose properties must match a row (`MustMatch`, as AutoCAD's Block Editor sets it) takes a value set in one of
+its columns as AutoCAD 2021 took it (checks D26b and df4). The first row that holds it beside the first row's values in
+the other columns is taken. Else, where the column holds no value twice, the INSERT takes the row of the nearest value:
+the other columns do not count, of two values equally near the smaller one wins, a value beyond the last row takes that
+row, and angles are measured round the circle. Else the value stands beside the first row's values and no row matches;
+the property of such a column is `ReadOnly`, as AutoCAD shows it, though it can still be set. Of the rows 100 x 50, 200
+x 80 and 150 x 60, Width 120 takes the row of 100 x 50, Width 130 that of 150 x 60, Width 125 that of 100 x 50 and Width
+190 that of 200 x 80; of the rows 100 x 50, 200 x 80, 200 x 50 and 150 x 60, Width 200 takes 200 x 50 and Height 60
+stands beside Width 100. A column of the visibility state goes by the same rule; the attributes are left as they are. A
+dimension that names no block, as those of the constraints of AutoCAD's Parking sample, is copied into the anonymous
+block hidden, as AutoCAD keeps them, so that Parking as AutoCAD ships it is set.
 
 ```csharp
 {
