@@ -450,12 +450,14 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets or sets whether a leader runs on along the words to meet them where it lands short of them (group 298), as
-        /// AutoCAD's <c>ExtendLeaderToText</c>; false where the record gives none. A file older than R2013 has no place for it.
+        /// AutoCAD's <c>ExtendLeaderToText</c>. A style of a file older than R2013, which has no group for it, is read from the
+        /// record AutoCAD keeps under it (<c>ACAD_ROUNDTRIP_2012_MLEADER_STYLE</c>), false with none; one of R2013 or later
+        /// with no 298 is true, as AutoCAD 2021 reads it; one in no file is false until it is set.
         /// </summary>
         /// <exception cref="InvalidOperationException">Thrown when the style is erased, or set in a file older than R2013.</exception>
         public bool ExtendLeaderToText
         {
-            get => Whole(Text(298), 0) != 0;
+            get => Extends(this, Text(298), 298, DxfVersionConverter.ExtendToTextRoundTripName);
             set
             {
                 if (Item != null)

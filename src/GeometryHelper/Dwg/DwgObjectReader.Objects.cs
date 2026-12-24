@@ -507,18 +507,21 @@ namespace GeometryHelper.Dwg
         }
 
         // The groups of a colour of a cell style in DXF: the index given, then the true colour and the name where it has them.
-        private void AddCellColour(int code, int index, int rgbCode, int raw, string name)
+        private void AddCellColour(int code, int index, int rgbCode, int raw, string name) =>
+            AddCellColour(_object.Body, code, index, rgbCode, raw, name);
+
+        private void AddCellColour(List<DwgGroup> groups, int code, int index, int rgbCode, int raw, string name)
         {
-            _object.Add(code, index);
+            groups.Add(DwgGroup.Whole(code, index));
 
             if (((raw >> 24) & 0xFF) == 0xC2)
             {
-                _object.Add(rgbCode, raw & 0xFFFFFF);
+                groups.Add(DwgGroup.Whole(rgbCode, raw & 0xFFFFFF));
             }
 
             if (name != null)
             {
-                _object.Add(rgbCode + 10, TextBytes(name));
+                groups.Add(new DwgGroup(rgbCode + 10, TextBytes(name)));
             }
         }
 
@@ -701,7 +704,9 @@ namespace GeometryHelper.Dwg
                     || (code >= 1040 && code <= 1059)
                 )
                 {
-                    _object.Add(code, values.RawDouble());
+                    // An angle is radians in a DWG and degrees in a DXF.
+                    double number = values.RawDouble();
+                    _object.Add(code, code >= 50 && code <= 59 ? Degrees(number) : number);
                 }
                 else if (
                     (code >= 60 && code <= 79)

@@ -31,7 +31,7 @@ to `M24 GALV` is an MTEXT of one line `M24 GALV`, still an attribute of several 
 again where the text stands, after the attribute is moved or set from its definition. `TransformBy` takes along the point
 AutoCAD reads the attribute at, which R2018 writes after its 72. Saved before R2018, each line is a text of its own: set
 `FontSearchPath` to the fonts of its style and each stands left on its baseline where its letters do, as AutoCAD 2021 saves
-one; with no fonts a centred or right line keeps its justification, and AutoCAD reads the attribute off by its width. A MINSERT is a [`DxfMInsertBlock`](xref:GeometryHelper.Dxf.DxfMInsertBlock) with
+one; with no fonts a centred or right line keeps its justification, and AutoCAD reads the attribute off by its width, which the save tells. A MINSERT is a [`DxfMInsertBlock`](xref:GeometryHelper.Dxf.DxfMInsertBlock) with
 its `Columns`, `Rows`, `ColumnSpacing` and `RowSpacing`: a cell stands one spacing on along the axes of the INSERT's own plane, turned by its
 angle, so that in the plan an array of a plane tilted 45 degrees about X (its normal (0, -0.7071, 0.7071)), its rows 40 apart, shows them 28.28 apart,
 each 28.28 higher, as AutoCAD 2021 draws them.

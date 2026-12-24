@@ -64,12 +64,20 @@ namespace GeometryHelper.Dxf
                     {
                         KeepExtendToText(record);
                     }
+                    else if (_source < 1027)
+                    {
+                        GiveExtends(record, ExtendToTextRoundTripName, 298);
+                    }
 
                     break;
                 case "MULTILEADER":
                     if (_target < 1027)
                     {
                         ExtendToText(record);
+                    }
+                    else if (_source < 1027)
+                    {
+                        GiveExtends(record, ExtendLeaderRoundTripName, 295);
                     }
 
                     break;
@@ -218,12 +226,15 @@ namespace GeometryHelper.Dxf
                             _forDwg && group.Code == 62 && subclass.EndsWith("ViewStyle", StringComparison.Ordinal)
                         );
 
-                        // A DWG of R2000 holds the colours of a table style in the form of R2004, true colours and names kept.
+                        // A DWG of R2000 holds the colours of a table and of its style in the form of R2004, true colours and names kept.
                         drop &= !(
                             _forDwg
                             && group.Code >= 420
                             && group.Code <= 437
-                            && (subclass == "AcDbTableStyle" || subclass == "AcDbCellStyleMap")
+                            && (
+                                subclass.StartsWith("AcDbTable", StringComparison.Ordinal)
+                                || subclass == "AcDbCellStyleMap"
+                            )
                         );
                     }
 
@@ -440,64 +451,109 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Takes the group 295 a multileader of R2013 and later has after the attachment types of its text (273), whether its leader
-        /// is extended to the text, out; the 295 before it, whether its text is a block, is every version's.
+        /// is extended to the text, out, and keeps it (<see cref="KeepExtends"/>); the 295 before it, whether its text is a block,
+        /// is every version's.
         /// </summary>
         private void ExtendToText(Record record)
         {
             List<Group> groups = record.Groups;
-            int types = -1;
+            int types = AttachmentTypes(groups);
 
-            for (int i = 2; i + 1 < groups.Count && types < 0; i++)
+            if (types >= 0 && types + 1 < groups.Count && groups[types + 1].Code == 295)
+            {
+                bool extends = groups[types + 1].Value.Trim() != "0";
+                groups.RemoveAt(types + 1);
+                KeepExtends(record, ExtendLeaderRoundTripName, 295, extends);
+            }
+        }
+
+        /// <summary>Where the attachment types of the text of a multileader end, its 273 after a 271 and a 272; -1 with none.</summary>
+        private static int AttachmentTypes(List<Group> groups)
+        {
+            for (int i = 2; i < groups.Count; i++)
             {
                 if (groups[i].Code == 273 && groups[i - 1].Code == 272 && groups[i - 2].Code == 271)
                 {
-                    types = i;
+                    return i;
                 }
             }
 
-            if (types >= 0 && groups[types + 1].Code == 295)
-            {
-                groups.RemoveAt(types + 1);
-            }
+            return -1;
         }
 
         /// <summary>
         /// Keeps whether a multileader style extends its leaders to the words (298), which no version before R2013 has a group
-        /// for, as AutoCAD 2021 does: a 298 of 1 in a record of the style's round trip, without which AutoCAD reads 0. A style
-        /// that holds the record already is given what it says now.
+        /// for (<see cref="KeepExtends"/>).
         /// </summary>
         private void KeepExtendToText(Record style)
         {
             int at = style.Groups.FindIndex(g => g.Code == 298);
 
-            if (at < 0)
+            if (at >= 0)
             {
-                return;
+                KeepExtends(style, ExtendToTextRoundTripName, 298, style.Groups[at].Value.Trim() != "0");
             }
+        }
 
-            bool extends = style.Groups[at].Value.Trim() != "0";
-            Record kept = RoundTripRecord(style);
-            int held =
-                kept == null ? -1 : kept.Groups.FindIndex(g => g.Code == 102 && g.Value == ExtendToTextRoundTripName);
+        /// <summary>
+        /// Keeps whether a multileader (295) or a style of one (298) extends its leaders to the words before R2013, as AutoCAD 2021
+        /// does: a 1 in a record of its round trip, without which AutoCAD reads 0. One that holds the record already is given what
+        /// it says now.
+        /// </summary>
+        private void KeepExtends(Record record, string name, int code, bool extends)
+        {
+            Record kept = RoundTripRecord(record);
+            int held = kept == null ? -1 : kept.Groups.FindIndex(g => g.Code == 102 && g.Value == name);
 
             if (held >= 0)
             {
-                if (held + 1 < kept.Groups.Count && kept.Groups[held + 1].Code == 298)
+                if (held + 1 < kept.Groups.Count && kept.Groups[held + 1].Code == code)
                 {
-                    kept.Groups[held + 1] = new Group(298, extends ? "1" : "0");
+                    kept.Groups[held + 1] = new Group(code, extends ? "1" : "0");
                 }
             }
             else if (extends)
             {
-                RoundTripRecord(
-                    style,
-                    new List<Group> { new Group(102, ExtendToTextRoundTripName), new Group(298, "1") }
-                );
+                RoundTripRecord(record, new List<Group> { new Group(102, name), new Group(code, "1") });
             }
+        }
+
+        /// <summary>
+        /// Gives a multileader (295) or a style of one (298) of a file older than R2013 the group for whether it extends its
+        /// leaders to the words, after the attachment types of its text (273), or last of its own: the value its round trip record
+        /// keeps, 0 with none. AutoCAD 2021 reads 1 from one of R2013 or later without the group, whatever that record says.
+        /// </summary>
+        private void GiveExtends(Record record, string name, int code)
+        {
+            List<Group> groups = record.Groups;
+            int types = AttachmentTypes(groups);
+
+            if (types < 0)
+            {
+                types = groups.FindIndex(g => g.Code == 1001) - 1;
+                types = types < 0 ? groups.Count - 1 : types;
+            }
+
+            if (groups[types].Code == code || (types + 1 < groups.Count && groups[types + 1].Code == code))
+            {
+                return;
+            }
+
+            Record kept = RoundTripRecord(record);
+            int held = kept == null ? -1 : kept.Groups.FindIndex(g => g.Code == 102 && g.Value == name);
+            bool extends =
+                held >= 0
+                && held + 1 < kept.Groups.Count
+                && kept.Groups[held + 1].Code == code
+                && kept.Groups[held + 1].Value.Trim() != "0";
+            groups.Insert(types + 1, new Group(code, extends ? "1" : "0"));
         }
 
         /// <summary>The name in the round trip record of a multileader style of whether it extends its leaders (298).</summary>
         internal const string ExtendToTextRoundTripName = "ACAD_ROUNDTRIP_2012_MLEADER_STYLE";
+
+        /// <summary>The name in the round trip record of a multileader of whether it extends its leaders (295).</summary>
+        internal const string ExtendLeaderRoundTripName = "ACAD_ROUNDTRIP_2012_MLEADER";
 
         /// <summary>
         /// Names the data table a table keeps its round trip in as the version does: <c>ACDBDATATABLE</c>, in the subclass of that
@@ -1226,7 +1282,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The extended data R2000 keeps of the background of an MTEXT (<c>ACAD_MTEXT_BBRT</c> to <c>ACAD_MTEXT_BERT</c>), where R2004
         /// and later have the groups 90 (the flags, 91 here), 45 (the scale, 46), 63 and 421 (the colour, 64 as one number: 0xC3 in the
-        /// top byte and the index, or 0xC2 and the red, green and blue), an empty colour name (65) and book name (66), and 441 (the
+        /// top byte and the index, or 0xC2 and the red, green and blue), the colour name (65) and book name (66) of 431, and 441 (the
         /// transparency, 442). No data where the MTEXT has no background (no 90).
         /// </summary>
         private List<Group> BackgroundData(List<Group> groups, int start, int end)
@@ -1278,10 +1334,14 @@ namespace GeometryHelper.Dxf
             data.Add(new Group(1040, factor));
             data.Add(Whole(1070, 64));
             data.Add(Whole(1071, colour));
+            // The name of a colour of a book, book$colour, in two.
+            int named = Find(431);
+            string name = named < 0 ? string.Empty : groups[named].Value;
+            int split = name.IndexOf('$');
             data.Add(Whole(1070, 65));
-            data.Add(new Group(1000, string.Empty));
+            data.Add(new Group(1000, name.Substring(split + 1)));
             data.Add(Whole(1070, 66));
-            data.Add(new Group(1000, string.Empty));
+            data.Add(new Group(1000, split < 0 ? string.Empty : name.Substring(0, split)));
             data.Add(Whole(1070, 442));
             data.Add(Whole(1071, transparency < 0 ? 0 : WholeValue(groups[transparency].Value)));
             data.Add(new Group(1000, "ACAD_MTEXT_BERT"));
@@ -1321,7 +1381,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Turns the background an MTEXT of R2000 keeps in extended data into its groups (90, 63, 421 where the colour is a true
-        /// one, 45 and 441, at the end of the MTEXT's own), and takes the data out, the application with it where it holds no more.
+        /// one, 431 where it is of a book, 45 and 441, at the end of the MTEXT's own), and takes the data out, the application with it where it holds no more.
         /// </summary>
         private void BackgroundUp(Record record, int begin)
         {
@@ -1379,6 +1439,11 @@ namespace GeometryHelper.Dxf
                             : (int)(bits & 0xFFFF)
                     )
                 );
+            }
+
+            if (!string.IsNullOrEmpty(Of(65)) && !string.IsNullOrEmpty(Of(66)))
+            {
+                made.Add(new Group(431, Of(66) + "$" + Of(65)));
             }
 
             made.Add(new Group(45, Of(46) ?? "1.5"));

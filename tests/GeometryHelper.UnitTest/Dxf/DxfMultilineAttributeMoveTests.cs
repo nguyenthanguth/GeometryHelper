@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
 using GeometryHelper.Geometry;
 using Xunit;
@@ -94,6 +96,50 @@ namespace GeometryHelper.UnitTest.Dxf
             mark.MTextAttribute = new DxfMText { Contents = "a\\Pb", Location = new GeoPoint3(60, 70, 0) };
 
             AssertAt(db, mark.Handle, new GeoPoint3(60, 70, 0));
+        }
+
+        [Fact]
+        public void OnAPlaneFacingAnotherWay_ADwgGivesThePointInTheWorld()
+        {
+            (DxfDatabase db, string handle, GeoPoint3 stands) = Tilted();
+
+            using (var stream = new MemoryStream(DwgWriter.ToDwg(db.ToText(), "AC1032")))
+            {
+                AssertAt(DwgReader.Open(stream), handle, stands);
+            }
+        }
+
+        [Theory]
+        [InlineData(1015)]
+        [InlineData(1024)]
+        public void OnAPlaneFacingAnotherWay_AnOlderTextConverted_HasThePointInTheWorld(int version)
+        {
+            (DxfDatabase db, string handle, GeoPoint3 stands) = Tilted();
+            string old = DxfVersionConverter.Convert(db.ToText(), version, null);
+
+            AssertAt(DxfDatabase.Parse(DxfVersionConverter.Convert(old, 1032, null)), handle, stands);
+        }
+
+        [Fact]
+        public void APointLeftBehindInTheFile_IsPutRight_WhenTheMTextIsSet()
+        {
+            DxfDatabase db = DxfDatabase.Parse(Drawing.Replace(" 11\n50.0\n 21\n59.0\n", " 11\n-50.0\n 21\n59.0\n"));
+            DxfAttributeReference mark = Bolt(db).AttributeCollection.Single();
+            DxfMText lines = mark.MTextAttribute;
+            lines.Contents = "a\\Pb";
+
+            mark.MTextAttribute = lines;
+
+            AssertAt(db, mark.Handle, Stood);
+        }
+
+        // The drawing with the INSERT mirrored, then turned about X: its attribute's plane faces another way than up.
+        private static (DxfDatabase Database, string Handle, GeoPoint3 Stands) Tilted()
+        {
+            DxfDatabase db = DxfDatabase.Parse(Drawing);
+            GeoTransform3 moved = GeoTransform3.RotationX(0.5).Multiply(GeoTransform3.Scaling(-1, 1, 1));
+            Bolt(db).TransformBy(moved);
+            return (db, Bolt(db).AttributeCollection.Single().Handle, moved.Transform(Stood));
         }
 
         private static GeoPoint3 Stood => new GeoPoint3(50, 59, 0);

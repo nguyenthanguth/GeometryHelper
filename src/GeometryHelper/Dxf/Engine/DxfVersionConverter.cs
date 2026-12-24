@@ -1924,6 +1924,11 @@ namespace GeometryHelper.Dxf
                 );
             }
 
+            if (_unmeasured.Count > 0)
+            {
+                said.Add(UnmeasuredSaid());
+            }
+
             if (_pictureless > 0)
             {
                 said.Add(

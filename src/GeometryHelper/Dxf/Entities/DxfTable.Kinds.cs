@@ -27,6 +27,9 @@ namespace GeometryHelper.Dxf
             internal string[] Texts { get; } = new string[3];
 
             internal bool[] Flagged { get; } = new bool[3];
+
+            // The true colour and the name of its colour (CellView.WithColour).
+            internal List<KeyValuePair<int, string>> Colour { get; set; }
         }
 
         /// <summary>The line a cell holds at an edge, top (0), right, bottom or left (<see cref="CellView.HoldsEdge"/>); null where it holds none.</summary>
@@ -37,7 +40,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            var line = new CellLine();
+            var line = new CellLine { Colour = cell.WithColour(EdgeCodes[0][edge]) };
             int flags = cell.Flags ?? cell.Held();
 
             for (int kind = 0; kind < 3; kind++)
@@ -94,7 +97,7 @@ namespace GeometryHelper.Dxf
 
                 if (line.Texts[kind] != null)
                 {
-                    cell.SetOverride(code, line.Texts[kind], flagsCode);
+                    cell.SetOverride(code, line.Texts[kind], flagsCode, kind == 0 ? line.Colour : null);
                     cell = View(cell.Groups.List);
                 }
 
@@ -1005,6 +1008,12 @@ namespace GeometryHelper.Dxf
                                 marked[i] |= head[i - ownFrom] == rank;
                             }
                         }
+                    }
+
+                    // The true colour and the name of a colour taken out go with it.
+                    for (int i = 1; i < marked.Length; i++)
+                    {
+                        marked[i] |= marked[i - 1] && Layout.ColourOf(g.List[i].Key) != 0;
                     }
 
                     int inHead = 0;

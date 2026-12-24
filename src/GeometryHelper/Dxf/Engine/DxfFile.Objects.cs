@@ -1112,7 +1112,7 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The handle and the type of each 3DSOLID, BODY and REGION in BLOCKS and ENTITIES that holds no ACIS data: no line of
         /// its solid (1) and nothing of the data store (290), as an <c>entmake</c> of the marker alone makes one.
-        /// AutoCAD 2021 throws away a DXF holding such a record, its own of R2000 and R2010 among them.
+        /// AutoCAD 2021 throws away a DXF holding such a record, and leaves off its own of R2000 or R2010 where it comes to one.
         /// </summary>
         internal List<KeyValuePair<string, string>> ModelersWithoutData()
         {
@@ -1138,6 +1138,7 @@ namespace GeometryHelper.Dxf
                     else if (modeler && (code == 1 || code == 290))
                     {
                         data = true;
+                        break;
                     }
                 }
 

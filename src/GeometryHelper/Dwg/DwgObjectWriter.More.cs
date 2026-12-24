@@ -405,7 +405,7 @@ namespace GeometryHelper.Dwg
                 _data.RawChar(viewport.Int(282, 1));
                 _data.BitDouble(viewport.Double(141));
                 _data.BitDouble(viewport.Double(142));
-                WriteColour(viewport.Int(63, 250), viewport.Has(421) ? viewport.Int(421) : -1);
+                WriteColour(viewport.Int(63, 250), viewport.Has(421) ? viewport.Int(421) : -1, viewport.Text(431));
             }
 
             foreach (ulong layer in layers)
@@ -443,9 +443,10 @@ namespace GeometryHelper.Dwg
                 _groups = new List<KeyValuePair<int, string>>(groups.All);
             }
 
-            public Cursor(List<KeyValuePair<int, string>> groups)
+            public Cursor(List<KeyValuePair<int, string>> groups, int at = 0)
             {
                 _groups = groups;
+                _at = at;
             }
 
             /// <summary>The handle of the code, in hex; 0 where the next group is not of the code.</summary>
@@ -551,7 +552,7 @@ namespace GeometryHelper.Dwg
                     gradient.SkipTo(463);
                     _data.BitDouble(gradient.Double(463));
                     int index = gradient.Int(63, 256);
-                    WriteColour(index, gradient.At(421) ? gradient.Int(421) : -1);
+                    WriteColour(index, gradient.TrueColour(421, out string named), named);
                 }
 
                 T(all.Text(470));

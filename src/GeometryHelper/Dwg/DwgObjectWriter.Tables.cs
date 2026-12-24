@@ -562,7 +562,7 @@ namespace GeometryHelper.Dwg
                 _data.RawChar(vport.Int(282, 1));
                 _data.BitDouble(vport.Double(141));
                 _data.BitDouble(vport.Double(142));
-                WriteColour(vport.Int(63, 250), vport.Has(421) ? vport.Int(421) : -1);
+                WriteColour(vport.Int(63, 250), vport.Has(421) ? vport.Int(421) : -1, vport.Text(431));
             }
 
             _data.RawPoint2(vport.Point(10));

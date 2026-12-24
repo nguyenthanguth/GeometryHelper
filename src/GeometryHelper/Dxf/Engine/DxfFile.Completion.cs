@@ -260,9 +260,16 @@ namespace GeometryHelper.Dxf
             bool NamesForConstraint(Rec record) => ConstraintBlockOf(record) != null;
         }
 
-        /// <summary>Whether a table style or cell style map holds a true colour or the name of a colour of a book (420 to 437).</summary>
-        internal bool HasStyleColoursOfR2000() =>
-            RecordsOfType(n => n == "OBJECTS", t => t == "TABLESTYLE" || t == "CELLSTYLEMAP").Any(HasColourOrName);
+        /// <summary>
+        /// Whether a table, the content of one, a table style or a cell style map holds a true colour or the name of a colour of
+        /// a book (420 to 437).
+        /// </summary>
+        internal bool HasTableColoursOfR2004() =>
+            RecordsOfType(n => n == "BLOCKS" || n == "ENTITIES" || n == "OBJECTS", IsOfTable).Any(HasColourOrName);
+
+        /// <summary>Whether a record of the type has the colours of a table's cells: the table, its content, a style.</summary>
+        internal static bool IsOfTable(string type) =>
+            type == "ACAD_TABLE" || type == "TABLECONTENT" || type == "TABLESTYLE" || type == "CELLSTYLEMAP";
 
         private static bool HasColourOrName(Rec record)
         {
@@ -329,6 +336,7 @@ namespace GeometryHelper.Dxf
                 starts.Add(section.Last);
                 var order = new List<int>();
                 var placed = new bool[starts.Count - 1];
+                var seen = new bool[placed.Length];
 
                 for (int block = 0; block < placed.Length; block++)
                 {
@@ -352,35 +360,50 @@ namespace GeometryHelper.Dxf
                     from = _starts[section.Last];
                 }
 
-                // A block after those of the later blocks its constraints name, in the order of the file.
-                void Place(int block)
+                // A block after those its constraints name that are not written yet, in the order of the file. The blocks waiting
+                // are on a stack of its own, as a chain of ten thousand would run the thread out of its.
+                void Place(int first)
                 {
-                    if (placed[block])
-                    {
-                        return;
-                    }
+                    var waiting = new Stack<int>();
+                    waiting.Push(first);
 
-                    placed[block] = true;
-                    var needed = new SortedSet<int>();
-
-                    for (int i = starts[block]; i < starts[block + 1]; i++)
+                    while (waiting.Count > 0)
                     {
-                        if (
-                            ConstraintBlockOf(Original(i)) is string name
-                            && byName.TryGetValue(name, out int other)
-                            && other > block
-                        )
+                        int block = waiting.Peek();
+
+                        if (seen[block])
                         {
-                            needed.Add(other);
+                            waiting.Pop();
+
+                            if (!placed[block])
+                            {
+                                placed[block] = true;
+                                order.Add(block);
+                            }
+
+                            continue;
+                        }
+
+                        seen[block] = true;
+                        var needed = new SortedSet<int>();
+
+                        for (int i = starts[block]; i < starts[block + 1]; i++)
+                        {
+                            if (
+                                ConstraintBlockOf(Original(i)) is string name
+                                && byName.TryGetValue(name, out int other)
+                                && !seen[other]
+                            )
+                            {
+                                needed.Add(other);
+                            }
+                        }
+
+                        foreach (int other in needed.Reverse())
+                        {
+                            waiting.Push(other);
                         }
                     }
-
-                    foreach (int other in needed)
-                    {
-                        Place(other);
-                    }
-
-                    order.Add(block);
                 }
             }
 

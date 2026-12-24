@@ -78,7 +78,7 @@ namespace GeometryHelper.Dxf
                 !forState
                 && effectiveTarget == 1015
                 && DxfVersions.Number(File.Version) == 1015
-                && File.HasStyleColoursOfR2000();
+                && File.HasTableColoursOfR2004();
 
             // A step of an undo list is read by the library alone, which takes the blocks in any order.
             DxfFile ordered = forState || needTables || needMlatt ? null : File.ConstraintBlocksFirst();
@@ -110,10 +110,10 @@ namespace GeometryHelper.Dxf
                 made = converted != null ? DxfFile.OpenText(converted, convertedLength) : DxfFile.Parse(convertedText);
             }
 
-            // A DXF of R2000 has no true colours in its styles; the drawing keeps what a DWG it was read from holds.
+            // A DXF of R2000 has no true colours in its tables and their styles; the drawing keeps what a DWG it was read from holds.
             if (oldStyles)
             {
-                made = DxfVersionConverter.WithoutStyleColoursOfR2000(made ?? File) ?? made;
+                made = DxfVersionConverter.WithoutTableColoursOfR2004(made ?? File) ?? made;
             }
 
             // The blocks the constraints name are put first in what was made above, too.

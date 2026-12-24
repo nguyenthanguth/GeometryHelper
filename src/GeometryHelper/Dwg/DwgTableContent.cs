@@ -113,6 +113,12 @@ namespace GeometryHelper.Dwg
         /// bottom, left, top) its lineweight, its showing (0 hidden) and its colour's index; null for what they do not give.
         /// </summary>
         public readonly int?[] Given = new int?[12];
+
+        /// <summary>
+        /// The colours of <see cref="Given"/> that are true ones or of a book, by side, each as its one number and its name; null
+        /// where the cell gives none, a side of an index alone 0.
+        /// </summary>
+        public KeyValuePair<int, string>[] GivenColours;
     }
 
     /// <summary>One content of a cell: a value (1), a field (2) or a block (4), with its format overrides.</summary>

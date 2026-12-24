@@ -757,7 +757,7 @@ five viewport objects of `vports` are AutoCAD's own bits and handle codes but fo
 and entries have the structure of AutoCAD's own (a name left empty, where AutoCAD gave the first of one of its files the name "1" and
 chained the headers, which depends on the viewport that was current when it was saved).
 
-A colour of a table style, a cell style or a border that is a true colour or of a colour book keeps both in the DWG and
+A colour of a table, a cell, a table style, a cell style or a border that is a true colour or of a colour book keeps both in the DWG and
 comes back with its 420 to 427 and 430 to 437, as AutoCAD 2021 writes them; its DXF of AutoCAD 2000 holds the palette index
 alone, as AutoCAD's does (with the other groups AutoCAD 2021 threw the drawing away).
 

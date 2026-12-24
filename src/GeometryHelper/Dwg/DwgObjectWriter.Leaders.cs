@@ -130,7 +130,7 @@ namespace GeometryHelper.Dwg
 
             if (R2013Plus)
             {
-                _data.Bit(own.Int(295) != 0);
+                _data.Bit(Extends(own, 295, DxfVersionConverter.ExtendLeaderRoundTripName));
             }
         }
 
@@ -437,22 +437,32 @@ namespace GeometryHelper.Dwg
 
             if (R2013Plus)
             {
-                // AutoCAD 2021's own DXF of R2018 gives it in the style's round trip record and not in the style.
-                _data.Bit(style.At(298) ? style.Int(298) != 0 : KeptExtendToText());
+                _data.Bit(Extends(style, 298, DxfVersionConverter.ExtendToTextRoundTripName));
             }
         }
 
-        /// <summary>Whether the round trip record of the multileader style written says that it extends its leaders.</summary>
-        private bool KeptExtendToText()
+        /// <summary>
+        /// Whether the multileader (295) or multileader style (298) written extends its leaders to the words: its own group, or in
+        /// a drawing older than R2013 the one its round trip record keeps under <paramref name="name"/>; without the group in a
+        /// drawing of R2013 or later it does, as AutoCAD 2021 reads it.
+        /// </summary>
+        private bool Extends(Cursor own, int code, string name)
         {
+            if (own.At(code))
+            {
+                return own.Int(code) != 0;
+            }
+
+            if (DxfVersions.Number(_drawing.Version) >= 1027)
+            {
+                return true;
+            }
+
             DwgRecord kept = EntryOf(_drawing.Find(_record.XDictionary), 3, "ACAD_XREC_ROUNDTRIP");
-            int at = kept?.Body.FindIndex(g =>
-                g.Key == 102 && g.Value.Trim() == DxfVersionConverter.ExtendToTextRoundTripName
-            )
-                ?? -1;
+            int at = kept?.Body.FindIndex(g => g.Key == 102 && g.Value.Trim() == name) ?? -1;
             return at >= 0
                 && at + 1 < kept.Body.Count
-                && kept.Body[at + 1].Key == 298
+                && kept.Body[at + 1].Key == code
                 && kept.Body[at + 1].Value.Trim() != "0";
         }
 

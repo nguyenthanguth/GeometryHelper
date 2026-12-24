@@ -1011,7 +1011,7 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            if (!IsAttribute || !Misplaced(groups))
+            if (!IsAttribute || !(Misplaced(groups) || (Embedded && Array.Exists(groups, g => g.Key == 41))))
             {
                 SetGroups(groups);
                 return;
@@ -1022,22 +1022,17 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Takes the point the attribute's part of an attribute of several lines holds after its 72 (11, 21, 31, in the world)
-        /// along to where its MTEXT goes: AutoCAD 2021 reads the attribute at that point, and left behind it kept the
-        /// attribute at (110, 110) where its MTEXT went to (110, -90). Nothing where the MTEXT stays, or there is no point.
+        /// along to where its MTEXT is: AutoCAD 2021 reads the attribute at that point, and left behind it kept the
+        /// attribute at (110, 110) where its MTEXT went to (110, -90). Nothing where there is no point.
         /// </summary>
-        private static void MovePointOfSeveral(
-            List<DxfTypedValue> rest,
-            List<DxfTypedValue> before,
-            List<DxfTypedValue> after
-        )
+        private static void MovePointOfSeveral(List<DxfTypedValue> rest, List<DxfTypedValue> lines)
         {
             foreach (int code in new[] { 10, 20, 30 })
             {
-                string was = before.Find(g => g.TypeCode == code).Value;
-                string now = after.Find(g => g.TypeCode == code).Value;
+                string now = lines.Find(g => g.TypeCode == code).Value;
                 int at = rest.FindIndex(g => g.TypeCode == code + 1);
 
-                if (at >= 0 && now != null && !string.Equals(was, now, StringComparison.Ordinal))
+                if (at >= 0 && now != null)
                 {
                     rest[at] = DxfTypedValue.Read(code + 1, now);
                 }
@@ -1078,7 +1073,7 @@ namespace GeometryHelper.Dxf
 
             if (newEmbedded != null)
             {
-                MovePointOfSeveral(rest, own.GetRange(end, own.Count - end), tail);
+                MovePointOfSeveral(rest, tail);
             }
 
             foreach (KeyValuePair<int, string> group in groups)
@@ -1091,6 +1086,13 @@ namespace GeometryHelper.Dxf
                 {
                     Put(text, group, false);
                 }
+            }
+
+            bool widened = Array.Exists(groups, g => g.Key == 41);
+
+            if (tail.Count > 1 && (newEmbedded != null || widened))
+            {
+                OpenWithWidth(text, tail, widened);
             }
 
             if (locked != null)
@@ -1414,7 +1416,7 @@ namespace GeometryHelper.Dxf
                         ? new KeyValuePair<int, string>[0]
                         : Pair(7, style),
                     NumberGroup(40, height, contexts == null ? Height : TextDouble(40, 2.5)),
-                    TextValue(41) != null && !keepPoint ? Pair(41, null) : new KeyValuePair<int, string>[0],
+                    keepPoint ? new KeyValuePair<int, string>[0] : OpeningWidth(value),
                     TextValue(51) != null ? Pair(51, null) : new KeyValuePair<int, string>[0],
                     TextValue(71) != null ? Pair(71, null) : new KeyValuePair<int, string>[0]
                 ),
@@ -1428,6 +1430,16 @@ namespace GeometryHelper.Dxf
             {
                 LinesIntoContexts(contexts, placing, value);
             }
+        }
+
+        // The width factor (41) of the text's part: the one the words of its MTEXT open with, else none. AutoCAD 2021 takes the \W
+        // out of the words where the text has no 41 of its own.
+        private KeyValuePair<int, string>[] OpeningWidth(DxfMText lines)
+        {
+            double width = lines.OpeningWidthFactor;
+            return Math.Abs(TextDouble(41, 1.0) - width) < 5E-5 && (width != 1.0 || TextValue(41) == null)
+                ? new KeyValuePair<int, string>[0]
+                : Pair(41, width == 1.0 ? null : Numbers.Exact(width));
         }
 
         /// <summary>
@@ -1558,9 +1570,7 @@ namespace GeometryHelper.Dxf
 
             // Letters of another width keep it, the MTEXT's words opening with it, \W0.7000; for 0.7 (check D35d).
             double width = WidthFactor;
-            string narrowed = Same(width, 1.0)
-                ? string.Empty
-                : "\\W" + width.ToString("0.0000", CultureInfo.InvariantCulture) + ";";
+            string narrowed = Same(width, 1.0) ? string.Empty : Narrowed(width);
             DxfMText made = Placed(new DxfMText { Contents = narrowed + AsContents(TextString) });
             int horizontal = TextInt(72, 0);
 
@@ -1844,44 +1854,58 @@ namespace GeometryHelper.Dxf
 
             if (factor != 1.0)
             {
-                var joined = new StringBuilder();
-                int firstText = -1;
-
-                for (int i = 1; i < tail.Count; i++)
-                {
-                    if (tail[i].TypeCode == 1 || tail[i].TypeCode == 3)
-                    {
-                        if (firstText < 0)
-                        {
-                            firstText = i;
-                        }
-
-                        joined.Append(tail[i].Value);
-                    }
-                }
-
-                if (firstText >= 0)
-                {
-                    string scaled = DxfMText.ScaledHeights(joined.ToString(), factor);
-                    List<KeyValuePair<int, string>> chunks = DxfMText.TextChunks(scaled);
-
-                    for (int i = tail.Count - 1; i >= 1; i--)
-                    {
-                        if (tail[i].TypeCode == 1 || tail[i].TypeCode == 3)
-                        {
-                            tail.RemoveAt(i);
-                        }
-                    }
-
-                    for (int c = 0; c < chunks.Count; c++)
-                    {
-                        tail.Insert(firstText + c, DxfTypedValue.Read(chunks[c].Key, chunks[c].Value));
-                    }
-                }
+                SetWords(tail, words => DxfMText.ScaledHeights(words, factor));
             }
 
             return tail;
         }
+
+        /// <summary>Gives an embedded MTEXT (its 101 first) the words made of its own, in the place of its first; nothing where it has none.</summary>
+        private static void SetWords(List<DxfTypedValue> tail, Func<string, string> made)
+        {
+            bool IsWords(DxfTypedValue group) => group.TypeCode == 1 || group.TypeCode == 3;
+            int first = tail.FindIndex(1, IsWords);
+
+            if (first < 0)
+            {
+                return;
+            }
+
+            string words = made(string.Concat(tail.Skip(1).Where(IsWords).Select(g => g.Value)));
+            tail.RemoveAll(IsWords);
+            tail.InsertRange(first, DxfMText.TextChunks(words).Select(c => DxfTypedValue.Read(c.Key, c.Value)));
+        }
+
+        /// <summary>
+        /// Makes the words of an attribute of several lines open with the width factor (41) of its text, <c>\W2.0000;</c>, as
+        /// AutoCAD 2021 writes and reads them; a text with no factor takes the one the words open with.
+        /// </summary>
+        private void OpenWithWidth(List<DxfTypedValue> text, List<DxfTypedValue> tail, bool given)
+        {
+            int at = text.FindIndex(g => g.TypeCode == 41);
+            double width = at >= 0 && Numbers.TryRead(text[at].Value, out double read) && read > 0.0 ? read : 1.0;
+
+            SetWords(tail, words =>
+            {
+                double opening = DxfMText.OpeningWidthOf(words, out int after);
+
+                if (Math.Abs(opening - width) < 5E-5)
+                {
+                    return words;
+                }
+
+                if (at < 0 && !given)
+                {
+                    Put(text, new KeyValuePair<int, string>(41, Numbers.Exact(opening)), false);
+                    return words;
+                }
+
+                return (Same(width, 1.0) ? string.Empty : Narrowed(width)) + words.Substring(after);
+            });
+        }
+
+        private static string Narrowed(double width) =>
+            "\\W" + width.ToString("0.0000", CultureInfo.InvariantCulture) + ";";
 
         /// <summary>Puts a group in an embedded MTEXT: in the place of its first, or where ezdxf writes it; out where its value is null.</summary>
         private static void PutEmbedded(List<DxfTypedValue> tail, KeyValuePair<int, string> group)
@@ -1984,7 +2008,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Whether the position of an attribute is locked in its block: the group 280 after its tag, as ezdxf writes it from
-        /// R2007 and AutoCAD from R2010, where AutoCAD's 280 before the tag is the version of the attribute.
+        /// R2007 and AutoCAD from R2010, where AutoCAD's 280 before the tag is the version of the attribute; in a file older
+        /// than R2007 the second number (1070) of its extended data of <c>AcDbAttr</c>.
         /// </summary>
         private protected bool Locked
         {
@@ -2021,7 +2046,19 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                return false;
+                // Written without its lock by a file older than R2007, which keeps it in its extended data.
+                return !Item.File.Supports(1021)
+                    && int.TryParse(
+                        GetXDataForApplication(DxfVersionConverter.AttributeXDataApp)
+                            ?.Where(g => g.TypeCode == 1070)
+                            .Skip(1)
+                            .Select(g => g.Value.Trim())
+                            .FirstOrDefault(),
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out int kept
+                    )
+                    && kept != 0;
             }
         }
 

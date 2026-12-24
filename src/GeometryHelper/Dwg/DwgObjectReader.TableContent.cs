@@ -111,16 +111,20 @@ namespace GeometryHelper.Dwg
             public int? Alignment;
             public ulong? TextStyle;
             public int? Background;
+            public string BackgroundName;
             public int? Colour;
+            public string ColourName;
             public double? Height;
 
             /// <summary>Takes from a cell style or a content format the properties its flags override that are not taken yet.</summary>
-            public void Take(int overrides, DwgContentFormat format, int background)
+            public void Take(int overrides, DwgContentFormat format, int background, string backgroundName)
             {
                 Alignment = Alignment ?? ((overrides & 0x10) != 0 ? format.Alignment : (int?)null);
+                ColourName = Colour == null && (overrides & 0x20) != 0 ? format.ColourName : ColourName;
                 Colour = Colour ?? ((overrides & 0x20) != 0 ? format.Colour : (int?)null);
                 TextStyle = TextStyle ?? ((overrides & 0x40) != 0 ? format.TextStyle : (ulong?)null);
                 Height = Height ?? ((overrides & 0x80) != 0 ? format.Height : (double?)null);
+                BackgroundName = Background == null && (overrides & 0x200) != 0 ? backgroundName : BackgroundName;
                 Background = Background ?? ((overrides & 0x200) != 0 ? background : (int?)null);
             }
 
@@ -133,7 +137,7 @@ namespace GeometryHelper.Dwg
                     | (own.Format.TextStyle != kind.Format.TextStyle ? 0x40 : 0)
                     | (own.Format.Height != kind.Format.Height ? 0x80 : 0)
                     | (own.Background != kind.Background ? 0x200 : 0);
-                Take(differing, own.Format, own.Background);
+                Take(differing, own.Format, own.Background, own.BackgroundName);
             }
         }
 
@@ -340,11 +344,11 @@ namespace GeometryHelper.Dwg
                             break;
                         case 2 when (o & 0x200) != 0 && !none:
                             flags[0] |= 1 << (11 + k);
-                            groups.Add(new DwgGroup(63, IndexOf(style.Background)));
+                            AddOwnColour(groups, 63, style.Background, style.BackgroundName);
                             break;
                         case 3 when (o & 0x20) != 0:
                             flags[0] |= 1 << (5 + k);
-                            groups.Add(new DwgGroup(64, IndexOf(format.Colour)));
+                            AddOwnColour(groups, 64, format.Colour, format.ColourName);
                             break;
                         case 4:
                         case 5:
@@ -368,10 +372,17 @@ namespace GeometryHelper.Dwg
                                 }
 
                                 flags[kind + 1] |= 1 << (k * 6 + line);
+
+                                if (kind == 0)
+                                {
+                                    AddOwnColour(groups, lineColours[line], border.Colour, border.ColourName);
+                                    continue;
+                                }
+
                                 groups.Add(
-                                    kind == 0 ? new DwgGroup(lineColours[line], IndexOf(border.Colour))
-                                    : kind == 1 ? new DwgGroup(274 + line, border.LineWeight)
-                                    : new DwgGroup(284 + line, border.Invisible != 0 ? 0 : 1)
+                                    kind == 1
+                                        ? new DwgGroup(274 + line, border.LineWeight)
+                                        : new DwgGroup(284 + line, border.Invisible != 0 ? 0 : 1)
                                 );
                             }
 
@@ -461,14 +472,14 @@ namespace GeometryHelper.Dwg
 
             if (content?.Format != null)
             {
-                looks.Take(content.Format.Overrides, content.Format, 0);
+                looks.Take(content.Format.Overrides, content.Format, 0, null);
             }
 
             foreach (DwgCellStyle style in new[] { cell.Style, row.Style, column.Style })
             {
                 if (style.HasData)
                 {
-                    looks.Take(style.Overrides, style.Format, style.Background);
+                    looks.Take(style.Overrides, style.Format, style.Background, style.BackgroundName);
                 }
             }
 
@@ -512,13 +523,13 @@ namespace GeometryHelper.Dwg
             if (looks.Background != null && !none)
             {
                 flags |= 4;
-                groups.Add(new DwgGroup(63, IndexOf(looks.Background.Value)));
+                AddOwnColour(groups, 63, looks.Background.Value, looks.BackgroundName);
             }
 
             if (looks.Colour != null)
             {
                 flags |= 8;
-                groups.Add(new DwgGroup(64, IndexOf(looks.Colour.Value)));
+                AddOwnColour(groups, 64, looks.Colour.Value, looks.ColourName);
             }
 
             if (looks.Background != null)
@@ -557,7 +568,7 @@ namespace GeometryHelper.Dwg
                 // AutoCAD 2021 writes all three of a line a cell overrides one of: the others are the table style's, which the
                 // cell would lose to by block and -2 written for them.
                 DwgCellBorder under = Under(table, styles, r, c, i);
-                (int weight, int colour) = WrittenOf(border, under);
+                (int weight, int colour, string named) = WrittenOf(border, under);
                 groups.Add(new DwgGroup(270 + codes[i], weight));
 
                 if ((border.Overrides & 0x10) != 0)
@@ -565,7 +576,7 @@ namespace GeometryHelper.Dwg
                     groups.Add(new DwgGroup(280 + codes[i], border.Invisible != 0 ? 0 : 1));
                 }
 
-                groups.Add(new DwgGroup(60 + codes[i], IndexOf(colour)));
+                AddOwnColour(groups, 60 + codes[i], colour, named);
             }
 
             _object.Add(171, block ? 2 : 1);
@@ -695,6 +706,7 @@ namespace GeometryHelper.Dwg
                     Edge = border.Edge,
                     Overrides = border.Overrides | taken,
                     Colour = (taken & 8) != 0 ? under.Colour : border.Colour,
+                    ColourName = (taken & 8) != 0 ? under.ColourName : border.ColourName,
                     LineWeight = (taken & 2) != 0 ? under.LineWeight : border.LineWeight,
                     Invisible = (taken & 0x10) != 0 ? under.Invisible : border.Invisible,
                 };
@@ -722,19 +734,24 @@ namespace GeometryHelper.Dwg
                     Edge = inside.Edge,
                     Overrides = drawn,
                     Colour = inside.Colour,
+                    ColourName = inside.ColourName,
                     LineWeight = inside.LineWeight,
                     Invisible = inside.Invisible,
                 };
         }
 
         /// <summary>
-        /// The lineweight and the colour an edge of a cell is written with, of a border: its own where it overrides it, else that
-        /// of the line under it (<see cref="Under"/>).
+        /// The lineweight, the colour and the name of the colour an edge of a cell is written with, of a border: its own where it
+        /// overrides it, else that of the line under it (<see cref="Under"/>).
         /// </summary>
-        internal static (int LineWeight, int Colour) WrittenOf(DwgCellBorder border, DwgCellBorder under) =>
+        internal static (int LineWeight, int Colour, string ColourName) WrittenOf(
+            DwgCellBorder border,
+            DwgCellBorder under
+        ) =>
             (
                 (border.Overrides & 2) != 0 || under == null ? border.LineWeight : under.LineWeight,
-                (border.Overrides & 8) != 0 || under == null ? border.Colour : under.Colour
+                (border.Overrides & 8) != 0 || under == null ? border.Colour : under.Colour,
+                (border.Overrides & 8) != 0 || under == null ? border.ColourName : under.ColourName
             );
 
         /// <summary>
@@ -840,6 +857,7 @@ namespace GeometryHelper.Dwg
                 // Its colour and lineweight, and that it is hidden where it is.
                 Overrides = 8 | 2 | (bottom.Invisible != 0 ? 0x10 : 0),
                 Colour = bottom.Colour,
+                ColourName = bottom.ColourName,
                 LineWeight = bottom.LineWeight,
                 Invisible = bottom.Invisible,
             };
@@ -946,6 +964,13 @@ namespace GeometryHelper.Dwg
                 );
             }
         }
+
+        /// <summary>
+        /// Adds the groups of a colour a table or a cell overrides, as AutoCAD 2021 writes them: its index, the true colour 358
+        /// codes on and the name of a colour of a book 368 on.
+        /// </summary>
+        private void AddOwnColour(List<DwgGroup> groups, int code, int raw, string name) =>
+            AddCellColour(groups, code, IndexOf(raw), code + 358, raw, name);
 
         /// <summary>The colour index of a CMC colour given as its one number: 256 by layer, 0 by block, else its index.</summary>
         internal static int IndexOf(int raw)

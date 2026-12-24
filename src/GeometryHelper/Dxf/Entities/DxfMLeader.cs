@@ -703,13 +703,15 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gets or sets whether the leaders run on to the words (group 295, from R2013), as AutoCAD's <c>ExtendLeaderToText</c>:
         /// true for a multileader made in code and added to a drawing of R2013 or later, of words, a block or none, as AutoCAD
-        /// 2021 makes every new one (check D38).
+        /// 2021 makes every new one (check D38). One of an older file, which has no group for it, is read from the record AutoCAD
+        /// keeps under it (<c>ACAD_ROUNDTRIP_2012_MLEADER</c>), false with none; one of R2013 or later with no 295 is true, as
+        /// AutoCAD 2021 reads it.
         /// </summary>
         /// <value>Set, bit 30 of the overrides set with it, as AutoCAD 2021 sets it, the value it has too.</value>
         /// <exception cref="InvalidOperationException">Thrown when it is changed in a file older than R2013 (AC1027), or the MULTILEADER is erased.</exception>
         public bool ExtendLeaderToText
         {
-            get => Whole(Text(Read().After, 295), 0) != 0;
+            get => Extends(this, Text(Read().After, 295), 295, DxfVersionConverter.ExtendLeaderRoundTripName);
             set
             {
                 if (value != ExtendLeaderToText)

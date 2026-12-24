@@ -116,6 +116,84 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(new[] { "*Model_Space", "*Paper_Space", "*D1", "PLATE" }, Blocks(Saved(read)));
         }
 
+        /// <summary>
+        /// ONE names THREE and THREE names TWO, which is between them: moved before ONE, THREE has to take TWO along. FOUR and
+        /// FIVE name each other, which no order serves: both are written, once.
+        /// </summary>
+        [Fact]
+        public void ABlockMovedForward_TakesTheBlocksItNamesAlong()
+        {
+            var db = new DxfDatabase("AC1032");
+            db.LayerTable.Add(new DxfLayerTableRecord { Name = "DIMS" });
+            string[] names = { "ONE", "TWO", "THREE", "FOUR", "FIVE" };
+            var blocks = names.Select(name => new DxfBlockTableRecord { Name = name }).ToList();
+            blocks.ForEach(block => db.BlockTable.Add(block));
+
+            foreach ((int from, int to) in new[] { (0, 2), (2, 1), (3, 4), (4, 3) })
+            {
+                blocks[from]
+                    .AppendEntity(
+                        new DxfRotatedDimension(
+                            0.0,
+                            new GeoPoint3(0, 0, 0),
+                            new GeoPoint3(100, 0, 0),
+                            new GeoPoint3(50, 20, 0),
+                            string.Empty,
+                            null
+                        )
+                        {
+                            DimBlock = blocks[to],
+                            Layer = "DIMS",
+                        }
+                    );
+            }
+
+            DxfDatabase read = DxfDatabase.Parse(db.ToText().Replace("DIMS", Layer));
+
+            Assert.Equal(
+                new[] { "*Model_Space", "*Paper_Space", "TWO", "THREE", "ONE", "FIVE", "FOUR" },
+                Blocks(Saved(read))
+            );
+        }
+
+        /// <summary>Each of 10 000 blocks names the next: written last to first, with no overflow of the stack.</summary>
+        [Fact]
+        public void AChainOfTenThousandBlocks_IsPutInOrder()
+        {
+            const int count = 10000;
+            string text = Plate(Layer).ToText().Replace("\r\n", "\n");
+            string[] records = Records(text).ToArray();
+            string dimension = records.Single(r => r.StartsWith("  0\nDIMENSION\n", StringComparison.Ordinal));
+            string end = records.First(r => r.StartsWith("  0\nENDBLK\n", StringComparison.Ordinal));
+            var chain = new System.Text.StringBuilder();
+
+            for (int i = 0; i < count; i++)
+            {
+                chain.Append(
+                    "  0\nBLOCK\n  8\n0\n  2\nCHAIN"
+                        + i
+                        + "\n 70\n0\n 10\n0.0\n 20\n0.0\n 30\n0.0\n  3\nCHAIN"
+                        + i
+                        + "\n"
+                );
+                chain.Append(dimension.Replace("*D1", "CHAIN" + (i + 1)));
+                chain.Append(end);
+            }
+
+            int at = text.IndexOf(
+                "  0\nENDSEC\n",
+                text.IndexOf("  2\nBLOCKS\n", StringComparison.Ordinal),
+                StringComparison.Ordinal
+            );
+            DxfFile ordered = DxfFile.Parse(text.Insert(at, chain.ToString())).ConstraintBlocksFirst();
+
+            Assert.Equal(
+                Enumerable.Range(0, count).Reverse().Select(i => "CHAIN" + i),
+                Blocks(System.Text.Encoding.UTF8.GetBytes(ordered.ToText()))
+                    .Where(n => n.StartsWith("CHAIN", StringComparison.Ordinal))
+            );
+        }
+
         [Theory]
         [InlineData("0")]
         [InlineData("DIMS")]
