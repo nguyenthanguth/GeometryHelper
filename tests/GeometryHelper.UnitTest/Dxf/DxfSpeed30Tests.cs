@@ -267,9 +267,10 @@ namespace GeometryHelper.UnitTest.Dxf
             double ofSmall = Best(small, 3);
             double ofLarge = Best(large, 3);
 
-            // Linear is 4; the list made it 11 (57 ms and 649 ms), the rest of the reading having its own share of the time.
+            // The list made it 11 (57 ms and 649 ms). Without it the ratio is 4.8 to 6.5, the small drawing lying in the processor's
+            // cache and the large one not; 32 000 blocks take 2.3 times as long as 16 000.
             Assert.True(
-                ofLarge < ofSmall * 6.0,
+                ofLarge < ofSmall * 8.0,
                 "4 000 blocks took " + ofSmall.ToString("F0") + " ms, 16 000 took " + ofLarge.ToString("F0") + " ms"
             );
         }
