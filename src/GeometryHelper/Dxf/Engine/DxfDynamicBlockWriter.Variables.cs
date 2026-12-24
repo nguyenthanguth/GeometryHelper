@@ -240,7 +240,7 @@ namespace GeometryHelper.Dxf
             Rename(block, variables, target, name, parameter.Node);
             target.Description = description;
 
-            if (expression.Trim() != parameter.Expression)
+            if (expression.Trim() != target.Shown)
             {
                 Express(target, expression, false);
             }
@@ -419,7 +419,7 @@ namespace GeometryHelper.Dxf
                 string written = DxfBlockConstraints.Written(number);
                 variable.Expression = user ? string.Empty : written;
                 variable.Number = number;
-                variable.Whole = written.IndexOfAny(new[] { '.', 'e', 'E' }) < 0;
+                variable.Whole = written.IndexOfAny(new[] { '.', 'e', 'E' }) < 0 && Math.Abs(number) <= int.MaxValue;
                 return;
             }
 
@@ -543,7 +543,7 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                solution = constraints.Solve(given, bases, was);
+                solution = constraints.Solve(given, bases, new[] { was }, constraints);
                 solution?.Write(own, null);
             }
 
@@ -588,24 +588,29 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfConstraintSheet.Variable variable in variables)
             {
-                List<DxfConstraintSheet.Variable> reads = Reads(variables, variable);
-
-                if (changed.Contains(variable) || reads.Exists(changed.Contains))
+                if (
+                    changed.Contains(variable)
+                    || changed.Exists(v => DxfConstraintSheet.Named(v.Name).IsMatch(variable.Expression))
+                )
                 {
-                    sheet.Write(variable, reads);
+                    sheet.Write(variable, Reads(variables, variable));
                 }
             }
         }
 
-        private static List<DxfConstraintSheet.Variable> Reads(
+        // Each time the expression names one, in the order AutoCAD lists them, with its place among the symbols.
+        private static List<KeyValuePair<DxfConstraintSheet.Variable, int>> Reads(
             List<DxfConstraintSheet.Variable> variables,
             DxfConstraintSheet.Variable variable
         ) =>
-            variable.Text != null
-                ? new List<DxfConstraintSheet.Variable>()
-                : variables.FindAll(v =>
-                    v != variable && DxfConstraintSheet.Named(v.Name).IsMatch(variable.Expression)
-                );
+            variable.Text != null || variable.Expression.Length == 0
+                ? new List<KeyValuePair<DxfConstraintSheet.Variable, int>>()
+                : DxfConstraintExpression
+                    .Names(variable.Expression, name => Of(variables, name).Number)
+                    .ConvertAll(n => new KeyValuePair<DxfConstraintSheet.Variable, int>(Of(variables, n.Key), n.Value));
+
+        private static DxfConstraintSheet.Variable Of(List<DxfConstraintSheet.Variable> variables, string name) =>
+            variables.Find(v => v.Text == null && string.Equals(v.Name, name, StringComparison.OrdinalIgnoreCase));
 
         /// <summary>Takes the points of the constraint parameters, and their grips, where the geometry solved puts them.</summary>
         private static void PlaceParameters(
@@ -782,7 +787,7 @@ namespace GeometryHelper.Dxf
                 b.Group(100, "AcDbBlockUserParameter");
                 b.Group(90, "0");
                 b.Group(330, variable.Item.Handle);
-                b.Group(301, string.Empty);
+                b.Group(301, DxfReader.InCaretForm(variable.Description));
                 b.Group(309, "AcDbEvalVariant NULL = -9999");
                 b.Group(170, Int((int)type));
             });
@@ -810,12 +815,26 @@ namespace GeometryHelper.Dxf
             {
                 target.Text = expression;
             }
-            else if (expression.Trim() != (parameter.Expression.Length > 0 ? parameter.Expression : null))
+            else if (expression.Trim() != target.Shown)
             {
                 Express(target, expression, true);
             }
 
             Commit(block, sheet, variables, target, was, -1, null);
+
+            // The property shows the description of the node, not of the variable.
+            foreach (DxfItem node in Shown(block, target).Select(n => n.Value))
+            {
+                List<DxfTypedValue> groups = block.File.TailOf(node, 0);
+                int own = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlockUserParameter");
+                int at = groups.FindIndex(own, g => g.TypeCode == 301);
+
+                if (at >= 0)
+                {
+                    block.File.SetValueAt(node, at, DxfReader.InCaretForm(description));
+                }
+            }
+
             return Describe(block, sheet.Read(target.Item));
         }
 
@@ -837,27 +856,12 @@ namespace GeometryHelper.Dxf
             return found;
         }
 
-        internal static void RemoveUser(DxfBlockTableRecord block, DxfBlockUserParameter parameter)
-        {
-            DxfConstraintSheet sheet = DxfConstraintSheet.Of(block);
-            List<DxfConstraintSheet.Variable> variables = sheet.ReadVariables();
-            DxfConstraintSheet.Variable target = Held(block, sheet, variables, parameter);
-
-            if (
-                variables.Find(v => v != target && Reads(variables, v).Contains(target))
-                is DxfConstraintSheet.Variable reader
-            )
-            {
-                throw new InvalidOperationException(
-                    "The variable "
-                        + reader.Name
-                        + " of the block "
-                        + block.Name
-                        + " is worked out from this parameter."
-                );
-            }
-
-            List<KeyValuePair<int, DxfItem>> shown = Graph
+        /// <summary>The nodes of the block's graph that show a user parameter.</summary>
+        private static List<KeyValuePair<int, DxfItem>> Shown(
+            DxfBlockTableRecord block,
+            DxfConstraintSheet.Variable variable
+        ) =>
+            Graph
                 .Items(block)
                 .FindAll(n =>
                     n.Value.Type == "BLOCKUSERPARAMETER"
@@ -866,9 +870,17 @@ namespace GeometryHelper.Dxf
                             DxfDynamicProperties.Section(n.Value.Groups, "AcDbBlockUserParameter"),
                             330
                         ),
-                        target.Item.Handle
+                        variable.Item.Handle
                     )
                 );
+
+        internal static void RemoveUser(DxfBlockTableRecord block, DxfBlockUserParameter parameter)
+        {
+            DxfConstraintSheet sheet = DxfConstraintSheet.Of(block);
+            List<DxfConstraintSheet.Variable> variables = sheet.ReadVariables();
+            DxfConstraintSheet.Variable target = Held(block, sheet, variables, parameter);
+
+            List<KeyValuePair<int, DxfItem>> shown = Shown(block, target);
 
             foreach (KeyValuePair<int, DxfItem> node in shown)
             {
@@ -881,6 +893,7 @@ namespace GeometryHelper.Dxf
                 Erase(block, node.Key);
             }
 
+            sheet.Settle(target.Item);
             sheet.Drop(target);
         }
 

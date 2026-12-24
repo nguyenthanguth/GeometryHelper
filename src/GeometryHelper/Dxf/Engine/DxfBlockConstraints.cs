@@ -18,8 +18,8 @@ namespace GeometryHelper.Dxf
     /// <c>AssocManager.EvaluateTopLevelNetwork</c> ran (plugin D27): its Fluorescent, Window and Channel to 1E-12 at 18 values
     /// set. Geometry the constraints leave free keeps the base point of each constraint parameter set where it is along its
     /// distance, and whole where that can be, as AutoCAD 2021 kept the left side of its Door Elevation at a new Width where the
-    /// least change would move both sides; values that move each other's base points are set one after the other, the one
-    /// being set last; what is still free is held where the block has it, the radii and the arcs' ends first where all at once cannot
+    /// least change would move both sides; a value is set from where the values before left the geometry, and of base points
+    /// that move each other the first is kept (see the order of <c>Based</c>); what is still free is held where the block has it, the radii and the arcs' ends first where all at once cannot
     /// be met, as it kept the fillets of its Hex Head Bolt whole (plugin D27b), and a line that is then moved at one end only, or turned,
     /// is refused, as AutoCAD 2021 follows no rule known there. A group of R2018 (AC1032) is read as one of
     /// R2010, and a copy of the network is written into an anonymous block standing for the block (DxfBlockConstraints.Network).
@@ -50,14 +50,31 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The constraints of a block; null where it has no associative network. Read whole, a node of a kind the library does
-        /// not work out recorded in <see cref="Refusal"/> rather than thrown.
+        /// not work out recorded in <see cref="Refusal"/> rather than thrown. Of <paramref name="expressed"/>, null also where no
+        /// variable of it is worked out from an expression, told by the variables alone: the properties of 1 000 INSERTs of a
+        /// box of a Width and a Height are listed in 40 ms against 205.
         /// </summary>
-        internal static DxfBlockConstraints Of(DxfBlockTableRecord block)
+        internal static DxfBlockConstraints Of(DxfBlockTableRecord block, bool expressed = false)
         {
             DxfDBObject entry = DxfDynamicProperties.Entry(block?.ExtensionDictionary, "ACAD_ASSOCNETWORK");
             DxfDBObject network = DxfDynamicProperties.Entry(entry as DxfDBDictionary, "ACAD_ASSOCNETWORK");
 
             if (network?.Item == null || network.Item.Type != "ACDBASSOCNETWORK")
+            {
+                return null;
+            }
+
+            if (
+                expressed
+                && !DxfDynamicProperties
+                    .Section(network.Item.Groups, "AcDbAssocNetwork")
+                    .Exists(g =>
+                        g.TypeCode == 360
+                        && network.Item.File.ObjectItem(g.Value) is DxfItem action
+                        && action.Type == "ACDBASSOCVARIABLE"
+                        && Variable.Of(action)?.Worked == true
+                    )
+            )
             {
                 return null;
             }
@@ -780,15 +797,21 @@ namespace GeometryHelper.Dxf
         /// Solves the constraints at the values of the variables given, by name (letters of either case the same), the others
         /// at the values the network keeps, those of an expression worked out from it: null where no dimensional constraint
         /// then measures other than at the block's own values, else the geometry solved; the base point of each parameter whose
-        /// distance changes, by its variable's name (<paramref name="bases"/>), kept as <see cref="DxfBlockConstraints"/> says;
-        /// the variable set last (<paramref name="last"/>) worked after the others where the order tells.
+        /// distance changes, by its variable's name (<paramref name="bases"/>), kept as <see cref="DxfBlockConstraints"/> says.
         /// </summary>
+        /// <param name="given">The values of the variables, by name.</param>
+        /// <param name="bases">The base points of the constraint parameters in the block, by their variables' names.</param>
+        /// <param name="set">The variables set now, by name, the first one's base point kept before the next one's; the others
+        /// changed were set before, in an order not known where <paramref name="from"/> is null.</param>
+        /// <param name="from">The constraints the geometry is moved from, as AutoCAD 2021 moves it: those of the block, or of
+        /// the anonymous block an INSERT places now (<see cref="Copy"/>); null where the values set before are not known.</param>
         /// <exception cref="NotSupportedException">Thrown when the constraints hold a node the library does not work out, an
         /// expression it does not evaluate, or cannot be met at the values.</exception>
         internal Solution Solve(
             IDictionary<string, double> given,
             IDictionary<string, GeoPoint3> bases,
-            string last = null
+            IReadOnlyList<string> set = null,
+            DxfBlockConstraints from = null
         )
         {
             if (Refusal != null)
@@ -796,17 +819,34 @@ namespace GeometryHelper.Dxf
                 throw new NotSupportedException(Refusal);
             }
 
-            Dictionary<string, double> before = Values(
-                new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
-            );
+            set = set ?? new string[0];
+            var none = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, double> before = Values(none);
+            given = Unworked(given);
             Dictionary<string, double> after = Values(given);
+            double[] start = _start.ToArray();
+
+            if (from != null && Alike(from))
+            {
+                double[] own = start;
+                bool changed = _rules.Exists(rule => Changed(rule, before, after));
+                before = from.Values(none);
+                start = from._start.ToArray();
+
+                if (_rules.Exists(rule => Changed(rule, before, after)))
+                {
+                    start = Step(start, before, after, bases, set);
+                }
+
+                return changed || start.Zip(own, (p, q) => Math.Abs(p - q)).Any(off => off > Moved)
+                    ? new Solution(this, start)
+                    : null;
+            }
 
             if (!_rules.Exists(rule => Changed(rule, before, after)))
             {
                 return null;
             }
-
-            double[] start = _start.ToArray();
 
             if (!Together(start, before, after, bases))
             {
@@ -814,30 +854,38 @@ namespace GeometryHelper.Dxf
                 // left it, so that two parameters of one chain from bases at its two ends both move it.
                 List<Variable> order = _variables.FindAll(v => given.ContainsKey(v.Name) && !Last(v));
                 List<Variable> ending = _variables.FindAll(v => given.ContainsKey(v.Name) && Last(v));
-                bool Last(Variable v) => string.Equals(v.Name, last, StringComparison.OrdinalIgnoreCase);
-                double[] Ordered(IEnumerable<Variable> variables)
+                bool Last(Variable v) => set.Contains(v.Name, StringComparer.OrdinalIgnoreCase);
+                double[] Ordered()
                 {
                     var so = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
                     Dictionary<string, double> was = before;
                     double[] x = start;
 
-                    foreach (Variable variable in variables)
+                    foreach (Variable variable in order)
                     {
                         so[variable.Name] = given[variable.Name];
-                        Dictionary<string, double> next = Values(so);
-                        x = _rules.Exists(r => Changed(r, was, next)) ? Step(x, was, next, bases) : x;
-                        was = next;
+                        To(new[] { variable.Name });
                     }
 
+                    // Those set now go at once, as a row sets them.
+                    ending.ForEach(v => so[v.Name] = given[v.Name]);
+                    To(set);
                     return x;
+
+                    void To(IReadOnlyList<string> now)
+                    {
+                        Dictionary<string, double> next = Values(so);
+                        x = _rules.Exists(r => Changed(r, was, next)) ? Step(x, was, next, bases, now) : x;
+                        was = next;
+                    }
                 }
 
-                double[] solved = Ordered(order.Concat(ending));
+                double[] solved = Ordered();
                 order.Reverse();
 
                 if (
                     order.FindAll(v => !Near(before[v.Name], after[v.Name])).Count > 1
-                    && Ordered(order.Concat(ending))
+                    && Ordered()
                         .Zip(solved, (p, q) => Math.Abs(p - q))
                         .Any(off => off > 1E-6 * Math.Max(1.0, solved.Max(v => Math.Abs(v))))
                 )
@@ -852,8 +900,45 @@ namespace GeometryHelper.Dxf
                 return new Solution(this, solved);
             }
 
-            return new Solution(this, Step(start, before, after, bases));
+            return new Solution(this, Step(start, before, after, bases, set));
         }
+
+        /// <summary>The values given but those of variables an expression works out to the same.</summary>
+        private Dictionary<string, double> Unworked(IDictionary<string, double> given)
+        {
+            var kept = given.ToDictionary(v => v.Key, v => v.Value, StringComparer.OrdinalIgnoreCase);
+            _variables.FindAll(v => v.Worked).ForEach(v => kept.Remove(v.Name));
+            Dictionary<string, double> values = kept.Count < given.Count ? Values(kept) : null;
+
+            foreach (KeyValuePair<string, double> value in given)
+            {
+                if (
+                    !kept.ContainsKey(value.Key)
+                    && !(
+                        values.TryGetValue(value.Key, out double worked)
+                        && Near(DxfBlockConstraints.Rounded(worked), value.Value)
+                    )
+                )
+                {
+                    kept[value.Key] = value.Value;
+                }
+            }
+
+            return kept;
+        }
+
+        /// <summary>Whether the constraints of a block's copy are its own still: the same geometry, constraints, variables and expressions.</summary>
+        private bool Alike(DxfBlockConstraints copy) =>
+            copy == this
+            || (
+                copy.Refusal == null
+                && copy._start.Count == _start.Count
+                && copy._shapes.Select(s => s.Class).SequenceEqual(_shapes.Select(s => s.Class))
+                && copy._rules.Select(r => r.Class + " " + r.Variable?.Name)
+                    .SequenceEqual(_rules.Select(r => r.Class + " " + r.Variable?.Name))
+                && copy._variables.Select(v => v.Name + "=" + (v.Worked ? v.Expression : string.Empty))
+                    .SequenceEqual(_variables.Select(v => v.Name + "=" + (v.Worked ? v.Expression : string.Empty)))
+            );
 
         private static bool Changed(Rule rule, Dictionary<string, double> before, Dictionary<string, double> after) =>
             rule.Variable != null && !Near(before[rule.Variable.Name], after[rule.Variable.Name]);
@@ -869,6 +954,11 @@ namespace GeometryHelper.Dxf
             IDictionary<string, GeoPoint3> bases
         )
         {
+            if (_rules.Count(rule => Changed(rule, before, after) && Based(rule, bases, out _)) < 2)
+            {
+                return true;
+            }
+
             var kept = new List<KeyValuePair<double[], double[]>>();
             Decomposition plain = null;
 
@@ -954,21 +1044,57 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
+        /// <summary>
+        /// The distances that change and have a base point, in the order AutoCAD 2021 kept their base points: those set, as they
+        /// were set, a row's or a label's by its columns, then those an expression works out, the leftmost base point first and
+        /// the lowest of two as far left (review of cp1: 48 of 48 boxes of a Width and a Height, whatever the order they were
+        /// made, named or drawn in).
+        /// </summary>
+        private List<Rule> Based(
+            double[] start,
+            Dictionary<string, double> before,
+            Dictionary<string, double> after,
+            IDictionary<string, GeoPoint3> bases,
+            IReadOnlyList<string> set
+        )
+        {
+            int Place(Rule rule)
+            {
+                int at = set.ToList()
+                    .FindIndex(n => string.Equals(n, rule.Variable.Name, StringComparison.OrdinalIgnoreCase));
+                return at < 0 ? int.MaxValue : at;
+            }
+
+            double Along(Rule rule, int axis) =>
+                Based(rule, bases, out Node at) ? Math.Round(Point(at, start)[axis], 6) : 0.0;
+
+            return _rules
+                .FindAll(rule => Changed(rule, before, after) && Based(rule, bases, out _))
+                .OrderBy(Place)
+                .ThenBy(rule => Along(rule, 0))
+                .ThenBy(rule => Along(rule, 1))
+                .ThenBy(rule => _rules.IndexOf(rule))
+                .ToList();
+        }
+
         /// <summary>The geometry at the values after, from where it is at the values before.</summary>
         private double[] Step(
             double[] start,
             Dictionary<string, double> before,
             Dictionary<string, double> after,
-            IDictionary<string, GeoPoint3> bases
+            IDictionary<string, GeoPoint3> bases,
+            IReadOnlyList<string> set
         )
         {
+            // Where not all the base points can be kept, each is as far as those before it leave it free.
+            bool apart = !Together(start, before, after, bases);
             var kept = new List<Func<double[], double>>();
             var whole = new List<Func<double[], double>>();
             var turns = new List<Func<double[], double>>();
 
             // The base point of each constraint parameter whose distance changes is kept where it is along the distance, as a
             // linear parameter keeps its own: AutoCAD 2021 kept its Door Elevation's left side at a new Width (plugin D27b).
-            foreach (Rule rule in _rules)
+            foreach (Rule rule in apart ? Based(start, before, after, bases, set) : _rules)
             {
                 if (Changed(rule, before, after) && Based(rule, bases, out Node at))
                 {
@@ -1010,6 +1136,31 @@ namespace GeometryHelper.Dxf
                 decomposed[none] = Decompose(Jacobian(residuals, start), residuals.Count);
                 kept = kept.FindAll(equation => decomposed[none].Frees(Gradient(equation, start)));
                 whole = whole.FindAll(equation => decomposed[none].Frees(Gradient(equation, start)));
+
+                if (apart)
+                {
+                    kept = InTurn(kept);
+                    whole = InTurn(whole);
+                }
+
+                List<Func<double[], double>> InTurn(List<Func<double[], double>> equations)
+                {
+                    var taken = new List<Func<double[], double>>();
+                    Decomposition now = decomposed[none];
+
+                    foreach (Func<double[], double> equation in equations)
+                    {
+                        if (now.Frees(Gradient(equation, start)))
+                        {
+                            taken.Add(equation);
+                            residuals.Add(equation);
+                            now = Decompose(Jacobian(residuals, start), residuals.Count);
+                        }
+                    }
+
+                    residuals.RemoveRange(residuals.Count - taken.Count, taken.Count);
+                    return taken;
+                }
             }
 
             // Tried in turn: the base points kept whole, as AutoCAD 2021 keeps them, then along their distances alone, then not,
@@ -1017,7 +1168,9 @@ namespace GeometryHelper.Dxf
             bool freed = false;
             List<Func<double[], double>> used = whole;
             double[] solved =
-                whole.Count > kept.Count ? Attempt(start, before, after, whole, false, decomposed, out _) : null;
+                whole.Count > kept.Count || (apart && whole.Count > 0)
+                    ? Attempt(start, before, after, whole, false, decomposed, out _)
+                    : null;
 
             if (solved == null && kept.Count > 0)
             {
@@ -1242,6 +1395,13 @@ namespace GeometryHelper.Dxf
                     Math.Abs(Dot(Minus(Place(other, end, solved), Place(other, end, start)), way)) <= Moved * Norm(way)
                     && !made.Frees(Pushed(x => Place(other, end, x)));
             });
+        }
+
+        /// <summary>Whether the constraints hold geometry of one of the entities of the handles given.</summary>
+        internal bool Ties(IEnumerable<string> entities)
+        {
+            var held = new HashSet<string>(entities, StringComparer.OrdinalIgnoreCase);
+            return held.Count > 0 && _shapes.Exists(s => EntityOf(s) is DxfItem entity && held.Contains(entity.Handle));
         }
 
         /// <summary>Whether a constraint ties one of the entities of the handles given to an entity that is none of them.</summary>
@@ -2145,17 +2305,17 @@ namespace GeometryHelper.Dxf
                 }
                 else if (held[5].TypeCode == 1)
                 {
-                    value = DxfReader.Decode(held[5].Value ?? string.Empty);
+                    value = DxfConstraintSheet.ReadText(held[5]);
                 }
 
-                string expression = (held[2].Value ?? string.Empty).Trim();
+                string expression = DxfConstraintSheet.ReadText(held[2]).Trim();
                 return new Variable
                 {
                     Handle = item.Handle,
                     Name = DxfReader.NameOf(held[1].Value ?? string.Empty),
                     Expression = expression,
                     Value = value,
-                    Worked = expression.Length > 0 && !Numbers.TryRead(expression, out _),
+                    Worked = DxfConstraintExpression.NamesVariable(expression),
                     IsWhole = held[5].TypeCode == 90,
                 };
             }

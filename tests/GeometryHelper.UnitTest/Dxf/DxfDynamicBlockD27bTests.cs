@@ -411,15 +411,23 @@ namespace GeometryHelper.UnitTest.Dxf
         public void AConstraintParameterATableToMatchHolds_ReadsAsReadOnly_AndIsSetAllTheSame_AsAutoCadReadAndSetFluorescentsWidth()
         {
             // AutoCAD 2021 read Width and Height of its Fluorescent sample, whose table its properties must match, as read
-            // only, and set Width 1200 all the same (plugin D27 p1, D27b a1).
+            // only, and set Width 1200 all the same (plugin D27 p1, D27b a1): each column of that table holds each value twice
+            // and more; where one holds none twice its parameter is not read only.
             DxfDatabase db = Rectangle(table: true);
-            DxfItem table = Nodes(db.BlockTable["RECT"]).Single(n => n.Type == "BLOCKPROPERTIESTABLE");
-            Edit(table, groups =>
-            {
-                int count = groups.FindLastIndex(g => g.Key == 93);
-                int must = groups.FindIndex(count, g => g.Key == 290);
-                groups[must] = new KeyValuePair<int, string>(290, "1");
-            });
+            DxfBlockTableRecord block = db.BlockTable["RECT"];
+            DxfBlockPropertiesTable table = block.BlockPropertiesTable;
+            block.SetBlockPropertiesTable(
+                table.Name,
+                table.Description,
+                true,
+                table.Columns,
+                new[]
+                {
+                    new DxfBlockPropertiesTableRow(100.0, 50.0),
+                    new DxfBlockPropertiesTableRow(200.0, 50.0),
+                    new DxfBlockPropertiesTableRow(100.0, 80.0),
+                }
+            );
             db = Reopened(db);
             DxfBlockReference insert = Insert(db);
             Assert.True(db.BlockTable["RECT"].BlockPropertiesTable.MustMatch);

@@ -659,11 +659,17 @@ namespace GeometryHelper.Dxf
                     {
                         if (user is string text && !(variable.Value is string own && own == text))
                         {
-                            groups[at + 5] = new KeyValuePair<int, string>(1, text);
+                            groups[at + 5] = new KeyValuePair<int, string>(1, DxfReader.InCaretForm(text));
                         }
                         else if (user is double real && !(variable.Value is double was && was.Equals(real)))
                         {
                             groups[at + 5] = new KeyValuePair<int, string>(40, Numbers.Exact(real + 0.0));
+
+                            // 2*3 set to 5: AutoCAD 2021 would work its expression out again.
+                            if (!variable.Worked && variable.Expression.Length > 0)
+                            {
+                                groups[at + 2] = new KeyValuePair<int, string>(1, Written(real));
+                            }
                         }
 
                         return;
@@ -697,7 +703,7 @@ namespace GeometryHelper.Dxf
                     if (held.TryGetValue(variable.Handle, out object user))
                     {
                         groups[at + 2] = user is string text
-                            ? new KeyValuePair<int, string>(1, text)
+                            ? new KeyValuePair<int, string>(1, DxfReader.InCaretForm(text))
                             : new KeyValuePair<int, string>(40, Numbers.Exact((double)user + 0.0));
                     }
                     else if (Changed(variable.Name, variable, values, wholes, out KeyValuePair<int, string> value))

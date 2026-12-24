@@ -47,14 +47,14 @@ namespace GeometryHelper.Dxf
             {
                 Item = item,
                 Name = DxfReader.NameOf(held[1].Value ?? string.Empty),
-                Expression = DxfReader.Decode((held[2].Value ?? string.Empty).Trim()),
-                Description = DxfReader.Decode(held[4].Value ?? string.Empty),
+                Expression = ReadText(held[2]).Trim(),
+                Description = ReadText(held[4]),
                 Whole = held[5].TypeCode == 90,
             };
 
             if (held[5].TypeCode == 1)
             {
-                variable.Text = DxfReader.Decode(held[5].Value ?? string.Empty);
+                variable.Text = ReadText(held[5]);
             }
             else if (!DxfDynamicProperties.Number(held[5].Value, out variable.Number))
             {
@@ -64,6 +64,10 @@ namespace GeometryHelper.Dxf
             variable.Reads = held.FindAll(g => g.TypeCode == 360).ConvertAll(g => g.Value?.Trim());
             return variable;
         }
+
+        /// <summary>A text as a DXF holds it, its escapes and its carets read: a caret stands as <c>^ </c> there.</summary>
+        internal static string ReadText(DxfTypedValue group) =>
+            DxfReader.Decode(DxfReader.Carets(group.Value ?? string.Empty));
 
         /// <summary>Whether a dimensional constraint of the group reads the variable: whether it is one of a distance, a radius or an angle.</summary>
         internal bool Drives(DxfItem variable) =>
@@ -101,17 +105,18 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Writes a variable's name, expression, description and value, and makes anew the dependencies by which its expression
-        /// reads the variables given, each in the chain of dependencies on the one it reads.
+        /// reads the variables given, one for each time it names one, in the chain of dependencies on the one it reads, and with
+        /// its place among the symbols of the expression, without which AutoCAD 2021 does not follow it.
         /// </summary>
-        internal void Write(Variable variable, IReadOnlyList<Variable> reads)
+        internal void Write(Variable variable, IReadOnlyList<KeyValuePair<Variable, int>> reads)
         {
             DxfItem item = variable.Item;
             variable.Reads.ForEach(Forget);
             var made = new List<string>();
 
-            foreach (Variable read in reads)
+            foreach (KeyValuePair<Variable, int> read in reads)
             {
-                made.Add(ReadOn(item, read));
+                made.Add(ReadOn(item, read.Key));
             }
 
             variable.Reads = made;
@@ -122,26 +127,26 @@ namespace GeometryHelper.Dxf
                 Pair(100, Subclass),
                 Pair(90, "2"),
                 Pair(1, variable.Name),
-                Pair(1, variable.Expression),
+                Pair(1, DxfReader.InCaretForm(variable.Expression)),
                 Pair(1, "AcDbCalc:1.0"),
-                Pair(1, variable.Description),
+                Pair(1, DxfReader.InCaretForm(variable.Description)),
                 ValueOf(variable),
                 Pair(290, "0"),
                 Pair(290, "0"),
                 Pair(90, Text(made.Count)),
             };
-            made.ForEach(handle => written.Add(Pair(360, handle)));
 
-            if (made.Count > 0)
+            for (int i = 0; i < made.Count; i++)
             {
-                written.Add(Pair(90, "0"));
+                written.Add(Pair(360, made[i]));
+                written.Add(Pair(90, Text(reads[i].Value)));
             }
 
             _file.ReplaceTail(item, at, written);
         }
 
         private static KeyValuePair<int, string> ValueOf(Variable variable) =>
-            variable.Text != null ? Pair(1, variable.Text)
+            variable.Text != null ? Pair(1, DxfReader.InCaretForm(variable.Text))
             : variable.Whole ? Pair(90, ((long)variable.Number).ToString(CultureInfo.InvariantCulture))
             : Pair(40, Real(variable.Number));
 
@@ -255,6 +260,28 @@ namespace GeometryHelper.Dxf
             _file.RemoveRecord(dependency);
         }
 
+        /// <summary>
+        /// Makes each expression that reads a variable the value it has now, as AutoCAD 2021 left Height 50 and no expression
+        /// where it was <c>Width*0.5</c> and Width was erased.
+        /// </summary>
+        internal void Settle(DxfItem variable)
+        {
+            Regex named = Named(Read(variable).Name);
+
+            foreach (Variable other in ReadVariables())
+            {
+                if (
+                    !DxfDatabase.SameHandle(other.Item.Handle, variable.Handle)
+                    && other.Text == null
+                    && named.IsMatch(other.Expression)
+                )
+                {
+                    other.Expression = string.Empty;
+                    Write(other, new KeyValuePair<Variable, int>[0]);
+                }
+            }
+        }
+
         /// <summary>Takes a variable out of the network, with the dependencies its expression reads through and that of the group on it.</summary>
         internal void Drop(Variable variable)
         {
@@ -274,10 +301,10 @@ namespace GeometryHelper.Dxf
             _file.RemoveRecord(variable.Item);
         }
 
-        /// <summary>A pattern that finds a variable's name in an expression, letters of either case the same.</summary>
+        /// <summary>A pattern that finds a variable's name in an expression, letters of either case the same, and no function of its name.</summary>
         internal static Regex Named(string name) =>
             new Regex(
-                "(?<![\\p{L}\\p{Nd}_])" + Regex.Escape(name) + "(?![\\p{L}\\p{Nd}_])",
+                "(?<![\\p{L}\\p{Nd}_])" + Regex.Escape(name) + "(?![\\p{L}\\p{Nd}_]|\\s*\\()",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
             );
 

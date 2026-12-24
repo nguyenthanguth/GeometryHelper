@@ -1412,12 +1412,12 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Takes a constraint parameter out of the block, with its grips, its variable and its dimensional constraint; the
-        /// geometry and the geometric constraints stay.
+        /// geometry and the geometric constraints stay, and an expression that read it is emptied, its value kept: a Height
+        /// of <c>Width*0.5</c> stays 50 once Width, 100, is out.
         /// </summary>
         /// <param name="parameter">The parameter.</param>
         /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the parameter is of another block or gone.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when another variable's expression reads it.</exception>
         /// <exception cref="NotSupportedException">Thrown when a lookup table or a block properties table reads it.</exception>
         public void RemoveConstraintParameter(DxfBlockConstraintParameter parameter)
         {
@@ -1495,11 +1495,10 @@ namespace GeometryHelper.Dxf
             return DxfDynamicBlockWriter.SetUser(this, parameter, name, description, expression);
         }
 
-        /// <summary>Takes a user parameter out of the block.</summary>
+        /// <summary>Takes a user parameter out of the block; an expression that read it is emptied, its value kept.</summary>
         /// <param name="parameter">The parameter.</param>
         /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the parameter is of another block or gone.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when another variable's expression reads it.</exception>
         /// <exception cref="NotSupportedException">Thrown when a lookup table or a block properties table reads it.</exception>
         public void RemoveUserParameter(DxfBlockUserParameter parameter)
         {

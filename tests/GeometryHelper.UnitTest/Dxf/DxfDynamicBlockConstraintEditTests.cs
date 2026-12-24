@@ -232,21 +232,18 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void A_parameter_read_by_an_expression_is_not_removed()
+        public void A_parameter_read_by_an_expression_is_removed_and_the_reader_keeps_its_value()
         {
             var db = new DxfDatabase("AC1032");
             DxfBlockTableRecord block = Rectangle(db);
             block.AddUserParameter("Half", DxfUserParameterType.Real, "Width / 2");
-            string before = db.ToText();
 
-            Assert.Throws<InvalidOperationException>(() => block.RemoveConstraintParameter(Parameter(block, "Width")));
-            Assert.Equal(before, db.ToText());
-
-            block.RemoveUserParameter(block.UserParameters.Single());
             block.RemoveConstraintParameter(Parameter(block, "Width"));
 
             Assert.Equal("Height", Assert.Single(block.ConstraintParameters).Name);
-            Assert.Empty(block.UserParameters);
+            DxfBlockUserParameter half = Assert.Single(block.UserParameters);
+            Assert.Equal(string.Empty, half.Expression);
+            Assert.Equal(50.0, half.Value);
             Assert.Equal(8, block.GeometricConstraints.Count);
         }
 

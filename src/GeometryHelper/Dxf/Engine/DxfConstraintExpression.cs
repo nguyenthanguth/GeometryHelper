@@ -1,5 +1,7 @@
 using System;
-using System.Globalization;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
 using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
@@ -30,6 +32,51 @@ namespace GeometryHelper.Dxf
             Evaluate(expression, variable, name => false, out _);
 
         /// <summary>
+        /// The variables an expression names, one for each time it names one, and the place of each among its symbols as AutoCAD
+        /// 2021 counts them, from nought, in the order they are worked out: the variables and the functions, a function after
+        /// what it is given, and not pi and e; so kk of <c>sin(31)*kk</c> is 1 and those of <c>sqrt(kk)+kk</c> 0 and 2.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the expression is none <see cref="Evaluate(string, Func{string, double})"/> evaluates.</exception>
+        internal static List<KeyValuePair<string, int>> Names(string expression, Func<string, double> variable)
+        {
+            var named = new List<KeyValuePair<string, int>>();
+            int symbols = 0;
+            Evaluate(
+                expression,
+                name =>
+                {
+                    named.Add(new KeyValuePair<string, int>(name, symbols++));
+                    return variable(name);
+                },
+                name => false,
+                out _,
+                () => symbols++
+            );
+            return named;
+        }
+
+        /// <summary>Whether an expression names a variable: AutoCAD 2021 sets a property of one that names none, as <c>2^3</c>.</summary>
+        internal static bool NamesVariable(string expression)
+        {
+            foreach (
+                Match name in Regex.Matches(
+                    expression ?? string.Empty,
+                    "(?<![\\p{L}\\p{Nd}_.])[\\p{L}_][\\p{L}\\p{Nd}_]*(?!\\s*\\()(?![\\p{L}\\p{Nd}_])"
+                )
+            )
+            {
+                if (!Constants.Contains(name.Value.ToLowerInvariant()))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static readonly string[] Constants = { "pi", "e", "random" };
+
+        /// <summary>
         /// The value of an expression, each name read by the function given and said whole or not by the other; whether the
         /// value is whole, as <see cref="DxfConstraintExpression"/> says.
         /// </summary>
@@ -38,7 +85,8 @@ namespace GeometryHelper.Dxf
             string expression,
             Func<string, double> variable,
             Func<string, bool> whole,
-            out bool isWhole
+            out bool isWhole,
+            Action applied = null
         )
         {
             var reader = new Reader
@@ -46,6 +94,7 @@ namespace GeometryHelper.Dxf
                 Text = expression ?? string.Empty,
                 Variable = variable,
                 Whole = whole,
+                Applied = applied,
             };
             Term value = reader.Sum();
             reader.Blanks();
@@ -87,6 +136,9 @@ namespace GeometryHelper.Dxf
             internal Func<string, double> Variable { get; set; }
 
             internal Func<string, bool> Whole { get; set; }
+
+            /// <summary>What is told each time a function is worked out; null for nothing.</summary>
+            internal Action Applied { get; set; }
 
             internal int At { get; set; }
 
@@ -302,6 +354,7 @@ namespace GeometryHelper.Dxf
                         throw Refused(Text);
                     }
 
+                    Applied?.Invoke();
                     return Function(name.ToLowerInvariant(), argument, second);
                 }
 

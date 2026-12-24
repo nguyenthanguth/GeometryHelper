@@ -63,6 +63,7 @@ namespace GeometryHelper.Dxf
             var given = new Dictionary<string, List<DxfDynamicBlockReferenceProperty>>(StringComparer.Ordinal);
             var tables = new List<KeyValuePair<int, DxfItem>>();
             DxfBlockConstraints constraints = null;
+            bool constrained = false;
 
             foreach (DxfItem node in nodes)
             {
@@ -101,7 +102,8 @@ namespace GeometryHelper.Dxf
                     case "BLOCKVERTICALCONSTRAINTPARAMETER":
                     case "BLOCKRADIALCONSTRAINTPARAMETER":
                     case "BLOCKALIGNEDCONSTRAINTPARAMETER":
-                        constraints = constraints ?? DxfBlockConstraints.Of(dynamic);
+                        constraints = constrained ? constraints : DxfBlockConstraints.Of(dynamic, expressed: true);
+                        constrained = true;
                         string driven = constraints?.DimensionOf(node.Handle)?.Variable;
                         Constraint(node.Type, groups, cache, scale, constraints?.Expressed(driven) == true, properties);
                         Bind(properties, before, insert, id);
@@ -192,8 +194,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 // What a table to match holds reads as read only where its column holds a value twice, as AutoCAD 2021 read Width
-                // of the rows 100 x 50, 200 x 80 and 200 x 50, and a constraint parameter's distance whatever its column holds, as
-                // Width and Height of its Fluorescent sample (plugin D27b, check df4).
+                // of the rows 100 x 50, 200 x 80 and 200 x 50, a constraint parameter's and a user parameter's too.
                 for (int c = 0; table.MustMatch && c < table.Columns.Count; c++)
                 {
                     DxfPropertiesTable.Column column = table.Columns[c];
@@ -201,7 +202,6 @@ namespace GeometryHelper.Dxf
                     if (
                         column.IsAttribute
                         || column.Node == null
-                        || column.Connection == "UserVariable"
                         || !given.TryGetValue(column.Node, out List<DxfDynamicBlockReferenceProperty> held)
                     )
                     {
@@ -217,12 +217,8 @@ namespace GeometryHelper.Dxf
                         || (column.Connection == "UpdatedAngle" && type == "BLOCKPOLARPARAMETER")
                             ? 1
                             : 0;
-                    bool constraint =
-                        type != null
-                        && type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal)
-                        && column.Connection == "UpdatedDistance";
 
-                    if (part < held.Count && (constraint || table.Twice(c)))
+                    if (part < held.Count && table.Twice(c))
                     {
                         held[part].HeldByTable();
                     }
@@ -507,8 +503,9 @@ namespace GeometryHelper.Dxf
             : 1.0;
 
         /// <summary>
-        /// A user parameter, of text (170 of 5) or of a number (170 of 0 to 4, <see cref="DxfUserParameterType"/>): its name and its
-        /// description, the first and the fourth text of the ACDBASSOCVARIABLE it names (330) after its count, and its value,
+        /// A user parameter, of text (170 of 5) or of a number (170 of 0 to 4, <see cref="DxfUserParameterType"/>): its name, the
+        /// first text of the ACDBASSOCVARIABLE it names (330) after its count, its description (301, which alone AutoCAD 2021
+        /// shows, not that of the variable, its fourth text), and its value,
         /// the one the INSERT saved (1 or 40 of its data) else the variable's (the group after those four texts), a
         /// <see cref="string"/> or a <see cref="double"/> of its type's units (<see cref="UserFactor"/>), nothing allowed, as AutoCAD 2021 read Spaces of its
         /// Parking sample and Size of its Concrete Pipe (plugin D26). A user parameter of another kind gives no property;
@@ -548,11 +545,13 @@ namespace GeometryHelper.Dxf
             }
 
             string name = DxfReader.NameOf(held[1].Value ?? string.Empty);
-            string description = DxfReader.Decode(held[4].Value ?? string.Empty);
+            string description = DxfReader.Decode(DxfReader.Carets(Text(own, 301) ?? string.Empty));
 
             if (code == 1)
             {
-                string text = Saved(cache) ?? DxfReader.Decode(held[5].Value ?? string.Empty);
+                string text = DxfConstraintSheet.ReadText(
+                    cache?.Any(g => g.TypeCode == 1) == true ? cache.First(g => g.TypeCode == 1) : held[5]
+                );
                 properties.Add(
                     new DxfDynamicBlockReferenceProperty(
                         name,
@@ -594,7 +593,7 @@ namespace GeometryHelper.Dxf
                         : type == "1" ? DxfDynamicBlockReferencePropertyUnitsType.Area
                         : type == "4" ? DxfDynamicBlockReferencePropertyUnitsType.Angular
                         : DxfDynamicBlockReferencePropertyUnitsType.NoUnits,
-                    (held[2].Value ?? string.Empty).Trim().Length > 0 && !Number(held[2].Value, out _),
+                    DxfConstraintExpression.NamesVariable(DxfConstraintSheet.ReadText(held[2])),
                     None
                 )
                 {
