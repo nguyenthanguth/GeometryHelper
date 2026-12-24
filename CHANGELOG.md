@@ -123,6 +123,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A table of a DWG edited here keeps its words and fields when AutoCAD 2021 draws it anew. Drawing the table's block again erased the MTEXT that held a cell's field (a cover sheet of 33 words was left with 3), and a DWG was saved with the content AutoCAD keeps for the table as it was read, stale after an edit. A cell's looks copied by `InsertRowsAndInherit` no longer move the words after it by a cell in an R2000 to R2018 DWG.
 
+**FIXED.** A grid line coloured, weighed or hidden on a table of a DWG, saved as a DXF and then as a DWG, is that line in AutoCAD 2021 too. The DWG kept the content read before the change, so AutoCAD drew the table without it (a line set on 12 tables showed on none of them, in R2007 and R2018); it shows on all 12 now.
+
 **FIXED.** The content a DWG keeps for an edited table says what the edit left. A word turned or a block scaled keeps its turn and scale in an R2010 or later DWG, where AutoCAD drew them upright and at scale 1; a changed table saved as R2000 or R2004 keeps its cells' looks and locks; and a number, words, an alignment, a fill, a colour, a text style, a text height, a turn or a block's scale changed or taken away, saved in a DXF and then as a DWG, is no longer undone by the content kept from before; nor is an alignment or a fill taken back with `RemoveAllOverrides`. Borders changed that way still are.
 
 **FIXED.** The words a cell gives the attributes of its block are kept in an R2010 or later DWG, read and written: AutoCAD drew the table anew with the words of the block's own definition (of the 9 wall numbers of one of its samples, 1 in every cell).

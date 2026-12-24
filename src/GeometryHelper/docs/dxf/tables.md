@@ -82,6 +82,10 @@ margins of single cells, all kept by AutoCAD in the TABLECONTENT, which the bloc
 of a named cell style (`_TITLE`, `_HEADER`) on a single cell; and the place of turned words in an inline TrueType font (`\f`),
 which the library does not measure.
 
+A DWG of R2007 or later also keeps a table's content, which AutoCAD draws the table anew from. It is written as it was
+read where the table shows what it holds, and made anew from the table where it does not: after words, a number, a look, a
+size, a merge or a line's colour, lineweight or hiding was changed, here or before the drawing was saved as a DXF.
+
 The INSERT of a block cell is followed by an ATTRIB for each attribute definition of its block that is not constant, an
 invisible one too, in the order of the block, filled and placed by the INSERT's transformation as the INSERT command fills one
 (`SetAttributeFromBlock`), its words the value the cell gives the definition (`SetBlockAttributeValue`), else the definition's

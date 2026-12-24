@@ -242,7 +242,7 @@ namespace GeometryHelper.Dwg
     /// <summary>A border of a cell style: its edge, overrides, type, colour, lineweight, linetype and visibility.</summary>
     internal sealed class DwgCellBorder
     {
-        /// <summary>The edge: 1 top, 2 right, 4 bottom, 8 left, 0x10 inside vertical, 0x20 inside horizontal.</summary>
+        /// <summary>The edge: 1 top, 2 inside horizontal, 4 bottom, 8 left, 0x10 inside vertical, 0x20 right.</summary>
         public int Edge;
 
         /// <summary>The properties overridden.</summary>

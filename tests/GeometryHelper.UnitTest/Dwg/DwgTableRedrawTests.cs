@@ -355,6 +355,9 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("colour")]
         [InlineData("height")]
         [InlineData("turn")]
+        [InlineData("a line hidden")]
+        [InlineData("a line's colour")]
+        [InlineData("a line's weight")]
         public void AChangeSavedInADxfIsNotUndoneByTheContentKeptFromBeforeIt(string change)
         {
             // A table read from a DWG, its content as the file held it.
@@ -390,6 +393,20 @@ namespace GeometryHelper.UnitTest.Dwg
                     break;
                 case "turn":
                     table.SetTextRotation(2, 0, DxfRotationAngle.Degrees090);
+                    break;
+                case "a line hidden":
+                    table.SetGridVisibility(2, 0, DxfGridLineType.HorizontalBottom, false);
+                    break;
+                case "a line's colour":
+                    table.SetGridColor(
+                        2,
+                        0,
+                        DxfGridLineType.VerticalLeft,
+                        DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3)
+                    );
+                    break;
+                case "a line's weight":
+                    table.SetGridLineWeight(2, 0, DxfGridLineType.HorizontalTop, DxfLineWeight.LineWeight050);
                     break;
                 default:
                     table.SetTextHeight(2, 0, 3.5);
@@ -501,6 +518,7 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("turn")]
         [InlineData("alignment")]
         [InlineData("fill")]
+        [InlineData("line")]
         public void ALookTakenBackAndSavedInADxfIsNotGivenAgainByTheContentKept(string look)
         {
             // The content made for the changed table gives the cell its red or turned words.
@@ -518,6 +536,10 @@ namespace GeometryHelper.UnitTest.Dwg
             {
                 Single(made).SetBackgroundColor(2, 0, DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3));
             }
+            else if (look == "line")
+            {
+                Single(made).SetGridVisibility(2, 0, DxfGridLineType.AllGridLines, false);
+            }
             else
             {
                 Single(made).SetTextRotation(2, 0, DxfRotationAngle.Degrees090);
@@ -525,7 +547,11 @@ namespace GeometryHelper.UnitTest.Dwg
 
             DxfDatabase db = RereadDatabase(made, "AC1032");
 
-            if (look != "turn")
+            if (look == "line")
+            {
+                Single(db).SetGridVisibility(2, 0, DxfGridLineType.AllGridLines, true);
+            }
+            else if (look != "turn")
             {
                 Single(db).RemoveAllOverrides(2, 0);
             }

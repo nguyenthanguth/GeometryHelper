@@ -921,7 +921,13 @@ namespace GeometryHelper.Dwg
                 _record = own;
             }
 
-            if (parsed != null && (content == null || (!_drawing.IsChanged(table) && Shows(parsed, content))))
+            if (
+                parsed != null
+                && (
+                    content == null
+                    || (!_drawing.IsChanged(table) && Shows(parsed, content, _drawing.Find(content.TableStyle)))
+                )
+            )
             {
                 WriteTableContent(WithoutOwnStyles(parsed, OwnStyleIdsOf(parsed.TableStyle)));
                 return;
@@ -955,10 +961,10 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// Whether a content shows a table as its groups have it: its rows and columns and their sizes, its merged cells and
-        /// the words, number, field, block and own look (turn and block's scale included, its lines not) of each cell. A drawing
+        /// the words, number, field, block and own look (turn and block's scale included) of each cell, and its lines. A drawing
         /// changed and saved as a DXF is read again with no table marked as changed, its content as it was before the change.
         /// </summary>
-        private static bool Shows(DwgTableContent kept, DwgTableContent table)
+        private static bool Shows(DwgTableContent kept, DwgTableContent table, DwgRecord style)
         {
             if (
                 kept.Rows.Count != table.Rows.Count
@@ -1003,7 +1009,187 @@ namespace GeometryHelper.Dwg
                 }
             }
 
+            return SameLines(kept, table, style);
+        }
+
+        /// <summary>
+        /// Whether the colours, lineweights and hidden lines of the two agree, line by line of the grid. A line is shared by
+        /// the two cells beside it and either may give it, so a line that the groups of a cell colour, weigh or hide is one a
+        /// cell beside it, or a row, column or the table, does so in the content; and what a cell of the content has of its own
+        /// is still in the groups, but where the two cells beside a line give it differently and the groups can give one. A
+        /// lineweight of -2, a colour by block or by layer and a line shown are left out: the groups give them where the content
+        /// says nothing.
+        /// </summary>
+        private static bool SameLines(DwgTableContent kept, DwgTableContent table, DwgRecord tableStyle)
+        {
+            HashSet<(int, int, int, int, int)> had = LinesOf(kept);
+            HashSet<(int, int, int, int, int)> now = LinesOf(table);
+            var shared = new HashSet<(int, int)>();
+            var styles = new List<DwgCellStyle> { kept.Style };
+            styles.AddRange(kept.Rows.ConvertAll(line => line.Style));
+            styles.AddRange(kept.Columns.ConvertAll(line => line.Style));
+
+            foreach (DwgCellStyle style in styles)
+            {
+                foreach (DwgCellBorder border in style.Borders)
+                {
+                    shared.UnionWith(ValuesOf(border));
+                }
+            }
+
+            // A cell is given its table style's lines too, which the content holds in no cell style: a colour (64 to 69) or
+            // a lineweight (274 to 279) of the style's rows.
+            DwgGroups looks = tableStyle?.Of("AcDbTableStyle");
+            Cursor rows = looks == null ? null : new Cursor(looks);
+
+            while (rows != null && rows.Code >= 0)
+            {
+                int code = rows.Code;
+
+                if (code >= 64 && code <= 69)
+                {
+                    shared.Add((8, RawOf(rows.Int(code))));
+                }
+                else if (code >= 274 && code <= 279)
+                {
+                    shared.Add((2, rows.Int(code)));
+                }
+                else if (code >= 284 && code <= 289)
+                {
+                    if (rows.Int(code) == 0)
+                    {
+                        shared.Add((0x10, 1));
+                    }
+                }
+                else
+                {
+                    rows.Words(code);
+                }
+            }
+
+            // A cell style of the user's own (101 on) gives lines the groups have in the cell and the content does not.
+            bool Own((int Across, int Row, int Column, int Property, int Value) line) =>
+                StyleIdAt(kept, line.Row, line.Column) > 100
+                || StyleIdAt(kept, line.Row - line.Across, line.Column - (1 - line.Across)) > 100;
+
+            foreach ((int Across, int Row, int Column, int Property, int Value) line in now)
+            {
+                if (!had.Contains(line) && !shared.Contains((line.Property, line.Value)) && !Own(line))
+                {
+                    return false;
+                }
+            }
+
+            // A line inside a merged range is not one the groups give, and the lines of a covered cell may be given as its
+            // range's first cell has them.
+            var inside = new HashSet<(int, int, int)>();
+
+            foreach (int[] m in table.Merged)
+            {
+                for (int r = Math.Max(0, m[0]); r <= m[2] && r < table.Rows.Count; r++)
+                {
+                    for (int c = Math.Max(0, m[1]); c <= m[3] && c < table.Columns.Count; c++)
+                    {
+                        if (r > m[0] || c > m[1])
+                        {
+                            inside.UnionWith(new[] { (1, r, c), (0, r, c), (1, r + 1, c), (0, r, c + 1) });
+                        }
+                    }
+                }
+            }
+
+            foreach ((int Across, int Row, int Column, int Property, int Value) line in had)
+            {
+                if (
+                    !now.Contains(line)
+                    && !inside.Contains((line.Across, line.Row, line.Column))
+                    && !Own(line)
+                    && !GivenDifferently(kept, line.Across, line.Row, line.Column)
+                )
+                {
+                    return false;
+                }
+            }
+
             return true;
+        }
+
+        /// <summary>Whether the two cells beside a line each give it and give it differently (<see cref="LinesOf"/>).</summary>
+        private static bool GivenDifferently(DwgTableContent content, int across, int row, int column)
+        {
+            DwgCellBorder first = BorderAt(content, row, column, across == 1 ? 1 : 8);
+            DwgCellBorder second = BorderAt(content, row - across, column - (1 - across), across == 1 ? 4 : 0x20);
+            return first != null
+                && second != null
+                && !new HashSet<(int, int)>(ValuesOf(first)).SetEquals(ValuesOf(second));
+        }
+
+        private static DwgCellBorder BorderAt(DwgTableContent content, int row, int column, int edge) =>
+            row >= 0 && row < content.Rows.Count && column >= 0 && column < content.Rows[row].Cells.Count
+                ? content.Rows[row].Cells[column].Style.Borders.Find(border => border.Edge == edge)
+                : null;
+
+        private static int StyleIdAt(DwgTableContent content, int row, int column) =>
+            row >= 0 && row < content.Rows.Count && column >= 0 && column < content.Rows[row].Cells.Count
+                ? Math.Max(
+                    content.Rows[row].Cells[column].StyleId,
+                    Math.Max(content.Rows[row].StyleId, content.Columns[column].StyleId)
+                )
+                : 0;
+
+        /// <summary>
+        /// The lines the cells give of their own: across (1) the top of a cell of row and column, down (0) its left, and the
+        /// property (the colour 8, the lineweight 2, hidden 0x10) with its value. A cell's bottom is the top of the row below,
+        /// its right the left of the next column.
+        /// </summary>
+        private static HashSet<(int, int, int, int, int)> LinesOf(DwgTableContent content)
+        {
+            var lines = new HashSet<(int, int, int, int, int)>();
+
+            for (int r = 0; r < content.Rows.Count; r++)
+            {
+                for (int c = 0; c < content.Rows[r].Cells.Count; c++)
+                {
+                    foreach (DwgCellBorder border in content.Rows[r].Cells[c].Style.Borders)
+                    {
+                        int edge = border.Edge;
+
+                        // 1 top, 0x20 right, 4 bottom, 8 left; 2 and 0x10 are the inside lines of a kind of row.
+                        if (edge != 1 && edge != 0x20 && edge != 4 && edge != 8)
+                        {
+                            continue;
+                        }
+
+                        int across = edge == 1 || edge == 4 ? 1 : 0;
+
+                        foreach ((int property, int value) in ValuesOf(border))
+                        {
+                            lines.Add((across, edge == 4 ? r + 1 : r, edge == 0x20 ? c + 1 : c, property, value));
+                        }
+                    }
+                }
+            }
+
+            return lines;
+        }
+
+        private static IEnumerable<(int, int)> ValuesOf(DwgCellBorder border)
+        {
+            // By layer is 0xC0 and by block 0xC1 in the colour's first byte.
+            if ((border.Overrides & 8) != 0 && ((border.Colour >> 24) & 0xFE) != 0xC0)
+            {
+                yield return (8, border.Colour);
+            }
+
+            if ((border.Overrides & 2) != 0 && border.LineWeight != -2)
+            {
+                yield return (2, border.LineWeight);
+            }
+
+            if ((border.Overrides & 0x10) != 0 && border.Invisible != 0)
+            {
+                yield return (0x10, 1);
+            }
         }
 
         private static bool SameSizes(List<DwgTableLine> a, List<DwgTableLine> b)
