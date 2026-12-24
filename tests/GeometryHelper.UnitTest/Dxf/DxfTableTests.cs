@@ -404,6 +404,69 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(watch.Elapsed.TotalSeconds < 5.0, "2 000 cells took " + watch.Elapsed.TotalSeconds + " s.");
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ATableExploded_GivesWhatItsBlockDrawsByBlockTheTablesOwn_OnTheTablesLayer(bool byLayer)
+        {
+            // AutoCAD 2021's EXPLODE: a part by block takes the table's colour, linetype, lineweight and transparency, each
+            // ByLayer where the table's is, and every part is on the table's layer, the hidden line of Defpoints among them.
+            var db = new DxfDatabase("AC1032");
+            db.LayerTable.Add(new DxfLayerTableRecord { Name = "TBL" });
+            db.LinetypeTable.Add(new DxfLinetypeTableRecord { Name = "GH_LT" });
+            var table = new DxfTable(new GeoPoint3(10.0, 20.0, 0.0), 4, 3, 12.0, 32.0);
+            db.ModelSpace.AppendEntity(table);
+            table.Layer = "TBL";
+
+            if (!byLayer)
+            {
+                table.Color = DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2);
+                table.Linetype = "GH_LT";
+                table.LineWeight = DxfLineWeight.LineWeight070;
+                table.Transparency = new DxfTransparency((byte)128);
+            }
+
+            table.SetTextString(2, 0, "a");
+            table.SetGridColor(
+                2,
+                0,
+                DxfGridLineType.HorizontalBottom,
+                DxfColor.FromColorIndex(DxfColorMethod.ByAci, 3)
+            );
+            table.SetGridVisibility(3, 1, DxfGridLineType.HorizontalBottom, false);
+            table.RecomputeTableBlock();
+            DxfEntity[] block = table.BlockTableRecord.ToArray();
+            Assert.Contains(block, e => e.Layer == "Defpoints");
+
+            DxfEntity[] parts = table.Explode().ToArray();
+
+            Assert.Equal(block.Length, parts.Length);
+            Assert.All(parts, e => Assert.Equal("TBL", e.Layer));
+
+            for (int i = 0; i < parts.Length; i++)
+            {
+                Assert.Equal(
+                    block[i].Color.IsByBlock ? table.Color.ColorIndex : block[i].Color.ColorIndex,
+                    parts[i].Color.ColorIndex
+                );
+                Assert.Equal(block[i].Linetype == "ByBlock" ? table.Linetype : block[i].Linetype, parts[i].Linetype);
+                Assert.Equal(
+                    block[i].LineWeight == DxfLineWeight.ByBlock ? table.LineWeight : block[i].LineWeight,
+                    parts[i].LineWeight
+                );
+                Assert.Equal(
+                    block[i].Transparency.IsByBlock ? table.Transparency : block[i].Transparency,
+                    parts[i].Transparency
+                );
+            }
+
+            Assert.Contains(parts, e => e.Color.ColorIndex == 3);
+            Assert.Contains(parts.OfType<DxfLine>(), e => e.Linetype == table.Linetype);
+
+            // The picture itself is left as it was.
+            Assert.Contains(table.BlockTableRecord, e => e.Layer == "Defpoints");
+        }
+
         private static GeoPoint3 Placed(DxfTable table, GeoPoint3 point)
         {
             GeoVector3 n = table.Normal;

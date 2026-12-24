@@ -318,7 +318,15 @@ namespace GeometryHelper.Dxf
 
             if (
                 !Value(cell, at + 1, end, out int type, text, out string whole, out List<Group> kept)
-                || (!block && field < 0 && type != 0 && type != 4 && type != 512 && kept == null)
+                || (
+                    !block
+                    && field < 0
+                    && type != 0
+                    && type != 4
+                    && type != 512
+                    && kept == null
+                    && !IsEmpty(cell, at + 1, end)
+                )
             )
             {
                 return false;
@@ -717,6 +725,16 @@ namespace GeometryHelper.Dxf
 
             return true;
         }
+
+        /// <summary>
+        /// Whether a value says it is empty (the first flag of its 93) and holds none: the number of a cell of an inserted row
+        /// or column that takes the looks, and so the type, of a cell with a number, as AutoCAD 2021 writes it too.
+        /// </summary>
+        private static bool IsEmpty(List<Group> cell, int from, int end) =>
+            from + 2 < end
+            && cell[from + 2].Code == 94
+            && int.TryParse(cell[from].Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int flags)
+            && (flags & 1) != 0;
 
         /// <summary>
         /// The index past the data of a value of <paramref name="type"/> that stands at <paramref name="at"/>: a whole number (1: 91),

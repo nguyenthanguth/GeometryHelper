@@ -54,6 +54,12 @@ namespace GeometryHelper.Dxf
             /// </summary>
             internal List<DxfCellRange> Blocks { get; set; }
 
+            /// <summary>The cells of the record found to hold an edge (172), in their order, kept until a cell is written; null until they are looked for. The lines of the rows of a kind change no other cell.</summary>
+            internal List<int> Edged { get; set; }
+
+            /// <summary>The edges of each cell read so far (<see cref="DxfTable.EdgesOf"/>), kept until the cell is written; null until one is read.</summary>
+            internal int[][] Edges { get; set; }
+
             internal byte[] Bytes { get; private set; }
 
             internal int Start { get; private set; }
@@ -281,6 +287,13 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void SpliceCell(CellBytes cells, int index, List<KeyValuePair<int, string>> groups)
         {
+            cells.Edged = null;
+
+            if (cells.Edges != null)
+            {
+                cells.Edges[index] = null;
+            }
+
             DxfFile file = Item.File;
             bool last = index == cells.From.Length - 2;
 
