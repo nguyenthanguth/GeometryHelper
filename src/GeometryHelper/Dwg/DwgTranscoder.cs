@@ -697,11 +697,53 @@ namespace GeometryHelper.Dwg
 
                 if (kept != null)
                 {
+                    if (kept.Name == "ACDBASSOCNETWORK")
+                    {
+                        ListActions(one, kept);
+                    }
+                    else if (kept.Name == "ACDBASSOCVARIABLE")
+                    {
+                        int at = After(one, "AcDbAssocVariable");
+                        kept.Variable =
+                            at < 0 ? null : TextIn(one.Body.Skip(at).FirstOrDefault(g => g.Code == 1).Value)?.Trim();
+                    }
+
                     (raw ?? (raw = new List<DwgRawObject>())).Add(kept);
                 }
             }
 
             return raw;
+        }
+
+        // What a network kept as the file holds it lists: its last index, then each action.
+        private static void ListActions(DwgObject network, DwgRawObject kept)
+        {
+            int at = After(network, "AcDbAssocNetwork");
+
+            // Its class version, the last index, the count, then the pointers.
+            if (at < 0 || at + 2 >= network.Body.Count)
+            {
+                return;
+            }
+
+            int count = Convert.ToInt32(network.Body[at + 2].Value, CultureInfo.InvariantCulture);
+            kept.LastIndex = Convert.ToInt32(network.Body[at + 1].Value, CultureInfo.InvariantCulture);
+            kept.Actions = network
+                .Body.Skip(at + 3)
+                .Take(count)
+                .Where(g => g.Value is ulong)
+                .Select(g => new KeyValuePair<int, ulong>(g.Code, (ulong)g.Value))
+                .ToList();
+        }
+
+        private static string TextIn(object value) =>
+            value is byte[] bytes ? Encoding.UTF8.GetString(bytes) : value as string;
+
+        // Where the groups of a subclass begin in an object, past its marker; -1 where it has none.
+        private static int After(DwgObject one, string subclass)
+        {
+            int at = one.Body.FindIndex(g => g.Code == 100 && TextIn(g.Value) == subclass);
+            return at < 0 ? -1 : at + 1;
         }
 
         // The handles of the entities of a block, in their order: from R2004 its header lists them, before it each names the next.

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
@@ -268,8 +269,9 @@ namespace GeometryHelper.Dxf
             CountUnread(null) ?? new SortedDictionary<string, int>(StringComparer.Ordinal);
 
         /// <summary>
-        /// The entities of a source DWG that are not read, counted by class, as a sentence for one who saves a DXF, which
-        /// holds none of them; null where there is none. Those of a block erased since are gone with it.
+        /// The entities of a source DWG that are not read, counted by class, and the groups of 2D constraints that are not, as
+        /// where the drawing has associative surfaces: as sentences for one who saves a DXF, which holds none of them; null
+        /// where there is none. The entities of a block erased since are gone with it.
         /// </summary>
         internal string UnreadEntities()
         {
@@ -277,6 +279,16 @@ namespace GeometryHelper.Dxf
             string broken = File.BrokenObjects == null ? null : Counted(File.BrokenObjects);
             string said =
                 named == null ? null : "Entities of the DWG that are not read are left out of the DXF: " + named + ".";
+            int groups = File.RawObjects?.Count(raw => raw.Name == "ACDBASSOC2DCONSTRAINTGROUP") ?? 0;
+
+            if (groups > 0)
+            {
+                said =
+                    (said == null ? string.Empty : said + " ")
+                    + "Groups of 2D constraints of the DWG that are not read are left out of the DXF: "
+                    + groups.ToString(CultureInfo.InvariantCulture)
+                    + ".";
+            }
 
             if (broken == null)
             {

@@ -1,0 +1,505 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using GeometryHelper.Export;
+using GeometryHelper.Geometry;
+
+namespace GeometryHelper.Dxf
+{
+    /// <summary>
+    /// The nodes and dependencies of a group of 2D constraints (ACDBASSOC2DCONSTRAINTGROUP), taken apart to be cut to what is
+    /// kept and put together again, as AutoCAD 2021 cuts a group when its entities are copied without the rest or erased:
+    /// a geometry that no constraint is left on goes with its points, a constraint goes with whatever it ties that went,
+    /// the node ids and the indices of the dependencies stay as they were. Both layouts are read and written: that of R2018,
+    /// which lists the classes and ids first, and that of R2010, which writes each node after its class.
+    /// </summary>
+    internal sealed class DxfConstraintGraph
+    {
+        internal sealed class Node
+        {
+            internal int Id;
+            internal string Class = string.Empty;
+            internal List<int> Links = new List<int>();
+
+            /// <summary>The group 70 of the node.</summary>
+            internal KeyValuePair<int, string> Flags;
+
+            /// <summary>The groups of the node's class.</summary>
+            internal List<KeyValuePair<int, string>> Fields = new List<KeyValuePair<int, string>>();
+
+            internal bool IsPoint => Class == "AcConstrainedImplicitPoint";
+
+            internal bool IsHelper =>
+                Class == "AcConstrainedDatumLine" || Class == "AcConstrained2PointsConstructionLine";
+
+            internal bool IsGeometry => Class.StartsWith("AcConstrained", StringComparison.Ordinal) && !IsPoint;
+
+            internal bool IsDimensional =>
+                Class == "AcDistanceConstraint"
+                || Class == "AcAngleConstraint"
+                || Class == "Ac3PointAngleConstraint"
+                || Class == "AcRadiusDiameterConstraint";
+
+            /// <summary>The curve an implicit point is a point of: the last group 90 of its class.</summary>
+            internal int Owner => IsPoint ? Whole(Fields.Last(f => f.Key == 90).Value) : -1;
+
+            /// <summary>The datum line a horizontal or vertical constraint takes its direction from; -1 where none.</summary>
+            internal int Datum =>
+                Class == "AcHorizontalConstraint" || Class == "AcVerticalConstraint"
+                    ? Whole(Fields.Last(f => f.Key == 90).Value)
+                    : -1;
+
+            /// <summary>The dependency of a geometry on its entity; null for none.</summary>
+            internal string Dependency =>
+                IsGeometry && Fields.Count > 0 && Fields[0].Key == 330 && Fields[0].Value.Trim() != "0"
+                    ? Fields[0].Value.Trim()
+                    : null;
+
+            /// <summary>The dependencies a dimensional constraint takes its value and its dimension from (340).</summary>
+            internal IEnumerable<string> Values =>
+                Fields.Where(f => f.Key == 340 && f.Value.Trim() != "0").Select(f => f.Value.Trim());
+        }
+
+        // The groups of the record before the subclass of the action, then those of it up to the count of the dependencies.
+        internal List<KeyValuePair<int, string>> Head;
+        internal List<string> Dependencies;
+
+        // From the id of the next node to before the count of the nodes.
+        internal List<KeyValuePair<int, string>> Between;
+        internal List<Node> Nodes = new List<Node>();
+
+        /// <summary>Whether the classes and ids of the nodes are listed first, as R2018 writes them.</summary>
+        internal bool Listed;
+
+        // Where the subclass of the action begins in the head, past its marker.
+        private int _action;
+
+        /// <summary>The index of the group among the actions of its network.</summary>
+        internal int Index
+        {
+            get => Whole(Head[_action + 4].Value);
+            set => Head[_action + 4] = Pair(90, value);
+        }
+
+        /// <summary>The network the group is listed by.</summary>
+        internal string Network
+        {
+            set => Head[_action + 2] = new KeyValuePair<int, string>(330, value);
+        }
+
+        /// <summary>The greatest index a dependency of the group has been given.</summary>
+        internal int LastDependency
+        {
+            get => Whole(Head[_action + 5].Value);
+            set => Head[_action + 5] = Pair(90, value);
+        }
+
+        /// <summary>The greatest id a node of the group has been given.</summary>
+        internal int LastNode
+        {
+            get => Whole(Between[0].Value);
+            set => Between[0] = Pair(90, value);
+        }
+
+        private static KeyValuePair<int, string> Pair(int code, int value) =>
+            new KeyValuePair<int, string>(code, value.ToString(CultureInfo.InvariantCulture));
+
+        internal static int Whole(string text) =>
+            int.TryParse(text.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : 0;
+
+        // The points that place the work plane of the group: its origin and its two axes.
+        private int PlaneAt()
+        {
+            for (int i = _action; i + 8 < Head.Count; i++)
+            {
+                if (Head[i].Key == 10)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        internal GeoPoint3[] Plane
+        {
+            get
+            {
+                int at = PlaneAt();
+                return Enumerable.Range(0, 3).Select(i => PointAt(Head, at + i * 3)).ToArray();
+            }
+            set
+            {
+                int at = PlaneAt();
+
+                for (int i = 0; i < 3; i++)
+                {
+                    SetPoint(Head, at + i * 3, value[i]);
+                }
+            }
+        }
+
+        private static GeoPoint3 PointAt(List<KeyValuePair<int, string>> groups, int at) =>
+            new GeoPoint3(
+                Numbers.Parse(groups[at].Value),
+                Numbers.Parse(groups[at + 1].Value),
+                Numbers.Parse(groups[at + 2].Value)
+            );
+
+        private static void SetPoint(List<KeyValuePair<int, string>> groups, int at, GeoPoint3 point)
+        {
+            groups[at] = new KeyValuePair<int, string>(groups[at].Key, Numbers.Exact(point.X));
+            groups[at + 1] = new KeyValuePair<int, string>(groups[at + 1].Key, Numbers.Exact(point.Y));
+            groups[at + 2] = new KeyValuePair<int, string>(groups[at + 2].Key, Numbers.Exact(point.Z));
+        }
+
+        /// <summary>
+        /// Takes apart the groups of a constraint group's record, as <see cref="DxfFile.TailOf"/> reads them; null where they
+        /// are not as either layout writes them.
+        /// </summary>
+        internal static DxfConstraintGraph Read(IReadOnlyList<DxfTypedValue> record)
+        {
+            var groups = record.Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value)).ToList();
+            var graph = new DxfConstraintGraph();
+            graph._action = groups.FindIndex(g => g.Key == 100 && g.Value.Trim() == "AcDbAssocAction") + 1;
+
+            if (graph._action <= 0)
+            {
+                return null;
+            }
+
+            graph.Head = groups;
+            int plane = graph.PlaneAt();
+
+            // The plane is followed by the body (360), the count of the dependencies (90) and their pointers (360).
+            if (plane < 0 || plane + 11 > groups.Count || groups[plane + 10].Key != 90)
+            {
+                return null;
+            }
+
+            int count = Whole(groups[plane + 10].Value);
+            int after = plane + 11 + count;
+
+            if (count < 0 || after >= groups.Count || groups.Skip(plane + 11).Take(count).Any(g => g.Key != 360))
+            {
+                return null;
+            }
+
+            graph.Dependencies = groups.GetRange(plane + 11, count).ConvertAll(g => g.Value.Trim());
+            graph.Head = groups.GetRange(0, plane + 10);
+            int first = groups.FindIndex(after, g => g.Key == 1);
+
+            // A group of no nodes has nothing to take apart.
+            if (first < after + 2 || groups[first - 1].Key != 90)
+            {
+                return null;
+            }
+
+            int nodes = Whole(groups[first - 1].Value);
+            graph.Between = groups.GetRange(after, first - 1 - after);
+            graph.Listed = first + 1 < groups.Count && groups[first + 1].Key == 90;
+            return
+                (graph.Listed ? graph.ReadListed(groups, first, nodes) : graph.ReadInline(groups, first))
+                && graph.Nodes.Count == nodes
+                ? graph
+                : null;
+        }
+
+        private bool ReadInline(List<KeyValuePair<int, string>> groups, int at)
+        {
+            while (at < groups.Count)
+            {
+                int next = groups.FindIndex(at + 1, g => g.Key == 1);
+                next = next < 0 ? groups.Count : next;
+
+                // Its class, its group (330), its id, its flags and the count of its links.
+                if (next - at < 5 || groups[at + 1].Key != 330)
+                {
+                    return false;
+                }
+
+                int links = Whole(groups[at + 4].Value);
+
+                if (links < 0 || next - at < 5 + links)
+                {
+                    return false;
+                }
+
+                Nodes.Add(
+                    new Node
+                    {
+                        Class = groups[at].Value.Trim(),
+                        Id = Whole(groups[at + 2].Value),
+                        Flags = groups[at + 3],
+                        Links = groups.GetRange(at + 5, links).ConvertAll(g => Whole(g.Value)),
+                        Fields = groups.GetRange(at + 5 + links, next - at - 5 - links),
+                    }
+                );
+                at = next;
+            }
+
+            return true;
+        }
+
+        private bool ReadListed(List<KeyValuePair<int, string>> groups, int at, int count)
+        {
+            var listed = new List<KeyValuePair<int, string>>();
+
+            for (; listed.Count < count && at + 1 < groups.Count && groups[at].Key == 1; at += 2)
+            {
+                listed.Add(new KeyValuePair<int, string>(Whole(groups[at + 1].Value), groups[at].Value.Trim()));
+            }
+
+            // Each node opens with its id, the count of its links, the links and its flags (70).
+            bool Opens(int p, int id, out int links)
+            {
+                links = 0;
+
+                if (
+                    p + 1 >= groups.Count
+                    || groups[p].Key != 90
+                    || groups[p + 1].Key != 90
+                    || Whole(groups[p].Value) != id
+                    || (links = Whole(groups[p + 1].Value)) < 0
+                    || p + 2 + links >= groups.Count
+                )
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < links; i++)
+                {
+                    if (groups[p + 2 + i].Key != 90)
+                    {
+                        return false;
+                    }
+                }
+
+                return groups[p + 2 + links].Key == 70;
+            }
+
+            for (int k = 0; k < listed.Count; k++)
+            {
+                if (!Opens(at, listed[k].Key, out int links))
+                {
+                    return false;
+                }
+
+                int data = at + 3 + links;
+                int end = groups.Count;
+
+                if (k + 1 < listed.Count)
+                {
+                    end = data;
+
+                    while (end < groups.Count && !Opens(end, listed[k + 1].Key, out _))
+                    {
+                        end++;
+                    }
+                }
+
+                Nodes.Add(
+                    new Node
+                    {
+                        Class = listed[k].Value,
+                        Id = listed[k].Key,
+                        Flags = groups[at + 2 + links],
+                        Links = groups.GetRange(at + 2, links).ConvertAll(g => Whole(g.Value)),
+                        Fields = groups.GetRange(data, end - data),
+                    }
+                );
+                at = end;
+            }
+
+            return true;
+        }
+
+        /// <summary>The groups of the group's record as they are now, for <see cref="DxfFile.ReplaceTail"/>.</summary>
+        internal List<KeyValuePair<int, string>> Groups(string handle)
+        {
+            var groups = new List<KeyValuePair<int, string>>(Head);
+            groups.Add(Pair(90, Dependencies.Count));
+            groups.AddRange(Dependencies.Select(d => new KeyValuePair<int, string>(360, d)));
+            groups.AddRange(Between);
+            groups.Add(Pair(90, Nodes.Count));
+
+            if (Listed)
+            {
+                foreach (Node node in Nodes)
+                {
+                    groups.Add(new KeyValuePair<int, string>(1, node.Class));
+                    groups.Add(Pair(90, node.Id));
+                }
+            }
+
+            foreach (Node node in Nodes)
+            {
+                if (Listed)
+                {
+                    groups.Add(Pair(90, node.Id));
+                    groups.Add(Pair(90, node.Links.Count));
+                    groups.AddRange(node.Links.Select(l => Pair(90, l)));
+                    groups.Add(node.Flags);
+                }
+                else
+                {
+                    groups.Add(new KeyValuePair<int, string>(1, node.Class));
+                    groups.Add(new KeyValuePair<int, string>(330, handle));
+                    groups.Add(Pair(90, node.Id));
+                    groups.Add(node.Flags);
+                    groups.Add(Pair(90, node.Links.Count));
+                    groups.AddRange(node.Links.Select(l => Pair(90, l)));
+                }
+
+                groups.AddRange(node.Fields);
+            }
+
+            return groups;
+        }
+
+        /// <summary>
+        /// Cuts the group to the geometry whose dependency stays, as AutoCAD 2021 does; without its dimensional constraints
+        /// where <paramref name="dimensional"/> is false, as it inserts a drawing scaled. A constraint goes with whatever it
+        /// ties that went, a geometry with no constraint left goes with its points, and a helper line with the constraints
+        /// that take their direction from it. Gives the dependencies that stay: those of the geometry kept and those the
+        /// dimensional constraints kept take their values and dimensions from.
+        /// </summary>
+        internal HashSet<string> Cut(Func<string, bool> stays, bool dimensional)
+        {
+            Dictionary<int, Node> byId = Nodes.ToDictionary(n => n.Id);
+            var dead = new HashSet<int>(
+                Nodes
+                    .Where(n => n.IsGeometry && !n.IsHelper && !(n.Dependency is string d && stays(d)))
+                    .Select(n => n.Id)
+            );
+            dead.UnionWith(Nodes.Where(n => n.IsPoint && dead.Contains(n.Owner)).Select(n => n.Id).ToList());
+
+            // A point put on its own curve or on a helper line holds nothing of its own.
+            bool Structural(Node n) =>
+                !n.IsGeometry
+                && !n.IsPoint
+                && n.Links.Count == 2
+                && n.Links.Any(a =>
+                    byId.TryGetValue(a, out Node point)
+                    && point.IsPoint
+                    && n.Links.Any(b =>
+                        b != a && byId.TryGetValue(b, out Node curve) && (point.Owner == b || curve.IsHelper)
+                    )
+                );
+
+            // A helper line that lost one of the points put on it is gone, with the constraints that use it.
+            dead.UnionWith(
+                Nodes
+                    .Where(n => Structural(n) && n.Links.Any(dead.Contains))
+                    .SelectMany(n => n.Links)
+                    .Where(l => byId.TryGetValue(l, out Node curve) && curve.IsHelper)
+                    .ToList()
+            );
+
+            bool Real(Node n) => !n.IsGeometry && !n.IsPoint && !Structural(n);
+            var live = Nodes
+                .Where(n =>
+                    Real(n)
+                    && (dimensional || !n.IsDimensional)
+                    && !n.Links.Any(dead.Contains)
+                    && !(n.Datum >= 0 && dead.Contains(n.Datum))
+                )
+                .ToList();
+
+            // The curve a node ties, itself or by a point of it.
+            int Curve(int id) => byId.TryGetValue(id, out Node n) && n.IsPoint ? n.Owner : id;
+
+            var used = new HashSet<int>();
+
+            foreach (Node node in live)
+            {
+                used.UnionWith(node.Links.Select(Curve));
+
+                if (node.Datum >= 0)
+                {
+                    used.Add(node.Datum);
+                }
+            }
+
+            var kept = new HashSet<int>(live.Select(n => n.Id));
+            kept.UnionWith(Nodes.Where(n => n.IsGeometry && used.Contains(n.Id)).Select(n => n.Id).ToList());
+            kept.UnionWith(Nodes.Where(n => n.IsPoint && kept.Contains(n.Owner)).Select(n => n.Id).ToList());
+            kept.UnionWith(Nodes.Where(n => Structural(n) && n.Links.All(kept.Contains)).Select(n => n.Id).ToList());
+
+            Nodes.RemoveAll(n => !kept.Contains(n.Id));
+
+            foreach (Node node in Nodes)
+            {
+                node.Links.RemoveAll(l => !kept.Contains(l));
+            }
+
+            var needed = new HashSet<string>(
+                Nodes.Select(n => n.Dependency).Where(d => d != null).Concat(Nodes.SelectMany(n => n.Values)),
+                StringComparer.OrdinalIgnoreCase
+            );
+            Dependencies.RemoveAll(d => !needed.Contains(d));
+            return needed;
+        }
+
+        /// <summary>
+        /// Takes every point and direction of the nodes by the maps given, and every radius by the factor: a line its base,
+        /// direction, start and end, a circle and an arc its centre, normal, reference direction and ends, an ellipse its
+        /// centre, major axis and ends, a helper line and a distance its direction.
+        /// </summary>
+        internal void Place(Func<GeoPoint3, GeoPoint3> point, Func<GeoVector3, GeoVector3> direction, double factor)
+        {
+            foreach (Node node in Nodes)
+            {
+                var at = new List<int>();
+
+                for (int i = 0; i + 2 < node.Fields.Count; i++)
+                {
+                    if (node.Fields[i].Key == 10 || node.Fields[i].Key == 11)
+                    {
+                        at.Add(i);
+                        i += 2;
+                    }
+                }
+
+                for (int k = 0; k < at.Count; k++)
+                {
+                    GeoPoint3 was = PointAt(node.Fields, at[k]);
+                    bool vector =
+                        !node.IsGeometry
+                        || (k > 0 && node.IsHelper)
+                        || (k == 1 && node.Class == "AcConstrainedBoundedLine")
+                        || (
+                            (k == 1 || k == 2)
+                            && (node.Class == "AcConstrainedArc" || node.Class == "AcConstrainedCircle")
+                        );
+                    bool axis = k == 1 && node.Class.EndsWith("Ellipse", StringComparison.Ordinal);
+
+                    if (vector || axis)
+                    {
+                        GeoVector3 turned = direction(new GeoVector3(was.X, was.Y, was.Z));
+                        turned = axis ? turned * factor : turned;
+                        SetPoint(node.Fields, at[k], new GeoPoint3(turned.X, turned.Y, turned.Z));
+                    }
+                    else
+                    {
+                        SetPoint(node.Fields, at[k], point(was));
+                    }
+                }
+
+                if (factor != 1.0 && (node.Class == "AcConstrainedArc" || node.Class == "AcConstrainedCircle"))
+                {
+                    int radius = node.Fields.FindIndex(f => f.Key == 40);
+
+                    if (radius >= 0)
+                    {
+                        node.Fields[radius] = new KeyValuePair<int, string>(
+                            40,
+                            Numbers.Exact(Numbers.Parse(node.Fields[radius].Value) * factor)
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

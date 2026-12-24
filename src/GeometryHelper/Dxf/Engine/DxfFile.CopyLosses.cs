@@ -47,6 +47,11 @@ namespace GeometryHelper.Dxf
             /// <summary>Counts an associative array left without its association for records of a DWG that are not read.</summary>
             internal void BesideUnread() => _besideUnread++;
 
+            private int _constraints;
+
+            /// <summary>Counts groups of 2D constraints left out of the copy.</summary>
+            internal void Constraints(int groups) => _constraints += groups;
+
             private DxfFile _converted;
             private DxfFile _origin;
 
@@ -124,6 +129,15 @@ namespace GeometryHelper.Dxf
                     said.Add(
                         "Associative arrays copied as plain blocks, beside associative records of a DWG that are not read: "
                             + _besideUnread.ToString(CultureInfo.InvariantCulture)
+                            + "."
+                    );
+                }
+
+                if (_constraints > 0)
+                {
+                    said.Add(
+                        "Groups of 2D constraints left out of the copy: "
+                            + _constraints.ToString(CultureInfo.InvariantCulture)
                             + "."
                     );
                 }

@@ -142,16 +142,20 @@ namespace GeometryHelper.Dxf
                 keeping = File.KeepAnonymousNames(dataBase.File, CheckCopies(dataBase, entities, null));
                 File.Copies = copied;
                 File.MovesCopies = moved;
+                File.CopyTransform = moved ? transform : null;
+                File.MovedBlock = ModelSpace.Handle;
                 File.MlineStyles = new DxfFile.MlineStyleCopies(true);
                 MergeTables(dataBase);
                 least = File.HeaderOf("$EXTMIN");
                 most = File.HeaderOf("$EXTMAX");
                 before = new HashSet<DxfEntity>(ModelSpace);
-                dataBase.CloneObjects(entities, ModelSpace, true);
+                dataBase.CloneDrawing(entities, ModelSpace);
             }
             finally
             {
                 File.MovesCopies = false;
+                File.CopyTransform = null;
+                File.MovedBlock = null;
                 File.Copies = null;
                 File.MlineStyles = null;
                 File.CopiesDangling = false;
@@ -348,7 +352,7 @@ namespace GeometryHelper.Dxf
                 File.MlineStyles = styles;
                 MergeTables(dataBase);
                 made = block();
-                dataBase.CloneObjects(entities, made, true);
+                dataBase.CloneDrawing(entities, made);
             }
             finally
             {
@@ -526,7 +530,7 @@ namespace GeometryHelper.Dxf
                     }
 
                     File.Copies?.Block(block.Name, made.Name);
-                    source.WblockCloneObjects(new List<DxfEntity>(block), made);
+                    source.CloneWithConstraints(new List<DxfEntity>(block), made, null, out _);
                 }
             }
             finally
