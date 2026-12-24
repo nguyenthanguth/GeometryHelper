@@ -46,27 +46,23 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Theory]
-        [InlineData("surfaces_AC1018", "AC1015", "LOFTEDSURFACE 2, REVOLVEDSURFACE 1")]
+        [InlineData("surfaces_AC1018", "AC1015", "LOFTEDSURFACE 2")]
         [InlineData("surfaces_AC1018", "AC1018", "")]
         [InlineData("surfaces_AC1018", "AC1021", "")]
         [InlineData("surfaces_AC1018", "AC1024", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 2, SURFACE 2, SWEPTSURFACE 1")]
         [InlineData("surfaces_AC1018", "AC1032", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 2, SURFACE 2, SWEPTSURFACE 1")]
-        [InlineData("surfaces_AC1024", "AC1015", "LOFTEDSURFACE 2, REVOLVEDSURFACE 1, SWEPTSURFACE 1")]
-        [InlineData("surfaces_AC1024", "AC1018", "LOFTEDSURFACE 2, SWEPTSURFACE 1")]
-        [InlineData("surfaces_AC1024", "AC1021", "LOFTEDSURFACE 2, SWEPTSURFACE 1")]
+        [InlineData("surfaces_AC1024", "AC1015", "")]
+        [InlineData("surfaces_AC1024", "AC1018", "")]
+        [InlineData("surfaces_AC1024", "AC1021", "")]
         [InlineData("surfaces_AC1024", "AC1024", "")]
         [InlineData("surfaces_AC1024", "AC1027", "")]
         [InlineData("surfaces_AC1024", "AC1032", "")]
-        [InlineData(
-            "surfaces_AC1032",
-            "AC1015",
-            "EXTRUDEDSURFACE 1, LOFTEDSURFACE 2, REVOLVEDSURFACE 1, SWEPTSURFACE 1"
-        )]
-        [InlineData("surfaces_AC1032", "AC1021", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 2, SWEPTSURFACE 1")]
+        [InlineData("surfaces_AC1032", "AC1015", "EXTRUDEDSURFACE 1")]
+        [InlineData("surfaces_AC1032", "AC1021", "EXTRUDEDSURFACE 1")]
         [InlineData("surfaces_AC1032", "AC1024", "EXTRUDEDSURFACE 1")]
         [InlineData("surfaces_AC1032", "AC1027", "")]
         [InlineData("surfaces_AC1032", "AC1032", "")]
-        [InlineData("surfaceoptions_AC1032", "AC1018", "LOFTEDSURFACE 2, SWEPTSURFACE 2")]
+        [InlineData("surfaceoptions_AC1032", "AC1018", "LOFTEDSURFACE 1")]
         [InlineData("surfaceoptions_AC1032", "AC1024", "")]
         [InlineData("surfaceoptions_AC1032", "AC1032", "")]
         public void ASurfaceOfADxf_IsWrittenOrNamed(string name, string version, string named)
@@ -107,8 +103,8 @@ namespace GeometryHelper.UnitTest.Dwg
         [Theory]
         [InlineData("AC1024", "EXTRUDEDSURFACE 1")]
         // A loft closed on itself is not turned into the records of R2007 or before: AutoCAD 2021 refuses such a drawing.
-        [InlineData("AC1021", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 2, SWEPTSURFACE 2")]
-        [InlineData("AC1018", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 2, SWEPTSURFACE 2")]
+        [InlineData("AC1021", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 1")]
+        [InlineData("AC1018", "EXTRUDEDSURFACE 1, LOFTEDSURFACE 1")]
         public void SurfacesOfAHelix_ALoftClosedOrToAPoint_AndARevolveOfAnEllipse_AreWrittenAndReadAgain(
             string version,
             string named

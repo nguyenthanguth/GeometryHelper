@@ -723,6 +723,11 @@ namespace GeometryHelper.Dwg
             {
                 _object.Common.Add(new DwgGroup(347, materialHandle));
             }
+            else if (material == 1 || material == 2)
+            {
+                // ByBlock and Global have a flag and no handle in a DWG; DXF names their objects as any other.
+                _object.Common.Add(new DwgGroup(347, new DwgStandardMaterial(material == 1 ? "ByBlock" : "Global")));
+            }
 
             if (colour.HasBook)
             {

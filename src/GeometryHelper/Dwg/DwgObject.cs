@@ -134,6 +134,16 @@ namespace GeometryHelper.Dwg
         }
     }
 
+    /// <summary>The material ByBlock or Global of an entity, which a DWG gives as a flag: the transcoder writes the handle of its object.</summary>
+    internal sealed class DwgStandardMaterial
+    {
+        /// <summary>The name of the material.</summary>
+        public readonly string Name;
+
+        /// <summary>The material of that <paramref name="name"/>.</summary>
+        public DwgStandardMaterial(string name) => Name = name;
+    }
+
     /// <summary>
     /// A linetype given by its place among the records of the linetype table, as an MLINESTYLE before R2018 gives the
     /// linetype of an element; the transcoder writes its name.

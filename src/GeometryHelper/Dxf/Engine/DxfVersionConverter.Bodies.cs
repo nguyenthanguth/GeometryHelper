@@ -190,7 +190,7 @@ namespace GeometryHelper.Dxf
 
             if (!to.Binary)
             {
-                TurnBody(sab, lines, text, out _, out made);
+                TurnBody(sab, lines, text, out _, out made, _forDwg);
             }
             else
             {
@@ -262,12 +262,15 @@ namespace GeometryHelper.Dxf
         /// <param name="to">The form asked for.</param>
         /// <param name="bytes">The SAB, where the form is binary.</param>
         /// <param name="made">The SAT lines, where the form is text.</param>
+        /// <param name="cached">Whether a sweep or a loft the version has no surface for is written as the surface that
+        /// approximates it: for a DWG, which holds its bodies in the form of its own version.</param>
         internal static void TurnBody(
             byte[] sab,
             List<string> lines,
             AcisFormat to,
             out byte[] bytes,
-            out List<string> made
+            out List<string> made,
+            bool cached = false
         )
         {
             bytes = null;
@@ -287,12 +290,12 @@ namespace GeometryHelper.Dxf
             {
                 // A body ACIS 4.00 cannot hold (a swept spline surface), or R2004 and R2007 (a lofted surface, a surface swept
                 // along a spline), goes as the text of R2010, which AutoCAD reads there.
-                sat = DwgSat.ToSat(sab, to)
+                sat = DwgSat.ToSat(sab, to, cached)
                     ?? (to.Version < 21500 ? DwgSat.ToSat(sab, AcisFormat.For("AC1024")) : null);
             }
             else if (!IsVersionOf(lines, to.Version))
             {
-                sat = DwgSat.ToSat(lines, to);
+                sat = DwgSat.ToSat(lines, to, cached);
             }
 
             if (sat != null)
