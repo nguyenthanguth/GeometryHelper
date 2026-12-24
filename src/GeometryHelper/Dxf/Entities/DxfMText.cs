@@ -1266,12 +1266,14 @@ namespace GeometryHelper.Dxf
         /// Set on, the colour (63) and the scale (45) written where the record has none, as BYLAYER and 1.5, and from R2007 the
         /// transparency (441) as by layer: the values AutoCAD reads where they are not written, and without which AutoCAD 2021
         /// refuses the file. Set off, the colour of the drawing is off with it and the groups of the background (63, 45, 441,
-        /// 421, 431) are taken out, which AutoCAD 2021 discards the drawing for; a frame alone in R2018 keeps them.
+        /// 421, 431) are taken out, which AutoCAD 2021 discards the drawing for; a frame alone in R2018 keeps them. A DXF of
+        /// R2000 and a new drawing of R2000 read a mask from the extended data, as AutoCAD 2021 reads it there, and refuse a
+        /// change to it.
         /// </value>
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018).</exception>
         public bool BackgroundFill
         {
-            get => (WholeNumber(90, 0) & 1) != 0;
+            get => (MaskFlags() & 1) != 0;
             set => SetFill(1, value);
         }
 
@@ -1281,7 +1283,7 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018).</exception>
         public bool UseBackgroundColor
         {
-            get => (WholeNumber(90, 0) & 2) != 0;
+            get => (MaskFlags() & 2) != 0;
             set => SetFill(2, value);
         }
 
@@ -1295,7 +1297,10 @@ namespace GeometryHelper.Dxf
         /// <exception cref="InvalidOperationException">Thrown when the MTEXT is erased, or set in a file older than R2004 (AC1018).</exception>
         public double BackgroundScaleFactor
         {
-            get => Number(45, BordersScale() ?? 1.5);
+            get =>
+                Numbers.TryRead(Background(45), out double factor) && Guard.IsFinite(factor)
+                    ? factor
+                    : BordersScale() ?? 1.5;
             set
             {
                 if (!Same(value, BackgroundScaleFactor))
@@ -1330,12 +1335,12 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                int? index = WholeOrNull(63);
-                int? rgb = WholeOrNull(421);
+                int? index = WholeOf(Background(63));
+                int? rgb = WholeOf(Background(421));
 
                 if (rgb.HasValue)
                 {
-                    return DxfColor.OfRgb(rgb.Value & 0xFFFFFF, Value(431), index);
+                    return DxfColor.OfRgb(rgb.Value & 0xFFFFFF, Background(431), index);
                 }
 
                 return index.HasValue ? DxfColor.OfIndex(index.Value) : null;
@@ -1349,6 +1354,12 @@ namespace GeometryHelper.Dxf
 
                 if (value == null)
                 {
+                    // One read from the extended data is of a drawing that takes no colour.
+                    if (Value(63) == null && Value(421) == null)
+                    {
+                        Since(1018, "background of an MTEXT");
+                    }
+
                     // A background on keeps its 63, BYLAYER, which AutoCAD refuses the file without.
                     string index = HasBackgroundGroups(Fill()) ? "256" : null;
                     Set(
@@ -1771,7 +1782,7 @@ namespace GeometryHelper.Dxf
         {
             get
             {
-                int raw = WholeNumber(441, 0);
+                int raw = WholeOf(Background(441)) ?? 0;
 
                 switch ((raw >> 24) & 0xFF)
                 {
@@ -4306,11 +4317,6 @@ namespace GeometryHelper.Dxf
         private static double Real(string text) =>
             Numbers.TryRead(text, out double value) && Guard.IsFinite(value) ? value : 0.0;
 
-        private int? WholeOrNull(int code) =>
-            int.TryParse(Value(code)?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
-                ? value
-                : (int?)null;
-
         /// <summary>The groups that turn the MTEXT to an angle in a plane: its direction, its angle, or both.</summary>
         private KeyValuePair<int, string>[] Turned(GeoVector3 normal, double angle, bool direction, bool degrees)
         {
@@ -4331,7 +4337,40 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The flags of the background (group 90), the frame (16) among them where the extended data hold it.</summary>
-        private int Fill() => WholeNumber(90, 0) | (HasBlock(TextBorders) ? 16 : 0);
+        private int Fill() => MaskFlags() | (HasBlock(TextBorders) ? 16 : 0);
+
+        private int MaskFlags() => WholeOf(Background(90)) ?? 0;
+
+        private static int? WholeOf(string text) =>
+            int.TryParse(text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
+                ? value
+                : (int?)null;
+
+        /// <summary>
+        /// The text of a group of the background (90, 63, 421, 431, 45, 441): the MTEXT's own, else, in a drawing that takes no
+        /// true colours (a new one of R2000, or a DXF of R2000), what its extended data say, where AutoCAD 2021 reads a mask of
+        /// such a drawing and a DWG saved from it has it.
+        /// </summary>
+        private string Background(int code)
+        {
+            string value = Value(code);
+
+            if (value != null || Item.File.TakesTrueColours)
+            {
+                return value;
+            }
+
+            IReadOnlyList<DxfTypedValue> data = GetXDataForApplication("ACAD");
+
+            return data == null || !data.Any(IsBackgroundData)
+                ? null
+                : DxfVersionConverter
+                    .FillForm(new[] { new DxfTypedValue(100, "AcDbMText") }.Concat(data), 1018)
+                    .TakeWhile(g => g.TypeCode != 1001)
+                    .Where(g => g.TypeCode == code)
+                    .Select(g => g.Value)
+                    .FirstOrDefault();
+        }
 
         /// <summary>
         /// Whether an MTEXT of these flags holds the groups of a background (63, 45, 441): with a mask, and in R2018 with a frame

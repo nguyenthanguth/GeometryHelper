@@ -283,7 +283,9 @@ A layer's look in a viewport is `layer.GetViewportOverrides(viewport)`, a [`DxfL
 linetype, lineweight, transparency and plot style there, each the override AutoCAD keeps in the layer's extension
 dictionary (ADSK_XREC_LAYER_COLOR_OVR and the four others) else the layer's own. Set, each is written as AutoCAD 2021 writes
 it: steel given the colour 1 in the viewport 226 holds the XRECORD ADSK_XREC_LAYER_COLOR_OVR of
-`102 {ADSK_LYR_COLOR_OVERRIDE, 335 226, 420 -1023410175, 102 }`, a second viewport's list after the first. A plot style is
+`102 {ADSK_LYR_COLOR_OVERRIDE, 335 226, 420 -1023410175, 102 }`, a second viewport's list after the first. A true colour
+is taken from R2004 on and by a drawing of R2000 opened from a DWG, which keeps it in every version it is saved in;
+a DXF of R2000 and a new drawing of R2000 take a colour of the index only. A plot style is
 refused in a drawing plotted by colour, as AutoCAD answers ePlotStyleInColorDependentMode. `RemoveColorOverride()` and its
 like take one out, `layer.RemoveViewportOverrides(viewport)` those of one viewport, `RemoveAllOverrides()` them all, and
 erasing a viewport takes its overrides out of the layers. The layers frozen in a viewport are its own:

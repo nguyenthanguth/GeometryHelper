@@ -466,7 +466,14 @@ call.
   drawing of any version, as data: AutoCAD 2021 throws a DXF of AC1015 away whose HATCH has the groups of a gradient,
   those that say it has none (450 of 0) too, or whose MLINESTYLE has a true colour. The true colour of a table itself is
   not in such a DXF, and a drawing of R2004 or later saved as a DXF of R2000 has the indexes alone, as AutoCAD's own.
-  Reading a DXF does not give the data back, as AutoCAD's does not. `DwgReader.ToDxf` gives the file as it holds it. A
+  Reading a DXF does not give the data back, as AutoCAD's does not: such a HATCH reads as filled solid, and a DWG of R2000
+  saved from the drawing has its gradient. The mask of an MTEXT is the exception, as in AutoCAD: a DXF of R2000, and a new
+  drawing of R2000 an MTEXT is put into, read it from its extended data (`BackgroundFill`, its colour and scale), though
+  they take no change to it. A layer copied or inserted from a newer drawing into a DWG of R2000 keeps its true colour and
+  colour book, as AutoCAD's -INSERT keeps it, and a viewport of such a drawing takes a true colour for a layer. A HATCH of a
+  gradient copied into a new drawing of R2000 is filled solid with the index of the gradient's first colour. `$CECOLOR`
+  takes no true colour in any drawing of R2000: AutoCAD 2021 saves only its index there. `DwgReader.ToDxf` gives the file as
+  it holds it. A
   transparency is not in the round-trip data of R2000, nor is a true colour of a multiline style. Measured with drawings
   AutoCAD 2021 saved as R2000: opened by the library and saved as R2000 and as R2018, AutoCAD opens them with `AUDIT` 0,
   with the colours, gradients and masks of its own. The other records of the kind (the shade plot of a layout; the shade

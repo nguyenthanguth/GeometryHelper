@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A layer copied or inserted from a newer drawing into a DWG of AutoCAD 2000 keeps its true colour and colour book, as AutoCAD 2021's -INSERT keeps it: a layer WALL of 10,120,130 came as the index 136.
+
+**FIXED.** A viewport of a DWG of AutoCAD 2000 takes a true colour for a layer, as AutoCAD 2021's VPLAYER does: `GetViewportOverrides(viewport).Color` refused it. It is kept in every version the drawing is saved in, as DXF or DWG.
+
+**FIXED.** A DXF of AutoCAD 2000, and a new drawing of AutoCAD 2000 an MTEXT is put into, read the mask behind its words as AutoCAD 2021 reads it, and as the DWG saved from them has it: `BackgroundFill` was false. Such a drawing still takes no change to a mask: setting it off throws.
+
+**FIXED.** A HATCH of a gradient copied into a new drawing of AutoCAD 2000, which has no gradient, is filled solid with the index of the gradient's first colour: it came as `ByLayer`.
+
 **NEW.** `DxfDatabase.TransformAssociativeArrays` keeps associative arrays through a move, turn, scaling or mirroring as AutoCAD 2021 keeps them: called after `TransformBy`, it scales the spacings, the radius, the start offset and the source objects in place of the INSERT, keeps a path array tied to a path transformed with it, and lets go of one left behind. An array it cannot keep (scaled unevenly, or scaled while another INSERT draws its items) is not among the INSERTs it returns.
 
 **FIXED.** A path array of a drawing before R2013 whose path is erased no longer keeps a parameter naming the dependency that was removed.
