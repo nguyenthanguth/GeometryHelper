@@ -250,7 +250,7 @@ namespace GeometryHelper.Dxf
                     throw new NotSupportedException(
                         "The property "
                             + PropertyName
-                            + " is of a parameter the library does not work out: it sets those of linear, XY, polar, point, rotation, flip, visibility, lookup, user and horizontal, vertical and radial constraint parameters and of block properties tables."
+                            + " is of a parameter the library does not work out: it sets those of linear, XY, polar, point, rotation, flip, visibility, lookup, user and horizontal, vertical, aligned and radial constraint parameters and of block properties tables."
                     );
                 }
 

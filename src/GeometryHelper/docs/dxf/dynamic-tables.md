@@ -104,7 +104,7 @@ erased leaves its column, and the rows are worked out by the other columns.
 
 ## Constraint parameters
 
-A horizontal, a vertical or a radial constraint parameter is set by solving the block's constraints, which AutoCAD keeps in
+A horizontal, a vertical, an aligned or a radial constraint parameter is set by solving the block's constraints, which AutoCAD keeps in
 the associative network of its BLOCK_RECORD (`ACAD_ASSOCNETWORK`), in drawings of R2010 and of R2018 alike: the distance
 is taken to its value set and to twelve significant digits, as AutoCAD 2021 solved Height 612.3456789012345 of its
 Fluorescent sample at 612.345678901 (check D27b), given to the variable of the dimensional constraint the parameter drives,
@@ -118,8 +118,9 @@ real 2; a variable named pi reads as pi; and what AutoCAD would not work out, as
 or random, which it draws anew each time, is refused), and
 the lines, arcs, circles, polyline edges and construction lines the constraints hold moved from the block's own by Newton's
 method, each step the least that meets them, before any action works on what they give. The constraints read are those of
-AutoCAD's samples: coincident points, a point on a curve, parallel, perpendicular, horizontal (to a datum line), colinear,
-tangent, a middle, a centre, fixed, equal lengths and radii, a distance along x or y, an angle of two lines or of three
+AutoCAD's samples: coincident points, a point on a curve, parallel, perpendicular, horizontal and vertical (to a datum line), colinear,
+tangent, a middle, a centre, concentric, fixed, equal lengths and radii, a distance along x or y or straight (of an aligned
+parameter, which keeps its base point and, where nothing else gives one, its direction), an angle of two lines or of three
 points and a radius. Geometry the constraints leave free keeps the base point of each parameter set where it is along its
 distance, as AutoCAD kept the left side of its Door Elevation, fixed nowhere, at a new Width where the least change moves
 both sides by half; what is still free is held where the block has it, the radii and the ends of arcs before the rest
@@ -142,6 +143,58 @@ samples within 1E-12 of AutoCAD's own sets one after the other (check D27b); bef
 was reset (`RESETBLOCK`). A block of a network and no constraint parameter is copied so too: AutoCAD 2021 set the library's
 Parking sample, set to a Width, a Length, a row or a number of Spaces, again to another Width or Length just as it set its
 own one after the other, in R2010 and R2018 alike, 10 sets 0 apart (check D34).
+
+## Making constraint parameters
+
+`AddHorizontalConstraintParameter`, `AddVerticalConstraintParameter` and `AddAlignedConstraintParameter` of a
+[`DxfBlockTableRecord`](xref:GeometryHelper.Dxf.DxfBlockTableRecord) write a constraint parameter as AutoCAD's
+BCPARAMETER does, between two points of the block's lines, arcs, circles and straight polyline segments
+([`DxfConstraintReference`](xref:GeometryHelper.Dxf.DxfConstraintReference)), with no grip, one or two, and a value set
+or none. `AddGeometricConstraint` puts the constraints that keep the rest of the shape, and is written only where the
+block's geometry meets it already.
+
+Constrain the shape whole. A Width alone on a rectangle whose sides are not made level and upright does not say what
+becomes of the other corners: AutoCAD 2021 then moved either side of the shape, by no rule found, at 348 values of random outlines
+constrained in part, so the library refuses the value and names the line nothing holds. In 600 values of outlines
+constrained whole it gave AutoCAD's own geometry to 1E-6 in 570, and refused the rest: values AutoCAD did not meet itself,
+and shapes fixed nowhere that three or more values place by the order they were set in, which one fixed point cures.
+
+```csharp
+{
+    var db = new DxfDatabase("AC1032");
+    var block = new DxfBlockTableRecord { Name = "Plate" };
+    db.BlockTable.Add(block);
+    var outline = new DxfPolyline { Closed = true };
+    outline.AddVertexAt(0, new GeoPoint2(0, 0), 0, 0, 0);
+    outline.AddVertexAt(1, new GeoPoint2(100, 0), 0, 0, 0);
+    outline.AddVertexAt(2, new GeoPoint2(100, 50), 0, 0, 0);
+    outline.AddVertexAt(3, new GeoPoint2(0, 50), 0, 0, 0);
+    block.AppendEntity(outline);
+    block.AddGeometricConstraint(DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Segment(outline, 0));
+    block.AddGeometricConstraint(DxfGeometricConstraintType.Vertical, DxfConstraintReference.Segment(outline, 1));
+    block.AddGeometricConstraint(DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Segment(outline, 2));
+    block.AddGeometricConstraint(DxfGeometricConstraintType.Vertical, DxfConstraintReference.Segment(outline, 3));
+    block.AddHorizontalConstraintParameter("Width", "", DxfConstraintReference.Vertex(outline, 0), DxfConstraintReference.Vertex(outline, 1), -20);
+    block.AddVerticalConstraintParameter("Height", "", DxfConstraintReference.Vertex(outline, 1), DxfConstraintReference.Vertex(outline, 2), -20);
+}
+```
+
+Width 150 and Height 80 set on an INSERT of it give the rectangle 150 by 80, in AutoCAD 2021 and in the library alike, in
+DXF and DWG of R2010, R2013 and R2018. Refused, nothing written: a name taken or not a variable's name, a point or line
+of another block or off the block's xy plane, a distance the constraints fix already (AutoCAD calls it over-constraining),
+a geometric constraint the geometry does not meet or holds already, and a symmetric one. Redundancy among geometric
+constraints alone is not checked. A polyline a constraint is put on is given vertex identifiers, by which AutoCAD names
+its vertices. Taken out in the block's editing, a constraint parameter takes its variable and dimensional constraint with
+it and leaves the geometric constraints. An entity erased takes the constraints on it out of the solution: the other
+parameters are set as before, and one that measured it is refused.
+
+An entity moved, or a polyline given or losing a vertex, after it was constrained is refused when a value is set, as its
+constraints hold it where it was: take its parameters out, or draw it before it is constrained. So is an action (a
+stretch, a move, a scale, a rotation) that takes one of two entities a constraint ties, after which AutoCAD 2021 works the
+constraints out again and the library does not.
+
+The constraints go with the block into another drawing (`Insert`, `WblockCloneObjects`, `BindXref`) and into every
+release saved but a DWG of R2004 or R2000, where the block is written without its parameters.
 
 ## Rows, states and matching
 

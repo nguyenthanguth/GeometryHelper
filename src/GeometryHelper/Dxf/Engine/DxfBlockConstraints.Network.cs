@@ -160,6 +160,46 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Whether a network holds a block's constraints and nothing else: no array and no surface (ACDBASSOCACTION), which no copy brings.</summary>
+        internal static bool HoldsConstraintsOnly(DxfFile file, DxfItem network) =>
+            !Tree(file, network).Exists(i => i.Type == "ACDBASSOCACTION");
+
+        /// <summary>
+        /// Lists a network copied from another drawing (<c>DxfFile.CopyDynamicBlocks</c>) in the network of this one, made
+        /// where it has none, gives its actions the layout of this one's release, and names each of its dependencies among the
+        /// reactors of the entity or parameter it depends on, as AutoCAD 2021's own copies have them.
+        /// </summary>
+        internal static void Adopt(DxfFile file, DxfItem network)
+        {
+            string owner = DxfConstraintSheet.Enlist(file, network, out int index);
+            List<KeyValuePair<int, string>> groups = Raw(network);
+            int at = Start(network.Groups, "AcDbAssocAction");
+            groups[at + 2] = new KeyValuePair<int, string>(330, owner);
+            groups[at + 4] = new KeyValuePair<int, string>(90, index.ToString(CultureInfo.InvariantCulture));
+            file.ReplaceTail(network, 0, groups);
+            int release = DxfVersions.Number(file.Version);
+
+            foreach (DxfItem item in Tree(file, network))
+            {
+                if (Start(item.Groups, "AcDbAssocAction") >= 0)
+                {
+                    file.ReplaceTail(item, 0, DxfVersionConverter.ActionForm(item.Type, Raw(item), release));
+                }
+
+                int on = Start(item.Groups, "AcDbAssocDependency");
+
+                if (
+                    on >= 0
+                    && Dependency(item.Groups, on)
+                    && file.Database.ItemByHandle(item.Groups[on + 7].Value.Trim()) is DxfItem target
+                    && !target.IsRemoved
+                )
+                {
+                    file.SetReactor(target, item.Handle, true);
+                }
+            }
+        }
+
         /// <summary>The network that owns a network as an action of it (the 330 of its AcDbAssocAction); null where none does.</summary>
         private static DxfItem OwningNetwork(DxfFile file, DxfItem network)
         {
@@ -775,17 +815,14 @@ namespace GeometryHelper.Dxf
                 && Whole(part[named + 3], out int to)
             )
             {
-                List<int> ids = DxfDynamicProperties
-                    .Section(own.Item.Groups, "AcDbPolyline")
-                    .FindAll(g => g.TypeCode == 91)
-                    .ConvertAll(g => Whole(g, out int id) ? id : int.MinValue);
-                int i = ids.IndexOf(from);
-                int j = ids.IndexOf(to);
+                int[] ids = own.VertexIds();
+                int i = Array.IndexOf(ids, from);
+                int j = Array.IndexOf(ids, to);
 
                 if (
                     i < 0
                     || j < 0
-                    || ids.Count != polyline.NumberOfVertices
+                    || ids.Length != polyline.NumberOfVertices
                     || (shape.Kind != Kind.Line && shape.Kind != Kind.Arc)
                 )
                 {

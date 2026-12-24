@@ -6,6 +6,18 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** Constraint parameters of a dynamic block are written, not only read: `AddHorizontalConstraintParameter`, `AddVerticalConstraintParameter` and `AddAlignedConstraintParameter`, between points of lines, arcs, circles and polylines (`DxfConstraintReference`), with 0, 1 or 2 grips and a value set, and `AddGeometricConstraint` (coincident, horizontal, vertical, parallel, perpendicular, collinear, equal, tangent, concentric, fix) for the shape they keep. AutoCAD 2021 opened the blocks with no audit error and set them as the library does, in DXF and DWG of R2010, R2013 and R2018.
+
+**NEW.** An aligned constraint parameter is set, and vertical and concentric constraints are worked out. A block table is given no grip or one.
+
+**FIXED.** A dimensional constraint measured straight from point to point, as AutoCAD writes an aligned one, is read from a DWG and converted between versions; the constraint group holding one was lost from a DWG read. An aligned constraint parameter is written to a DWG.
+
+**FIXED.** A dynamic block keeps its constraints when it is taken into another drawing by `Insert`, `WblockCloneObjects` or `BindXref`, one of AutoCAD's own too: they were left behind, so that a constraint parameter changed and the geometry did not (of 24 values set on copies of AutoCAD's sample blocks, AutoCAD 2021 worked out none before and all 24 now). A DXF of R2000 or R2004 keeps the vertex identifiers of a constrained polyline in a block, and those of a drawing older than R2010 are read.
+
+**FIXED.** Several constraint parameters set on one INSERT are worked one after the other where one moves the base point of another, as AutoCAD does, and a shape fixed nowhere keeps the base point in both directions.
+
+**CHANGED.** Setting a constraint parameter is refused by name, with `NotSupportedException`, where the library drew other than AutoCAD 2021 without a word: a line the constraints leave free, geometry changed after it was constrained, an action that takes one of two entities a constraint ties, a place that hangs on the order the values were set in. A distance below nought is refused whatever the value set lists. An entity erased no longer keeps the other parameters of its block from their values.
+
 **FIXED.** A block properties table that must match takes the row of the nearest value, as AutoCAD 2021 does, where the column set holds no value twice: of the rows 100 x 50, 200 x 80 and 150 x 60, Width 130 takes 150 x 60 (it stood beside Height 50, matching no row). Where the column holds a value twice, the other columns take the row of the block's own values, not the first row. The property of a column that holds a value twice reads `ReadOnly`, as in AutoCAD, and can still be set.
 
 **NEW.** More of the dynamic blocks AutoCAD ships are set: a scale or a rotate about a base point of its own (and one listing a lookup, alignment or visibility parameter), an array of an entity another parameter's stretch holds (its Stud), a move carrying a flip's reflection line (its Door), and a flip of the base point parameter, which moves the INSERT to the image of the block's origin as AutoCAD 2021 does, its ATTRIBs left where they are.

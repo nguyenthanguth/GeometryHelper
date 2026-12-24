@@ -1140,6 +1140,209 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Adds a horizontal constraint parameter, as AutoCAD's BCPARAMETER Horizontal: the distance along x between two points of
+        /// the block's geometry, a dynamic property of every INSERT of the block that the block's constraints hold it to.
+        /// </summary>
+        /// <param name="name">The name of the parameter, of its variable and of the property: a letter or _, then letters, digits and _.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="basePoint">The first point, of a line, an arc, a circle or a polyline of this block.</param>
+        /// <param name="endPoint">The second point.</param>
+        /// <param name="labelOffset">How far the dimension line stands off the base point, to the left of the way from the base to the end.</param>
+        /// <param name="valueSet">The values the distance may take; null for any.</param>
+        /// <param name="grips">The grips it is shown with: 0, 1 (at the end point) or 2.</param>
+        /// <returns>The parameter.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the name or a point is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the name is no identifier or is taken, a point is no point of geometry of
+        /// this block in its xy plane, the two are not apart along x, or the value set does not hold the distance.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the grips are not 0, 1 or 2.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic, or its constraints fix the distance already.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the block's constraints hold what the library cannot write again.</exception>
+        /// <remarks>
+        /// On a rectangle drawn as a closed polyline from (0, 0) by (100, 0) and (100, 50), its sides made horizontal and vertical
+        /// by <see cref="AddGeometricConstraint"/>, Width between <c>Vertex(rectangle, 0)</c> and <c>Vertex(rectangle, 1)</c> set to
+        /// 150 on an INSERT moves the right side to x = 150.
+        /// </remarks>
+        public DxfBlockConstraintParameter AddHorizontalConstraintParameter(
+            string name,
+            string description,
+            DxfConstraintReference basePoint,
+            DxfConstraintReference endPoint,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet = null,
+            int grips = 1
+        ) =>
+            AddConstraintParameter(
+                DxfConstraintParameterType.Horizontal,
+                name,
+                description,
+                basePoint,
+                endPoint,
+                labelOffset,
+                valueSet,
+                grips
+            );
+
+        /// <summary>
+        /// Adds a vertical constraint parameter, as AutoCAD's BCPARAMETER Vertical: the distance along y between two points of the
+        /// block's geometry. See <see cref="AddHorizontalConstraintParameter"/> for the parameters and what is refused.
+        /// </summary>
+        /// <param name="name">The name of the parameter.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="basePoint">The first point.</param>
+        /// <param name="endPoint">The second point, apart from the first along y.</param>
+        /// <param name="labelOffset">How far the dimension line stands off the base point, to the left of the way from the base to the end.</param>
+        /// <param name="valueSet">The values the distance may take; null for any.</param>
+        /// <param name="grips">The grips it is shown with: 0, 1 or 2.</param>
+        /// <returns>The parameter.</returns>
+        public DxfBlockConstraintParameter AddVerticalConstraintParameter(
+            string name,
+            string description,
+            DxfConstraintReference basePoint,
+            DxfConstraintReference endPoint,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet = null,
+            int grips = 1
+        ) =>
+            AddConstraintParameter(
+                DxfConstraintParameterType.Vertical,
+                name,
+                description,
+                basePoint,
+                endPoint,
+                labelOffset,
+                valueSet,
+                grips
+            );
+
+        /// <summary>
+        /// Adds an aligned constraint parameter, as AutoCAD's BCPARAMETER Aligned: the straight distance between two points of the
+        /// block's geometry. See <see cref="AddHorizontalConstraintParameter"/> for the parameters and what is refused.
+        /// </summary>
+        /// <param name="name">The name of the parameter.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="basePoint">The first point.</param>
+        /// <param name="endPoint">The second point.</param>
+        /// <param name="labelOffset">How far the dimension line stands off the base point, to the left of the way from the base to the end.</param>
+        /// <param name="valueSet">The values the distance may take; null for any.</param>
+        /// <param name="grips">The grips it is shown with: 0, 1 or 2.</param>
+        /// <returns>The parameter.</returns>
+        public DxfBlockConstraintParameter AddAlignedConstraintParameter(
+            string name,
+            string description,
+            DxfConstraintReference basePoint,
+            DxfConstraintReference endPoint,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet = null,
+            int grips = 1
+        ) =>
+            AddConstraintParameter(
+                DxfConstraintParameterType.Aligned,
+                name,
+                description,
+                basePoint,
+                endPoint,
+                labelOffset,
+                valueSet,
+                grips
+            );
+
+        private DxfBlockConstraintParameter AddConstraintParameter(
+            DxfConstraintParameterType type,
+            string name,
+            string description,
+            DxfConstraintReference basePoint,
+            DxfConstraintReference endPoint,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet,
+            int grips
+        )
+        {
+            if (name == null)
+            {
+                throw new ArgumentNullException(nameof(name));
+            }
+
+            description = description ?? string.Empty;
+            Guard.Argument(
+                IsVariableName(name),
+                nameof(name),
+                "A constraint parameter is named by a letter or _, then letters, digits and _, and not pi, e or random."
+            );
+            Guard.Argument(
+                description.IndexOfAny(LineBreaks) < 0,
+                nameof(description),
+                "The description of a parameter is of one line."
+            );
+            Guard.Finite(labelOffset, nameof(labelOffset), "The offset of a label is a finite number.");
+
+            if (grips < 0 || grips > 2)
+            {
+                throw new ArgumentOutOfRangeException(nameof(grips), "A constraint parameter has 0, 1 or 2 grips.");
+            }
+
+            Dynamic("be given a parameter");
+            return DxfDynamicBlockWriter.AddConstraint(
+                this,
+                type,
+                name,
+                description,
+                basePoint,
+                endPoint,
+                labelOffset,
+                valueSet,
+                grips
+            );
+        }
+
+        private static bool IsVariableName(string name)
+        {
+            if (name.Length == 0 || !(char.IsLetter(name[0]) || name[0] == '_'))
+            {
+                return false;
+            }
+
+            foreach (char c in name)
+            {
+                if (!(char.IsLetterOrDigit(c) || c == '_'))
+                {
+                    return false;
+                }
+            }
+
+            return !name.Equals("pi", StringComparison.OrdinalIgnoreCase)
+                && !name.Equals("e", StringComparison.OrdinalIgnoreCase)
+                && !name.Equals("random", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Puts a geometric constraint on the geometry of the block, as AutoCAD's GEOMCONSTRAINT: two points (or a point and a
+        /// line, arc or circle) coincident, a line horizontal or vertical, two lines parallel, perpendicular or collinear, two
+        /// lines or two arcs equal, tangent, concentric, a point fixed. What the block's constraint parameters move, they move
+        /// only as these allow.
+        /// </summary>
+        /// <param name="type">The constraint.</param>
+        /// <param name="on">One point, line or arc for horizontal, vertical and fix; two for the others.</param>
+        /// <exception cref="ArgumentException">Thrown when the references do not fit the constraint, are not geometry of this block,
+        /// or the geometry does not meet the constraint as it stands.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic, or holds the constraint already.</exception>
+        /// <exception cref="NotSupportedException">Thrown for a symmetric constraint, which the library does not work out, or when the
+        /// block's constraints hold what it cannot write again.</exception>
+        /// <remarks>
+        /// The segments of one polyline that are constrained are joined at their corners by the library, as AutoCAD joins them;
+        /// separate lines are joined by a coincident constraint of their ends.
+        /// </remarks>
+        public void AddGeometricConstraint(DxfGeometricConstraintType type, params DxfConstraintReference[] on)
+        {
+            if (on == null)
+            {
+                throw new ArgumentNullException(nameof(on));
+            }
+
+            Dynamic("be constrained");
+            DxfDynamicBlockWriter.AddGeometric(this, type, on);
+        }
+
+        /// <summary>
         /// Makes the block dynamic, where it is not, and gives it a linear parameter: a distance from a base point to an end
         /// point that each INSERT of the block shows as the dynamic property of its name, AutoCAD's Linear parameter of two grips
         /// as its Block Editor makes one. Tie the parameter to the entities it moves with

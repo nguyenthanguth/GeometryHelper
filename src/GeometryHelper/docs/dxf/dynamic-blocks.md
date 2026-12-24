@@ -34,6 +34,9 @@ as AutoCAD 2021 read and set it:
 - several properties and attributes set at once by rows: `AddBlockPropertiesTable`, its columns
   [`DxfBlockPropertiesTableColumn`](xref:GeometryHelper.Dxf.DxfBlockPropertiesTableColumn) (the properties a lookup input takes, and `Attribute(definition)`) and its rows
   [`DxfBlockPropertiesTableRow`](xref:GeometryHelper.Dxf.DxfBlockPropertiesTableRow), read back by the block's `BlockPropertiesTable`;
+- a distance the block's constraints hold its geometry to: `AddHorizontalConstraintParameter`,
+  `AddVerticalConstraintParameter` and `AddAlignedConstraintParameter`, with `AddGeometricConstraint` (see
+  [Lookups, tables and constraints](dynamic-tables.md));
 - grips for placing the block, of no property: `AddAlignmentParameter` and `AddBasePointParameter`.
 
 ## What is refused, and how it was checked
@@ -65,12 +68,13 @@ or a move tied to a parameter's base grip, a move whose selection holds other li
 attribute definitions in a stretch, a move, a scale or a rotate, whose ATTRIBs on the INSERT follow. How each is worked out,
 and what is still refused, is set out after the examples.
 
-Constraint parameters of such a block (AutoCAD's horizontal, vertical and radial ones) are set too, by solving the block's
+Constraint parameters of such a block (AutoCAD's horizontal, vertical, aligned and radial ones) are set too, by solving the block's
 geometric and dimensional constraints, which the library reads from the block's associative network and copies into the
 INSERT's anonymous block as AutoCAD does: `Property(insert, "Width").Value = 1200.0` on AutoCAD's Fluorescent sample, a
 rectangle 1 000 by 500 fixed at its corner, moves its right side to x = 1 200 as AutoCAD 2021 did, to 3E-13 (check D27).
-Geometry the constraints leave free moves as AutoCAD moved it: Width 1 000 of its Door Elevation, fixed nowhere, keeps the
-door's left side, where Width's base point is (check D27b). A block of a constraint or an expression the library does not
+A shape fixed nowhere keeps the base point of the parameter: Width 1 000 of its Door Elevation keeps the door's left side,
+where Width's base point is (check D27b). A line the constraints leave free to turn, to stretch or to stay is refused by
+name, as AutoCAD 2021 follows no rule found there. A block of a constraint or an expression the library does not
 solve is refused with `NotSupportedException`, nothing written, as the paragraph on constraint parameters after the block
 properties tables below sets out.
 
@@ -103,8 +107,8 @@ AutoCAD's Door sample, own 750, allows 600, 700, 750, 800, 900 and 1 000, a list
 value an INSERT shows off the list is not added.
 Each linear, XY, polar, rotation and constraint parameter also gives `Origin`, as AutoCAD 2021 does after the properties of the parameter: its base point in the block's own coordinates (a `GeoPoint3`, not scaled by the INSERT), `PropertyTypeCode` 12, no units, `Show` false, so that Properties does not list it, `ReadOnly` false for a linear, XY or polar parameter and true for the others; set for the first three to a point of the file's coordinates, which moves the base point and the end point together (see [parameters and actions](dynamic-actions.md)). A plate whose base point a grip moved by (20, 10) reads `Origin` (20, 10, 0); a flip, a point, a visibility and a lookup parameter give none (probe GhDy3a). A block properties table gives the index of
 the row the INSERT matches (`Block Table1`, a `short`, -1 for none), a user parameter its text or real, and a horizontal, a
-vertical, an aligned or a radial constraint parameter its distance, set by solving the block's constraints but for an
-aligned one, as set out below. AutoCAD 2021 read the same names, values (to 1E-9, most to the bit),
+vertical, an aligned or a radial constraint parameter its distance, set by solving the block's constraints, as set out
+below. AutoCAD 2021 read the same names, values (to 1E-9, most to the bit),
 types, units, read-only flags, descriptions and allowed values on ACadSharp's AutoCAD-saved samples.
 
 ```csharp
@@ -253,7 +257,7 @@ shown), as the library wrote them up to 13.11.0 (probe GhDb1). Writing the param
 ## Grips, reset and the states of a block
 
 `GetDynamicGrips` gives the custom grips AutoCAD shows on a dynamic INSERT selected, where the INSERT's values put them,
-in the coordinates of the file: of each linear, polar, XY, rotation and horizontal, vertical or radial constraint
+in the coordinates of the file: of each linear, polar, XY, rotation and horizontal, vertical, aligned or radial constraint
 parameter the grip at its end, of an XY parameter the grips at its two other corners after it (base x with end y, end x
 with base y), of each flip, point, visibility and lookup parameter and of a block properties table its grip, in the order
 of the grips in the block's graph. Each `DxfDynamicBlockGrip` gives its `GripType`, its `Position`, the `BasePoint` its parameter measures

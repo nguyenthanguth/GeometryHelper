@@ -90,6 +90,7 @@ namespace GeometryHelper.Dxf
                     case "BLOCKHORIZONTALCONSTRAINTPARAMETER":
                     case "BLOCKVERTICALCONSTRAINTPARAMETER":
                     case "BLOCKRADIALCONSTRAINTPARAMETER":
+                    case "BLOCKALIGNEDCONSTRAINTPARAMETER":
                         type = DxfDynamicBlockGripType.Linear;
                         slot = 1;
                         break;

@@ -119,6 +119,7 @@ namespace GeometryHelper.Dxf
                 case DxfBlockElementKind.Flip:
                 case DxfBlockElementKind.Visibility:
                 case DxfBlockElementKind.Lookup:
+                case DxfBlockElementKind.BlockTable:
                     return new[] { 0, 1 };
                 default:
                     return new int[0];
@@ -267,6 +268,11 @@ namespace GeometryHelper.Dxf
                 case DxfBlockElementKind.Point:
                     GripOf(graph, "BLOCKXYGRIP", "AcDbBlockXYGrip", id, "Grip", from, "1", null);
                     Components(graph, p, id, "0.0", "Updated");
+                    break;
+                case DxfBlockElementKind.BlockTable:
+                    TableGrip(graph, p, id, from);
+                    graph.File.AddClass("BLOCKPROPERTIESTABLEGRIP", "AcDbBlockPropertiesTableGrip", 1153);
+                    graph.File.AddClass("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr", 1153);
                     break;
                 default:
                     throw new NotSupportedException(

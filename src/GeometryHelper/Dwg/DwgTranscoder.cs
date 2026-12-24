@@ -978,6 +978,7 @@ namespace GeometryHelper.Dwg
                     return !PointersAreKept(one, 360, "AcDbAssocAction") || !IsKept(one.Owner);
                 case "BLOCKHORIZONTALCONSTRAINTPARAMETER":
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
+                case "BLOCKALIGNEDCONSTRAINTPARAMETER":
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
                     after = "AcDbBlockConstraintParameter";
                     break;
