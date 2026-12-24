@@ -803,7 +803,7 @@ namespace GeometryHelper.Dxf
         /// has 8 and a leading zero where it has 4, as 562.3457 and 25 at LUPREC 4 and DIMZIN 8, and 5.0000 at DIMZIN 0; an
         /// angle, in degrees, to the places the drawing shows angles to (AUPREC), as 151 at AUPREC 0.
         /// </summary>
-        private static string Shown(double value, DxfDatabase database, bool angle)
+        internal static string Shown(double value, DxfDatabase database, bool angle)
         {
             int places = Math.Max(0, Math.Min(15, angle ? database?.Auprec ?? 0 : database?.Luprec ?? 4));
             int zeros = database?.Dimzin ?? 0;

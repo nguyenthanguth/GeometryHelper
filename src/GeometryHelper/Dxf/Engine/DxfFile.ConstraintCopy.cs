@@ -1,0 +1,1255 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
+using GeometryHelper.Export;
+using GeometryHelper.Geometry;
+
+namespace GeometryHelper.Dxf
+{
+    internal sealed partial class DxfFile
+    {
+        #region 2D constraints copied
+
+        /// <summary>Set while entities are copied that are then moved so: by <c>Insert</c>, or by the caller of <c>CloneWithConstraints</c>.</summary>
+        internal GeoTransform3 CopyTransform { get; set; }
+
+        /// <summary>The handle of the block whose copies <see cref="CopyTransform"/> moves: those of the blocks brought stay.</summary>
+        internal string MovedBlock { get; set; }
+
+        /// <summary>Whether this drawing can be given a group of 2D constraints.</summary>
+        private bool HoldsConstraints => Supports(1015) && HoldsObjects && UsesHandles();
+
+        // The transformation a copy into a block is moved by after; null for none.
+        private GeoTransform3 TransformOf(DxfBlockTableRecord owner) =>
+            CopyTransform != null && DxfDatabase.SameHandle(owner.Handle, MovedBlock) ? CopyTransform : null;
+
+        // A drawing inserted scaled, along one axis alone too, keeps no dimensional constraint: its values would be other
+        // than its geometry.
+        private static bool Scales(GeoTransform3 transform) =>
+            transform != null
+            && new[] { new GeoVector3(1, 0, 0), new GeoVector3(0, 1, 0), new GeoVector3(0, 0, 1) }.Any(axis =>
+                Math.Abs(transform.Transform(axis).Length - 1.0) > 1e-9
+            );
+
+        // The constraints of one group that touch what is copied: the group, the entities copied it ties (by the handle of
+        // their dependency) and whether they are of a block brought whole with an INSERT.
+        private sealed class Touched
+        {
+            internal DxfItem Group;
+            internal readonly HashSet<string> Stays = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            internal DxfItem First;
+            internal bool Brought;
+        }
+
+        // The groups of 2D constraints the entities are tied to, in the order met, and the dimensions among them, each with
+        // its group. Those of a dynamic
+        // block go with what makes it dynamic (CopyDynamicBlocks), and those of an anonymous block stand for them.
+        private List<Touched> ConstraintsOn(
+            IReadOnlyList<DxfItem> from,
+            int given,
+            List<KeyValuePair<DxfItem, DxfItem>> dimensions
+        )
+        {
+            var found = new List<Touched>();
+            var byGroup = new Dictionary<DxfItem, Touched>();
+            var blocks = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+            bool OfBlock(DxfItem entity)
+            {
+                string owner = OwnerOf(entity) ?? string.Empty;
+
+                if (!blocks.TryGetValue(owner, out bool own))
+                {
+                    DxfBlockTableRecord record = Database.BlockTable.ByHandle(owner);
+                    blocks[owner] = own =
+                        record != null && (record.IsLayout || !record.IsAnonymous && !record.IsDynamicBlock);
+                }
+
+                return own;
+            }
+
+            for (int i = 0; i < from.Count; i++)
+            {
+                foreach (string reactor in ReactorsOf(from[i]))
+                {
+                    DxfItem dependency = ObjectItem(reactor);
+                    bool geometry = dependency?.Type == "ACDBASSOCGEOMDEPENDENCY";
+
+                    if (!geometry && dependency?.Type != "ACDBASSOCDEPENDENCY")
+                    {
+                        continue;
+                    }
+
+                    DxfItem group = ObjectItem(OwnerOf(dependency) ?? string.Empty);
+
+                    if (
+                        group?.Type != "ACDBASSOC2DCONSTRAINTGROUP"
+                        || !DxfDatabase.SameHandle(DependedOn(dependency), DxfEntity.Of(from[i]).Handle)
+                        || !OfBlock(from[i])
+                    )
+                    {
+                        continue;
+                    }
+
+                    if (!geometry)
+                    {
+                        dimensions?.Add(new KeyValuePair<DxfItem, DxfItem>(from[i], group));
+                        continue;
+                    }
+
+                    if (!byGroup.TryGetValue(group, out Touched touched))
+                    {
+                        byGroup.Add(
+                            group,
+                            touched = new Touched
+                            {
+                                Group = group,
+                                First = from[i],
+                                Brought = i >= given,
+                            }
+                        );
+                        found.Add(touched);
+                    }
+
+                    touched.Stays.Add(reactor);
+                }
+            }
+
+            return found;
+        }
+
+        /// <summary>
+        /// The dimensions of the constraints that stay when the entities given are copied into the file of the owner, as
+        /// AutoCAD 2021 brings each with its geometry (<paramref name="brought"/>, those not among the entities), and the
+        /// dimensions of constraints among them that do not stay, which it leaves behind: a constraint dimension copied
+        /// without what it measures, and every one of a drawing inserted scaled. Nothing into a drawing that holds no
+        /// constraint, and a dimension of a group that cannot be read is an entity like any other.
+        /// </summary>
+        internal void ConstraintDimensions(
+            DxfBlockTableRecord owner,
+            IReadOnlyList<DxfItem> entities,
+            out List<DxfItem> brought,
+            out HashSet<DxfItem> left
+        )
+        {
+            brought = null;
+            left = null;
+            DxfFile target = owner.File;
+
+            if (!target.HoldsConstraints || Database == null)
+            {
+                return;
+            }
+
+            var dimensions = new List<KeyValuePair<DxfItem, DxfItem>>();
+            List<Touched> groups = ConstraintsOn(entities, entities.Count, dimensions);
+
+            if (groups.Count == 0 && dimensions.Count == 0)
+            {
+                return;
+            }
+
+            bool scaled = Scales(target.TransformOf(owner));
+            var needed = new HashSet<DxfItem>();
+            var ordered = new List<DxfItem>();
+            var unread = new HashSet<DxfItem>();
+
+            foreach (Touched touched in groups)
+            {
+                DxfConstraintGraph graph = DxfConstraintGraph.Read(TailOf(touched.Group, 0));
+
+                if (graph == null)
+                {
+                    unread.Add(touched.Group);
+                    continue;
+                }
+
+                graph.Cut(touched.Stays.Contains, !scaled);
+
+                foreach (string handle in graph.Dependencies)
+                {
+                    if (
+                        ObjectItem(handle) is DxfItem dependency
+                        && dependency.Type == "ACDBASSOCDEPENDENCY"
+                        && Database.ItemByHandle(DependedOn(dependency)) is DxfItem dimension
+                        && !dimension.IsRemoved
+                        && needed.Add(dimension)
+                    )
+                    {
+                        ordered.Add(dimension);
+                    }
+                }
+            }
+
+            var given = new HashSet<DxfItem>(entities);
+            brought = ordered.Where(d => !given.Contains(d)).ToList();
+            left = new HashSet<DxfItem>(
+                dimensions.Where(d => !needed.Contains(d.Key) && !unread.Contains(d.Value)).Select(d => d.Key)
+            );
+        }
+
+        /// <summary>
+        /// Gives the copies of entities their 2D constraints, those of the blocks brought alone where <paramref name="own"/> is
+        /// not set, as AutoCAD 2021's <c>Insert</c>, <c>WblockCloneObjects</c>,
+        /// <c>BindXrefs</c> and copies within a drawing carry them: the constraints among what was copied, the group cut to them,
+        /// with the variables and dimensions of the dimensional ones. A group of the block copied into on the same plane takes
+        /// them, its new nodes and dependencies numbered after its own; else a group of their own is listed by the block's
+        /// network. A variable whose name the drawing has is named after it with the first number free (<c>d1</c> becomes
+        /// <c>d4</c> beside d1, d2 and d3), and expressions follow. A reference to a variable not copied is kept within a
+        /// drawing; in another, its value stands in its place (d2 = d1*2 - 7 of d1*2 - Wide), the expression left empty where
+        /// nothing but numbers remains, but for a drawing inserted whole, which brings its user variables, one of the name the
+        /// drawing has standing for it. <paramref name="from"/> are the
+        /// entities copied, the first <paramref name="given"/> those given and the rest those of the blocks brought, and
+        /// <paramref name="to"/> their copies.
+        /// </summary>
+        internal void CopyConstraints(
+            DxfFile origin,
+            IReadOnlyList<DxfItem> from,
+            IReadOnlyList<DxfItem> to,
+            int given,
+            bool own
+        )
+        {
+            if (origin.Database == null || Database == null)
+            {
+                return;
+            }
+
+            List<Touched> groups = origin.ConstraintsOn(from, given, null);
+
+            if (!own)
+            {
+                groups.RemoveAll(touched => !touched.Brought);
+            }
+
+            if (groups.Count == 0)
+            {
+                return;
+            }
+
+            if (!HoldsConstraints)
+            {
+                Losses?.Constraints(groups.Count);
+                return;
+            }
+
+            // The layout of a constraint group changed in R2013 and R2018: across them, the objects are read from the other
+            // drawing as it would be saved in this version, under the same handles.
+            DxfFile read =
+                origin.Supports(1027) == Supports(1027) && origin.Supports(1032) == Supports(1032) ? origin
+                : Losses != null ? Losses.InVersion(origin, Version)
+                : origin.Database.InVersion(Version);
+
+            var entities = new Dictionary<ulong, DxfItem>();
+            var copyOf = new Dictionary<DxfItem, DxfItem>();
+
+            for (int i = 0; i < from.Count; i++)
+            {
+                copyOf[from[i]] = to[i];
+
+                if (TryHex(from[i].Handle ?? string.Empty, out ulong was) && was != 0)
+                {
+                    entities[was] = to[i];
+                }
+            }
+
+            // What a drawing inserted or bound brings: all of each network, its user variables among it.
+            bool whole = Copies != null && !Copies.BringsDynamicBlocks;
+            var sources = new List<CopiedNetwork>();
+            int copied = 0;
+
+            foreach (Touched touched in groups)
+            {
+                DxfItem group = read.ObjectItem(touched.Group.Handle);
+                DxfConstraintGraph graph = group == null ? null : DxfConstraintGraph.Read(read.TailOf(group, 0));
+                DxfItem network = group == null ? null : read.ObjectItem(read.OwnerOf(group) ?? string.Empty);
+                DxfBlockTableRecord space = Database.BlockTable.ByHandle(OwnerOf(copyOf[touched.First]));
+
+                if (space == null)
+                {
+                    continue;
+                }
+
+                if (graph == null || network == null)
+                {
+                    Losses?.Constraints(1);
+                    continue;
+                }
+
+                GeoPoint3[] plane = graph.Plane;
+                GeoTransform3 transform = TransformOf(space);
+
+                if (transform != null && !Moved(graph, transform, ref plane))
+                {
+                    Losses?.Constraints(1);
+                    continue;
+                }
+
+                graph.Cut(touched.Stays.Contains, !Scales(transform));
+
+                if (graph.Nodes.Count == 0)
+                {
+                    continue;
+                }
+
+                CopiedNetwork source = sources.Find(s => s.Source == network);
+
+                if (source == null)
+                {
+                    DxfItem target = NetworkOf(space, read);
+                    sources.Add(source = new CopiedNetwork(network, target, whole || touched.Brought));
+                }
+
+                source.Groups.Add(new KeyValuePair<DxfItem, DxfConstraintGraph>(group, graph));
+                source.Planes.Add(plane);
+                copied++;
+            }
+
+            foreach (CopiedNetwork source in sources)
+            {
+                CopyNetwork(origin, read, source, entities);
+            }
+
+            if (copied > 0)
+            {
+                GeometryHelperLog.Info(
+                    "DxfFile: "
+                        + copied.ToString(CultureInfo.InvariantCulture)
+                        + " groups of 2D constraints were copied with their entities."
+                );
+            }
+        }
+
+        // The groups of one network of the drawing copied from, cut, and the network of this drawing they go into.
+        private sealed class CopiedNetwork
+        {
+            internal CopiedNetwork(DxfItem source, DxfItem target, bool whole)
+            {
+                Source = source;
+                Target = target;
+                Whole = whole;
+            }
+
+            internal DxfItem Source { get; }
+
+            internal DxfItem Target { get; }
+
+            internal bool Whole { get; }
+
+            internal List<KeyValuePair<DxfItem, DxfConstraintGraph>> Groups { get; } =
+                new List<KeyValuePair<DxfItem, DxfConstraintGraph>>();
+
+            internal List<GeoPoint3[]> Planes { get; } = new List<GeoPoint3[]>();
+        }
+
+        // Takes the plane of a group as Insert moves its drawing, the geometry scaled in it, as AutoCAD 2021 does; false where
+        // the transformation does not keep its shapes.
+        private static bool Moved(DxfConstraintGraph graph, GeoTransform3 transform, ref GeoPoint3[] plane)
+        {
+            GeoPoint3 origin = transform.Transform(plane[0]);
+            GeoVector3 x = transform.Transform(new GeoVector3(plane[1].X, plane[1].Y, plane[1].Z));
+            GeoVector3 y = transform.Transform(new GeoVector3(plane[2].X, plane[2].Y, plane[2].Z));
+            double factor = x.Length;
+
+            if (
+                factor <= 0.0
+                || Math.Abs(y.Length - factor) > 1e-9 * factor
+                || Math.Abs(x.DotProduct(y)) > 1e-9 * factor * factor
+            )
+            {
+                return false;
+            }
+
+            x = x * (1.0 / factor);
+            y = y * (1.0 / factor);
+            plane = new[] { origin, new GeoPoint3(x.X, x.Y, x.Z), new GeoPoint3(y.X, y.Y, y.Z) };
+            graph.Plane = plane;
+
+            if (Math.Abs(factor - 1.0) > 1e-9)
+            {
+                graph.Place(p => new GeoPoint3(p.X * factor, p.Y * factor, p.Z * factor), v => v, factor);
+            }
+
+            return true;
+        }
+
+        // A variable of a network: the record, its name and expression, and the dependencies it reads other variables by.
+        private sealed class CopiedVariable
+        {
+            internal string Handle { get; set; }
+
+            internal DxfItem Item;
+            internal string Name;
+            internal string NewName;
+            internal string Expression;
+
+            // The value of each variable the expression named that was not copied, to stand in its place.
+            internal readonly Dictionary<string, string> Fixed = new Dictionary<string, string>(
+                StringComparer.OrdinalIgnoreCase
+            );
+            internal List<string> Reads = new List<string>();
+            internal bool Dimensional;
+        }
+
+        private static List<string> ActionsOf(DxfFile file, DxfItem network)
+        {
+            List<DxfTypedValue> tail = file.TailOf(network, 0);
+            int at = After(tail, "AcDbAssocNetwork");
+
+            if (at < 0 || at + 2 >= tail.Count)
+            {
+                return new List<string>();
+            }
+
+            return tail.Skip(at + 3).Take(Whole(tail[at + 2])).Select(g => g.Value.Trim()).ToList();
+        }
+
+        private CopiedVariable VariableOf(DxfFile file, string handle)
+        {
+            DxfItem item = file.ObjectItem(handle);
+
+            if (item == null || item.Type != "ACDBASSOCVARIABLE")
+            {
+                return null;
+            }
+
+            List<DxfTypedValue> tail = file.TailOf(item, 0);
+            int at = After(tail, "AcDbAssocVariable");
+            var texts =
+                at < 0 ? new List<string>() : tail.Skip(at).Where(g => g.TypeCode == 1).Select(g => g.Value).ToList();
+
+            if (texts.Count < 2)
+            {
+                return null;
+            }
+
+            return new CopiedVariable
+            {
+                Item = item,
+                Handle = file.HandleOfObject(item),
+                Name = texts[0].Trim(),
+                NewName = texts[0].Trim(),
+                Expression = texts[1],
+                Reads = tail.Skip(at).Where(g => g.TypeCode == 360).Select(g => g.Value.Trim()).ToList(),
+            };
+        }
+
+        // Copies the groups of one network, with the variables their dimensions drive, into the network of this drawing.
+        private void CopyNetwork(
+            DxfFile origin,
+            DxfFile read,
+            CopiedNetwork source,
+            Dictionary<ulong, DxfItem> entities
+        )
+        {
+            var listed = ActionsOf(read, source.Source);
+            var variables = listed.Select(h => VariableOf(read, h)).Where(v => v != null).ToList();
+            var byHandle = variables.ToDictionary(v => v.Handle, StringComparer.OrdinalIgnoreCase);
+
+            // Of a network brought whole, the variables a group of it drives: the others are the user's.
+            foreach (string handle in source.Whole ? listed : new List<string>())
+            {
+                if (read.ObjectItem(handle) is DxfItem group && group.Type == "ACDBASSOC2DCONSTRAINTGROUP")
+                {
+                    foreach (DxfTypedValue owned in read.TailOf(group, 0).Where(g => g.TypeCode == 360))
+                    {
+                        if (
+                            read.ObjectItem(owned.Value.Trim()) is DxfItem dependency
+                            && dependency.Type == "ACDBASSOCVALUEDEPENDENCY"
+                            && byHandle.TryGetValue(read.DependedOn(dependency), out CopiedVariable driven)
+                        )
+                        {
+                            driven.Dimensional = true;
+                        }
+                    }
+                }
+            }
+
+            // Those the groups copied take their values from.
+            var needed = new HashSet<CopiedVariable>();
+
+            foreach (KeyValuePair<DxfItem, DxfConstraintGraph> pair in source.Groups)
+            {
+                foreach (string handle in pair.Value.Dependencies)
+                {
+                    if (
+                        read.ObjectItem(handle) is DxfItem dependency
+                        && dependency.Type == "ACDBASSOCVALUEDEPENDENCY"
+                        && byHandle.TryGetValue(read.DependedOn(dependency), out CopiedVariable driven)
+                    )
+                    {
+                        driven.Dimensional = true;
+                        needed.Add(driven);
+                    }
+                }
+            }
+
+            // Into a network that lists nothing, each action keeps the index it had, as AutoCAD 2021 leaves it.
+            bool empty = ActionsOf(this, source.Target).Count == 0;
+            var there = ActionsOf(this, source.Target).Select(h => VariableOf(this, h)).Where(v => v != null).ToList();
+            var names = new HashSet<string>(there.Select(v => v.Name), StringComparer.OrdinalIgnoreCase);
+            names.UnionWith(UnreadVariables(source.Target));
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var carried = new List<CopiedVariable>();
+
+            foreach (CopiedVariable variable in variables)
+            {
+                if (!source.Whole && !needed.Contains(variable))
+                {
+                    continue;
+                }
+
+                // A user variable of a drawing inserted stands for the one of its name.
+                CopiedVariable same = variable.Dimensional
+                    ? null
+                    : there.Find(v => string.Equals(v.Name, variable.Name, StringComparison.OrdinalIgnoreCase));
+
+                if (same != null)
+                {
+                    map[variable.Handle] = same.Handle;
+                }
+                else
+                {
+                    carried.Add(variable);
+                }
+            }
+
+            var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var taken = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+            taken.UnionWith(carried.Select(v => v.Name));
+
+            foreach (CopiedVariable variable in carried.Where(v => names.Contains(v.Name)))
+            {
+                string stem = variable.Name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+                int number = 1;
+
+                while (taken.Contains(stem + number.ToString(CultureInfo.InvariantCulture)))
+                {
+                    number++;
+                }
+
+                variable.NewName = stem + number.ToString(CultureInfo.InvariantCulture);
+                taken.Add(variable.NewName);
+                renamed[variable.Name] = variable.NewName;
+            }
+
+            var records = new List<DxfItem>();
+            var graphs = source.Groups;
+
+            // The dependencies by which the variables carried read others: kept where what they read is here. The value of
+            // any other stands in the expression, as AutoCAD 2021 writes it (d2=d1*2-7 of d2=d1*2-Wide), one below nought
+            // in brackets, since two signs together are refused; an expression left with numbers alone is emptied.
+            foreach (CopiedVariable variable in carried)
+            {
+                var reads = new List<string>();
+
+                foreach (string handle in variable.Reads)
+                {
+                    DxfItem dependency = read.ObjectItem(handle);
+                    string on = dependency == null ? null : read.DependedOn(dependency);
+                    bool here =
+                        on != null
+                        && (
+                            map.ContainsKey(on)
+                            || carried.Any(c => DxfDatabase.SameHandle(c.Handle, on))
+                            || ReferenceEquals(origin, this) && ReferenceEquals(source.Source, source.Target)
+                        );
+
+                    if (here)
+                    {
+                        reads.Add(handle);
+                        continue;
+                    }
+
+                    CopiedVariable left = on == null ? null : variables.Find(v => DxfDatabase.SameHandle(v.Handle, on));
+
+                    if (left == null || !(NumberOf(read, left.Item) is double value))
+                    {
+                        reads.Clear();
+                        variable.Fixed.Clear();
+                        variable.Expression = string.Empty;
+                        break;
+                    }
+
+                    string text = DxfBlockConstraints.Written(value);
+                    variable.Fixed[left.Name] = value < 0.0 ? "(" + text + ")" : text;
+                }
+
+                if (variable.Fixed.Count > 0)
+                {
+                    variable.Expression = Renamed(variable.Expression, variable.Fixed);
+
+                    if (!NamesInExpression.IsMatch(variable.Expression))
+                    {
+                        variable.Fixed.Clear();
+                        variable.Expression = string.Empty;
+                    }
+                }
+
+                variable.Reads = reads;
+                records.Add(variable.Item);
+                records.AddRange(variable.Reads.Select(read.ObjectItem));
+            }
+
+            // The groups: into a group of the same plane, else a group of their own.
+            var targets = new List<KeyValuePair<DxfItem, DxfConstraintGraph>>();
+
+            // Read once, so that two groups that go into one extend it together.
+            var held = new List<KeyValuePair<DxfItem, DxfConstraintGraph>>();
+
+            foreach (string handle in ActionsOf(this, source.Target))
+            {
+                if (
+                    ObjectItem(handle) is DxfItem group
+                    && group.Type == "ACDBASSOC2DCONSTRAINTGROUP"
+                    && DxfConstraintGraph.Read(TailOf(group, 0)) is DxfConstraintGraph graph
+                )
+                {
+                    held.Add(new KeyValuePair<DxfItem, DxfConstraintGraph>(group, graph));
+                }
+            }
+
+            for (int i = 0; i < graphs.Count; i++)
+            {
+                DxfConstraintGraph graph = graphs[i].Value;
+                KeyValuePair<DxfItem, DxfConstraintGraph> target = held.Find(h =>
+                    Coplanar(source.Planes[i], h.Value.Plane)
+                );
+                DxfItem into = target.Key;
+                targets.Add(target);
+
+                if (into == null)
+                {
+                    records.Add(graphs[i].Key);
+                }
+
+                foreach (string handle in graph.Dependencies)
+                {
+                    DxfItem dependency = read.ObjectItem(handle);
+
+                    if (dependency == null)
+                    {
+                        continue;
+                    }
+
+                    records.Add(dependency);
+
+                    // The body of a dimension's dependency is owned by it.
+                    records.AddRange(
+                        read.TailOf(dependency, 0)
+                            .Where(g => g.TypeCode == 360 && g.Value.Trim() != "0")
+                            .Select(g => read.ObjectItem(g.Value.Trim()))
+                            .Where(body => body != null)
+                    );
+                }
+            }
+
+            // The copies made first, empty, so that each may name any other.
+            var copies = new List<KeyValuePair<DxfItem, DxfItem>>();
+
+            foreach (DxfItem item in records)
+            {
+                if (!ReferenceEquals(origin, this))
+                {
+                    read.CopyClass(this, item.Type);
+                }
+
+                DxfItem copy = AddObject(item.Type, null, b => { });
+                map[read.HandleOfObject(item)] = HandleOfObject(copy);
+                copies.Add(new KeyValuePair<DxfItem, DxfItem>(item, copy));
+            }
+
+            map[read.HandleOfObject(source.Source)] = HandleOfObject(source.Target);
+
+            for (int i = 0; i < graphs.Count; i++)
+            {
+                if (targets[i].Key != null)
+                {
+                    map[read.HandleOfObject(graphs[i].Key)] = HandleOfObject(targets[i].Key);
+                }
+            }
+
+            string Mapped(string pointer)
+            {
+                string key = pointer.Trim();
+
+                if (map.TryGetValue(key, out string now))
+                {
+                    return now;
+                }
+
+                if (TryHex(key, out ulong handle) && entities.TryGetValue(handle, out DxfItem entity))
+                {
+                    return DxfEntity.Of(entity).Handle;
+                }
+
+                // A variable read within the drawing.
+                return ReferenceEquals(origin, this) ? key : "0";
+            }
+
+            foreach (KeyValuePair<DxfItem, DxfItem> pair in copies)
+            {
+                if (pair.Key.Type == "ACDBASSOC2DCONSTRAINTGROUP")
+                {
+                    continue;
+                }
+
+                var groups = WithoutBlocks(read.TailOf(pair.Key, 0));
+
+                for (int i = 0; i < groups.Count; i++)
+                {
+                    int code = groups[i].Key;
+
+                    if (code == 5)
+                    {
+                        groups[i] = new KeyValuePair<int, string>(5, HandleOfObject(pair.Value));
+                    }
+                    else if (code == 330 || code == 340 || code == 350 || code == 360)
+                    {
+                        groups[i] = new KeyValuePair<int, string>(code, Mapped(groups[i].Value));
+                    }
+                }
+
+                ReplaceTail(pair.Value, 0, groups);
+            }
+
+            var dependencies = new List<string>();
+
+            for (int i = 0; i < graphs.Count; i++)
+            {
+                dependencies.AddRange(PlaceGroup(read, source, i, targets[i], map, Mapped, empty));
+            }
+
+            int highest = 0;
+
+            // The variables: named, listed, their expressions following the new names.
+            foreach (CopiedVariable variable in carried)
+            {
+                DxfItem copy = ObjectItem(map[variable.Handle]);
+                List<DxfTypedValue> tail = TailOf(copy, 0);
+                List<KeyValuePair<int, string>> groups = Pairs(tail);
+                int at = After(tail, "AcDbAssocVariable");
+                int name = groups.FindIndex(at, g => g.Key == 1);
+                groups[name] = new KeyValuePair<int, string>(1, variable.NewName);
+                groups[name + 1] = new KeyValuePair<int, string>(1, Renamed(variable.Expression, renamed));
+
+                // What it reads by stands last, after its count.
+                int first = groups.FindIndex(at, g => g.Key == 360);
+
+                if (variable.Reads.Count == 0 && first > 0)
+                {
+                    while (groups[first].Key == 360)
+                    {
+                        groups.RemoveAt(first);
+                    }
+
+                    // A variable that reads nothing ends at that count, with nothing after it.
+                    if (first < groups.Count && groups[first].Key == 90)
+                    {
+                        groups.RemoveAt(first);
+                    }
+
+                    groups[first - 1] = Number(90, 0);
+                }
+
+                int action = After(tail, "AcDbAssocAction");
+                groups[action + 1] = Number(90, 0);
+                int index = empty ? Whole(tail[action + 4]) : NextIndex(source.Target);
+                groups[action + 4] = Number(90, index);
+                highest = Math.Max(highest, index);
+                ReplaceTail(copy, 0, groups);
+                AddToNetwork(source.Target, 360, new[] { HandleOfObject(copy) });
+            }
+
+            foreach (CopiedVariable variable in carried)
+            {
+                dependencies.AddRange(variable.Reads.Select(h => map[h]));
+            }
+
+            if (empty)
+            {
+                HighestIndex(source.Target, highest);
+            }
+
+            Chain(dependencies);
+            ShowDimensions(source, carried, renamed, map);
+        }
+
+        // The names of the variables of the network a DWG kept unread in the place of the one given: the two are one in a DWG.
+        private IEnumerable<string> UnreadVariables(DxfItem network)
+        {
+            if (RawObjects == null || !TryHex(OwnerOf(network) ?? string.Empty, out ulong holder))
+            {
+                return Enumerable.Empty<string>();
+            }
+
+            var beside = new HashSet<ulong>(
+                RawObjects.Where(raw => raw.Actions != null && raw.Owner == holder).Select(raw => raw.Handle)
+            );
+            return RawObjects
+                .Where(raw => raw.Variable != null && beside.Contains(raw.Owner))
+                .Select(raw => raw.Variable);
+        }
+
+        // Makes the last index of a network that of its highest action, where the actions copied into it keep theirs.
+        private void HighestIndex(DxfItem network, int highest)
+        {
+            List<DxfTypedValue> tail = TailOf(network, 0);
+            int at = After(tail, "AcDbAssocNetwork") + 1;
+            List<KeyValuePair<int, string>> groups = Pairs(tail);
+
+            foreach (string handle in ActionsOf(this, network))
+            {
+                if (ObjectItem(handle) is DxfItem action && action.Type == "ACDBASSOC2DCONSTRAINTGROUP")
+                {
+                    highest = Math.Max(highest, DxfConstraintGraph.Read(TailOf(action, 0))?.Index ?? 0);
+                }
+            }
+
+            groups[at] = Number(90, highest);
+            ReplaceTail(network, 0, groups);
+        }
+
+        // The groups of a record without its lists of reactors and of its extension dictionary.
+        private static List<KeyValuePair<int, string>> WithoutBlocks(List<DxfTypedValue> tail)
+        {
+            var groups = new List<KeyValuePair<int, string>>(tail.Count);
+            bool inside = false;
+
+            foreach (DxfTypedValue group in tail)
+            {
+                if (group.TypeCode == 102)
+                {
+                    inside = group.Value.Trim() != "}";
+                }
+                else if (!inside)
+                {
+                    groups.Add(new KeyValuePair<int, string>(group.TypeCode, group.Value));
+                }
+            }
+
+            return groups;
+        }
+
+        private static bool Coplanar(GeoPoint3[] plane, GeoPoint3[] other)
+        {
+            GeoVector3 normal = Vector(plane[1]).CrossProduct(Vector(plane[2]));
+            GeoVector3 theirs = Vector(other[1]).CrossProduct(Vector(other[2]));
+            return normal.CrossProduct(theirs).Length <= 1e-5
+                && Math.Abs((plane[0] - other[0]).DotProduct(theirs)) <= 1e-3;
+        }
+
+        private static GeoVector3 Vector(GeoPoint3 point) => new GeoVector3(point.X, point.Y, point.Z);
+
+        // Puts the group of index given where it goes, and gives the handles here of its dependencies.
+        private List<string> PlaceGroup(
+            DxfFile read,
+            CopiedNetwork source,
+            int index,
+            KeyValuePair<DxfItem, DxfConstraintGraph> target,
+            Dictionary<string, string> map,
+            Func<string, string> mapped,
+            bool empty
+        )
+        {
+            DxfItem original = source.Groups[index].Key;
+            DxfConstraintGraph graph = source.Groups[index].Value;
+            List<string> dependencies = graph.Dependencies.ConvertAll(d => mapped(d));
+            graph.Dependencies = dependencies;
+
+            foreach (DxfConstraintGraph.Node node in graph.Nodes)
+            {
+                for (int i = 0; i < node.Fields.Count; i++)
+                {
+                    int code = node.Fields[i].Key;
+
+                    if ((code == 330 || code == 340) && node.Fields[i].Value.Trim() != "0")
+                    {
+                        node.Fields[i] = new KeyValuePair<int, string>(code, mapped(node.Fields[i].Value));
+                    }
+                }
+            }
+
+            if (target.Key == null)
+            {
+                DxfItem copy = ObjectItem(map[read.HandleOfObject(original)]);
+
+                for (int i = 0; i < graph.Head.Count; i++)
+                {
+                    int code = graph.Head[i].Key;
+
+                    if (code == 5)
+                    {
+                        graph.Head[i] = new KeyValuePair<int, string>(5, HandleOfObject(copy));
+                    }
+                    else if (code == 330)
+                    {
+                        graph.Head[i] = new KeyValuePair<int, string>(330, mapped(graph.Head[i].Value));
+                    }
+                }
+
+                graph.Index = empty ? graph.Index : NextIndex(source.Target);
+                ReplaceTail(copy, 0, graph.Groups(HandleOfObject(copy)));
+                AddToNetwork(source.Target, 360, new[] { HandleOfObject(copy) });
+                return dependencies;
+            }
+
+            DxfConstraintGraph held = target.Value;
+            GeoPoint3[] was = source.Planes[index];
+            GeoPoint3[] now = held.Plane;
+            GeoVector3 x = Vector(was[1]);
+            GeoVector3 y = Vector(was[2]);
+            GeoVector3 z = x.CrossProduct(y);
+            GeoVector3 u = Vector(now[1]);
+            GeoVector3 v = Vector(now[2]);
+            GeoVector3 w = u.CrossProduct(v);
+
+            GeoVector3 Turned(GeoVector3 d)
+            {
+                GeoVector3 world = x * d.X + y * d.Y + z * d.Z;
+                return new GeoVector3(world.DotProduct(u), world.DotProduct(v), world.DotProduct(w));
+            }
+
+            if (!was.SequenceEqual(now))
+            {
+                graph.Place(
+                    p =>
+                    {
+                        GeoVector3 from = was[0] - now[0] + x * p.X + y * p.Y + z * p.Z;
+                        return new GeoPoint3(from.DotProduct(u), from.DotProduct(v), from.DotProduct(w));
+                    },
+                    Turned,
+                    1.0
+                );
+            }
+
+            // The nodes after those of the group, the dependencies after its own.
+            var ids = new Dictionary<int, int>();
+
+            foreach (DxfConstraintGraph.Node node in graph.Nodes)
+            {
+                ids[node.Id] = held.LastNode + ids.Count + 1;
+            }
+
+            foreach (DxfConstraintGraph.Node node in graph.Nodes)
+            {
+                if (node.IsPoint || node.Datum >= 0)
+                {
+                    int at = node.Fields.FindLastIndex(f => f.Key == 90);
+                    int other = DxfConstraintGraph.Whole(node.Fields[at].Value);
+                    node.Fields[at] = Number(90, ids.TryGetValue(other, out int moved) ? moved : other);
+                }
+
+                node.Links = node.Links.ConvertAll(l => ids[l]);
+                node.Id = ids[node.Id];
+                held.Nodes.Add(node);
+            }
+
+            held.LastNode += ids.Count;
+
+            foreach (string handle in dependencies)
+            {
+                SetDependencyIndex(ObjectItem(handle), ++held.LastDependency);
+                held.Dependencies.Add(handle);
+            }
+
+            ReplaceTail(target.Key, 0, held.Groups(HandleOfObject(target.Key)));
+            return dependencies;
+        }
+
+        // The groups of a dependency past AcDbAssocDependency: its version, status, four flags, order, what it depends on, a
+        // flag, the dependencies before and after it on that object, its body and its index.
+        private List<KeyValuePair<int, string>> DependencyGroups(DxfItem dependency, out int at)
+        {
+            List<DxfTypedValue> tail = TailOf(dependency, 0);
+            at = After(tail, "AcDbAssocDependency");
+            return at >= 0 && at + 12 < tail.Count && tail[at + 7].TypeCode == 330 && tail[at + 12].TypeCode == 90
+                ? Pairs(tail)
+                : null;
+        }
+
+        private void SetDependencyIndex(DxfItem dependency, int index)
+        {
+            if (DependencyGroups(dependency, out int at) is List<KeyValuePair<int, string>> groups)
+            {
+                groups[at + 12] = Number(90, index);
+                ReplaceTail(dependency, 0, groups);
+            }
+        }
+
+        private void SetDependencyChain(DxfItem dependency, string previous, string next)
+        {
+            if (DependencyGroups(dependency, out int at) is List<KeyValuePair<int, string>> groups)
+            {
+                if (previous != null)
+                {
+                    groups[at + 9] = new KeyValuePair<int, string>(330, previous);
+                }
+
+                if (next != null)
+                {
+                    groups[at + 10] = new KeyValuePair<int, string>(330, next);
+                }
+
+                ReplaceTail(dependency, 0, groups);
+            }
+        }
+
+        // Chains the copied dependencies on each object, after those it had, and names each among its reactors.
+        private void Chain(List<string> dependencies)
+        {
+            var on = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var order = new List<string>();
+
+            foreach (string handle in dependencies)
+            {
+                string target = DependedOn(ObjectItem(handle));
+
+                if (!on.TryGetValue(target, out List<string> list))
+                {
+                    on.Add(target, list = new List<string>());
+                    order.Add(target);
+                }
+
+                list.Add(handle);
+            }
+
+            foreach (string target in order)
+            {
+                DxfItem item = ObjectItem(target) ?? Database.ItemByHandle(target);
+
+                if (item == null || item.IsRemoved)
+                {
+                    continue;
+                }
+
+                List<string> added = on[target];
+                string previous = "0";
+
+                // The end of the chain of those it had.
+                foreach (string reactor in ReactorsOf(item))
+                {
+                    if (
+                        !added.Contains(reactor, StringComparer.OrdinalIgnoreCase)
+                        && ObjectItem(reactor) is DxfItem held
+                        && DependencyGroups(held, out int at) is List<KeyValuePair<int, string>> groups
+                        && DxfDatabase.SameHandle(groups[at + 7].Value, target)
+                        && groups[at + 10].Value.Trim() == "0"
+                    )
+                    {
+                        previous = reactor;
+                    }
+                }
+
+                if (previous != "0")
+                {
+                    SetDependencyChain(ObjectItem(previous), null, added[0]);
+                }
+
+                for (int i = 0; i < added.Count; i++)
+                {
+                    SetDependencyChain(
+                        ObjectItem(added[i]),
+                        i == 0 ? previous : added[i - 1],
+                        i + 1 < added.Count ? added[i + 1] : "0"
+                    );
+                    SetReactor(item, added[i], true);
+                }
+            }
+        }
+
+        // The value of a variable: it stands after the name and the three texts beside it.
+        private static double? NumberOf(DxfFile file, DxfItem variable)
+        {
+            List<DxfTypedValue> tail = file.TailOf(variable, 0);
+
+            foreach (
+                DxfTypedValue group in tail.Skip(After(tail, "AcDbAssocVariable"))
+                    .SkipWhile(g => g.TypeCode != 1)
+                    .SkipWhile(g => g.TypeCode == 1)
+                    .Take(1)
+            )
+            {
+                return group.TypeCode == 40 || group.TypeCode == 90 ? Numbers.Parse(group.Value) : (double?)null;
+            }
+
+            return null;
+        }
+
+        // A name in an expression, which the exponent of a number is not.
+        private static readonly Regex NamesInExpression = new Regex(@"(?<![\p{L}\p{N}_$.])[\p{L}_$][\p{L}\p{N}_$]*");
+
+        internal static string Renamed(string expression, Dictionary<string, string> renamed)
+        {
+            if (renamed.Count == 0 || string.IsNullOrEmpty(expression))
+            {
+                return expression;
+            }
+
+            return NamesInExpression.Replace(expression, match =>
+                renamed.TryGetValue(match.Value, out string now) ? now : match.Value
+            );
+        }
+
+        // Writes the name and expression of each dimensional constraint copied into its dimension and the dependency's body,
+        // where either changed: "d4=d5/2", and the value where the expression was left empty.
+        private void ShowDimensions(
+            CopiedNetwork source,
+            List<CopiedVariable> carried,
+            Dictionary<string, string> renamed,
+            Dictionary<string, string> map
+        )
+        {
+            Dictionary<string, DxfConstraintGraph.Node> constraints = null;
+
+            foreach (CopiedVariable variable in carried.Where(v => v.Dimensional))
+            {
+                string here = map[variable.Handle];
+                bool changed = variable.NewName != variable.Name;
+                bool emptied = variable.Expression.Length == 0;
+                bool follows = renamed.Count > 0 && Renamed(variable.Expression, renamed) != variable.Expression;
+
+                if (!changed && !emptied && !follows && variable.Fixed.Count == 0)
+                {
+                    continue;
+                }
+
+                // The dependencies of the value and of the dimension come to the constraint together.
+                constraints = constraints ?? ConstraintsOf(source);
+
+                if (
+                    !constraints.TryGetValue(here, out DxfConstraintGraph.Node constraint)
+                    || !(
+                        constraint.Values.Select(ObjectItem).FirstOrDefault(d => d?.Type == "ACDBASSOCDEPENDENCY")
+                        is DxfItem dependency
+                    )
+                )
+                {
+                    continue;
+                }
+
+                DxfItem body = TailOf(dependency, 0)
+                    .Where(g => g.TypeCode == 360 && g.Value.Trim() != "0")
+                    .Select(g => ObjectItem(g.Value.Trim()))
+                    .FirstOrDefault(o => o != null);
+                double? number = NumberOf(this, ObjectItem(here));
+
+                string Text(string was)
+                {
+                    int equals = was.IndexOf('=');
+
+                    // Shown by its name alone, or by its value alone.
+                    if (equals < 0)
+                    {
+                        return string.Equals(was.Trim(), variable.Name, StringComparison.OrdinalIgnoreCase)
+                            ? variable.NewName
+                            : was;
+                    }
+
+                    string right = emptied
+                        ? number is double read
+                            ? DxfBlockConstraints.Shown(
+                                read,
+                                Database,
+                                constraint.Class.EndsWith("AngleConstraint", StringComparison.Ordinal)
+                            )
+                            : was.Substring(equals + 1)
+                        : Renamed(Renamed(was.Substring(equals + 1), variable.Fixed), renamed);
+                    return variable.NewName + "=" + right;
+                }
+
+                if (body != null)
+                {
+                    List<DxfTypedValue> tail = TailOf(body, 0);
+                    int text = tail.FindIndex(g => g.TypeCode == 1);
+
+                    if (text >= 0)
+                    {
+                        List<KeyValuePair<int, string>> groups = Pairs(tail);
+                        groups[text] = new KeyValuePair<int, string>(1, Text(groups[text].Value));
+                        ReplaceTail(body, 0, groups);
+                    }
+                }
+
+                if (
+                    Database.ItemByHandle(DependedOn(dependency)) is DxfItem drawn
+                    && DxfEntity.Of(drawn) is DxfDimension dimension
+                )
+                {
+                    string was = dimension.DimensionText;
+                    dimension.DimensionText = Text(was);
+
+                    if (was.Length > 0 && dimension.DimensionText != was)
+                    {
+                        ShowInPicture(dimension, was, source.Source.File == this);
+                    }
+                }
+            }
+        }
+
+        // Writes the text of a copied dimension in its picture, in the place of the one it had. A copy within the drawing is
+        // drawn by the block of what it was copied from, and is given one of its own first.
+        private void ShowInPicture(DxfDimension dimension, string was, bool shared)
+        {
+            DxfBlockTableRecord picture = dimension.DimBlock;
+
+            if (
+                picture == null
+                || !picture.OfType<DxfMText>().Any(t => t.Contents.EndsWith(was, StringComparison.Ordinal))
+            )
+            {
+                return;
+            }
+
+            if (shared)
+            {
+                var own = new DxfBlockTableRecord { Name = "*D" };
+                Database.BlockTable.Add(own);
+
+                foreach (DxfEntity drawn in picture.ToList())
+                {
+                    own.AppendEntity((DxfEntity)drawn.Clone());
+                }
+
+                dimension.DimBlock = own;
+                picture = own;
+            }
+
+            foreach (DxfMText text in picture.OfType<DxfMText>().ToList())
+            {
+                if (text.Contents.EndsWith(was, StringComparison.Ordinal))
+                {
+                    text.Contents =
+                        text.Contents.Substring(0, text.Contents.Length - was.Length) + dimension.DimensionText;
+                }
+            }
+        }
+
+        // The dimensional constraints of the groups placed, by the handle here of the variable each takes its value from.
+        private Dictionary<string, DxfConstraintGraph.Node> ConstraintsOf(CopiedNetwork source)
+        {
+            var found = new Dictionary<string, DxfConstraintGraph.Node>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (DxfConstraintGraph.Node node in source.Groups.SelectMany(g => g.Value.Nodes))
+            {
+                foreach (string held in node.IsDimensional ? node.Values : Enumerable.Empty<string>())
+                {
+                    if (
+                        ObjectItem(held) is DxfItem dependency
+                        && dependency.Type == "ACDBASSOCVALUEDEPENDENCY"
+                        && !found.ContainsKey(DependedOn(dependency))
+                    )
+                    {
+                        found.Add(DependedOn(dependency), node);
+                    }
+                }
+            }
+
+            return found;
+        }
+
+        #endregion
+    }
+}

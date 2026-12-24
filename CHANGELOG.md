@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfDatabase.CloneWithConstraints(entities, block, move, out brought)` copies entities together with their 2D constraints, cut to what was copied, as AutoCAD 2021 brings them: the constraint group, put where `move` will take the copies, the variables of its dimensions (renamed where the name is taken) and the constraint dimensions of the geometry copied, told in `brought`. `WblockCloneObjects` adds nothing it does not give back, as before: constraints of the entities given stay behind, those inside a block it brings come with the block.
+
+**NEW.** `Insert` and `BindXref` carry the 2D constraints of the drawing, those in its blocks too, as AutoCAD 2021 does. A scaled `Insert` leaves the dimensional constraints out.
+
+**CHANGED.** `Save` in a version and the log say how many groups of 2D constraints a DWG kept unread are left out of a DXF, as those a drawing with associative surfaces holds.
+
+**FIXED.** A DWG with associative surfaces to which a constraint is added keeps both: the network read and the network made are written as one, where the surfaces' actions were left out and named in `leftOut`.
+
 **FIXED.** A HATCH with a loop flagged `NotClosed` (a loose line beside its closed loops) explodes and fills as AutoCAD 2021 draws it: a pattern line with an odd count of crossings leaves the middle one out (it was cut as if the last one were not there), and a solid fill passes the open loops over, so loose lines alone fill nothing. An open polyline is not closed by a last segment, a pattern line through the end of a loose line or along one crosses it as AutoCAD counts it, and beside an open loop the outer style and the one ignoring islands fill the loops they take by their flags. A title block of 400 by 200 with three loose lines in it, hatched ANSI31 with its lines 5 apart, has 13 104.2 of lines, as in AutoCAD (it had 9 359.8). A HATCH with no loop flagged open is drawn as before.
 
 **FIXED.** `UpdateAnonymous` of a dynamic block's INSERT works the lookup labels out again, as setting a property does: an INSERT set to a row read the row's old label after the block's table was changed. A table with no input keeps the label set while a row has it, and shows an empty text once none has, as AutoCAD 2021 does.

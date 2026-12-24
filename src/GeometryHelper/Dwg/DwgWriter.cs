@@ -338,6 +338,7 @@ namespace GeometryHelper.Dwg
         private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)
         {
             DwgDrawing drawing = RecordsOf(file, named, steps);
+            drawing.MergeKeptNetworks(file.RawObjects, DxfVersions.Number(named));
             drawing.AddRawObjects(file.RawObjects);
 
             // What was broken in the DWG the drawing was read from is not in it, and so is left out of this one; so are the
