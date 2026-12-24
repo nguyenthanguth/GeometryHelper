@@ -434,18 +434,49 @@ namespace GeometryHelper.Dwg
             string Next(int code) =>
                 queues.TryGetValue(code, out Queue<string> queue) && queue.Count > 0 ? queue.Dequeue() : "0";
 
+            // The values of the kinds of row a code names, by kind: in the groups the data's come first, in the file the title's.
+            string[] NextOfKinds(int code, int set, int first, int step)
+            {
+                var values = new string[3];
+
+                foreach (int k in DxfTable.KindsInFile)
+                {
+                    values[k] = (set & (1 << (first + k * step))) != 0 ? Next(code) : null;
+                }
+
+                return values;
+            }
+
             _data.Bit(flags[0] != 0);
 
             if (flags[0] != 0)
             {
                 _data.BitLong(flags[0]);
 
-                foreach (int[] slot in TableOverrides93)
+                for (int i = 0; i < TableOverrides93.Length; i++)
                 {
-                    if ((flags[0] & slot[0]) != 0)
+                    int[] slot = TableOverrides93[i];
+
+                    // The looks of the rows, from 0x20 on, three to a code.
+                    if (slot[0] < 0x20)
                     {
-                        WriteFlagged((char)slot[2], Next(slot[1]));
+                        if ((flags[0] & slot[0]) != 0)
+                        {
+                            WriteFlagged((char)slot[2], Next(slot[1]));
+                        }
+
+                        continue;
                     }
+
+                    foreach (string value in NextOfKinds(slot[1], flags[0], i + 1, 1))
+                    {
+                        if (value != null)
+                        {
+                            WriteFlagged((char)slot[2], value);
+                        }
+                    }
+
+                    i += 2;
                 }
             }
 
@@ -462,20 +493,26 @@ namespace GeometryHelper.Dwg
                 }
 
                 _data.BitLong(set);
+                var values = new string[6][];
+
+                for (int line = 0; line < 6; line++)
+                {
+                    int code =
+                        kind == 0 ? colourCodes[line]
+                        : kind == 1 ? 274 + line
+                        : 284 + line;
+                    values[line] = NextOfKinds(code, set, line, 6);
+                }
 
                 for (int i = 0; i < 18; i++)
                 {
                     if ((set & (1 << i)) != 0)
                     {
-                        int code =
-                            kind == 0 ? colourCodes[i % 6]
-                            : kind == 1 ? 274 + (i % 6)
-                            : 284 + (i % 6);
                         WriteFlagged(
                             kind == 0 ? 'C'
                                 : kind == 2 ? 'V'
                                 : 'S',
-                            Next(code)
+                            values[i % 6][i / 6]
                         );
                     }
                 }

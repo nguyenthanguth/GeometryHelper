@@ -44,8 +44,9 @@ namespace GeometryHelper.Dxf
         /// INSERT for each attribute definition of the block that is not constant, with the value the cell gives it or its own words;
         /// a block whose definitions the drawing's fonts measure is aligned by the box of their words in Arial and fitted by the wider
         /// of that and the box of the words in the definitions' own fonts), all on the table's layer but the lines on Defpoints,
-        /// the lines by block in linetype, the texts of the table's lineweight, and last a line of no length on Defpoints, as
-        /// AutoCAD 2021 draws them. Words of a turned cell are turned and as wide as the cell is high less its margins; a cell
+        /// the lines by block in linetype, the texts and the blocks of the table's linetype and lineweight, the fills of its
+        /// linetype, every one transparent by block, and last a line of no length on Defpoints, not visible, as AutoCAD 2021
+        /// draws them. Words of a turned cell are turned and as wide as the cell is high less its margins; a cell
         /// with a field and no text of its own shows what the field last showed. A block flat one way is not fitted. Double lines,
         /// the linetypes and the margins of single cells, which AutoCAD 2021 keeps in the table's TABLECONTENT, are not drawn:
         /// every grid line is one line by block, and every cell has the table's margins. The line between two cells takes what either says of it, else is hidden where the style of either
@@ -503,9 +504,12 @@ namespace GeometryHelper.Dxf
             string[][] style = StyleLooks();
             List<KeyValuePair<int, string>>[] own = OwnLooks(layout);
             string[][][] lines = StyleLines();
+            var ends = new string[3][][];
 
             for (int kind = 0; kind < 3; kind++)
             {
+                ends[kind] = new string[3][];
+
                 for (int slot = 0; slot < KindLookCodes.Length; slot++)
                 {
                     int code = KindLookCodes[slot];
@@ -515,16 +519,24 @@ namespace GeometryHelper.Dxf
 
                 for (int part = 0; part < 3; part++)
                 {
+                    var given = new string[6];
+
                     for (int line = 0; line < 6; line++)
                     {
-                        // AutoCAD 2021 draws the table's own line inside (1 across, 4 down) only where the table says the
-                        // same of an outer line beside it (top or bottom, left or right); alone it is not drawn.
-                        bool alone =
-                            (line == 1 || line == 4)
-                            && TableLine(part, line == 1 ? 0 : 3, kind) == null
-                            && TableLine(part, line == 1 ? 2 : 5, kind) == null;
-                        lines[kind][part][line] = (alone ? null : TableLine(part, line, kind))
-                            ?? lines[kind][part][line];
+                        given[line] = TableLine(part, line, kind);
+                    }
+
+                    ends[kind][part] = new[] { given[0], given[2] };
+
+                    // AutoCAD 2021 draws the table's own line down inside (4) only where the table says the same of its left or
+                    // right; alone it is not drawn. Its own line across inside (1) it never draws: the top the table gives a kind
+                    // is that of each row of the kind, and its bottom the bottom of each.
+                    given[4] = given[3] == null && given[5] == null ? null : given[4];
+                    given[1] = given[0] ?? given[2];
+
+                    for (int line = 0; line < 6; line++)
+                    {
+                        lines[kind][part][line] = given[line] ?? lines[kind][part][line];
                     }
                 }
             }
@@ -760,23 +772,28 @@ namespace GeometryHelper.Dxf
                 texts.Add(mtext);
             }
 
-            // All on the table's layer, as AutoCAD 2021 draws them, the words of its lineweight; the lines not drawn on
-            // Defpoints. AutoCAD ends every table's lines with one of no length there, at the table's point.
+            // All on the table's layer, as AutoCAD 2021 draws them, and transparent by block; the words and the blocks of its
+            // linetype and lineweight, the fills of its linetype; the lines not drawn on Defpoints. AutoCAD ends every table's
+            // lines with one of no length there, not visible, at the table's point.
             string layer = Layer;
+            string linetype = Linetype;
             DxfLineWeight weight = LineWeight;
 
             foreach (DxfEntity text in texts)
             {
-                if (text is DxfMText)
-                {
-                    text.LineWeight = weight;
-                }
+                text.Linetype = linetype;
+                text.LineWeight = weight;
+            }
+
+            foreach (DxfEntity fill in fills)
+            {
+                fill.Linetype = linetype;
             }
 
             var parts = new List<DxfEntity>(fills.Count + texts.Count + rows + columns + 3);
             parts.AddRange(fills);
 
-            foreach (DxfLine line in GridLines(layout, rows, columns, xs, ys, owner, kinds, lines, At))
+            foreach (DxfLine line in GridLines(layout, rows, columns, xs, ys, owner, kinds, lines, ends, At))
             {
                 parts.Add(line);
             }
@@ -795,8 +812,19 @@ namespace GeometryHelper.Dxf
                     Color = DxfColor.OfIndex(8),
                     LineWeight = DxfLineWeight.LineWeight000,
                     Layer = Defpoints,
+                    Visible = false,
                 }
             );
+
+            // Transparency came with R2004.
+            if (Item.File.Supports(1018))
+            {
+                foreach (DxfEntity part in parts)
+                {
+                    part.Transparency = DxfTransparency.ByBlock;
+                }
+            }
+
             return parts;
         }
 
@@ -1180,7 +1208,8 @@ namespace GeometryHelper.Dxf
         /// The lines of the grid: along each line across between rows (and down between columns), the run of cells' edges of one
         /// look drawn as one LINE, an edge inside a block of merged cells not drawn. The edge between two cells takes the lower (or
         /// right) cell's own top (or left), else the other's own bottom (or right), the top and left of a merged block being its
-        /// first cell's all along; else the table's own of the lower cell's row kind, else its style's. A line no cell says of is not drawn, and
+        /// first cell's all along; else the table's own of the lower cell's row kind, or between two kinds its own bottom of the
+        /// upper (<paramref name="ends"/>, the table's own top and bottom of each kind), else its style's. A line no cell says of is not drawn, and
         /// lies on Defpoints, where the style of either cell hides it. The line of a style is: a row's top line where it is the first of its kind, its
         /// bottom where the last, else its line inside; a column's left at the table's left, its right at its right.
         /// </summary>
@@ -1193,6 +1222,7 @@ namespace GeometryHelper.Dxf
             int[] owner,
             int[] kinds,
             string[][][] style,
+            string[][][] ends,
             Func<double, double, GeoPoint3> at
         )
         {
@@ -1298,9 +1328,18 @@ namespace GeometryHelper.Dxf
             {
                 int kind = kinds[row];
                 int line = LineOfEdge(row, column, edge);
+
+                // Between two kinds of row the table's own top of the lower, else its own bottom of the upper.
+                string Between(int part) =>
+                    edge == 0 && row > 0 && kinds[row - 1] != kind
+                        ? ends[kind][part][0] ?? ends[kinds[row - 1]][part][1]
+                        : null;
                 string Part(int part) =>
-                    Held(row, column, edge, part) ?? Across(row, column, edge, part) ?? style[kind][part][line];
-                string shown = Held(row, column, edge, 2) ?? Across(row, column, edge, 2);
+                    Held(row, column, edge, part)
+                    ?? Across(row, column, edge, part)
+                    ?? Between(part)
+                    ?? style[kind][part][line];
+                string shown = Held(row, column, edge, 2) ?? Across(row, column, edge, 2) ?? Between(2);
 
                 if (shown == null)
                 {

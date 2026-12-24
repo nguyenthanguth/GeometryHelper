@@ -247,7 +247,7 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// The table's own overrides of R2007, as AutoCAD 2021 writes them from R2010: the flags 93 to 96, then their groups
         /// in its head, the margins of the table's own cell style (40 horizontal, 41 vertical), then of the first row of each
-        /// kind (title, header, data) the looks and the lines its cell style overrides, by property: heights, alignments,
+        /// kind (data, title, header, <see cref="GeometryHelper.Dxf.DxfTable.KindsInFile"/>) the looks and the lines its cell style overrides, by property: heights, alignments,
         /// fills, colours, the lines' colours and showing, whether filled, text styles and the lines' lineweights; each line
         /// of a kind in the order top, inside horizontal, bottom, left, inside vertical, right.
         /// </summary>
@@ -315,7 +315,7 @@ namespace GeometryHelper.Dwg
             // 283 (8), 7 (17), the lines' lineweights (95).
             for (int property = 0; property < 9; property++)
             {
-                for (int k = 0; k < 3; k++)
+                foreach (int k in GeometryHelper.Dxf.DxfTable.KindsInFile)
                 {
                     DwgCellStyle style = kinds[k];
 
@@ -427,26 +427,11 @@ namespace GeometryHelper.Dwg
         private static int[] RangeOf(DwgTableContent content, int r, int c) =>
             content.Covering.Find(range => r >= range[0] && r <= range[2] && c >= range[1] && c <= range[3]);
 
-        /// <summary>
-        /// Whether a cell overrides borders, and each it overrides is drawn, BYBLOCK of lineweight -2; a line it only says is
-        /// shown overrides neither its colour nor its lineweight and is none of these.
-        /// </summary>
-        private static bool BordersByBlock(DwgTableCell cell)
-        {
-            if (!cell.Style.HasData)
-            {
-                return false;
-            }
-
-            List<DwgCellBorder> own = cell.Style.Borders.FindAll(border => border.Overrides != 0);
-            return own.Count > 0
-                && own.TrueForAll(border =>
-                    border.Overrides != 0x10
-                    && border.LineWeight == -2
-                    && ((border.Colour >> 24) & 0xFF) == 0xC1
-                    && ((border.Overrides & 0x10) == 0 || border.Invisible == 0)
-                );
-        }
+        /// <summary>Whether a cell keeps borders, and overrides the colour, lineweight or showing of none of them.</summary>
+        private static bool BordersOfNoLooks(DwgTableCell cell) =>
+            cell.Style.HasData
+            && cell.Style.Borders.Exists(border => border.Overrides != 0)
+            && !cell.Style.Borders.Exists(border => (border.Overrides & LineLooks) != 0);
 
         /// <summary>
         /// A cell in the groups of R2007: its kind, edges, merging, flags, rotation, block, the overrides AutoCAD 2021 writes
@@ -457,10 +442,11 @@ namespace GeometryHelper.Dwg
         /// edge is the row's, else, at the top of a row of another style than the cell above, the bottom border of that
         /// style; written right, bottom, left, top, each a lineweight, whether hidden where that is overridden (1 hidden)
         /// and a colour. A cell of a
-        /// merged range gives its own edges as if nothing were merged, as AutoCAD 2021 does; a range whose first cell has
-        /// borders BYBLOCK of lineweight -2, as a title's, gives them on its last cell alone, the borders of its first
-        /// cell, without the edges inside the range: a title over three columns, its top and right on its third cell. The
-        /// last cell of a range that reaches outside the table is the last one the table has.
+        /// merged range gives its own edges as if nothing were merged, as AutoCAD 2021 does, and the line under a range of one
+        /// row, or right of one of one column, is its first cell's all along (<see cref="Far"/>). The last cell of a range,
+        /// in a column of another cell style than the range's first cell takes, gives the edges of the range at its corner as
+        /// that style has them: a title over three columns, the third of a style of its own, its top and right on its third
+        /// cell. The last cell of a range that reaches outside the table is the last one the table has.
         /// </summary>
         private void AddTableCell(DwgTableContent table, Dictionary<int, DwgCellStyle> styles, int r, int c)
         {
@@ -548,42 +534,10 @@ namespace GeometryHelper.Dwg
             }
 
             // The edges right, bottom, left, top: their bit of 172, of the flags (colour; lineweight and showing on by 4
-            // and 8 places), and their groups. A cell of a merged range gives its own, as if nothing were merged; but a
-            // range whose first cell has borders BYBLOCK of lineweight -2, as AutoCAD 2021 overrides a title's, gives them
-            // on its last cell alone, from its first, without those inside it.
+            // and 8 places), and their groups. A cell of a merged range gives its own, as if nothing were merged
+            // (EdgesOf).
             int edges = 0;
-            int[] range = RangeOf(table, r, c);
-
-            if (range != null && !BordersByBlock(CellAt(table, range[0], range[1])))
-            {
-                range = null;
-            }
-
-            DwgTableCell edged = range == null ? cell : CellAt(table, range[0], range[1]);
-            DwgCellBorder[] borders =
-            {
-                c == table.Columns.Count - 1 ? Own(edged, 0x20) ?? Outer(row, 0x20) : null,
-                r == table.Rows.Count - 1 ? Own(edged, 4) ?? Outer(row, 4) : null,
-                range != null && c > range[1]
-                    ? null
-                    : Own(edged, 8) ?? (c > 0 ? Own(CellAt(table, r, c - 1), 0x20) : Outer(row, 8)),
-                range != null && r > range[0]
-                    ? null
-                    : Own(edged, 1)
-                        ?? (r > 0 ? Own(CellAt(table, r - 1, c), 4) : null)
-                        ?? Outer(row, 1)
-                        ?? (r > 0 ? Outer(table.Rows[r - 1], 4) : null)
-                        ?? (r > 0 ? Boundary(table, styles, r, c, own) : null),
-            };
-
-            // The last cell of a range that reaches outside the table is the last of it that the table has.
-            if (
-                range != null
-                && (r != Math.Min(range[2], table.Rows.Count - 1) || c != Math.Min(range[3], table.Columns.Count - 1))
-            )
-            {
-                borders = new DwgCellBorder[4];
-            }
+            DwgCellBorder[] borders = EdgesOf(table, styles, r, c);
             int[] edgeBits = { 2, 4, 8, 1 };
             int[] flagBits = { 0x80, 0x100, 0x200, 0x40 };
             int[] codes = { 5, 6, 8, 9 };
@@ -603,20 +557,15 @@ namespace GeometryHelper.Dwg
                 // AutoCAD 2021 writes all three of a line a cell overrides one of: the others are the table style's, which the
                 // cell would lose to by block and -2 written for them.
                 DwgCellBorder under = Under(table, styles, r, c, i);
-                bool weighs = (border.Overrides & 2) != 0;
-                groups.Add(
-                    new DwgGroup(270 + codes[i], weighs || under == null ? border.LineWeight : under.LineWeight)
-                );
+                (int weight, int colour) = WrittenOf(border, under);
+                groups.Add(new DwgGroup(270 + codes[i], weight));
 
                 if ((border.Overrides & 0x10) != 0)
                 {
                     groups.Add(new DwgGroup(280 + codes[i], border.Invisible != 0 ? 0 : 1));
                 }
 
-                bool coloured = (border.Overrides & 8) != 0;
-                groups.Add(
-                    new DwgGroup(60 + codes[i], IndexOf(coloured || under == null ? border.Colour : under.Colour))
-                );
+                groups.Add(new DwgGroup(60 + codes[i], IndexOf(colour)));
             }
 
             _object.Add(171, block ? 2 : 1);
@@ -664,10 +613,135 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// The borders a cell's edges are written of, right, bottom, left and top, as <see cref="AddTableCell"/> writes them
+        /// (see there); null for a side with none.
+        /// </summary>
+        internal static DwgCellBorder[] EdgesOf(
+            DwgTableContent table,
+            Dictionary<int, DwgCellStyle> styles,
+            int r,
+            int c
+        )
+        {
+            DwgTableCell cell = CellAt(table, r, c);
+            DwgTableLine row = table.Rows[r];
+            int own = OwnStyleOf(table, r, c);
+            int[] range = RangeOf(table, r, c);
+
+            // The last cell of a range that takes another cell style than its first, whose borders say nothing of their looks:
+            // the lines of the range at its corner are those of its own style. The last cell of a range that reaches outside
+            // the table is the last of it that the table has.
+            if (
+                range != null
+                && r == Math.Min(range[2], table.Rows.Count - 1)
+                && c == Math.Min(range[3], table.Columns.Count - 1)
+                && own != OwnStyleOf(table, range[0], range[1])
+                && BordersOfNoLooks(CellAt(table, range[0], range[1]))
+            )
+            {
+                List<DwgCellBorder> kept = CellAt(table, range[0], range[1]).Style.Borders;
+                return new[]
+                {
+                    c == table.Columns.Count - 1 ? kept.Find(b => b.Edge == 0x20) : null,
+                    r == table.Rows.Count - 1 ? kept.Find(b => b.Edge == 4) : null,
+                    c == range[1] ? kept.Find(b => b.Edge == 8) : null,
+                    r == range[0] ? kept.Find(b => b.Edge == 1) : null,
+                };
+            }
+
+            return new[]
+            {
+                c == table.Columns.Count - 1 ? Over(Far(table, r, c, 0x20), Outer(row, 0x20)) : null,
+                r == table.Rows.Count - 1 ? Over(Far(table, r, c, 4), Outer(row, 4)) : null,
+                Over(Own(cell, 8) ?? (c > 0 ? Far(table, r, c - 1, 0x20) : null), c > 0 ? Inside(row) : Outer(row, 8)),
+                Over(
+                    Own(cell, 1) ?? (r > 0 ? Far(table, r - 1, c, 4) : null),
+                    Over(Outer(row, 1), r > 0 ? Outer(table.Rows[r - 1], 4) : null)
+                ) ?? (r > 0 ? Boundary(table, styles, r, c, own) : null),
+            };
+        }
+
+        /// <summary>
+        /// The border a cell overrides of its bottom (4) or right (0x20) line; for a cell a merged range of one row, or of one
+        /// column, covers, that of the range's first cell, which AutoCAD 2021 draws along the whole range: the line under a
+        /// title given red borders is red from side to side. Null for none.
+        /// </summary>
+        private static DwgCellBorder Far(DwgTableContent table, int r, int c, int edge)
+        {
+            DwgCellBorder border = Own(CellAt(table, r, c), edge);
+
+            if (border != null || table.Covering.Count == 0)
+            {
+                return border;
+            }
+
+            int[] range = RangeOf(table, r, c);
+            return range != null && (edge == 4 ? range[0] == range[2] : range[1] == range[3])
+                ? Own(CellAt(table, range[0], range[1]), edge)
+                : null;
+        }
+
+        /// <summary>
+        /// A border with the colour, lineweight and showing it does not override taken from the one under it, as AutoCAD 2021
+        /// writes a cell of a table whose data lines are red, given a bottom of 0.50 of its own: red and 0.50.
+        /// </summary>
+        private static DwgCellBorder Over(DwgCellBorder border, DwgCellBorder under)
+        {
+            int taken = border == null || under == null ? 0 : under.Overrides & ~border.Overrides & LineLooks;
+            return border == null ? under
+                : taken == 0 ? border
+                : new DwgCellBorder
+                {
+                    Edge = border.Edge,
+                    Overrides = border.Overrides | taken,
+                    Colour = (taken & 8) != 0 ? under.Colour : border.Colour,
+                    LineWeight = (taken & 2) != 0 ? under.LineWeight : border.LineWeight,
+                    Invisible = (taken & 0x10) != 0 ? under.Invisible : border.Invisible,
+                };
+        }
+
+        /// <summary>
+        /// The line down inside a row: what its cell style overrides of it that it overrides of its left or right line too, as
+        /// AutoCAD 2021 draws it and writes it on its cells; alone, it is not drawn. Null for none.
+        /// </summary>
+        private static DwgCellBorder Inside(DwgTableLine row)
+        {
+            DwgCellBorder inside = Outer(row, 0x10);
+
+            if (inside == null)
+            {
+                return null;
+            }
+
+            int drawn =
+                inside.Overrides & ((Outer(row, 8)?.Overrides ?? 0) | (Outer(row, 0x20)?.Overrides ?? 0)) & LineLooks;
+            return drawn == 0
+                ? null
+                : new DwgCellBorder
+                {
+                    Edge = inside.Edge,
+                    Overrides = drawn,
+                    Colour = inside.Colour,
+                    LineWeight = inside.LineWeight,
+                    Invisible = inside.Invisible,
+                };
+        }
+
+        /// <summary>
+        /// The lineweight and the colour an edge of a cell is written with, of a border: its own where it overrides it, else that
+        /// of the line under it (<see cref="Under"/>).
+        /// </summary>
+        internal static (int LineWeight, int Colour) WrittenOf(DwgCellBorder border, DwgCellBorder under) =>
+            (
+                (border.Overrides & 2) != 0 || under == null ? border.LineWeight : under.LineWeight,
+                (border.Overrides & 8) != 0 || under == null ? border.Colour : under.Colour
+            );
+
+        /// <summary>
         /// The line of a side of a cell (right, bottom, left, top) as it is with nothing of the cell's own: of the cell style the
         /// cell takes, an inside line where the cell beyond takes the same, else an outer one; null where the style has none.
         /// </summary>
-        private static DwgCellBorder Under(
+        internal static DwgCellBorder Under(
             DwgTableContent table,
             Dictionary<int, DwgCellStyle> styles,
             int r,
@@ -688,8 +762,8 @@ namespace GeometryHelper.Dwg
                 : side == 1 ? r < table.Rows.Count - 1 && OwnStyleOf(table, r + 1, c) == own
                 : r > 0 && OwnStyleOf(table, r - 1, c) == own;
             int edge =
-                inside ? (side == 0 || side == 2 ? 0x10 : 0x20)
-                : side == 0 ? 2
+                inside ? (side == 0 || side == 2 ? 0x10 : 2)
+                : side == 0 ? 0x20
                 : side == 1 ? 4
                 : side == 2 ? 8
                 : 1;
@@ -704,7 +778,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>The cell style a cell takes: its own, else its column's, else its row's.</summary>
-        private static int OwnStyleOf(DwgTableContent table, int r, int c)
+        internal static int OwnStyleOf(DwgTableContent table, int r, int c)
         {
             int cell = CellAt(table, r, c).StyleId;
             int column = table.Columns[c].StyleId;
@@ -720,7 +794,12 @@ namespace GeometryHelper.Dwg
         private static DwgCellBorder Outer(DwgTableLine row, int edge) => Overridden(row.Style, edge);
 
         private static DwgCellBorder Overridden(DwgCellStyle style, int edge) =>
-            style.HasData ? style.Borders.Find(b => b.Edge == edge && b.Overrides != 0) : null;
+            style.HasData ? style.Borders.Find(b => b.Edge == edge && (b.Overrides & LineLooks) != 0) : null;
+
+        // What a border overrides of a line that the groups of R2007 give: its lineweight, colour and showing. AutoCAD 2021
+        // keeps on each cell of a table borders that override the type, linetype and spacing alone (0x25), and writes none of
+        // them in DXF.
+        private const int LineLooks = 2 | 8 | 0x10;
 
         /// <summary>
         /// The bottom border of the style of the cell above where it is not the default and the top border of the
@@ -869,7 +948,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>The colour index of a CMC colour given as its one number: 256 by layer, 0 by block, else its index.</summary>
-        private static int IndexOf(int raw)
+        internal static int IndexOf(int raw)
         {
             switch ((raw >> 24) & 0xFF)
             {

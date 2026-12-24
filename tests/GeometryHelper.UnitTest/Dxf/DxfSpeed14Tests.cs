@@ -36,28 +36,29 @@ namespace GeometryHelper.UnitTest.Dxf
 
         // The SHA-256 (24 hex) of the file each run of 120 edits saves, as the library gave it before the work of dxfver14.
         // Pins updated when the *Active VPORT group 72 (circle zoom) became 1000 and when adding a DxfTableStyle began listing TABLESTYLE in CLASSES.
+        // And when the table's own groups of a code took AutoCAD's order of the kinds of row, data, title, header: the files are the same but for it.
         private static readonly string[] RunsLines =
         {
-            "AC1032 seed 1 A86459A48D0CF7D4F27E3F8C",
-            "AC1032 seed 2 CBF2D5EFB453DBB7CE4C2CF7",
-            "AC1032 seed 3 2165AE3BFDEF79D195512D30",
-            "AC1032 seed 4 492735D9809B40241629B52E",
-            "AC1027 seed 1 EFBE63EC5A326D629B36CC73",
-            "AC1027 seed 2 08A19923296B24437116F34C",
-            "AC1027 seed 3 891CD23EAD4342B12C12129C",
-            "AC1027 seed 4 23C3D5BD140053491D42D0CB",
-            "AC1021 seed 1 4C07C1FAD95165DE574216B6",
-            "AC1021 seed 2 68B21A9A016D25E13D70A990",
-            "AC1021 seed 3 B54194458060A6189EC055E3",
-            "AC1021 seed 4 6AEA300B3533A60251C02379",
-            "AC1018 seed 1 EFC09E492101CA7004EA5AB8",
-            "AC1018 seed 2 1257130FBAF1D46E01C4E8A9",
-            "AC1018 seed 3 07007FFFE6E4ECC45BD34780",
-            "AC1018 seed 4 A79DCC123F4BAA3A0871E1A5",
-            "AC1015 seed 1 B34146654697E3FA62647980",
-            "AC1015 seed 2 9067F9C20C89B4EBFF21F20B",
-            "AC1015 seed 3 F8A68F7A39E7D4731B0253B3",
-            "AC1015 seed 4 6B5163FC989F8AAD3A90083C",
+            "AC1032 seed 1 971555DF5E9278C2413E29BE",
+            "AC1032 seed 2 EB226F5AEC01BBB2B6A3CB0D",
+            "AC1032 seed 3 F01A2153700A462120CD8E7E",
+            "AC1032 seed 4 7B8928CCEE7B377FA4AE9CE2",
+            "AC1027 seed 1 634564607B3F60D8A2FECD0B",
+            "AC1027 seed 2 AC7F8E924812E76E6EE45E56",
+            "AC1027 seed 3 2A0BFD2E687B2849FC67070D",
+            "AC1027 seed 4 3F1FA6186DA47B39B36CEE51",
+            "AC1021 seed 1 4171CF902E754B2B608469BD",
+            "AC1021 seed 2 9BBE40E6B4D9F002ED29C322",
+            "AC1021 seed 3 90D4BEEB67985A7538706348",
+            "AC1021 seed 4 358D66A8D671F00AEFCA9A73",
+            "AC1018 seed 1 D1CB1EC65618B2B0CB133033",
+            "AC1018 seed 2 7951D35561E27170F22BAF6B",
+            "AC1018 seed 3 4F24B17DBB5B9C1DC1BD3A2E",
+            "AC1018 seed 4 62265E3C0860D19159298BD0",
+            "AC1015 seed 1 4521BEA58077CD0E92A0EDA8",
+            "AC1015 seed 2 DF8841ABB6E1CEEA86F5BF8B",
+            "AC1015 seed 3 91B608530470B9FC7E982203",
+            "AC1015 seed 4 0FB425F410154F1F3A810A2D",
         };
 
         [Fact]
@@ -302,7 +303,7 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void EveryCellOfATableOfBlockCells_MadeATextCell_SavesToTheBytesItDidBefore()
         {
-            Assert.Equal("0D5B8244B30CE217494098F6", DxfSpeed14Scenarios.BlockCellsMadeText());
+            Assert.Equal("B5C2DA29E6DDE3F598EEE7EB", DxfSpeed14Scenarios.BlockCellsMadeText());
         }
 
         [Fact]

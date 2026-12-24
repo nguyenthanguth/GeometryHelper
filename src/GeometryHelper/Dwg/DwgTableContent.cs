@@ -107,6 +107,12 @@ namespace GeometryHelper.Dwg
 
         /// <summary>The cell style it takes, 0 for none.</summary>
         public int StyleId;
+
+        /// <summary>
+        /// For a cell made from the groups of R2007: what they give of the edges its flags (172) hold, for each side (right,
+        /// bottom, left, top) its lineweight, its showing (0 hidden) and its colour's index; null for what they do not give.
+        /// </summary>
+        public readonly int?[] Given = new int?[12];
     }
 
     /// <summary>One content of a cell: a value (1), a field (2) or a block (4), with its format overrides.</summary>
@@ -248,7 +254,7 @@ namespace GeometryHelper.Dwg
     /// <summary>A border of a cell style: its edge, overrides, type, colour, lineweight, linetype and visibility.</summary>
     internal sealed class DwgCellBorder
     {
-        /// <summary>The edge: 1 top, 2 right, 4 bottom, 8 left, 0x10 inside vertical, 0x20 inside horizontal.</summary>
+        /// <summary>The edge: 1 top, 2 inside horizontal, 4 bottom, 8 left, 0x10 inside vertical, 0x20 right.</summary>
         public int Edge;
 
         /// <summary>The properties overridden.</summary>
