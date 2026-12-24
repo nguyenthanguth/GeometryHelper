@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -90,6 +91,7 @@ namespace GeometryHelper.Dxf
             DxfBlockParameterValueSet valueSet,
             int grips,
             string expression,
+            IReadOnlyList<DxfConstraintReference> references,
             GeoPoint3? vertex = null,
             bool clockwise = false
         )
@@ -108,7 +110,15 @@ namespace GeometryHelper.Dxf
             ValueSet = valueSet;
             Grips = grips;
             Expression = expression;
+            References = references;
         }
+
+        /// <summary>
+        /// Gets what the parameter is on, as its dimensional constraint holds it, so that an application can list it and
+        /// highlight its entities: two points; the arc or circle of a radius or a diameter; the vertex and the two points of an
+        /// angle. Empty where it drives no constraint, its geometry erased.
+        /// </summary>
+        public IReadOnlyList<DxfConstraintReference> References { get; }
 
         /// <summary>Gets the vertex an angle is measured at; null of another parameter.</summary>
         public GeoPoint3? Vertex { get; }

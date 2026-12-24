@@ -5496,6 +5496,8 @@ namespace GeometryHelper.Dxf
         /// <summary>Takes the block out of its drawing, BLOCK, entities, ENDBLK and BLOCK_RECORD, as <see cref="Erase"/> does once nothing uses it.</summary>
         internal void Remove()
         {
+            // Its copy of a network goes first, so that no chain of dependencies runs through what is gone.
+            DxfBlockConstraints.Release(this);
             _file.RemoveBlock(_block);
 
             if (Item != null && Item.Type == "BLOCK_RECORD")

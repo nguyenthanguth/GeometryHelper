@@ -382,6 +382,7 @@ namespace GeometryHelper.Dxf
                 valueSet,
                 grips,
                 DxfBlockConstraints.Written(measure.Value),
+                sheet.References(parameter).AsReadOnly(),
                 angular ? measure.Vertex : (GeoPoint3?)null
             );
         }
@@ -757,7 +758,11 @@ namespace GeometryHelper.Dxf
                 );
                 DxfConstraintSheet.Ends(polyline, spot.Segment, out GeoPoint2 start, out GeoPoint2 end);
                 Guard.Argument(Length(start, end) > near, argument, "A segment of no length holds no constraint.");
-                spot.At = spot.Type == DxfConstraintReference.End ? end : start;
+                spot.At =
+                    spot.Type == DxfConstraintReference.End ? end
+                    : spot.Type == DxfConstraintReference.Middle
+                        ? new GeoPoint2((start.X + end.X) / 2, (start.Y + end.Y) / 2)
+                    : start;
                 spot.To = end;
 
                 if (!Straight(polyline, spot.Segment))
@@ -766,9 +771,18 @@ namespace GeometryHelper.Dxf
                     spot.Curved = true;
                     spot.Radius = curve.Radius;
 
-                    if (!spot.IsPoint)
+                    if (!spot.IsPoint || spot.Type == DxfConstraintReference.Centre)
                     {
                         spot.At = curve.Center;
+                    }
+                    else if (spot.Type == DxfConstraintReference.Middle)
+                    {
+                        // The middle of the curve: off the middle of the chord by the sagitta, to the right of a positive bulge.
+                        double bulge = polyline.GetBulgeAt(spot.Segment) / 2.0;
+                        spot.At = new GeoPoint2(
+                            spot.At.X + bulge * (end.Y - start.Y),
+                            spot.At.Y - bulge * (end.X - start.X)
+                        );
                     }
                 }
 

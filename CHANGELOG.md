@@ -14,6 +14,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A HATCH of a gradient copied into a new drawing of AutoCAD 2000, which has no gradient, is filled solid with the index of the gradient's first colour: it came as `ByLayer`.
 
+**NEW.** `DxfBlockConstraintParameter.References` lists what a constraint parameter is put on. `DxfConstraintReference.MiddleOf(polyline, index)` and `CentreOf(polyline, index)` put a constraint on the middle of a polyline segment and the centre of an arc segment.
+
+**FIXED.** A property set on many INSERTs of a dynamic block no longer reads every block of the drawing for each: 4 000 INSERTs set again took 26 s and take 2.2, 1 000 of a block held by 2D constraints took 12 s and take 3 to 4. A flip or a state of a block whose parameter holds 6.0000000001 where its constraint holds 6 no longer solves the constraints again.
+
+**FIXED.** A value that moves an arc the 2D constraints of a dynamic block leave free to slide or to change its radius is refused by name where AutoCAD 2021 draws another shape: a parameter to the centre of a half circle not held tangent to the sides beside it, set from 100 to 150, moved the half circle with nothing said, where AutoCAD draws an arc from (100, 0) to (150, 80.9). Of 2 500 values set on random outlines with an arc, 259 were drawn otherwise than AutoCAD draws them, and none is now.
+
+**FIXED.** An anonymous block of a dynamic block with 2D constraints that `Purge` or `Erase` takes out leaves the dependencies of the others in one whole chain: one beside it named one that was gone.
+
 **NEW.** `DxfDatabase.TransformAssociativeArrays` keeps associative arrays through a move, turn, scaling or mirroring as AutoCAD 2021 keeps them: called after `TransformBy`, it scales the spacings, the radius, the start offset and the source objects in place of the INSERT, keeps a path array tied to a path transformed with it, and lets go of one left behind. An array it cannot keep (scaled unevenly, or scaled while another INSERT draws its items) is not among the INSERTs it returns.
 
 **FIXED.** A path array of a drawing before R2013 whose path is erased no longer keeps a parameter naming the dependency that was removed.
