@@ -81,6 +81,10 @@ namespace GeometryHelper.Dwg
         private readonly Dictionary<ulong, DwgObject> _byHandle;
         private readonly DwgHandleSet _written;
         private readonly Dictionary<ulong, int[]> _viewportNumbers = new Dictionary<ulong, int[]>();
+        private readonly ConcurrentDictionary<string, DwgObject> _standardMaterials = new ConcurrentDictionary<
+            string,
+            DwgObject
+        >(StringComparer.Ordinal);
         private DwgDxfWriter _dxf;
         private readonly ProgressSteps _progress;
         private readonly CancellationToken _stop;
@@ -1448,6 +1452,14 @@ namespace GeometryHelper.Dwg
             return null;
         }
 
+        private DwgObject StandardMaterial(string name) =>
+            _objects.Find(o =>
+                o.Name == "MATERIAL"
+                && o.BodyIfAny?.Find(g => g.Code == 1) is DwgGroup named
+                && named.Value is byte[] bytes
+                && Same(bytes, name)
+            );
+
         private static bool Same(byte[] name, string text)
         {
             if (name.Length != text.Length)
@@ -1524,13 +1536,8 @@ namespace GeometryHelper.Dwg
             }
             else if (group.Value is DwgStandardMaterial standard)
             {
-                // The names of the materials are those of their dictionary; a file without the object names none.
-                DwgObject material = _objects.Find(o =>
-                    o.Name == "MATERIAL"
-                    && o.BodyIfAny?.Find(g => g.Code == 1) is DwgGroup named
-                    && named.Value is byte[] bytes
-                    && Same(bytes, standard.Name)
-                );
+                // A file without the object names none. Looked for once: the entities are written on several threads.
+                DwgObject material = _standardMaterials.GetOrAdd(standard.Name, StandardMaterial);
 
                 if (material != null)
                 {
