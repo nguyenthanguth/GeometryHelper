@@ -633,6 +633,210 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Contains(variable, Read(to, to.ModelSpace).Variables);
         }
 
+        // d2 = d1/2+Wide reads a length that comes and a user variable that does not: the value of Wide stands in its place,
+        // and what d2 reads by is the dependency on d1 alone.
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void CopyingWithoutOneOfTwoVariablesRead_LeavesNoEmptyHandleInItsReads(string version, bool dwg)
+        {
+            Fixture f = Drawing();
+            ReadingAlso(f, "Wide", "7");
+            var to = new DxfDatabase("AC1032");
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First, f.Second }, to.ModelSpace, null, out _);
+            DxfDatabase read = Reopened(to, dwg, version);
+
+            Assert.Equal(new[] { "d1:50", "d2:d1/2+7" }, Read(read, read.ModelSpace).Variables);
+            Assert.Equal(new[] { "d1 <-", "d2 <- d1" }, WhatTheyRead(read));
+        }
+
+        // The other of the two goes: what is left to read stood second in the list, after the place (90) of the first.
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void ErasingTheFirstOfTwoVariablesRead_LeavesTheSecondRead(string version, bool dwg)
+        {
+            Fixture f = Drawing();
+            ReadingAlso(f, "Wide", "7");
+
+            f.Length.Erase();
+            DxfDatabase read = Reopened(f.Db, dwg, version);
+
+            Assert.Equal(new[] { "Wide:7", "d2:50/2+Wide" }, Read(read, read.ModelSpace).Variables);
+            Assert.Equal(new[] { "d2 <- Wide", "Wide <-" }, WhatTheyRead(read));
+            Assert.Equal(new[] { "d2=50/2+Wide" }, Texts(read));
+        }
+
+        // A length of another plane has its group to itself: AutoCAD 2021 writes d2=50.0000 where it read a d1 that went.
+        [Fact]
+        public void ErasingALengthReadOnAnotherPlane_WritesItsValueInTheDimensionThere()
+        {
+            Fixture f = Drawing();
+            DxfDatabase db = f.Db;
+            DxfFile file = db.File;
+            DxfItem group = GroupOf(db, f.First);
+            var network = (DxfDBDictionary)db.ModelSpace.ExtensionDictionary.GetAt("ACAD_ASSOCNETWORK");
+            DxfItem list = network.GetAt("ACAD_ASSOCNETWORK").Item;
+
+            // The group taken apart in two: the lines with d2, and the first line with d1.
+            DxfItem other = Record(db, "ACDBASSOC2DCONSTRAINTGROUP", HandleOf(list));
+            string first = f.First.GetPersistentReactorIds().Last();
+            string length = f.Length.GetPersistentReactorIds().Last();
+
+            void Keep(DxfItem of, Func<string, bool> stays, Func<string, bool> goes)
+            {
+                DxfConstraintGraph graph = DxfConstraintGraph.Read(file.TailOf(group, 0));
+                graph.Cut(stays, true, goes);
+                Body(db, of, graph.Groups(HandleOf(of)).SkipWhile(g => g.Key != 100));
+            }
+
+            Keep(other, d => true, d => DxfDatabase.SameHandle(d, length));
+            Keep(group, d => DxfDatabase.SameHandle(d, first), null);
+
+            foreach (string handle in file.TailOf(other, 0).Where(g => g.TypeCode == 360).Select(g => g.Value.Trim()))
+            {
+                if (file.ObjectItem(handle) is DxfItem dependency && !DxfDatabase.SameHandle(handle, first))
+                {
+                    var groups = file.TailOf(dependency, 0)
+                        .Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value))
+                        .ToList();
+                    int owner = groups.FindIndex(g => g.Key == 330 && DxfDatabase.SameHandle(g.Value, HandleOf(group)));
+                    groups[owner] = new KeyValuePair<int, string>(330, HandleOf(other));
+                    file.ReplaceTail(dependency, 0, groups);
+                }
+            }
+
+            List<KeyValuePair<int, string>> actions = file.TailOf(list, 0)
+                .Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value))
+                .ToList();
+            int count = actions.FindIndex(g => g.Key == 100 && g.Value == "AcDbAssocNetwork") + 2;
+            actions[count] = new KeyValuePair<int, string>(90, "4");
+            actions[count + 1] = new KeyValuePair<int, string>(90, "4");
+            actions.Insert(
+                actions.FindLastIndex(g => g.Key == 360) + 1,
+                new KeyValuePair<int, string>(360, HandleOf(other))
+            );
+            file.ReplaceTail(list, 0, actions);
+
+            f.Length.Erase();
+            DxfDatabase read = Reopened(db, false, "AC1032");
+
+            Assert.Equal(new[] { "d2=25" }, Texts(read));
+        }
+
+        // The variables of model space, each with the names of those it reads. What it reads by stands last in its record:
+        // the count, then each dependency with its place, as AutoCAD 2021 writes d3 = d1+d2: 90=2 360=1FC 90=0 360=1FD 90=1.
+        private static List<string> WhatTheyRead(DxfDatabase db)
+        {
+            string Name(DxfItem variable) =>
+                db
+                    .File.TailOf(variable, 0)
+                    .SkipWhile(g => g.TypeCode != 100 || g.Value.Trim() != "AcDbAssocVariable")
+                    .First(g => g.TypeCode == 1)
+                    .Value.Trim();
+
+            var said = new List<string>();
+
+            foreach (DxfItem variable in Variables(db))
+            {
+                List<DxfTypedValue> tail = db.File.TailOf(variable, 0);
+                int at = tail.FindLastIndex(g => g.TypeCode == 290) + 1;
+                int count = int.Parse(tail[at].Value.Trim());
+                Assert.Equal(at + 1 + 2 * count, tail.Count);
+                string of = Name(variable) + " <-";
+
+                for (int i = 0; i < count; i++)
+                {
+                    Assert.Equal(360, tail[at + 1 + 2 * i].TypeCode);
+                    Assert.Equal(i.ToString(), tail[at + 2 + 2 * i].Value.Trim());
+                    DxfItem dependency = db.File.ObjectItem(tail[at + 1 + 2 * i].Value.Trim());
+                    Assert.NotNull(dependency);
+                    string on = db
+                        .File.TailOf(dependency, 0)
+                        .SkipWhile(g => g.TypeCode != 100)
+                        .First(g => g.TypeCode == 330)
+                        .Value.Trim();
+                    of += " " + Name(db.File.ObjectItem(on));
+                }
+
+                said.Add(of);
+            }
+
+            return said;
+        }
+
+        // The variables of the network of model space, in its order.
+        private static List<DxfItem> Variables(DxfDatabase db)
+        {
+            var network = (DxfDBDictionary)db.ModelSpace.ExtensionDictionary.GetAt("ACAD_ASSOCNETWORK");
+            return db
+                .File.TailOf(network.GetAt("ACAD_ASSOCNETWORK").Item, 0)
+                .Where(g => g.TypeCode == 360 && g.Value.Trim() != "0")
+                .Select(g => db.File.ObjectItem(g.Value.Trim()))
+                .Where(o => o.Type == "ACDBASSOCVARIABLE")
+                .ToList();
+        }
+
+        // d2 of the drawing made to read, beside d1, a user variable of the name and value given.
+        private static void ReadingAlso(Fixture f, string name, string value)
+        {
+            DxfDatabase db = f.Db;
+            DxfFile file = db.File;
+            var network = (DxfDBDictionary)db.ModelSpace.ExtensionDictionary.GetAt("ACAD_ASSOCNETWORK");
+            DxfItem list = network.GetAt("ACAD_ASSOCNETWORK").Item;
+            DxfItem half = Variables(db)[1];
+            DxfItem user = Record(db, "ACDBASSOCVARIABLE", HandleOf(list));
+            DxfItem read = Record(db, "ACDBASSOCVALUEDEPENDENCY", HandleOf(half));
+            var names = new Dictionary<string, string> { { "net", HandleOf(list) }, { "user", HandleOf(user) } };
+            Body(
+                db,
+                user,
+                Groups(
+                    "100=AcDbAssocAction 90=2 90=0 330={net} 360=0 90=4 90=0 90=0 90=0 90=0 90=0 90=0 "
+                        + "100=AcDbAssocVariable 90=2 1="
+                        + name
+                        + " 1="
+                        + value
+                        + " 1=AcDbCalc:1.0 1= 40="
+                        + value
+                        + " 290=0 290=0 90=0",
+                    names
+                )
+            );
+            Body(
+                db,
+                read,
+                Groups(
+                    "100=AcDbAssocDependency 90=2 90=0 290=1 290=0 290=1 290=1 90=0 330={user} 290=0 330=0 330=0 "
+                        + "360=0 90=2 100=AcDbAssocValueDependency 90=0 1= 40="
+                        + value,
+                    names
+                )
+            );
+            file.SetReactor(user, HandleOf(read), true);
+            List<KeyValuePair<int, string>> tail = file.TailOf(half, 0)
+                .Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value))
+                .ToList();
+            int last = tail.FindLastIndex(g => g.Key == 360);
+            tail[last - 1] = new KeyValuePair<int, string>(90, "2");
+            tail.Insert(last + 2, new KeyValuePair<int, string>(360, HandleOf(read)));
+            tail.Insert(last + 3, new KeyValuePair<int, string>(90, "1"));
+            int text = tail.FindLastIndex(g => g.Key == 1 && g.Value == "d1/2");
+            tail[text] = new KeyValuePair<int, string>(1, "d1/2+" + name);
+            file.ReplaceTail(half, 0, tail);
+            List<KeyValuePair<int, string>> actions = file.TailOf(list, 0)
+                .Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value))
+                .ToList();
+            int count = actions.FindIndex(g => g.Key == 100 && g.Value == "AcDbAssocNetwork") + 2;
+            actions[count] = new KeyValuePair<int, string>(90, "4");
+            actions[count + 1] = new KeyValuePair<int, string>(90, "4");
+            actions.Insert(
+                actions.FindLastIndex(g => g.Key == 360) + 1,
+                new KeyValuePair<int, string>(360, HandleOf(user))
+            );
+            file.ReplaceTail(list, 0, actions);
+            f.Half.DimensionText = "d2=d1/2+" + name;
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
@@ -739,6 +943,237 @@ namespace GeometryHelper.UnitTest.Dxf
                 "Groups of 2D constraints of the DWG that are not read are left out of the DXF: 1.",
                 to.Save(new MemoryStream(), "AC1032").Single(said => said.Contains("2D constraints"))
             );
+        }
+
+        // Erased here, the group is cut as AutoCAD 2021 cuts it at ERASE: a constraint goes with what it ties, a geometry
+        // with no constraint left goes too, and so do the variable and the dimension of a length that went.
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void ErasingOneLine_CutsTheGroupToWhatStays(string version, bool dwg)
+        {
+            Fixture f = Drawing();
+
+            f.Second.Erase();
+            DxfDatabase read = Reopened(f.Db, dwg, version);
+            Held held = Read(read, read.ModelSpace);
+
+            Assert.Equal(new[] { 8 }, held.Nodes);
+            Assert.Equal(Lines(read), Assert.Single(held.Geometry));
+            Assert.Equal(new[] { "d1:50" }, held.Variables);
+            Assert.Equal(new[] { "d1=50.0000" }, Texts(read));
+        }
+
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void ErasingAConstraintDimension_TakesItsLengthAlone_AndWritesItsValueWhereItWasRead(
+            string version,
+            bool dwg
+        )
+        {
+            Fixture f = Drawing();
+
+            f.Length.Erase();
+            DxfDatabase read = Reopened(f.Db, dwg, version);
+            Held held = Read(read, read.ModelSpace);
+
+            Assert.Equal(2, Assert.Single(held.Geometry).Count);
+            Assert.Equal(new[] { 14 }, held.Nodes);
+            Assert.Equal(new[] { "d2:" }, held.Variables);
+            Assert.Equal(new[] { "d2=25" }, Texts(read));
+        }
+
+        [Fact]
+        public void ErasingTheLineTheOthersAreTiedTo_LeavesNoGroupAndNoLength()
+        {
+            Fixture f = Drawing();
+
+            f.First.Erase();
+            DxfDatabase read = Reopened(f.Db, true, "AC1032");
+
+            Assert.Empty(Read(read, read.ModelSpace).Geometry);
+            Assert.Empty(Read(read, read.ModelSpace).Variables);
+            Assert.Empty(Texts(read));
+        }
+
+        // A dynamic block: lines a (level, an aligned length on it) and b parallel to it, line c level alone, and a
+        // rectangle of level and upright sides with a width on its first side.
+        private static DxfBlockTableRecord Dynamic(DxfDatabase db)
+        {
+            var block = new DxfBlockTableRecord { Name = "E" };
+            db.BlockTable.Add(block);
+            var a = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            var b = new DxfLine(new GeoPoint3(0, 30, 0), new GeoPoint3(100, 30, 0));
+            var c = new DxfLine(new GeoPoint3(0, 60, 0), new GeoPoint3(80, 60, 0));
+            var p = new DxfPolyline { Closed = true };
+            p.AddVertexAt(0, new GeoPoint2(200, 0), 0, 0, 0);
+            p.AddVertexAt(1, new GeoPoint2(300, 0), 0, 0, 0);
+            p.AddVertexAt(2, new GeoPoint2(300, 50), 0, 0, 0);
+            p.AddVertexAt(3, new GeoPoint2(200, 50), 0, 0, 0);
+
+            foreach (DxfEntity entity in new DxfEntity[] { a, b, c, p })
+            {
+                block.AppendEntity(entity);
+            }
+
+            void Constrain(DxfGeometricConstraintType type, params DxfConstraintReference[] on) =>
+                block.AddGeometricConstraint(type, on);
+
+            Constrain(DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Object(a));
+            Constrain(
+                DxfGeometricConstraintType.Parallel,
+                DxfConstraintReference.Object(a),
+                DxfConstraintReference.Object(b)
+            );
+            Constrain(DxfGeometricConstraintType.Horizontal, DxfConstraintReference.Object(c));
+
+            for (int side = 0; side < 4; side++)
+            {
+                Constrain(
+                    side % 2 == 0 ? DxfGeometricConstraintType.Horizontal : DxfGeometricConstraintType.Vertical,
+                    DxfConstraintReference.Segment(p, side)
+                );
+            }
+
+            block.AddHorizontalConstraintParameter(
+                "Width",
+                string.Empty,
+                DxfConstraintReference.Vertex(p, 0),
+                DxfConstraintReference.Vertex(p, 1),
+                -20
+            );
+            block.AddAlignedConstraintParameter(
+                "Long",
+                string.Empty,
+                DxfConstraintReference.StartOf(a),
+                DxfConstraintReference.EndOf(a),
+                15
+            );
+            db.ModelSpace.AppendEntity(new DxfBlockReference(new GeoPoint3(0, 0, 0), block));
+            return block;
+        }
+
+        // A three point angle and a level of two points stand on lines put through their points, which nothing names: without
+        // them AutoCAD 2021's AUDIT counts an error for each constraint, 12 in its own sample of a hexagonal bolt.
+        [Theory]
+        [InlineData(4, 2)]
+        [InlineData(3, 1)]
+        [InlineData(0, 1)]
+        public void ErasingAnotherLine_KeepsTheHelperLinesOfWhatStays(int erased, int left)
+        {
+            var db = new DxfDatabase("AC1032");
+            var block = new DxfBlockTableRecord { Name = "E" };
+            db.BlockTable.Add(block);
+            var lines = new[]
+            {
+                new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0)),
+                new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(70, 70, 0)),
+                new DxfLine(new GeoPoint3(200, 0, 0), new GeoPoint3(240, 10, 0)),
+                new DxfLine(new GeoPoint3(300, 10, 0), new GeoPoint3(340, 40, 0)),
+                new DxfLine(new GeoPoint3(0, 100, 0), new GeoPoint3(80, 100, 0)),
+            };
+
+            foreach (DxfLine line in lines)
+            {
+                block.AppendEntity(line);
+            }
+
+            block.AddAngularConstraintParameter(
+                "A",
+                string.Empty,
+                DxfConstraintReference.StartOf(lines[0]),
+                DxfConstraintReference.EndOf(lines[0]),
+                DxfConstraintReference.EndOf(lines[1]),
+                50
+            );
+            block.AddGeometricConstraint(
+                DxfGeometricConstraintType.Horizontal,
+                DxfConstraintReference.EndOf(lines[2]),
+                DxfConstraintReference.StartOf(lines[3])
+            );
+            block.AddGeometricConstraint(
+                DxfGeometricConstraintType.Horizontal,
+                DxfConstraintReference.Object(lines[4])
+            );
+            int Helpers(DxfDatabase of) =>
+                of.ToText().Split('\n').Count(l => l.Trim() == "AcConstrained2PointsConstructionLine");
+            Assert.Equal(2, Helpers(db));
+
+            lines[erased].Erase();
+
+            Assert.Equal(left, Helpers(Reopened(db, true, "AC1032")));
+        }
+
+        // What the group of the block holds, as letters: the entities by their order in the block.
+        private static string Tied(DxfDatabase db)
+        {
+            DxfBlockTableRecord block = db.BlockTable["E"];
+            List<string> handles = block.ToList().Select(e => e.Handle).ToList();
+            Held held = Read(db, block);
+            IEnumerable<string> on = held
+                .Geometry.SelectMany(g => g)
+                .Select(h => handles.IndexOf(h) < 0 ? "?" : handles.IndexOf(h).ToString())
+                .OrderBy(x => x, StringComparer.Ordinal);
+            return string.Join("", on) + " " + string.Join(",", held.Variables);
+        }
+
+        public static IEnumerable<object[]> Erasures()
+        {
+            // The entity erased, and what AutoCAD 2021 leaves of the group on the same block read from a DXF.
+            // A DWG before R2010 holds no dynamic block.
+            foreach (object[] save in Saves().Where(s => !(bool)s[1] || (string)s[0] is "AC1024" or "AC1032"))
+            {
+                yield return new[] { save[0], save[1], 0, "12222 Width:100" };
+                yield return new[] { save[0], save[1], 1, "012222 Long:100,Width:100" };
+                yield return new[] { save[0], save[1], 2, "012222 Long:100,Width:100" };
+                yield return new[] { save[0], save[1], 3, "012 Long:100" };
+            }
+        }
+
+        [Theory]
+        [MemberData(nameof(Erasures))]
+        public void ErasingInADynamicBlock_CutsTheGroup(string version, bool dwg, int erased, string left)
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Dynamic(db);
+
+            block.ToList()[erased].Erase();
+            DxfDatabase read = Reopened(db, dwg, version);
+
+            Assert.Equal(left, Tied(read));
+            Assert.Equal(
+                new[] { "Long", "Width" },
+                read.ModelSpace.OfType<DxfBlockReference>()
+                    .Single()
+                    .DynamicBlockReferencePropertyCollection.Select(p => p.PropertyName)
+                    .Where(n => n == "Long" || n == "Width")
+                    .OrderBy(n => n, StringComparer.Ordinal)
+            );
+            // The parameters stay, as AutoCAD 2021 keeps them.
+            string[] lines = read.ToText().Split('\n').Select(l => l.Trim()).ToArray();
+            Assert.Equal(
+                new[] { "BLOCKALIGNEDCONSTRAINTPARAMETER", "BLOCKHORIZONTALCONSTRAINTPARAMETER" },
+                Enumerable
+                    .Range(1, lines.Length - 1)
+                    .Where(i =>
+                        lines[i - 1] == "0" && lines[i].EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal)
+                    )
+                    .Select(i => lines[i])
+                    .OrderBy(l => l, StringComparer.Ordinal)
+            );
+        }
+
+        [Theory]
+        [MemberData(nameof(Saves))]
+        public void RemovingAVertexOfAConstrainedPolyline_TakesTheSegmentsThatWent(string version, bool dwg)
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Dynamic(db);
+
+            // The two sides at the first vertex go, and the width with the first side.
+            ((DxfPolyline)block.ToList()[3]).RemoveVertexAt(0);
+            DxfDatabase read = Reopened(db, dwg, version);
+
+            Assert.Equal("01233 Long:100", Tied(read));
         }
 
         [Fact]

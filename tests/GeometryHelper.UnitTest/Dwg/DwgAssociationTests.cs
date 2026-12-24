@@ -683,7 +683,29 @@ namespace GeometryHelper.UnitTest.Dwg
             // A file of R2007 has no identifier of a vertex in a LWPOLYLINE: AutoCAD 2007 keeps them in an extended record, and
             // AUDIT of 2021 finds an error in each group whose polylines have none (34 in the 5 groups of a sample drawing
             // written from R2018, 0 with the groups left out).
-            DwgDrawing drawing = DwgDrawing.Parse(Drawing(Group, out _), null);
+            string text = Drawing(
+                dictionary =>
+                    Group(dictionary)
+                    + Object(
+                        "ACDBASSOCGEOMDEPENDENCY",
+                        "F304",
+                        "F301",
+                        "100=AcDbAssocDependency|90=2|90=0|290=1|290=1|290=1|290=1|90=0|330=F3F1|290=0|330=0|330=0|360=0|90=2"
+                            + "|100=AcDbAssocGeomDependency|90=0|290=1|1=AcDbAssocSingleEdgePersSubentId|290=0"
+                    ),
+                out _
+            );
+            int at = text.IndexOf(
+                "  0\nENDSEC",
+                text.IndexOf("  2\nENTITIES", StringComparison.Ordinal),
+                StringComparison.Ordinal
+            );
+            text = text.Insert(
+                at,
+                "  0\nLWPOLYLINE\n  5\nF3F1\n100\nAcDbEntity\n  8\n0\n100\nAcDbPolyline\n 90\n2\n 70\n0\n"
+                    + " 10\n0.0\n 20\n0.0\n 91\n3\n 10\n100.0\n 20\n0.0\n 91\n1\n"
+            );
+            DwgDrawing drawing = DwgDrawing.Parse(text, null);
             DwgFileWriter.Write(drawing, "AC1021", out DwgFileWriter writer);
 
             Assert.Contains("ACDBASSOC2DCONSTRAINTGROUP", writer.LeftOut.Keys);

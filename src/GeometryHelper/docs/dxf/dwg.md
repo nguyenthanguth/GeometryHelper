@@ -1018,7 +1018,7 @@ as the DXF it was written from, and so has the DXF of each table of fields and l
 A dynamic block a drawing of R2000 to R2007 holds under an anonymous name is read under its true name, and written under
 the anonymous one again, as [dynamic blocks](dynamic-blocks.md#drawings-saved-before-r2010) says.
 
-The data of a dynamic block is written, from AutoCAD 2007, from the groups of its DXF in the layouts of the reader: an
+The data of a dynamic block is written from the groups of its DXF in the layouts of the reader, in every version: an
 expression that holds a real or a short keeps it, one of another kind is written with no value, which AutoCAD works out
 again; the purge preventer names the block that owns the dictionary it stands in; the unset value of a grip location, which
 DXF gives as `1.797693134862314E+99`, is written as the largest real, which is what AutoCAD keeps (the number the text

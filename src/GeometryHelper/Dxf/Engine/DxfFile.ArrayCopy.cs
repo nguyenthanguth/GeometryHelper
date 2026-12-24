@@ -20,9 +20,10 @@ namespace GeometryHelper.Dxf
         /// blocks it draws by list the dependencies among their reactors. A dependency on what was not copied, as the path of
         /// a path array copied alone, is left out, and the action keeps the curve it holds, so that the array stands where it
         /// is and is still edited as an array. <paramref name="from"/> are the entities copied, those of the blocks brought
-        /// among them, and <paramref name="to"/> their copies. Nothing within one drawing. A drawing that cannot hold the
-        /// association (R12), or that keeps the network of a DWG unread, takes a static copy and says so
-        /// (<see cref="DxfDatabase.CopyWarnings"/>).
+        /// among them, and <paramref name="to"/> their copies. Nothing within one drawing. A drawing that keeps the network of
+        /// a DWG unread takes the arrays too: the network made here and that one are one when the DWG is written. A drawing
+        /// that cannot hold the association (R12), and an array whose own records a DWG did not give, take a static copy and
+        /// say so (<see cref="DxfDatabase.CopyWarnings"/>).
         /// </summary>
         internal void CopyArrays(DxfFile origin, IReadOnlyList<DxfItem> from, IReadOnlyList<DxfItem> to)
         {
@@ -121,18 +122,11 @@ namespace GeometryHelper.Dxf
 
             string moved = MovesCopies ? Database.ModelSpace.Handle : null;
             var networks = new Dictionary<DxfItem, Additions>();
-            HashSet<ulong> kept = Unread("ACDBASSOCNETWORK", raw => raw.Owner);
             int copied = 0;
 
             foreach (KeyValuePair<DxfItem, int> found in actions)
             {
                 DxfItem insert = to[found.Value];
-
-                if (kept != null && HasUnreadNetwork(Database.BlockTable.ByHandle(OwnerOf(insert)), kept))
-                {
-                    Losses?.BesideUnread();
-                    continue;
-                }
 
                 bool alone = moved != null && OwnerOf(insert) == moved;
                 CopyArray(read, found.Key, insert, alone, networks, entities, records, holders, copies);
@@ -171,22 +165,6 @@ namespace GeometryHelper.Dxf
             }
 
             return found;
-        }
-
-        // Whether a network an array copied into the block would be listed by is among those not read (their owners given), as
-        // where the drawing has associative surfaces: a second of its name would take its place, and its records be lost.
-        private bool HasUnreadNetwork(DxfBlockTableRecord block, HashSet<ulong> owners)
-        {
-            DxfDBObject own = DxfDynamicProperties.Entry(block?.ExtensionDictionary, AssocNetworkEntry);
-
-            if (DxfDynamicProperties.Entry(own as DxfDBDictionary, AssocNetworkEntry) != null)
-            {
-                return false;
-            }
-
-            DxfDBObject top = DxfDynamicProperties.Entry(Database.NamedObjectsDictionary, AssocNetworkEntry);
-            return (own != null && TryHex(own.Handle, out ulong held) && owners.Contains(held))
-                || (top != null && TryHex(top.Handle, out ulong shared) && owners.Contains(shared));
         }
 
         // Whether a block may be the items of an array: an anonymous one that draws INSERTs and nothing else, which a dynamic

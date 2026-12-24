@@ -98,10 +98,10 @@ the extended data of its BLOCK_RECORD, and gives the name back on opening. `Open
 DWG: the record, its BLOCK and every INSERT of it take the true name, so the block is dynamic and its INSERTs know their
 block and values. A true name another block has is given a number after it (`GH_PANEL$0$`), as AutoCAD gives one; an
 empty name, one starting with `*`, and a block without its evaluation graph are left as they are. `Save` to a version
-before R2010 writes the anonymous name and the true name again. A DWG of R2000 or R2004 is written without the evaluation
-graph of a block that has 2D constraints or constraint parameters ([tables and constraints](dynamic-tables.md)); such a
-block keeps its true name there, as a block that is not dynamic. Inserting or cloning a dynamic block into a drawing
-older than R2010 still gives a copy that is not dynamic.
+before R2010 writes the anonymous name and the true name again. A block with 2D constraints or constraint parameters
+([tables and constraints](dynamic-tables.md)) stays dynamic in each of these versions: a length of 100 set to 150 in
+AutoCAD 2021 on a DWG of R2000 or R2004 saved here draws what it draws on AutoCAD's own R2000 file. Inserting or cloning a
+dynamic block into a drawing older than R2010 still gives a copy that is not dynamic.
 
 ## Reading the properties of an INSERT
 
