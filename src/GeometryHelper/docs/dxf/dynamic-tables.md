@@ -176,9 +176,16 @@ at (120, 40), its centre level with the end of a line from (0, 0) to (30, 40), g
 not to (120, 80), as AutoCAD 2021 drew it, and so do a line the end lies on, a line collinear with one that moves and a
 circle tangent to it. Where a distance alone ties the circle, or the end moves along the level, AutoCAD carried it in some
 blocks and left it in others, and the library refuses the value unless the moving point is the end of a line that is
-stretched along the level, where AutoCAD left it each time. Blocks constrained in part may still come out otherwise than
-AutoCAD draws them: of 1,136 values set on random blocks with levels between points, fixed objects and polyline arcs, 345
-came out as AutoCAD's, 745 were refused and 46 were drawn otherwise. Constrain the shape whole.
+stretched along the level, where AutoCAD left it each time. What goes along the way for itself is not carried: a side of
+AutoCAD's Hex Head Bolt grows at both ends past the points held on it, and the two halves of a flange of its WF Beam,
+held in one line, each go with their side of a thicker web, their fillets keeping their radius. Blocks constrained in part
+may still come out otherwise than AutoCAD draws them: of 1,288 values set on random blocks with levels between points,
+fixed objects and polyline arcs, 497 came out as AutoCAD's, 746 were refused and 45 were drawn otherwise. Constrain the
+shape whole.
+
+A block may stand far from its base point, as features of 0.05 at (18 867, 35 248): where its middle is more than 1000 and
+more than four times its own size off, the library solves it about that middle. On fillets, slots and loops of lines at
+(35 000, 17 500), 104 of 144 values came out as AutoCAD's and 4 otherwise, where 80 did and 21 did not before.
 
 ```csharp
 {

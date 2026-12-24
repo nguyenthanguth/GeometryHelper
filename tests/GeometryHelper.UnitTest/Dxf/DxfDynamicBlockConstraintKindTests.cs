@@ -896,5 +896,261 @@ namespace GeometryHelper.UnitTest.Dxf
                 )
             );
         }
+
+        private static DxfArc Arc(DxfBlockTableRecord block, double x, double y, double from, double to)
+        {
+            var arc = new DxfArc(new GeoPoint3(x, y, 0), 1, from * Math.PI / 180, to * Math.PI / 180);
+            block.AppendEntity(arc);
+            return arc;
+        }
+
+        private static void Join(DxfBlockTableRecord block, DxfConstraintReference a, DxfConstraintReference b) =>
+            Put(block, DxfGeometricConstraintType.Coincident, a, b);
+
+        private static void Touch(DxfBlockTableRecord block, DxfEntity a, DxfEntity b) =>
+            Put(
+                block,
+                DxfGeometricConstraintType.Tangent,
+                DxfConstraintReference.Object(a),
+                DxfConstraintReference.Object(b)
+            );
+
+        private static void Level(DxfBlockTableRecord block, DxfEntity line, bool upright = false) =>
+            Put(
+                block,
+                upright ? DxfGeometricConstraintType.Vertical : DxfGeometricConstraintType.Horizontal,
+                DxfConstraintReference.Object(line)
+            );
+
+        private static void Height(
+            DxfBlockTableRecord block,
+            string name,
+            DxfConstraintReference from,
+            DxfConstraintReference to,
+            string expression = null
+        ) => Say(block, block.AddVerticalConstraintParameter(name, string.Empty, from, to, -20), expression);
+
+        private static void Width(
+            DxfBlockTableRecord block,
+            string name,
+            DxfConstraintReference from,
+            DxfConstraintReference to,
+            string expression = null
+        ) => Say(block, block.AddHorizontalConstraintParameter(name, string.Empty, from, to, -20), expression);
+
+        private static void Say(DxfBlockTableRecord block, DxfBlockConstraintParameter parameter, string expression)
+        {
+            if (expression != null)
+            {
+                block.SetConstraintParameter(
+                    parameter,
+                    parameter.Name,
+                    parameter.Description,
+                    expression,
+                    parameter.ValueSet,
+                    parameter.Grips
+                );
+            }
+        }
+
+        /// <summary>
+        /// The head of a bolt seen from its side: a side held upright between two fillets, its length said by nothing but the
+        /// two edges, and two lines that start on it. AutoCAD 2021 drew the side grown at both ends about those points, as in
+        /// its Hex Head Bolt.
+        /// </summary>
+        [Theory]
+        [InlineData(20, 19, 20, 9)]
+        [InlineData(5, 4, 5, 2.25)]
+        public void A_side_that_grows_past_the_points_on_it_leaves_them_where_they_are_said(
+            double value,
+            double side,
+            double edge,
+            double on
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            DxfLine axis = Line(block, -5, 0, 15, 0);
+            Fix(block, DxfConstraintReference.Object(axis));
+            DxfLine upright = Line(block, 0, 9, 0, -9);
+            Level(block, upright, true);
+            DxfArc top = Arc(block, 1, 9, 90, 180);
+            DxfLine over = Line(block, 1, 10, 6, 10);
+            DxfArc bottom = Arc(block, 1, -9, 180, 270);
+            DxfLine under = Line(block, 1, -10, 6, -10);
+            Level(block, over);
+            Level(block, under);
+            Join(block, DxfConstraintReference.StartOf(upright), DxfConstraintReference.EndOf(top));
+            Join(block, DxfConstraintReference.StartOf(top), DxfConstraintReference.StartOf(over));
+            Join(block, DxfConstraintReference.EndOf(upright), DxfConstraintReference.StartOf(bottom));
+            Join(block, DxfConstraintReference.EndOf(bottom), DxfConstraintReference.StartOf(under));
+            Touch(block, upright, top);
+            Touch(block, over, top);
+            Touch(block, upright, bottom);
+            Touch(block, under, bottom);
+            Height(block, "T", DxfConstraintReference.StartOf(axis), DxfConstraintReference.StartOf(over));
+            Height(block, "B", DxfConstraintReference.StartOf(axis), DxfConstraintReference.StartOf(under), "T");
+
+            foreach (double y in new[] { 4.5, -4.5 })
+            {
+                DxfLine line = Line(block, 0, y, 6, y);
+                Level(block, line);
+                Join(block, DxfConstraintReference.StartOf(line), DxfConstraintReference.Object(upright));
+                Height(
+                    block,
+                    y > 0 ? "C" : "D",
+                    DxfConstraintReference.StartOf(axis),
+                    DxfConstraintReference.StartOf(line),
+                    "T*0.45"
+                );
+            }
+
+            db = Reopen(db, false);
+
+            Assert.Equal(
+                FormattableString.Invariant(
+                    $"L -5,0 15,0; L 0,{side} 0,-{side}; A 1,{side} r1 1,{edge} 0,{side}; L 1,{edge} 6,{edge}; A 1,-{side} r1 0,-{side} 1,-{edge}; L 1,-{edge} 6,-{edge}; L 0,{on} 6,{on}; L 0,-{on} 6,-{on}"
+                ),
+                Set(db, ("T", value))
+            );
+        }
+
+        /// <summary>
+        /// A web between two flanges, each half of the upper one in one line with the other: a new height and a thicker web at
+        /// once, as AutoCAD 2021 sets a row of its WF Beam's table. The fillets keep their radius, their centres move, and the
+        /// ends of the flange stay where they are said.
+        /// </summary>
+        [Theory]
+        [InlineData(
+            6,
+            3,
+            "L -5,0 5,0; L -1,1 -1,5; L 1,1 1,5; A 2,5 r1 2,6 1,5; A -2,5 r1 -1,5 -2,6; L 2,6 8,6; L -2,6 -8,6"
+        )]
+        [InlineData(
+            4.5,
+            3,
+            "L -5,0 5,0; L -2.5,1 -2.5,3.5; L 2.5,1 2.5,3.5; A 3.5,3.5 r1 3.5,4.5 2.5,3.5; "
+                + "A -3.5,3.5 r1 -2.5,3.5 -3.5,4.5; L 3.5,4.5 8,4.5; L -3.5,4.5 -8,4.5"
+        )]
+        [InlineData(
+            5.5,
+            4,
+            "L -5,0 5,0; L -1.5,1 -1.5,4.5; L 1.5,1 1.5,4.5; A 2.5,4.5 r1 2.5,5.5 1.5,4.5; "
+                + "A -2.5,4.5 r1 -1.5,4.5 -2.5,5.5; L 2.5,5.5 9,5.5; L -2.5,5.5 -9,5.5"
+        )]
+        public void Halves_of_a_flange_in_one_line_each_go_with_their_side_of_the_web(
+            double height,
+            double flange,
+            string placed
+        )
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            DxfLine axis = Line(block, -5, 0, 5, 0);
+            Fix(block, DxfConstraintReference.Object(axis));
+            DxfLine left = Line(block, -2, 1, -2, 4);
+            DxfLine right = Line(block, 2, 1, 2, 4);
+            Level(block, left, true);
+            Level(block, right, true);
+            DxfArc inRight = Arc(block, 3, 4, 90, 180);
+            DxfArc inLeft = Arc(block, -3, 4, 0, 90);
+            DxfLine a = Line(block, 3, 5, 8, 5);
+            DxfLine c = Line(block, -3, 5, -8, 5);
+            Level(block, a);
+            Put(
+                block,
+                DxfGeometricConstraintType.Collinear,
+                DxfConstraintReference.Object(a),
+                DxfConstraintReference.Object(c)
+            );
+            Join(block, DxfConstraintReference.EndOf(right), DxfConstraintReference.EndOf(inRight));
+            Join(block, DxfConstraintReference.StartOf(a), DxfConstraintReference.StartOf(inRight));
+            Join(block, DxfConstraintReference.EndOf(left), DxfConstraintReference.StartOf(inLeft));
+            Join(block, DxfConstraintReference.StartOf(c), DxfConstraintReference.EndOf(inLeft));
+            Touch(block, right, inRight);
+            Touch(block, a, inRight);
+            Touch(block, left, inLeft);
+            Touch(block, c, inLeft);
+            DxfConstraintReference from = DxfConstraintReference.StartOf(axis);
+            DxfConstraintReference other = DxfConstraintReference.EndOf(axis);
+            Height(block, "H", from, DxfConstraintReference.StartOf(a));
+            Width(block, "W", from, DxfConstraintReference.StartOf(left), "H-2");
+            Width(block, "V", other, DxfConstraintReference.StartOf(right), "H-2");
+            Width(block, "F", from, DxfConstraintReference.EndOf(c));
+            Width(block, "G", other, DxfConstraintReference.EndOf(a), "F");
+            Height(block, "Y", from, DxfConstraintReference.StartOf(left));
+            Height(block, "Z", other, DxfConstraintReference.StartOf(right));
+            db = Reopen(db, false);
+
+            Assert.Equal(placed, Set(db, ("H", height), ("F", flange)));
+        }
+
+        /// <summary>
+        /// A rounded slot turned 0.7 rad, its four sides tangent to one another, one corner and the side from it fixed: its
+        /// points and bulges after a new radius, about the point it is drawn at.
+        /// </summary>
+        private static double[] Slot(double u, double v, double scale, double radius)
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db);
+            double c = Math.Cos(0.7),
+                s = Math.Sin(0.7);
+            double[] corners = { 0, 0, 100, 0, 100, 60, 0, 60 };
+            var vertices = new List<double>();
+
+            for (int i = 0; i < 4; i++)
+            {
+                double x = corners[2 * i] * scale,
+                    y = corners[2 * i + 1] * scale;
+                vertices.AddRange(new[] { u + x * c - y * s, v + x * s + y * c, i % 2 == 1 ? 1.0 : 0.0 });
+            }
+
+            DxfPolyline p = Polyline(block, true, vertices.ToArray());
+
+            for (int i = 0; i < 4; i++)
+            {
+                Put(
+                    block,
+                    DxfGeometricConstraintType.Tangent,
+                    DxfConstraintReference.Segment(p, i),
+                    DxfConstraintReference.Segment(p, (i + 1) % 4)
+                );
+            }
+
+            Put(
+                block,
+                DxfGeometricConstraintType.Equal,
+                DxfConstraintReference.Segment(p, 1),
+                DxfConstraintReference.Segment(p, 3)
+            );
+            Fix(block, DxfConstraintReference.Vertex(p, 0));
+            Fix(block, DxfConstraintReference.Segment(p, 0));
+            block.AddRadialConstraintParameter("R", string.Empty, DxfConstraintReference.Segment(p, 1), 5 * scale);
+            var reference = new DxfBlockReference(new GeoPoint3(0, 0, 0), block);
+            db.ModelSpace.AppendEntity(reference);
+            reference.DynamicBlockReferencePropertyCollection.Single(q => q.PropertyName == "R").Value = radius * scale;
+            DxfPolyline set = reference.BlockTableRecord.OfType<DxfPolyline>().Single(q => q.Visible);
+            return Enumerable
+                .Range(0, 4)
+                .SelectMany(i => new[] { set.GetPoint2dAt(i).X - u, set.GetPoint2dAt(i).Y - v, set.GetBulgeAt(i) })
+                .ToArray();
+        }
+
+        /// <summary>
+        /// Features small against the coordinates, as in a folding door drawn at (18 867, 35 248) from its base point: solved
+        /// about the block's own middle, not about its base point. AutoCAD 2021 drew each as at the base point; solved about the
+        /// base point the corners were 2E-5 off and the half circles bulged 1.000000365.
+        /// </summary>
+        [Theory]
+        [InlineData(35000, 17500, 1.0)]
+        [InlineData(18867, 35248, 0.001)]
+        [InlineData(-250000, 80000, 1.0)]
+        public void A_block_drawn_far_from_its_base_point_is_solved_as_one_drawn_at_it(double u, double v, double scale)
+        {
+            double[] near = Slot(0, 0, scale, 24);
+            double[] far = Slot(u, v, scale, 24);
+
+            Assert.All(Enumerable.Range(0, near.Length), i => Assert.Equal(near[i], far[i], 8));
+        }
     }
 }
