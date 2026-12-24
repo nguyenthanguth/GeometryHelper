@@ -63,7 +63,8 @@ A block turned by exactly 90, 180 or 270 degrees stands where AutoCAD 2021 puts 
 width and height (0 and minus the width at 90).
 
 The block is drawn as AutoCAD 2021 draws it (measured with `RecomputeTableBlock(true)`). Every part is on the table's layer,
-the lines by block in colour, lineweight and linetype, the texts of the table's lineweight. An edge that is not drawn is a LINE
+transparent by block, the lines by block in colour, lineweight and linetype, the texts and the blocks of the table's linetype
+and lineweight, the fills of its linetype. An edge that is not drawn is a LINE
 all the same, on the layer Defpoints (made where the drawing has none), colour 8 and lineweight 0, and the block ends in a LINE of
 no length there, at the table's point. Words of a turned cell are turned with it and wrapped to the height of the cell less its
 margins. A cell of a field that holds no text of its own shows what the field last showed, "----" where AutoCAD could not work it
@@ -90,7 +91,9 @@ BYBLOCK, BYLAYER, lineweight -2 or drawn, here or before the drawing was saved a
 A table read from a DWG, or from a DXF of AutoCAD's, gives its cells the lines of their rows as their own, a colour and a
 lineweight both. The setters of the lines of the rows of a kind (`SetGridColor(color, borders, rows)` and the two beside it)
 write the table's own groups, and give each such edge of a cell of those rows that still has what the line had the new one, as
-AutoCAD 2021 does. A cell's edge that has another value stays, and so does one a setter of one cell gave a single property,
+AutoCAD 2021 does, where at least half the cells along that line give one: a colour and a lineweight set on one cell alone stay,
+though they are those of its rows. The top line of a kind of row is also the bottom of the row above it, and the edges between two
+columns follow the line inside down the rows, not the outer left and right ones. A cell's edge that has another value stays, and so does one a setter of one cell gave a single property,
 the value of its rows though it has: AutoCAD 2021 kept the blue bottom of a cell set on blue rows when the rows were then set
 yellow.
 

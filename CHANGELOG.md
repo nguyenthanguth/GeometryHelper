@@ -10,7 +10,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A table mirrored to run from bottom to top and saved as a DWG of R2010 or later from a drawing that keeps the table's content runs from the bottom there: it opened running from the top.
 
-**CHANGED.** `DxfTable.SetGridColor(color, borders, rows)` and the lineweight and showing setters beside it change the cells too, as AutoCAD 2021's own do: on a table read from a DWG, or from a DXF of AutoCAD's, an edge of a cell that has the line of its rows is given the new one, and a line a cell has of its own stays. Of 24 tables changed one way each, saved as a DWG of R2010 or later, none draws otherwise in AutoCAD 2021 than after its own change (4 before).
+**CHANGED.** `DxfTable.SetGridColor(color, borders, rows)` and the lineweight and showing setters beside it change the cells too, as AutoCAD 2021's own do: on a table read from a DWG, or from a DXF of AutoCAD's, an edge of a cell that has the line of its rows is given the new one, where at least half the cells along that line give one so, and a line a cell has of its own stays. The lines down inside the rows follow the line inside, not the outer left and right ones. Of 24 tables changed one way each, saved as a DWG of R2010 or later, none draws otherwise in AutoCAD 2021 than after its own change (4 before).
 
 **FIXED.** A line of a table set in a way a DWG did not show, through a DXF or not: the lines of the rows of a kind (`SetGridColor(color, borders, rows)` and the lineweight and showing setters beside it) on a table that keeps its content, and a cell's line set back to BYBLOCK, lineweight -2 or drawn over a row's or a table style's that is not, a line of a covered cell of a merge, and a line its two cells give differently.
 
@@ -150,6 +150,16 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 **FIXED.** Erasing a block properties table from a dynamic block takes it off the reactors of the parameters and attribute definitions of its columns.
 
 **FIXED.** A table of a DWG edited here keeps its words and fields when AutoCAD 2021 draws it anew. Drawing the table's block again erased the MTEXT that held a cell's field (a cover sheet of 33 words was left with 3), and a DWG was saved with the content AutoCAD keeps for the table as it was read, stale after an edit. A cell's looks copied by `InsertRowsAndInherit` no longer move the words after it by a cell in an R2000 to R2018 DWG.
+
+**FIXED.** The lines a table gives its rows of a kind are read from a DWG of AutoCAD's as AutoCAD 2021 draws them: of 26 tables whose title, header or data rows were given red, heavy or hidden lines, 19 were drawn and saved with lines by block in their place, and none is now. A cell of a DWG is no longer given lines its file does not hold beside a double line or one of a linetype.
+
+**FIXED.** The colours, lineweights, showing, heights and fills a table gives its title, header and data rows of its own are read and written in the order AutoCAD 2021 has them in a DXF, the data's first, then the title's and the header's. They were taken as the title's, the header's and the data's, so that a red title of a DXF of AutoCAD's was read as a red header. A DXF this library saved before with looks of more than one kind of row has them in the old order, and is read as AutoCAD reads it.
+
+**FIXED.** The line under a merged title, and beside any merged cells, stays in a DWG when another cell is edited: of the red line under a title across four columns three pieces were lost. The line between a title and its header is one line too where the two rows give it a colour and a lineweight each.
+
+**FIXED.** A table with an empty cell of a number format, as `InsertColumnsAndInherit` makes one beside a column of numbers, stays a table in R2000 and R2004: it was saved as the drawing of its block.
+
+**FIXED.** A table drawn anew by `RecomputeTableBlock()` is transparent as the table is: its parts are transparent by block, its words, fills and blocks have the table's linetype, its blocks the table's lineweight, and the last line of no length is not visible, as AutoCAD 2021 draws them. The parts were by layer, so that a table half transparent was solid once drawn anew.
 
 **FIXED.** A grid line coloured, weighed or hidden on a table of a DWG, saved as a DXF and then as a DWG, is that line in AutoCAD 2021 too. The DWG kept the content read before the change, so AutoCAD drew the table without it (a line set on 12 tables showed on none of them, in R2007 and R2018); it shows on all 12 now.
 
