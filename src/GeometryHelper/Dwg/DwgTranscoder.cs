@@ -1163,6 +1163,7 @@ namespace GeometryHelper.Dwg
         private void AddCellStyleMaps()
         {
             var added = new List<DwgObject>();
+            var mapped = new List<ulong>();
             ulong initial = _header.Handle("HANDSEED");
             ulong next = initial;
 
@@ -1174,6 +1175,8 @@ namespace GeometryHelper.Dwg
                 {
                     continue;
                 }
+
+                mapped.Add(style.Handle);
 
                 if (style.XDictionary != 0)
                 {
@@ -1231,9 +1234,74 @@ namespace GeometryHelper.Dwg
                 _byHandle[one.Handle] = one;
             }
 
+            ListForRecompose(mapped, ref next);
+
             if (next != initial)
             {
                 _header.Set("HANDSEED", next);
+            }
+        }
+
+        /// <summary>
+        /// Lists the table styles given a CELLSTYLEMAP in the drawing's ACDB_RECOMPOSE_DATA, in the order of the handles, as
+        /// AutoCAD 2021 writes it: it reads the map of no style that is not listed there, and draws the double lines of its
+        /// tables as single ones.
+        /// </summary>
+        private void ListForRecompose(List<ulong> styles, ref ulong next)
+        {
+            DwgObject root = styles.Count == 0 ? null : Find(_header.Handle("_NAMEDOBJECTS"));
+
+            if (root == null)
+            {
+                return;
+            }
+
+            DwgObject list = null;
+            List<DwgGroup> entries = root.Body;
+
+            for (int i = 0; i + 1 < entries.Count; i++)
+            {
+                if (
+                    entries[i].Code == 3
+                    && entries[i].Value is byte[] name
+                    && Encoding.ASCII.GetString(name) == "ACDB_RECOMPOSE_DATA"
+                    && entries[i + 1].Value is ulong handle
+                )
+                {
+                    list = Find(handle);
+                }
+            }
+
+            if (list == null)
+            {
+                list = new DwgObject
+                {
+                    Name = "XRECORD",
+                    Decoded = true,
+                    Handle = NextFreeHandle(ref next),
+                    Owner = root.Handle,
+                };
+                list.Reactors.Add(root.Handle);
+                list.Add(100, "AcDbXrecord");
+                list.Add(280, 1);
+                list.Add(90, 1);
+                root.Add(3, "ACDB_RECOMPOSE_DATA");
+                root.Add(350, list.Handle);
+                _byHandle[list.Handle] = list;
+                _objects.Add(list);
+            }
+
+            List<DwgGroup> body = list.Body;
+
+            foreach (ulong style in styles)
+            {
+                if (body.Exists(group => group.Code == 330 && group.Value is ulong held && held == style))
+                {
+                    continue;
+                }
+
+                int at = body.FindIndex(group => group.Code == 330 && group.Value is ulong held && held > style);
+                body.Insert(at < 0 ? body.Count : at, new DwgGroup(330, style));
             }
         }
 

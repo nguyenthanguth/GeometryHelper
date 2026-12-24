@@ -78,10 +78,22 @@ or on the table's own edge from the first cell along it. The
 table's own line inside, across or down (`SetGridVisibility(false, DxfGridLineType.HorizontalInside, DxfRowType.DataRow)`), is
 drawn only where the table says the same of an outer line beside it (top or bottom, left or right).
 
-Not drawn, so that a table that has them looks other than AutoCAD draws it: double lines, the linetypes of grid lines and the
-margins of single cells, all kept by AutoCAD in the TABLECONTENT, which the block is not drawn from; in a DWG of R2018, the looks
-of a named cell style (`_TITLE`, `_HEADER`) on a single cell; and the place of turned words in an inline TrueType font (`\f`),
-which the library does not measure.
+Double lines, the linetypes of grid lines and the margins of single cells, which AutoCAD keeps in the TABLECONTENT and
+in the table style's CELLSTYLEMAP, are drawn: a double line of spacing 2 is two lines 1 to each side of the grid line, the
+two closed into the inner and outer corners where they meet another double line; a cell's own margin above and below is its
+top margin, left and right its horizontal one. A DWG of R2010 or later keeps no CELLSTYLEMAP of its own for the styles
+`_TITLE`, `_HEADER` and `_DATA`; reading one, the library makes the map where such a style holds a double line, a linetype
+or margins of its own, and lists the style in `ACDB_RECOMPOSE_DATA`, without which AutoCAD reads no map, so that a DXF
+saved from it keeps them, as a DWG written from it does. The margins and double lines of a row are those of the built-in
+cell style it is given, wherever it stands: a third row styled `_HEADER` has a header's. `_TITLE` or `_HEADER` given to
+a single cell or a row of a DWG is read with the looks AutoCAD writes for it in a DXF.
+
+Not drawn as AutoCAD draws it: the place of turned words in an inline TrueType font (`\f`), which the library does not
+measure; a corner where only two double lines meet, going up and left with one look, where AutoCAD joins their two outer
+lines into one sloping LINE and the library draws two; where a double line of a title meets a wider one of a header, the
+end of the upright outer line, 0.5 apart at spacings 1 and 2; an unmerged title whose cells after the first are empty,
+which AutoCAD merges again whenever it reads a DXF, its own too (never a DWG); in a DXF, the colour of a line of the data
+rows that stands only in the table's own groups.
 
 A DWG of R2007 or later also keeps a table's content, which AutoCAD draws the table anew from. It is written as it was
 read where the table shows what it holds, and made anew from the table where it does not: after words, a number, a look, a
