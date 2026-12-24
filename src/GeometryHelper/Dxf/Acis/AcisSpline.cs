@@ -1,0 +1,279 @@
+using System;
+using System.Collections.Generic;
+using GeometryHelper.Geometry;
+
+namespace GeometryHelper.Dxf
+{
+    /// <summary>
+    /// The spline ACIS data gives of an edge or of an isoline: a clamped B-spline, rational where the weights are not all one.
+    /// </summary>
+    internal sealed class AcisSpline
+    {
+        private readonly DxfNurbs _curve;
+
+        internal AcisSpline(int degree, List<double> knots, List<GeoPoint3> points, List<double> weights)
+        {
+            Degree = degree;
+            Knots = knots;
+            Points = points;
+            Weights = weights;
+            _curve = new DxfNurbs(degree, knots, points, weights);
+        }
+
+        internal int Degree { get; }
+
+        internal List<double> Knots { get; }
+
+        internal List<GeoPoint3> Points { get; }
+
+        /// <summary>One weight to each point; null for a spline that is not rational.</summary>
+        internal List<double> Weights { get; }
+
+        internal double Start => Knots[Degree];
+
+        internal double End => Knots[Points.Count];
+
+        internal AcisVec At(double t)
+        {
+            GeoPoint3 p = _curve.PointAt(Math.Max(Start, Math.Min(End, t)));
+            return new AcisVec(p.X, p.Y, p.Z);
+        }
+
+        /// <summary>The parameter of the point of the spline nearest a point.</summary>
+        internal double ParameterOf(AcisVec point) => _curve.Closest(new GeoPoint3(point.X, point.Y, point.Z), out _);
+
+        /// <summary>The piece between two parameters, cut by putting knots in (the curve is kept).</summary>
+        internal AcisSpline Piece(double from, double to)
+        {
+            double tiny = 1E-9 * (End - Start);
+            from = Math.Max(Start, from);
+            to = Math.Min(End, to);
+
+            if (from - Start <= tiny && End - to <= tiny)
+            {
+                return this;
+            }
+
+            var knots = new List<double>(Knots);
+            List<double[]> pw = DxfNurbsEdit.Homogeneous(Points, Weights);
+            from = Snap(knots, from, tiny);
+            to = Snap(knots, to, tiny);
+
+            // Each end stands as many times as the degree: the control polygon then passes through it.
+            foreach (double cut in new[] { from, to })
+            {
+                if (cut > Start && cut < End)
+                {
+                    int has = DxfNurbsEdit.Multiplicity(knots, cut);
+
+                    if (has < Degree)
+                    {
+                        DxfNurbsEdit.InsertKnot(Degree, knots, pw, cut, Degree - has);
+                    }
+                }
+            }
+
+            int first = from > Start ? knots.FindIndex(k => k == from) - 1 : 0;
+            int last = to < End ? knots.FindIndex(k => k == to) - 1 : pw.Count - 1;
+            var piece = new List<double>(last - first + Degree + 2) { from };
+
+            for (int i = first + 1; i <= last + Degree; i++)
+            {
+                piece.Add(Math.Max(from, Math.Min(to, knots[i])));
+            }
+
+            piece.Add(to);
+            return FromHomogeneous(Degree, piece, pw.GetRange(first, last - first + 1), Weights != null);
+        }
+
+        // A cut within a whisker of a knot is that knot, so that no span of no length is made.
+        private static double Snap(List<double> knots, double cut, double tiny)
+        {
+            foreach (double knot in knots)
+            {
+                if (Math.Abs(knot - cut) <= tiny)
+                {
+                    return knot;
+                }
+            }
+
+            return cut;
+        }
+
+        /// <summary>This curve with another of the same degree run after it, from where this one ends.</summary>
+        internal AcisSpline Then(AcisSpline next)
+        {
+            var knots = new List<double>(Knots);
+            knots.RemoveAt(knots.Count - 1);
+            double shift = End - next.Start;
+
+            for (int i = next.Degree + 1; i < next.Knots.Count; i++)
+            {
+                knots.Add(next.Knots[i] + shift);
+            }
+
+            var points = new List<GeoPoint3>(Points);
+            points.AddRange(next.Points.GetRange(1, next.Points.Count - 1));
+            List<double> weights = null;
+
+            if (Weights != null || next.Weights != null)
+            {
+                weights = new List<double>(points.Count);
+
+                for (int i = 0; i < Points.Count; i++)
+                {
+                    weights.Add(Weights?[i] ?? 1.0);
+                }
+
+                for (int i = 1; i < next.Points.Count; i++)
+                {
+                    weights.Add(next.Weights?[i] ?? 1.0);
+                }
+            }
+
+            return new AcisSpline(Degree, knots, points, weights);
+        }
+
+        internal static AcisSpline FromHomogeneous(int degree, List<double> knots, List<double[]> pw, bool rational)
+        {
+            DxfNurbsEdit.Split(pw, out List<GeoPoint3> points, out List<double> weights);
+            return new AcisSpline(degree, knots, points, rational ? weights : null);
+        }
+
+        internal AcisSpline Transformed(GeoTransform3 transform)
+        {
+            var points = new List<GeoPoint3>(Points.Count);
+
+            foreach (GeoPoint3 point in Points)
+            {
+                points.Add(transform.Transform(point));
+            }
+
+            return new AcisSpline(Degree, Knots, points, Weights);
+        }
+    }
+
+    /// <summary>
+    /// A wire of a body: a line, an arc of an ellipse or a spline, run from <see cref="T0"/> to <see cref="T1"/>.
+    /// </summary>
+    internal sealed class AcisPiece
+    {
+        internal AcisPiece(AcisCurve conic)
+        {
+            Conic = conic;
+            T0 = conic.IsLine ? 0.0 : conic.T0;
+            T1 = conic.IsLine ? 1.0 : conic.T1;
+        }
+
+        internal AcisPiece(AcisSpline spline)
+        {
+            Spline = spline;
+            T0 = spline.Start;
+            T1 = spline.End;
+        }
+
+        internal AcisCurve Conic { get; }
+
+        internal AcisSpline Spline { get; }
+
+        internal double T0 { get; }
+
+        internal double T1 { get; }
+
+        internal AcisVec At(double t) => Spline != null ? Spline.At(t) : Conic.PointAt(t);
+
+        internal AcisPiece Transformed(GeoTransform3 transform, bool mirrors) =>
+            Spline != null
+                ? new AcisPiece(Spline.Transformed(transform))
+                : new AcisPiece(Conic.Transformed(transform, mirrors));
+
+        // The farthest of the control points that span k of the spline is made of.
+        private double Hull(int k, AcisVec direction)
+        {
+            double far = double.NegativeInfinity;
+
+            for (int i = k - Spline.Degree; i <= k; i++)
+            {
+                GeoPoint3 p = Spline.Points[i];
+                far = Math.Max(far, new AcisVec(p.X, p.Y, p.Z).Dot(direction));
+            }
+
+            return far;
+        }
+
+        /// <summary>Gives each point where the wire can reach farthest along a direction: its ends and its turns.</summary>
+        internal void Reach(AcisVec direction, Action<AcisVec> take)
+        {
+            take(At(T0));
+            take(At(T1));
+
+            if (Spline != null)
+            {
+                // Between knots a spline turns at most a few times: the farthest of samples, then closed in on.
+                double[] sample = new double[9];
+                double found = Math.Max(At(T0).Dot(direction), At(T1).Dot(direction));
+
+                for (int k = Spline.Degree; k < Spline.Points.Count; k++)
+                {
+                    double a = Spline.Knots[k];
+                    double b = Spline.Knots[k + 1];
+
+                    // A span stays within its control points: one whose points reach no farther than found is passed over.
+                    if (!(b > a) || Hull(k, direction) <= found + 1E-9)
+                    {
+                        continue;
+                    }
+
+                    int best = 0;
+
+                    for (int i = 0; i < sample.Length; i++)
+                    {
+                        sample[i] = At(a + (b - a) * i / 8.0).Dot(direction);
+                        best = sample[i] > sample[best] ? i : best;
+                    }
+
+                    double low = a + (b - a) * Math.Max(0, best - 1) / 8.0;
+                    double high = a + (b - a) * Math.Min(8, best + 1) / 8.0;
+
+                    for (int i = 0; i < 24; i++)
+                    {
+                        double m0 = low + (high - low) / 3.0;
+                        double m1 = high - (high - low) / 3.0;
+
+                        if (At(m0).Dot(direction) < At(m1).Dot(direction))
+                        {
+                            low = m0;
+                        }
+                        else
+                        {
+                            high = m1;
+                        }
+                    }
+
+                    AcisVec far = At(0.5 * (low + high));
+                    found = Math.Max(found, Math.Max(far.Dot(direction), sample[best]));
+                    take(far);
+                    take(At(a + (b - a) * best / 8.0));
+                }
+            }
+            else if (!Conic.IsLine)
+            {
+                double turn = Math.Atan2(Conic.Minor.Dot(direction), Conic.Major.Dot(direction));
+
+                if (turn < T0)
+                {
+                    turn += 2.0 * Math.PI * Math.Ceiling((T0 - turn) / (2.0 * Math.PI));
+                }
+                else
+                {
+                    turn -= 2.0 * Math.PI * Math.Floor((turn - T0) / (2.0 * Math.PI));
+                }
+
+                if (turn <= T1)
+                {
+                    take(At(turn));
+                }
+            }
+        }
+    }
+}

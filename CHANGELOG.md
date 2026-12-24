@@ -6,6 +6,8 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfUnknownEntity.GetWireframe(isolines, tolerance)` gives the wires AutoCAD 2021 draws a 3DSOLID, a BODY, a surface or a REGION by in its 2D Wireframe style: its edges, each once, and the isolines of its curved faces cut to them, as lines, circles, arcs, ellipses and splines, with the box of the faces (a sphere of radius 15 fills 30 each way) and, by name and count, what of the data is not read. A box 30 by 20 by 10 has 12 edges; a cylinder 2 circles and, at ISOLINES 4, four lines.
+
 **FIXED.** A block properties table that must match takes the row of the nearest value, as AutoCAD 2021 does, where the column set holds no value twice: of the rows 100 x 50, 200 x 80 and 150 x 60, Width 130 takes 150 x 60 (it stood beside Height 50, matching no row). Where the column holds a value twice, the other columns take the row of the block's own values, not the first row. The property of a column that holds a value twice reads `ReadOnly`, as in AutoCAD, and can still be set.
 
 **NEW.** More of the dynamic blocks AutoCAD ships are set: a scale or a rotate about a base point of its own (and one listing a lookup, alignment or visibility parameter), an array of an entity another parameter's stretch holds (its Stud), a move carrying a flip's reflection line (its Door), and a flip of the base point parameter, which moves the INSERT to the image of the block's origin as AutoCAD 2021 does, its ATTRIBs left where they are.

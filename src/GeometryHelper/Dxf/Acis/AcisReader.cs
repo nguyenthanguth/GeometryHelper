@@ -12,7 +12,7 @@ namespace GeometryHelper.Dxf
     /// loops of lines and arcs of ellipses. Anything else (a face on a cone or a spline, an edge that is a spline) is not read:
     /// the data gives no body.
     /// </summary>
-    internal static class AcisReader
+    internal static partial class AcisReader
     {
         /// <summary>A value of a record, the same whether it came from SAT or from SAB: a pointer, a number, or a flag.</summary>
         private readonly struct Token
@@ -263,7 +263,7 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private static List<Record> SabRecords(byte[] sab, bool subtypes = false)
+        private static List<Record> SabRecords(byte[] sab, bool subtypes = false, bool nested = false)
         {
             var records = new List<Record>();
             int at = 15 + 16;
@@ -304,6 +304,23 @@ namespace GeometryHelper.Dxf
                         string part = Encoding.ASCII.GetString(sab, at, length);
                         at += length;
                         name.Append(part);
+
+                        // The names inside a subtype (nubs, ref, a kind of curve) are values of the record: kept as
+                        // words where the reader goes into subtypes.
+                        if (nested && named)
+                        {
+                            if (tag == 0x0E)
+                            {
+                                name.Append('-');
+                            }
+                            else
+                            {
+                                record.Tokens.Add(new Token('s', 0.0, name.ToString()));
+                                name.Clear();
+                            }
+
+                            break;
+                        }
 
                         if (tag == 0x0E)
                         {
@@ -410,6 +427,7 @@ namespace GeometryHelper.Dxf
                     case 0x07:
                     case 0x08:
                     case 0x09:
+                    case 0x12 when nested:
                     {
                         int lengthBytes =
                             tag == 0x07 ? 1
@@ -451,6 +469,22 @@ namespace GeometryHelper.Dxf
                             throw new FormatException("A subtype: not a planar body.");
                         }
 
+                        if (nested)
+                        {
+                            record.Tokens.Add(new Token('s', 0.0, tag == 0x0F ? "{" : "}"));
+                        }
+
+                        break;
+                    case 0x16:
+                        // A point of a parameter curve: two doubles.
+                        if (!nested || 16 > sab.Length - at)
+                        {
+                            throw new FormatException("A tag not known.");
+                        }
+
+                        record.Tokens.Add(new Token('d', BitConverter.ToDouble(sab, at), null));
+                        record.Tokens.Add(new Token('d', BitConverter.ToDouble(sab, at + 8), null));
+                        at += 16;
                         break;
                     default:
                         throw new FormatException("A tag not known.");

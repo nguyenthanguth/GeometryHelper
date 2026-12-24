@@ -356,6 +356,37 @@ was going between texts and left out going below R2013, as any other body. A reg
 ACIS 4.00 text of R2000, the SAB in the entity of R2004, R2007 and R2010, the data store of R2013 and R2018. Six regions
 written to R2000, and from there to R2018, have the area and perimeter AutoCAD 2021 gives the originals.
 
+### The wires of a solid
+
+The library gives no shapes for a 3DSOLID, a BODY or a surface, but `DxfUnknownEntity.GetWireframe(isolines, tolerance)` gives
+the wires AutoCAD 2021 draws them (and a REGION) by in its 2D Wireframe style, as curves in the coordinates of the entity's
+owner:
+
+```csharp
+DxfWireframe wires = solid.GetWireframe(database.Isolines, Tolerance.Default);
+// wires.Edges, wires.Isolines: DxfLine, DxfCircle, DxfArc, DxfEllipse, DxfSpline
+// wires.Extents: the box of the faces; wires.Skipped: what was not read, by name and count
+```
+
+Every edge is given once. A box 30 by 20 by 10 has 12 edges and no isolines; a cylinder 2 circles and, at ISOLINES 4, four
+lines up its side; a sphere of radius 15 no edge and seven curves. The isolines are cut to their faces, so those of a
+cylinder stop at a hole through its side. A surface is drawn by its own U and V isolines (groups 71 and 72) whatever ISOLINES
+is. A face on a spline has ISOLINES less 4 lines each way, none at the default of 4.
+
+The member keeps nothing: it reads the data again on each call, about 0.2 ms for a box, 4 ms for a cylinder with a hole
+across it, so an application that draws them keeps the result while the entity and ISOLINES do not change. AutoCAD's object
+snaps END, MID, CEN and QUA work on the edges and not on the isolines. Silhouettes (`DISPSILH`) depend on the view and are
+not given. For 63 shapes drawn by AutoCAD 2021 at ISOLINES 8, saved as DXF of R2000 to R2018 (and, the solids and regions, as
+DWG, which the library reads no surfaces from yet), the isolines are those
+AutoCAD keeps in its DWG of R2018, with these exceptions:
+
+- The data of R2000 gives an extruded spline no spline surface: its isolines are told in `Skipped` as `spline-surface`, its
+  edges are given.
+- At an odd ISOLINES AutoCAD starts some whole faces elsewhere than the library does: a cone to its point, an elliptical
+  cylinder and a hole half a turn on, a sphere cut by a plane a quarter turn on.
+- The box of a face on a spline is that of the control points of its surface, as AutoCAD's mostly is; of a lofted face
+  AutoCAD's is up to 0.17 tighter. AutoCAD bounds a torus cut in two by the whole torus; the library by what is left.
+
 ### What it costs
 
 What it costs: a vertex of a POLYLINE appended or set one at a time costs about the same however many the polyline has, 20 000
