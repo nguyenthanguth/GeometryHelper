@@ -1016,19 +1016,7 @@ namespace GeometryHelper.Dxf
             });
 
             graph.Add(t, table.Handle);
-            DxfItem grip = file.AddObject("BLOCKPROPERTIESTABLEGRIP", null, b =>
-            {
-                Head(b, graph.Handle, t + 1, "Grip");
-                b.Group(100, "AcDbBlockGrip");
-                b.Group(91, Int(t + 2));
-                b.Group(92, Int(t + 3));
-                Point(b, 1010, location);
-                b.Group(280, "0");
-                b.Group(93, "-1");
-            });
-
-            graph.Add(t + 1, grip.Handle);
-            Components(graph, t, t + 1, "0.0", "Updated");
+            TableGrip(graph, t, t + 1, location);
             graph.Link(t + 1, t, 1);
             graph.Link(t, t + 2, 1);
             graph.Link(t, t + 3, 1);
@@ -1062,6 +1050,24 @@ namespace GeometryHelper.Dxf
             file.AddClass("BLOCKPROPERTIESTABLE", "AcDbBlockPropertiesTable", 1153);
             file.AddClass("BLOCKPROPERTIESTABLEGRIP", "AcDbBlockPropertiesTableGrip", 1153);
             file.AddClass("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr", 1153);
+        }
+
+        /// <summary>The grip of a block properties table, of no subclass of its own, and its two location components.</summary>
+        private static void TableGrip(Graph graph, int table, int id, GeoPoint3 location)
+        {
+            DxfItem grip = graph.File.AddObject("BLOCKPROPERTIESTABLEGRIP", null, b =>
+            {
+                Head(b, graph.Handle, id, "Grip");
+                b.Group(100, "AcDbBlockGrip");
+                b.Group(91, Int(id + 1));
+                b.Group(92, Int(id + 2));
+                Point(b, 1010, location);
+                b.Group(280, "0");
+                b.Group(93, "-1");
+            });
+
+            graph.Add(id, grip.Handle);
+            Components(graph, table, id, "0.0", "Updated");
         }
 
         /// <summary>
@@ -1226,6 +1232,13 @@ namespace GeometryHelper.Dxf
                         entity.Visible = true;
                     }
                 }
+            }
+
+            // A constraint parameter goes with the dimensional constraint it drives and that one's variable.
+            if (items[0]?.Type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal) == true)
+            {
+                DxfConstraintSheet sheet = DxfConstraintSheet.Of(block);
+                sheet.RemoveDimension(items[0]);
             }
 
             graph.Uncarry(doomed, handles);

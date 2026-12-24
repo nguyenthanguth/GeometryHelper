@@ -29,6 +29,7 @@ namespace GeometryHelper.Dwg
         private DwgBitWriter _handles;
         private DwgRecord _record;
         private Dictionary<ulong, DwgRecord> _leaders;
+        private Dictionary<string, List<ulong>> _inserts;
         private Dictionary<ulong, KeyValuePair<ulong, ulong>> _links;
 
         /// <summary>The type of the record that stands for the table of viewport entity headers of a file of R2000.</summary>
@@ -559,6 +560,7 @@ namespace GeometryHelper.Dwg
                 case "ACDBASSOCACTION":
                     return WriteAssocActionObject;
                 case "ACDBASSOCARRAYACTIONBODY":
+                case "ACDBASSOCARRAYMODIFYACTIONBODY":
                     return WriteAssocArrayActionBody;
                 case "ACDBASSOCVERTEXACTIONPARAM":
                     return WriteAssocVertexActionParam;
@@ -577,6 +579,7 @@ namespace GeometryHelper.Dwg
                     return WriteAssocDependencyBody;
                 case "BLOCKHORIZONTALCONSTRAINTPARAMETER":
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
+                case "BLOCKALIGNEDCONSTRAINTPARAMETER":
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
                     return R2007Plus ? WriteBlockConstraintParameter : (Action)null;
                 case "BREAKDATA":

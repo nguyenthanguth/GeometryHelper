@@ -819,6 +819,24 @@ namespace GeometryHelper.Dxf
                 : (int?)null;
         }
 
+        /// <summary>
+        /// Keeps the unit of a block just brought into a file of R2000 or R2004, as <see cref="DxfFile"/>'s AddBlock writes it as
+        /// a group of the record only from R2007. A drawing another program wrote without a table of block records has no place
+        /// for the unit, and takes the block without it.
+        /// </summary>
+        internal void KeepOlderUnits(DxfUnits units)
+        {
+            if (
+                units != DxfUnits.Undefined
+                && _file.Supports(1015)
+                && !_file.Supports(1021)
+                && Item?.Type == "BLOCK_RECORD"
+            )
+            {
+                SetDesignCenterUnits(units);
+            }
+        }
+
         // Keeps the unit of a block of R2000 or R2004 where AutoCAD keeps it, the rest of the data of ACAD as it was.
         private void SetDesignCenterUnits(DxfUnits units)
         {
@@ -1119,6 +1137,410 @@ namespace GeometryHelper.Dxf
             }
 
             return blocks.AsReadOnly();
+        }
+
+        /// <summary>
+        /// Adds a horizontal constraint parameter, as AutoCAD's BCPARAMETER Horizontal: the distance along x between two points of
+        /// the block's geometry, a dynamic property of every INSERT of the block that the block's constraints hold it to.
+        /// </summary>
+        /// <param name="name">The name of the parameter, of its variable and of the property: a letter or _, then letters, digits and _.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="basePoint">The first point, of a line, an arc, a circle or a polyline of this block.</param>
+        /// <param name="endPoint">The second point.</param>
+        /// <param name="labelOffset">How far the dimension line stands off the base point, to the left of the way from the base to the end.</param>
+        /// <param name="valueSet">The values the distance may take; null for any.</param>
+        /// <param name="grips">The grips it is shown with: 0, 1 (at the end point) or 2.</param>
+        /// <returns>The parameter.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the name or a point is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the name is no identifier or is taken, a point is no point of geometry of
+        /// this block in its xy plane, the two are not apart along x, or the value set does not hold the distance.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the grips are not 0, 1 or 2.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic, or its constraints fix the distance already.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the block's constraints hold what the library cannot write again.</exception>
+        /// <remarks>
+        /// On a rectangle drawn as a closed polyline from (0, 0) by (100, 0) and (100, 50), its sides made horizontal and vertical
+        /// by <see cref="AddGeometricConstraint"/>, Width between <c>Vertex(rectangle, 0)</c> and <c>Vertex(rectangle, 1)</c> set to
+        /// 150 on an INSERT moves the right side to x = 150.
+        /// </remarks>
+        public DxfBlockConstraintParameter AddHorizontalConstraintParameter(
+            string name,
+            string description,
+            DxfConstraintReference basePoint,
+            DxfConstraintReference endPoint,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet = null,
+            int grips = 1
+        ) =>
+            AddConstraintParameter(
+                DxfConstraintParameterType.Horizontal,
+                name,
+                description,
+                basePoint,
+                endPoint,
+                labelOffset,
+                valueSet,
+                grips
+            );
+
+        /// <summary>
+        /// Adds a vertical constraint parameter, as AutoCAD's BCPARAMETER Vertical: the distance along y between two points of the
+        /// block's geometry. See <see cref="AddHorizontalConstraintParameter"/> for the parameters and what is refused.
+        /// </summary>
+        /// <param name="name">The name of the parameter.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="basePoint">The first point.</param>
+        /// <param name="endPoint">The second point, apart from the first along y.</param>
+        /// <param name="labelOffset">How far the dimension line stands off the base point, to the left of the way from the base to the end.</param>
+        /// <param name="valueSet">The values the distance may take; null for any.</param>
+        /// <param name="grips">The grips it is shown with: 0, 1 or 2.</param>
+        /// <returns>The parameter.</returns>
+        public DxfBlockConstraintParameter AddVerticalConstraintParameter(
+            string name,
+            string description,
+            DxfConstraintReference basePoint,
+            DxfConstraintReference endPoint,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet = null,
+            int grips = 1
+        ) =>
+            AddConstraintParameter(
+                DxfConstraintParameterType.Vertical,
+                name,
+                description,
+                basePoint,
+                endPoint,
+                labelOffset,
+                valueSet,
+                grips
+            );
+
+        /// <summary>
+        /// Adds an aligned constraint parameter, as AutoCAD's BCPARAMETER Aligned: the straight distance between two points of the
+        /// block's geometry. See <see cref="AddHorizontalConstraintParameter"/> for the parameters and what is refused.
+        /// </summary>
+        /// <param name="name">The name of the parameter.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="basePoint">The first point.</param>
+        /// <param name="endPoint">The second point.</param>
+        /// <param name="labelOffset">How far the dimension line stands off the base point, to the left of the way from the base to the end.</param>
+        /// <param name="valueSet">The values the distance may take; null for any.</param>
+        /// <param name="grips">The grips it is shown with: 0, 1 or 2.</param>
+        /// <returns>The parameter.</returns>
+        public DxfBlockConstraintParameter AddAlignedConstraintParameter(
+            string name,
+            string description,
+            DxfConstraintReference basePoint,
+            DxfConstraintReference endPoint,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet = null,
+            int grips = 1
+        ) =>
+            AddConstraintParameter(
+                DxfConstraintParameterType.Aligned,
+                name,
+                description,
+                basePoint,
+                endPoint,
+                labelOffset,
+                valueSet,
+                grips
+            );
+
+        private DxfBlockConstraintParameter AddConstraintParameter(
+            DxfConstraintParameterType type,
+            string name,
+            string description,
+            DxfConstraintReference basePoint,
+            DxfConstraintReference endPoint,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet,
+            int grips
+        )
+        {
+            if (name == null)
+            {
+                throw new ArgumentNullException(nameof(name));
+            }
+
+            description = description ?? string.Empty;
+            Guard.Argument(
+                IsVariableName(name),
+                nameof(name),
+                "A constraint parameter is named by a letter or _, then letters, digits and _, and not pi, e or random."
+            );
+            Guard.Argument(
+                description.IndexOfAny(LineBreaks) < 0,
+                nameof(description),
+                "The description of a parameter is of one line."
+            );
+            Guard.Finite(labelOffset, nameof(labelOffset), "The offset of a label is a finite number.");
+
+            if (grips < 0 || grips > 2)
+            {
+                throw new ArgumentOutOfRangeException(nameof(grips), "A constraint parameter has 0, 1 or 2 grips.");
+            }
+
+            Dynamic("be given a parameter");
+            return DxfDynamicBlockWriter.AddConstraint(
+                this,
+                type,
+                name,
+                description,
+                basePoint,
+                endPoint,
+                labelOffset,
+                valueSet,
+                grips
+            );
+        }
+
+        private static bool IsVariableName(string name)
+        {
+            if (name.Length == 0 || !(char.IsLetter(name[0]) || name[0] == '_'))
+            {
+                return false;
+            }
+
+            foreach (char c in name)
+            {
+                if (!(char.IsLetterOrDigit(c) || c == '_'))
+                {
+                    return false;
+                }
+            }
+
+            return !name.Equals("pi", StringComparison.OrdinalIgnoreCase)
+                && !name.Equals("e", StringComparison.OrdinalIgnoreCase)
+                && !name.Equals("random", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Puts a geometric constraint on the geometry of the block, as AutoCAD's GEOMCONSTRAINT: two points (or a point and a
+        /// line, arc or circle) coincident, a line horizontal or vertical, two lines parallel, perpendicular or collinear, two
+        /// lines or two arcs equal, tangent, concentric, a point fixed. What the block's constraint parameters move, they move
+        /// only as these allow.
+        /// </summary>
+        /// <param name="type">The constraint.</param>
+        /// <param name="on">One point, line or arc for horizontal, vertical and fix; two for the others.</param>
+        /// <exception cref="ArgumentException">Thrown when the references do not fit the constraint, are not geometry of this block,
+        /// or the geometry does not meet the constraint as it stands.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic, or holds the constraint already.</exception>
+        /// <exception cref="NotSupportedException">Thrown for a symmetric constraint, which the library does not work out, or when the
+        /// block's constraints hold what it cannot write again.</exception>
+        /// <remarks>
+        /// The segments of one polyline that are constrained are joined at their corners by the library, as AutoCAD joins them;
+        /// separate lines are joined by a coincident constraint of their ends.
+        /// </remarks>
+        public void AddGeometricConstraint(DxfGeometricConstraintType type, params DxfConstraintReference[] on)
+        {
+            if (on == null)
+            {
+                throw new ArgumentNullException(nameof(on));
+            }
+
+            Dynamic("be constrained");
+            DxfDynamicBlockWriter.AddGeometric(this, type, on);
+        }
+
+        /// <summary>
+        /// Gets the constraint parameters of the block, in the order of their nodes in its graph; empty where it has none.
+        /// Horizontal, vertical, aligned and radial ones are listed; angular and diametric ones are not yet.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the block's constraints hold what the library cannot read.</exception>
+        public IReadOnlyList<DxfBlockConstraintParameter> ConstraintParameters =>
+            DxfDynamicBlockWriter.ConstraintParameters(this).AsReadOnly();
+
+        /// <summary>
+        /// Gets the geometric constraints of the block, in the order they were made; empty where it has none. A point AutoCAD
+        /// holds to its own line or circle by itself is not listed.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the block's constraints hold what the library cannot read.</exception>
+        public IReadOnlyList<DxfBlockGeometricConstraint> GeometricConstraints =>
+            DxfDynamicBlockWriter.GeometricConstraints(this).AsReadOnly();
+
+        /// <summary>
+        /// Gets the user parameters of the block, the variables of its parameters manager that no dimensional constraint drives,
+        /// in the order of its network; empty where it has none.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the block's constraints hold what the library cannot read.</exception>
+        public IReadOnlyList<DxfBlockUserParameter> UserParameters =>
+            DxfDynamicBlockWriter.UserParameters(this).AsReadOnly();
+
+        /// <summary>
+        /// Changes a constraint parameter of the block: its name, description, value or expression, value set and grips. A new
+        /// value moves the block's own geometry as its constraints say, as the Block Editor moves it, and a name changed is
+        /// changed in the expressions that read it. Give it what <see cref="ConstraintParameters"/> gave, changed as wanted.
+        /// </summary>
+        /// <param name="parameter">The parameter, as listed or as it was added.</param>
+        /// <param name="name">Its name from now on.</param>
+        /// <param name="description">Its description; null or empty for none.</param>
+        /// <param name="expression">Its value, a number as <c>150</c>, or an expression of the block's variables as <c>Width*0.5</c>.</param>
+        /// <param name="valueSet">The values the distance may take; null for any.</param>
+        /// <param name="grips">The grips it is shown with: 0, 1 or 2.</param>
+        /// <returns>The parameter as it is now.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter, the name or the expression is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the parameter is of another block or gone, the name is no identifier or
+        /// is taken, the expression names no variable of the block or itself, or a value set does not hold its parameter's value.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the grips are not 0, 1 or 2, or a distance would not be above nought.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the constraints cannot be met at the values, or do not say what
+        /// becomes of some geometry there, or the parameter is radial. Nothing is written then.</exception>
+        /// <remarks>
+        /// Width set to <c>150</c> on a rectangle 100 by 50 moves its right side to x = 150; Height set to <c>Width*0.5</c> then
+        /// moves its top to y = 75, and follows Width from there on. INSERTs placed before keep the geometry they show until a
+        /// property of theirs is set.
+        /// </remarks>
+        public DxfBlockConstraintParameter SetConstraintParameter(
+            DxfBlockConstraintParameter parameter,
+            string name,
+            string description,
+            string expression,
+            DxfBlockParameterValueSet valueSet,
+            int grips
+        )
+        {
+            Mine(parameter?.Block, nameof(parameter));
+            description = Named(name, description, expression);
+
+            if (grips < 0 || grips > 2)
+            {
+                throw new ArgumentOutOfRangeException(nameof(grips), "A constraint parameter has 0, 1 or 2 grips.");
+            }
+
+            Dynamic("be changed");
+            return DxfDynamicBlockWriter.SetConstraint(this, parameter, name, description, expression, valueSet, grips);
+        }
+
+        /// <summary>
+        /// Takes a constraint parameter out of the block, with its grips, its variable and its dimensional constraint; the
+        /// geometry and the geometric constraints stay, and an expression that read it is emptied, its value kept: a Height
+        /// of <c>Width*0.5</c> stays 50 once Width, 100, is out.
+        /// </summary>
+        /// <param name="parameter">The parameter.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the parameter is of another block or gone.</exception>
+        /// <exception cref="NotSupportedException">Thrown when a lookup table or a block properties table reads it.</exception>
+        public void RemoveConstraintParameter(DxfBlockConstraintParameter parameter)
+        {
+            Mine(parameter?.Block, nameof(parameter));
+            Dynamic("be changed");
+            DxfDynamicBlockWriter.RemoveConstraint(this, parameter);
+        }
+
+        /// <summary>Takes a geometric constraint out of the block; the geometry stays as it is.</summary>
+        /// <param name="constraint">One of <see cref="GeometricConstraints"/>.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the constraint is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the constraint is of another block or gone.</exception>
+        public void RemoveGeometricConstraint(DxfBlockGeometricConstraint constraint)
+        {
+            Mine(constraint?.Block, nameof(constraint));
+            Dynamic("be changed");
+            DxfDynamicBlockWriter.RemoveGeometric(this, constraint);
+        }
+
+        /// <summary>
+        /// Adds a user parameter, as AutoCAD's parameters manager does, shown on every INSERT of the block as the dynamic
+        /// property of its name.
+        /// </summary>
+        /// <param name="name">The name: a letter or _, then letters, digits and _.</param>
+        /// <param name="type">What it holds.</param>
+        /// <param name="expression">Its value in the block's units, an angle in degrees, or of a number an expression of the
+        /// block's variables as <c>Width*0.5</c>.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <returns>The parameter.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the name or the expression is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the name is no identifier or is taken, or the expression names no
+        /// variable of the block.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block cannot be made dynamic.</exception>
+        public DxfBlockUserParameter AddUserParameter(
+            string name,
+            DxfUserParameterType type,
+            string expression,
+            string description = null
+        )
+        {
+            description = Named(name, description, expression);
+
+            if (type < DxfUserParameterType.Distance || type > DxfUserParameterType.Text)
+            {
+                throw new ArgumentOutOfRangeException(nameof(type));
+            }
+
+            Dynamic("be given a parameter");
+            return DxfDynamicBlockWriter.AddUser(this, name, type, expression, description);
+        }
+
+        /// <summary>
+        /// Changes a user parameter: its name, description and value or expression. What reads it is worked out again, the
+        /// block's geometry with it, and a name changed is changed in the expressions that read it.
+        /// </summary>
+        /// <param name="parameter">The parameter, as listed or as it was added.</param>
+        /// <param name="name">Its name from now on.</param>
+        /// <param name="description">Its description; null or empty for none.</param>
+        /// <param name="expression">Its value or expression.</param>
+        /// <returns>The parameter as it is now.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter, the name or the expression is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the parameter is of another block or gone, the name is taken, or the
+        /// expression names no variable of the block or itself.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the constraints cannot be met at the values. Nothing is written then.</exception>
+        public DxfBlockUserParameter SetUserParameter(
+            DxfBlockUserParameter parameter,
+            string name,
+            string description,
+            string expression
+        )
+        {
+            Mine(parameter?.Block, nameof(parameter));
+            description = Named(name, description, expression);
+            Dynamic("be changed");
+            return DxfDynamicBlockWriter.SetUser(this, parameter, name, description, expression);
+        }
+
+        /// <summary>Takes a user parameter out of the block; an expression that read it is emptied, its value kept.</summary>
+        /// <param name="parameter">The parameter.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the parameter is of another block or gone.</exception>
+        /// <exception cref="NotSupportedException">Thrown when a lookup table or a block properties table reads it.</exception>
+        public void RemoveUserParameter(DxfBlockUserParameter parameter)
+        {
+            Mine(parameter?.Block, nameof(parameter));
+            Dynamic("be changed");
+            DxfDynamicBlockWriter.RemoveUser(this, parameter);
+        }
+
+        private void Mine(DxfBlockTableRecord block, string argument)
+        {
+            if (block == null)
+            {
+                throw new ArgumentNullException(argument);
+            }
+
+            Guard.Argument(block == this, argument, "This is of another block than " + Name + ".");
+        }
+
+        private string Named(string name, string description, string expression)
+        {
+            if (name == null)
+            {
+                throw new ArgumentNullException(nameof(name));
+            }
+
+            if (expression == null)
+            {
+                throw new ArgumentNullException(nameof(expression));
+            }
+
+            description = description ?? string.Empty;
+            Guard.Argument(
+                IsVariableName(name),
+                nameof(name),
+                "A parameter is named by a letter or _, then letters, digits and _, and not pi, e or random."
+            );
+            Guard.Argument(
+                description.IndexOfAny(LineBreaks) < 0 && expression.IndexOfAny(LineBreaks) < 0,
+                nameof(description),
+                "The description and the expression of a parameter are of one line each."
+            );
+            return description;
         }
 
         /// <summary>
@@ -3209,6 +3631,11 @@ namespace GeometryHelper.Dxf
                 if (
                     column.Kind != DxfBlockPropertiesTableColumnKind.Attribute
                     && !elements.Exists(e => e.Node == column.Node && DxfDatabase.SameHandle(e.Handle, column.Handle))
+                    // A constraint parameter and a user parameter are no element of the block.
+                    && !(
+                        (column.IsConstraint || column.Kind == DxfBlockPropertiesTableColumnKind.UserParameter)
+                        && DxfDynamicBlockWriter.Holds(this, column.Node, column.Handle)
+                    )
                 )
                 {
                     throw new ArgumentException(
@@ -6172,11 +6599,7 @@ namespace GeometryHelper.Dxf
             _space.Record = this;
             Bind(record ?? block.Head);
 
-            // AddBlock writes the group of R2007; before it the unit is extended data of the record.
-            if (_units != DxfUnits.Undefined && !file.Supports(1021))
-            {
-                SetDesignCenterUnits(_units);
-            }
+            KeepOlderUnits(_units);
         }
 
         private GeoPoint3 PointOf(DxfItem item, int code)

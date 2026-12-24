@@ -250,7 +250,7 @@ namespace GeometryHelper.Dxf
                     throw new NotSupportedException(
                         "The property "
                             + PropertyName
-                            + " is of a parameter the library does not work out: it sets those of linear, XY, polar, point, rotation, flip, visibility, lookup, user and horizontal, vertical and radial constraint parameters and of block properties tables."
+                            + " is of a parameter the library does not work out: it sets those of linear, XY, polar, point, rotation, flip, visibility, lookup, user and horizontal, vertical, aligned and radial constraint parameters and of block properties tables."
                     );
                 }
 
@@ -497,6 +497,12 @@ namespace GeometryHelper.Dxf
             _node = node;
             _part = part;
         }
+
+        /// <summary>Of a user parameter of a number, what the INSERT keeps is multiplied by for <see cref="Value"/>; 0 of others.</summary>
+        internal double UserFactor { get; set; }
+
+        /// <summary>Reads the property as read only and refuses a value: it is worked out from an expression.</summary>
+        internal void HeldByExpression() => ReadOnly = true;
 
         /// <summary>Reads the property as read only, a table whose properties must match holding it, while its value is still set, as AutoCAD 2021 read and set Width of its Fluorescent sample (plugin D27b).</summary>
         internal void HeldByTable()

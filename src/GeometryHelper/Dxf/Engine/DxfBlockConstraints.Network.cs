@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Export;
 using GeometryHelper.Geometry;
 
@@ -160,6 +161,46 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Whether a network holds a block's constraints and nothing else: no array and no surface (ACDBASSOCACTION), which no copy brings.</summary>
+        internal static bool HoldsConstraintsOnly(DxfFile file, DxfItem network) =>
+            !Tree(file, network).Exists(i => i.Type == "ACDBASSOCACTION");
+
+        /// <summary>
+        /// Lists a network copied from another drawing (<c>DxfFile.CopyDynamicBlocks</c>) in the network of this one, made
+        /// where it has none, gives its actions the layout of this one's release, and names each of its dependencies among the
+        /// reactors of the entity or parameter it depends on, as AutoCAD 2021's own copies have them.
+        /// </summary>
+        internal static void Adopt(DxfFile file, DxfItem network)
+        {
+            string owner = DxfConstraintSheet.Enlist(file, network, out int index);
+            List<KeyValuePair<int, string>> groups = Raw(network);
+            int at = Start(network.Groups, "AcDbAssocAction");
+            groups[at + 2] = new KeyValuePair<int, string>(330, owner);
+            groups[at + 4] = new KeyValuePair<int, string>(90, index.ToString(CultureInfo.InvariantCulture));
+            file.ReplaceTail(network, 0, groups);
+            int release = DxfVersions.Number(file.Version);
+
+            foreach (DxfItem item in Tree(file, network))
+            {
+                if (Start(item.Groups, "AcDbAssocAction") >= 0)
+                {
+                    file.ReplaceTail(item, 0, DxfVersionConverter.ActionForm(item.Type, Raw(item), release));
+                }
+
+                int on = Start(item.Groups, "AcDbAssocDependency");
+
+                if (
+                    on >= 0
+                    && Dependency(item.Groups, on)
+                    && file.Database.ItemByHandle(item.Groups[on + 7].Value.Trim()) is DxfItem target
+                    && !target.IsRemoved
+                )
+                {
+                    file.SetReactor(target, item.Handle, true);
+                }
+            }
+        }
+
         /// <summary>The network that owns a network as an action of it (the 330 of its AcDbAssocAction); null where none does.</summary>
         private static DxfItem OwningNetwork(DxfFile file, DxfItem network)
         {
@@ -222,44 +263,9 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            // A construction line runs through the points put on it, its point the first's and its direction to the second, as
-            // the block has it.
-            foreach (Node shape in _shapes)
+            if (!Runs(patched, x))
             {
-                List<Node> on =
-                    shape.Kind != Kind.Construction
-                        ? null
-                        : shape.Links.FindAll(r =>
-                            r != null
-                            && r.Class == "AcPointCurveConstraint"
-                            && r.Links.Count > 0
-                            && Is(r.Links[0], Kind.Point)
-                        );
-
-                if (on == null)
-                {
-                    continue;
-                }
-
-                if (on.Count < 2)
-                {
-                    return;
-                }
-
-                double[] p = Point(on[0].Links[0], x);
-                double[] q = Point(on[1].Links[0], x);
-                x[shape.At] = p[0];
-                x[shape.At + 1] = p[1];
-                x[shape.At + 2] = q[0];
-                x[shape.At + 3] = q[1];
-
-                if (
-                    !Put(patched[shape.Group.Handle], shape.DataAt, 0, p)
-                    || !Put(patched[shape.Group.Handle], shape.DataAt, 1, Minus(q, p))
-                )
-                {
-                    return;
-                }
+                return;
             }
 
             var wholes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
@@ -429,6 +435,100 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Takes each construction line through the points put on it, its point the first's and its direction to the second,
+        /// as the block has it; false where one has not two.
+        /// </summary>
+        private bool Runs(Dictionary<string, List<KeyValuePair<int, string>>> patched, double[] x)
+        {
+            // A construction line runs through the points put on it, its point the first's and its direction to the second, as
+            // the block has it.
+            foreach (Node shape in _shapes)
+            {
+                List<Node> on =
+                    shape.Kind != Kind.Construction
+                        ? null
+                        : shape.Links.FindAll(r =>
+                            r != null
+                            && r.Class == "AcPointCurveConstraint"
+                            && r.Links.Count > 0
+                            && Is(r.Links[0], Kind.Point)
+                        );
+
+                if (on == null)
+                {
+                    continue;
+                }
+
+                if (on.Count < 2)
+                {
+                    return false;
+                }
+
+                double[] p = Point(on[0].Links[0], x);
+                double[] q = Point(on[1].Links[0], x);
+                x[shape.At] = p[0];
+                x[shape.At + 1] = p[1];
+                x[shape.At + 2] = q[0];
+                x[shape.At + 3] = q[1];
+
+                if (
+                    !Put(patched[shape.Group.Handle], shape.DataAt, 0, p)
+                    || !Put(patched[shape.Group.Handle], shape.DataAt, 1, Minus(q, p))
+                )
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Writes into the block's own network what it holds once its variables are changed and its entities moved to them:
+        /// each geometry of a constraint group that of its entity now, each value dependency and body the value given (by the
+        /// variables' names), and each variable of no expression its value, as AutoCAD 2021's Parameters Manager leaves them.
+        /// </summary>
+        /// <param name="own">The block's entities, by their handles.</param>
+        /// <param name="given">The values of the variables now.</param>
+        internal void Restate(IReadOnlyDictionary<string, DxfEntity> own, IDictionary<string, double> given)
+        {
+            var patched = new Dictionary<string, List<KeyValuePair<int, string>>>(StringComparer.OrdinalIgnoreCase);
+            double[] x = _start.ToArray();
+
+            foreach (Node shape in _shapes)
+            {
+                if (!patched.TryGetValue(shape.Group.Handle, out List<KeyValuePair<int, string>> groups))
+                {
+                    patched[shape.Group.Handle] = groups = Raw(shape.Group);
+                }
+
+                if (shape.Kind != Kind.Construction && !Snapshot(shape, own, own, groups, x))
+                {
+                    throw new NotSupportedException(
+                        "A geometry of the constraints of the block " + _block + " cannot be written again."
+                    );
+                }
+            }
+
+            Runs(patched, x);
+            var wholes = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, double> values = Values(given, wholes);
+            var none = new Dictionary<string, object>();
+
+            foreach (DxfItem item in Tree(_file, _network))
+            {
+                bool moved = patched.TryGetValue(item.Handle, out List<KeyValuePair<int, string>> groups);
+                groups = moved ? groups : Raw(item);
+                Values(item, groups, values, wholes, none);
+
+                if (groups.Count != item.Groups.Count || groups.Where((g, i) => g.Value != item.Groups[i].Value).Any())
+                {
+                    _file.ReplaceTail(item, 0, groups);
+                }
+            }
+        }
+
+        /// <summary>
         /// Gives the copy of the network the next index of an action of the network that owns it, that network's count of
         /// its actions and their list taken on by it, and the copy's own next index the highest of its actions', as AutoCAD
         /// 2021 numbered its copies (plugin D27b).
@@ -559,11 +659,17 @@ namespace GeometryHelper.Dxf
                     {
                         if (user is string text && !(variable.Value is string own && own == text))
                         {
-                            groups[at + 5] = new KeyValuePair<int, string>(1, text);
+                            groups[at + 5] = new KeyValuePair<int, string>(1, DxfReader.InCaretForm(text));
                         }
                         else if (user is double real && !(variable.Value is double was && was.Equals(real)))
                         {
                             groups[at + 5] = new KeyValuePair<int, string>(40, Numbers.Exact(real + 0.0));
+
+                            // 2*3 set to 5: AutoCAD 2021 would work its expression out again.
+                            if (!variable.Worked && variable.Expression.Length > 0)
+                            {
+                                groups[at + 2] = new KeyValuePair<int, string>(1, Written(real));
+                            }
                         }
 
                         return;
@@ -597,7 +703,7 @@ namespace GeometryHelper.Dxf
                     if (held.TryGetValue(variable.Handle, out object user))
                     {
                         groups[at + 2] = user is string text
-                            ? new KeyValuePair<int, string>(1, text)
+                            ? new KeyValuePair<int, string>(1, DxfReader.InCaretForm(text))
                             : new KeyValuePair<int, string>(40, Numbers.Exact((double)user + 0.0));
                     }
                     else if (Changed(variable.Name, variable, values, wholes, out KeyValuePair<int, string> value))
@@ -775,17 +881,14 @@ namespace GeometryHelper.Dxf
                 && Whole(part[named + 3], out int to)
             )
             {
-                List<int> ids = DxfDynamicProperties
-                    .Section(own.Item.Groups, "AcDbPolyline")
-                    .FindAll(g => g.TypeCode == 91)
-                    .ConvertAll(g => Whole(g, out int id) ? id : int.MinValue);
-                int i = ids.IndexOf(from);
-                int j = ids.IndexOf(to);
+                int[] ids = own.VertexIds();
+                int i = Array.IndexOf(ids, from);
+                int j = Array.IndexOf(ids, to);
 
                 if (
                     i < 0
                     || j < 0
-                    || ids.Count != polyline.NumberOfVertices
+                    || ids.Length != polyline.NumberOfVertices
                     || (shape.Kind != Kind.Line && shape.Kind != Kind.Arc)
                 )
                 {

@@ -1458,7 +1458,10 @@ namespace GeometryHelper.Dwg
                     ReadAssocActionObject();
                     return true;
                 case "ACDBASSOCARRAYACTIONBODY":
-                    ReadAssocArrayActionBody();
+                    ReadAssocArrayActionBody(false);
+                    return true;
+                case "ACDBASSOCARRAYMODIFYACTIONBODY":
+                    ReadAssocArrayActionBody(true);
                     return true;
                 case "ACDBASSOCVERTEXACTIONPARAM":
                     ReadAssocVertexActionParam();
@@ -1551,6 +1554,9 @@ namespace GeometryHelper.Dwg
                     return true;
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
                     ReadBlockConstraintParameter("AcDbBlockVerticalConstraintParameter");
+                    return true;
+                case "BLOCKALIGNEDCONSTRAINTPARAMETER":
+                    ReadBlockConstraintParameter("AcDbBlockAlignedConstraintParameter");
                     return true;
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
                     ReadBlockConstraintParameter("AcDbBlockRadialConstraintParameter");

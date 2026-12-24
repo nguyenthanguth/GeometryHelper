@@ -494,9 +494,10 @@ namespace GeometryHelper.Dwg
                     {
                         H(5, DwgRecord.Hex(Take(groups, ref at, 340, "0")));
                         H(5, DwgRecord.Hex(Take(groups, ref at, 340, "0")));
-                        _data.RawChar(Whole(groups, ref at, 280));
+                        int directed = Whole(groups, ref at, 280);
+                        _data.RawChar(directed);
 
-                        if (kind == "AcDistanceConstraint")
+                        if (kind == "AcDistanceConstraint" && directed != 0)
                         {
                             _data.Point3(Point(groups, ref at, 10));
                         }
@@ -563,6 +564,19 @@ namespace GeometryHelper.Dwg
 
                     foreach (int code in DxfConstraintNodes.FieldCodes(node.Kind, true))
                     {
+                        if (
+                            node.Fields.Count > 0
+                            && DxfConstraintNodes.Ends(
+                                node.Kind,
+                                code,
+                                node.Fields[node.Fields.Count - 1].Key,
+                                node.Fields[node.Fields.Count - 1].Value
+                            )
+                        )
+                        {
+                            break;
+                        }
+
                         node.Fields.Add(new KeyValuePair<int, string>(code, Take(groups, ref at, code, "0")));
                     }
                 }
@@ -823,7 +837,8 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// Writes an ACDBASSOCARRAYACTIONBODY (rectangular, polar, or path associative array): action body version, pre-R2013
         /// param-based section (taken from its own record or from its owner ACDBASSOCACTION), array parameters class, item
-        /// transforms and entity handles, and the 4x4 base transform matrix.
+        /// transforms and entity handles as the flags of each item say, and the 4x4 base transform matrix; and an
+        /// ACDBASSOCARRAYMODIFYACTIONBODY, which has the places of its items after them.
         /// </summary>
         private void WriteAssocArrayActionBody()
         {
@@ -884,19 +899,48 @@ namespace GeometryHelper.Dwg
 
                 if ((flags & 4) != 0)
                 {
-                    for (int k = 0; k < 16; k++)
-                    {
-                        _data.BitDouble(Real(groups, ref at, 40));
-                    }
+                    WriteAssocMatrix(groups, ref at);
                 }
                 else
                 {
                     _data.Point3(Point(groups, ref at, 11));
                 }
 
-                H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+                if ((flags & 2) != 0)
+                {
+                    WriteAssocMatrix(groups, ref at);
+                }
+
+                if ((flags & 8) != 0)
+                {
+                    H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+                }
+
+                if ((flags & 16) != 0)
+                {
+                    H(4, DwgRecord.Hex(Take(groups, ref at, 330, "0")));
+                }
             }
 
+            WriteAssocMatrix(groups, ref at);
+
+            if (_record.Type != "ACDBASSOCARRAYMODIFYACTIONBODY")
+            {
+                return;
+            }
+
+            _data.BitLong(Whole(groups, ref at, 90));
+            int places = Math.Max(0, Whole(groups, ref at, 90));
+            _data.BitLong(places);
+
+            for (int i = 0; i < 3 * places; i++)
+            {
+                _data.BitLong(Whole(groups, ref at, 90));
+            }
+        }
+
+        private void WriteAssocMatrix(List<KeyValuePair<int, string>> groups, ref int at)
+        {
             for (int k = 0; k < 16; k++)
             {
                 _data.BitDouble(Real(groups, ref at, 40));

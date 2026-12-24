@@ -45,6 +45,14 @@ namespace GeometryHelper.Dxf
         internal static bool IsKnown(string kind) => Known.Contains(kind);
 
         /// <summary>
+        /// Whether a node of <paramref name="kind"/> ends before the group of <paramref name="code"/> that
+        /// <see cref="FieldCodes"/> gives it, after a group of the code and value given: a distance of 280 0, measured from point
+        /// to point, has no direction (10), as AutoCAD writes an aligned one.
+        /// </summary>
+        internal static bool Ends(string kind, int code, int previous, string value) =>
+            kind == "AcDistanceConstraint" && code == 10 && previous == 280 && value?.Trim() == "0";
+
+        /// <summary>
         /// The codes of the groups a node of <paramref name="kind"/> holds past its byte, in the order of DXF; the circles and
         /// arcs of <paramref name="version2"/> have a fourth real after their three.
         /// </summary>

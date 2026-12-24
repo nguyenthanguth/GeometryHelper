@@ -237,6 +237,19 @@ it where it is dynamic, and are static otherwise; and a drawing older than R2010
 alone, as before. Within `db.Insert` the drawing's blocks are merged first, so it brings nothing more. Copied one by one,
 4 000 INSERTs of GH_PANEL of which 2 000 are set take about 0.6 seconds under .NET 10 and 1.1 under .NET Framework 4.8.
 
+An associative array copied into another drawing, by `WblockCloneObjects`, `db.Insert` or `db.BindXref`, stays one, as
+AutoCAD 2021's copies of it do: its action (ACDBASSOCACTION) comes with its body, parameters and dependencies, and the actions of items changed one by one, is listed
+in the associative network of the block the INSERT is copied into (one is made where the block has none), and the INSERT
+and the blocks of the array list the dependencies as reactors. A rectangular array of 3 rows by 4 columns so copied takes
+5 columns in AutoCAD's `ARRAYEDIT`. A path array copied with its path follows the copy of the path; copied alone, it
+keeps the curve it had in its parameter and stands as it did. A path array holds its items and its path in the drawing's
+own coordinates, so one that `db.Insert` moves, turns or scales comes as if copied without its path: it is edited where it
+is and no longer follows it, said in `CopyWarnings`; rectangular and polar arrays keep all under any of these. After
+`WblockCloneObjects`, a path array and its path moved by `TransformBy` keep the tie, but AutoCAD does not change the array's
+items until its path is touched. A drawing of R12 takes plain INSERTs, and says so; so does one read from a DWG whose
+network is kept unread, as with associative surfaces, for a second network would take the place of that one. Within one
+drawing no association is copied: a copy of an array's INSERT places the same block and is a plain INSERT.
+
 What a copy by `Clone()` and `AppendEntity` leaves behind: a copy of an associative HATCH, in its own drawing or another,
 leaves its boundary objects, each path counting the pointers it keeps (97 of 0 where it keeps none), and is no longer
 associative (71 of 0), as AutoCAD's COPY leaves it; a LEADER appended to another drawing points to nothing (`AnnoType`
@@ -309,7 +322,7 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
 - It evaluates only the dynamic blocks it can write. `DynamicBlockReferencePropertyCollection` reads the values AutoCAD
   saved of every parameter but the angular and diametric constraint parameters and user parameters other than of a text
   or a real, which give no properties; the horizontal, vertical, aligned and radial constraint parameters give their
-  distances, set but for an aligned one's by solving the block's constraints (check D27).
+  distances, set by solving the block's constraints (check D27).
   - Written and set: linear parameters with stretch, move, scale and array actions; XY parameters with stretch, move and
     array actions; polar parameters with polar stretch, stretch and move actions; point parameters with move actions;
     rotation parameters with rotate actions; flip parameters with flip actions; one visibility parameter; lookup parameters
@@ -341,25 +354,24 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     to set an INSERT of an array holding one, eInvalidInput, check D34), or in a flip about a line not square to its
     baseline, or one whose words the drawing's fonts do not measure; an arc held by one end in a polar stretch; a polar stretch of a distance multiplier or
     an angle offset, or tied to the base grip; a stretch or a move tied to a base grip and a move carrying other
-    parameters, which are set where AutoCAD's Block Editor wrote them; a user parameter, a
-    constraint, and a block properties table whose properties must match a row, or of columns of a point, a lookup or a
-    user parameter (AutoCAD's `AddItem` refused the first two), or of empty cells of a parameter or values of no match.
+    parameters, which are set where AutoCAD's Block Editor wrote them; a
+    radial, an angular or a diametric constraint parameter, a symmetric constraint, and a block properties table of a
+    column of a lookup parameter, or of empty cells of a parameter.
   - Set where another writer wrote them: stretches and moves tied to a parameter's base grip and moves carrying other
     linear parameters; attribute definitions not locked in their block, which a move, a scale and a rotate leave where they
     are and a stretch moves without their ATTRIBs, as AutoCAD 2021 did (check D30); a polar stretch naming an entity to
-    turn only in its selection too, or its parameter's grip; horizontal, vertical and radial constraint parameters, by
+    turn only in its selection too, or its parameter's grip; horizontal, vertical, aligned and radial constraint parameters, by
     solving the block's constraints, and a flip carrying them (check D27). The network is copied into the anonymous block
     at the values set, from which AutoCAD 2021 set such an INSERT again as from its own (check D27b).
   - Not set, with `NotSupportedException`, nothing written: an INSERT of a block of another writer holding what is not
-    written above or refused (an aligned, angular or diametric constraint parameter; a constraint other than those of
+    written above or refused (an angular or diametric constraint parameter; a constraint other than those of
     AutoCAD's samples, geometry other than lines, arcs, circles, polyline edges and construction lines flat in the block,
-    an expression of another function, or a value the constraints cannot meet; a row of a table that would change a
-    constraint parameter; a polar stretch tied to the base grip or of a multiplier or an offset, a move
+    an expression of another function, or a value the constraints cannot meet; a line or an arc they do not tell the fate of, geometry changed since it was
+    constrained, or an action that moves some of what a constraint ties; a polar stretch tied to the base grip or of a multiplier or an offset, a move
     carrying a parameter other than a linear one or a flip or one that chains its actions, any other action holding a
     parameter that gives something to work out,
     an attribute definition in an array, or in a flip as above, a lookup column of another kind than those written above, as
-    a visibility state's, a block properties table column of another kind, or a lookup or a user parameter of a block
-    whose table its properties must match, or a parameter of such a table of a column of a user parameter), and an INSERT
+    a visibility state's, a block properties table column of another kind, or a lookup of a block whose table its properties must match), and an INSERT
     that keeps the base point of a linear, an XY, a polar, a rotation or a flip parameter away from the block's own, as
     the moves carrying it leave it, as a grip moved that of AutoCAD's XY sample, which AutoCAD draws from there.
 

@@ -119,6 +119,7 @@ namespace GeometryHelper.Dxf
                 case DxfBlockElementKind.Flip:
                 case DxfBlockElementKind.Visibility:
                 case DxfBlockElementKind.Lookup:
+                case DxfBlockElementKind.BlockTable:
                     return new[] { 0, 1 };
                 default:
                     return new int[0];
@@ -268,6 +269,11 @@ namespace GeometryHelper.Dxf
                     GripOf(graph, "BLOCKXYGRIP", "AcDbBlockXYGrip", id, "Grip", from, "1", null);
                     Components(graph, p, id, "0.0", "Updated");
                     break;
+                case DxfBlockElementKind.BlockTable:
+                    TableGrip(graph, p, id, from);
+                    graph.File.AddClass("BLOCKPROPERTIESTABLEGRIP", "AcDbBlockPropertiesTableGrip", 1153);
+                    graph.File.AddClass("BLOCKGRIPLOCATIONCOMPONENT", "AcDbBlockGripExpr", 1153);
+                    break;
                 default:
                     throw new NotSupportedException(
                         "A grip of a " + parameter.Kind + " parameter is not made again once taken out."
@@ -285,9 +291,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Writes into a parameter the grips of its slots, and the connections of its points to them.</summary>
-        private static void Connect(Graph graph, DxfBlockElement parameter, Dictionary<int, int> ids)
+        private static void Connect(Graph graph, DxfBlockElement parameter, Dictionary<int, int> ids) =>
+            Connect(graph, parameter.Item, ids);
+
+        private static void Connect(Graph graph, DxfItem item, Dictionary<int, int> ids)
         {
-            DxfItem item = parameter.Item;
             List<DxfTypedValue> groups = graph.File.TailOf(item, 0);
             int two = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlock2PtParameter");
             Func<int, string> at = slot => Int(ids.TryGetValue(slot, out int id) ? id : 0);

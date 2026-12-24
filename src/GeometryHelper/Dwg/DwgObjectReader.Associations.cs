@@ -447,9 +447,11 @@ namespace GeometryHelper.Dwg
                     {
                         _object.Add(340, H());
                         _object.Add(340, H());
-                        _object.Add(280, _data.RawChar());
+                        var directed = _data.RawChar();
+                        _object.Add(280, directed);
 
-                        if (kind == "AcDistanceConstraint")
+                        // A distance measured from point to point (0), an aligned one, has no direction.
+                        if (kind == "AcDistanceConstraint" && directed != 0)
                         {
                             _object.AddPoint(10, _data.Point3());
                         }
@@ -641,8 +643,13 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        /// <summary>Reads an ACDBASSOCARRAYACTIONBODY (rectangular, polar, or path associative array).</summary>
-        private void ReadAssocArrayActionBody()
+        /// <summary>
+        /// Reads an ACDBASSOCARRAYACTIONBODY (rectangular, polar, or path associative array), or the
+        /// ACDBASSOCARRAYMODIFYACTIONBODY of items of one replaced one by one, which names their places after them. What an
+        /// item holds its flags say: 4 a matrix instead of a point, 2 one more, by which it was moved by itself, 8 the INSERT
+        /// that draws it (an item erased by itself, 1, has none), 16 the body of its replacement.
+        /// </summary>
+        private void ReadAssocArrayActionBody(bool modify)
         {
             int bodyVersion = _data.BitLong();
             _object.Add(100, "AcDbAssocActionBody");
@@ -675,19 +682,51 @@ namespace GeometryHelper.Dwg
 
                 if ((flags & 4) != 0)
                 {
-                    for (int k = 0; k < 16; k++)
-                    {
-                        _object.Add(40, _data.BitDouble());
-                    }
+                    ReadAssocMatrix();
                 }
                 else
                 {
                     _object.AddPoint(11, _data.Point3());
                 }
 
-                _object.Add(330, H());
+                if ((flags & 2) != 0)
+                {
+                    ReadAssocMatrix();
+                }
+
+                if ((flags & 8) != 0)
+                {
+                    _object.Add(330, H());
+                }
+
+                if ((flags & 16) != 0)
+                {
+                    _object.Add(330, H());
+                }
             }
 
+            ReadAssocMatrix();
+
+            if (!modify)
+            {
+                return;
+            }
+
+            _object.Add(100, "AcDbAssocArrayModifyActionBody");
+            _object.Add(90, _data.BitLong());
+            int places = Count(_data.BitLong());
+            _object.Add(90, places);
+
+            for (int i = 0; i < places; i++)
+            {
+                _object.Add(90, _data.BitLong());
+                _object.Add(90, _data.BitLong());
+                _object.Add(90, _data.BitLong());
+            }
+        }
+
+        private void ReadAssocMatrix()
+        {
             for (int k = 0; k < 16; k++)
             {
                 _object.Add(40, _data.BitDouble());
