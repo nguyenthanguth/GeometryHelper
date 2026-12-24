@@ -1301,7 +1301,7 @@ namespace GeometryHelper.Dwg
             DwgGroups head = _record.Of("AcDbDimAssoc");
             H(4, head.Handle(330));
             var refs = new List<List<KeyValuePair<int, string>>>();
-            int assocFlag = TiedPoints(head, refs);
+            int assocFlag = TiedPoints(head, _written, refs);
             _data.BitLong(assocFlag);
             _data.Bit(head.Int(70) != 0);
             _data.RawChar(head.Int(71));
@@ -1317,10 +1317,18 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        // The references of the points to be written, and their bits: a point that names an object not written is left out,
-        // with the references of its last points.
-        private int TiedPoints(DwgGroups head, List<List<KeyValuePair<int, string>>> kept)
+        /// <summary>
+        /// The bits of the points of a DIMASSOC to be written, and their references added to <paramref name="kept"/>: a point
+        /// that names an object not written is left out, and so is one with a last point that does.
+        /// </summary>
+        internal static int TiedPoints(
+            DwgGroups head,
+            HashSet<ulong> objects,
+            List<List<KeyValuePair<int, string>>> kept
+        )
         {
+            bool IsWritten(string handle) => objects.Contains(DwgRecord.Hex(handle));
+
             var refs = new List<List<KeyValuePair<int, string>>>();
             List<KeyValuePair<int, string>> current = null;
 
@@ -1354,8 +1362,8 @@ namespace GeometryHelper.Dwg
                 for (bool more = true; more && index < refs.Count; index++)
                 {
                     var r = new DwgGroups(refs[index], null);
-                    whole &= new List<string>(r.Each(331)).TrueForAll(IsWrittenHandle);
-                    whole &= new List<string>(r.Each(332)).TrueForAll(IsWrittenHandle);
+                    whole &= new List<string>(r.Each(331)).TrueForAll(IsWritten);
+                    whole &= new List<string>(r.Each(332)).TrueForAll(IsWritten);
                     more = r.Int(75) != 0;
                 }
 
@@ -1368,8 +1376,6 @@ namespace GeometryHelper.Dwg
 
             return written;
         }
-
-        private bool IsWrittenHandle(string handle) => _written.Contains(DwgRecord.Hex(handle));
 
         private void WriteOsnapPointRef(List<List<KeyValuePair<int, string>>> refs, ref int index)
         {

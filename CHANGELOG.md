@@ -6,7 +6,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**FIXED.** Erasing what a dimension or leader is snapped to takes its association away, or the points of it that named the entity, as AutoCAD 2021 does, and `UneraseObjects` ties it again. A DWG saved after the circle of a radius dimension was erased was refused by AutoCAD (`ErrorStatus` 53). An erased hatch boundary, array path, centre mark source or constrained line lets its hatch, array, mark or group go too.
+**FIXED.** A drawing saved after what a dimension or leader is snapped to was erased no longer has its association, or the points of it that named the entity, as AutoCAD 2021 leaves it, and `UneraseObjects` ties it again. A DWG saved after the circle of a radius dimension was erased was refused by AutoCAD (`ErrorStatus` 53). An erased hatch boundary, array path, centre mark source or constrained line lets its hatch, array, mark or group go too; a group of constraints that goes while something it held is left is named in `leftOut` of a DWG and by `Save(path, version)`.
 
 **FIXED.** `RemoveVertexAt`, `AddVertexAt` and `ReverseCurve` of a polyline of a drawing older than R2010 move its vertex identifiers with the vertices: AutoCAD found 3 errors in a constrained polyline of R2000 with a vertex removed.
 

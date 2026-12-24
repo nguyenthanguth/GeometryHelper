@@ -5,15 +5,18 @@ using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
-    // What erasing an entity does to the records that name it among its reactors, as AutoCAD 2021 does at ERASE: the
-    // dimension or leader tied to it, the hatch that follows it, and the associative actions that depend on it. The work is
-    // done from the entity's own list of reactors, so that erasing 10 000 entities searches the drawing for nothing.
+    // What the erasure of an entity does to the records that name it among its reactors, as AutoCAD 2021 does at ERASE: the
+    // dimension or leader tied to it, the hatch that follows it, and the associative actions that depend on it. It is done as
+    // the drawing is cleaned for saving, with the groups, dictionaries and reactors that held the entity (Clean), and not in
+    // Erase: a program that follows the erasure itself, as OpenCAD2D does after each edit, still finds the ties of the entity,
+    // cuts a group of constraints as AutoCAD does, and leaves nothing to be let go here. The work is done from the entity's
+    // own list of reactors, so that 10 000 entities erased search the drawing for nothing.
     internal sealed partial class DxfFile
     {
         /// <summary>A dimension or leader as it was tied before an erasure, for OOPS to tie it again.</summary>
         private sealed class Untied
         {
-            internal IReadOnlyList<DxfOsnapPointRef> References;
+            internal IReadOnlyList<DxfOsnapPointRef> References = new List<DxfOsnapPointRef>();
             internal readonly List<string> Reactors = new List<string>();
         }
 
@@ -28,20 +31,34 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal int ConstraintGroupsDropped { get; private set; }
 
-        /// <summary>Sees to what names an entity about to be removed, while it is still there.</summary>
-        private void LetGo(DxfItem item)
-        {
-            List<string> reactors = ReactorsOf(item);
+        // The entities erased since the last cleaning, in their order; null for none.
+        private List<DxfItem> _toLetGo;
 
-            if (reactors.Count == 0 || Database == null || item.Space == null)
+        /// <summary>Sees to what names the entities erased since the last cleaning, and to each DIMASSOC naming what is gone.</summary>
+        private void LetGoOfRemoved(HashSet<ulong> gone)
+        {
+            List<DxfItem> erased = _toLetGo;
+            _toLetGo = null;
+
+            if (Database == null)
             {
                 return;
             }
 
+            foreach (DxfItem item in erased ?? new List<DxfItem>())
+            {
+                LetGo(item);
+            }
+
+            LetGoOfGone(gone);
+        }
+
+        private void LetGo(DxfItem item)
+        {
             DxfDatabase database = Database;
             string erased = DxfEntity.Of(item).Handle;
 
-            foreach (string reactor in reactors)
+            foreach (string reactor in ReactorsOf(item))
             {
                 DxfItem named = ObjectItem(reactor);
 
@@ -49,30 +66,34 @@ namespace GeometryHelper.Dxf
                 {
                     switch (named.Type)
                     {
-                        case "DIMASSOC":
-                            Untie((DxfDimAssoc)DxfDBObject.OfObject(named), erased);
-                            break;
                         case "ACDBASSOCDEPENDENCY":
                         case "ACDBASSOCGEOMDEPENDENCY":
-                            LetGoDependency(named, item);
+                            // Whoever followed the erasure may have given the dependency another entity.
+                            if (DxfDatabase.SameHandle(DependedOn(named), erased))
+                            {
+                                LetGoDependency(named, item);
+                            }
+
                             break;
                     }
                 }
-                else if (database.TryGetObject(reactor, out DxfDBObject found) && found is DxfHatch hatch)
+                else if (
+                    !WasRemoved(reactor)
+                    && database.TryGetObject(reactor, out DxfDBObject found)
+                    && found is DxfHatch hatch
+                )
                 {
-                    Unfollow(hatch, erased);
+                    Unfollow(hatch);
                 }
             }
         }
 
-        private bool IsThere(string handle, string erased) =>
-            !DxfDatabase.SameHandle(handle, erased)
-            && Database.TryGetObject(handle, out DxfDBObject found)
-            && !found.IsErased;
+        // A handle known to be removed is not looked up: each look for one erased walks the drawing again.
+        private bool IsThere(string handle) => !WasRemoved(handle) && Database.TryGetObject(handle, out _);
 
         // Whether every object a point of a dimension is snapped to is there, those of the nested blocks and of its last points
         // among them.
-        private bool IsThere(DxfOsnapPointRef reference, string erased)
+        private bool IsThere(DxfOsnapPointRef reference)
         {
             for (DxfOsnapPointRef at = reference; at != null; at = at.LastPointReference)
             {
@@ -80,7 +101,7 @@ namespace GeometryHelper.Dxf
                     .PathHandles.Concat(at.IntersectionPathHandles)
                     .Concat(new[] { at.ViewportHandle, at.ObjectHandle, at.IntersectionObjectHandle });
 
-                if (named.Any(h => h != null && !IsThere(h, erased)))
+                if (named.Any(h => h != null && !IsThere(h)))
                 {
                     return false;
                 }
@@ -112,15 +133,9 @@ namespace GeometryHelper.Dxf
         }
 
         // A point of a DIMASSOC may name an object that does not name the DIMASSOC back, a line in a block it measures through
-        // an insert: one pass over the objects as the drawing is cleaned for saving, so that no DIMASSOC written names what
-        // was removed.
+        // an insert: one pass over the objects, so that no DIMASSOC written names what was removed.
         private void LetGoOfGone(HashSet<ulong> gone)
         {
-            if (Database == null)
-            {
-                return;
-            }
-
             var stale = new List<ulong>();
 
             foreach (Section section in _sections)
@@ -175,27 +190,23 @@ namespace GeometryHelper.Dxf
 
                 if (named != null)
                 {
-                    Untie((DxfDimAssoc)DxfDBObject.OfObject(named), null);
+                    Untie((DxfDimAssoc)DxfDBObject.OfObject(named));
                 }
             }
         }
 
-        // Takes the points snapped to what is erased (or gone already) out of a DIMASSOC, and the DIMASSOC where none is left,
-        // with the extension dictionary it leaves empty, as AutoCAD 2021 writes the dimension after ERASE.
-        private void Untie(DxfDimAssoc assoc, string erased)
+        // Takes the points snapped to what is erased out of a DIMASSOC, and the DIMASSOC where none is left, with the extension
+        // dictionary it leaves empty, as AutoCAD 2021 writes the dimension after ERASE. A perpendicular drawn from the end of a
+        // line erased goes with the line, though it stands on another (measured).
+        private void Untie(DxfDimAssoc assoc)
         {
-            if (
-                !Database.TryGetObject(assoc.DimensionHandle, out DxfDBObject owner)
-                || !(owner is DxfEntity entity)
-                || entity.IsErased
-                || DxfDatabase.SameHandle(entity.Handle, erased)
-            )
+            if (!Database.TryGetObject(assoc.DimensionHandle, out DxfDBObject owner) || !(owner is DxfEntity entity))
             {
                 return;
             }
 
             IReadOnlyList<DxfOsnapPointRef> references = assoc.PointReferences;
-            var kept = references.Where(r => IsThere(r, erased)).ToList();
+            var kept = references.Where(IsThere).ToList();
 
             if (kept.Count == references.Count)
             {
@@ -206,8 +217,13 @@ namespace GeometryHelper.Dxf
 
             if (!_untied.TryGetValue(entity.Handle, out Untied was))
             {
-                _untied.Add(entity.Handle, was = new Untied { References = references });
+                _untied.Add(entity.Handle, was = new Untied());
             }
+
+            // As it is tied now, with the points an erasure before this one took: it may have been tied anew since.
+            was.References = references
+                .Concat(was.References.Where(r => references.All(now => now.PointIndex != r.PointIndex)))
+                .ToList();
 
             var needed = new HashSet<string>(ObjectsOf(kept), StringComparer.OrdinalIgnoreCase);
             string handle = assoc.Handle;
@@ -216,8 +232,8 @@ namespace GeometryHelper.Dxf
             {
                 if (
                     !needed.Contains(tied)
+                    && !WasRemoved(tied)
                     && Database.TryGetObject(tied, out DxfDBObject target)
-                    && !target.IsErased
                     && target.GetPersistentReactorIds().Any(r => DxfDatabase.SameHandle(r, handle))
                 )
                 {
@@ -238,9 +254,9 @@ namespace GeometryHelper.Dxf
 
         // A hatch whose outer boundary goes follows nothing any more; one whose island goes loses that loop and follows the
         // others, its seed points dropped (measured in AutoCAD 2021, which brings back the first on OOPS and not the second).
-        private void Unfollow(DxfHatch hatch, string erased)
+        private void Unfollow(DxfHatch hatch)
         {
-            if (hatch.IsErased || !hatch.Associative)
+            if (!hatch.Associative)
             {
                 return;
             }
@@ -250,7 +266,7 @@ namespace GeometryHelper.Dxf
 
             for (int i = 0; i < sources.Count; i++)
             {
-                if (sources[i].Any(h => DxfDatabase.SameHandle(h, erased)))
+                if (!sources[i].All(IsThere))
                 {
                     hit.Add(i);
                 }
@@ -265,12 +281,7 @@ namespace GeometryHelper.Dxf
             {
                 _unfollowed = _unfollowed
                     ?? new Dictionary<string, List<List<string>>>(StringComparer.OrdinalIgnoreCase);
-
-                if (!_unfollowed.ContainsKey(hatch.Handle))
-                {
-                    _unfollowed.Add(hatch.Handle, sources);
-                }
-
+                _unfollowed[hatch.Handle] = sources;
                 hatch.Associative = false;
                 return;
             }
@@ -288,11 +299,11 @@ namespace GeometryHelper.Dxf
                 hatch.RemoveSeedPointAt(hatch.NumSeedPoints - 1);
             }
 
-            hatch.SetAssociatedObjects(sources.Select(loop => Present(loop, erased)).ToList());
+            hatch.SetAssociatedObjects(sources.Select(EntitiesOf).ToList());
         }
 
-        private IReadOnlyList<DxfEntity> Present(List<string> handles, string erased) =>
-            handles.Where(h => IsThere(h, erased)).Select(h => (DxfEntity)Database.GetObject(h)).ToList();
+        private IReadOnlyList<DxfEntity> EntitiesOf(List<string> handles) =>
+            handles.Select(h => (DxfEntity)Database.GetObject(h)).ToList();
 
         // A dependency of an associative array, of a group of 2D constraints or of a centre mark or line on an entity erased.
         private void LetGoDependency(DxfItem dependency, DxfItem item)
@@ -306,11 +317,12 @@ namespace GeometryHelper.Dxf
 
             if (action.Type == "ACDBASSOC2DCONSTRAINTGROUP")
             {
-                // Those of a block definition belong to its dynamic block, whose own code sees to them.
+                // That of a dynamic block stays: its parameters are tied to it, and would go with it, and all the block does. The
+                // DWG opens, and AutoCAD 2021's AUDIT counts the constraints of the entity gone.
                 if (
                     Database.TryGetObject(DxfEntity.Of(item).OwnerHandle, out DxfDBObject block)
                     && block is DxfBlockTableRecord record
-                    && record.IsLayout
+                    && !record.IsDynamicBlock
                 )
                 {
                     DropConstraintGroup(action);
@@ -366,13 +378,24 @@ namespace GeometryHelper.Dxf
             return at < 0 ? -1 : at + 1;
         }
 
-        private static int NumberIn(DxfTypedValue group) =>
-            int.TryParse(group.Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
-                ? value
-                : 0;
+        // Takes handles out of a list of them, which stands after its count (90) at the index given, and writes the count anew.
+        private static bool TakeOut(List<KeyValuePair<int, string>> groups, int at, Func<string, bool> goes)
+        {
+            int.TryParse(groups[at].Value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int count);
+            int left = count;
 
-        private static KeyValuePair<int, string> Count(int value) =>
-            new KeyValuePair<int, string>(90, value.ToString(CultureInfo.InvariantCulture));
+            for (int i = Math.Min(at + count, groups.Count - 1); i > at; i--)
+            {
+                if (goes(groups[i].Value.Trim()))
+                {
+                    groups.RemoveAt(i);
+                    left--;
+                }
+            }
+
+            groups[at] = Number(90, left);
+            return left != count;
+        }
 
         private bool WritesWhatItDependsOn(DxfItem dependency)
         {
@@ -394,9 +417,14 @@ namespace GeometryHelper.Dxf
             }
 
             string was = tail[at].Value.Trim();
-            List<KeyValuePair<int, string>> groups = Pairs(tail);
-            groups[at] = new KeyValuePair<int, string>(90, status);
-            ReplaceTail(dependency, 0, groups);
+
+            if (was != status)
+            {
+                List<KeyValuePair<int, string>> groups = Pairs(tail);
+                groups[at] = new KeyValuePair<int, string>(90, status);
+                ReplaceTail(dependency, 0, groups);
+            }
+
             return was;
         }
 
@@ -418,21 +446,9 @@ namespace GeometryHelper.Dxf
             }
 
             List<KeyValuePair<int, string>> groups = Pairs(tail);
-            int count = NumberIn(tail[at + 2]);
-            int left = count;
 
-            for (int i = Math.Min(at + 2 + count, groups.Count - 1); i > at + 2; i--)
+            if (TakeOut(groups, at + 2, listed => handles.Any(h => DxfDatabase.SameHandle(h, listed))))
             {
-                if (handles.Any(h => DxfDatabase.SameHandle(h, groups[i].Value)))
-                {
-                    groups.RemoveAt(i);
-                    left--;
-                }
-            }
-
-            if (left != count)
-            {
-                groups[at + 2] = Count(left);
                 ReplaceTail(network, 0, groups);
             }
         }
@@ -451,22 +467,11 @@ namespace GeometryHelper.Dxf
             }
 
             List<KeyValuePair<int, string>> groups = Pairs(tail);
-            int count = NumberIn(tail[at + 6]);
-            int left = count;
-
-            for (int i = Math.Min(at + 6 + count, groups.Count - 1); i > at + 6; i--)
-            {
-                if (DxfDatabase.SameHandle(groups[i].Value, dropped))
-                {
-                    groups.RemoveAt(i);
-                    left--;
-                }
-            }
-
-            groups[at + 6] = Count(left);
+            TakeOut(groups, at + 6, listed => DxfDatabase.SameHandle(listed, dropped));
             ReplaceTail(action, 0, groups);
 
-            foreach (KeyValuePair<int, string> owned in groups.Skip(at + 7 + left).Where(g => g.Key == 360))
+            // The parameters of the action are the objects it owns with an AcDbAssocActionParam.
+            foreach (KeyValuePair<int, string> owned in groups.Skip(at + 7).Where(g => g.Key == 360))
             {
                 if (ObjectItem(owned.Value.Trim()) is DxfItem parameter)
                 {
@@ -511,13 +516,8 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfItem value in owned.Where(o => o.Type == "ACDBASSOCVALUEDEPENDENCY"))
             {
-                List<DxfTypedValue> tail = TailOf(value, 0);
-                int at = After(tail, "AcDbAssocDependency");
-                string on = at < 0 ? null : tail.Skip(at).FirstOrDefault(g => g.TypeCode == 330).Value?.Trim();
-
                 if (
-                    on != null
-                    && ObjectItem(on) is DxfItem variable
+                    ObjectItem(DependedOn(value)) is DxfItem variable
                     && variable.Type == "ACDBASSOCVARIABLE"
                     && !variables.Contains(variable)
                     && ReactorsOf(variable).All(values.Contains)
@@ -536,6 +536,12 @@ namespace GeometryHelper.Dxf
                 RemoveRecord(record);
             }
 
+            // Nothing is left out where all it held was erased with it.
+            if (!owned.Any(o => o.Type == "ACDBASSOCGEOMDEPENDENCY" && IsThere(DependedOn(o))))
+            {
+                return;
+            }
+
             ConstraintGroupsDropped++;
             GeometryHelperLog.Warn(
                 "DxfFile: a group of 2D constraints holding an entity that was erased was taken out whole."
@@ -548,10 +554,15 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal void TieAgain(IReadOnlyList<DxfEntity> back)
         {
-            // A dimension erased before what it measures kept its DIMASSOC, which comes back naming what is still erased.
+            // A dimension erased before what it measures kept its DIMASSOC, which comes back naming what is still erased, and a
+            // hatch the handles of its boundaries.
             foreach (DxfEntity entity in back)
             {
-                if (entity is DxfDimension || entity is DxfLeader)
+                if (entity is DxfHatch hatch)
+                {
+                    Unfollow(hatch);
+                }
+                else if (entity is DxfDimension || entity is DxfLeader)
                 {
                     DxfDBDictionary dictionary = entity.ExtensionDictionary;
 
@@ -559,7 +570,7 @@ namespace GeometryHelper.Dxf
                     {
                         if (dictionary.GetAt(DxfDimAssoc.Key) is DxfDimAssoc assoc)
                         {
-                            Untie(assoc, null);
+                            Untie(assoc);
                         }
                     }
                 }
@@ -577,30 +588,22 @@ namespace GeometryHelper.Dxf
                 if (
                     Database.TryGetObject(handle, out DxfDBObject found)
                     && found is DxfHatch hatch
-                    && !hatch.IsErased
                     && !hatch.Associative
                     && hatch.NumberOfLoops == sources.Count
-                    && sources.All(loop => loop.All(h => IsThere(h, null)))
+                    && sources.All(loop => loop.All(IsThere))
                 )
                 {
-                    hatch.SetAssociatedObjects(sources.Select(loop => Present(loop, null)).ToList());
+                    hatch.SetAssociatedObjects(sources.Select(EntitiesOf).ToList());
                     _unfollowed.Remove(handle);
                 }
             }
 
             foreach (string handle in Ordered(_erasedDependencies))
             {
-                if (ObjectItem(handle) is DxfItem dependency)
+                if (ObjectItem(handle) is DxfItem dependency && IsThere(DependedOn(dependency)))
                 {
-                    List<DxfTypedValue> tail = TailOf(dependency, 0);
-                    int at = After(tail, "AcDbAssocDependency");
-                    string on = at < 0 ? null : tail.Skip(at).FirstOrDefault(g => g.TypeCode == 330).Value?.Trim();
-
-                    if (on != null && IsThere(on, null))
-                    {
-                        SetDependencyStatus(dependency, _erasedDependencies[handle]);
-                        _erasedDependencies.Remove(handle);
-                    }
+                    SetDependencyStatus(dependency, _erasedDependencies[handle]);
+                    _erasedDependencies.Remove(handle);
                 }
             }
         }
@@ -614,7 +617,7 @@ namespace GeometryHelper.Dxf
 
         private void TieAgain(string handle, Untied was)
         {
-            if (!Database.TryGetObject(handle, out DxfDBObject found) || !(found is DxfEntity owner) || owner.IsErased)
+            if (!Database.TryGetObject(handle, out DxfDBObject found) || !(found is DxfEntity owner))
             {
                 return;
             }
@@ -628,9 +631,7 @@ namespace GeometryHelper.Dxf
             }
 
             int before = now.Count;
-            now.AddRange(
-                was.References.Where(r => !now.Any(n => n.PointIndex == r.PointIndex) && IsThere(r, null)).ToList()
-            );
+            now.AddRange(was.References.Where(r => !now.Any(n => n.PointIndex == r.PointIndex) && IsThere(r)).ToList());
 
             if (now.Count == before)
             {
@@ -640,15 +641,17 @@ namespace GeometryHelper.Dxf
             now.Sort((a, b) => a.PointIndex.CompareTo(b.PointIndex));
             DxfDimAssoc assoc = DxfDimension.Tie(owner, now);
 
+            var named = new HashSet<string>(ObjectsOf(now), StringComparer.OrdinalIgnoreCase);
+
             foreach (string tied in was.Reactors)
             {
-                if (IsThere(tied, null))
+                if (named.Contains(tied) && IsThere(tied))
                 {
                     SetReactor(((DxfDBObject)Database.GetObject(tied)).Item, assoc.Handle, true);
                 }
             }
 
-            if (now.Count == was.References.Count)
+            if (was.References.All(r => now.Any(n => n.PointIndex == r.PointIndex)))
             {
                 _untied.Remove(handle);
             }

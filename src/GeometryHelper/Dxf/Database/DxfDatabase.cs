@@ -465,18 +465,36 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        // What a save in a version told, with the entities left out as not read.
+        // What a save in a version told, with the entities left out as not read and the groups of constraints an erasure took.
         private IReadOnlyList<string> WithUnreadEntities(IReadOnlyList<string> said)
         {
             string unread = UnreadEntities();
+            int groups = File.ConstraintGroupsDropped;
 
-            if (unread == null)
+            if (unread == null && groups == 0)
             {
                 return said;
             }
 
-            GeometryHelperLog.Warn(unread);
-            return new List<string>(said) { unread };
+            var all = new List<string>(said);
+
+            if (unread != null)
+            {
+                GeometryHelperLog.Warn(unread);
+                all.Add(unread);
+            }
+
+            if (groups > 0)
+            {
+                all.Add(
+                    groups == 1
+                        ? "1 group of 2D constraints is left out: an entity it held was erased."
+                        : groups.ToString(CultureInfo.InvariantCulture)
+                            + " groups of 2D constraints are left out: an entity each held was erased."
+                );
+            }
+
+            return all;
         }
 
         /// <summary>

@@ -931,32 +931,9 @@ namespace GeometryHelper.Dwg
         private bool IsWritten(ulong handle) => handle == 0 || _written.Contains(handle);
 
         /// <summary>Whether a DIMASSOC has a point whose objects are all written.</summary>
-        private bool TiesWrittenObjects(DwgRecord record)
-        {
-            bool point = false;
-            bool whole = false;
-
-            foreach (KeyValuePair<int, string> group in record.Body)
-            {
-                if (group.Key == 1)
-                {
-                    if (point && whole)
-                    {
-                        return true;
-                    }
-
-                    point = true;
-                    whole = true;
-                }
-                else if (point && (group.Key == 331 || group.Key == 332))
-                {
-                    ulong named = DwgRecord.Hex(group.Value);
-                    whole &= named != 0 && _written.Contains(named);
-                }
-            }
-
-            return point && whole;
-        }
+        private bool TiesWrittenObjects(DwgRecord record) =>
+            DwgObjectWriter.TiedPoints(record.Of("AcDbDimAssoc"), _written, new List<List<KeyValuePair<int, string>>>())
+            != 0;
 
         /// <summary>Whether the pointers of the groups of <paramref name="code"/> past the marker <paramref name="after"/> (none: all) are to written objects; the first only where <paramref name="first"/> is set.</summary>
         private bool PointersAreWritten(DwgRecord record, int code, string after, bool first = false)

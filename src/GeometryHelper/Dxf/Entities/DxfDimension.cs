@@ -3437,7 +3437,12 @@ namespace GeometryHelper.Dxf
         /// <summary>Puts a DIMASSOC among the reactors of an object of the drawing, or takes it out; nothing for an object the drawing has not, or has erased.</summary>
         private static void React(DxfFile file, string objectHandle, string assoc, bool present)
         {
-            if (file.Database.TryGetObject(objectHandle, out DxfDBObject tied) && tied.Item != null && !tied.IsErased)
+            if (
+                !file.WasRemoved(objectHandle)
+                && file.Database.TryGetObject(objectHandle, out DxfDBObject tied)
+                && tied.Item != null
+                && !tied.IsErased
+            )
             {
                 file.SetReactor(tied.Item, assoc, present);
             }

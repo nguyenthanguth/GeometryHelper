@@ -43,6 +43,13 @@ namespace GeometryHelper.UnitTest.Dxf
                 DimBlock = block,
             };
             db.ModelSpace.AppendEntity(dimension);
+            Tie(dimension, first, second);
+            return dimension;
+        }
+
+        private static void Saved(DxfDatabase db) => db.Save(new MemoryStream());
+
+        private static void Tie(DxfRotatedDimension dimension, DxfEntity first, DxfEntity second) =>
             dimension.SetDimAssoc(
                 new[]
                 {
@@ -66,8 +73,6 @@ namespace GeometryHelper.UnitTest.Dxf
                     ),
                 }
             );
-            return dimension;
-        }
 
         private static DxfDatabase Reopened(DxfDatabase db, bool dwg, string version)
         {
@@ -99,6 +104,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfRotatedDimension dimension = Dimension(db, line, line);
 
             line.Erase();
+            Saved(db);
 
             Assert.Null(dimension.DimAssoc);
             Assert.Null(dimension.ExtensionDictionary);
@@ -117,6 +123,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfRotatedDimension dimension = Dimension(db, first, second);
 
             second.Erase();
+            Saved(db);
 
             DxfDimAssoc assoc = dimension.DimAssoc;
             Assert.Equal(1, assoc.AssociativityFlags);
@@ -140,11 +147,11 @@ namespace GeometryHelper.UnitTest.Dxf
 
             first.Erase();
             second.Erase();
-            Assert.Null(dimension.DimAssoc);
 
             if (savedBetween)
             {
-                db.Save(new MemoryStream());
+                Saved(db);
+                Assert.Null(dimension.DimAssoc);
             }
 
             db.UneraseObjects(new DxfEntity[] { first, second });
@@ -253,6 +260,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfHatch hatch = Hatch(db, out DxfCircle outer, out DxfCircle island);
 
             outer.Erase();
+            Saved(db);
 
             Assert.False(hatch.Associative);
             Assert.Equal(2, hatch.NumberOfLoops);
@@ -272,6 +280,7 @@ namespace GeometryHelper.UnitTest.Dxf
             DxfHatch hatch = Hatch(db, out DxfCircle outer, out DxfCircle island);
 
             island.Erase();
+            Saved(db);
 
             Assert.True(hatch.Associative);
             Assert.Equal(1, hatch.NumberOfLoops);
@@ -344,31 +353,14 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void ErasingALineUnderAGeometricConstraint_TakesTheGroupOut_AndADwgSaysSo()
         {
-            DxfDatabase db = Drawing("AC1032", out DxfLine line, out _);
+            DxfDatabase db = Drawing("AC1032", out DxfLine line, out DxfLine stays);
             string network = Network(db);
-            DxfItem group = Record(db, "ACDBASSOC2DCONSTRAINTGROUP", network, 100, "AcDbAssocAction", 90, "2");
-            string groupHandle = HandleOf(db, group);
-            DxfItem dependency = Record(
-                db,
-                "ACDBASSOCGEOMDEPENDENCY",
-                groupHandle,
-                100,
-                "AcDbAssocDependency",
-                90,
-                "2",
-                90,
-                "0",
-                330,
-                line.Handle
-            );
-            Body(db, group, (100, "AcDbAssocAction"), (360, HandleOf(db, dependency)));
-            Lists(db, network, groupHandle);
-            db.File.SetReactor(line.Item, HandleOf(db, dependency), true);
+            Constrained(db, network, out _, line, stays);
 
             line.Erase();
+            DwgWriter.ToDwg(db, "AC1032", out IDictionary<string, int> leftOut);
 
             Assert.Equal("0", Count(db, network));
-            DwgWriter.ToDwg(db, "AC1032", out IDictionary<string, int> leftOut);
             Assert.Equal(1, leftOut["ACDBASSOC2DCONSTRAINTGROUP"]);
         }
 
@@ -428,6 +420,7 @@ namespace GeometryHelper.UnitTest.Dxf
             string dropped = HandleOf(db, dependency);
 
             path.Erase();
+            Saved(db);
 
             Assert.Equal("1", Count(db, network));
             Assert.DoesNotContain(db.File.TailOf(action, 0), g => g.Value.Trim() == dropped);
@@ -441,6 +434,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Action(db, network, "ACDBASSOCARRAYACTIONBODY", array, true, out _);
 
             array.Erase();
+            Saved(db);
 
             Assert.Equal("0", Count(db, network));
         }
@@ -455,10 +449,216 @@ namespace GeometryHelper.UnitTest.Dxf
             string Status() => db.File.TailOf(dependency, 0).Where(g => g.TypeCode == 90).Skip(1).First().Value.Trim();
 
             line.Erase();
+            Saved(db);
             Assert.Equal("5", Status());
 
             db.UneraseObjects(new DxfEntity[] { line });
             Assert.Equal("0", Status());
+        }
+
+        // ---- what is let go only as the drawing is saved, so that a program that follows the erasure itself still finds it ----
+
+        [Fact]
+        public void TheTiesOfAnErasedLine_StandUntilTheDrawingIsSaved()
+        {
+            DxfDatabase db = Drawing("AC1032", out DxfLine line, out _);
+            DxfRotatedDimension dimension = Dimension(db, line, line);
+
+            line.Erase();
+
+            Assert.Equal(new[] { dimension.DimAssoc.Handle }, line.GetPersistentReactorIds());
+            Saved(db);
+            Assert.Null(dimension.DimAssoc);
+        }
+
+        // A group of 2D constraints on both lines.
+        private static DxfItem Constrained(
+            DxfDatabase db,
+            string network,
+            out List<DxfItem> dependencies,
+            params DxfLine[] on
+        )
+        {
+            DxfItem group = Record(db, "ACDBASSOC2DCONSTRAINTGROUP", network, 100, "AcDbAssocAction", 90, "2");
+            dependencies = new List<DxfItem>();
+
+            foreach (DxfLine line in on)
+            {
+                DxfItem dependency = Record(
+                    db,
+                    "ACDBASSOCGEOMDEPENDENCY",
+                    HandleOf(db, group),
+                    100,
+                    "AcDbAssocDependency",
+                    90,
+                    "2",
+                    90,
+                    "0",
+                    330,
+                    line.Handle
+                );
+                db.File.SetReactor(line.Item, HandleOf(db, dependency), true);
+                dependencies.Add(dependency);
+            }
+
+            var groups = new List<(int, string)> { (100, "AcDbAssocAction") };
+            groups.AddRange(dependencies.Select(d => (360, HandleOf(db, d))));
+            Body(db, group, groups.ToArray());
+            Lists(db, network, HandleOf(db, group));
+            return group;
+        }
+
+        [Fact]
+        public void AGroupOfConstraintsCutBeforeTheDrawingIsSaved_IsKept()
+        {
+            DxfDatabase db = Drawing("AC1032", out DxfLine first, out DxfLine second);
+            string network = Network(db);
+            DxfItem group = Constrained(db, network, out List<DxfItem> dependencies, first, second);
+
+            first.Erase();
+            Assert.Equal("1", Count(db, network));
+
+            // As OpenCAD2D follows the erasure: the group keeps the constraints of the line that stays, its records used again.
+            Body(db, dependencies[0], (100, "AcDbAssocDependency"), (90, "2"), (90, "0"), (330, second.Handle));
+            Saved(db);
+
+            Assert.Equal("1", Count(db, network));
+            Assert.False(group.IsRemoved);
+            Assert.Equal(0, db.File.ConstraintGroupsDropped);
+        }
+
+        [Fact]
+        public void AGroupOfConstraintsInABlock_GoesWithALineOfTheBlock()
+        {
+            DxfDatabase db = Drawing("AC1032", out _, out _);
+            var block = new DxfBlockTableRecord { Name = "PART" };
+            db.BlockTable.Add(block);
+            var first = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            var second = new DxfLine(new GeoPoint3(0, 50, 0), new GeoPoint3(100, 50, 0));
+            block.AppendEntity(first);
+            block.AppendEntity(second);
+            string network = Network(db);
+            Constrained(db, network, out _, first, second);
+
+            first.Erase();
+            Saved(db);
+
+            Assert.Equal("0", Count(db, network));
+        }
+
+        [Fact]
+        public void AGroupOfConstraintsTakenOut_IsSaidByASaveInAVersion()
+        {
+            DxfDatabase db = Drawing("AC1032", out DxfLine first, out DxfLine second);
+            Constrained(db, Network(db), out _, first, second);
+
+            first.Erase();
+
+            Assert.Contains(
+                "1 group of 2D constraints is left out: an entity it held was erased.",
+                db.Save(new MemoryStream(), "AC1032")
+            );
+        }
+
+        [Fact]
+        public void AGroupOfConstraintsErasedWithAllItHolds_IsNotSaidToBeLeftOut()
+        {
+            DxfDatabase db = Drawing("AC1032", out DxfLine first, out DxfLine second);
+            string network = Network(db);
+            Constrained(db, network, out _, first, second);
+
+            foreach (DxfEntity entity in db.ModelSpace)
+            {
+                entity.Erase();
+            }
+
+            DwgWriter.ToDwg(db, "AC1032", out IDictionary<string, int> leftOut);
+
+            Assert.Equal("0", Count(db, network));
+            Assert.False(leftOut.ContainsKey("ACDBASSOC2DCONSTRAINTGROUP"));
+        }
+
+        [Fact]
+        public void ADimensionTiedAnewAfterAnErasure_IsTiedToTheNewLineByUnerase()
+        {
+            DxfDatabase db = Drawing("AC1032", out DxfLine first, out DxfLine second);
+            DxfRotatedDimension dimension = Dimension(db, first, second);
+            var third = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(100, 0, 0));
+            db.ModelSpace.AppendEntity(third);
+
+            first.Erase();
+            second.Erase();
+            Saved(db);
+            db.UneraseObjects(new DxfEntity[] { first });
+            Tie(dimension, third, third);
+            third.Erase();
+            Saved(db);
+            db.UneraseObjects(new DxfEntity[] { third });
+
+            Assert.Equal(
+                new[] { third.Handle, third.Handle },
+                dimension.DimAssoc.PointReferences.Select(r => r.ObjectHandle)
+            );
+            Assert.Empty(first.GetPersistentReactorIds());
+        }
+
+        [Fact]
+        public void AHatchErasedBeforeItsBoundary_AndBroughtBackAlone_FollowsNothing()
+        {
+            var db = new DxfDatabase("AC1032");
+            DxfHatch hatch = Hatch(db, out DxfCircle outer, out DxfCircle island);
+
+            hatch.Erase();
+            outer.Erase();
+            Saved(db);
+            db.UneraseObjects(new DxfEntity[] { hatch });
+
+            Assert.False(hatch.Associative);
+            Assert.Empty(island.GetPersistentReactorIds());
+
+            db.UneraseObjects(new DxfEntity[] { outer });
+
+            Assert.True(hatch.Associative);
+            Assert.Equal(new[] { hatch.Handle }, outer.GetPersistentReactorIds());
+        }
+
+        [Fact]
+        public void ADwg_HasNoAssociationOfNoPoint_WhereOnlyALastPointIsThere()
+        {
+            DxfDatabase db = Drawing("AC1032", out DxfLine line, out DxfLine other);
+            DxfRotatedDimension dimension = Dimension(db, line, line);
+            dimension.SetDimAssoc(
+                new[]
+                {
+                    new DxfOsnapPointRef(
+                        1,
+                        DxfOsnapType.Perpendicular,
+                        other.Handle,
+                        0,
+                        0.5,
+                        new GeoPoint3(50, 50, 0),
+                        null
+                    ).WithLastPoint(new GeoPoint3(50, 0, 0)),
+                }
+            );
+            var stream = new MemoryStream();
+            db.Save(stream);
+            // The object of the point is in no record of the file: no erasure saw to it.
+            string text = System
+                .Text.Encoding.UTF8.GetString(stream.ToArray())
+                .Replace("331\r\n" + other.Handle + "\r\n", "331\r\nFFFF\r\n")
+                .Replace("331\n" + other.Handle + "\n", "331\nFFFF\n");
+            DxfDatabase broken = DxfDatabase.Parse(text);
+            Assert.Equal(
+                "FFFF",
+                broken.ModelSpace.OfType<DxfRotatedDimension>().Single().DimAssoc.PointReferences[0].ObjectHandle
+            );
+
+            byte[] dwg = DwgWriter.ToDwg(broken, "AC1032", out IDictionary<string, int> leftOut);
+
+            Assert.Equal(1, leftOut["DIMASSOC"]);
+            DxfDatabase back = DwgReader.Open(new MemoryStream(dwg));
+            Assert.Null(back.ModelSpace.OfType<DxfRotatedDimension>().Single().DimAssoc);
         }
 
         // ---- the identifiers of vertices older than R2010 ----

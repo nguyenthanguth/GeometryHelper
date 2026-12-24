@@ -376,7 +376,8 @@ namespace GeometryHelper.Dxf
 
             foreach (KeyValuePair<string, ulong> tie in kept)
             {
-                SetUpToDate(ObjectItem(tie.Key));
+                // Up to date, as SetAction gives the action.
+                SetDependencyStatus(ObjectItem(tie.Key), "0");
                 SetReactor(entities.TryGetValue(tie.Value, out DxfItem on) ? on : holders[tie.Value], tie.Key, true);
             }
         }
@@ -411,28 +412,6 @@ namespace GeometryHelper.Dxf
             return string.Empty;
         }
 
-        // A dependency's status is the second whole number of its subclass: 0, up to date, as SetAction gives the action.
-        private void SetUpToDate(DxfItem dependency)
-        {
-            List<DxfTypedValue> tail = TailOf(dependency, 0);
-            int at = tail.FindIndex(g => g.TypeCode == 100 && g.Value.Trim() == "AcDbAssocDependency") + 2;
-
-            if (at < 2 || at >= tail.Count || tail[at].TypeCode != 90 || Whole(tail[at]) == 0)
-            {
-                return;
-            }
-
-            var groups = new List<KeyValuePair<int, string>>(tail.Count);
-
-            foreach (DxfTypedValue group in tail)
-            {
-                groups.Add(new KeyValuePair<int, string>(group.TypeCode, group.Value));
-            }
-
-            groups[at] = Number(90, 0);
-            ReplaceTail(dependency, 0, groups);
-        }
-
         // Gives a copied action its index in the network and takes out of its list the dependencies left out. It is up to date
         // (status 0), as AutoCAD 2021 leaves its own copies: AutoCAD saves one into R2000 and R2004 as changed, to be evaluated
         // by the network that lists it, and one so marked that no network lists is not evaluated when it is edited. Past its
@@ -441,32 +420,16 @@ namespace GeometryHelper.Dxf
         private void SetAction(DxfItem action, int index, HashSet<string> dropped)
         {
             List<DxfTypedValue> tail = TailOf(action, 0);
-            int at = tail.FindIndex(g => g.TypeCode == 100 && g.Value.Trim() == "AcDbAssocAction") + 1;
+            int at = After(tail, "AcDbAssocAction");
 
-            if (at <= 0 || at + 6 >= tail.Count || tail[at + 4].TypeCode != 90 || tail[at + 6].TypeCode != 90)
+            if (at < 0 || at + 6 >= tail.Count || tail[at + 4].TypeCode != 90 || tail[at + 6].TypeCode != 90)
             {
                 return;
             }
 
-            var groups = new List<KeyValuePair<int, string>>(tail.Count);
-
-            foreach (DxfTypedValue group in tail)
-            {
-                groups.Add(new KeyValuePair<int, string>(group.TypeCode, group.Value));
-            }
-
-            int count = Whole(tail[at + 6]);
-            int left = count;
-
-            for (int i = Math.Min(at + 6 + count, groups.Count - 1); i > at + 6; i--)
-            {
-                // A pointer at a dependency left out was written null (0).
-                if (groups[i].Value.Trim() == "0" || dropped.Contains(groups[i].Value.Trim()))
-                {
-                    groups.RemoveAt(i);
-                    left--;
-                }
-            }
+            List<KeyValuePair<int, string>> groups = Pairs(tail);
+            // A pointer at a dependency left out was written null (0).
+            TakeOut(groups, at + 6, listed => listed == "0" || dropped.Contains(listed));
 
             if (Whole(tail[at + 1]) != 0)
             {
@@ -474,7 +437,6 @@ namespace GeometryHelper.Dxf
             }
 
             groups[at + 4] = Number(90, index);
-            groups[at + 6] = Number(90, left);
             ReplaceTail(action, 0, groups);
         }
 
@@ -491,14 +453,8 @@ namespace GeometryHelper.Dxf
         private void AddToNetwork(DxfItem network, int code, IReadOnlyList<string> handles)
         {
             List<DxfTypedValue> tail = TailOf(network, 0);
-            int at = tail.FindIndex(g => g.TypeCode == 100 && g.Value.Trim() == "AcDbAssocNetwork") + 1;
-            var groups = new List<KeyValuePair<int, string>>(tail.Count + handles.Count);
-
-            foreach (DxfTypedValue group in tail)
-            {
-                groups.Add(new KeyValuePair<int, string>(group.TypeCode, group.Value));
-            }
-
+            int at = After(tail, "AcDbAssocNetwork");
+            List<KeyValuePair<int, string>> groups = Pairs(tail);
             int count = Whole(tail[at + 2]);
             groups[at + 1] = Number(90, Whole(tail[at + 1]) + handles.Count);
             groups[at + 2] = Number(90, count + handles.Count);
@@ -531,7 +487,7 @@ namespace GeometryHelper.Dxf
         private int NextIndex(DxfItem network)
         {
             List<DxfTypedValue> tail = TailOf(network, 0);
-            return Whole(tail[tail.FindIndex(g => g.TypeCode == 100 && g.Value.Trim() == "AcDbAssocNetwork") + 2]) + 1;
+            return Whole(tail[After(tail, "AcDbAssocNetwork") + 1]) + 1;
         }
 
         // An empty network as AutoCAD 2021 writes one: an action of no body at version 2 (1 before R2013), its network and
