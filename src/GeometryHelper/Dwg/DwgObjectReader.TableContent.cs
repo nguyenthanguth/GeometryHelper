@@ -484,14 +484,11 @@ namespace GeometryHelper.Dwg
             }
 
             int own = OwnStyleOf(table, r, c);
-            int kind =
-                row.StyleId >= 1 && row.StyleId <= 3 ? row.StyleId
-                : r == 0 ? 1
-                : r == 1 ? 2
-                : 3;
+            int kind = KindOf(table, r);
 
             if (
-                own >= 101
+                own != kind
+                && own >= 1
                 && styles.TryGetValue(own, out DwgCellStyle custom)
                 && styles.TryGetValue(kind, out DwgCellStyle ofKind)
             )
@@ -660,7 +657,7 @@ namespace GeometryHelper.Dwg
                 };
             }
 
-            return new[]
+            var edges = new[]
             {
                 c == table.Columns.Count - 1 ? Over(Far(table, r, c, 0x20), Outer(row, 0x20)) : null,
                 r == table.Rows.Count - 1 ? Over(Far(table, r, c, 4), Outer(row, 4)) : null,
@@ -668,7 +665,115 @@ namespace GeometryHelper.Dwg
                 Over(
                     Own(cell, 1) ?? (r > 0 ? Far(table, r - 1, c, 4) : null),
                     Over(Outer(row, 1), r > 0 ? Outer(table.Rows[r - 1], 4) : null)
-                ) ?? (r > 0 ? Boundary(table, styles, r, c, own) : null),
+                ) ?? (r > 0 && own == KindOf(table, r) ? Boundary(table, styles, r, c, own) : null),
+            };
+
+            // An edge nothing else gives is that of a built-in cell style that is not the one of the row's kind.
+            bool[] written = { c == table.Columns.Count - 1, r == table.Rows.Count - 1, true, true };
+
+            for (int side = 0; side < 4; side++)
+            {
+                edges[side] = edges[side] ?? (written[side] ? OfGivenStyle(table, styles, r, c, side) : null);
+            }
+
+            return edges;
+        }
+
+        /// <summary>
+        /// The kind of a row as the groups of R2007 tell it, by its place: the title first (1) and the header next (2), where
+        /// the row is of that style or of a user's own, else a data row (3), whatever built-in cell style it is given.
+        /// </summary>
+        private static int KindOf(DwgTableContent table, int r)
+        {
+            int style = table.Rows[r].StyleId;
+            bool builtIn = style >= 1 && style <= 3;
+            return r == 0 && (!builtIn || style == 1) ? 1
+                : r <= 1 && (builtIn ? style == 2 : r == 1) ? 2
+                : 3;
+        }
+
+        /// <summary>The colour by block, as a CMC colour of one number.</summary>
+        private const int ByBlock = unchecked((int)0xC1000000);
+
+        /// <summary>The built-in cell style a cell is given, itself or by its column, that is not its row's kind; else 0.</summary>
+        private static int GivenStyle(DwgTableContent table, int r, int c)
+        {
+            int cell = CellAt(table, r, c).StyleId;
+            int given = cell != 0 ? cell : table.Columns[c].StyleId;
+            return given >= 1 && given <= 3 && given != KindOf(table, r) ? given : 0;
+        }
+
+        /// <summary>
+        /// The line of a side (right, bottom, left, top) that a built-in cell style gives, where it is not the one of the
+        /// row's kind: a cell given the title's style among data rows of red lines has its four lines by block, as AutoCAD
+        /// 2021 writes them, the lines it shares with its neighbours too. A row given such a style gives its sides and the
+        /// bottom of the table, and leaves the line it shares with the row above. Null for none.
+        /// </summary>
+        private static DwgCellBorder OfGivenStyle(
+            DwgTableContent table,
+            Dictionary<int, DwgCellStyle> styles,
+            int r,
+            int c,
+            int side
+        )
+        {
+            int[] edge = { 0x20, 4, 8, 1 };
+            int id = GivenStyle(table, r, c);
+            int line = edge[side];
+
+            if (id == 0 && side == 2 && c > 0)
+            {
+                id = GivenStyle(table, r, c - 1);
+                line = 0x20;
+            }
+            else if (id == 0 && side == 3 && r > 0)
+            {
+                id = GivenStyle(table, r - 1, c);
+                line = 4;
+            }
+
+            int row = table.Rows[r].StyleId;
+
+            if (id == 0 && side != 3 && row >= 1 && row <= 3 && row != KindOf(table, r))
+            {
+                id = row;
+                line = side == 2 && c > 0 ? 0x10 : edge[side];
+            }
+
+            if (
+                id == 0
+                || !styles.TryGetValue(id, out DwgCellStyle given)
+                || !styles.TryGetValue(KindOf(table, r), out DwgCellStyle ofKind)
+            )
+            {
+                return null;
+            }
+
+            // A style that says nothing of a line has it by block, of the default lineweight, shown (see AddRowStyle).
+            DwgCellBorder border = given.Borders.Find(b => b.Edge == line);
+            DwgCellBorder usual = ofKind.Borders.Find(b => b.Edge == line);
+            int colour = border?.Colour ?? ByBlock;
+            int lineWeight = border?.LineWeight ?? -2;
+            int invisible = border?.Invisible ?? 0;
+
+            if (
+                IndexOf(colour) == IndexOf(usual?.Colour ?? ByBlock)
+                && lineWeight == (usual?.LineWeight ?? -2)
+                && invisible == (usual?.Invisible ?? 0)
+            )
+            {
+                return null;
+            }
+
+            return new DwgCellBorder
+            {
+                Edge = edge[side],
+                // Its colour and lineweight, and that it is hidden where it is.
+                Overrides = 8 | 2 | (invisible != 0 ? 0x10 : 0),
+                Colour = colour,
+                ColourName = border?.ColourName,
+                LineWeight = lineWeight,
+                Invisible = invisible,
             };
         }
 
@@ -904,7 +1009,7 @@ namespace GeometryHelper.Dwg
 
             _readStyles = styles;
 
-            if (named.Exists(one => (int)one[1] >= 101))
+            if (named.Exists(one => (int)one[1] >= 101 || HoldsMoreThanRows((DwgCellStyle)one[0], table)))
             {
                 AddCellStyleMap(named);
             }
@@ -926,6 +1031,18 @@ namespace GeometryHelper.Dwg
                 styles.TryGetValue(id, out DwgCellStyle style);
                 AddRowStyle(style ?? new DwgCellStyle());
             }
+        }
+
+        /// <summary>
+        /// Whether a cell style holds what a row of R2007 cannot: a double line or a linetype, or margins other than those of
+        /// the table's own style. AutoCAD 2021 draws them from the CELLSTYLEMAP, which such a style is then given.
+        /// </summary>
+        private static bool HoldsMoreThanRows(DwgCellStyle style, DwgCellStyle table)
+        {
+            double Margin(DwgCellStyle of, int i) => (of.MarginFlags & 1) != 0 ? of.Margins[i] : 0.06;
+            return style.Borders.Exists(border => border.Type == 2 || border.Linetype != 0)
+                || Math.Abs(Margin(style, 0) - Margin(table, 0)) > Tolerance.Default.EqualPoint
+                || Math.Abs(Margin(style, 1) - Margin(table, 1)) > Tolerance.Default.EqualPoint;
         }
 
         /// <summary>A row style of R2007 from a cell style: its text, colours, format and borders.</summary>

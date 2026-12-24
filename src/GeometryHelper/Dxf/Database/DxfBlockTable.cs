@@ -1507,7 +1507,8 @@ namespace GeometryHelper.Dxf
         /// <param name="name">Its name from now on.</param>
         /// <param name="description">Its description; null or empty for none.</param>
         /// <param name="expression">Its value, a number as <c>150</c>, or an expression of the block's variables as <c>Width*0.5</c>.</param>
-        /// <param name="valueSet">The values the distance may take; null for any.</param>
+        /// <param name="valueSet">The values the distance may take, of an angle the angles in radians within a turn
+        /// (<c>List(new[] { 0.0, Math.PI / 4, Math.PI / 2 })</c>); null for any.</param>
         /// <param name="grips">The grips it is shown with: 0, 1 or 2.</param>
         /// <returns>The parameter as it is now.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the parameter, the name or the expression is null.</exception>
@@ -1536,6 +1537,11 @@ namespace GeometryHelper.Dxf
             if (grips < 0 || grips > 2)
             {
                 throw new ArgumentOutOfRangeException(nameof(grips), "A constraint parameter has 0, 1 or 2 grips.");
+            }
+
+            if (parameter.Type == DxfConstraintParameterType.Angular && valueSet != null)
+            {
+                WithinTurn(valueSet, nameof(valueSet));
             }
 
             Dynamic("be changed");
@@ -1779,6 +1785,100 @@ namespace GeometryHelper.Dxf
             Mine(parameter?.Block, nameof(parameter));
             Dynamic("be changed");
             DxfDynamicBlockWriter.RemoveUser(this, parameter);
+        }
+
+        /// <summary>
+        /// Solves the block's constraints again after its entities were edited, as the Block Editor does: the geometry that no
+        /// longer meets them is moved the least it can, the constraint network is written as the geometry stands then, and the
+        /// constraint parameters and their grips go where the geometry is. A block of no constraint is left as it is, and
+        /// INSERTs placed before keep what they show until a property of theirs is set.
+        /// </summary>
+        /// <exception cref="NotSupportedException">Thrown when the constraints cannot be met, or hold what the library does not
+        /// work out. Nothing is written then: the edit stays, the constraints as they were.</exception>
+        /// <remarks>
+        /// A rectangle 100 by 50 of coincident, level and upright lines whose right side is moved by (20, 0) is 120 wide
+        /// after, its lower and upper sides stretched to it, and its parameter Width reads 120. Where two ends must meet and
+        /// one was moved, they meet half way; to keep the moved one, put the other ends where it is before the call.
+        /// </remarks>
+        public void SolveConstraints() => DxfDynamicBlockWriter.SolveAgain(this);
+
+        /// <summary>
+        /// Changes a dimensional constraint of the block that is no constraint parameter, as DIMCONSTRAINT made it: its name,
+        /// description and value or expression, as AutoCAD's Parameters Manager does. The geometry is moved as the constraints
+        /// say, the block's constraint parameters with it: a distance keeps its first point, an angle its first line, the second
+        /// turned about where they cross, or the second line where that one is held level, upright or fixed and the first is
+        /// not. Its DIMENSION keeps the points it was drawn at, the caller's to draw again.
+        /// </summary>
+        /// <param name="name">The constraint's name, as <c>d1</c>.</param>
+        /// <param name="newName">Its name from now on.</param>
+        /// <param name="description">Its description; null or empty for none.</param>
+        /// <param name="expression">Its value, a number as <c>150</c>, or an expression of the block's variables.</param>
+        /// <exception cref="ArgumentNullException">Thrown when a name or the expression is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the block has no such dimensional constraint, the new name is no
+        /// identifier or is taken, or the expression names no variable of the block or itself.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when a length would not be above nought.</exception>
+        /// <exception cref="NotSupportedException">Thrown when the constraints cannot be met at the value. Nothing is written
+        /// then.</exception>
+        public void SetDimensionalConstraint(string name, string newName, string description, string expression)
+        {
+            if (name == null)
+            {
+                throw new ArgumentNullException(nameof(name));
+            }
+
+            description = Named(newName, description, expression);
+            Dynamic("be changed");
+            DxfDynamicBlockWriter.SetDimensional(this, name, newName, description, expression);
+        }
+
+        /// <summary>
+        /// Takes a dimensional constraint of the block that is no constraint parameter out, with its variable and its
+        /// DIMENSION, as AutoCAD's Parameters Manager deletes it; the geometry and the other constraints stay, and an
+        /// expression that read it is emptied, its value kept.
+        /// </summary>
+        /// <param name="name">The constraint's name, as <c>d1</c>.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the name is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the block has no such dimensional constraint.</exception>
+        public void RemoveDimensionalConstraint(string name)
+        {
+            if (name == null)
+            {
+                throw new ArgumentNullException(nameof(name));
+            }
+
+            Dynamic("be changed");
+            DxfDynamicBlockWriter.RemoveDimensional(this, name);
+        }
+
+        /// <summary>
+        /// Makes a constraint parameter of a dimensional constraint of the block, as AutoCAD's BCPARAMETER Convert does: the
+        /// parameter takes the constraint's name, description and value or expression, and the DIMENSION that drew it goes.
+        /// The geometry stays. INSERTs then have a property of the name. A horizontal, vertical or aligned constraint between
+        /// two points, an angle, a radius and a diameter are converted.
+        /// </summary>
+        /// <param name="name">The constraint's name, as <c>d1</c>.</param>
+        /// <param name="grips">The grips the parameter is shown with: 0, 1 or 2.</param>
+        /// <returns>The parameter made.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the name is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the block has no such dimensional constraint, or has a parameter or an
+        /// action of its name.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the grips are not 0, 1 or 2.</exception>
+        /// <exception cref="NotSupportedException">Thrown for a constraint of another kind, as a distance from a line. Nothing
+        /// is written then.</exception>
+        public DxfBlockConstraintParameter ConvertDimensionalConstraint(string name, int grips = 1)
+        {
+            if (name == null)
+            {
+                throw new ArgumentNullException(nameof(name));
+            }
+
+            if (grips < 0 || grips > 2)
+            {
+                throw new ArgumentOutOfRangeException(nameof(grips), "A constraint parameter has 0, 1 or 2 grips.");
+            }
+
+            Dynamic("be given a parameter");
+            return DxfDynamicBlockWriter.ConvertDimensional(this, name, grips);
         }
 
         private void Mine(DxfBlockTableRecord block, string argument)
@@ -2887,19 +2987,7 @@ namespace GeometryHelper.Dxf
             }
 
             const double turn = 2.0 * Math.PI;
-            double slack = Tolerance.Default.EqualVector;
-            double most = set.IsList ? set.Values[set.Values.Count - 1] : set.Maximum;
-
-            if (most > turn + slack)
-            {
-                throw new ArgumentException(
-                    "The value set of an angle lies within a turn, from nought to 2 pi radians: "
-                        + most.ToString("R", CultureInfo.InvariantCulture)
-                        + " is beyond it.",
-                    name
-                );
-            }
-
+            WithinTurn(set, name);
             double turned = angle % turn;
             turned = turned < 0.0 ? turned + turn : turned;
 
@@ -2911,6 +2999,22 @@ namespace GeometryHelper.Dxf
                         + " no angle of "
                         + turned.ToString("R", CultureInfo.InvariantCulture)
                         + " radians, the block's own.",
+                    name
+                );
+            }
+        }
+
+        /// <summary>Refuses a value set of an angle that reaches beyond a turn.</summary>
+        private static void WithinTurn(DxfBlockParameterValueSet set, string name)
+        {
+            double most = set.IsList ? set.Values[set.Values.Count - 1] : set.Maximum;
+
+            if (most > 2.0 * Math.PI + Tolerance.Default.EqualVector)
+            {
+                throw new ArgumentException(
+                    "The value set of an angle lies within a turn, from nought to 2 pi radians: "
+                        + most.ToString("R", CultureInfo.InvariantCulture)
+                        + " is beyond it.",
                     name
                 );
             }
@@ -6361,6 +6465,7 @@ namespace GeometryHelper.Dxf
             entity.Bind(_file.Adopt(space, entity.Item));
             DxfDBObject.WriteCopiedContexts(entity.Item, carried, origin);
             entity.Appended(madeInCode);
+            TagItself(entity, origin);
 
             // A block given an attribute definition says so (flag 2 of its BLOCK), as AutoCAD 2021 marks one, model space too,
             // the definition constant or not, and keeps the mark when the definition goes: without it AutoCAD takes no value
@@ -6377,6 +6482,35 @@ namespace GeometryHelper.Dxf
             {
                 placed.Realign();
             }
+        }
+
+        // The tag of an entity of a dynamic block names the entity itself (its 1005), as AutoCAD translates it in a copy: one
+        // still naming the original dangles once PURGE erases the original's block, and AUDIT says "XData Handle Unknown". A
+        // null one, an attribute definition's, names nothing and stays. A copy within the original's block stays too: by it
+        // the block's next writing as a dynamic block tells the copy and gives it a number of its own.
+        private void TagItself(DxfEntity entity, DxfFile origin)
+        {
+            IReadOnlyList<DxfTypedValue> tag = entity.GetXDataForApplication("AcDbBlockRepETag");
+
+            if (
+                tag == null
+                || entity.Handle == null
+                || !tag.Any(g => g.TypeCode == 1005 && Stale(g.Value.Trim(), entity.Handle))
+            )
+            {
+                return;
+            }
+
+            entity.XData = tag.Select(g => g.TypeCode == 1005 ? new DxfTypedValue(1005, entity.Handle) : g).ToArray();
+
+            bool Stale(string named, string own) =>
+                named != "0"
+                && !DxfDatabase.SameHandle(named, own)
+                && !(
+                    origin == _file
+                    && _file.Database.EntityByHandle(named)?.Owner is DxfDBObject of
+                    && DxfDatabase.SameHandle(of.Handle, Handle)
+                );
         }
 
         internal static bool NamesBlockEntity(string type) =>

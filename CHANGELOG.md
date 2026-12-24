@@ -23,6 +23,18 @@ copied within a drawing has a picture of its own: a change of the one showed in 
 again: 16 000 blocks added, each looked up, took 12 s and take under a second, and OpenCAD2D's COPY of 2 000 path arrays took
 19 s and takes 10 s.
 
+**NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances between two points, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them. An angle turns its second line about where the two cross, or its first where the second is held level, upright or fixed, as AutoCAD 2021 turns it.
+
+**NEW.** An angular constraint parameter takes a value set, in radians: a list, a range or steps. AutoCAD 2021 lists and snaps to it.
+
+**FIXED.** An angular constraint parameter on two lines that do not end where they cross is set about that point, as AutoCAD 2021 sets it: the library turned the line about its own end and drew it elsewhere.
+
+**FIXED.** A piece of an exploded dynamic block, and any copy of its entity in another block, is tagged with its own handle, as AutoCAD 2021 tags it: after `Purge`, AutoCAD's AUDIT found "XData Handle Unknown" on each.
+
+**FIXED.** `RecomputeTableBlock` draws the double lines, the linetypes of the grid and the margins of single cells and of a table style as AutoCAD 2021 does: they were left out, a table of double lines drawn with 14 LINEs where AutoCAD draws 75. The margins and double lines of a row are those of the built-in cell style it is given (a third row styled _HEADER has a header's), not those of its place. A turned word longer than its cell is high is placed as the lines AutoCAD breaks it into.
+
+**FIXED.** A DWG of R2010 or later read by `DwgReader` keeps what its table styles give the built-in cell styles beyond the rows of R2007 (double lines, linetypes, margins), in a CELLSTYLEMAP listed in ACDB_RECOMPOSE_DATA, without which AutoCAD 2021 reads none (a DXF saved from such a DWG drew 11 lines in AutoCAD for 28), a DWG of R2010 or later written from it keeps them too, and gives a cell or a row styled `_TITLE` or `_HEADER` the looks and lines AutoCAD writes for it in a DXF: such cells were read with the looks of their data row.
+
 **FIXED.** A layer copied or inserted from a newer drawing into a DWG of AutoCAD 2000 keeps its true colour and colour book, as AutoCAD 2021's -INSERT keeps it: a layer WALL of 10,120,130 came as the index 136.
 
 **FIXED.** A viewport of a DWG of AutoCAD 2000 takes a true colour for a layer, as AutoCAD 2021's VPLAYER does: `GetViewportOverrides(viewport).Color` refused it. It is kept in every version the drawing is saved in, as DXF or DWG.

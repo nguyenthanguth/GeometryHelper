@@ -552,6 +552,31 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Keeps the records of the network and of some entities as they stand now; the action returned puts back those
+        /// changed since, so that a change refused half way writes nothing.
+        /// </summary>
+        internal Action Keep(IEnumerable<DxfEntity> entities)
+        {
+            var kept = Tree(_file, _network)
+                .Concat(entities.Select(e => e.Item))
+                .Select(item => new KeyValuePair<DxfItem, List<KeyValuePair<int, string>>>(item, Raw(item)))
+                .ToList();
+
+            return () =>
+            {
+                foreach (KeyValuePair<DxfItem, List<KeyValuePair<int, string>>> pair in kept)
+                {
+                    List<KeyValuePair<int, string>> now = Raw(pair.Key);
+
+                    if (!now.SequenceEqual(pair.Value))
+                    {
+                        _file.ReplaceTail(pair.Key, 0, pair.Value);
+                    }
+                }
+            };
+        }
+
+        /// <summary>
         /// Gives the copy of the network the next index of an action of the network that owns it, that network's count of
         /// its actions and their list taken on by it, and the copy's own next index the highest of its actions', as AutoCAD
         /// 2021 numbered its copies (plugin D27b).
