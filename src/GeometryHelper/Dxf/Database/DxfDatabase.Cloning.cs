@@ -74,6 +74,11 @@ namespace GeometryHelper.Dxf
         /// brought as any other.
         /// </para>
         /// <para>
+        /// An associative array copied into another drawing comes with its association, listed in the network of the block its
+        /// INSERT is copied into, as AutoCAD 2021 keeps it; a path array copied without its path keeps its items. Within one
+        /// drawing the copy is a plain INSERT.
+        /// </para>
+        /// <para>
         /// A rectangle of four LINEs with a HATCH that follows them, copied together into another drawing, comes out as four
         /// LINEs and a HATCH that follows those four, each LINE listing the HATCH among its reactors.
         /// </para>
@@ -451,6 +456,7 @@ namespace GeometryHelper.Dxf
             }
 
             target.CopyExtensionEntries(File, fromItems, toItems, target.Copies);
+            target.CopyArrays(File, fromItems, toItems);
             TieCopiedDimensions(entities, copies, copyOf);
 
             if (groups)
@@ -486,7 +492,15 @@ namespace GeometryHelper.Dxf
                     return false;
                 }
 
-                target.Losses.Body(entity.DxfName, ((DxfUnknownEntity)entity).HasAcisData);
+                if (target.Losses.HasBehind(entity.Item))
+                {
+                    target.Losses.NotMoved(entity.DxfName);
+                }
+                else
+                {
+                    target.Losses.Body(entity.DxfName, ((DxfUnknownEntity)entity).HasAcisData);
+                }
+
                 (bodies = bodies ?? new HashSet<DxfItem>()).Add(entity.Item);
                 return true;
             });
@@ -494,7 +508,9 @@ namespace GeometryHelper.Dxf
         }
 
         private static bool IsLeftOut(DxfEntity entity, DxfFile target) =>
-            entity is DxfUnknownEntity body && DxfUnknownEntity.IsAcisBody(body.DxfName) && !target.CanTakeBody(body);
+            entity is DxfUnknownEntity body
+            && DxfUnknownEntity.IsAcisBody(body.DxfName)
+            && (target.Losses?.HasBehind(body.Item) == true || !target.CanTakeBody(body));
 
         /// <summary>
         /// The border polylines that the framed MTEXTs among <paramref name="entities"/> name, where

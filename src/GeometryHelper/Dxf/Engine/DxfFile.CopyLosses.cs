@@ -14,7 +14,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// What a copy into a drawing leaves behind: the bodies that drawing's version cannot be given, those with no data to
-        /// give it, and the blocks copied whose entities not read stay in their DWG.
+        /// give it, the surfaces it cannot be given where they are to stand, and the blocks copied whose entities not read stay in
+        /// their DWG.
         /// </summary>
         internal sealed class CopyLosses
         {
@@ -24,6 +25,10 @@ namespace GeometryHelper.Dxf
             private readonly SortedDictionary<string, int> _empty = new SortedDictionary<string, int>(
                 StringComparer.Ordinal
             );
+            private readonly SortedDictionary<string, int> _notMoved = new SortedDictionary<string, int>(
+                StringComparer.Ordinal
+            );
+            private readonly HashSet<DxfItem> _behind = new HashSet<DxfItem>();
             private readonly Dictionary<DxfDatabase, List<DxfBlockTableRecord>> _unread =
                 new Dictionary<DxfDatabase, List<DxfBlockTableRecord>>();
 
@@ -32,10 +37,45 @@ namespace GeometryHelper.Dxf
             /// </summary>
             internal bool LeavesGiven { get; set; }
 
-            /// <summary>Counts a body left behind.</summary>
-            internal void Body(string type, bool hasData)
+            private int _movedPathArrays;
+
+            /// <summary>Counts an associative path array that was moved as it was inserted, and left without its path.</summary>
+            internal void MovedPathArray() => _movedPathArrays++;
+
+            private int _besideUnread;
+
+            /// <summary>Counts an associative array left without its association for records of a DWG that are not read.</summary>
+            internal void BesideUnread() => _besideUnread++;
+
+            private DxfFile _converted;
+            private DxfFile _origin;
+
+            /// <summary>The other drawing in this one's version, made once in a copy, which does not change it.</summary>
+            internal DxfFile InVersion(DxfFile origin, string version)
             {
-                SortedDictionary<string, int> counts = hasData ? _cannot : _empty;
+                if (!ReferenceEquals(_origin, origin))
+                {
+                    _converted = origin.Database.InVersion(version);
+                    _origin = origin;
+                }
+
+                return _converted;
+            }
+
+            /// <summary>Counts a body left behind.</summary>
+            internal void Body(string type, bool hasData) => Count(hasData ? _cannot : _empty, type);
+
+            /// <summary>Notes a surface that cannot be given the transformation of the copy, which is left out so.</summary>
+            internal void StaysBehind(DxfItem surface) => _behind.Add(surface);
+
+            /// <summary>Whether <see cref="StaysBehind"/> noted the entity.</summary>
+            internal bool HasBehind(DxfItem entity) => _behind.Contains(entity);
+
+            /// <summary>Counts a surface left behind because it cannot be moved.</summary>
+            internal void NotMoved(string type) => Count(_notMoved, type);
+
+            private static void Count(SortedDictionary<string, int> counts, string type)
+            {
                 counts.TryGetValue(type, out int count);
                 counts[type] = count + 1;
             }
@@ -68,6 +108,29 @@ namespace GeometryHelper.Dxf
                     said.Add(
                         "Left out of the copy, having no ACIS data to give " + version + ": " + Counted(_empty) + "."
                     );
+                }
+
+                if (_movedPathArrays > 0)
+                {
+                    said.Add(
+                        "Associative path arrays inserted moved no longer follow their paths: "
+                            + _movedPathArrays.ToString(CultureInfo.InvariantCulture)
+                            + "."
+                    );
+                }
+
+                if (_besideUnread > 0)
+                {
+                    said.Add(
+                        "Associative arrays copied as plain blocks, beside associative records of a DWG that are not read: "
+                            + _besideUnread.ToString(CultureInfo.InvariantCulture)
+                            + "."
+                    );
+                }
+
+                if (_notMoved.Count > 0)
+                {
+                    said.Add("Left out of the copy, which the library cannot move so: " + Counted(_notMoved) + ".");
                 }
 
                 // One source to a copy; more would be said one by one.

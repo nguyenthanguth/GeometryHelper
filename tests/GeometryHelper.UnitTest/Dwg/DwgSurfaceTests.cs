@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dwg
@@ -190,6 +192,75 @@ namespace GeometryHelper.UnitTest.Dwg
                     sat.Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r'))
                 );
             }
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1024")]
+        public void ADrawingInsertedAtATurn_LeavesOutTheSurfacesNotMoved_AndSaysSo(string version)
+        {
+            // One extruded surface refused the whole drawing, which went in while a DWG's surfaces were not read.
+            DxfDatabase source = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("surfaces_AC1032")));
+            var refused = new[] { "EXTRUDEDSURFACE", "LOFTEDSURFACE", "REVOLVEDSURFACE", "SWEPTSURFACE" };
+            var target = new DxfDatabase(version);
+
+            target.Insert(GeoTransform3.RotationZ(0.5), source, true);
+
+            Assert.DoesNotContain(target.ModelSpace.OfType<DxfEntity>(), e => refused.Contains(e.DxfName));
+            Assert.Equal(
+                source.ModelSpace.OfType<DxfEntity>().Count(e => e.DxfName == "PLANESURFACE"),
+                target.ModelSpace.OfType<DxfEntity>().Count(e => e.DxfName == "PLANESURFACE")
+            );
+            Assert.Contains(target.CopyWarnings, w => refused.All(w.Contains));
+        }
+
+        [Fact]
+        public void ADrawingInsertedScaledMoreOneWay_LeavesOutItsSurfaces_AndSaysSo()
+        {
+            DxfDatabase source = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("surfaces_AC1032")));
+
+            // A circle or a region refuses such a scale, as AutoCAD refuses it.
+            foreach (DxfEntity other in source.ModelSpace.OfType<DxfEntity>().ToList())
+            {
+                if (other.DxfName != "LINE" && !IsSurface(other.DxfName))
+                {
+                    other.Erase();
+                }
+            }
+
+            int others = source.ModelSpace.OfType<DxfEntity>().Count(e => !IsSurface(e.DxfName));
+            var target = new DxfDatabase("AC1032");
+
+            target.Insert(GeoTransform3.Scaling(2.0, 1.0, 1.0), source, true);
+
+            Assert.Equal(others, target.ModelSpace.OfType<DxfEntity>().Count());
+            Assert.Contains(target.CopyWarnings, w => w.Contains("PLANESURFACE") && w.Contains("SWEPTSURFACE"));
+        }
+
+        [Fact]
+        public void ALoftOfTwoPaths_IsNamedAndNotWritten()
+        {
+            // DWG has one flag for the path of a loft and room for one: a second made the record one nobody reads.
+            string dxf = Encoding.UTF8.GetString(DwgAnswerKey.Key("surfaceoptions_AC1032")).Replace("\r\n", "\n");
+            int from = dxf.IndexOf(
+                "\n 92\n",
+                dxf.IndexOf("\nENTITIES\n", StringComparison.Ordinal),
+                StringComparison.Ordinal
+            );
+
+            while (!dxf.Substring(from, 24).Contains("\n 90\n"))
+            {
+                from = dxf.IndexOf("\n 92\n", from + 1, StringComparison.Ordinal);
+            }
+
+            string path = dxf.Substring(from, dxf.IndexOf("\n 70\n", from, StringComparison.Ordinal) - from);
+            DxfDatabase db = DxfDatabase.Parse(dxf.Insert(from, path));
+
+            byte[] dwg = DwgWriter.ToDwg(db, "AC1032", out IDictionary<string, int> leftOut);
+
+            Assert.Equal(1, leftOut["LOFTEDSURFACE"]);
+            Assert.Equal(9, Surfaces(dwg).Count);
+            Assert.Empty(DwgReader.Open(new MemoryStream(dwg)).UnreadEntityCounts);
         }
 
         private static bool IsSurface(string type) => type.EndsWith("SURFACE", StringComparison.Ordinal);

@@ -1238,14 +1238,6 @@ namespace GeometryHelper.Dxf
             if (items[0]?.Type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal) == true)
             {
                 DxfConstraintSheet sheet = DxfConstraintSheet.Of(block);
-
-                if (sheet.ReadElsewhere(items[0]) is string reader)
-                {
-                    throw new InvalidOperationException(
-                        "The variable " + reader + " of the block " + block.Name + " is worked out from this parameter."
-                    );
-                }
-
                 sheet.RemoveDimension(items[0]);
             }
 

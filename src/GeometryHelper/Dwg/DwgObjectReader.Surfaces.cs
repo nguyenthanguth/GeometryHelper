@@ -3,12 +3,10 @@ using System.Collections.Generic;
 
 namespace GeometryHelper.Dwg
 {
-    /// <summary>
-    /// The seven surfaces of AutoCAD: SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE,
-    /// LOFTEDSURFACE and SWEPTSURFACE. Each is the ACIS data of a body, as a 3DSOLID keeps them, then the isolines of
-    /// AcDbSurface and the parameters of its class, which DWG orders otherwise than DXF. The layout is that of AutoCAD
-    /// 2021's files of R2000 to R2018, the same in all of them.
-    /// </summary>
+    // The seven surfaces of AutoCAD: SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE,
+    // LOFTEDSURFACE and SWEPTSURFACE. Each is the ACIS data of a body, as a 3DSOLID keeps them, then the isolines of
+    // AcDbSurface and the parameters of its class, which DWG orders otherwise than DXF. The layout is that of AutoCAD
+    // 2021's files of R2000 to R2018, the same in all of them.
     internal sealed partial class DwgObjectReader
     {
         /// <summary>

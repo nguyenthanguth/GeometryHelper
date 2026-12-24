@@ -767,18 +767,21 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void ARowOfATableThatSetsAConstraintParameter_IsRefused_AsAutoCadLeftItsHexHeadBoltAsItWasAtARow()
+        public void ARowOfATableThatSetsConstraintParameters_SolvesTheGeometry_AsAutoCadDoes()
         {
-            // AutoCAD 2021 set DIA of its Hex Head Bolt sample from 10 to 6 by a row and left its constraints as they were
-            // (plugin D27 p2), though it solved them at DIA 6 set alone.
+            // AutoCAD 2021 solves such a row at once on blocks made in code; on its own Hex Head Bolt sample it shows the row's
+            // geometry at the next evaluation of the network, after another property is set, and then as here.
             DxfDatabase db = Rectangle(table: true);
             DxfBlockReference insert = Insert(db);
 
-            Assert.Throws<NotSupportedException>(() => Property(insert, "Block Table1").Value = (short)1);
-            Assert.Equal(100.0, Distance(insert, "Width"), Close);
+            Property(insert, "Block Table1").Value = (short)1;
+
+            Assert.Equal(200.0, Distance(insert, "Width"), Close);
+            Assert.Equal(80.0, Distance(insert, "Height"), Close);
+            Assert.Equal("(0,0)-(200,0) (200,0)-(200,80) (200,80)-(0,80) (0,80)-(0,0)", Drawn(insert));
 
             Property(insert, "Width").Value = 150.0;
-            Assert.Equal("(0,0)-(150,0) (150,0)-(150,50) (150,50)-(0,50) (0,50)-(0,0)", Drawn(insert));
+            Assert.Equal("(0,0)-(150,0) (150,0)-(150,80) (150,80)-(0,80) (0,80)-(0,0)", Drawn(insert));
         }
 
         // ---- 3. expressions -------------------------------------------------------------------------------------------------

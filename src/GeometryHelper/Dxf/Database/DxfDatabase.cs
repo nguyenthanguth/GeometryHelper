@@ -670,6 +670,16 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The file of this drawing in another version, as a save into it would write it, under the same handles: what a copy
+        /// into a drawing of that version reads the objects from where their layout differs.
+        /// </summary>
+        internal DxfFile InVersion(string version)
+        {
+            DxfFile converted = Converted(version, out _, out byte[] raw, out int length, out _);
+            return converted ?? (raw != null ? DxfFile.OpenText(raw, length) : File);
+        }
+
+        /// <summary>
         /// The drawing in the version, as a file of its own; null where it is the drawing's own version, which is saved as it
         /// stands. Where the bytes the converter writes are the file as it is saved (they are, but for a drawing with a polyface
         /// mesh, which reading them again would mend, one saved as R12, and one with letters beyond ASCII in a version before R2007,
@@ -806,7 +816,8 @@ namespace GeometryHelper.Dxf
         /// blocks with it.
         /// A 3DSOLID, REGION, BODY or surface this drawing's version cannot be given is left out so, as a save in that version
         /// leaves it out, and said with its count: "Left out of the copy, which AC1024 cannot hold as it is: NURBSURFACE 1.";
-        /// so are the entities a DWG holds that were not read. Empty where nothing was left.
+        /// so are the entities a DWG holds that were not read, and the surfaces an <c>Insert</c> cannot move. Empty where nothing
+        /// was left.
         /// </summary>
         public IReadOnlyList<string> CopyWarnings { get; internal set; } = new string[0];
 

@@ -300,7 +300,8 @@ are read from a DWG of AutoCAD 2000 to 2018 with the groups AutoCAD's own DXF of
 and V isolines, and the groups of the class (the profile, the path and the guides with their bits, the matrices, the draft,
 twist and scale, the four points of a NURBS surface). The drawings checked hold 20 surfaces of every kind and 10 of the
 sweep and loft options. A surface whose ACIS data have no form in DXF is kept as the file holds it (see below): the two
-lofts of draft angles and guides of a DWG of AutoCAD 2010, which hold `cl_loft_spl_sur`.
+lofts of draft angles and guides of a DWG of AutoCAD 2010, which hold `cl_loft_spl_sur`, and a circle swept along a
+helix in one.
 
 They are written to a DWG, from a DWG or a DXF. The ACIS data are converted as those of a solid are, so a surface the
 version cannot hold is left out and named in `leftOut`. Of the 20 surfaces of a drawing of AutoCAD 2010, AutoCAD 2000
@@ -659,7 +660,8 @@ every version, R2000 and R2004 included, as AutoCAD writes them: there a paramet
 geometry and an associative dimension follows it. A polyline one of them holds keeps its vertex identifiers in
 `VERTEXIDENTIFIER` in a DXF or DWG of R2000 and R2004 as well (in model space and every paper space, and in a DXF in the blocks too), and a DWG of R2010 or later takes them back from it. Arrays along lines, arcs,
 ellipses, splines and polylines keep their actions in every version: drawings of arrays written as DWG of R2000 to R2018,
-from DXF and from DWG, have their items changed by `ARRAYEDIT` as in AutoCAD's own file. The history of a solid is still
+from DXF and from DWG, have their items changed by `ARRAYEDIT` as in AutoCAD's own file; so do arrays with items replaced,
+moved or erased one by one, whose changes are an action of their own (ACDBASSOCARRAYMODIFYACTIONBODY). The history of a solid is still
 left out of a drawing read from a DXF. The 167 drawings of AutoCAD 2021's samples and of the tests, each written as R2007
 and opened in AutoCAD 2021 with `AUDIT`: all 167 open, 160 with 0 errors, the other 7 with the errors of their originals (24, 24, 2,
 2, 32, 32 and 10), and the 4 tables that had 6 each have none; the files of R2000, R2013 and R2018 are the same bytes as before

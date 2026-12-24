@@ -214,9 +214,14 @@ namespace GeometryHelper.Dwg
 
             _data.Point3(begin.Point(10));
             T(begin.Text(1));
-            List<ulong> inserts = new List<string>(record.Each(331))
-                .ConvertAll(DwgRecord.Hex)
-                .FindAll(handle => _written.Contains(handle));
+            List<ulong> inserts = new List<string>(record.Each(331)).ConvertAll(DwgRecord.Hex);
+
+            if (inserts.Count == 0 && _record.Reactors.Exists(IsAssocDependency))
+            {
+                inserts = InsertsOf(record.Text(2));
+            }
+
+            inserts = inserts.FindAll(handle => _written.Contains(handle));
 
             foreach (ulong unused in inserts)
             {
@@ -259,6 +264,40 @@ namespace GeometryHelper.Dwg
             }
 
             H(5, record.Handle(340));
+        }
+
+        private bool IsAssocDependency(ulong reactor) => _drawing.Find(reactor)?.Type == "ACDBASSOCDEPENDENCY";
+
+        /// <summary>
+        /// The INSERTs of a block, in the order of the file. A block an associative array draws by is given them where the
+        /// file lists none: AutoCAD 2021 rebuilds the list of any other, but draws the block of a replaced item at 0,0 among
+        /// the array's items once more when it finds the list empty.
+        /// </summary>
+        private List<ulong> InsertsOf(string block)
+        {
+            if (_inserts == null)
+            {
+                _inserts = new Dictionary<string, List<ulong>>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (DwgRecord insert in _drawing.All)
+                {
+                    if (insert.Type != "INSERT")
+                    {
+                        continue;
+                    }
+
+                    string name = insert.Of(null).Text(2).Trim();
+
+                    if (!_inserts.TryGetValue(name, out List<ulong> list))
+                    {
+                        _inserts.Add(name, list = new List<ulong>());
+                    }
+
+                    list.Add(insert.Handle);
+                }
+            }
+
+            return _inserts.TryGetValue(block.Trim(), out List<ulong> found) ? found : new List<ulong>();
         }
 
         /// <summary>The written entities a block record owns, in order.</summary>

@@ -131,7 +131,8 @@ namespace GeometryHelper.Dwg
                 case "REVOLVEDSURFACE":
                     return entities.Count == 1;
                 default:
-                    return true;
+                    // One flag says a loft has a path, with room for one.
+                    return entities.FindAll(e => e.Code == 92).Count <= 1;
             }
         }
 

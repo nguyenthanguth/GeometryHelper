@@ -418,6 +418,25 @@ namespace GeometryHelper.Dwg
             _brokenTypes[name] = count + 1;
         }
 
+        // An entity no block of the drawing owns stands nowhere, read or not: its handles are broken.
+        private void CountUnplaced()
+        {
+            foreach (DwgObject one in _objects)
+            {
+                if (!one.IsEntity || _written.Contains(one.Handle))
+                {
+                    continue;
+                }
+
+                if (one.Decoded || (one.EntityMode == 0 && IsNoOwner(Find(one.Owner))))
+                {
+                    CountBroken(one.Name);
+                }
+            }
+        }
+
+        private static bool IsNoOwner(DwgObject owner) => owner == null || (owner.BlockBody == null && !owner.IsEntity);
+
         /// <summary>
         /// The DXF of the DWG in <paramref name="file"/>, as bytes in the drawing's code page. Throws
         /// <see cref="FormatException"/> for a file that is not a DWG or is broken where nothing can be read past it, and
@@ -553,6 +572,7 @@ namespace GeometryHelper.Dwg
             transcoder.WriteDataStore();
             transcoder.WriteThumbnail();
             transcoder._dxf.Write(0, "EOF");
+            transcoder.CountUnplaced();
             transcoder.LogSummary();
             skippedHandles = transcoder.SkippedHandles();
             rawObjects = transcoder.RawObjects();
@@ -1015,6 +1035,7 @@ namespace GeometryHelper.Dwg
                 case "ASSOCDIMDEPENDENCYBODY":
                 case "BLOCKPARAMDEPENDENCYBODY":
                 case "ACDBASSOCARRAYACTIONBODY":
+                case "ACDBASSOCARRAYMODIFYACTIONBODY":
                 case "ACDBASSOCVERTEXACTIONPARAM":
                 case "ACDBASSOCEDGEACTIONPARAM":
                     return !IsKept(one.Owner);
@@ -2071,18 +2092,10 @@ namespace GeometryHelper.Dwg
         private void WriteBinary(int sizeCode, byte[] bytes)
         {
             _dxf.Write(sizeCode, bytes.Length);
-            var hex = new StringBuilder(254);
 
             for (int at = 0; at < bytes.Length; at += 127)
             {
-                hex.Clear();
-
-                for (int i = at; i < Math.Min(at + 127, bytes.Length); i++)
-                {
-                    hex.Append(bytes[i].ToString("X2", CultureInfo.InvariantCulture));
-                }
-
-                _dxf.Write(310, hex.ToString());
+                _dxf.WriteHex(310, bytes, at, Math.Min(127, bytes.Length - at));
             }
         }
 

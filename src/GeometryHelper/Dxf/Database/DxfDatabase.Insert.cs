@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using GeometryHelper.Dwg;
 using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
@@ -54,9 +55,11 @@ namespace GeometryHelper.Dxf
         /// Every entity is checked before anything is written, its copy and its copy moved, so that a drawing this one cannot
         /// hold, a SPLINE into one of R12 or an INSERT the transformation would shear, changes nothing; nor does a drawing whose
         /// model space holds an entity of a type the library has no class for and does not move
-        /// (<see cref="DxfUnknownEntity"/>, as a SHAPE or a SWEPTSURFACE), by any transformation but the identity, nor one
-        /// holding a 3DSOLID, a REGION, a BODY or a surface by one that scales unlike along its axes or shears, nor one
-        /// holding an OLE2FRAME by one that would turn it. A 3DSOLID moved by a move, a turn, a mirror and a scale alike keeps
+        /// (<see cref="DxfUnknownEntity"/>, as a SHAPE), by any transformation but the identity, nor one
+        /// holding a 3DSOLID, a REGION or a BODY by one that scales unlike along its axes or shears, nor one
+        /// holding an OLE2FRAME by one that would turn it. A surface the transformation cannot be given, an EXTRUDEDSURFACE, a
+        /// LOFTEDSURFACE, a REVOLVEDSURFACE or a SWEPTSURFACE by any but the identity, is left out and the rest inserted, and
+        /// <see cref="CopyWarnings"/> says which: "Left out of the copy, which the library cannot move so: SWEPTSURFACE 2.". A 3DSOLID moved by a move, a turn, a mirror and a scale alike keeps
         /// its body where the rest is put. The
         /// extents of the header grow by the entities where they are moved to. The other drawing is left as it is. A 3DSOLID,
         /// REGION, BODY or surface this drawing's version cannot be given is left out and the rest inserted, as a save in that
@@ -76,7 +79,7 @@ namespace GeometryHelper.Dxf
         /// before anything is written: this drawing's P holding an INSERT of M, the other's A a line and M an INSERT of P,
         /// neither A nor M is merged.</exception>
         /// <exception cref="NotSupportedException">Thrown when the transformation is not the identity and model space holds an
-        /// entity of a type the library does not move, or a body of ACIS data the transformation cannot be given (see
+        /// entity of a type the library does not move, or a 3DSOLID, REGION or BODY the transformation cannot be given (see
         /// <see cref="DxfEntity.TransformBy(GeoTransform3)"/>); nothing is written then.</exception>
         public void Insert(GeoTransform3 transform, DxfDatabase dataBase, bool preserveSourceDatabase)
         {
@@ -114,7 +117,15 @@ namespace GeometryHelper.Dxf
                 // A body to be left out is not moved either.
                 if (moved && !IsLeftOut(entity, File))
                 {
-                    entity.TransformedCopy(transform, false);
+                    try
+                    {
+                        entity.TransformedCopy(transform, false);
+                    }
+                    catch (NotSupportedException) when (DwgObjectWriter.IsSurface(entity.DxfName))
+                    {
+                        // One surface does not keep the rest of a drawing out.
+                        File.Losses.StaysBehind(entity.Item);
+                    }
                 }
             }
 
@@ -130,6 +141,7 @@ namespace GeometryHelper.Dxf
                 File.CopiesDangling = true;
                 keeping = File.KeepAnonymousNames(dataBase.File, CheckCopies(dataBase, entities, null));
                 File.Copies = copied;
+                File.MovesCopies = moved;
                 File.MlineStyles = new DxfFile.MlineStyleCopies(true);
                 MergeTables(dataBase);
                 least = File.HeaderOf("$EXTMIN");
@@ -139,6 +151,7 @@ namespace GeometryHelper.Dxf
             }
             finally
             {
+                File.MovesCopies = false;
                 File.Copies = null;
                 File.MlineStyles = null;
                 File.CopiesDangling = false;

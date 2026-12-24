@@ -284,7 +284,7 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void A_place_that_hangs_on_the_order_of_the_values_is_refused()
+        public void A_place_that_hangs_on_the_order_of_the_values_is_worked_from_where_they_left_the_insert()
         {
             var db = new DxfDatabase("AC1032");
             DxfBlockTableRecord block = Block(db, "Leaning");
@@ -297,10 +297,11 @@ namespace GeometryHelper.UnitTest.Dxf
             Set(reference, "Slope", 185.91254741);
             Set(reference, "Top", 176);
 
+            Set(reference, "Rise", 13);
+
             // AutoCAD 2021 left the corner at x = -14.608825 for this order; from the block's own geometry another order gives
-            // -16.069268, and the drawing does not say which it was.
-            NotSupportedException refusal = Assert.Throws<NotSupportedException>(() => Set(reference, "Rise", 13));
-            Assert.Contains("by the order they were set in", refusal.Message);
+            // -16.069268. The network of the INSERT's own block tells where the values before left it.
+            Assert.Contains("-14.608825", Shown(reference));
         }
 
         [Fact]

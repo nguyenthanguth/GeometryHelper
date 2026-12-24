@@ -132,6 +132,10 @@ namespace GeometryHelper.Dxf
             return new DxfConstraintReference(entity, -1, Centre);
         }
 
+        /// <summary>A reference as a constraint group holds it, of a polyline its segment.</summary>
+        internal static DxfConstraintReference Held(DxfEntity entity, int segment, int point) =>
+            new DxfConstraintReference(entity, segment, point);
+
         private static void Kind(DxfEntity entity, bool fits, string wanted)
         {
             if (entity == null)

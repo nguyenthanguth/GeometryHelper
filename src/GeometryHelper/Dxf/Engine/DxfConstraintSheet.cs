@@ -12,7 +12,7 @@ namespace GeometryHelper.Dxf
     /// nodes, in the layout of R2010 (the version 1) or of R2018 (the version 2), added to or taken from, and written anew in
     /// the same layout, every object and group as AutoCAD 2021 wrote a block it was given constraint parameters in.
     /// </summary>
-    internal sealed class DxfConstraintSheet
+    internal sealed partial class DxfConstraintSheet
     {
         /// <summary>The entry that holds a network, in the extension dictionary of a block and the drawing's named object dictionary, and in the dictionary there.</summary>
         internal const string Entry = "ACAD_ASSOCNETWORK";
@@ -1039,44 +1039,6 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// The name of a variable whose expression names that of the dimensional constraint a parameter drives; null where
-        /// none does.
-        /// </summary>
-        internal string ReadElsewhere(DxfItem parameter)
-        {
-            DxfItem own = VariableOf(parameter);
-
-            if (own == null)
-            {
-                return null;
-            }
-
-            var named = new Regex(
-                "(?<![\\p{L}\\p{Nd}_])" + Regex.Escape(Strings(own)[0]) + "(?![\\p{L}\\p{Nd}_])",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
-            );
-
-            foreach (DxfItem other in Variables())
-            {
-                List<string> strings = Strings(other);
-
-                if (!DxfDatabase.SameHandle(other.Handle, own.Handle) && strings.Count > 1 && named.IsMatch(strings[1]))
-                {
-                    return strings[0];
-                }
-            }
-
-            return null;
-        }
-
-        /// <summary>A variable's name and expression.</summary>
-        private static List<string> Strings(DxfItem variable) =>
-            DxfDynamicProperties
-                .Section(variable.Groups, "AcDbAssocVariable")
-                .FindAll(g => g.TypeCode == 1)
-                .ConvertAll(g => g.Value ?? string.Empty);
-
-        /// <summary>
         /// Takes out the dimensional constraint a parameter drives, with its variable and their dependencies; the geometry it
         /// measured stays, as do the geometric constraints.
         /// </summary>
@@ -1090,6 +1052,13 @@ namespace GeometryHelper.Dxf
             }
 
             DxfItem variable = On(value);
+
+            if (variable != null)
+            {
+                Settle(variable);
+                Read(variable).Reads.ForEach(Forget);
+            }
+
             _nodes.Remove(rule);
             _nodes.ForEach(n => n.Links.Remove(rule.Id));
             var doomed = new List<DxfItem>();

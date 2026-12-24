@@ -62,6 +62,8 @@ namespace GeometryHelper.Dxf
             // the place of its property.
             var given = new Dictionary<string, List<DxfDynamicBlockReferenceProperty>>(StringComparer.Ordinal);
             var tables = new List<KeyValuePair<int, DxfItem>>();
+            DxfBlockConstraints constraints = null;
+            bool constrained = false;
 
             foreach (DxfItem node in nodes)
             {
@@ -90,7 +92,7 @@ namespace GeometryHelper.Dxf
                         properties.Add(null);
                         break;
                     case "BLOCKUSERPARAMETER":
-                        if (User(groups, cache, file, properties))
+                        if (User(groups, cache, scale, file, properties))
                         {
                             Bind(properties, before, insert, id);
                         }
@@ -100,7 +102,10 @@ namespace GeometryHelper.Dxf
                     case "BLOCKVERTICALCONSTRAINTPARAMETER":
                     case "BLOCKRADIALCONSTRAINTPARAMETER":
                     case "BLOCKALIGNEDCONSTRAINTPARAMETER":
-                        Constraint(node.Type, groups, cache, scale, properties);
+                        constraints = constrained ? constraints : DxfBlockConstraints.Of(dynamic, expressed: true);
+                        constrained = true;
+                        string driven = constraints?.DimensionOf(node.Handle)?.Variable;
+                        Constraint(node.Type, groups, cache, scale, constraints?.Expressed(driven) == true, properties);
                         Bind(properties, before, insert, id);
                         break;
                     case "BLOCKLINEARPARAMETER":
@@ -189,8 +194,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 // What a table to match holds reads as read only where its column holds a value twice, as AutoCAD 2021 read Width
-                // of the rows 100 x 50, 200 x 80 and 200 x 50, and a constraint parameter's distance whatever its column holds, as
-                // Width and Height of its Fluorescent sample (plugin D27b, check df4).
+                // of the rows 100 x 50, 200 x 80 and 200 x 50, a constraint parameter's and a user parameter's too.
                 for (int c = 0; table.MustMatch && c < table.Columns.Count; c++)
                 {
                     DxfPropertiesTable.Column column = table.Columns[c];
@@ -198,7 +202,6 @@ namespace GeometryHelper.Dxf
                     if (
                         column.IsAttribute
                         || column.Node == null
-                        || column.Connection == "UserVariable"
                         || !given.TryGetValue(column.Node, out List<DxfDynamicBlockReferenceProperty> held)
                     )
                     {
@@ -214,12 +217,8 @@ namespace GeometryHelper.Dxf
                         || (column.Connection == "UpdatedAngle" && type == "BLOCKPOLARPARAMETER")
                             ? 1
                             : 0;
-                    bool constraint =
-                        type != null
-                        && type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal)
-                        && column.Connection == "UpdatedDistance";
 
-                    if (part < held.Count && (constraint || table.Twice(c)))
+                    if (part < held.Count && table.Twice(c))
                     {
                         held[part].HeldByTable();
                     }
@@ -470,6 +469,11 @@ namespace GeometryHelper.Dxf
 
             DxfDynamicBlockReferenceProperty property = read[part];
 
+            if (property.UserFactor != 0.0 && property.Value is double typed)
+            {
+                return typed / property.UserFactor;
+            }
+
             if (property.Value is double number)
             {
                 return property.UnitsType == DxfDynamicBlockReferencePropertyUnitsType.Distance
@@ -480,27 +484,44 @@ namespace GeometryHelper.Dxf
             return property.Value as string;
         }
 
+        /// <summary>The group code a user parameter of a type (170) keeps its value by: 1 of a text, 40 of a number, 0 of no type known.</summary>
+        internal static int UserValueCode(string type) =>
+            type == "5" ? 1
+            : type == "0" || type == "1" || type == "2" || type == "3" || type == "4" ? 40
+            : 0;
+
         /// <summary>
-        /// A user parameter, as a block properties table makes one, of text (170 of 5) or of a real (170 of 3): its name and its
-        /// description, the first and the fourth text of the ACDBASSOCVARIABLE it names (330) after its count, and its value,
+        /// What a user parameter's number is multiplied by for an INSERT's property, as AutoCAD 2021 read 1.5 on an INSERT of
+        /// scale 2: a distance by the scale, 3; an area by its square, 6; a volume by its cube, 12; an angle, kept in degrees,
+        /// into radians.
+        /// </summary>
+        internal static double UserFactor(string type, double scale) =>
+            type == "0" ? scale
+            : type == "1" ? scale * scale
+            : type == "2" ? scale * scale * scale
+            : type == "4" ? Math.PI / 180.0
+            : 1.0;
+
+        /// <summary>
+        /// A user parameter, of text (170 of 5) or of a number (170 of 0 to 4, <see cref="DxfUserParameterType"/>): its name, the
+        /// first text of the ACDBASSOCVARIABLE it names (330) after its count, its description (301, which alone AutoCAD 2021
+        /// shows, not that of the variable, its fourth text), and its value,
         /// the one the INSERT saved (1 or 40 of its data) else the variable's (the group after those four texts), a
-        /// <see cref="string"/> or a <see cref="double"/> of no units, nothing allowed, as AutoCAD 2021 read Spaces of its
+        /// <see cref="string"/> or a <see cref="double"/> of its type's units (<see cref="UserFactor"/>), nothing allowed, as AutoCAD 2021 read Spaces of its
         /// Parking sample and Size of its Concrete Pipe (plugin D26). A user parameter of another kind gives no property;
         /// false then.
         /// </summary>
         private static bool User(
             IReadOnlyList<DxfTypedValue> groups,
             IReadOnlyList<DxfTypedValue> cache,
+            double scale,
             DxfFile file,
             List<DxfDynamicBlockReferenceProperty> properties
         )
         {
             List<DxfTypedValue> own = Section(groups, "AcDbBlockUserParameter");
             string type = Text(own, 170)?.Trim();
-            int code =
-                type == "5" ? 1
-                : type == "3" ? 40
-                : 0;
+            int code = UserValueCode(type);
 
             if (
                 code == 0
@@ -517,18 +538,20 @@ namespace GeometryHelper.Dxf
                 held.Count < 6
                 || held[0].TypeCode != 90
                 || held.GetRange(1, 4).Exists(g => g.TypeCode != 1)
-                || held[5].TypeCode != code
+                || (held[5].TypeCode != code && !(code == 40 && held[5].TypeCode == 90))
             )
             {
                 return false;
             }
 
             string name = DxfReader.NameOf(held[1].Value ?? string.Empty);
-            string description = DxfReader.Decode(held[4].Value ?? string.Empty);
+            string description = DxfReader.Decode(DxfReader.Carets(Text(own, 301) ?? string.Empty));
 
             if (code == 1)
             {
-                string text = Saved(cache) ?? DxfReader.Decode(held[5].Value ?? string.Empty);
+                string text = DxfConstraintSheet.ReadText(
+                    cache?.Any(g => g.TypeCode == 1) == true ? cache.First(g => g.TypeCode == 1) : held[5]
+                );
                 properties.Add(
                     new DxfDynamicBlockReferenceProperty(
                         name,
@@ -559,16 +582,23 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            double factor = UserFactor(type, scale);
             properties.Add(
                 new DxfDynamicBlockReferenceProperty(
                     name,
                     description,
-                    real,
+                    real * factor,
                     1,
-                    DxfDynamicBlockReferencePropertyUnitsType.NoUnits,
-                    false,
+                    type == "0" ? DxfDynamicBlockReferencePropertyUnitsType.Distance
+                        : type == "1" ? DxfDynamicBlockReferencePropertyUnitsType.Area
+                        : type == "4" ? DxfDynamicBlockReferencePropertyUnitsType.Angular
+                        : DxfDynamicBlockReferencePropertyUnitsType.NoUnits,
+                    DxfConstraintExpression.NamesVariable(DxfConstraintSheet.ReadText(held[2])),
                     None
                 )
+                {
+                    UserFactor = factor,
+                }
             );
             return true;
         }
@@ -585,6 +615,7 @@ namespace GeometryHelper.Dxf
             IReadOnlyList<DxfTypedValue> groups,
             IReadOnlyList<DxfTypedValue> cache,
             double scale,
+            bool worked,
             List<DxfDynamicBlockReferenceProperty> properties
         )
         {
@@ -600,12 +631,23 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            double distance =
-                type == "BLOCKHORIZONTALCONSTRAINTPARAMETER" ? Math.Abs(to[0] - from[0])
-                : type == "BLOCKVERTICALCONSTRAINTPARAMETER" ? Math.Abs(to[1] - from[1])
-                : Distance(from, to);
-            properties.Add(Length(own, 305, 306, distance * scale, List(own, 175, scale)));
+            double distance = Constrained(type, from, to);
+            DxfDynamicBlockReferenceProperty property = Length(own, 305, 306, distance * scale, List(own, 175, scale));
+
+            // AutoCAD 2021 keeps a distance worked out from an expression read only.
+            if (worked)
+            {
+                property.HeldByExpression();
+            }
+
+            properties.Add(property);
         }
+
+        /// <summary>The distance a constraint parameter of a type gives between its two points: along x of a horizontal one, along y of a vertical one, else straight.</summary>
+        private static double Constrained(string type, double[] from, double[] to) =>
+            type == "BLOCKHORIZONTALCONSTRAINTPARAMETER" ? Math.Abs(to[0] - from[0])
+            : type == "BLOCKVERTICALCONSTRAINTPARAMETER" ? Math.Abs(to[1] - from[1])
+            : Distance(from, to);
 
         /// <summary>
         /// The property Origin of a parameter that has a base point, after the properties the parameter gave: the base point the
@@ -1280,6 +1322,14 @@ namespace GeometryHelper.Dxf
                 )
                 {
                     inputs.Add(new KeyValuePair<int, double>(c, Distance(from, to)));
+                }
+                else if (
+                    parameter?.Type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal) == true
+                    && connection == "UpdatedDistance"
+                    && TwoPoints(parameter.Groups, cache, out from, out to)
+                )
+                {
+                    inputs.Add(new KeyValuePair<int, double>(c, Constrained(parameter.Type, from, to)));
                 }
                 else if (
                     parameter?.Type == "BLOCKXYPARAMETER"

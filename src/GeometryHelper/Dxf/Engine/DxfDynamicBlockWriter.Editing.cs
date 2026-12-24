@@ -291,9 +291,11 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Writes into a parameter the grips of its slots, and the connections of its points to them.</summary>
-        private static void Connect(Graph graph, DxfBlockElement parameter, Dictionary<int, int> ids)
+        private static void Connect(Graph graph, DxfBlockElement parameter, Dictionary<int, int> ids) =>
+            Connect(graph, parameter.Item, ids);
+
+        private static void Connect(Graph graph, DxfItem item, Dictionary<int, int> ids)
         {
-            DxfItem item = parameter.Item;
             List<DxfTypedValue> groups = graph.File.TailOf(item, 0);
             int two = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlock2PtParameter");
             Func<int, string> at = slot => Int(ids.TryGetValue(slot, out int id) ? id : 0);
