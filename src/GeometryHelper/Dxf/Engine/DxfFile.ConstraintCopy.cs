@@ -771,7 +771,7 @@ namespace GeometryHelper.Dxf
         }
 
         // Writes the name and expression of a variable and takes out of what it reads by the dependencies that go. What it
-        // reads by stands last, after its count, with a 90 after them that a variable that reads nothing does not have.
+        // reads by stands last: the count, then each dependency (360) with its place among them (90), counted from nought.
         private void SetVariable(DxfItem variable, string name, string expression, Func<string, bool> goes)
         {
             List<DxfTypedValue> tail = TailOf(variable, 0);
@@ -784,30 +784,15 @@ namespace GeometryHelper.Dxf
 
             if (first > 0)
             {
-                int end = first;
+                var reads = groups.Skip(first).Where(g => g.Key == 360 && !goes(g.Value.Trim())).ToList();
+                groups.RemoveRange(first, groups.Count - first);
+                groups[first - 1] = Number(90, reads.Count);
 
-                while (end < groups.Count && groups[end].Key == 360)
+                for (int i = 0; i < reads.Count; i++)
                 {
-                    end++;
+                    groups.Add(reads[i]);
+                    groups.Add(Number(90, i));
                 }
-
-                int all = end - first;
-
-                for (int i = end - 1; i >= first; i--)
-                {
-                    if (goes(groups[i].Value.Trim()))
-                    {
-                        groups.RemoveAt(i);
-                        all--;
-                    }
-                }
-
-                if (all == 0 && first < groups.Count && groups[first].Key == 90)
-                {
-                    groups.RemoveAt(first);
-                }
-
-                groups[first - 1] = Number(90, all);
             }
 
             ReplaceTail(variable, 0, groups);

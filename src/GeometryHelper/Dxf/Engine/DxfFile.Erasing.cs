@@ -34,7 +34,7 @@ namespace GeometryHelper.Dxf
         // The groups of 2D constraints an entity of which was erased or lost vertices, in the order met.
         private List<DxfItem> _toCut;
 
-        // The polylines vertices were taken out of since the last saving, those a constraint is on.
+        // The polylines vertices were taken out of since the last saving.
         private List<DxfItem> _reshaped;
 
         // The entities erased since the last cleaning, in their order; null for none.
@@ -511,14 +511,16 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Keeps a polyline vertices were taken out of, where a constraint is on it, for the constraints of the segments that
-        /// went to be cut when the drawing is saved.
+        /// Keeps a polyline vertices were taken out of, for the constraints of the segments that went to be cut when the drawing
+        /// is saved. Whether a constraint is on it is asked then: asked here, at each vertex, 9 000 of 10 000 vertices took 3 s.
         /// </summary>
         internal void Reshaped(DxfItem item)
         {
-            if (ReactorsOf(item).Any(r => ObjectItem(r)?.Type == "ACDBASSOCGEOMDEPENDENCY"))
+            _reshaped = _reshaped ?? new List<DxfItem>();
+
+            if (_reshaped.Count == 0 || _reshaped[_reshaped.Count - 1] != item)
             {
-                (_reshaped ?? (_reshaped = new List<DxfItem>())).Add(item);
+                _reshaped.Add(item);
             }
         }
 
@@ -567,8 +569,8 @@ namespace GeometryHelper.Dxf
         }
 
         // Whether what a dependency of a group of constraints depends on is gone: erased, or a segment of a polyline whose
-        // vertices, named by their identifiers, are no longer in it.
-        private bool IsGone(string handle)
+        // vertices, named by their identifiers, are no longer in it; those of each polyline read are kept in the map given.
+        private bool IsGone(string handle, Dictionary<string, HashSet<int>> vertices)
         {
             DxfItem dependency = ObjectItem(handle);
 
@@ -593,19 +595,19 @@ namespace GeometryHelper.Dxf
             List<DxfTypedValue> edge = DxfDynamicProperties.Section(dependency.Groups, "AcDbAssocGeomDependency");
             int named = edge.FindIndex(g => g.TypeCode == 1);
 
-            if (
-                named < 0
-                || named + 3 >= edge.Count
-                || edge[named].Value.Trim() != "AcDbAssocEdgePersSubentId"
-                || !(Database.GetObject(on) is DxfPolyline polyline)
-            )
+            if (named < 0 || named + 3 >= edge.Count || edge[named].Value.Trim() != "AcDbAssocEdgePersSubentId")
             {
                 return false;
             }
 
-            int[] ids = polyline.VertexIds();
-            return Array.Exists(ids, id => id != 0)
-                && (Array.IndexOf(ids, Whole(edge[named + 2])) < 0 || Array.IndexOf(ids, Whole(edge[named + 3])) < 0);
+            if (!vertices.TryGetValue(on, out HashSet<int> ids))
+            {
+                ids = new HashSet<int>((Database.GetObject(on) as DxfPolyline)?.VertexIds() ?? Array.Empty<int>());
+                vertices.Add(on, ids);
+            }
+
+            return ids.Any(id => id != 0)
+                && !(ids.Contains(Whole(edge[named + 2])) && ids.Contains(Whole(edge[named + 3])));
         }
 
         // Cuts a group of 2D constraints to what is left of its entities, as AutoCAD 2021 does at ERASE (measured): a constraint
@@ -623,7 +625,8 @@ namespace GeometryHelper.Dxf
             }
 
             var before = graph.Dependencies.ToList();
-            var gone = new HashSet<string>(before.Where(IsGone), StringComparer.OrdinalIgnoreCase);
+            var vertices = new Dictionary<string, HashSet<int>>(StringComparer.OrdinalIgnoreCase);
+            var gone = new HashSet<string>(before.Where(d => IsGone(d, vertices)), StringComparer.OrdinalIgnoreCase);
 
             if (gone.Count == 0)
             {
@@ -657,7 +660,7 @@ namespace GeometryHelper.Dxf
 
             if (network != null && variables.Count > 0)
             {
-                FixValuesRead(network, group, graph, driven, variables);
+                FixValuesRead(network, group, graph, variables);
             }
 
             // What a dimensional constraint showed its value by: a dimension, or a parameter of a dynamic block.
@@ -729,13 +732,7 @@ namespace GeometryHelper.Dxf
 
         // The variables that stay and read one that goes, given its value in its place, their dimensions showing what they
         // read now.
-        private void FixValuesRead(
-            DxfItem network,
-            DxfItem group,
-            DxfConstraintGraph graph,
-            HashSet<string> driven,
-            List<string> going
-        )
+        private void FixValuesRead(DxfItem network, DxfItem group, DxfConstraintGraph graph, List<string> going)
         {
             var goes = new HashSet<string>(going, StringComparer.OrdinalIgnoreCase);
             List<CopiedVariable> variables = ActionsOf(this, network)
@@ -767,7 +764,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 SetVariable(ObjectItem(variable.Handle), variable.Name, variable.Expression, left.Contains);
-                variable.Dimensional = driven.Contains(variable.Handle);
+                variable.Dimensional = true;
                 changed.Add(variable);
             }
 
@@ -778,6 +775,21 @@ namespace GeometryHelper.Dxf
 
             var source = new CopiedNetwork(network, network, false);
             source.Groups.Add(new KeyValuePair<DxfItem, DxfConstraintGraph>(group, graph));
+
+            // A length of another plane, whose group is not cut, may read it too.
+            foreach (string action in ActionsOf(this, network))
+            {
+                if (
+                    ObjectItem(action) is DxfItem other
+                    && other != group
+                    && other.Type == "ACDBASSOC2DCONSTRAINTGROUP"
+                    && DxfConstraintGraph.Read(TailOf(other, 0)) is DxfConstraintGraph held
+                )
+                {
+                    source.Groups.Add(new KeyValuePair<DxfItem, DxfConstraintGraph>(other, held));
+                }
+            }
+
             ShowDimensions(
                 source,
                 changed,

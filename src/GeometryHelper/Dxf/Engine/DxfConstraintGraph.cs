@@ -362,7 +362,7 @@ namespace GeometryHelper.Dxf
         /// Cuts the group to the geometry whose dependency stays, as AutoCAD 2021 does; without its dimensional constraints
         /// where <paramref name="dimensional"/> is false, as it inserts a drawing scaled. A constraint goes with whatever it
         /// ties that went, a geometry with no constraint left goes with its points, and a helper line with the constraints
-        /// that take their direction from it. A dimensional constraint whose value or dimension is one of those
+        /// that take their direction from it or tie the points it goes through. A dimensional constraint whose value or dimension is one of those
         /// <paramref name="goes"/> names goes too, as it does when its dimension is erased. Gives the dependencies that stay:
         /// those of the geometry kept and those the dimensional constraints kept take their values and dimensions from.
         /// </summary>
@@ -425,6 +425,29 @@ namespace GeometryHelper.Dxf
             }
 
             var kept = new HashSet<int>(live.Select(n => n.Id));
+
+            // The lines a three point angle and a horizontal or vertical of two points stand on are put through its points and
+            // named by nothing: each stays while a constraint ties the points it goes through.
+            foreach (Node helper in Nodes.Where(n => n.IsHelper && !dead.Contains(n.Id) && !used.Contains(n.Id)))
+            {
+                var on = helper
+                    .Links.Where(l => byId.TryGetValue(l, out Node put) && Structural(put))
+                    .SelectMany(l => byId[l].Links)
+                    .Where(l => l != helper.Id)
+                    .ToList();
+
+                if (
+                    on.Count > 1
+                    && byId[on[0]]
+                        .Links.Any(l =>
+                            kept.Contains(l) && byId.TryGetValue(l, out Node tie) && on.All(tie.Links.Contains)
+                        )
+                )
+                {
+                    used.Add(helper.Id);
+                }
+            }
+
             kept.UnionWith(Nodes.Where(n => n.IsGeometry && used.Contains(n.Id)).Select(n => n.Id).ToList());
             kept.UnionWith(Nodes.Where(n => n.IsPoint && kept.Contains(n.Owner)).Select(n => n.Id).ToList());
             kept.UnionWith(Nodes.Where(n => Structural(n) && n.Links.All(kept.Contains)).Select(n => n.Id).ToList());

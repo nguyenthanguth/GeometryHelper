@@ -82,9 +82,7 @@ namespace GeometryHelper.Dxf
         /// </summary>
         /// <param name="file">The file about to be saved.</param>
         /// <param name="target">The number of the version it is saved in, as 1015.</param>
-        /// <param name="dwg">Whether a DWG is written: of R2000 or R2004 it leaves the graph of a block with constraints or
-        /// parameters of them out, and the block, ordinary there, keeps its name.</param>
-        internal DxfFile WithAnonymousNames(DxfFile file, int target, bool dwg = false)
+        internal DxfFile WithAnonymousNames(DxfFile file, int target)
         {
             if (target < 1015 || target >= 1024)
             {
@@ -93,15 +91,6 @@ namespace GeometryHelper.Dxf
 
             List<string> dynamic = _blockTable
                 .Where(b => !b.IsAnonymous && !b.IsLayout && !b.IsDependent && b.IsDynamicBlock)
-                .Where(b =>
-                    !dwg
-                    || target >= 1021
-                    || (
-                        b.ConstraintParameters.Count == 0
-                        && b.GeometricConstraints.Count == 0
-                        && b.UserParameters.Count == 0
-                    )
-                )
                 .Select(b => b.Handle)
                 .ToList();
 
