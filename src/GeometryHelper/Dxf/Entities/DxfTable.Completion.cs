@@ -637,6 +637,8 @@ namespace GeometryHelper.Dxf
             int rows = layout.Rows;
             int columns = layout.Columns;
             DxfTableStyle style = Item.File.Database.ObjectByHandle(styleHandle) as DxfTableStyle;
+            // The true colour and the name of the colour of each edge wanted, by cell and edge.
+            var colours = new Dictionary<int, List<KeyValuePair<int, string>>>();
             var wanted = new string[rows * columns][][];
 
             // What the style gives the line between rows of two kinds, read once for each pair of kinds.
@@ -706,6 +708,13 @@ namespace GeometryHelper.Dxf
                         }
 
                         edges[edge] = IsDefaultLine(texts) ? null : texts;
+                        List<KeyValuePair<int, string>> colour =
+                            edges[edge] == null ? null : EdgeColour(layout, r, c, edge);
+
+                        if (colour != null)
+                        {
+                            colours[(r * columns + c) * 4 + edge] = colour;
+                        }
                     }
 
                     wanted[r * columns + c] = edges;
@@ -753,7 +762,8 @@ namespace GeometryHelper.Dxf
 
                         bits |= 1 << edge;
                         apart.SetOverride(EdgeCodes[1][edge], texts[1] ?? "-2", 91);
-                        apart.SetOverride(EdgeCodes[0][edge], texts[0] ?? "0", 91);
+                        colours.TryGetValue((r * columns + c) * 4 + edge, out List<KeyValuePair<int, string>> colour);
+                        apart.SetOverride(EdgeCodes[0][edge], texts[0] ?? "0", 91, colour);
 
                         if (texts[2] != null && WholeOf(texts[2]) == 0)
                         {

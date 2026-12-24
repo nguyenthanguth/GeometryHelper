@@ -22,7 +22,7 @@ namespace GeometryHelper.Dxf
         private const int ContentBit = 0x40000;
 
         // The groups that follow the text of a cell of the old form: the overrides (the borders' are 65 to 69 and 275 to 279, 285 to
-        // 289) and the block of a block cell with its attributes.
+        // 289; 421 to 427 and 431 to 437 are the true colour and the name of the colour 358 and 368 codes below) and the block of a block cell with its attributes.
         private static readonly HashSet<int> UpCellGroups = new HashSet<int>
         {
             7,
@@ -51,6 +51,20 @@ namespace GeometryHelper.Dxf
             300,
             331,
             340,
+            421,
+            422,
+            423,
+            424,
+            425,
+            426,
+            427,
+            431,
+            432,
+            433,
+            434,
+            435,
+            436,
+            437,
         };
 
         private const string ValueEnd = "ACVALUE_END";

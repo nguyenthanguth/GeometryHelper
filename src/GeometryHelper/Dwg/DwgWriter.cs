@@ -321,13 +321,20 @@ namespace GeometryHelper.Dwg
                 r.Type == "DICTIONARY" && r.Body.Exists(g => g.Key == 3 && g.Value.Trim() == "AcDbBlockTableRecordData")
             );
 
+        // R2000 and R2004 keep the lock of an attribute's position in the extended data of AcDbAttr, R2007 and later in its own 280.
+        private static bool HasAttributeLock(DwgDrawing drawing) =>
+            drawing.All.Any(r =>
+                DxfVersionConverter.IsMTextAttributeEntity(r.Type)
+                && r.XData.Exists(g => g.Key == 1001 && g.Value.Trim() == DxfVersionConverter.AttributeXDataApp)
+            );
+
         private static bool NeedsPostParseConversion(DwgDrawing drawing, int source, int target) =>
             source >= DxfVersions.Number("AC1015")
             && (
                 (target < 1027 && HasListedVisualStyle(drawing))
                 || (target < 1032 && HasEmbeddedAttribute(drawing))
                 || (target >= 1032 && source < 1032 && HasAcadMlatt(drawing))
-                || (target >= 1032 && source < 1021 && HasBlockRecordData(drawing))
+                || (target >= 1032 && source < 1021 && (HasBlockRecordData(drawing) || HasAttributeLock(drawing)))
                 || (target >= 1032 && source < 1018 && HasMTextData(drawing, "ACAD_MTEXT_BBRT"))
                 || (target >= 1032 && source < 1032 && HasMTextData(drawing, "ACAD_MTEXT_TEXT_BORDERS_BEGIN"))
                 || (target >= 1032 && source < 1032 && HasMTextData(drawing, "ACAD_MTEXT_COLUMN_INFO_BEGIN"))
