@@ -190,6 +190,7 @@ namespace GeometryHelper.Dwg
             database.File.RawObjects = rawObjects;
             database.File.BrokenObjects = brokenObjects;
             database.File.DwgIsolines = isolines;
+            database.File.FromDwg = true;
             steps?.Done();
             return database;
         }
@@ -197,7 +198,8 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// The DXF that <see cref="ToDxf"/> gives, in the array it was written in, which may be longer than the DXF is: it is
         /// <paramref name="length"/> bytes long. A drawing opened from it holds the array as its own, so one that is made
-        /// too long to be worth keeping is cut to its length.
+        /// too long to be worth keeping is cut to its length. A conversion of the file: the round-trip data of a DWG of
+        /// R2000 stay data, as <see cref="ToDxf"/> gives them.
         /// </summary>
         internal static byte[] ToDxfBuffer(
             byte[] file,
@@ -205,7 +207,7 @@ namespace GeometryHelper.Dwg
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
             CancellationToken stop = default
-        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, out _, supportFolders, progress, stop);
+        ) => ToDxfBuffer(file, out length, out _, out _, out _, out _, out _, supportFolders, progress, stop, false);
 
         private static byte[] ToDxfBuffer(
             byte[] file,
@@ -217,7 +219,8 @@ namespace GeometryHelper.Dwg
             out int isolines,
             IList<string> supportFolders = null,
             ProgressSteps progress = null,
-            CancellationToken stop = default
+            CancellationToken stop = default,
+            bool restore = true
         )
         {
             try
@@ -232,7 +235,8 @@ namespace GeometryHelper.Dwg
                     out isolines,
                     supportFolders,
                     progress,
-                    stop
+                    stop,
+                    restore
                 );
             }
             catch (Exception fault)
@@ -284,7 +288,18 @@ namespace GeometryHelper.Dwg
 
         private static DxfDocument Read(byte[] file, DxfReadOptions options)
         {
-            using (var dxf = new MemoryStream(ToDxf(file, options?.SupportFolders), false))
+            byte[] bytes = ToDxfBuffer(
+                file,
+                out int length,
+                out _,
+                out _,
+                out _,
+                out _,
+                out _,
+                options?.SupportFolders
+            );
+
+            using (var dxf = new MemoryStream(bytes, 0, length, false))
             {
                 return DxfReader.Read(dxf, options);
             }
@@ -308,6 +323,7 @@ namespace GeometryHelper.Dwg
             database.File.RawObjects = rawObjects;
             database.File.BrokenObjects = brokenObjects;
             database.File.DwgIsolines = isolines;
+            database.File.FromDwg = true;
             return database;
         }
 

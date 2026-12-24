@@ -244,7 +244,9 @@ namespace GeometryHelper.Dxf
         private DxfFile Written()
         {
             DxfFile file = Completed() ?? File;
-            return WithAnonymousNames(file, DxfVersions.Number(File.Version)) ?? file;
+            int version = DxfVersions.Number(File.Version);
+            file = WithRoundTripData(file, version, false) ?? file;
+            return WithAnonymousNames(file, version) ?? file;
         }
 
         /// <summary>
@@ -404,8 +406,23 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal object UnreadState
         {
-            get => File.RawObjects;
-            set => File.RawObjects = (List<Dwg.DwgRawObject>)value;
+            get =>
+                File.FromDwg && File.Supports(1015) && !File.Supports(1018)
+                    ? new OfDwg(File.RawObjects)
+                    : (object)File.RawObjects;
+            set
+            {
+                File.FromDwg |= value is OfDwg;
+                File.RawObjects = value is OfDwg of ? of.Raw : (List<Dwg.DwgRawObject>)value;
+            }
+        }
+
+        // The state of a drawing of R2000 opened from a DWG, which its bytes do not say it was.
+        private sealed class OfDwg
+        {
+            internal OfDwg(List<Dwg.DwgRawObject> raw) => Raw = raw;
+
+            internal List<Dwg.DwgRawObject> Raw { get; }
         }
 
         /// <summary>Drops the entities not read that the block keeps, which a new definition of the block replaces.</summary>
@@ -612,6 +629,7 @@ namespace GeometryHelper.Dxf
                 throw new ArgumentNullException(nameof(from));
             }
 
+            File.FromDwg = from.File.FromDwg;
             File.RawObjects = from.File.RawObjects;
             File.BrokenObjects = from.File.BrokenObjects;
             File.SetSkippedHandles(from.File.SkippedHandles);
@@ -830,10 +848,11 @@ namespace GeometryHelper.Dxf
                 }
 
                 DxfFile same = Completed(target);
+                same = asSaved ? WithRoundTripData(same ?? File, target, false) ?? same : same;
                 return (asSaved ? WithAnonymousNames(same ?? File, target) : null) ?? same;
             }
 
-            DxfFile completed = Completed(target == DxfVersions.R12 ? target : 1032);
+            DxfFile completed = Completed(target == DxfVersions.R12 ? target : 1032, false, target);
             DxfFile input = completed ?? File;
             input = (asSaved ? WithAnonymousNames(input, target) : null) ?? input;
             string inputText =
@@ -848,7 +867,7 @@ namespace GeometryHelper.Dxf
                 told.Add(WholeSaid);
             }
 
-            List<KeyValuePair<string, string>> empty = File.ModelersWithoutData();
+            List<KeyValuePair<string, string>> empty = File.ModelersWithoutData(target);
 
             if (target != DxfVersions.R12 && empty.Count > 0)
             {

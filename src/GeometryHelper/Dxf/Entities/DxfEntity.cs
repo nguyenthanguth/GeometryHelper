@@ -487,7 +487,10 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if ((trueColour.HasValue && trueColour != TrueColor) || (book != null && bookChanges))
+            if (
+                !file.TakesTrueColours
+                && ((trueColour.HasValue && trueColour != TrueColor) || (book != null && bookChanges))
+            )
             {
                 file.Requires(1018, "true colours", "R2004 (AC1018)");
             }

@@ -478,7 +478,7 @@ namespace GeometryHelper.Dxf
                 }
                 else if (value != TrueColor)
                 {
-                    Since(1018, "true colours", "R2004 (AC1018)", value.HasValue);
+                    Since(1018, "true colours", "R2004 (AC1018)", value.HasValue && !Item.File.TakesTrueColours);
                     Set(420, value?.ToString(CultureInfo.InvariantCulture));
                     Set(430, null);
                 }
@@ -1214,7 +1214,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (_trueColour.HasValue && !file.Supports(1018))
+            if (_trueColour.HasValue && !file.TakesTrueColours)
             {
                 throw new ArgumentException(
                     "A DXF of version "

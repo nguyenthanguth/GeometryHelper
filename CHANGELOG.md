@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A DWG of AutoCAD 2000 opens with its true colours, colour books, gradients and MTEXT backgrounds, as AutoCAD 2021 opens it from the round-trip data: it showed the nearest colour of the index, solid fills and no mask. A colour whose index an older program changed since is not given back. Saved as a DWG of R2000, a drawing of any version keeps them as that data again; a DXF of R2000 keeps a gradient as data, where AutoCAD threw the file away.
+
+**FIXED.** A drawing with a gradient of true colours saved as R2000 leaves the HATCH in the index of the first colour: a `SetGradientColors` gradient left it `ByLayer`.
+
+**FIXED.** A colour of a gradient AutoCAD writes with a 63 beside it is read as the true colour it is, not as the nearest of the index.
+
+**FIXED.** A 3DSOLID of R2010 or before whose data are a head with no body, or a pointer to a data store it has none of, is left out of a DXF saved in its own version too: AutoCAD 2021 throws the file away.
+
 **FIXED.** An associative HATCH of a dynamic block follows its boundary objects where a stretch, a move or a constraint reshapes them, as AutoCAD 2021 makes its loops anew: the HATCH kept its old outline while the lines under it moved (a window stretched from 1.398 to 2.098 drew its glass 1.398 wide). Each loop goes with its own objects: a hole whose circle stays is not carried off by a move of the HATCH. A loop the library cannot make anew refuses the value by name.
 
 **FIXED.** An arc of a polyline that a stretch or a polar stretch of a dynamic block holds by one end keeps the height of its middle off its chord, as AutoCAD 2021 draws it and as an ARC did: it kept its bulge, so one 25 high on a chord of 100 stretched to 200 rose 50 where AutoCAD draws 25.

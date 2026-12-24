@@ -1115,7 +1115,11 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            Item.File.Requires(1018, "gradients", "R2004 (AC1018)");
+            if (!Item.File.TakesTrueColours)
+            {
+                Item.File.Requires(1018, "gradients", "R2004 (AC1018)");
+            }
+
             gradient = gradient ?? GradientData.Fresh();
             gradient.Set(450, "1");
             gradient.Set(470, name);
@@ -2029,10 +2033,12 @@ namespace GeometryHelper.Dxf
                             index = Whole(group.Value, 0);
                             break;
                         case 421:
+                            // AutoCAD writes a 63 beside every stop, the nearest of the index for a true colour.
+                            int rgb = Whole(group.Value, 0);
                             DxfColor colour =
-                                index >= 1 && index <= 255
+                                index >= 1 && index <= 255 && DxfColor.OfIndex(index.Value).ColorValue == rgb
                                     ? DxfColor.OfIndex(index.Value)
-                                    : DxfColor.OfRgb(Whole(group.Value, 0), null);
+                                    : DxfColor.OfRgb(rgb, null);
                             colours.Add(new DxfGradientColor(colour, (float)value));
                             index = null;
                             break;
@@ -2163,6 +2169,10 @@ namespace GeometryHelper.Dxf
             List<KeyValuePair<int, string>> run = record.Groups();
             ReplaceGroups(0, Codes(GetOwnGroups(0), run), run.ToArray());
         }
+
+        // The gradient's groups (450 to 470) as they stand, for a save into R2000, which keeps them as data.
+        internal DxfTypedValue[] GradientGroups() =>
+            Record().Part(Kind.Gradient).ConvertAll(g => DxfTypedValue.Read(g.Key, g.Value)).ToArray();
 
         /// <summary>The gradient data; null where the HATCH has none.</summary>
         private static GradientData Gradient(Parts record)

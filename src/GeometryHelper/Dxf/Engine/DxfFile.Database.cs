@@ -459,6 +459,11 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // A drawing of R2000 that holds true colours got them from a DWG's round-trip data or from a DXF AutoCAD reads them in:
+        // another of R2000 takes them, as the fragment a copy to the Clipboard makes.
+        private bool BothR2000(DxfFile origin) =>
+            origin != null && origin.Style.Version == 1015 && Style.Version == 1015;
+
         /// <summary>
         /// Checks that the records of an entity of a file can be added to this one, as <see cref="Adopt"/> adds them, and gives the
         /// layer the entity is on and the applications of its extended data.
@@ -639,7 +644,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (coloured && !style.TrueColours && !ReducesToR12)
+            if (coloured && !TakesTrueColours && !ReducesToR12 && !BothR2000(origin))
             {
                 throw new ArgumentException(
                     "A DXF "
@@ -5636,7 +5641,7 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                if (pairs[i].Code == 420 && !style.TrueColours)
+                if (pairs[i].Code == 420 && !TakesTrueColours)
                 {
                     throw new ArgumentException(
                         "A DXF " + VersionSaid() + " has no true colours, which came with R2004 (AC1018).",
@@ -8934,6 +8939,12 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Whether the file's version is that of AutoCAD's number given or later: 1015 for R2000.</summary>
         internal bool Supports(int version) => Style.Version >= version;
+
+        /// <summary>
+        /// Whether the drawing holds true colours, colour books and gradients: one of R2004 (AC1018) on, and one of R2000 opened
+        /// from a DWG, which has them from the round-trip data of the file and keeps them as data when saved again.
+        /// </summary>
+        internal bool TakesTrueColours => Style.TrueColours || (FromDwg && Style.Version == 1015);
 
         /// <summary>Refuses what the file's version has not: a group or variable that came with a later one, as R2000 (AC1015) brought lineweights.</summary>
         /// <exception cref="InvalidOperationException">Thrown when the file is older than the version given.</exception>

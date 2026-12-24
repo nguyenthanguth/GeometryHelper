@@ -450,15 +450,21 @@ call.
   vertical, right). A table style with cell styles of its own (101 on) is given the CELLSTYLEMAP AutoCAD writes in DXF
   alone, with every cell style of the style, under its extension dictionary as
   `ACAD_ROUNDTRIP_2008_TABLESTYLE_CELLSTYLEMAP`, with the next handles of the drawing.
-- A true colour does not exist in the format of AutoCAD 2000. AutoCAD keeps one as round-trip data: extended data of
-  the application `ACAD` that starts with `RTT` on an entity, and an extension dictionary holding `ACAD_XREC_ROUNDTRIP`
-  on a layer, and `DBColXD` on the DBCOLOR of a colour of a book. Read, that data is passed on as the file has it; it is
-  not turned into the entity's true colour, so the entity shows the indexed colour AutoCAD chose as the nearest. Written to
-  R2018 it is turned into the colour, as AutoCAD does when it saves such a drawing as R2004 or later: the entity's true
-  colour and the name of its book colour (62, 420, 430), the layer's own colour with its extension dictionary and the
-  record in it left out, the DBCOLOR's index, colour and names. AutoCAD 2021 opens a drawing of 4 layers and 9 entities in
-  true colours and a colour of the book DIC, saved by it as R2000 and written to R2018 by the library, with `AUDIT` 0 and
-  the 37 true colours and 3 names of its own R2018. A transparency is not in the round-trip data of R2000. In the same way an AutoCAD 2004 file keeps the material of an
+- A true colour does not exist in the format of AutoCAD 2000, nor does a gradient or the background of an MTEXT.
+  AutoCAD keeps them as round-trip data: extended data of the application `ACAD` that starts with `RTT` on an entity
+  (`RTTcAl`), `ACAD_XREC_ROUNDTRIP` in the extension dictionary of a layer (`COLORACI`, `COLORTRUE`, `COLORNAME`) and of
+  a HATCH (`Gradient1`, and `Gradient4` for the name where a colour is of a book), `DBColXD` on the DBCOLOR of a colour
+  of a book, and the extended data `ACAD_MTEXT_BBRT` of an MTEXT. Opening a DWG of R2000 gives them back to the objects
+  and takes the data away, as AutoCAD does: the drawing stays AC1015 and shows its true colours, colour books, gradients
+  and masks, which it may then set, copy and erase. A colour of an entity or a layer whose index an older program changed
+  since is not given back; a gradient is, whatever the index. Saving a DWG of R2000 keeps them as data again, from a
+  drawing of any version, and a HATCH with a gradient takes the index of its first colour, as AutoCAD leaves it. A DXF of
+  R2000 keeps the true colours as they are (AutoCAD reads them there, and not the data) and a gradient as data: AutoCAD
+  2021 throws a DXF of AC1015 away whose HATCH has the groups of a gradient. Reading a DXF does not give the data back, as
+  AutoCAD's does not. `DwgReader.ToDxf` gives the file as it holds it. A transparency is not in the round-trip data of
+  R2000, nor is a true colour of a multiline style. Measured with drawings AutoCAD 2021 saved as R2000: opened by the
+  library and saved as R2000 and as R2018, AutoCAD opens them with `AUDIT` 0, with the colours, gradients and masks of its
+  own. In the same way an AutoCAD 2004 file keeps the material of an
   entity, which its format has no place for, as extended data of `ACAD` starting with `RTMaterial` and the handle of
   the material. Written to R2018 it is taken into the entity's material, as AutoCAD does reading the file and saving it as
   R2018: the entity has the material and no extended data (the LINE of `matvis` with the handle 78 is AutoCAD's own bytes,
