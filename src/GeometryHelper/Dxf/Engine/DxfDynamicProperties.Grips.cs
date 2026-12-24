@@ -450,7 +450,8 @@ namespace GeometryHelper.Dxf
             }
 
             string id = Text(Section(visibility.Groups, "AcDbEvalExpr"), 90)?.Trim();
-            string state = id != null && saved.TryGetValue(id, out DxfXrecord record) ? Saved(record.Data) : null;
+            string state =
+                id != null && saved.TryGetValue(id, out DxfXrecord record) ? Saved(record.Data) : Led(nodes, saved);
             var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { visibility.Handle };
             string grip = Text(Section(visibility.Groups, "AcDbBlock1PtParameter"), 93)?.Trim();
             DxfItem gripNode = nodes.Find(n => Text(Section(n.Groups, "AcDbEvalExpr"), 90)?.Trim() == grip);

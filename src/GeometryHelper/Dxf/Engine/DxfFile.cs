@@ -304,6 +304,23 @@ namespace GeometryHelper.Dxf
             WriteEdited(stream);
         }
 
+        /// <summary>A file of its own of what <see cref="Save(Stream)"/> writes; the bytes read are shared where nothing was changed.</summary>
+        internal DxfFile Copy()
+        {
+            FlushToWrite();
+
+            if (_slots == null)
+            {
+                return Open(_bytes, _length);
+            }
+
+            using (var saved = new MemoryStream(_length + _length / 16))
+            {
+                WriteEdited(saved);
+                return Open(saved.GetBuffer(), (int)saved.Length);
+            }
+        }
+
         /// <summary>
         /// Gets the text of the file, as <see cref="DxfReader"/> reads it from its bytes: UTF-8 from R2007 on, the code page of
         /// its header before, the mark of UTF-8 at its start left out; with what was changed, as <see cref="Save(Stream)"/>

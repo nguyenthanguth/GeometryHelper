@@ -1011,6 +1011,9 @@ as the DXF it was written from, and so has the DXF of each table of fields and l
 `T-01`, `Mechanical - Data Links` and `Data Extraction and Multileaders Sample` written again (the 60 fields a table of
 `Cover Sheet` owns, which the table, left out, took with it, are there).
 
+A dynamic block a drawing of R2000 to R2007 holds under an anonymous name is read under its true name, and written under
+the anonymous one again, as [dynamic blocks](dynamic-blocks.md#drawings-saved-before-r2010) says.
+
 The data of a dynamic block is written, from AutoCAD 2007, from the groups of its DXF in the layouts of the reader: an
 expression that holds a real or a short keeps it, one of another kind is written with no value, which AutoCAD works out
 again; the purge preventer names the block that owns the dictionary it stands in; the unset value of a grip location, which

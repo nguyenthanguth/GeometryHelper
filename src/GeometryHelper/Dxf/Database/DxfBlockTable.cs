@@ -5504,10 +5504,13 @@ namespace GeometryHelper.Dxf
         /// external reference, and in <paramref name="renamed"/> by its name.</param>
         /// <param name="renamed">The new name of each block by its old name, letters of either case the same, no new name that
         /// of a block of the file now.</param>
+        /// <param name="check">Whether a name AutoCAD's commands do not take is refused; false for the true name of a dynamic
+        /// block, which AutoCAD gives as it stands, and for an anonymous one.</param>
         internal static void Rename(
             DxfFile file,
             IReadOnlyList<DxfBlockTableRecord> blocks,
-            IReadOnlyDictionary<string, string> renamed
+            IReadOnlyDictionary<string, string> renamed,
+            bool check = true
         )
         {
             var listed = new List<KeyValuePair<DxfFileBlock, string>>(blocks.Count);
@@ -5517,7 +5520,12 @@ namespace GeometryHelper.Dxf
             foreach (DxfBlockTableRecord block in blocks)
             {
                 string name = renamed[block.Name];
-                DxfSymbolTable.CheckName(name, "value");
+
+                if (check)
+                {
+                    DxfSymbolTable.CheckName(name, "value");
+                }
+
                 listed.Add(new KeyValuePair<DxfFileBlock, string>(block._block, name));
                 map.Add(block.Name, name);
             }
@@ -5542,6 +5550,23 @@ namespace GeometryHelper.Dxf
             );
         }
 
+        /// <summary>Flags the block's BLOCK anonymous or not (1 of its 70).</summary>
+        internal void SetAnonymous(bool anonymous)
+        {
+            int flags = anonymous ? Flags | 1 : Flags & ~1;
+
+            if (flags != Flags && _block?.Head != null)
+            {
+                _file.SetValues(
+                    _block.Head,
+                    new[] { new KeyValuePair<int, string>(70, flags.ToString(CultureInfo.InvariantCulture)) },
+                    BlockOrder,
+                    false
+                );
+                _block.Flags = flags;
+            }
+        }
+
         /// <summary>Writes the new names into every record of the file that names a block by its old, and into the header's arrows.</summary>
         private static void RenameReferences(DxfFile file, IDictionary<string, string> renamed)
         {
@@ -5553,7 +5578,8 @@ namespace GeometryHelper.Dxf
                     || (type == "DIMSTYLE" && code >= 5 && code <= 7),
                 0,
                 renamed,
-                true
+                true,
+                type => NamesBlockEntity(type) || type == "BLOCK" || type == "BLOCK_RECORD" || type == "DIMSTYLE"
             );
 
             foreach (string variable in new[] { "$DIMBLK", "$DIMBLK1", "$DIMBLK2", "$DIMLDRBLK" })

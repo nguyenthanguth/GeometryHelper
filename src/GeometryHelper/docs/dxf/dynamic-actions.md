@@ -235,6 +235,8 @@ An arc held by one end has that end moved and the other kept, and is drawn anew 
 middle off its chord, as AutoCAD 2021 stretched one (check v20): the arc of the radius 10 from (100, 25) to (90, 35), its
 start moved to (150, 25) and then to (200, 25), kept its height of 2.929 as its radius grew to 159.37 and then 522.13. AutoCAD
 numbers an arc's start 0 and its end 1; an arc held by one end lies flat, its normal along z, and a tilted one is refused.
+An arc of a polyline keeps its height the same way: one 25 high on a chord of 100 (the bulge 0.5) is 25 high on a chord of
+200 (the bulge 0.25).
 A stretch and a move take a distance multiplier and an angle offset, AutoCAD's Distance Multiplier and Angle Offset: the
 change of the point they follow is multiplied by the one and turned counter-clockwise by the other, in radians, as AutoCAD
 2021 read them (check v21); the overloads without them write 1 and nought. An INSERT whose value the library sets keeps the
