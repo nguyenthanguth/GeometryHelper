@@ -6,6 +6,23 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A block made of constrained objects with `CloneWithConstraints`, as AutoCAD 2021's BLOCK makes one, keeps
+its expressions: every variable they read comes into the block, a user variable or a length that was not copied, where
+`d1 = wide*8` came in empty.
+
+**FIXED.** The constraint dimensions that go into a block hold their values alone as AutoCAD 2021 writes them
+(`50.0100`, and `R10.0000` in the picture of a radius), where they kept `d1=50.0100`; copied out of the block they show
+name and expression again. The values are written by the drawing's units, as AutoCAD writes them (`50` at `LUPREC` 2
+with `DIMZIN` 8), and a dimension copied from one block into another shows what it showed. A constraint dimension
+copied within a drawing has a picture of its own: a change of the one showed in the other.
+
+**FIXED.** Writing many objects of the classes a drawing lists already no longer reads the CLASSES section for each:
+4 000 arrays' worth of classes took 1.2 s and take 3 ms.
+
+**FIXED.** A block looked up by its handle after others were added or erased no longer reads the whole block table
+again: 16 000 blocks added, each looked up, took 12 s and take under a second, and OpenCAD2D's COPY of 2 000 path arrays took
+19 s and takes 10 s.
+
 **NEW.** A dynamic block with 2D constraints is edited in one call each: `DxfBlockTableRecord.SolveConstraints` solves it again and places its parameters, `SetDimensionalConstraint` and `RemoveDimensionalConstraint` change and take out a dimensional constraint beside them, and `ConvertDimensionalConstraint` makes one a constraint parameter, as `BCPARAMETER`'s Convert does (distances between two points, radius, diameter, angles). AutoCAD 2021 opens the blocks with no audit error, in DXF and DWG of R2010 and R2018, and sets them. An angle turns its second line about where the two cross, or its first where the second is held level, upright or fixed, as AutoCAD 2021 turns it.
 
 **NEW.** An angular constraint parameter takes a value set, in radians: a list, a range or steps. AutoCAD 2021 lists and snaps to it.

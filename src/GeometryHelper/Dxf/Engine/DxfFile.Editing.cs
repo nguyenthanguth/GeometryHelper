@@ -703,6 +703,11 @@ namespace GeometryHelper.Dxf
                 _slots = new List<Piece>[_starts.Length];
             }
 
+            if (_types[record] == "CLASS" || pieces.Exists(piece => piece.Records.Exists(r => r.Type == "CLASS")))
+            {
+                ClassWritten();
+            }
+
             if (_tableNames != null && InTables(record))
             {
                 TablesWritten(Current(record, record + 1));
@@ -747,6 +752,11 @@ namespace GeometryHelper.Dxf
 
             slot.Insert(slot.Count - 1, piece);
             _editCount++;
+
+            if (piece.Records.Exists(r => r.Type == "CLASS"))
+            {
+                ClassWritten();
+            }
 
             if (_tableNames != null && InTables(record))
             {
@@ -3821,6 +3831,11 @@ namespace GeometryHelper.Dxf
                         if (_tableNames != null && InTables(i))
                         {
                             TableWritten(piece.Records[k], now);
+                        }
+
+                        if (piece.Records[k].Type == "CLASS")
+                        {
+                            ClassWritten();
                         }
 
                         if (_objects != null && InObjectsOrTables(i))

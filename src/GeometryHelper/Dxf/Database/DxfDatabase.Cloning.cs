@@ -143,6 +143,12 @@ namespace GeometryHelper.Dxf
         /// null).
         /// </para>
         /// <para>
+        /// Into a block of a drawing, as BLOCK makes one, every variable the expressions read comes too, and those they read
+        /// in turn, under their own names and with their expressions (<c>d2 = d1*2 - wide</c> of one line brings d1, though
+        /// its line stays behind), and the constraint dimensions hold their values alone; out of a block they show name and
+        /// expression again.
+        /// </para>
+        /// <para>
         /// A group of constraints keeps the places of its geometry, a fixed point among them. Where the copies are to be
         /// moved, give the transformation (<paramref name="move"/>) and then move the copies and what was brought by it: the
         /// group is put where they will be. Moved without it, a line fixed at (100, 125) and pasted at (1000, 525) is drawn
