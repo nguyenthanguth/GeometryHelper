@@ -1411,7 +1411,7 @@ namespace GeometryHelper.Dxf
             made.Origin = source.Origin;
             made.MadeFlags |= source.HasAttributeDefinitions ? 2 : 0;
 
-            if (Item.File.Supports(1021))
+            if (Item.File.Supports(1015))
             {
                 made.Units = source.Units;
             }

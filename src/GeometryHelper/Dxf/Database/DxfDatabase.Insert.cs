@@ -270,7 +270,7 @@ namespace GeometryHelper.Dxf
                 {
                     var made = new DxfBlockTableRecord { Name = blockName, Origin = dataBase.Insbase };
 
-                    if (File.Supports(1021))
+                    if (File.Supports(1015))
                     {
                         made.Units = dataBase.Insunits;
                     }
@@ -485,11 +485,11 @@ namespace GeometryHelper.Dxf
                     if (File.Supports(1015))
                     {
                         made.Comments = block.Comments;
+                        made.Units = block.Units;
                     }
 
                     if (File.Supports(1021))
                     {
-                        made.Units = block.Units;
                         made.Explodable = block.Explodable;
                         made.BlockScaling = block.BlockScaling;
                     }

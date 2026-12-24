@@ -190,7 +190,7 @@ namespace GeometryHelper.Dwg
         /// or replaced and told in one Info line. A text of R12 to R14, which the converter does not take, is written as it is.
         /// (An R2007 or R2010 drawing that holds a listed visual style is converted by the callers, not here.)
         /// </summary>
-        private static string InVersion(string text, string named)
+        private static string InVersion(string text, string named, IDictionary<string, int> left)
         {
             int target = DxfVersions.Number(named);
             int source = DwgDrawing.SourceOf(text);
@@ -202,7 +202,7 @@ namespace GeometryHelper.Dwg
 
             Interlocked.Increment(ref _conversionCount);
             var told = new List<string>();
-            string converted = DxfVersionConverter.Convert(text, target, told, null, true);
+            string converted = DxfVersionConverter.Convert(text, target, told, null, true, left);
             LogConversion(named, told);
             return converted;
         }
@@ -393,16 +393,19 @@ namespace GeometryHelper.Dwg
             ProgressSteps steps = ProgressSteps.Of(progress);
             int source = DwgDrawing.SourceOf(text);
             int target = DxfVersions.Number(named);
-            DwgDrawing drawing = DwgDrawing.Parse(InVersion(text, named), steps, source > 0 && source < 1021);
+            var left = new Dictionary<string, int>(StringComparer.Ordinal);
+            DwgDrawing drawing = DwgDrawing.Parse(InVersion(text, named, left), steps, source > 0 && source < 1021);
 
             if (!NeedsConversion(source, target) && NeedsPostParseConversion(drawing, source, target))
             {
                 Interlocked.Increment(ref _conversionCount);
                 var told = new List<string>();
-                string converted = DxfVersionConverter.Convert(text, target, told, null, true);
+                string converted = DxfVersionConverter.Convert(text, target, told, null, true, left);
                 LogConversion(named, told);
                 drawing = DwgDrawing.Parse(converted, steps, source < 1021);
             }
+
+            drawing.LeftByVersion = left;
 
             return WriteDrawing(drawing, named, steps, templateDescription, out leftOut);
         }
@@ -422,9 +425,18 @@ namespace GeometryHelper.Dwg
             leftOut = writer.LeftOut;
             int left = 0;
 
+            // What the version cannot hold never reached the writer: it is left out of the DWG all the same.
+            if (drawing.LeftByVersion != null)
+            {
+                foreach (KeyValuePair<string, int> pair in drawing.LeftByVersion)
+                {
+                    leftOut[pair.Key] = leftOut.TryGetValue(pair.Key, out int count) ? count + pair.Value : pair.Value;
+                }
+            }
+
             if (writer.LeftOut.Count > 0)
             {
-                var line = new StringBuilder("DwgWriter: types that are not written yet were left out:");
+                var line = new StringBuilder("DwgWriter: left out, not written yet or not held by the version:");
 
                 foreach (KeyValuePair<string, int> pair in writer.LeftOut)
                 {
@@ -445,7 +457,7 @@ namespace GeometryHelper.Dwg
                     + writer.Written.ToString(CultureInfo.InvariantCulture)
                     + " objects, "
                     + left.ToString(CultureInfo.InvariantCulture)
-                    + " of types not written yet left out, "
+                    + " left out, "
                     + bytes.Length.ToString(CultureInfo.InvariantCulture)
                     + " bytes."
             );

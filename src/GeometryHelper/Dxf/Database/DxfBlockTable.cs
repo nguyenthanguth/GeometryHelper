@@ -700,13 +700,17 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gets or sets the unit the block is drawn in (group 70 of its BLOCK_RECORD), as AutoCAD's <c>Units</c>: an INSERT of a
-        /// block in millimetres into a drawing in metres scales it by a thousandth; <see cref="DxfUnits.Undefined"/> where it
-        /// gives none.
+        /// Gets or sets the unit the block is drawn in, as AutoCAD's <c>Units</c>: an INSERT of a block in millimetres into a
+        /// drawing in metres scales it by a thousandth; <see cref="DxfUnits.Undefined"/> where it gives none.
         /// </summary>
+        /// <remarks>
+        /// It is group 70 of the BLOCK_RECORD from R2007. R2000 and R2004 have no such group, and AutoCAD keeps the unit in the
+        /// extended data of the record, <c>ACAD</c> <c>DesignCenter Data { 1070 1, 1070 4 }</c> for millimetres, and nothing for
+        /// <see cref="DxfUnits.Undefined"/>. R12 holds no unit of a block.
+        /// </remarks>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the unit set is not one of <see cref="DxfUnits"/>.</exception>
-        /// <exception cref="InvalidOperationException">Thrown when set on a block of a file older than R2007 (AC1021), which
-        /// writes no unit of a block, or on one erased.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when set on a block of a file older than R2000 (AC1015), or on one
+        /// erased.</exception>
         public DxfUnits Units
         {
             get
@@ -716,7 +720,7 @@ namespace GeometryHelper.Dxf
                     return _units;
                 }
 
-                int units = RecordWhole(70, 0);
+                int units = _file.Supports(1021) ? RecordWhole(70, 0) : DesignCenterUnits() ?? RecordWhole(70, 0);
                 return units >= 0 && units <= 24 ? (DxfUnits)units : DxfUnits.Undefined;
             }
             set
@@ -737,8 +741,120 @@ namespace GeometryHelper.Dxf
                     return;
                 }
 
-                SetRecord(70, ((int)value).ToString(CultureInfo.InvariantCulture), "units of blocks");
+                if (_file.Supports(1021))
+                {
+                    SetRecord(70, ((int)value).ToString(CultureInfo.InvariantCulture), "units of blocks");
+                }
+                else
+                {
+                    SetDesignCenterUnits(value);
+                }
             }
+        }
+
+        /// <summary>The name of the data of ACAD a block of R2000 and R2004 keeps its unit under.</summary>
+        private const string DesignCenterData = "DesignCenter Data";
+
+        // Where the data of the unit stand among those of ACAD: its name, and the brace that closes it.
+        private static bool FindDesignCenterData(IReadOnlyList<DxfTypedValue> acad, out int from, out int to)
+        {
+            to = -1;
+
+            for (from = 0; from < acad.Count; from++)
+            {
+                if (
+                    acad[from].TypeCode != 1000
+                    || acad[from].Value != DesignCenterData
+                    || from + 1 >= acad.Count
+                    || acad[from + 1].TypeCode != 1002
+                    || acad[from + 1].Value != "{"
+                )
+                {
+                    continue;
+                }
+
+                int depth = 0;
+
+                for (to = from + 1; to < acad.Count; to++)
+                {
+                    if (acad[to].TypeCode == 1002)
+                    {
+                        depth += acad[to].Value == "{" ? 1 : -1;
+
+                        if (depth == 0)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        // The unit a block of R2000 or R2004 keeps, the second 1070 of its DesignCenter Data; null where it keeps none.
+        private int? DesignCenterUnits()
+        {
+            if (Item == null || Item.Type != "BLOCK_RECORD")
+            {
+                return null;
+            }
+
+            IReadOnlyList<DxfTypedValue> acad = GetXDataForApplication("ACAD");
+
+            if (acad == null || !FindDesignCenterData(acad, out int from, out int to))
+            {
+                return null;
+            }
+
+            string unit = acad.Skip(from + 2)
+                .Take(to - from - 2)
+                .Where(g => g.TypeCode == 1070)
+                .Skip(1)
+                .FirstOrDefault()
+                .Value;
+
+            return int.TryParse(unit?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int units)
+                ? units
+                : (int?)null;
+        }
+
+        // Keeps the unit of a block of R2000 or R2004 where AutoCAD keeps it, the rest of the data of ACAD as it was.
+        private void SetDesignCenterUnits(DxfUnits units)
+        {
+            _file.Requires(1015, "units of blocks", "R2000 (AC1015)");
+
+            if (Item == null || Item.Type != "BLOCK_RECORD")
+            {
+                throw new InvalidOperationException("The block " + Name + " has no BLOCK_RECORD to hold its units.");
+            }
+
+            List<DxfTypedValue> acad = GetXDataForApplication("ACAD")?.ToList()
+                ?? new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
+            int at = acad.Count;
+
+            if (FindDesignCenterData(acad, out int from, out int to))
+            {
+                acad.RemoveRange(from, to - from + 1);
+                at = from;
+            }
+
+            if (units != DxfUnits.Undefined)
+            {
+                acad.InsertRange(
+                    at,
+                    new[]
+                    {
+                        new DxfTypedValue(1000, DesignCenterData),
+                        new DxfTypedValue(1002, "{"),
+                        new DxfTypedValue(1070, "1"),
+                        new DxfTypedValue(1070, ((int)units).ToString(CultureInfo.InvariantCulture)),
+                        new DxfTypedValue(1002, "}"),
+                    }
+                );
+            }
+
+            WriteXData(acad, false);
         }
 
         /// <summary>
@@ -6009,15 +6125,22 @@ namespace GeometryHelper.Dxf
         /// <summary>Writes the block made in code into a file, and stands for its records from then on.</summary>
         internal void AddTo(DxfFile file)
         {
-            if (
-                (_units != DxfUnits.Undefined || !_explodable || _scaling != DxfBlockScaling.Any)
-                && !file.Supports(1021)
-            )
+            if (_units != DxfUnits.Undefined && !file.Supports(1015))
             {
                 throw new ArgumentException(
                     "A DXF of version "
                         + (file.Version ?? "R12")
-                        + " has no units, explodability or scaling of a block, which came with R2007 (AC1021).",
+                        + " has no units of a block, which came with R2000 (AC1015).",
+                    "value"
+                );
+            }
+
+            if ((!_explodable || _scaling != DxfBlockScaling.Any) && !file.Supports(1021))
+            {
+                throw new ArgumentException(
+                    "A DXF of version "
+                        + (file.Version ?? "R12")
+                        + " has no explodability or scaling of a block, which came with R2007 (AC1021).",
                     "value"
                 );
             }
@@ -6048,6 +6171,12 @@ namespace GeometryHelper.Dxf
             _space = block.Items;
             _space.Record = this;
             Bind(record ?? block.Head);
+
+            // AddBlock writes the group of R2007; before it the unit is extended data of the record.
+            if (_units != DxfUnits.Undefined && !file.Supports(1021))
+            {
+                SetDesignCenterUnits(_units);
+            }
         }
 
         private GeoPoint3 PointOf(DxfItem item, int code)

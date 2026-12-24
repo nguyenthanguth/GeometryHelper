@@ -793,6 +793,11 @@ namespace GeometryHelper.Dwg
                     return false;
                 }
 
+                if (_version == Acis4Version && name == "sumsur")
+                {
+                    grammar = Acis4Sum;
+                }
+
                 string[] items = Items(grammar);
 
                 if (!Run(items, 0, items.Length) || Peek != "}")
@@ -1039,6 +1044,11 @@ namespace GeometryHelper.Dwg
                 List<Token> record = records[i];
                 string name = NameOf(record);
                 int v = FirstValue(record);
+
+                if (fromAcis4 && !SumToCylinder(record))
+                {
+                    return false;
+                }
 
                 if (fromForm != toForm && !Splines(record, fromForm, toForm))
                 {

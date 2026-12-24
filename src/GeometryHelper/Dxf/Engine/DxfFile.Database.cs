@@ -1110,6 +1110,19 @@ namespace GeometryHelper.Dxf
                         );
                 Database?.BlockTable.Adopted(made, record);
 
+                // Before R2007 the unit is no group of the record AddBlock makes, and is kept in its extended data.
+                if (
+                    own != null
+                    && own.Units != DxfUnits.Undefined
+                    && Supports(1015)
+                    && !Supports(1021)
+                    && Database != null
+                    && Database.BlockTable.Has(_blockCopies[block])
+                )
+                {
+                    Database.BlockTable[_blockCopies[block]].Units = own.Units;
+                }
+
                 // An annotative block stays one, as AutoCAD 2021 brings it (check D35d).
                 IReadOnlyList<DxfTypedValue> annotative =
                     own?.Annotative == DxfAnnotativeStates.True && Supports(1021)

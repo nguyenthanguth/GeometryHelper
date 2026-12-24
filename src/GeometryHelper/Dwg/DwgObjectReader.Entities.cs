@@ -1920,6 +1920,8 @@ namespace GeometryHelper.Dwg
         /// R2013 the data is SAT text in blocks, each character but a line end kept as 0x9F less it, and DXF writes it so,
         /// a line a group 1 (pieces past 255 under 3). From R2013 the data is in the data store of the file, which DXF
         /// writes in its own section; the entity carries its GUID, after the wireframe and silhouettes, which are read past.
+        /// AutoCAD 2021 holds the SAB in the entity itself, as R2004 does, for some solids of R2018 (those with the face of a
+        /// spline extruded, revolved or swept), saying so by the bit that ends the wireframe.
         /// From R2004 AutoCAD keeps the data as SAB (version 2), which <see cref="DwgSat"/> turns into the SAT AutoCAD
         /// writes of it; false where it cannot.
         /// </summary>
@@ -1990,7 +1992,16 @@ namespace GeometryHelper.Dwg
             }
             else
             {
-                ReadWireframe();
+                if (!ReadWireframe())
+                {
+                    _data.Bit();
+
+                    if (_data.BitShort() != 2 || (_object.InlineSab = DwgSat.Read(_data)) == null)
+                    {
+                        return false;
+                    }
+                }
+
                 ReadModelerMaterials();
 
                 _object.Add(290, _data.Bit() ? 1 : 0);
@@ -2058,12 +2069,15 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        /// <summary>The wireframe and the silhouettes of an ACIS entity from R2013, read past.</summary>
-        private void ReadWireframe()
+        /// <summary>
+        /// The wireframe and the silhouettes of an ACIS entity from R2007, read past. False where the bit after them says that
+        /// the ACIS data follow in the entity.
+        /// </summary>
+        private bool ReadWireframe()
         {
             if (!_data.Bit())
             {
-                return;
+                return true;
             }
 
             if (_data.Bit())
@@ -2094,7 +2108,7 @@ namespace GeometryHelper.Dwg
                 }
             }
 
-            _data.Bit();
+            return _data.Bit();
         }
 
         private void ReadWires()

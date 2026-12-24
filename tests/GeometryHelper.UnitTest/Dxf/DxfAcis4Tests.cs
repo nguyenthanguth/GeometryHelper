@@ -272,12 +272,15 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.True(solids > 0);
 
             byte[] as2013 = Saved(r2000, "AC1027", out IReadOnlyList<string> said);
-            Assert.Empty(Solids(as2013));
-            Assert.Contains(said, s => s.Contains("3DSOLID " + solids.ToString(CultureInfo.InvariantCulture)));
+            // The extrusion of a closed spline has a form in R2013, the loft has none.
+            Assert.Single(Solids(as2013));
+            Assert.Contains(said, s => s.Contains("3DSOLID " + (solids - 1).ToString(CultureInfo.InvariantCulture)));
 
             List<DwgAnswerKey.Record> as2010 = Solids(Saved(r2000, "AC1024"));
             Assert.Equal(solids, as2010.Count);
-            Assert.All(as2010, solid => Assert.StartsWith("400 ", Sat(solid)[0], StringComparison.Ordinal));
+            // The extrusion is turned into the text of R2010, the loft is kept as it was.
+            Assert.Single(as2010, solid => Sat(solid)[0].StartsWith("21500 ", StringComparison.Ordinal));
+            Assert.Single(as2010, solid => Sat(solid)[0].StartsWith("400 ", StringComparison.Ordinal));
         }
 
         #endregion

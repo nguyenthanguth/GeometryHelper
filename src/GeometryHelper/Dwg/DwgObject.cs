@@ -324,6 +324,9 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        /// <summary>The SAB an ACIS entity of R2013 or later holds in itself and not in the data store; null for none.</summary>
+        public byte[] InlineSab;
+
         /// <summary>Whether the data of an entity kept as the file holds it are in the data store.</summary>
         public bool EntityInStore;
 
