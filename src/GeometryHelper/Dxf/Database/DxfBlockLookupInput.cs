@@ -81,6 +81,30 @@ namespace GeometryHelper.Dxf
             );
         }
 
+        /// <summary>
+        /// Makes the column of the distance of a constraint parameter, its connection UpdatedDistance: each row gives the
+        /// distance, above the point tolerance and of the parameter's value set where it has one, and the block's constraints
+        /// are solved at it.
+        /// </summary>
+        /// <param name="parameter">One of <see cref="DxfBlockTableRecord.ConstraintParameters"/>.</param>
+        /// <returns>The column.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
+        public static DxfBlockLookupInput Distance(DxfBlockConstraintParameter parameter)
+        {
+            if (parameter == null)
+            {
+                throw new ArgumentNullException(nameof(parameter));
+            }
+
+            return new DxfBlockLookupInput(
+                parameter.Block,
+                parameter.Node,
+                parameter.Name,
+                "UpdatedDistance",
+                parameter.ValueSet
+            );
+        }
+
         /// <summary>Makes the column of the x of a point parameter, its connection UpdatedX as AutoCAD writes it: each row gives the x.</summary>
         /// <param name="parameter">The point parameter.</param>
         /// <returns>The column.</returns>

@@ -175,6 +175,12 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // The constraint parameters, which are no elements of the block.
+            if (Has(block, type => type.EndsWith("CONSTRAINTPARAMETER", StringComparison.Ordinal)))
+            {
+                inputs.AddRange(ConstraintParameters(block).Select(DxfBlockLookupInput.Distance));
+            }
+
             return inputs;
         }
 

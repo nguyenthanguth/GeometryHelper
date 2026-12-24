@@ -93,10 +93,11 @@ attribute is no fault. Made to match, the thirteen tables of AutoCAD's sample dr
 fluorescent fittings' passed, and the other eleven, whose blocks stand at no row, did not. `SetBlockPropertiesTable`
 refuses a table with a fault, the message naming the row, and `AddBlockPropertiesTable` the faults of its columns and
 rows. A column read from another drawing is refused. User parameters are read, and their columns kept and changed; the
-library does not make new ones.
+library makes new ones with `AddUserParameter`.
 
 Where a property of a column is set to what no row holds, the columns of the other parameters take their values of no
-match, as AutoCAD takes them: with 130 the value of Width, a DX set off the rows gives Width 130. A property of no column
+match, as AutoCAD takes them: with 130 the value of Width, a DX set off the rows gives Width 130, and so does a user
+parameter of a column. A property of no column
 leaves them, and so does a table the block must match.
 
 A visibility state renamed is renamed in the table's rows, and one that rows or the value of no match name is not deleted. An attribute definition
@@ -127,11 +128,10 @@ both sides by half; what is still free is held where the block has it, the radii
 where all at once cannot be met, as AutoCAD kept the fillets of its Hex Head Bolt whole at a new HdCr where the least
 change shrinks them to nothing. AutoCAD 2021 solved its samples so once `AssocManager.EvaluateTopLevelNetwork` ran, and of
 the 79 values the library set on its Fluorescent, Door Elevation, Window, Channel, Concrete Pipe, Hex Head Bolt, WF Beam
-and I Beam samples, metric and imperial, 77 came out within 3E-12 of AutoCAD's, one of an I Beam whose own geometry is
-7E-6 off its constraints 1.5E-6 off, and one, Fluorescent's Width 800 after Height 300, apart, as AutoCAD took its table's
-row back (check D27b). A table whose properties must match a row leaves a constraint parameter at the value set and the
-others at theirs, no row matched, as AutoCAD set Fluorescent's Width 1 200, and reads the parameters of its columns as read
-only, as AutoCAD read Fluorescent's Width and Height, though they are set; a constraint parameter of no column leaves the
+and I Beam samples, metric and imperial, 78 came out within 3E-12 of AutoCAD's and one, of an I Beam whose own geometry is
+7E-6 off its constraints, 1.5E-6 off (check D27b). A table whose properties must match a row takes a constraint parameter as it takes any other (see
+Rows, states and matching below), as AutoCAD set Height 300 and then Width 800 of its Fluorescent sample, whose own row is
+1000 x 500, to 800 x 500; a constraint parameter of no column leaves the
 table's user parameters as they are, as AutoCAD kept the bolt's Size 1 at Length 80; a flip carrying a constraint
 parameter, as the Window sample's carries DoorWidth, mirrors its points with the rest. Setting one takes from 5 to 100
 milliseconds on AutoCAD's samples, 81 for DIA of the imperial bolt, whose 130 unknowns took 800 before check D34. The
@@ -143,6 +143,15 @@ samples within 1E-12 of AutoCAD's own sets one after the other (check D27b); bef
 was reset (`RESETBLOCK`). A block of a network and no constraint parameter is copied so too: AutoCAD 2021 set the library's
 Parking sample, set to a Width, a Length, a row or a number of Spaces, again to another Width or Length just as it set its
 own one after the other, in R2010 and R2018 alike, 10 sets 0 apart (check D34).
+
+Each value is worked from where the values before it left the INSERT, which the network of its anonymous block tells. Where
+one value changes several distances at once, and their base points cannot all stay, the first keeps its own and each
+next one what is left: those of a row or a label in the order of the columns, then those worked out by expressions, the
+leftmost base point first and of two as far left the lowest. A box whose Width is measured from its left side and Height
+from its top, both read from a user parameter G or set by a row of Width and Height, so goes from 100 x 50 to 200 x 100 with
+its lower left corner kept; of 48 boxes measured from either side, drawn, constrained and named in any order, the library
+drew each as AutoCAD 2021 did. AutoCAD's metric Hex Head Bolt, and its metric I Beam at the row 0, show the values of a row
+set on a new INSERT at once but its geometry only when the next property is set; the library draws it at once.
 
 ## Making constraint parameters
 
@@ -156,8 +165,7 @@ block's geometry meets it already.
 Constrain the shape whole. A Width alone on a rectangle whose sides are not made level and upright does not say what
 becomes of the other corners: AutoCAD 2021 then moved either side of the shape, by no rule found, at 348 values of random outlines
 constrained in part, so the library refuses the value and names the line nothing holds. In 600 values of outlines
-constrained whole it gave AutoCAD's own geometry to 1E-6 in 570, and refused the rest: values AutoCAD did not meet itself,
-and shapes fixed nowhere that three or more values place by the order they were set in, which one fixed point cures.
+constrained whole it gave AutoCAD's own geometry to 1E-6 in 577, and refused the rest: values AutoCAD did not meet itself.
 
 ```csharp
 {
@@ -196,6 +204,37 @@ constraints out again and the library does not.
 The constraints go with the block into another drawing (`Insert`, `WblockCloneObjects`, `BindXref`) and into every
 release saved but a DWG of R2004 or R2000, where the block is written without its parameters.
 
+## Changing parameters, user parameters
+
+`ConstraintParameters`, `GeometricConstraints` and `UserParameters` of a block list what it holds; a polyline's sides are
+listed with the Coincident constraints that join them, as AutoCAD joins them. `SetConstraintParameter` changes a
+parameter's name, description, value or expression, value set and grips; a new value moves the block's own geometry, and
+a name changed is changed in the expressions that read it. `RemoveConstraintParameter` and `RemoveGeometricConstraint`
+take them out; an expression that read the parameter is emptied and keeps the value it had, as AutoCAD 2021 leaves it.
+Radial parameters are listed and removed but not changed; angular and diametric ones are not listed yet.
+
+A user parameter is a variable of the parameters manager, shown on every INSERT as the property of its name:
+
+```csharp
+{
+    block.AddUserParameter("Gap", DxfUserParameterType.Distance, "10", "Between the holes");
+    var width = block.ConstraintParameters.Single(p => p.Name == "Width");
+    block.SetConstraintParameter(width, "Width", "", "Gap*12", null, 1);
+}
+```
+
+Width then reads 120 and is read only, as AutoCAD 2021 keeps a property worked out from an expression; Gap set to 20 on an
+INSERT moves the side to 240. The types are AutoCAD's: a distance, an area and a volume are shown on an INSERT of scale 2
+as 2, 4 and 8 times the number, an angle is kept in degrees and shown in radians, and a real and a text are shown as they
+are. A change that cannot be is refused by name and nothing is written: a name taken, an expression of no variable of the
+block, one the constraints cannot meet, or a removal of what a table reads. INSERTs placed before a
+block is changed keep what they show until a property of theirs is set.
+
+A block properties table takes a constraint parameter (`DxfBlockPropertiesTableColumn.Distance`) and a user parameter
+(`DxfBlockPropertiesTableColumn.UserParameter`, not of an angle) as columns, and a lookup table takes a constraint
+parameter (`DxfBlockLookupInput.Distance`). A row set on an INSERT solves the constraints at its values, as AutoCAD 2021
+did once its network was evaluated. A lookup table takes no user parameter: AutoCAD 2021 showed no label for one.
+
 ## Rows, states and matching
 
 A row is read within 1E-7: AutoCAD 2021 read the row of 200 at 200.00000001 and none at 200.0000002 (check D26b). A column
@@ -208,7 +247,7 @@ property it took away once a row was set, are refused.
 A table whose properties must match a row (`MustMatch`, as AutoCAD's Block Editor sets it) takes a value set in one of
 its columns as AutoCAD 2021 took it (checks D26b and df4). Where the column holds no value twice, the INSERT takes the row
 of the nearest value: the other columns do not count, of two values equally near the smaller one wins, and a value beyond
-the last row takes that row. The angle of a rotation parameter is measured round the circle, that of a polar parameter as
+the last row takes that row. A user parameter takes the row of its own value alone, not the nearest. The angle of a rotation parameter is measured round the circle, that of a polar parameter as
 the plain number: of the rows 0, 1 and 5.5, -1 takes a rotation to 5.5 and a polar angle to 0.
 
 Where the column holds a value twice, the value stands beside the values of the row that holds the block's own (the first

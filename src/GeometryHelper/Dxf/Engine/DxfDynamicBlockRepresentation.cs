@@ -188,18 +188,16 @@ namespace GeometryHelper.Dxf
             bool row = block.Sheet != null && block.Sheet.Id == node;
             var texts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-            // A table to match takes a parameter or the visibility state set to a row, as Sheet.Match says; a lookup or a user
-            // parameter set, or a table of a column of a user parameter, is not worked out so.
-            // A constraint parameter set keeps its value and the others theirs, no row matched, as AutoCAD 2021 set Width 1200
-            // and Height 600 of its Fluorescent sample, whose table its properties must match (plugin D27).
-            bool matched = block.Sheet != null && block.Sheet.MustMatch && !row && !(asked is Dimensional);
+            // A table to match takes a parameter, a user parameter or the visibility state set to a row, as Sheet.Match says; a
+            // lookup set is not worked out so.
+            bool matched = block.Sheet != null && block.Sheet.MustMatch && !row;
 
-            if (matched && (lookup != null || given != null || block.Sheet.HasUsers))
+            if (matched && lookup != null)
             {
                 throw new NotSupportedException(
                     "The block "
                         + dynamic.Name
-                        + " has a block properties table its properties must match: the library sets its row, the parameters of its columns and its visibility state, not a lookup or a user parameter of it, nor a table of a column of a user parameter, whose working the library was not shown."
+                        + " has a block properties table its properties must match: the library sets its row, the parameters of its columns and its visibility state, not a lookup of it, whose working the library was not shown."
                 );
             }
 
@@ -271,7 +269,7 @@ namespace GeometryHelper.Dxf
                             "A user parameter of text is set by a string; a " + value.GetType().Name + " is not one.",
                             nameof(value)
                         )
-                    : (object)Number(value);
+                    : (object)(Number(value) / DxfDynamicProperties.UserFactor(given.Type, scale));
             }
             else if (lookup != null)
             {
@@ -395,35 +393,21 @@ namespace GeometryHelper.Dxf
             if (matched)
             {
                 double raw = asked is Polar && part == 1 ? Number(value) : 0.0;
-                block.Sheet.Match(asked, node, part, raw, values, block, ref state);
+                block.Sheet.Match(asked, node, part, raw, values, users, block, ref state);
             }
 
             // A property set leaving no row of the table matched gives each column of another parameter its value of no match, as
             // AutoCAD 2021 read Spaces Custom once Width was set off the rows of its Parking sample (plugin D26); a user parameter
             // set keeps the value given. A constraint parameter of no column leaves them, as AutoCAD 2021 kept Size 1 of its Hex
             // Head Bolt sample at Length 80, and read Size Custom at DIA 12, DIA a column (plugin D27).
-            if (block.Sheet != null && !row && given == null && !(asked is Dimensional && !block.Sheet.Holds(node)))
+            if (
+                block.Sheet != null
+                && !row
+                && !matched
+                && !((given != null || asked is Dimensional) && !block.Sheet.Holds(node))
+            )
             {
-                block.Sheet.Unmatch(values, users, node, matched, ref state);
-            }
-
-            // A table that changes a constraint parameter is not worked out: AutoCAD 2021 left the constraints of its Hex Head
-            // Bolt sample as they were when a row set its DIA from 10 to 6, though it solved them at DIA 6 set alone (plugin
-            // D27), so the library was not shown what a row does to them.
-            foreach (Param parameter in block.Parameters)
-            {
-                if (
-                    parameter is Dimensional
-                    && parameter.Id != node
-                    && !Dimensional.Same(before[parameter.Id][0], values[parameter.Id][0])
-                )
-                {
-                    throw new NotSupportedException(
-                        "A block properties table of the block "
-                            + dynamic.Name
-                            + " sets a constraint parameter, which AutoCAD 2021 did not work the block's constraints out for: the library sets a constraint parameter by itself."
-                    );
-                }
+                block.Sheet.Unmatch(values, users, node, ref state);
             }
 
             // Each lookup shows the label of the first row of the values now, or its label of no match, the lookup set too, as
@@ -447,7 +431,33 @@ namespace GeometryHelper.Dxf
                 before,
                 values
             );
-            DxfBlockConstraints.Solution solution = Solve(block, values, dynamic, asked as Dimensional);
+            Work(block, values, users);
+
+            // What is set, a row's and a label's parameters in the order of its columns.
+            var set = new List<string>();
+
+            if (asked != null)
+            {
+                set.Add(asked.Id);
+            }
+
+            if (lookup != null)
+            {
+                set.AddRange(lookup.Table.Inputs);
+            }
+            else if (block.Sheet != null)
+            {
+                set.AddRange(block.Sheet.Nodes);
+            }
+
+            DxfBlockConstraints.Solution solution = Solve(
+                block,
+                values,
+                users,
+                dynamic,
+                set,
+                StandsAt(insert, dynamic, block)
+            );
 
             // Where the values now put the base point, the flips as they were: the INSERT moves by what the flips set take it
             // from there (see Anchor), and what the values alone move stays about the INSERT.
@@ -1185,7 +1195,8 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                DxfBlockConstraints.Solution solution = Solve(blocks[0], values[0], dynamic);
+                Work(blocks[0], values[0], users[0]);
+                DxfBlockConstraints.Solution solution = Solve(blocks[0], values[0], users[0], dynamic);
                 Write(inserts[0], dynamic, blocks[0], values[0], states[0], labels[0], users[0], solution, true);
                 DxfBlockTableRecord fresh = inserts[0].AnonymousBlockTableRecord;
                 made.Add(fresh.Name);
@@ -1414,7 +1425,9 @@ namespace GeometryHelper.Dxf
 
                 if (users.ContainsKey(property.Node))
                 {
-                    users[property.Node] = property.Value;
+                    users[property.Node] = property.Value is double shown
+                        ? shown / property.UserFactor
+                        : property.Value;
                 }
                 else if (property.Value is string name)
                 {
@@ -2490,7 +2503,7 @@ namespace GeometryHelper.Dxf
 
             // The anonymous block holds a copy of the block's network at the values set, as AutoCAD 2021 gives its own, through
             // which alone it solves the constraints again at a value set later (plugin D27b).
-            block.Constraints?.Copy(anonymous, Own(dynamic), copyOf, Given(block, values), Held(block, users));
+            block.Constraints?.Copy(anonymous, Own(dynamic), copyOf, Given(block, values, users), Held(block, users));
 
             if (!ReferenceEquals(insert.BlockTableRecord, anonymous))
             {
@@ -2505,7 +2518,11 @@ namespace GeometryHelper.Dxf
         /// as AutoCAD 2021 takes a value into a variable (<see cref="DxfBlockConstraints.Rounded"/>), as it solved Height
         /// 612.3456789012345 of its Fluorescent sample at 612.345678901 (plugin D27b).
         /// </summary>
-        private static Dictionary<string, double> Given(Block block, Dictionary<string, double[]> values)
+        private static Dictionary<string, double> Given(
+            Block block,
+            Dictionary<string, double[]> values,
+            Dictionary<string, object> users
+        )
         {
             var given = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
@@ -2517,7 +2534,70 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // The numbers of the user parameters, which only an expression reads.
+            if (block.Constraints?.HasExpressions == true)
+            {
+                foreach (User user in block.Users)
+                {
+                    string name = block.Constraints.NameOf(user.Variable);
+
+                    if (
+                        name != null
+                        && !block.Constraints.Expressed(name)
+                        && (users.TryGetValue(user.Id, out object now) ? now : user.Own) is double number
+                    )
+                    {
+                        given[name] = DxfBlockConstraints.Rounded(number);
+                    }
+                }
+            }
+
             return given;
+        }
+
+        /// <summary>
+        /// Works out again, at the values now, the constraint parameters and the user parameters whose variables are expressions:
+        /// AutoCAD 2021 kept each read only and followed it, Height of <c>Width*0.5</c> going to 80 with Width set to 160.
+        /// </summary>
+        private static void Work(Block block, Dictionary<string, double[]> values, Dictionary<string, object> users)
+        {
+            if (block.Constraints?.HasExpressions != true)
+            {
+                return;
+            }
+
+            Dictionary<string, double> given = Given(block, values, users);
+
+            foreach (string name in given.Keys.Where(block.Constraints.Expressed).ToList())
+            {
+                given.Remove(name);
+            }
+
+            Dictionary<string, double> worked = block.Constraints.Work(given);
+
+            foreach (Param parameter in block.Parameters)
+            {
+                if (
+                    parameter is Dimensional dimensional
+                    && dimensional.Dimension != null
+                    && block.Constraints.Expressed(dimensional.Dimension.Variable)
+                )
+                {
+                    var now = (double[])values[parameter.Id].Clone();
+                    now[0] = worked[dimensional.Dimension.Variable];
+                    values[parameter.Id] = now;
+                }
+            }
+
+            foreach (User user in block.Users)
+            {
+                string name = block.Constraints.NameOf(user.Variable);
+
+                if (name != null && !user.IsText && block.Constraints.Expressed(name))
+                {
+                    users[user.Id] = worked[name];
+                }
+            }
         }
 
         /// <summary>The values of the user parameters, by the handles of their variables: each the value set, else the block's own.</summary>
@@ -2550,17 +2630,35 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The constraints an INSERT stands at, those of the block it places, from where AutoCAD 2021 solves a value set next;
+        /// null where they are not its own any more, or an action takes what they tie, as a flip's mirrors them.
+        /// </summary>
+        private static DxfBlockConstraints StandsAt(
+            DxfBlockReference insert,
+            DxfBlockTableRecord dynamic,
+            Block block
+        ) =>
+            block.Constraints == null
+            || block.Actions.Exists(a => block.Constraints.Ties(a.Entities.Concat(a.Held.Select(h => h.Key))))
+                ? null
+            : insert.BlockTableRecord == null || ReferenceEquals(insert.BlockTableRecord, dynamic) ? block.Constraints
+            : DxfBlockConstraints.Of(insert.BlockTableRecord);
+
+        /// <summary>
         /// Solves the block's constraints at the distances its constraint parameters have now, as
         /// <see cref="DxfBlockConstraints.Solve"/> says, before anything is written, its ties to the block's entities checked;
-        /// each parameter given its two points as the solution places them; the parameter being set, where one is, set after the
-        /// others. Null where every constraint parameter keeps the block's own distance, the copies then left as the block has
-        /// them.
+        /// each parameter given its two points as the solution places them. Null where every constraint parameter keeps the
+        /// block's own distance, the copies then left as the block has them. The parameters being set are given by their
+        /// nodes, in their order (<paramref name="set"/>), and the constraints the INSERT stands at as <see cref="StandsAt"/>
+        /// gives them (<paramref name="from"/>), null where they are not known.
         /// </summary>
         private static DxfBlockConstraints.Solution Solve(
             Block block,
             Dictionary<string, double[]> values,
+            Dictionary<string, object> users,
             DxfBlockTableRecord dynamic,
-            Dimensional set = null
+            List<string> set = null,
+            DxfBlockConstraints from = null
         )
         {
             List<Param> dimensions = block.Parameters.FindAll(p => p is Dimensional);
@@ -2588,7 +2686,12 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (!dimensions.Exists(p => !Dimensional.Same(p.Own[0], values[p.Id][0])))
+            // A user parameter an expression reads may move a dimensional constraint that no constraint parameter drives.
+            bool typed =
+                block.Constraints?.HasExpressions == true
+                && block.Users.Exists(u => users.TryGetValue(u.Id, out object now) && !Equals(now, u.Own));
+
+            if (from == null && !typed && !dimensions.Exists(p => !Dimensional.Same(p.Own[0], values[p.Id][0])))
             {
                 return null;
             }
@@ -2617,9 +2720,11 @@ namespace GeometryHelper.Dxf
             }
 
             DxfBlockConstraints.Solution solution = block.Constraints.Solve(
-                Given(block, values),
+                Given(block, values, users),
                 bases,
-                set?.Dimension?.Variable
+                set?.ConvertAll(id => (dimensions.Find(p => p.Id == id) as Dimensional)?.Dimension.Variable)
+                    .FindAll(name => name != null),
+                from
             );
 
             if (solution == null)
@@ -3497,7 +3602,7 @@ namespace GeometryHelper.Dxf
                 groups.Add(
                     now is double real
                         ? new KeyValuePair<int, string>(40, Real(real))
-                        : new KeyValuePair<int, string>(1, Convert.ToString(now, CultureInfo.InvariantCulture))
+                        : new KeyValuePair<int, string>(1, DxfReader.InCaretForm((string)now))
                 );
                 written.Add(new KeyValuePair<string, List<KeyValuePair<int, string>>>(user.Id, groups));
             }
@@ -5876,6 +5981,9 @@ namespace GeometryHelper.Dxf
             private readonly List<Column> _columns = new List<Column>();
             private Visible _visibility;
 
+            /// <summary>The nodes of the input columns, in their order.</summary>
+            internal IEnumerable<string> Inputs => _columns.FindAll(c => !c.LookedUp).ConvertAll(c => c.Node);
+
             internal static Table Of(IReadOnlyList<DxfTypedValue> groups, Block block, string name)
             {
                 var table = new Table { _visibility = block.Visibility };
@@ -5918,7 +6026,10 @@ namespace GeometryHelper.Dxf
                         ? connection == "lookupString" && block.Lookups.Exists(l => l.Id == column.Node)
                         : column.IsState
                             || (parameter is Mirror && connection == "UpdatedFlip")
-                            || ((parameter is Linear || parameter is Polar) && connection == "UpdatedDistance")
+                            || (
+                                (parameter is Linear || parameter is Polar || parameter is Dimensional)
+                                && connection == "UpdatedDistance"
+                            )
                             || (parameter is Spot && (connection == "UpdatedX" || connection == "UpdatedY"))
                             || (
                                 parameter is Planar
@@ -6110,6 +6221,9 @@ namespace GeometryHelper.Dxf
 
             internal bool IsText { get; private set; }
 
+            /// <summary>The type the node gives (170).</summary>
+            internal string Type { get; private set; }
+
             internal object Own { get; private set; }
 
             /// <summary>The handle of the variable of the block's network that holds the parameter's value.</summary>
@@ -6128,23 +6242,20 @@ namespace GeometryHelper.Dxf
                     variable?.Type == "ACDBASSOCVARIABLE"
                         ? DxfDynamicProperties.Section(variable.Groups, "AcDbAssocVariable")
                         : new List<DxfTypedValue>();
-                int code =
-                    type == "5" ? 1
-                    : type == "3" ? 40
-                    : 0;
+                int code = DxfDynamicProperties.UserValueCode(type);
 
                 if (
                     id == null
                     || code == 0
                     || held.Count < 6
-                    || held[5].TypeCode != code
+                    || (held[5].TypeCode != code && !(code == 40 && held[5].TypeCode == 90))
                     || (held[2].Value ?? string.Empty).Trim().Length > 0 && code == 1
                 )
                 {
                     throw new NotSupportedException(
                         "A user parameter of the block "
                             + block
-                            + " is not one the library works out: it works out a user parameter of a text or a real a block properties table made, of no expression."
+                            + " is not one the library works out: it works out one of a number, or of a text of no expression."
                     );
                 }
 
@@ -6152,7 +6263,7 @@ namespace GeometryHelper.Dxf
 
                 if (code == 1)
                 {
-                    value = DxfReader.Decode(held[5].Value ?? string.Empty);
+                    value = DxfConstraintSheet.ReadText(held[5]);
                 }
                 else if (DxfDynamicProperties.Number(held[5].Value, out double real))
                 {
@@ -6170,6 +6281,7 @@ namespace GeometryHelper.Dxf
                     Id = id,
                     Location = new GeoPoint3(at[0], at[1], at[2]),
                     IsText = code == 1,
+                    Type = type,
                     Own = value,
                     Variable = variable.Handle,
                 };
@@ -6181,7 +6293,7 @@ namespace GeometryHelper.Dxf
         /// the library works out (a linear, a polar or a constraint parameter's distance, an XY parameter's distances, a polar or
         /// a rotation parameter's angle, a point parameter's x and y), of a user parameter (UserVariable), of the visibility state
         /// (VisibilityState, plugin D26b) or of an attribute definition of the block, as AutoCAD 2021 set them (plugin D26); a
-        /// row that changes a constraint parameter's distance is refused (plugin D27).
+        /// row that changes a constraint parameter's distance has the constraints solved at it.
         /// </summary>
         private sealed class Sheet
         {
@@ -6202,6 +6314,9 @@ namespace GeometryHelper.Dxf
             internal int Count => _table.Rows.Count;
 
             internal bool MustMatch => _table.MustMatch;
+
+            /// <summary>The nodes of the columns, in their order.</summary>
+            internal IEnumerable<string> Nodes => _nodes;
 
             internal static Sheet Of(
                 string id,
@@ -6364,7 +6479,8 @@ namespace GeometryHelper.Dxf
             /// set stands beside the values of the row that holds the block's own, the first row where none does; an XY, a
             /// polar or a point parameter both of whose values are columns goes then to the nearest point of the rows, its other
             /// value where it stood, the first row of two as near, and a point parameter of one column to that column's nearest
-            /// value. A visibility state is taken to the row that holds it in the same way. Of the rows 100 x 50, 200 x 80 and
+            /// value. A visibility state and a user parameter are taken to the row that holds
+            /// them in the same way, a user parameter's number to none but its own. Of the rows 100 x 50, 200 x 80 and
             /// 150 x 60, Width 200 took the row 1, Width 130 and Width 126 the row of 150, Width 125 the row of 100, and Width 500
             /// the row of 200; of the rows 100 x 50, 200 x 80, 200 x 50 and 150 x 60, Width 200 took 200 x 50, Width 190 stood
             /// beside Height 50, and Height 60 beside Width 100, in whatever order the rows are. Values are compared within
@@ -6377,13 +6493,14 @@ namespace GeometryHelper.Dxf
                 int part,
                 double given,
                 Dictionary<string, double[]> values,
+                Dictionary<string, object> users,
                 Block block,
                 ref string state
             )
             {
                 int column = _nodes.FindIndex(n => n == node);
 
-                while (column >= 0 && (_tags[column] != null || _users[column] || _parts[column] != part))
+                while (column >= 0 && (_tags[column] != null || _parts[column] != part))
                 {
                     column = _nodes.FindIndex(column + 1, n => n == node);
                 }
@@ -6395,14 +6512,16 @@ namespace GeometryHelper.Dxf
 
                 int chosen = -1;
 
-                if (_states[column])
+                if (_table.Twice(column))
                 {
-                    string asked = state;
-                    chosen = _table.Twice(column)
-                        ? -1
-                        : _table.Rows.FindIndex(cells => DxfPropertiesTable.Same(cells[column], asked, false));
+                    chosen = -1;
                 }
-                else if (!_table.Twice(column))
+                else if (_states[column] || _users[column])
+                {
+                    object asked = _states[column] ? state : users[node];
+                    chosen = _table.Rows.FindIndex(cells => DxfPropertiesTable.Same(cells[column], asked, false));
+                }
+                else
                 {
                     chosen = Nearest(column, set is Polar && _angles[column] ? given : values[node][part]);
                 }
@@ -6416,25 +6535,34 @@ namespace GeometryHelper.Dxf
 
                     var own = new Dictionary<string, double[]>(StringComparer.Ordinal);
                     block.Parameters.ForEach(p => own[p.Id] = p.Fresh());
+                    var kept = new Dictionary<string, object>(StringComparer.Ordinal);
+                    block.Users.ForEach(u => kept[u.Id] = u.Own);
                     string first = block.Visibility?.States[0].Name;
                     Take(
-                        _table.Rows.Find(cells => Holds(cells, own, first)) ?? _table.Rows[0],
+                        _table.Rows.Find(cells => Holds(cells, own, kept, first)) ?? _table.Rows[0],
                         node,
                         values,
+                        users,
                         ref state
                     );
                     string shown = state;
-                    chosen = _table.Rows.FindIndex(cells => Holds(cells, values, shown));
+                    chosen = _table.Rows.FindIndex(cells => Holds(cells, values, users, shown));
                 }
 
                 if (chosen >= 0)
                 {
-                    Take(_table.Rows[chosen], null, values, ref state);
+                    Take(_table.Rows[chosen], null, values, users, ref state);
                 }
             }
 
             /// <summary>Takes the values and the visibility state to the cells of a row, but those of a node.</summary>
-            private void Take(object[] cells, string but, Dictionary<string, double[]> values, ref string state)
+            private void Take(
+                object[] cells,
+                string but,
+                Dictionary<string, double[]> values,
+                Dictionary<string, object> users,
+                ref string state
+            )
             {
                 for (int c = 0; c < _nodes.Count; c++)
                 {
@@ -6447,6 +6575,11 @@ namespace GeometryHelper.Dxf
                     {
                         state = cells[c] as string ?? state;
                     }
+                    else if (_users[c])
+                    {
+                        users[_nodes[c]] =
+                            cells[c]?.GetType() == users[_nodes[c]]?.GetType() ? cells[c] : users[_nodes[c]];
+                    }
                     else if (cells[c] is double cell)
                     {
                         values[_nodes[c]][_parts[c]] = _angles[c] ? Normal(cell) : cell;
@@ -6455,7 +6588,12 @@ namespace GeometryHelper.Dxf
             }
 
             /// <summary>Whether a row holds the values, the columns of attribute definitions not counted.</summary>
-            private bool Holds(object[] cells, Dictionary<string, double[]> values, string state)
+            private bool Holds(
+                object[] cells,
+                Dictionary<string, double[]> values,
+                Dictionary<string, object> users,
+                string state
+            )
             {
                 for (int c = 0; c < _nodes.Count; c++)
                 {
@@ -6464,7 +6602,9 @@ namespace GeometryHelper.Dxf
                         && cells[c] != null
                         && !DxfPropertiesTable.Same(
                             cells[c],
-                            _states[c] ? state : (object)values[_nodes[c]][_parts[c]],
+                            _states[c] ? state
+                                : _users[c] ? users[_nodes[c]]
+                                : (object)values[_nodes[c]][_parts[c]],
                             _angles[c]
                         )
                     )
@@ -6567,20 +6707,16 @@ namespace GeometryHelper.Dxf
             /// <summary>Whether a column of the table is of the node given.</summary>
             internal bool Holds(string node) => _nodes.Contains(node);
 
-            /// <summary>Whether the table has a column of a user parameter, which a table to match does not work out.</summary>
-            internal bool HasUsers => _users.Contains(true);
-
             /// <summary>
-            /// Gives each column its value of no match where no row holds the values given: a user parameter's, and, of a table
-            /// that need not match, a parameter's and the visibility state's, but for those of the parameter set and where the
-            /// one set has no column. DX set to 11, off the rows, AutoCAD 2021 took Width to its 130 and left DY, the same
+            /// Gives each column of a table that need not match its value of no match where no row holds the values given: a
+            /// user parameter's, a parameter's and the visibility state's, but for those of the one set, and where the one set
+            /// has no column the user parameters' alone. DX set to 11, off the rows, AutoCAD 2021 took Width to its 130 and left DY, the same
             /// parameter's, though it had a value of no match.
             /// </summary>
             internal void Unmatch(
                 Dictionary<string, double[]> values,
                 Dictionary<string, object> users,
                 string node,
-                bool matched,
                 ref string state
             )
             {
@@ -6593,6 +6729,11 @@ namespace GeometryHelper.Dxf
                 {
                     object unmatched = _table.Columns[c].Unmatched;
 
+                    if (_nodes[c] == node)
+                    {
+                        continue;
+                    }
+
                     if (
                         _users[c]
                         && unmatched != null
@@ -6602,7 +6743,7 @@ namespace GeometryHelper.Dxf
                     {
                         users[_nodes[c]] = unmatched;
                     }
-                    else if (matched || _nodes[c] == node || !Holds(node))
+                    else if (!Holds(node))
                     {
                         continue;
                     }
