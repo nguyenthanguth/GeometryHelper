@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using GeometryHelper.Dwg;
 using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
 using Xunit;
 
 namespace GeometryHelper.UnitTest.Dwg
@@ -44,6 +45,58 @@ namespace GeometryHelper.UnitTest.Dwg
                 IReadOnlyList<string> told = db.Save(saved, "AC1015");
                 Assert.Contains("Broken objects of the DWG are left out: LINE 1.", string.Join(" ", told));
             }
+        }
+
+        [Fact]
+        public void AnEntityNoBlockOwnsAnyMore_IsNamedAsBroken()
+        {
+            // Three lines of a block, the handles of the first two nought: the chain of R2000 ends at the first, and the
+            // second, which names no owner, was in no block and named nowhere.
+            var db = new DxfDatabase("AC1015");
+            var block = new DxfBlockTableRecord { Name = "B" };
+            db.BlockTable.Add(block);
+            var handles = new List<ulong>();
+
+            for (int i = 0; i < 3; i++)
+            {
+                var line = new DxfLine(new GeoPoint3(i, 0.0, 0.0), new GeoPoint3(i, 5.0, 0.0));
+                block.AppendEntity(line);
+                handles.Add(Convert.ToUInt64(line.Handle, 16));
+            }
+
+            byte[] dwg = DwgWriter.ToDwg(db, "AC1015");
+
+            foreach (KeyValuePair<ulong, long> at in DwgContainer.Read(dwg).ObjectMap.Where(p => p.Key < handles[2]))
+            {
+                if (handles.Contains(at.Key))
+                {
+                    LoseTheHandles(dwg, at.Value);
+                }
+            }
+
+            DxfDatabase read = DwgReader.Open(new MemoryStream(dwg));
+
+            Assert.Equal(2, read.BlockTable["B"].OfType<DxfLine>().Count());
+            Assert.Equal("LINE 1", Named(read.BrokenObjects));
+        }
+
+        // Makes nought of the handles an object of R2000 ends with, its check sum made anew.
+        private static void LoseTheHandles(byte[] dwg, long offset)
+        {
+            var head = new DwgBitReader(dwg, offset * 8, dwg.LongLength * 8);
+            long size = head.ModularShort();
+            long start = head.Position / 8;
+            head.BitShort();
+            long bit = (start * 8) + (uint)head.RawLong();
+
+            for (; bit < (start + size) * 8; bit++)
+            {
+                dwg[bit / 8] &= (byte)~(0x80 >> (int)(bit % 8));
+            }
+
+            int crc = DwgCrc.Of(dwg, offset, start - offset + size, DwgCrc.Seed);
+            dwg[start + size] = (byte)crc;
+            dwg[start + size + 1] = (byte)(crc >> 8);
         }
 
         [Fact]

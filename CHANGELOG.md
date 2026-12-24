@@ -8,7 +8,11 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **NEW.** The seven surfaces of AutoCAD (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE) are read from a DWG into the drawing, with the groups AutoCAD's own DXF has, and written to a DWG from a DWG or a DXF. They were kept as the file holds them: a DXF saved of the drawing held none, and a DXF with surfaces written as a DWG left every one out. What a version cannot hold is named in `leftOut`.
 
-**NEW.** `DxfDatabase.BrokenObjects` and `DxfDatabase.UnreadEntityCounts` name, by type and count, the objects of a DWG that were broken and the entities that are not read. A broken object was only a line of the log; `leftOut` of a DWG and a save in a version now name it too.
+**NEW.** `DxfDatabase.BrokenObjects` and `DxfDatabase.UnreadEntityCounts` name, by type and count, the objects of a DWG that were broken and the entities that are not read. A broken object was only a line of the log; `leftOut` of a DWG and a save in a version now name it too. An entity that no block of the drawing owns, as where the end of its record is lost, is one of them: it was in no block and named nowhere.
+
+**CHANGED.** `Insert` of a drawing by a transformation leaves out a surface that cannot be moved so (an extruded, lofted, revolved or swept one, or any where the scale is unlike along the axes) and inserts the rest, as `CopyWarnings` says: "Left out of the copy, which the library cannot move so: SWEPTSURFACE 2.". One such surface refused the whole drawing, and a DWG with one, whose surfaces were not read before, would have been refused where it was inserted.
+
+**CHANGED.** The SAB data of the bodies of a DWG of R2013 and later, its proxy graphics and its preview are written as hex faster: a drawing of 1 000 surfaces opens in 42 ms where it took 100, with 67 MB allocated where it was 225 (.NET 10). The DXF of 213 drawings is byte for byte as it was.
 
 **FIXED.** A mirrored solid with a cone or cylinder face (a `reversed` cone) is read from a DWG of R2004, R2007 and
   R2010; a cylinder of radius 10 mirrored was left out of the DXF.

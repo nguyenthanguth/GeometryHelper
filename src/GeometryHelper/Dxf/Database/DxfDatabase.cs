@@ -806,7 +806,8 @@ namespace GeometryHelper.Dxf
         /// blocks with it.
         /// A 3DSOLID, REGION, BODY or surface this drawing's version cannot be given is left out so, as a save in that version
         /// leaves it out, and said with its count: "Left out of the copy, which AC1024 cannot hold as it is: NURBSURFACE 1.";
-        /// so are the entities a DWG holds that were not read. Empty where nothing was left.
+        /// so are the entities a DWG holds that were not read, and the surfaces an <c>Insert</c> cannot move. Empty where nothing
+        /// was left.
         /// </summary>
         public IReadOnlyList<string> CopyWarnings { get; internal set; } = new string[0];
 

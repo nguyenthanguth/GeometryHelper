@@ -486,7 +486,15 @@ namespace GeometryHelper.Dxf
                     return false;
                 }
 
-                target.Losses.Body(entity.DxfName, ((DxfUnknownEntity)entity).HasAcisData);
+                if (target.Losses.HasBehind(entity.Item))
+                {
+                    target.Losses.NotMoved(entity.DxfName);
+                }
+                else
+                {
+                    target.Losses.Body(entity.DxfName, ((DxfUnknownEntity)entity).HasAcisData);
+                }
+
                 (bodies = bodies ?? new HashSet<DxfItem>()).Add(entity.Item);
                 return true;
             });
@@ -494,7 +502,9 @@ namespace GeometryHelper.Dxf
         }
 
         private static bool IsLeftOut(DxfEntity entity, DxfFile target) =>
-            entity is DxfUnknownEntity body && DxfUnknownEntity.IsAcisBody(body.DxfName) && !target.CanTakeBody(body);
+            entity is DxfUnknownEntity body
+            && DxfUnknownEntity.IsAcisBody(body.DxfName)
+            && (target.Losses?.HasBehind(body.Item) == true || !target.CanTakeBody(body));
 
         /// <summary>
         /// The border polylines that the framed MTEXTs among <paramref name="entities"/> name, where
