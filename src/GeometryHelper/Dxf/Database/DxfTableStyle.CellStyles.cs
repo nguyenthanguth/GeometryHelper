@@ -431,6 +431,30 @@ namespace GeometryHelper.Dxf
                 );
         }
 
+        /// <summary>The groups of each cell style of the CELLSTYLEMAP by its id, in the order it lists them; none where the style has no map.</summary>
+        internal IEnumerable<KeyValuePair<int, List<DxfTypedValue>>> CellStyleFormats()
+        {
+            DxfItem map = CellStyleMapItem();
+
+            if (map == null)
+            {
+                yield break;
+            }
+
+            List<DxfTypedValue> groups = Item.File.TailOf(map, 0);
+
+            foreach (MapEntry entry in Entries(groups, out _))
+            {
+                if (entry.To > entry.From)
+                {
+                    yield return new KeyValuePair<int, List<DxfTypedValue>>(
+                        entry.Id,
+                        groups.GetRange(entry.From, entry.To - entry.From + 1)
+                    );
+                }
+            }
+        }
+
         /// <summary>The entries of the map: each from its 300 CELLSTYLE to its 309 CELLSTYLE_END, with its id (90), type (91) and name (300) after its 1 CELLSTYLE_BEGIN; <paramref name="first"/> is where the groups after the subclass marker begin.</summary>
         private static List<MapEntry> Entries(List<DxfTypedValue> groups, out int first)
         {

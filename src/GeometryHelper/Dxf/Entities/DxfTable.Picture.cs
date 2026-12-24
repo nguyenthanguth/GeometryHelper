@@ -47,10 +47,13 @@ namespace GeometryHelper.Dxf
         /// the lines by block in linetype, the texts and the blocks of the table's linetype and lineweight, the fills of its
         /// linetype, every one transparent by block, and last a line of no length on Defpoints, not visible, as AutoCAD 2021
         /// draws them. Words of a turned cell are turned and as wide as the cell is high less its margins; a cell
-        /// with a field and no text of its own shows what the field last showed. A block flat one way is not fitted. Double lines,
-        /// the linetypes and the margins of single cells, which AutoCAD 2021 keeps in the table's TABLECONTENT, are not drawn:
-        /// every grid line is one line by block, and every cell has the table's margins. The line between two cells takes what either says of it, else is hidden where the style of either
-        /// hides it; a block of merged cells takes its first cell's top and left all along; the table's own line inside is drawn
+        /// with a field and no text of its own shows what the field last showed. A block flat one way is not fitted. The
+        /// linetype of a line, a double line and its spacing, and the margins of a single cell, which AutoCAD 2021 keeps in the
+        /// table's TABLECONTENT and its style's CELLSTYLEMAP, are drawn: a double line of spacing 2 as two lines 1 to each side
+        /// of the grid line, closed into the inner and outer corners where it meets another, a single line that meets it stopping
+        /// at the nearer of the two; a line's linetype by name, else by block; a cell's own margin above and below (its top
+        /// margin) and left and right (its horizontal margin). The line between two cells takes what either says of it, else is
+        /// hidden where the style of either hides it; a block of merged cells takes its first cell's top and left all along; the table's own line inside is drawn
         /// only with an outer one beside it. Each look is the cell's own, else the table's own of its kind of row, else its table
         /// style's (<see cref="DxfTableStyle"/>), else AutoCAD's Standard's. A table that names no block of the drawing, or one
         /// another entity names too, is given a block of its own. The table of rows 10, 8 and 8 high and columns 40 and 30 wide,
@@ -505,6 +508,8 @@ namespace GeometryHelper.Dxf
             List<KeyValuePair<int, string>>[] own = OwnLooks(layout);
             string[][][] lines = StyleLines();
             var ends = new string[3][][];
+            CellFormat[] formats = CellFormats(rows, columns);
+            CellFormat[] styled = StyleFormats();
 
             for (int kind = 0; kind < 3; kind++)
             {
@@ -539,10 +544,39 @@ namespace GeometryHelper.Dxf
                         lines[kind][part][line] = given[line] ?? lines[kind][part][line];
                     }
                 }
+
+                // The linetype, line style and spacing of the style's lines, after their colours, lineweights and showing.
+                lines[kind] = new[]
+                {
+                    lines[kind][0],
+                    lines[kind][1],
+                    lines[kind][2],
+                    styled[kind]?.Linetypes ?? new string[6],
+                    styled[kind]?.LineStyles ?? new string[6],
+                    styled[kind]?.Spacings ?? new string[6],
+                };
             }
 
-            double hMargin = HorizontalCellMargin;
-            double vMargin = VerticalCellMargin;
+            double tableAcross = HorizontalCellMargin;
+            double tableDown = VerticalCellMargin;
+            bool ownAcross = TableReal(40, double.NaN) >= 0.0;
+            bool ownDown = TableReal(41, double.NaN) >= 0.0;
+            double standard = StandardMargin();
+
+            // A cell's margin: its own, else the table's own, else the one the style gives its kind of row where that is not
+            // AutoCAD's own Standard's, else the style's. Where the style's data rows have margins of their own, the style's
+            // (40, 41) are theirs, and a kind the map gives none has AutoCAD's 0.06.
+            const double DefaultCellMargin = 0.06;
+            bool Own(double? margin) =>
+                margin.HasValue && Math.Abs(margin.Value - standard) > Tolerance.Default.EqualPoint;
+            double MarginOf(double? cell, bool own, double? ofKind, double? ofData, double table) =>
+                cell
+                ?? (
+                    own ? table
+                    : Own(ofKind) ? ofKind.Value
+                    : Own(ofData) ? DefaultCellMargin
+                    : table
+                );
             bool up = FlowDirection == DxfFlowDirection.BottomToTop;
             var fills = new List<DxfEntity>();
             var texts = new List<DxfEntity>();
@@ -571,6 +605,21 @@ namespace GeometryHelper.Dxf
 
                 CellView cell = layout.CellAt(r0, c0);
                 int kind = kinds[r0];
+                CellFormat format = formats?[k];
+                double hMargin = MarginOf(
+                    format?.HorizontalMargin,
+                    ownAcross,
+                    styled[kind]?.HorizontalMargin,
+                    styled[2]?.HorizontalMargin,
+                    tableAcross
+                );
+                double vMargin = MarginOf(
+                    format?.VerticalMargin,
+                    ownDown,
+                    styled[kind]?.VerticalMargin,
+                    styled[2]?.VerticalMargin,
+                    tableDown
+                );
                 string Look(int code, int bit, int slot) => cell.Override(code, bit) ?? style[kind][slot];
                 double left = xs[c0],
                     right = xs[c1 + 1],
@@ -793,7 +842,7 @@ namespace GeometryHelper.Dxf
             var parts = new List<DxfEntity>(fills.Count + texts.Count + rows + columns + 3);
             parts.AddRange(fills);
 
-            foreach (DxfLine line in GridLines(layout, rows, columns, xs, ys, owner, kinds, lines, ends, At))
+            foreach (DxfLine line in GridLines(layout, rows, columns, xs, ys, owner, kinds, lines, ends, formats, At))
             {
                 parts.Add(line);
             }
@@ -868,14 +917,16 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// The box the words of a text not turned, standing at a point, fill once turned about that point, from the point: its
         /// least x and y and its greatest x and y. The words are wrapped in the text's width; those the drawing's fonts do not
-        /// measure are taken as one line of their height and no length.
+        /// measure are taken as one line of their height and no length. A word of no space and no format code longer than the
+        /// width is taken as broken between its letters into as many lines as it needs (<see cref="Broken"/>).
         /// </summary>
         private static double[] TurnedWords(DxfMText mtext, double angle)
         {
             double height = mtext.TextHeight;
             int held = (int)mtext.Attachment - 1;
-            double length = mtext.ActualWidth;
-            double high = mtext.ActualHeight;
+            DxfMText measured = Broken(mtext) ?? mtext;
+            double length = measured.ActualWidth;
+            double high = measured.ActualHeight;
 
             if (!(length > Tolerance.Default.EqualPoint && high > Tolerance.Default.EqualPoint))
             {
@@ -894,6 +945,61 @@ namespace GeometryHelper.Dxf
             var words = new[] { left, top - high, left + length, top };
 
             return TurnedBox(words, 1.0, angle);
+        }
+
+        /// <summary>
+        /// The text as AutoCAD 2021 lays a word too long for its cell, broken between its letters: each line the most letters
+        /// that fit the text's width, one at least. "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKL" 2 high in txt.shx, 75.33 long,
+        /// in a width of 29.88 is three lines. Null for a text of more than one word, one with format codes, and one that fits.
+        /// </summary>
+        private static DxfMText Broken(DxfMText mtext)
+        {
+            string word = mtext.Contents;
+            double room = mtext.Width;
+            double slack = Tolerance.Default.EqualPoint;
+
+            if (
+                !(room > slack)
+                || word.Length < 2
+                || word.IndexOfAny(new[] { ' ', '\\', '{', '}', '^', '%' }) >= 0
+                || !(mtext.ActualWidth > room + slack)
+            )
+            {
+                return null;
+            }
+
+            var probe = (DxfMText)mtext.Clone();
+            probe.MeasuredIn = mtext.MeasuredIn;
+            probe.Width = 0.0;
+            var lines = new List<string>();
+
+            for (int from = 0; from < word.Length; )
+            {
+                // The longest piece from here that fits, found by halving; one letter where none does.
+                int fits = 1,
+                    over = word.Length - from + 1;
+
+                while (over - fits > 1)
+                {
+                    int half = (fits + over) / 2;
+                    probe.Contents = word.Substring(from, half);
+
+                    if (probe.ActualWidth > room + slack)
+                    {
+                        over = half;
+                    }
+                    else
+                    {
+                        fits = half;
+                    }
+                }
+
+                lines.Add(word.Substring(from, fits));
+                from += fits;
+            }
+
+            probe.Contents = string.Join("\\P", lines);
+            return probe;
         }
 
         /// <summary>
@@ -1211,7 +1317,9 @@ namespace GeometryHelper.Dxf
         /// first cell's all along; else the table's own of the lower cell's row kind, or between two kinds its own bottom of the
         /// upper (<paramref name="ends"/>, the table's own top and bottom of each kind), else its style's. A line no cell says of is not drawn, and
         /// lies on Defpoints, where the style of either cell hides it. The line of a style is: a row's top line where it is the first of its kind, its
-        /// bottom where the last, else its line inside; a column's left at the table's left, its right at its right.
+        /// bottom where the last, else its line inside; a column's left at the table's left, its right at its right. A double
+        /// line is two lines, half its spacing to each side, their ends at each corner of the grid moved as
+        /// <see cref="Trim"/> says.
         /// </summary>
         private IEnumerable<DxfEntity> GridLines(
             Layout layout,
@@ -1223,6 +1331,7 @@ namespace GeometryHelper.Dxf
             int[] kinds,
             string[][][] style,
             string[][][] ends,
+            CellFormat[] formats,
             Func<double, double, GeoPoint3> at
         )
         {
@@ -1231,8 +1340,10 @@ namespace GeometryHelper.Dxf
 
             // Each cell's own edges, read once: whether it holds each of its four, top, right, bottom and left, and the colour,
             // lineweight and showing it gives each.
+            // And the linetype, line style and spacing of the edges it gives them (3, 4 and 5), from its TABLECONTENT.
             var holds = new bool[count * 4];
-            var texts = new string[count * 12];
+            var texts = new string[count * 24];
+            int[] lineOfSide = { 0, 5, 2, 3 };
 
             for (int k = 0; k < count; k++)
             {
@@ -1240,11 +1351,26 @@ namespace GeometryHelper.Dxf
 
                 for (int edge = 0; edge < 4; edge++)
                 {
-                    holds[4 * k + edge] = cell.HoldsEdge(edge);
+                    bool held = cell.HoldsEdge(edge);
+                    holds[4 * k + edge] = held;
 
-                    for (int part = 0; part < 3 && holds[4 * k + edge]; part++)
+                    for (int part = 0; part < 3 && held; part++)
                     {
-                        texts[12 * k + 3 * edge + part] = cell.EdgeText(edge, part);
+                        texts[24 * k + 6 * edge + part] = cell.EdgeText(edge, part);
+                    }
+
+                    CellFormat format = formats?[k];
+
+                    if (format != null)
+                    {
+                        int line = lineOfSide[edge];
+                        texts[24 * k + 6 * edge + 3] = format.Linetypes[line];
+                        texts[24 * k + 6 * edge + 4] = format.LineStyles[line];
+                        texts[24 * k + 6 * edge + 5] = format.Spacings[line];
+                        holds[4 * k + edge] |=
+                            format.Linetypes[line] != null
+                            || format.LineStyles[line] != null
+                            || format.Spacings[line] != null;
                     }
                 }
             }
@@ -1301,12 +1427,12 @@ namespace GeometryHelper.Dxf
                 // Each property by itself: one cell may give the edge its colour and the other its lineweight.
                 string given =
                     first >= 0 && first < count && holds[4 * first + firstEdge]
-                        ? texts[12 * first + 3 * firstEdge + part]
+                        ? texts[24 * first + 6 * firstEdge + part]
                         : null;
                 return given
                     ?? (
                         then >= 0 && then < count && holds[4 * then + thenEdge]
-                            ? texts[12 * then + 3 * thenEdge + part]
+                            ? texts[24 * then + 6 * thenEdge + part]
                             : null
                     );
             }
@@ -1367,11 +1493,48 @@ namespace GeometryHelper.Dxf
                     shown = hidden ? "0" : "1";
                 }
 
+                // Between two kinds of row a line the lower one's style says nothing of is the bottom of the upper one's: the
+                // line under a title given double lines is double.
+                string Format(int part) =>
+                    Held(row, column, edge, part)
+                    ?? Across(row, column, edge, part)
+                    ?? style[kind][part][line]
+                    ?? (edge == 0 && row > 0 && kinds[row - 1] != kind ? style[kinds[row - 1]][part][2] : null);
+                double half = 0.0;
+
+                if (WholeOf(Format(4), 1) == 2)
+                {
+                    half =
+                        Numbers.TryRead(Format(5), out double spacing) && Guard.IsFinite(spacing) && spacing > 0.0
+                            ? spacing / 2.0
+                            : 0.0;
+                }
+
                 // A line that is not drawn is drawn all the same as AutoCAD 2021 draws it, to be seen and not plotted: all of one
-                // look, on the layer Defpoints.
-                return WholeOf(shown, 1) == 0
-                    ? new Edge(false, 8, 0)
-                    : new Edge(true, WholeOf(Part(0), 0), WholeOf(Part(1), (int)DxfLineWeight.ByBlock));
+                // look, on the layer Defpoints. One that is double shapes the lines that meet it all the same.
+                if (WholeOf(shown, 1) == 0)
+                {
+                    return new Edge(false, 8, 0, "ByBlock", 0.0, half);
+                }
+
+                string linetype = Format(3);
+
+                return new Edge(
+                    true,
+                    WholeOf(Part(0), 0),
+                    WholeOf(Part(1), (int)DxfLineWeight.ByBlock),
+                    linetype != null && NameOfLinetype(linetype) is string name ? name : "ByBlock",
+                    half,
+                    half
+                );
+            }
+
+            Dictionary<string, string> linetypes = null;
+
+            string NameOfLinetype(string handle)
+            {
+                linetypes = linetypes ?? LinetypeNames();
+                return linetypes.TryGetValue(handle, out string name) ? name : null;
             }
 
             // The override the cell across an edge holds of it, where a merged block's first cell gives it for the block.
@@ -1394,70 +1557,239 @@ namespace GeometryHelper.Dxf
                 return r >= 0 && r < rows && c >= 0 && c < columns ? Held(r, c, (edge + 2) % 4, part) : null;
             }
 
-            // Across: between row r - 1 and row r, column by column.
+            // The edge of the grid across (between rows r - 1 and r, along column c) and down (between columns c - 1 and c,
+            // along row r); null for one inside a block of merged cells, and past the grid.
+            var across = new Edge?[rows + 1, columns];
+            var down = new Edge?[columns + 1, rows];
+
             for (int r = 0; r <= rows; r++)
             {
-                Edge? run = null;
-                int from = 0;
-
-                for (int c = 0; c <= columns; c++)
+                for (int c = 0; c < columns; c++)
                 {
-                    Edge? here = null;
-
-                    if (c < columns && !(r > 0 && r < rows && owner[(r - 1) * columns + c] == owner[r * columns + c]))
+                    if (!(r > 0 && r < rows && owner[(r - 1) * columns + c] == owner[r * columns + c]))
                     {
-                        here = r < rows ? Of(r, c, 0) : Of(r - 1, c, 2);
-                    }
-
-                    if (run.HasValue && (!here.HasValue || !run.Value.Equals(here.Value)))
-                    {
-                        made.Add(LineOf(at(xs[from], ys[r]), at(xs[c], ys[r]), run.Value));
-                        run = null;
-                    }
-
-                    if (here.HasValue && !run.HasValue)
-                    {
-                        run = here;
-                        from = c;
+                        across[r, c] = r < rows ? Of(r, c, 0) : Of(r - 1, c, 2);
                     }
                 }
             }
 
-            // Down: between column c - 1 and column c, row by row.
             for (int c = 0; c <= columns; c++)
             {
-                Edge? run = null;
-                int from = 0;
-
-                for (int r = 0; r <= rows; r++)
+                for (int r = 0; r < rows; r++)
                 {
-                    Edge? here = null;
-
-                    if (r < rows && !(c > 0 && c < columns && owner[r * columns + c - 1] == owner[r * columns + c]))
+                    if (!(c > 0 && c < columns && owner[r * columns + c - 1] == owner[r * columns + c]))
                     {
-                        here = c < columns ? Of(r, c, 3) : Of(r, c - 1, 1);
-                    }
-
-                    if (run.HasValue && (!here.HasValue || !run.Value.Equals(here.Value)))
-                    {
-                        made.Add(LineOf(at(xs[c], ys[from]), at(xs[c], ys[r]), run.Value));
-                        run = null;
-                    }
-
-                    if (here.HasValue && !run.HasValue)
-                    {
-                        run = here;
-                        from = r;
+                        down[c, r] = c < columns ? Of(r, c, 3) : Of(r, c - 1, 1);
                     }
                 }
+            }
+
+            // The edge at a corner, as the lines that meet it see it: one inside a block of merged cells is there all the same,
+            // drawn by no line; none past the grid.
+            var inside = new Edge(false, 8, 0, "ByBlock", 0.0, 0.0);
+            Edge? Level(int r, int c) => c >= 0 && c < columns ? across[r, c] ?? inside : (Edge?)null;
+            Edge? Upright(int c, int r) => r >= 0 && r < rows ? down[c, r] ?? inside : (Edge?)null;
+            var runs = new List<Run>();
+
+            // The last piece of the line on each side of the grid line, its place among the runs; -1 where there is none.
+            int[] last = { -1, -1 };
+
+            // Across: along each line between rows, column by column, the lines on its upper side (-1) and lower (1) apart.
+            for (int r = 0; r <= rows; r++)
+            {
+                last[0] = last[1] = -1;
+
+                for (int c = 0; c < columns; c++)
+                {
+                    if (across[r, c] is Edge here)
+                    {
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            Edge? upLeft = Upright(c, r - 1),
+                                downLeft = Upright(c, r),
+                                upRight = Upright(c + 1, r - 1),
+                                downRight = Upright(c + 1, r);
+                            double from =
+                                xs[c]
+                                + Trim(
+                                    here,
+                                    side < 0 ? upLeft : downLeft,
+                                    side < 0 ? downLeft : upLeft,
+                                    Level(r, c - 1),
+                                    side < 0
+                                );
+                            double to =
+                                xs[c + 1]
+                                - Trim(
+                                    here,
+                                    side < 0 ? upRight : downRight,
+                                    side < 0 ? downRight : upRight,
+                                    Level(r, c + 1),
+                                    side < 0
+                                );
+
+                            Add(runs, ref last[(side + 1) / 2], here, ys[r] + side * here.Half, from, to, true);
+
+                            if (!(here.Half > 0.0))
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                foreach (Run run in runs)
+                {
+                    made.Add(LineOf(at(run.From, run.At), at(run.To, run.At), run.Look));
+                }
+
+                runs.Clear();
+            }
+
+            // Down: along each line between columns, row by row, the lines on its left side (-1) and right (1) apart.
+            for (int c = 0; c <= columns; c++)
+            {
+                last[0] = last[1] = -1;
+
+                for (int r = 0; r < rows; r++)
+                {
+                    if (down[c, r] is Edge here)
+                    {
+                        for (int side = -1; side <= 1; side += 2)
+                        {
+                            Edge? leftAbove = Level(r, c - 1),
+                                rightAbove = Level(r, c),
+                                leftBelow = Level(r + 1, c - 1),
+                                rightBelow = Level(r + 1, c);
+                            double from =
+                                ys[r]
+                                + Trim(
+                                    here,
+                                    side < 0 ? leftAbove : rightAbove,
+                                    side < 0 ? rightAbove : leftAbove,
+                                    Upright(c, r - 1),
+                                    side < 0
+                                );
+                            double to =
+                                ys[r + 1]
+                                - Trim(
+                                    here,
+                                    side < 0 ? leftBelow : rightBelow,
+                                    side < 0 ? rightBelow : leftBelow,
+                                    Upright(c, r + 1),
+                                    side < 0
+                                );
+
+                            // The pieces of the right line of a double one AutoCAD 2021 leaves each to its row.
+                            bool joined = side < 0 || !(here.Half > 0.0);
+                            Add(runs, ref last[(side + 1) / 2], here, xs[c] + side * here.Half, from, to, joined);
+
+                            if (!(here.Half > 0.0))
+                            {
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                foreach (Run run in runs)
+                {
+                    made.Add(LineOf(at(run.At, run.From), at(run.At, run.To), run.Look));
+                }
+
+                runs.Clear();
             }
 
             return made;
         }
 
+        /// <summary>
+        /// How far from a corner of the grid a line of an edge begins, along the edge (less than nought: beyond the corner), as
+        /// AutoCAD 2021 draws it. <paramref name="near"/> is the edge at the corner that leaves to the side of the line (of a
+        /// single line, to the left or above), <paramref name="far"/> the one to the other side, <paramref name="opposite"/>
+        /// the edge straight on. A line of a double line stops short by half the spacing of a double edge on its side, else
+        /// reaches past the corner by half that of one on the other side, but that a double line that goes straight
+        /// on as one, where its side has no edge, runs to the corner (to one line of the double one across where the two
+        /// spacings differ), and its left or upper line (<paramref name="first"/>) runs to the corner where the edge of its side
+        /// is single or not drawn. A single line stops at the nearer
+        /// line of a double one that crosses it, or meets it where there is an edge across on the other side too; where there
+        /// is none, it runs through unless it goes on as a double line, and one that only turns into a double line goes on to
+        /// its farther line; of two double lines of unlike
+        /// spacings it takes the left or upper one's. A line not drawn is left whole.
+        /// </summary>
+        private static double Trim(Edge line, Edge? near, Edge? far, Edge? opposite, bool first)
+        {
+            if (!line.Shown)
+            {
+                return 0.0;
+            }
+
+            double here = near?.Shape ?? 0.0;
+            double there = far?.Shape ?? 0.0;
+
+            if (line.Half > 0.0)
+            {
+                if (here > 0.0)
+                {
+                    return here;
+                }
+
+                if (!(opposite?.Shape > 0.0))
+                {
+                    return -there;
+                }
+
+                // Straight on as a double line: where its side has no edge at all, the wider of the two goes on to the farther
+                // line of the one it meets and the narrower stops there; else its left or upper line ends at the corner.
+                if (!near.HasValue)
+                {
+                    return Math.Sign(opposite.Value.Shape - line.Half) * there;
+                }
+
+                return first ? 0.0 : -there;
+            }
+
+            double half = here > 0.0 ? here : there;
+
+            if (opposite.HasValue)
+            {
+                // With no edge across on one side, as at the table's own sides, it runs straight on through a double line that
+                // only meets it, unless it goes on as a double line itself.
+                return near.HasValue && far.HasValue || opposite.Value.Shape > 0.0 ? half : 0.0;
+            }
+
+            // Turning, or ending at a line: to the farther line, but to the nearer where the double line leaves to its left (or
+            // upper) side and the edge across goes on to the other.
+            return near.HasValue && far.HasValue && here > 0.0 ? half : -half;
+        }
+
+        /// <summary>
+        /// A piece of a line of the grid added to those made along it: where <paramref name="joined"/> allows, joined to the
+        /// piece before it on its side (<paramref name="last"/>, its place among the runs) where that is of the same look and
+        /// place and ends where this begins.
+        /// </summary>
+        private static void Add(List<Run> runs, ref int last, Edge look, double at, double from, double to, bool joined)
+        {
+            double slack = Tolerance.Default.EqualPoint;
+
+            if (joined && last >= 0)
+            {
+                Run run = runs[last];
+
+                if (run.Look.Equals(look) && Math.Abs(run.At - at) <= slack && Math.Abs(from - run.To) <= slack)
+                {
+                    runs[last] = new Run(run.Look, run.At, run.From, to);
+                    return;
+                }
+            }
+
+            last = runs.Count;
+            runs.Add(new Run(look, at, from, to));
+        }
+
         private static DxfLine LineOf(GeoPoint3 start, GeoPoint3 end, Edge look)
         {
-            var line = new DxfLine(start, end) { Color = DxfColor.OfIndex(look.Colour), Linetype = "ByBlock" };
+            var line = new DxfLine(start, end) { Color = DxfColor.OfIndex(look.Colour), Linetype = look.Linetype };
 
             if (!look.Shown)
             {
@@ -1514,14 +1846,17 @@ namespace GeometryHelper.Dxf
                 ? value
                 : otherwise;
 
-        /// <summary>The look of an edge of a cell: whether it is drawn, its colour index and its lineweight.</summary>
+        /// <summary>The look of an edge of a cell: whether it is drawn, its colour index, lineweight, linetype and, for a double line, half its spacing (nought for a single one).</summary>
         private readonly struct Edge : IEquatable<Edge>
         {
-            internal Edge(bool shown, int colour, int weight)
+            internal Edge(bool shown, int colour, int weight, string linetype, double half, double shape)
             {
                 Shown = shown;
                 Colour = colour;
                 Weight = weight;
+                Linetype = linetype;
+                Half = half;
+                Shape = shape;
             }
 
             internal bool Shown { get; }
@@ -1530,11 +1865,43 @@ namespace GeometryHelper.Dxf
 
             internal int Weight { get; }
 
-            public bool Equals(Edge other) => Shown == other.Shown && Colour == other.Colour && Weight == other.Weight;
+            internal string Linetype { get; }
+
+            internal double Half { get; }
+
+            /// <summary>Half the spacing the edge has for the lines that meet it, a double line's even where it is not drawn.</summary>
+            internal double Shape { get; }
+
+            public bool Equals(Edge other) =>
+                Shown == other.Shown
+                && Colour == other.Colour
+                && Weight == other.Weight
+                && string.Equals(Linetype, other.Linetype, StringComparison.Ordinal)
+                && Math.Abs(Half - other.Half) <= Tolerance.Default.EqualPoint;
 
             public override bool Equals(object obj) => obj is Edge other && Equals(other);
 
             public override int GetHashCode() => (Colour * 397) ^ Weight ^ (Shown ? 1 : 0);
+        }
+
+        /// <summary>A line of the grid being made: its look, where it stands across the grid line, and how far it runs along it.</summary>
+        private readonly struct Run
+        {
+            internal Run(Edge look, double at, double from, double to)
+            {
+                Look = look;
+                At = at;
+                From = from;
+                To = to;
+            }
+
+            internal Edge Look { get; }
+
+            internal double At { get; }
+
+            internal double From { get; }
+
+            internal double To { get; }
         }
     }
 }
