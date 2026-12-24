@@ -124,10 +124,10 @@ namespace GeometryHelper.UnitTest.Dwg
         [Fact]
         public void ASatOfAnUnknownRecord_IsStillLeftOut()
         {
-            // The DXF of R2000 gives ACIS 4.00 text, whose splines (sumsur, the tolerances R2004 adds) the grammars do not place.
+            // The DXF of R2000 gives ACIS 4.00 text; the loft's splines (the tolerances R2004 adds) the grammars do not place.
             Written(DwgAnswerKey.Key("splines_AC1015"), out IDictionary<string, int> leftOut);
 
-            Assert.Equal(2, leftOut["3DSOLID"]);
+            Assert.Equal(1, leftOut["3DSOLID"]);
         }
 
         [Fact]

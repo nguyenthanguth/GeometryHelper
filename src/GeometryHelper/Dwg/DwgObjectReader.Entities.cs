@@ -2058,7 +2058,11 @@ namespace GeometryHelper.Dwg
             }
         }
 
-        /// <summary>The wireframe and the silhouettes of an ACIS entity from R2013, read past.</summary>
+        /// <summary>
+        /// The wireframe and the silhouettes of an ACIS entity from R2007, read past. The bit after them says whether ACIS data
+        /// of their own follow (clear where they do): the curves drawn on a face of a spline extruded, revolved or swept,
+        /// edges without a body. The body is in the entity or in the data store as any other.
+        /// </summary>
         private void ReadWireframe()
         {
             if (!_data.Bit())
@@ -2094,7 +2098,28 @@ namespace GeometryHelper.Dwg
                 }
             }
 
+            if (_data.Bit())
+            {
+                return;
+            }
+
             _data.Bit();
+            int version = _data.BitShort();
+
+            if (version == 2 ? DwgSat.Read(_data) == null : version != 1)
+            {
+                throw new FormatException("The curves of the ACIS data of the entity are of another kind.");
+            }
+
+            for (int size = version == 1 ? _data.BitLong() : 0; size != 0; size = _data.BitLong())
+            {
+                if (size < 0 || size * 8L > _data.Remaining)
+                {
+                    throw new FormatException("The curves of the ACIS data of the entity run past its end.");
+                }
+
+                _data.Bytes(size);
+            }
         }
 
         private void ReadWires()

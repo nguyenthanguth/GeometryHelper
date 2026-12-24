@@ -157,15 +157,15 @@ namespace GeometryHelper.UnitTest.Dxf
         [Fact]
         public void AnAnonymousBlockTheFileRefuses_KeepsTheNameItWasGiven()
         {
-            // A drawing of R2000 has no units of a block, which came with R2007.
+            // A drawing of R2000 does not hold whether a block explodes, which came with R2007.
             var db = new DxfDatabase("AC1015");
-            var picture = new DxfBlockTableRecord { Name = "*D", Units = DxfUnits.Millimeters };
+            var picture = new DxfBlockTableRecord { Name = "*D", Explodable = false };
 
             Assert.Throws<ArgumentException>(() => db.BlockTable.Add(picture));
             Assert.Equal("*D", picture.Name);
             Assert.False(db.BlockTable.Has("*D1"));
 
-            picture.Units = DxfUnits.Undefined;
+            picture.Explodable = true;
             db.BlockTable.Add(picture);
             Assert.Equal("*D1", picture.Name);
             Assert.True(picture.IsAnonymous);

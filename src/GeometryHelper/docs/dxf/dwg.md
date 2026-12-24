@@ -99,6 +99,11 @@ grammars of the records and of the subtypes of splines AutoCAD writes for those 
 they do not know (a cone whose sense is reversed, a sweep of another kind) leaves the entity out, counted with the types
 not read, so that no SAT is written that is not AutoCAD's.
 
+From R2007 the entity holds after its wireframe, for a face that is a spline swept, extruded or turned, the curves AutoCAD
+has drawn on it: ACIS data of their own, edges without a body. They are read past, as the wireframe is; the body itself is in
+the entity up to R2010 and in the data store from R2013. A drawing of 25 solids with such faces, saved by AutoCAD 2021 as
+R2013 and R2018, reads whole.
+
 From AutoCAD 2013 the data is in a store of the file that DXF writes in a section of its own,
 ACDSDATA, and it comes out there as AutoCAD writes it: the five schemas AutoCAD gives ACIS data, then a record for each
 REGION, 3DSOLID or BODY read, the handle of its entity (320) and its SAB bytes (94 and 310), the entity itself carrying
@@ -821,7 +826,10 @@ it does not recompose them differently, and the header is AutoCAD's.
 | Of each | layer, linetype, colour (index, true colour, transparency, a colour of a book through its DBCOLOR), linetype scale, visibility, lineweight, material, plot style, owner, reactors, extension dictionary, extended data, proxy graphics |
 
 A record of another type is left out and counted: one Warn line of `GeometryHelperLog` names the types with the count of
-each (`DwgWriter: types that are not written yet were left out: SHAPE 1 …`). Every handle to a record
+each (`DwgWriter: left out, not written yet or not held by the version: SHAPE 1 …`). What a save into an earlier or a
+later version takes out of the drawing before it is written, as the DXF save of that version does (a solid whose data the
+version has no form for, a visual style of another version), is in the same count and in `leftOut`: a drawing of R2000
+with such a 3DSOLID saved as R2013 says `3DSOLID 1`. Every handle to a record
 left out is written as 0, every dictionary entry naming one is dropped, and the vertices and attributes it owns go
 with it. A record that has no handle (a DXF of AutoCAD 12 has none) cannot be named by the DWG and is left out the same
 way, counted under its type. Left out so far: a REGION, 3DSOLID or BODY
@@ -864,8 +872,15 @@ so; AutoCAD 2021 opens all of them, `AUDIT` finds 0 errors, and each solid has t
 AutoCAD gives it from its own DWG of the drawing (the box 6 000 and 2 200, the sphere 2 144.66 and 804.25, the plate
 13 721.42 and 6 000, a revolve of 270 degrees 2 968.81 and 1 585.94), to the last digit. The ACIS 4.00 text of AutoCAD
 2000 is turned too (its records are those of R2004 less the asmheader, the history and the parameters of an edge: see the DXF
-versions in the index of this guide), as the box and the region of AutoCAD's own R2000 are; the solids whose splines are another
-curve in ACIS 4.00 (a loft through circles of different shapes, an extrusion of a closed spline) are left out.
+versions in the index of this guide), as the box and the region of AutoCAD's own R2000 are.
+
+The side face of the extrusion of a spline is one surface in two forms: ACIS 4.00 writes a sum (`sumsur`) of the curve and
+a straight line, every later version a swept cylinder (`cylsur`, `cyl_spl_sur`), and the one is turned into the other both
+ways, but for the extrusion at a slant of a later version, which is `sum_spl_sur` there and is left out of a DWG of R2000. A spline closed by a line and extruded 25 and a closed spline extruded 30, AutoCAD 2021's own, written from R2018
+into each version from R2000 and from R2000 into each later one, DWG and DXF, open with `AUDIT` finding 0 errors and
+`MASSPROP` gives the two together the volume 61 315.0962 and the centroid of the original. The solids whose splines have
+another form in ACIS 4.00 that is not turned (a revolved spline, an edge where two curved faces meet, a sweep along a
+helix, some lofts) are left out and counted.
 
 A vertex where a solid touches itself at a point (two spheres of radius 50 whose centres are 100 apart, united; a sphere
 resting on a box) carries the attribute `vertedge-sys-attrib`: the vertex, the count of its edges (4), and one pointer for
@@ -1068,8 +1083,8 @@ read and written again to the very bytes of each entity (4 of 4). The box, the s
 from the DXF of R2004, R2010, R2013 and R2018, the box with its region (`solids`) and the plate of 400 holes (`acisbig`, 515 873
 bytes of SAB) written to R2000 open in AutoCAD with `AUDIT` finding 0 errors, and `MASSPROP` gives the
 volume AutoCAD gives the original and its own SaveAs to R2000 (9 087.1384 for the three solids, area 153.9380 and perimeter 43.9823
-for the region; 6 000 and 314.1593; 1 398 938.0702 for the plate). A body whose ACIS the DXF versions cannot place as 4.00 (the two
-spline solids of each of the DXF of R2004, R2007 and R2010) is left out of R2000 as before: R2000 holds that version alone.
+for the region; 6 000 and 314.1593; 1 398 938.0702 for the plate). A body whose ACIS the DXF versions cannot place as 4.00 (the
+lofted solid of each of the DXF of R2004, R2007 and R2010) is left out of R2000: R2000 holds that version alone.
 
 A 2D polyline of R2010 and later puts the id of a vertex (group 91) between its bulge and its tangent direction (group
 50). It was written after the tangent and not read, so a polyline AutoCAD had curve-fitted (a vertex with a tangent of

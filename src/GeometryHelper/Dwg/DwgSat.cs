@@ -67,7 +67,7 @@ namespace GeometryHelper.Dwg
 
         /// <summary>The surface of a cylinder swept along a curve the two names of its subtype share.</summary>
         private const string CylinderSurface =
-            "/ CURVE / V / P / e(2=none) I I I I e(1=CLOSED,2=PERIODIC) e(0=OPEN) e(0=NON_SINGULAR) e(0=NON_SINGULAR) "
+            "/ CURVE / V / P / e(2=none) I I I I e(0=OPEN,1=CLOSED,2=PERIODIC) e(0=OPEN) e(0=NON_SINGULAR) e(0=NON_SINGULAR) "
             + "/ A / A / A / A / A / A / o(F,T)";
 
         /// <summary>The exact spline surface that ends the subtypes of a spline swept, extruded or turned along a curve.</summary>
@@ -136,6 +136,9 @@ namespace GeometryHelper.Dwg
         /// <summary>The bytes that start every SAB.</summary>
         private static readonly byte[] Head = Encoding.ASCII.GetBytes("ACIS BinaryFile");
 
+        /// <summary>The head of the SAB of R2018, of the same length.</summary>
+        private static readonly byte[] AsmHead = Encoding.ASCII.GetBytes("ASM BinaryFile4");
+
         /// <summary>
         /// Reads SAB from <paramref name="data"/> where it stands, to the record that ends it (<c>End-of-ACIS-data</c> or
         /// <c>End-of-ASM-data</c>), byte by byte as the DWG keeps it; null where it is not SAB or holds a tag that is not
@@ -149,7 +152,7 @@ namespace GeometryHelper.Dwg
             {
                 bytes.Add(data.RawChar());
 
-                if (i < Head.Length && bytes[i] != Head[i])
+                if (i < Head.Length && bytes[i] != Head[i] && bytes[i] != AsmHead[i])
                 {
                     return null;
                 }
@@ -1216,6 +1219,10 @@ namespace GeometryHelper.Dwg
                 if (_acis4 && HasFullWord(name.Text))
                 {
                     grammar = grammar.Substring("e(0=full) ".Length);
+                }
+                else if (_acis4 && name.Text == "sumsur")
+                {
+                    grammar = Acis4Sum;
                 }
 
                 string[] items = Items(grammar);

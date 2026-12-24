@@ -2420,7 +2420,7 @@ namespace GeometryHelper.Dxf
                     Origin = dynamic.Origin,
                 };
 
-                if (file.Supports(1021))
+                if (file.Supports(1015))
                 {
                     anonymous.Units = dynamic.Units;
                 }

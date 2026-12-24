@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 
 namespace GeometryHelper.Dwg
 {
@@ -18,6 +19,12 @@ namespace GeometryHelper.Dwg
         /// <summary>The version of the modeler an ACIS 4.00 SAT gives in its head.</summary>
         private const int Acis4Version = 400;
 
+        /// <summary>
+        /// The surface <c>sumsur</c> of ACIS 4.00, the sum of two curves: after the curves and a point, the four bounds of its
+        /// parameters and its six lists of discontinuities, and no spline of it.
+        /// </summary>
+        private const string Acis4Sum = "/ CURVE / CURVE / P / I I I I / A / A / A / A / A / A";
+
         /// <summary>The records that carry a history number but no history pointer: the attributes and the transform.</summary>
         private static bool HasNoHistoryPointer(string name) =>
             name == "transform" || name.EndsWith("-attrib", StringComparison.Ordinal);
@@ -27,7 +34,8 @@ namespace GeometryHelper.Dwg
             subtype == "exactcur" || subtype == "parcur" || subtype == "surfintcur" || subtype == "exactsur";
 
         /// <summary>The subtypes of a spline that ACIS 4.00 has, by the names R2004 gives them (R2007 renamed four of them).</summary>
-        private static bool IsOfAcis4(string subtype) => HasFullWord(subtype) || subtype == "exppc" || subtype == "ref";
+        private static bool IsOfAcis4(string subtype) =>
+            HasFullWord(subtype) || subtype == "exppc" || subtype == "ref" || subtype == "sumsur";
 
         /// <summary>The grammar of a record in ACIS 4.00: that of ASM without the history number and pointer.</summary>
         private static string Acis4Grammar(string name, string grammar)
@@ -244,7 +252,7 @@ namespace GeometryHelper.Dwg
             }
             else if (
                 edge[v + 8].Whole >= records.Count
-                || !Range(records[(int)edge[v + 8].Whole], start, end, out from, out to)
+                || !Range(Referenced(records, records[(int)edge[v + 8].Whole]), start, end, out from, out to)
             )
             {
                 return false;
@@ -520,9 +528,39 @@ namespace GeometryHelper.Dwg
             }
         }
 
+        // A curve named by reference, as an edge of an extrusion names the curve its surface holds (ref 1): the subtype of
+        // that number in its place, the subtypes counted in the order of the records, a reference not among them.
+        private static List<Token> Referenced(List<List<Token>> records, List<Token> curve)
+        {
+            int open = curve.FindIndex(t => t.Kind == '{');
+
+            if (open < 0 || open + 2 >= curve.Count || curve[open + 1].Text != "ref" || curve[open + 2].Kind != 'i')
+            {
+                return curve;
+            }
+
+            long wanted = curve[open + 2].Whole;
+
+            foreach (List<Token> record in records)
+            {
+                for (int i = 0; i + 1 < record.Count; i++)
+                {
+                    if (record[i].Kind == '{' && record[i + 1].Text != "ref" && wanted-- == 0)
+                    {
+                        var referenced = curve.GetRange(0, open);
+                        referenced.AddRange(record.GetRange(i, record.Count - i));
+                        return referenced;
+                    }
+                }
+            }
+
+            return curve;
+        }
+
         /// <summary>
         /// The first and last knot of the exact spline of a curve of intersection whose ends are the vertices; false for any
-        /// other form of spline, a closed one, or one whose ends are not the vertices.
+        /// other form of spline, one whose ends are not the vertices, or a closed one whose knots do not stop at its ends (an
+        /// end of a multiplicity below the degree).
         /// </summary>
         private static bool SplineRange(List<Token> curve, double[] start, double[] end, out double from, out double to)
         {
@@ -549,12 +587,7 @@ namespace GeometryHelper.Dwg
             }
 
             // degree, closure (0 open), count of knots, the knots with their multiplicities, the points.
-            if (
-                curve[at + 1].Kind != 'i'
-                || curve[at + 2].Kind != 'e'
-                || curve[at + 2].Whole != 0
-                || curve[at + 3].Kind != 'i'
-            )
+            if (curve[at + 1].Kind != 'i' || curve[at + 2].Kind != 'e' || curve[at + 3].Kind != 'i')
             {
                 return false;
             }
@@ -581,6 +614,15 @@ namespace GeometryHelper.Dwg
                 sum += mult;
             }
 
+            // A closed or periodic spline passes its first and last points where its end knots are of the degree.
+            if (
+                curve[at + 2].Whole != 0
+                && (curve[first + 1].Whole != degree || curve[first + (int)(2 * knots) - 1].Whole != degree)
+            )
+            {
+                return false;
+            }
+
             int size = rational ? 4 : 3;
             long points = sum - degree + 1;
             int firstPoint = first + (int)(2 * knots);
@@ -594,14 +636,18 @@ namespace GeometryHelper.Dwg
             int last = firstPoint + (int)((points - 1) * size);
             double[] finish = { curve[last].Real, curve[last + 1].Real, curve[last + 2].Real };
 
-            if (!Near(begin, start) || !Near(finish, end))
-            {
-                return false;
-            }
-
             from = curve[first].Real;
             to = curve[first + (int)(2 * (knots - 1))].Real;
-            return from < to;
+
+            // A curve taken reversed runs from its spline's last point, its parameters those of the spline negated: AutoCAD
+            // 2021 gives the edge of the upper face of an extruded open spline -67.98 and -0.
+            if (open > 0 && curve[open - 1].Kind == 'b' && curve[open - 1].Whole != 0)
+            {
+                (begin, finish) = (finish, begin);
+                (from, to) = (-to, -from);
+            }
+
+            return Near(begin, start) && Near(finish, end) && from < to;
         }
 
         /// <summary>
@@ -695,6 +741,11 @@ namespace GeometryHelper.Dwg
                     record.RemoveAt(enums + 3);
                 }
 
+                if (!CylinderToSum(record))
+                {
+                    return false;
+                }
+
                 for (int i = 0; i + 2 < record.Count; i++)
                 {
                     // The subtypes of R2004 that ASM added to what ACIS 4.00 has (a swept or lofted spline surface) have no form there.
@@ -716,6 +767,258 @@ namespace GeometryHelper.Dwg
             }
 
             return true;
+        }
+
+        // A spline swept along a straight line, which ACIS 4.00 holds as the sum of the two (sumsur) and ASM as a cylinder
+        // (cylsur): the curve, the direction, a point, and either no surface or its exact spline with its bounds in the knots.
+        // AutoCAD 2021 writes an extrusion of a closed spline of 25 as sumsur straight 0 0 0  0 0 1, point 0 0 0, in R2000, and
+        // as cyl_spl_sur 0 0 1 with the mean of the curve's control points in R2007 and later. ASM's form with no surface is
+        // written here, which AutoCAD opens as the same solid.
+
+        /// <summary>
+        /// Turns each sumsur of a curve and a straight line in a record read of ACIS 4.00 into the cylsur it is, with no
+        /// surface; false for one whose straight line does not start at its point, or whose curve is named by reference.
+        /// </summary>
+        private static bool SumToCylinder(List<Token> record)
+        {
+            for (int i = 0; i + 1 < record.Count; i++)
+            {
+                if (record[i].Kind != '{' || record[i + 1].Kind != 'N' || record[i + 1].Text != "sumsur")
+                {
+                    continue;
+                }
+
+                // intcurve forward { ... } I I, then straight P V I I, P, I I I I, A A A A A A.
+                int at = i + 2;
+
+                if (record[at].Kind != 'N' || record[at].Text != "intcurve" || record[at + 2].Kind != '{')
+                {
+                    return false;
+                }
+
+                int curve = at + 2;
+                int straight = Bounds(record, Close(record, curve) + 1, 2);
+                int point = Bounds(record, straight + 3, 2);
+
+                if (
+                    record[straight].Kind != 'N'
+                    || record[straight].Text != "straight"
+                    || !Near(record[straight + 1].Triple, record[point].Triple)
+                    || !MeanOfPoints(record, curve, out double[] mean, out int closure)
+                )
+                {
+                    return false;
+                }
+
+                var cylinder = new List<Token>
+                {
+                    record[straight + 2],
+                    new Token { Kind = 'P', Triple = mean },
+                    new Token { Kind = 'e', Whole = 2 },
+                };
+                cylinder.AddRange(record.GetRange(point + 1, Bounds(record, point + 1, 4) - point - 1));
+                cylinder.Add(new Token { Kind = 'e', Whole = closure });
+                cylinder.AddRange(Enumerable.Repeat(new Token { Kind = 'e', Whole = 0 }, 3));
+                int lists = Bounds(record, point + 1, 4);
+                cylinder.AddRange(record.GetRange(lists, Close(record, i) - lists));
+
+                record.RemoveRange(straight, Close(record, i) - straight);
+                record.InsertRange(straight, cylinder);
+                record[i + 1] = new Token { Kind = 'N', Text = "cylsur" };
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Turns each cylsur of a record into the sumsur of ACIS 4.00, as AutoCAD 2021 writes it: its curve, the straight line
+        /// of its direction from the origin, the origin, the bounds (those of the knots of the surface where it has one) and the
+        /// lists; false where its tail is not one of the two forms.
+        /// </summary>
+        private static bool CylinderToSum(List<Token> record)
+        {
+            for (int i = 0; i + 1 < record.Count; i++)
+            {
+                if (record[i].Kind != '{' || record[i + 1].Kind != 'N' || record[i + 1].Text != "cylsur")
+                {
+                    continue;
+                }
+
+                int close = Close(record, i);
+                int at = i + 2;
+
+                // The number of its version, which R2004 has not.
+                if (close < 0 || record[at].Kind != 'N' || record[at].Text != "intcurve" || record[at + 2].Kind != '{')
+                {
+                    return false;
+                }
+
+                int direction = Bounds(record, Close(record, at + 2) + 1, 2);
+                int tail = direction + 2;
+
+                if (record[direction].Kind != 'V' || record[tail].Kind != 'e')
+                {
+                    return false;
+                }
+
+                List<Token> bounds;
+                int lists;
+
+                if (record[tail].Whole == 2)
+                {
+                    lists = Bounds(record, tail + 1, 4);
+                    bounds = record.GetRange(tail + 1, lists - tail - 1);
+                    lists += 4;
+                }
+                else if (!KnotBounds(record, tail + 1, out bounds, out lists))
+                {
+                    return false;
+                }
+
+                var sum = new List<Token>
+                {
+                    new Token { Kind = 'N', Text = "straight" },
+                    new Token { Kind = 'P', Triple = new double[3] },
+                    record[direction],
+                    new Token { Kind = 'b' },
+                    new Token { Kind = 'b' },
+                    new Token { Kind = 'P', Triple = new double[3] },
+                };
+                sum.AddRange(bounds);
+                int end = lists;
+
+                for (int list = 0; list < 6; list++)
+                {
+                    if (end >= close || record[end].Kind != 'i')
+                    {
+                        return false;
+                    }
+
+                    end += 1 + (int)record[end].Whole;
+                }
+
+                sum.AddRange(record.GetRange(lists, end - lists));
+                record.RemoveRange(direction, close - direction);
+                record.InsertRange(direction, sum);
+                record[i + 1] = new Token { Kind = 'N', Text = "sumsur" };
+            }
+
+            return true;
+        }
+
+        // Past a number of bounds: each a flag, and after one that is set its real.
+        private static int Bounds(List<Token> record, int at, int count)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                at += record[at].Whole == 0 ? 1 : 2;
+            }
+
+            return at;
+        }
+
+        // The mean of the control points of the first spline within a subtype, and how that spline closes (0 open, 1 closed,
+        // 2 periodic): nubs or nurbs, its degree, its closure, the count of its knots, each with its multiplicity, its points.
+        private static bool MeanOfPoints(List<Token> record, int open, out double[] mean, out int closure)
+        {
+            mean = new double[3];
+            closure = 0;
+            int at = record.FindIndex(open, t => t.Kind == 'N' && (t.Text == "nubs" || t.Text == "nurbs"));
+
+            if (at < 0 || at > Close(record, open))
+            {
+                return false;
+            }
+
+            int size = record[at].Text == "nurbs" ? 4 : 3;
+            long degree = record[at + 1].Whole;
+            closure = (int)record[at + 2].Whole;
+            long knots = record[at + 3].Whole;
+            long sum = 0;
+            at += 4;
+
+            for (int i = 0; i < knots; i++, at += 2)
+            {
+                sum += record[at + 1].Whole;
+            }
+
+            long points = sum - degree + 1;
+
+            if (points <= 0 || at + points * size > record.Count)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < points; i++)
+            {
+                for (int axis = 0; axis < 3; axis++)
+                {
+                    mean[axis] += record[at + i * size + axis].Real / points;
+                }
+            }
+
+            return true;
+        }
+
+        // The bounds of an exact spline surface that begins at a token: the first and last knot of each direction; and where
+        // what follows its points and its fit tolerance begins.
+        private static bool KnotBounds(List<Token> record, int at, out List<Token> bounds, out int lists)
+        {
+            bounds = null;
+            lists = 0;
+
+            if (record[at].Kind != 'N' || (record[at].Text != "nubs" && record[at].Text != "nurbs"))
+            {
+                return false;
+            }
+
+            bool rational = record[at].Text == "nurbs";
+            long u = record[at + 1].Whole;
+            long v = record[at + 2].Whole;
+            at += 3;
+
+            if (rational && record[at].Kind == 'N')
+            {
+                at++;
+            }
+
+            long uKnots = record[at + 4].Whole;
+            long vKnots = record[at + 5].Whole;
+            at += 6;
+
+            if (uKnots <= 0 || vKnots <= 0 || at + 2 * (uKnots + vKnots) > record.Count)
+            {
+                return false;
+            }
+
+            long uSum = 0;
+            long vSum = 0;
+            bounds = new List<Token>();
+
+            for (int i = 0; i < uKnots + vKnots; i++, at += 2)
+            {
+                if (i == 0 || i == uKnots - 1 || i == uKnots || i == uKnots + vKnots - 1)
+                {
+                    bounds.Add(new Token { Kind = 'b', Whole = 1 });
+                    bounds.Add(record[at]);
+                }
+
+                if (i < uKnots)
+                {
+                    uSum += record[at + 1].Whole;
+                }
+                else
+                {
+                    vSum += record[at + 1].Whole;
+                }
+            }
+
+            long points = (uSum - u + 1) * (vSum - v + 1);
+            at += (int)points * (rational ? 4 : 3);
+
+            // The fit tolerance stands between the points and the lists.
+            lists = at + 1;
+            return lists < record.Count;
         }
     }
 }
