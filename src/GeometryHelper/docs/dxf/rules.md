@@ -237,6 +237,16 @@ it where it is dynamic, and are static otherwise; and a drawing older than R2010
 alone, as before. Within `db.Insert` the drawing's blocks are merged first, so it brings nothing more. Copied one by one,
 4 000 INSERTs of GH_PANEL of which 2 000 are set take about 0.6 seconds under .NET 10 and 1.1 under .NET Framework 4.8.
 
+An associative array copied into another drawing, by `WblockCloneObjects`, `db.Insert` or `db.BindXref`, stays one, as
+AutoCAD 2021's copies of it do: its action (ACDBASSOCACTION) comes with its body, parameters and dependencies, and the actions of items changed one by one, is listed
+in the associative network of the block the INSERT is copied into (one is made where the block has none), and the INSERT
+and the blocks of the array list the dependencies as reactors. A rectangular array of 3 rows by 4 columns so copied takes
+5 columns in AutoCAD's `ARRAYEDIT`. A path array copied with its path follows the copy of the path; copied alone, it
+keeps the curve it had in its parameter and stands as it did. A path array holds its items and its path in the drawing's
+own coordinates, so one that `db.Insert` moves, turns or scales comes without the tie, said in `CopyWarnings`; rectangular
+and polar arrays keep theirs under any of these. A drawing of R12 takes plain INSERTs, and says so. Within one drawing no
+association is copied: a copy of an array's INSERT places the same block and is a plain INSERT.
+
 What a copy by `Clone()` and `AppendEntity` leaves behind: a copy of an associative HATCH, in its own drawing or another,
 leaves its boundary objects, each path counting the pointers it keeps (97 of 0 where it keeps none), and is no longer
 associative (71 of 0), as AutoCAD's COPY leaves it; a LEADER appended to another drawing points to nothing (`AnnoType`

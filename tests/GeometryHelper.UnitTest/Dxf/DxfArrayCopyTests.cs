@@ -1,0 +1,484 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using GeometryHelper.Dxf;
+using GeometryHelper.Geometry;
+using Xunit;
+
+namespace GeometryHelper.UnitTest.Dxf
+{
+    /// <summary>
+    /// An associative array goes with its association when its INSERT is copied into another drawing, as AutoCAD 2021's
+    /// Insert, WblockCloneObjects and BindXrefs bring it (measured in accoreconsole on a rectangular, a polar and a path
+    /// array): the action, its body, its parameters and dependencies, listed in the network of the block it is copied into.
+    /// The drawing built here holds the records the copy goes by, not the whole of an array of AutoCAD's.
+    /// </summary>
+    public class DxfArrayCopyTests
+    {
+        private sealed class Record
+        {
+            internal string Type;
+            internal readonly List<KeyValuePair<int, string>> Groups = new List<KeyValuePair<int, string>>();
+
+            internal string Handle => Value(5) ?? Value(105);
+
+            // The 330 outside the braces of the reactors.
+            internal string Owner
+            {
+                get
+                {
+                    bool braced = false;
+
+                    foreach (KeyValuePair<int, string> group in Groups)
+                    {
+                        if (group.Key == 102)
+                        {
+                            braced = group.Value != "}";
+                        }
+                        else if (group.Key == 330 && !braced)
+                        {
+                            return group.Value;
+                        }
+                    }
+
+                    return null;
+                }
+            }
+
+            internal string Value(int code) => Groups.FirstOrDefault(g => g.Key == code).Value;
+
+            internal List<string> Values(int code) => Groups.Where(g => g.Key == code).Select(g => g.Value).ToList();
+
+            // The groups after a subclass marker.
+            internal List<KeyValuePair<int, string>> After(string subclass) =>
+                Groups.SkipWhile(g => g.Key != 100 || g.Value != subclass).Skip(1).ToList();
+        }
+
+        private static List<Record> Records(DxfDatabase db)
+        {
+            string[] lines = db.ToText().Replace("\r", string.Empty).Split('\n');
+            var records = new List<Record>();
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                int code = int.Parse(lines[i].Trim(), CultureInfo.InvariantCulture);
+                string value = lines[i + 1].Trim();
+
+                if (code == 0)
+                {
+                    records.Add(new Record { Type = value });
+                }
+                else
+                {
+                    records[records.Count - 1].Groups.Add(new KeyValuePair<int, string>(code, value));
+                }
+            }
+
+            return records;
+        }
+
+        private static Record ByHandle(List<Record> records, string handle) => records.Single(r => r.Handle == handle);
+
+        private static string Pairs(params object[] codesAndValues)
+        {
+            var text = new System.Text.StringBuilder();
+
+            for (int i = 0; i < codesAndValues.Length; i += 2)
+            {
+                text.Append("  ").Append(codesAndValues[i]).Append('\n').Append(codesAndValues[i + 1]).Append('\n');
+            }
+
+            return text.ToString();
+        }
+
+        // Puts groups into a record of the text, after its handle.
+        private static string Into(string text, string handle, string groups)
+        {
+            string at = "\n  5\n" + handle + "\n";
+            int i = text.IndexOf(at, StringComparison.Ordinal);
+            Assert.True(i >= 0, "No record " + handle);
+            return text.Insert(i + at.Length, groups);
+        }
+
+        private static string Reactor(string handle) => Pairs(102, "{ACAD_REACTORS", 330, handle, 102, "}");
+
+        private static string Dependency(string handle, string action, string on, int index, string order) =>
+            Pairs(
+                0,
+                "ACDBASSOCDEPENDENCY",
+                5,
+                handle,
+                330,
+                action,
+                100,
+                "AcDbAssocDependency",
+                90,
+                2,
+                90,
+                0,
+                290,
+                1,
+                290,
+                1,
+                290,
+                1,
+                290,
+                1,
+                90,
+                order,
+                330,
+                on,
+                290,
+                0,
+                330,
+                0,
+                330,
+                0,
+                360,
+                0,
+                90,
+                index
+            );
+
+        /// <summary>
+        /// A drawing with a line in the block *U, two INSERTs of it in a second *U block, the INSERT of that block at (0, 0)
+        /// as an associative array, and a line (0, 0) to (60, 0) that is the path of a path array.
+        /// </summary>
+        private static DxfDatabase Array(bool path, string version = "AC1032", bool changedItem = false)
+        {
+            var db = new DxfDatabase(version);
+            var source = new DxfBlockTableRecord { Name = "*U" };
+            db.BlockTable.Add(source);
+            source.AppendEntity(new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(1, 0, 0)));
+            var items = new DxfBlockTableRecord { Name = "*U" };
+            db.BlockTable.Add(items);
+            var first = new DxfBlockReference(new GeoPoint3(0, 0, 0), source);
+            var second = new DxfBlockReference(new GeoPoint3(30, 0, 0), source);
+            items.AppendEntity(first);
+            items.AppendEntity(second);
+            var array = new DxfBlockReference(new GeoPoint3(0, 0, 0), items);
+            db.ModelSpace.AppendEntity(array);
+            var curve = new DxfLine(new GeoPoint3(0, 0, 0), new GeoPoint3(60, 0, 0));
+            db.ModelSpace.AppendEntity(curve);
+
+            string text = db.ToText().Replace("\r", string.Empty);
+            string space = db.ModelSpace.Handle;
+            string named = db.NamedObjectsDictionary.Handle;
+            bool later = version != "AC1024" && version != "AC1015";
+            const string Xdictionary = "A001";
+            const string Holder = "A002";
+            const string Network = "A003";
+            const string TopHolder = "A004";
+            const string Top = "A005";
+            const string Action = "A010";
+            const string Body = "A011";
+            const string OnItems = "A012";
+            const string OnSource = "A013";
+            const string OnInsert = "A014";
+            const string OnPath = "A015";
+            const string Edge = "A016";
+
+            text = Into(text, space, Pairs(102, "{ACAD_XDICTIONARY", 360, Xdictionary, 102, "}"));
+            text = Into(text, items.Handle, Reactor(OnItems));
+            text = Into(text, source.Handle, Reactor(OnSource));
+            text = Into(text, array.Handle, Reactor(OnInsert));
+
+            if (path)
+            {
+                text = Into(text, curve.Handle, Reactor(OnPath));
+            }
+
+            string Held(string handle, string owner, string entry, int code, string held) =>
+                Pairs(0, "DICTIONARY", 5, handle, 330, owner, 100, "AcDbDictionary", 281, 1, 3, entry, code, held);
+
+            string Listing(string handle, string owner, string parent, int index, int code, string listed) =>
+                Pairs(0, "ACDBASSOCNETWORK", 5, handle, 330, owner, 100, "AcDbAssocAction", 90, later ? 2 : 1, 90, 0)
+                + Pairs(330, parent, 360, 0, 90, index)
+                + string.Concat(Enumerable.Repeat(Pairs(90, 0), later ? 6 : 2))
+                + Pairs(100, "AcDbAssocNetwork", 90, 0, 90, 1, 90, 1, code, listed, 90, 0);
+
+            var dependencies = new List<string> { OnItems, OnSource, OnInsert };
+
+            if (path)
+            {
+                dependencies.Add(OnPath);
+            }
+
+            string objects =
+                Held(Xdictionary, space, "ACAD_ASSOCNETWORK", 360, Holder)
+                + Held(Holder, Xdictionary, "ACAD_ASSOCNETWORK", 350, Network)
+                + Listing(Network, Holder, Top, 1, 360, Action)
+                + Held(TopHolder, named, "ACAD_ASSOCNETWORK", 350, Top)
+                + Listing(Top, TopHolder, "0", 0, 330, Network)
+                + Pairs(0, "ACDBASSOCACTION", 5, Action, 330, Network, 100, "AcDbAssocAction", 90, later ? 2 : 1)
+                + Pairs(90, 0, 330, Network, 360, Body, 90, 1, 90, dependencies.Count, 90, dependencies.Count)
+                + string.Concat(dependencies.Select(d => Pairs(360, d)))
+                + (path ? Pairs(90, 0, 90, 1, 360, Edge, 90, 0, 90, 0) : Pairs(90, 0, 90, 0, 90, 0, 90, 0))
+                + Pairs(0, "ACDBASSOCARRAYACTIONBODY", 5, Body, 330, Action, 100, "AcDbAssocActionBody", 90, 2)
+                + Pairs(100, "AcDbAssocArrayActionBody", 90, 1)
+                + Pairs(1, path ? "AcDbAssocArrayPathParameters" : "AcDbAssocArrayRectangularParameters")
+                + Pairs(90, 0, 330, first.Handle, 330, second.Handle)
+                + Dependency(OnItems, Action, items.Handle, 1, "0")
+                + Dependency(OnSource, Action, source.Handle, 2, "0")
+                + Dependency(OnInsert, Action, array.Handle, 3, "-2147483648");
+
+            if (path)
+            {
+                objects +=
+                    Dependency(OnPath, Action, curve.Handle, 4, "0")
+                    + Pairs(0, "ACDBASSOCEDGEACTIONPARAM", 5, Edge, 330, Action, 100, "AcDbAssocActionParam", 90, 1)
+                    + Pairs(90, 0, 1, "RowProfile", 100, "AcDbAssocSingleDependencyActionParam", 90, 0, 330, OnPath)
+                    + Pairs(100, "AcDbAssocEdgeActionParam", 90, 0, 330, 0, 290, 1, 90, 23)
+                    + Pairs(10, "0.0", 20, "0.0", 30, "0.0", 10, "60.0", 20, "0.0", 30, "0.0");
+            }
+
+            if (changedItem)
+            {
+                // The second item changed by itself, as ARRAYEDIT's Replace leaves it: an action of its own, listed by the
+                // network, whose body the item of the array's body points to.
+                const string Change = "A020";
+                const string Changes = "A021";
+                const string Changed = "A022";
+                objects = objects.Replace(
+                    Pairs(330, first.Handle, 330, second.Handle),
+                    Pairs(330, first.Handle, 330, second.Handle, 330, Changes)
+                );
+                objects = objects.Replace(
+                    Listing(Network, Holder, Top, 1, 360, Action),
+                    Listing(Network, Holder, Top, 1, 360, Action)
+                        .Replace(
+                            Pairs(90, 0, 90, 1, 90, 1, 360, Action),
+                            Pairs(90, 0, 90, 2, 90, 2, 360, Action, 360, Change)
+                        )
+                );
+                objects +=
+                    Pairs(0, "ACDBASSOCACTION", 5, Change, 330, Network, 100, "AcDbAssocAction", 90, later ? 2 : 1)
+                    + Pairs(90, 0, 330, Network, 360, Changes, 90, 2, 90, 1, 90, 1, 360, Changed, 90, 0, 90, 0)
+                    + Pairs(0, "ACDBASSOCARRAYMODIFYACTIONBODY", 5, Changes, 330, Change)
+                    + Pairs(100, "AcDbAssocActionBody", 90, 2, 100, "AcDbAssocArrayActionBody", 90, 1)
+                    + Pairs(1, "AcDbAssocArrayModifyParameters", 90, 0, 330, second.Handle, 330, Changes)
+                    + Dependency(Changed, Change, items.Handle, 1, "0");
+                text = Into(text, items.Handle, Reactor(Changed));
+            }
+
+            // The named object dictionary is the first object; the entry of the top network goes into it.
+            int root = text.IndexOf("\n  5\n" + named + "\n", StringComparison.Ordinal);
+            int next = text.IndexOf("\n  0\n", root, StringComparison.Ordinal);
+            text = text.Insert(next + 1, objects);
+            text = text.Insert(next + 1, Pairs(3, "ACAD_ASSOCNETWORK", 350, TopHolder));
+            return DxfDatabase.Parse(text);
+        }
+
+        private static DxfBlockReference ArrayOf(DxfBlockTableRecord block) =>
+            block.OfType<DxfBlockReference>().Single();
+
+        // Checks that the INSERT is an array tied in the network of the block that holds it, and gives the action.
+        private static Record AssertTied(DxfDatabase db, DxfBlockReference insert, bool path = false)
+        {
+            List<Record> records = Records(db);
+            Record written = ByHandle(records, insert.Handle);
+            string reactor = Assert.Single(insert.GetPersistentReactorIds());
+            Record dependency = ByHandle(records, reactor);
+            Assert.Equal("ACDBASSOCDEPENDENCY", dependency.Type);
+            Assert.Equal(insert.Handle, dependency.After("AcDbAssocDependency").First(g => g.Key == 330).Value);
+
+            Record action = ByHandle(records, dependency.Owner);
+            Assert.Equal("ACDBASSOCACTION", action.Type);
+            List<KeyValuePair<int, string>> groups = action.After("AcDbAssocAction");
+            Record network = ByHandle(records, groups[2].Value);
+            Assert.Contains(
+                action.Handle,
+                network.After("AcDbAssocNetwork").Where(g => g.Key == 360).Select(g => g.Value)
+            );
+
+            // The network is the one of the block that holds the INSERT, listed by the network of the named objects.
+            Record holder = ByHandle(records, network.Owner);
+            Record extension = ByHandle(records, holder.Owner);
+            Assert.Equal(written.Owner, extension.Owner);
+            Record top = ByHandle(records, network.After("AcDbAssocAction")[2].Value);
+            Assert.Contains(
+                network.Handle,
+                top.After("AcDbAssocNetwork").Where(g => g.Key == 330).Select(g => g.Value)
+            );
+
+            // Each dependency listed is on something that lists it, the count beside them the count of them.
+            int count = int.Parse(groups[6].Value, CultureInfo.InvariantCulture);
+            Assert.Equal(path ? 4 : 3, count);
+
+            for (int i = 0; i < count; i++)
+            {
+                Record listed = ByHandle(records, groups[7 + i].Value);
+                string on = listed.After("AcDbAssocDependency").First(g => g.Key == 330).Value;
+                Assert.Contains(listed.Handle, ByHandle(records, on).Values(330));
+                Assert.Equal(action.Handle, listed.Owner);
+            }
+
+            // The items of the body name the INSERTs of the array's own block.
+            Record body = ByHandle(records, groups[3].Value);
+            Assert.Equal(
+                db.BlockTable[insert.Name].Select(e => e.Handle),
+                body.After("AcDbAssocArrayActionBody").Where(g => g.Key == 330).Select(g => g.Value)
+            );
+            return action;
+        }
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1024")]
+        public void AnArrayCopiedIntoAnotherDrawing_ComesWithItsAssociation(string version)
+        {
+            DxfDatabase source = Array(false, version);
+            var target = new DxfDatabase(version);
+
+            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
+
+            AssertTied(target, ArrayOf(target.ModelSpace));
+        }
+
+        [Fact]
+        public void APathArrayCopiedWithItsPath_FollowsTheCopyOfThePath()
+        {
+            DxfDatabase source = Array(true);
+            var target = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(source.ModelSpace.ToList(), target.ModelSpace);
+
+            AssertTied(target, ArrayOf(target.ModelSpace), true);
+            Assert.Single(target.ModelSpace.OfType<DxfLine>().Single().GetPersistentReactorIds());
+        }
+
+        [Fact]
+        public void APathArrayCopiedWithoutItsPath_KeepsItsArrayAndNamesNoPath()
+        {
+            DxfDatabase source = Array(true);
+            var target = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
+
+            Record action = AssertTied(target, ArrayOf(target.ModelSpace));
+            Record edge = Records(target).Single(r => r.Type == "ACDBASSOCEDGEACTIONPARAM");
+            Assert.Equal(action.Handle, edge.Owner);
+            Assert.Equal("0", edge.After("AcDbAssocSingleDependencyActionParam").First(g => g.Key == 330).Value);
+        }
+
+        [Fact]
+        public void ADrawingInserted_BringsItsArraysAssociation()
+        {
+            var target = new DxfDatabase("AC1032");
+
+            target.Insert(GeoTransform3.Translation(new GeoVector3(100, 0, 0)), Array(false), true);
+
+            AssertTied(target, ArrayOf(target.ModelSpace));
+            Assert.Empty(target.CopyWarnings);
+        }
+
+        [Fact]
+        public void ADrawingMadeABlock_HasTheArrayInTheNetworkOfThatBlock()
+        {
+            var target = new DxfDatabase("AC1032");
+
+            DxfBlockTableRecord block = target.Insert("BLK", Array(false), true);
+
+            AssertTied(target, ArrayOf(block));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void ABoundExternalReference_HasItsArrayTied(bool insertBind)
+        {
+            var target = new DxfDatabase("AC1032");
+            DxfBlockTableRecord x = target.AttachXref("x.dxf", "x");
+            target.ModelSpace.AppendEntity(new DxfBlockReference(GeoPoint3.Origin, x));
+
+            target.BindXref(x, Array(false), insertBind);
+
+            AssertTied(target, ArrayOf(x));
+        }
+
+        [Fact]
+        public void TwoArraysCopiedOneAfterTheOther_AreListedByOneNetwork()
+        {
+            DxfDatabase source = Array(false);
+            var target = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
+            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
+
+            List<Record> records = Records(target);
+            Assert.Equal(2, records.Count(r => r.Type == "ACDBASSOCNETWORK"));
+            Record space = records.Single(r =>
+                r.Type == "ACDBASSOCNETWORK" && r.After("AcDbAssocNetwork").Any(g => g.Key == 360)
+            );
+            List<KeyValuePair<int, string>> list = space.After("AcDbAssocNetwork");
+            Assert.Equal(new[] { "0", "2", "2" }, list.Take(3).Select(g => g.Value));
+            Assert.Equal(
+                new[] { "1", "2" },
+                list.Where(g => g.Key == 360).Select(g => ByHandle(records, g.Value).After("AcDbAssocAction")[4].Value)
+            );
+        }
+
+        [Fact]
+        public void APathArrayInsertedMoved_ComesWithoutItsTieAndIsSaidSo()
+        {
+            var target = new DxfDatabase("AC1032");
+
+            target.Insert(GeoTransform3.Translation(new GeoVector3(100, 0, 0)), Array(true), true);
+
+            Assert.Empty(ArrayOf(target.ModelSpace).GetPersistentReactorIds());
+            Assert.DoesNotContain(Records(target), r => r.Type.StartsWith("ACDBASSOC", StringComparison.Ordinal));
+            Assert.Equal(
+                new[] { "Associative path arrays inserted moved are no longer associative: 1." },
+                target.CopyWarnings
+            );
+        }
+
+        [Fact]
+        public void APathArrayInsertedWhereItStands_KeepsItsTie()
+        {
+            var target = new DxfDatabase("AC1032");
+
+            target.Insert(GeoTransform3.Identity, Array(true), true);
+
+            AssertTied(target, ArrayOf(target.ModelSpace), true);
+        }
+
+        [Fact]
+        public void AnArrayOfR2018CopiedIntoR2010_IsWrittenInTheLayoutOfR2010()
+        {
+            var target = new DxfDatabase("AC1024");
+
+            DxfDatabase source = Array(false);
+            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
+
+            Record action = AssertTied(target, ArrayOf(target.ModelSpace));
+            Assert.Equal("1", action.After("AcDbAssocAction")[0].Value);
+        }
+
+        [Fact]
+        public void AnItemChangedByItself_ComesWithTheActionOfItsChange()
+        {
+            DxfDatabase source = Array(false, changedItem: true);
+            var target = new DxfDatabase("AC1032");
+
+            source.WblockCloneObjects(new[] { ArrayOf(source.ModelSpace) }, target.ModelSpace);
+
+            List<Record> records = Records(target);
+            Record changes = records.Single(r => r.Type == "ACDBASSOCARRAYMODIFYACTIONBODY");
+            Record change = ByHandle(records, changes.Owner);
+            Assert.Equal("ACDBASSOCACTION", change.Type);
+            Record body = records.Single(r => r.Type == "ACDBASSOCARRAYACTIONBODY");
+            Assert.Contains(changes.Handle, body.Values(330));
+            Record network = ByHandle(records, change.After("AcDbAssocAction")[2].Value);
+            List<KeyValuePair<int, string>> list = network.After("AcDbAssocNetwork");
+            Assert.Equal(new[] { "0", "2", "2" }, list.Take(3).Select(g => g.Value));
+            Assert.Contains(change.Handle, list.Where(g => g.Key == 360).Select(g => g.Value));
+            string dependency = change.After("AcDbAssocAction")[7].Value;
+            Assert.Contains(
+                dependency,
+                ByHandle(records, target.BlockTable[ArrayOf(target.ModelSpace).Name].Handle).Values(330)
+            );
+        }
+    }
+}

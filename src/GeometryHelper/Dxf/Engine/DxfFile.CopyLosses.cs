@@ -32,6 +32,11 @@ namespace GeometryHelper.Dxf
             /// </summary>
             internal bool LeavesGiven { get; set; }
 
+            private int _movedPathArrays;
+
+            /// <summary>Counts an associative path array that was moved as it was inserted, and left without its tie.</summary>
+            internal void MovedPathArray() => _movedPathArrays++;
+
             /// <summary>Counts a body left behind.</summary>
             internal void Body(string type, bool hasData)
             {
@@ -67,6 +72,15 @@ namespace GeometryHelper.Dxf
                 {
                     said.Add(
                         "Left out of the copy, having no ACIS data to give " + version + ": " + Counted(_empty) + "."
+                    );
+                }
+
+                if (_movedPathArrays > 0)
+                {
+                    said.Add(
+                        "Associative path arrays inserted moved are no longer associative: "
+                            + _movedPathArrays.ToString(CultureInfo.InvariantCulture)
+                            + "."
                     );
                 }
 
