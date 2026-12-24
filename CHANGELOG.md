@@ -6,6 +6,24 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A DWG of AutoCAD 2000 opens with its true colours, colour books, gradients and MTEXT backgrounds, as AutoCAD 2021 opens it from the round-trip data: it showed the nearest colour of the index, solid fills and no mask. A colour whose index an older program changed since is not given back. Saved as a DWG of R2000, a drawing of any version keeps them as that data again; a DXF of R2000 keeps a gradient as data, where AutoCAD threw the file away.
+
+**FIXED.** A drawing with a gradient of true colours saved as R2000 leaves the HATCH in the index of the first colour: a `SetGradientColors` gradient left it `ByLayer`.
+
+**FIXED.** A colour of a gradient AutoCAD writes with a 63 beside it is read as the true colour it is, not as the nearest of the index.
+
+**CHANGED.** `ColorIndex` set on an entity or a layer that has a true colour or a colour of a book replaces it, as AutoCAD's does: `line.ColorIndex = 3` makes a line of the colour 200,30,90 green, in a drawing of any version. The true colour was left beside the index and still shown.
+
+**FIXED.** A true colour set with no index beside it is saved as R2000 with the nearest index, as AutoCAD saves it: FF8000 is 30. Programs older than AutoCAD 2004 showed the colour of the layer.
+
+**FIXED.** A drawing with a multiline style of true colours is opened by AutoCAD 2021 when it is saved as a DXF of R2000: the 420 of the MLINESTYLE stayed in it, and AutoCAD threw the drawing away ("Premature end of object").
+
+**FIXED.** A drawing AutoCAD saved as R2000 with annotative objects can be inserted into another or bound to it: the layer AutoCAD makes for them (`0 @ 1`) was copied with extended data that stands for an extension dictionary not copied, and AutoCAD 2021 refused the whole drawing (ErrorStatus 53), DXF and DWG of every version. The layer is a plain one now.
+
+**FIXED.** A DWG of R2000 with a multiline attribute in it keeps its true colours and gradients saved as a DXF of R2000: the attribute is written in the form of R2000, and the whole drawing lost them on the way.
+
+**FIXED.** A 3DSOLID of R2010 or before whose data are a head with no body, or a pointer to a data store it has none of, is left out of a DXF saved in its own version too: AutoCAD 2021 throws the file away.
+
 **FIXED.** A constraint of a dynamic block no longer refuses a value where a side grows past the points held on it, or where two lines held in one line each go their own way, as in AutoCAD 2021's sample blocks Hex Head Bolt and WF Beam; fillets between a web and a flange keep their radius and move their centres, where the radius changed with nothing said. Of AutoCAD's own samples 578 of 663 values are set as AutoCAD sets them again, where 574 were.
 
 **FIXED.** A dynamic block whose geometry stands far from its base point is solved about its own middle: features of 0.05 at (18 867, 35 248) were refused, and at (35 000, 17 500) corners came out 2E-5 off. A folding door of a real drawing now takes its flips; its width and thickness are still refused, as AutoCAD 2021 shares those changes out by a rule the library does not know. A line moved by 0.02 after it was constrained is refused at 35 000 as at the base point, where it was moved back with nothing said.

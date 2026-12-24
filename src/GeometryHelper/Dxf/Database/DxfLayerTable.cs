@@ -340,7 +340,8 @@ namespace GeometryHelper.Dxf
         /// Gets or sets the colour of the layer (group 62), as AutoCAD's <c>Color</c> by its index: 1 to 255, whether the layer
         /// is on or off; 7 where the record gives none or one outside that.
         /// </summary>
-        /// <value>Set, from 1 to 255; the layer stays on or off as it was.</value>
+        /// <value>Set, from 1 to 255: the colour of the layer from then on, a true colour (420) and the name of its book (430)
+        /// taken out; the layer stays on or off as it was.</value>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the colour set is not from 1 to 255.</exception>
         public int ColorIndex
         {
@@ -357,7 +358,7 @@ namespace GeometryHelper.Dxf
             }
             set
             {
-                if (Item != null && value == ColorIndex)
+                if (Item != null && value == ColorIndex && !TrueColor.HasValue)
                 {
                     return;
                 }
@@ -371,14 +372,20 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                if (Item == null)
-                {
-                    _colour = value;
-                }
-                else if (value != ColorIndex)
-                {
-                    Set(62, (IsOff ? -value : value).ToString(CultureInfo.InvariantCulture));
-                }
+                SetIndex(value);
+                TrueColor = null;
+            }
+        }
+
+        private void SetIndex(int value)
+        {
+            if (Item == null)
+            {
+                _colour = value;
+            }
+            else if (value != ColorIndex)
+            {
+                Set(62, (IsOff ? -value : value).ToString(CultureInfo.InvariantCulture));
             }
         }
 
@@ -431,7 +438,7 @@ namespace GeometryHelper.Dxf
                     Set(430, value.IsByColor ? value.ColorName : null);
                 }
 
-                ColorIndex = value.ColorIndex;
+                SetIndex(value.ColorIndex);
             }
         }
 
@@ -478,7 +485,7 @@ namespace GeometryHelper.Dxf
                 }
                 else if (value != TrueColor)
                 {
-                    Since(1018, "true colours", "R2004 (AC1018)", value.HasValue);
+                    Since(1018, "true colours", "R2004 (AC1018)", value.HasValue && !Item.File.TakesTrueColours);
                     Set(420, value?.ToString(CultureInfo.InvariantCulture));
                     Set(430, null);
                 }
@@ -1214,7 +1221,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (_trueColour.HasValue && !file.Supports(1018))
+            if (_trueColour.HasValue && !file.TakesTrueColours)
             {
                 throw new ArgumentException(
                     "A DXF of version "

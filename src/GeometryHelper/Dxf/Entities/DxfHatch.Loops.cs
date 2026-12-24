@@ -950,7 +950,8 @@ namespace GeometryHelper.Dxf
                 record.SetPart(Kind.Paths, JoinLoops(loops));
             }
 
-            if (!file.Supports(1018) && record.Part(Kind.Gradient) != null)
+            // A copy of a gradient of another drawing of R2000 stays, as its true colours do: a save keeps it as data.
+            if (!file.TakesTrueColours && !file.BothR2000(Item.File) && record.Part(Kind.Gradient) != null)
             {
                 record.SetPart(Kind.Gradient, null);
                 changed = true;

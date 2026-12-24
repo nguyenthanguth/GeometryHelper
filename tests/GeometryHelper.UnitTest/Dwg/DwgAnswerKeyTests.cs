@@ -150,9 +150,9 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Theory]
-        [InlineData("hatch_AC1015", false)]
-        [InlineData("hatch_AC1032", true)]
-        public void TheHatches_AreRead_WithEveryKindOfBoundaryPath(string drawing, bool gradients)
+        [InlineData("hatch_AC1015")]
+        [InlineData("hatch_AC1032")]
+        public void TheHatches_AreRead_WithEveryKindOfBoundaryPath(string drawing)
         {
             DxfDatabase database = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg(drawing), false));
             List<DxfHatch> hatches = database.ModelSpace.OfType<DxfHatch>().ToList();
@@ -168,8 +168,10 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.True(hatches[5].Associative);
             Assert.Equal(5.0, hatches[6].Elevation, 9);
 
-            // R2000 has no gradient: AutoCAD saves the gradient as a solid fill.
-            Assert.Equal(gradients, hatches[3].IsGradient);
+            // R2000 has no gradient: AutoCAD saves it as a solid fill and data, and gives it back on opening the drawing.
+            Assert.Equal(new[] { 3 }, Enumerable.Range(0, 7).Where(i => hatches[i].IsGradient));
+            Assert.Equal("CYLINDER", hatches[3].GradientName);
+            Assert.Equal(new[] { 13114910, 1321180 }, hatches[3].GetGradientColors().Select(c => c.Color.ColorValue));
         }
 
         [Theory]
