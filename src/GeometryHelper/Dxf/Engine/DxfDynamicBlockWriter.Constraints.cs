@@ -5,11 +5,9 @@ using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
-    /// <summary>
-    /// Writes the constraint parameters and geometric constraints of a dynamic block, as AutoCAD 2021's BCPARAMETER and
-    /// GEOMCONSTRAINT wrote them: the block's associative network and constraint group (<see cref="DxfConstraintSheet"/>), a
-    /// parameter's node in the evaluation graph with its grips, and the node that stands for the network there.
-    /// </summary>
+    // Writes the constraint parameters and geometric constraints of a dynamic block, as AutoCAD 2021's BCPARAMETER and
+    // GEOMCONSTRAINT wrote them: the block's associative network and constraint group (DxfConstraintSheet), a
+    // parameter's node in the evaluation graph with its grips, and the node that stands for the network there.
     internal static partial class DxfDynamicBlockWriter
     {
         // The version of the object of a constraint parameter's node, its grip and the network's proxy (98 and 99).
@@ -202,7 +200,9 @@ namespace GeometryHelper.Dxf
                 start,
                 end,
                 labelOffset,
-                valueSet
+                valueSet,
+                grips,
+                DxfBlockConstraints.Written(distance)
             );
         }
 
@@ -630,19 +630,8 @@ namespace GeometryHelper.Dxf
         private sealed partial class Graph
         {
             /// <summary>The names of the elements of a block's graph, read without changing the drawing; none where it has no graph.</summary>
-            internal static HashSet<string> ElementNames(DxfBlockTableRecord block)
-            {
-                DxfItem item = DxfDynamicProperties.Entry(block.ExtensionDictionary, "ACAD_ENHANCEDBLOCK")?.Item;
-
-                if (item == null || item.Type != "ACAD_EVALUATION_GRAPH")
-                {
-                    return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                }
-
-                var graph = new Graph(block.File, item);
-                graph.Read();
-                return graph._names;
-            }
+            internal static HashSet<string> ElementNames(DxfBlockTableRecord block) =>
+                Existing(block)?._names ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
     }
 }

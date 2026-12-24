@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using GeometryHelper.Export;
 
 namespace GeometryHelper.Dxf
 {
@@ -180,6 +181,78 @@ namespace GeometryHelper.Dxf
 
         /// <summary>Whether the column's parameter is a constraint parameter.</summary>
         internal bool IsConstraint { get; private set; }
+
+        /// <summary>
+        /// Makes the column of the distance of a constraint parameter, its connection UpdatedDistance as AutoCAD writes it: each
+        /// row gives the distance, above the point tolerance and of the parameter's value set where it has one. Its
+        /// <see cref="Kind"/> reads <see cref="DxfBlockPropertiesTableColumnKind.Other"/>.
+        /// </summary>
+        /// <param name="parameter">One of <see cref="DxfBlockTableRecord.ConstraintParameters"/>.</param>
+        /// <returns>The column.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
+        public static DxfBlockPropertiesTableColumn Distance(DxfBlockConstraintParameter parameter)
+        {
+            if (parameter == null)
+            {
+                throw new ArgumentNullException(nameof(parameter));
+            }
+
+            return new DxfBlockPropertiesTableColumn(
+                parameter.Block,
+                parameter.Node,
+                parameter.Handle,
+                parameter.Name,
+                "UpdatedDistance",
+                parameter.ValueSet,
+                false,
+                null
+            )
+            {
+                IsConstraint = true,
+            };
+        }
+
+        /// <summary>
+        /// Makes the column of a user parameter, its connection UserVariable as AutoCAD writes it: each row gives a number in the
+        /// block's units, or a text.
+        /// </summary>
+        /// <param name="parameter">One of <see cref="DxfBlockTableRecord.UserParameters"/>, not of an angle.</param>
+        /// <returns>The column.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the parameter is worked out from an expression, holds an angle, or has
+        /// no node in the block's evaluation graph.</exception>
+        public static DxfBlockPropertiesTableColumn UserParameter(DxfBlockUserParameter parameter)
+        {
+            if (parameter == null)
+            {
+                throw new ArgumentNullException(nameof(parameter));
+            }
+
+            Guard.Argument(
+                parameter.NodeHandle != null && parameter.Type != DxfUserParameterType.Angle,
+                nameof(parameter),
+                "A column is of a user parameter of the block's graph, of no angle: the library was not shown a table of one."
+            );
+            Guard.Argument(
+                parameter.Expression.Length == 0 || Numbers.TryRead(parameter.Expression, out _),
+                nameof(parameter),
+                "A row does not set a parameter that an expression works out."
+            );
+
+            return new DxfBlockPropertiesTableColumn(
+                parameter.Block,
+                parameter.Node,
+                parameter.NodeHandle,
+                parameter.Name,
+                "UserVariable",
+                null,
+                false,
+                null
+            )
+            {
+                IsText = parameter.Type == DxfUserParameterType.Text,
+            };
+        }
 
         /// <summary>
         /// Makes the column of the distance of a linear parameter, its connection UpdatedDistance as AutoCAD writes it: each row

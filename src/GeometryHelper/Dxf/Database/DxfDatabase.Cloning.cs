@@ -74,6 +74,11 @@ namespace GeometryHelper.Dxf
         /// brought as any other.
         /// </para>
         /// <para>
+        /// An associative array copied into another drawing comes with its association, listed in the network of the block its
+        /// INSERT is copied into, as AutoCAD 2021 keeps it; a path array copied without its path keeps its items. Within one
+        /// drawing the copy is a plain INSERT.
+        /// </para>
+        /// <para>
         /// A rectangle of four LINEs with a HATCH that follows them, copied together into another drawing, comes out as four
         /// LINEs and a HATCH that follows those four, each LINE listing the HATCH among its reactors.
         /// </para>
@@ -451,6 +456,7 @@ namespace GeometryHelper.Dxf
             }
 
             target.CopyExtensionEntries(File, fromItems, toItems, target.Copies);
+            target.CopyArrays(File, fromItems, toItems);
             TieCopiedDimensions(entities, copies, copyOf);
 
             if (groups)

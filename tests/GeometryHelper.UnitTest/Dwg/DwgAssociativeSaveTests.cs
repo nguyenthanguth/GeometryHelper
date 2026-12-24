@@ -23,6 +23,8 @@ namespace GeometryHelper.UnitTest.Dwg
             "ACDBASSOCNETWORK|AcDbAssocNetwork",
             "ACDBASSOCACTION|AcDbAssocAction",
             "ACDBASSOCEDGEACTIONPARAM|AcDbAssocEdgeActionParam",
+            "ACDBASSOCARRAYACTIONBODY|AcDbAssocArrayActionBody",
+            "ACDBASSOCARRAYMODIFYACTIONBODY|AcDbAssocArrayModifyActionBody",
             "ACDBASSOCVARIABLE|AcDbAssocVariable",
             "ACDBASSOCGEOMDEPENDENCY|AcDbAssocGeomDependency",
             "ACDBASSOCPERSSUBENTMANAGER|AcDbAssocPersSubentManager",
@@ -143,6 +145,61 @@ namespace GeometryHelper.UnitTest.Dwg
                 back.Where(g => g.StartsWith("40=", StringComparison.Ordinal))
             );
         }
+
+        // ---- the items of an array changed one by one ----
+
+        private const string Turn = "|40=0|40=-1|40=0|40=5|40=1|40=0|40=0|40=7|40=0|40=0|40=1|40=0|40=0|40=0|40=0|40=1";
+        private const string Shift =
+            "|40=1|40=0|40=0|40=1|40=0|40=1|40=0|40=30|40=0|40=0|40=1|40=0|40=0|40=0|40=0|40=1";
+
+        // An item as AutoCAD 2021 writes it: its place, its flags (4 a matrix for the point, 2 a matrix more for an item moved
+        // by itself, 8 the INSERT that draws it, 16 the body of its replacement, 1 erased: no INSERT), then what they say.
+        private static string Item(int column, int flags, string rest) =>
+            "|100=AcDbAssocArrayItem|90=0|90=" + column + "|90=0|90=0|90=" + flags + rest;
+
+        private const string Place = "|11=20|21=15|31=0";
+
+        [Theory]
+        [InlineData("AC1032")]
+        [InlineData("AC1027")]
+        [InlineData("AC1024")]
+        [InlineData("AC1015")]
+        public void TheItemsOfAnArrayChangedOneByOne_AreWrittenAndReadAgain(string version)
+        {
+            string array = null;
+            string change = null;
+            string text = Drawing(root =>
+            {
+                string drawn = "|330=" + root;
+                string replaced = Item(1, 24, Place + drawn + "|330=F002");
+                array =
+                    "100=AcDbAssocArrayActionBody|90=1|1=AcDbAssocArrayRectangularParameters|90=0|90=6|1=AcDbAssocArrayItem"
+                    + Item(0, 8, Place + drawn)
+                    + replaced
+                    + Item(2, 42, Place + Shift + drawn)
+                    + Item(3, 46, Turn + Shift + drawn)
+                    + Item(4, 1, Place)
+                    + Item(5, 12, Turn + drawn)
+                    + Turn;
+                change =
+                    "100=AcDbAssocArrayActionBody|90=1|1=AcDbAssocArrayModifyParameters|90=0|90=1|1=AcDbAssocArrayItem"
+                    + replaced
+                    + Shift
+                    + "|100=AcDbAssocArrayModifyActionBody|90=0|90=1|90=1|90=0|90=0";
+                return Object("ACDBASSOCARRAYACTIONBODY", "F001", root, "100=AcDbAssocActionBody|90=2|" + array)
+                    + Object("ACDBASSOCARRAYMODIFYACTIONBODY", "F002", root, "100=AcDbAssocActionBody|90=2|" + change);
+            });
+
+            byte[] dwg = DwgWriter.ToDwg(text, version, out IDictionary<string, int> leftOut);
+
+            Assert.Empty(leftOut);
+            byte[] back = DwgReader.ToDxf(dwg);
+            Assert.Equal(Expected(array), Body(back, "ACDBASSOCARRAYACTIONBODY"));
+            Assert.Equal(Expected(change), Body(back, "ACDBASSOCARRAYMODIFYACTIONBODY"));
+        }
+
+        private static string[] Body(byte[] dxf, string type) =>
+            Groups(dxf, type).SkipWhile(g => g != "100=AcDbAssocArrayActionBody").ToArray();
 
         // ---- the persistent names beside a trimmed surface ----
 

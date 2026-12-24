@@ -1487,7 +1487,10 @@ namespace GeometryHelper.Dwg
                     ReadAssocActionObject();
                     return true;
                 case "ACDBASSOCARRAYACTIONBODY":
-                    ReadAssocArrayActionBody();
+                    ReadAssocArrayActionBody(false);
+                    return true;
+                case "ACDBASSOCARRAYMODIFYACTIONBODY":
+                    ReadAssocArrayActionBody(true);
                     return true;
                 case "ACDBASSOCVERTEXACTIONPARAM":
                     ReadAssocVertexActionParam();
