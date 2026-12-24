@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** Dynamic blocks whose rotate or scale takes a parameter along are set, as AutoCAD 2021 sets them: a rotate a linear, a point or a flip parameter, a scale a rotation or a point parameter, a move the rotation parameter or the scaled parameter whose base point the rotate or scale works about, and a point parameter together with all its own moves move; and a rotate that takes an array along turns its copies. So are AutoCAD's samples Arrows, Elevation, Callout Bubble and Section Callout. Where the drawing would follow the order of the sets the value is refused by name.
+
+**FIXED.** An angle of a polar or a rotation parameter in steps with no minimum counts them from the block's own angle, as AutoCAD 2021 does: they were counted from nought.
+
+**FIXED.** An attribute definition of a drawing older than R2010 saved as R2007 or later is written with its lock, and as R2010 or later with its version too, and a dimension with its version from R2010: the first `280 0` was missing.
+
 **NEW.** More of the dynamic blocks real drawings hold are set, as AutoCAD 2021 sets them: a stretch reaches LEADERs, old 2D POLYLINEs, WIPEOUTs, ELLIPSEs and HATCHes; a move takes along the parameters, actions, grips and arrays it lists; a stretch takes the base point of another parameter or of the block, the INSERT following the latter; and a flip stands beside an array of a parameter it holds and beside moves along its line. `AddStretchAction` takes leaders, old 2D polylines, wipeouts, ellipses and hatches too. Where AutoCAD's drawing follows the order the values were set in, which the INSERT does not tell, the value is refused by name: the angle of a polar parameter beside a move of what it turns, a move of a HATCH without its boundary beside a stretch of either, a leader and its note taken apart or stretched together, and a flip that is on and mirrors the base point of the block without the stretch that takes it, or the other way about.
 
 **FIXED.** An entity the stretch of a dynamic block lists and names no point of moves whole, as AutoCAD 2021 moves it: it stayed where it was. AutoCAD's Block Editor lists a HATCH so where its boundary alone reaches into the frame, and one of a rectangle whose right side was stretched by 30 kept its pattern 30 behind AutoCAD's.

@@ -323,7 +323,7 @@ action only an attribute locked so, and every one an action holds in AutoCAD's D
 left an unlocked one of the library's move, scale and rotate where it was, and moved one a stretch held in the anonymous
 block but not its ATTRIB, and the library works such a block of another writer out the same way (check D30). Still
 refused, with NotSupportedException and nothing written: a move carrying a parameter other than a linear one, a flip, a
-point or the base point, or its own, or a parameter that chains its actions or that a scale follows; a scale, a rotate or an array holding other parameters, and a stretch holding them otherwise than the
+rotation, a point or the base point, or its own, or a parameter that chains its actions; a scale, a rotate or an array holding other parameters, and a stretch holding them otherwise than the
 [limits](rules.md#what-the-model-does-not-do) say; an attribute definition in a polar
 stretch, a flip or an array; and attribute definitions of one tag that the actions change apart, where the INSERT has an
 ATTRIB of that tag. A block of three linear
@@ -333,6 +333,26 @@ own sets of such a block, each of its five properties alone, all five, two set b
 sets continued (check v22), are the library's: its values, its 44 entities and its 15 ATTRIBs within 2E-12 (check D25b).
 AutoCAD kept the INSERT's history of grip edits when it set a value, and so does the library, adding the value set after
 it (check D26); AutoCAD's sets continued on the library's INSERTs drew the same. The history of a block with a polar parameter is started by the first value set or grip dragged, as AutoCAD 2021 started it (probe GhDy3a): the node's id, the property's name and the value, and for a grip dragged the name GRIPLOC and how far the grip went in that drag, in the block's coordinates (`1071` the grip's node, `300` GRIPLOC, `11` the vector): the pointer's end grip dragged to (0, 50) writes (-100, 50, 0), and dragged on to (10, 0) one record of (-90, 0, 0). A record of the node and the name of the last one is merged into it (the value of a property replaced, the vectors added), as AutoCAD 2021 kept Width 120 alone of 140 and then 120.
+
+A rotate may take along a linear parameter, a point parameter or a flip parameter it lists, and a scale a rotation or a
+point parameter (AutoCAD writes their node ids, 91, and the parameters among what the action moves): the carried
+parameter's own actions work first and the rotate or the scale turns what they made. An arm whose Reach is set to 60 and
+whose Turn is a quarter has its circle at (0, 60), whichever was set first; a point parameter taken along is read and set
+where the turn shows it, so that a Spot at (20, 0) reads (0, 20) after a quarter turn. The plane of a rotation parameter
+a scale takes along grows with the scale, (0, 0, -1.5) at 1.5, as AutoCAD 2021 keeps it, and the copies of an array a
+rotate takes along go the turned way. A move may take along the rotation parameter of a rotate, or the base point of a
+linear parameter a scale follows, and the rotate or the scale then works about where the move took it. A move that moves a
+point parameter together with all the point's own moves move takes the point along: a window's bubble goes with its width
+and is then moved from there. AutoCAD 2021 set the blocks of this kind from its samples and from real drawings the same.
+
+Where AutoCAD's drawing follows the order of the sets, the value is refused by name: a flip set or set back while a
+rotation that turns its reflection line is off the block's own (set the flip first, or set the rotation back), and a
+rotation or a scale off the block's own about a point that another rotation or scale, or a move of a point it takes along,
+has moved. Once AutoCAD or the library has saved an INSERT in which such a move moved the base point of a scale, a later
+set may be refused as if a grip had moved that base point; reset the INSERT in AutoCAD first.
+
+An angle in steps with no minimum counts them from the block's own angle, as AutoCAD 2021 took 2 radians to 2.0954 for an
+own angle of 0.001 and steps of 15 degrees.
 
 A move may also carry a flip parameter, its reflection line going with the move, as in the door of AutoCAD's sample
 palettes: the line moves with the Width, and the flip mirrors about it where it stands. A flip that holds the move carrying

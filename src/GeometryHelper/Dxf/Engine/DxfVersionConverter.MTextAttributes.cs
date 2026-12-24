@@ -252,9 +252,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void MTextAttributes()
         {
-            if (_source < 1021 && _target >= 1021)
+            if (_source < 1024 && _target >= 1021)
             {
-                AttributeLocks();
+                AttributeGroups();
             }
 
             if (_target >= 1032)
@@ -268,41 +268,58 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Gives each attribute the lock of its position that a drawing older than R2007 keeps in the extended data of
-        /// <c>AcDbAttr</c> as the 280 after its tag, and takes the data out, as AutoCAD 2021 does when it opens one.
+        /// Gives each attribute of an older drawing the groups 280 a later version writes, as AutoCAD 2021 does when it
+        /// saves one: from R2007 the lock of its position after its tag, and from R2010 its version before it. A drawing
+        /// older than R2007 keeps both in the extended data of <c>AcDbAttr</c>, which is taken out, and nothing at all for
+        /// an attribute of version 0 whose position is free.
         /// </summary>
-        private void AttributeLocks()
+        private void AttributeGroups()
         {
             foreach (
                 Record record in new[] { "BLOCKS", "ENTITIES" }.SelectMany(n => Find(n)?.Records ?? new List<Record>())
             )
             {
+                string subclass = record.Type == "ATTDEF" ? "AcDbAttributeDefinition" : "AcDbAttribute";
+
                 if (
                     !IsMTextAttributeEntity(record.Type)
-                    || !record.Groups.Exists(g => g.Code == 1001 && g.Value == AttributeXDataApp)
-                    || !Subclass(
-                        record.Groups,
-                        record.Type == "ATTDEF" ? "AcDbAttributeDefinition" : "AcDbAttribute",
-                        out int start,
-                        out int end
-                    )
-                    || !TryConsumeAcDbAttrLock(record.Groups, out int locked)
+                    || !Subclass(record.Groups, subclass, out int start, out int end)
                 )
                 {
                     continue;
                 }
 
-                // After the last of the tag, flags, field length and vertical mode, and before an MTEXT embedded.
-                int embedded = record.Groups.FindIndex(start, end - start, g => g.Code == EmbeddedMTextGroupCode);
-                int last = record.Groups.FindLastIndex(
-                    (embedded < 0 ? end : embedded) - 1,
-                    (embedded < 0 ? end : embedded) - start,
-                    g => g.Code == 2 || g.Code == 70 || g.Code == 73 || g.Code == 74
-                );
+                int version = 0;
+                int locked = 0;
 
-                if (last >= 0)
+                if (_source < 1021)
                 {
+                    TryConsumeAcDbAttrLock(record.Groups, out version, out locked);
+                    Subclass(record.Groups, subclass, out start, out end);
+                }
+
+                // Before an MTEXT embedded, whose groups are its own.
+                int embedded = record.Groups.FindIndex(start, end - start, g => g.Code == EmbeddedMTextGroupCode);
+                int stop = embedded < 0 ? end : embedded;
+                int tag = record.Groups.FindIndex(start, stop - start, g => g.Code == 2);
+
+                if (tag < 0)
+                {
+                    continue;
+                }
+
+                if (record.Groups.FindIndex(tag, stop - tag, g => g.Code == 280) < 0)
+                {
+                    // After the last of the tag, flags, field length and vertical mode.
+                    int last = record.Groups.FindLastIndex(stop - 1, stop - start, g =>
+                        g.Code == 2 || g.Code == 70 || g.Code == 73 || g.Code == 74
+                    );
                     record.Groups.Insert(last + 1, Whole(280, locked));
+                }
+
+                if (_target >= 1024 && record.Groups.FindIndex(start, tag - start, g => g.Code == 280) < 0)
+                {
+                    record.Groups.Insert(start + 1, Whole(280, version));
                 }
             }
         }
@@ -462,7 +479,7 @@ namespace GeometryHelper.Dxf
                 attrEnd < groups.Count ? groups.GetRange(attrEnd, groups.Count - attrEnd) : new List<Group>();
 
             // Read from a file older than R2007, the attribute has its lock in its extended data; each of its lines has it.
-            if (!hasLock && TryConsumeAcDbAttrLock(new List<Group>(xdata), out int kept))
+            if (!hasLock && TryConsumeAcDbAttrLock(new List<Group>(xdata), out _, out int kept))
             {
                 lockValue = kept;
                 hasLock = true;
@@ -778,7 +795,7 @@ namespace GeometryHelper.Dxf
             List<Group> xdata =
                 attrEnd < groups.Count ? groups.GetRange(attrEnd, groups.Count - attrEnd) : new List<Group>();
 
-            if (!hasLock && TryConsumeAcDbAttrLock(xdata, out int xdataLock))
+            if (!hasLock && TryConsumeAcDbAttrLock(xdata, out _, out int xdataLock))
             {
                 lockValue = xdataLock;
                 hasLock = true;
@@ -1010,8 +1027,9 @@ namespace GeometryHelper.Dxf
             groups.Add(Whole(1070, lockValue));
         }
 
-        private static bool TryConsumeAcDbAttrLock(List<Group> xdata, out int lockValue)
+        private static bool TryConsumeAcDbAttrLock(List<Group> xdata, out int version, out int lockValue)
         {
+            version = 0;
             lockValue = 0;
             int at = xdata.FindIndex(g => g.Code == 1001 && g.Value == AttributeXDataApp);
 
@@ -1034,6 +1052,11 @@ namespace GeometryHelper.Dxf
                 if (xdata[i].Code == 1070)
                 {
                     seen++;
+
+                    if (seen == 1 && Number(xdata[i].Value, out int first))
+                    {
+                        version = first;
+                    }
 
                     if (seen == 2 && Number(xdata[i].Value, out int parsed))
                     {
