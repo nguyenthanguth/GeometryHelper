@@ -39,10 +39,14 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The formats the cells of the table hold in its TABLECONTENT, row by row, only what each overrides; null for a cell
-        /// that overrides none of them, and for a table with no TABLECONTENT of its rows and columns.
+        /// that overrides none of them, and for a table with no TABLECONTENT of its rows and columns. And the kind of row the
+        /// TABLECONTENT gives each row by its built-in cell style (<paramref name="kinds"/>: 0 the title's, 1 the header's, 2
+        /// the data's) is put over the one given, which is by the row's place: AutoCAD 2021 draws the third row of a table
+        /// styled _HEADER with the margins and double lines of a header.
         /// </summary>
-        private CellFormat[] CellFormats(int rows, int columns)
+        private CellFormat[] CellFormats(int columns, int[] kinds)
         {
+            int rows = kinds.Length;
             DxfItem content = IsResident ? ContentItem() : null;
 
             if (content == null)
@@ -62,6 +66,12 @@ namespace GeometryHelper.Dxf
             for (int r = 0; r < rows; r++)
             {
                 List<ContentGridCell> cells = grid.Rows[r].Cells;
+                int style = WholeOf(StyleOf(grid.Rows[r]), 0);
+
+                if (style >= 1 && style <= 3)
+                {
+                    kinds[r] = style - 1;
+                }
 
                 for (int c = 0; c < columns && c < cells.Count; c++)
                 {

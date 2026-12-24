@@ -14,7 +14,8 @@ namespace GeometryHelper.UnitTest.Dwg
     /// The picture of a table drawn again (<see cref="DxfTable.RecomputeTableBlock"/>) against the one AutoCAD 2021 drew, in
     /// DWG files of R2018 it made: picture_dbl-colour and picture_dbl-inner, double lines of cells; picture_linetype,
     /// linetypes of the grid; picture_margins, margins of single cells; picture_cellstyle, the built-in cell styles of single
-    /// cells and of a row; picture_styled, the double lines, linetypes and margins a table style gives.
+    /// cells and of a row; picture_styled, the double lines, linetypes and margins a table style gives; picture_rowstyles,
+    /// those of a style for rows given _HEADER, _DATA and _TITLE away from their places.
     /// </summary>
     public class DwgTablePictureAsAutoCadTests
     {
@@ -25,6 +26,7 @@ namespace GeometryHelper.UnitTest.Dwg
         [InlineData("picture_margins_AC1032")]
         [InlineData("picture_cellstyle_AC1032")]
         [InlineData("picture_styled_AC1032")]
+        [InlineData("picture_rowstyles_AC1032")]
         public void ATableDrawnAgainHasTheLinesAndWordsAutoCadDrew(string name)
         {
             DxfDatabase database = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg(name), false));
@@ -39,6 +41,39 @@ namespace GeometryHelper.UnitTest.Dwg
 
                 Assert.Equal(drawnByAutoCad, Picture(table));
             }
+        }
+
+        [Fact]
+        public void ADxfOfADwgListsItsStyleOfACellStyleMapForRecomposing()
+        {
+            DxfDatabase database = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("picture_styled_AC1032"), false));
+            DxfTable table = database.ModelSpace.OfType<DxfTable>().Single();
+            var listed = (DxfXrecord)database.NamedObjectsDictionary.GetAt("ACDB_RECOMPOSE_DATA");
+
+            // AutoCAD 2021 reads no map of a style that is not listed: 11 lines for the 28 of picture_styled.
+            Assert.Contains(listed.Data, value =>
+                value.TypeCode == 330
+                && string.Equals(value.Value, table.TableStyle.Handle, StringComparison.OrdinalIgnoreCase)
+            );
+        }
+
+        [Theory]
+        [InlineData("AC1024")]
+        [InlineData("AC1032")]
+        public void ADwgSavedAgainKeepsTheLinesAndMarginsOfItsTableStyle(string version)
+        {
+            DxfDatabase database = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("picture_styled_AC1032"), false));
+            List<string> drawnByAutoCad = Picture(database.ModelSpace.OfType<DxfTable>().Single());
+            var saved = new MemoryStream();
+            DwgWriter.Write(database, saved, version);
+
+            DxfTable again = DwgReader
+                .Open(new MemoryStream(saved.ToArray(), false))
+                .ModelSpace.OfType<DxfTable>()
+                .Single();
+            again.RecomputeTableBlock();
+
+            Assert.Equal(drawnByAutoCad, Picture(again));
         }
 
         [Fact]

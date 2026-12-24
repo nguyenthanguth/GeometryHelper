@@ -508,7 +508,10 @@ namespace GeometryHelper.Dxf
             List<KeyValuePair<int, string>>[] own = OwnLooks(layout);
             string[][][] lines = StyleLines();
             var ends = new string[3][][];
-            CellFormat[] formats = CellFormats(rows, columns);
+            // The kind whose formats of the table style a row takes (double lines, linetypes, margins): that of the built-in cell
+            // style it is given, where its TABLECONTENT says so; its colours, lineweights and showing stay those of its place.
+            var formatKinds = (int[])kinds.Clone();
+            CellFormat[] formats = CellFormats(columns, formatKinds);
             CellFormat[] styled = StyleFormats();
 
             for (int kind = 0; kind < 3; kind++)
@@ -609,14 +612,14 @@ namespace GeometryHelper.Dxf
                 double hMargin = MarginOf(
                     format?.HorizontalMargin,
                     ownAcross,
-                    styled[kind]?.HorizontalMargin,
+                    styled[formatKinds[r0]]?.HorizontalMargin,
                     styled[2]?.HorizontalMargin,
                     tableAcross
                 );
                 double vMargin = MarginOf(
                     format?.VerticalMargin,
                     ownDown,
-                    styled[kind]?.VerticalMargin,
+                    styled[formatKinds[r0]]?.VerticalMargin,
                     styled[2]?.VerticalMargin,
                     tableDown
                 );
@@ -842,7 +845,22 @@ namespace GeometryHelper.Dxf
             var parts = new List<DxfEntity>(fills.Count + texts.Count + rows + columns + 3);
             parts.AddRange(fills);
 
-            foreach (DxfLine line in GridLines(layout, rows, columns, xs, ys, owner, kinds, lines, ends, formats, At))
+            foreach (
+                DxfLine line in GridLines(
+                    layout,
+                    rows,
+                    columns,
+                    xs,
+                    ys,
+                    owner,
+                    kinds,
+                    formatKinds,
+                    lines,
+                    ends,
+                    formats,
+                    At
+                )
+            )
             {
                 parts.Add(line);
             }
@@ -1329,6 +1347,7 @@ namespace GeometryHelper.Dxf
             double[] ys,
             int[] owner,
             int[] kinds,
+            int[] formatKinds,
             string[][][] style,
             string[][][] ends,
             CellFormat[] formats,
@@ -1438,11 +1457,11 @@ namespace GeometryHelper.Dxf
             }
 
             // The line style of an edge of a cell: of its row's kind, the line along the top, bottom, left or right, else inside.
-            int LineOfEdge(int row, int column, int edge)
+            int LineOfEdge(int[] of, int row, int column, int edge)
             {
-                int kind = kinds[row];
-                return edge == 0 ? (row == 0 || kinds[row - 1] != kind ? 0 : 1)
-                    : edge == 2 ? (row == rows - 1 || kinds[row + 1] != kind ? 2 : 1)
+                int kind = of[row];
+                return edge == 0 ? (row == 0 || of[row - 1] != kind ? 0 : 1)
+                    : edge == 2 ? (row == rows - 1 || of[row + 1] != kind ? 2 : 1)
                     : edge == 3 ? (column == 0 ? 3 : 4)
                     : (column == columns - 1 ? 5 : 4);
             }
@@ -1453,7 +1472,7 @@ namespace GeometryHelper.Dxf
             Edge Of(int row, int column, int edge)
             {
                 int kind = kinds[row];
-                int line = LineOfEdge(row, column, edge);
+                int line = LineOfEdge(kinds, row, column, edge);
 
                 // Between two kinds of row the table's own top of the lower, else its own bottom of the upper.
                 string Between(int part) =>
@@ -1487,7 +1506,7 @@ namespace GeometryHelper.Dxf
 
                     if (r >= 0 && r < rows && c >= 0 && c < columns)
                     {
-                        hidden |= WholeOf(style[kinds[r]][2][LineOfEdge(r, c, (edge + 2) % 4)], 1) == 0;
+                        hidden |= WholeOf(style[kinds[r]][2][LineOfEdge(kinds, r, c, (edge + 2) % 4)], 1) == 0;
                     }
 
                     shown = hidden ? "0" : "1";
@@ -1495,11 +1514,16 @@ namespace GeometryHelper.Dxf
 
                 // Between two kinds of row a line the lower one's style says nothing of is the bottom of the upper one's: the
                 // line under a title given double lines is double.
+                int formatKind = formatKinds[row];
                 string Format(int part) =>
                     Held(row, column, edge, part)
                     ?? Across(row, column, edge, part)
-                    ?? style[kind][part][line]
-                    ?? (edge == 0 && row > 0 && kinds[row - 1] != kind ? style[kinds[row - 1]][part][2] : null);
+                    ?? style[formatKind][part][LineOfEdge(formatKinds, row, column, edge)]
+                    ?? (
+                        edge == 0 && row > 0 && formatKinds[row - 1] != formatKind
+                            ? style[formatKinds[row - 1]][part][2]
+                            : null
+                    );
                 double half = 0.0;
 
                 if (WholeOf(Format(4), 1) == 2)

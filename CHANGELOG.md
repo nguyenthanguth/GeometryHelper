@@ -6,9 +6,9 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**FIXED.** `RecomputeTableBlock` draws the double lines, the linetypes of the grid and the margins of single cells and of a table style as AutoCAD 2021 does: they were left out, a table of double lines drawn with 14 LINEs where AutoCAD draws 75. A turned word longer than its cell is high is placed as the lines AutoCAD breaks it into.
+**FIXED.** `RecomputeTableBlock` draws the double lines, the linetypes of the grid and the margins of single cells and of a table style as AutoCAD 2021 does: they were left out, a table of double lines drawn with 14 LINEs where AutoCAD draws 75. The margins and double lines of a row are those of the built-in cell style it is given (a third row styled _HEADER has a header's), not those of its place. A turned word longer than its cell is high is placed as the lines AutoCAD breaks it into.
 
-**FIXED.** A DWG of R2010 or later read by `DwgReader` keeps what its table styles give the built-in cell styles beyond the rows of R2007 (double lines, linetypes, margins), in a CELLSTYLEMAP, and gives a cell or a row styled `_TITLE` or `_HEADER` the looks and lines AutoCAD writes for it in a DXF: such cells were read with the looks of their data row.
+**FIXED.** A DWG of R2010 or later read by `DwgReader` keeps what its table styles give the built-in cell styles beyond the rows of R2007 (double lines, linetypes, margins), in a CELLSTYLEMAP listed in ACDB_RECOMPOSE_DATA, without which AutoCAD 2021 reads none (a DXF saved from such a DWG drew 11 lines in AutoCAD for 28), a DWG of R2010 or later written from it keeps them too, and gives a cell or a row styled `_TITLE` or `_HEADER` the looks and lines AutoCAD writes for it in a DXF: such cells were read with the looks of their data row.
 
 **FIXED.** A layer copied or inserted from a newer drawing into a DWG of AutoCAD 2000 keeps its true colour and colour book, as AutoCAD 2021's -INSERT keeps it: a layer WALL of 10,120,130 came as the index 136.
 
