@@ -12,6 +12,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** A piece of an exploded dynamic block, and any copy of its entity, is tagged with its own handle, as AutoCAD 2021 tags it: after `Purge`, AutoCAD's AUDIT found "XData Handle Unknown" on each.
 
+**FIXED.** A layer copied or inserted from a newer drawing into a DWG of AutoCAD 2000 keeps its true colour and colour book, as AutoCAD 2021's -INSERT keeps it: a layer WALL of 10,120,130 came as the index 136.
+
+**FIXED.** A viewport of a DWG of AutoCAD 2000 takes a true colour for a layer, as AutoCAD 2021's VPLAYER does: `GetViewportOverrides(viewport).Color` refused it. It is kept in every version the drawing is saved in, as DXF or DWG.
+
+**FIXED.** A DXF of AutoCAD 2000, and a new drawing of AutoCAD 2000 an MTEXT is put into, read the mask behind its words as AutoCAD 2021 reads it, and as the DWG saved from them has it: `BackgroundFill` was false. A mask read so is changed and set off there, as AutoCAD 2021 writes it back: the scale, the colour, the drawing's colour and off. So is one in the groups of the MTEXT, as a DXF of AutoCAD 2000 saved from an opened DWG has it, which threw. An MTEXT with no mask is still given none there.
+
+**FIXED.** A HATCH of a gradient copied into a new drawing of AutoCAD 2000, which has no gradient, is filled solid with the index of the gradient's first colour: it came as `ByLayer`.
+
 **NEW.** `DxfBlockConstraintParameter.References` lists what a constraint parameter is put on. `DxfConstraintReference.MiddleOf(polyline, index)` and `CentreOf(polyline, index)` put a constraint on the middle of a polyline segment and the centre of an arc segment.
 
 **FIXED.** A property set on many INSERTs of a dynamic block no longer reads every block of the drawing for each: 4 000 INSERTs set again took 26 s and take 2.2, 1 000 of a block held by 2D constraints took 12 s and take 3 to 4. A flip or a state of a block whose parameter holds 6.0000000001 where its constraint holds 6 no longer solves the constraints again.

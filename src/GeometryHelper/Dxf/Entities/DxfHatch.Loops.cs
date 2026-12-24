@@ -953,6 +953,14 @@ namespace GeometryHelper.Dxf
             // A copy of a gradient of another drawing of R2000 stays, as its true colours do: a save keeps it as data.
             if (!file.TakesTrueColours && !file.BothR2000(Item.File) && record.Part(Kind.Gradient) != null)
             {
+                // Filled solid with the first colour of the gradient, as a save of its own drawing as R2000 leaves it.
+                GradientData dropped = Gradient(record);
+
+                if (dropped.Kind == 1 && dropped.Colors().Count > 0)
+                {
+                    Item.Colour = dropped.Colors()[0].Color.ColorIndex;
+                }
+
                 record.SetPart(Kind.Gradient, null);
                 changed = true;
             }
