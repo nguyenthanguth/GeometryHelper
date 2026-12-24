@@ -218,7 +218,11 @@ Horizontal and Vertical take one line or two points (`EndOf(left)` and `EndOf(ri
 takes a point, or a line, an arc, a circle or a polyline segment as a whole. A line fixed as a whole stays on its straight
 line while its ends may slide along it, and an arc or a circle keeps its centre and radius while an arc's ends may slide
 round it: a fixed line from (0, 0) to (100, 0) takes a length of 120, and a fixed quarter arc of radius 50 a chord of 80,
-its end then at (-14, 48), as AutoCAD 2021 drew both. `MiddleOf` takes a line or an arc.
+its end then at (-14, 48), as AutoCAD 2021 drew both. `MiddleOf` takes a line, an arc or a segment of a polyline, and
+`CentreOf` an arc, a circle or an arc segment of a polyline: on a rectangle 100 by 50 whose right side is a half circle
+tangent to its top and bottom, a horizontal parameter from its first vertex to `CentreOf(outline, 1)` set from 100 to 150
+moves the round end to x = 150, as AutoCAD 2021 moved it. An arc segment no Tangent or other constraint holds is free to
+change its radius, and there AutoCAD 2021 may draw another shape than the library.
 
 `AddRadialConstraintParameter` and `AddDiametricConstraintParameter` are put on an arc or a circle itself
 (`DxfConstraintReference.Object`, or `Segment` of an arc of a polyline), `AddAngularConstraintParameter` on three points: the vertex, the point the angle is
@@ -265,7 +269,9 @@ release saved, DXF or DWG.
 ## Changing parameters, user parameters
 
 `ConstraintParameters`, `GeometricConstraints` and `UserParameters` of a block list what it holds; a polyline's sides are
-listed with the Coincident constraints that join them, as AutoCAD joins them. `SetConstraintParameter` changes a
+listed with the Coincident constraints that join them, as AutoCAD joins them. `References` of a constraint parameter are
+what it is put on, to list and highlight: two points, the circle of a radius, the vertex and two points of an angle.
+`SetConstraintParameter` changes a
 parameter's name, description, value or expression, value set and grips; a new value moves the block's own geometry, and
 a name changed is changed in the expressions that read it. `RemoveConstraintParameter` and `RemoveGeometricConstraint`
 take them out; an expression that read the parameter is emptied and keeps the value it had, as AutoCAD 2021 leaves it.

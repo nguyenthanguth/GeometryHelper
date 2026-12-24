@@ -2855,19 +2855,7 @@ namespace GeometryHelper.Dxf
             TryBoundaries(dynamic, block, values, state, solution);
 
             // The anonymous block is the INSERT's own where no other INSERT places it.
-            bool own = anonymous != null && !fresh;
-
-            if (own)
-            {
-                foreach (DxfBlockReference other in anonymous.GetBlockReferences(true))
-                {
-                    if (!DxfDatabase.SameHandle(other.Handle, insert.Handle))
-                    {
-                        own = false;
-                        break;
-                    }
-                }
-            }
+            bool own = anonymous != null && !fresh && file.PlacedOnlyBy(anonymous, insert);
 
             if (own)
             {

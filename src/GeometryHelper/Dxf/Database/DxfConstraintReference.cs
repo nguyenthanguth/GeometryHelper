@@ -1,4 +1,5 @@
 using System;
+using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
@@ -37,7 +38,7 @@ namespace GeometryHelper.Dxf
         internal int Point { get; }
 
         /// <summary>Whether the reference is a vertex of a polyline, whose index <see cref="SegmentIndex"/> gives.</summary>
-        internal bool IsVertex => Entity is DxfPolyline && Point != Whole;
+        internal bool IsVertex => Entity is DxfPolyline && (Point == Start || Point == End);
 
         /// <summary>The line, arc or circle itself, as AutoCAD's Object option picks it.</summary>
         /// <param name="entity">A line, an arc or a circle of the block.</param>
@@ -126,6 +127,35 @@ namespace GeometryHelper.Dxf
         /// <returns>The reference.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the arc is null.</exception>
         public static DxfConstraintReference MiddleOf(DxfArc arc) => new DxfConstraintReference(arc, -1, Middle);
+
+        /// <summary>
+        /// The middle of a segment of a polyline, as AutoCAD's Midpoint snap picks it: of an arc segment the middle of its curve.
+        /// </summary>
+        /// <param name="polyline">A polyline of the block.</param>
+        /// <param name="index">The segment, from the vertex of this index to the next, 0 for the first.</param>
+        /// <returns>The reference.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the polyline is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the polyline has no segment of this index.</exception>
+        public static DxfConstraintReference MiddleOf(DxfPolyline polyline, int index) =>
+            new DxfConstraintReference(Segment(polyline, index).Entity, index, Middle);
+
+        /// <summary>The centre of an arc segment of a polyline.</summary>
+        /// <param name="polyline">A polyline of the block.</param>
+        /// <param name="index">The segment, from the vertex of this index to the next, 0 for the first.</param>
+        /// <returns>The reference.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the polyline is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when the polyline has no segment of this index.</exception>
+        /// <exception cref="ArgumentException">Thrown when the segment is straight.</exception>
+        public static DxfConstraintReference CentreOf(DxfPolyline polyline, int index)
+        {
+            var found = new DxfConstraintReference(Segment(polyline, index).Entity, index, Centre);
+            Guard.Argument(
+                Math.Abs(polyline.GetBulgeAt(index)) > Tolerance.Default.EqualVector,
+                nameof(index),
+                "A straight segment of a polyline has no centre."
+            );
+            return found;
+        }
 
         /// <summary>The centre of an arc or a circle.</summary>
         /// <param name="entity">An arc or a circle of the block.</param>

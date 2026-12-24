@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** `DxfBlockConstraintParameter.References` lists what a constraint parameter is put on. `DxfConstraintReference.MiddleOf(polyline, index)` and `CentreOf(polyline, index)` put a constraint on the middle of a polyline segment and the centre of an arc segment.
+
+**FIXED.** A property set on many INSERTs of a dynamic block no longer takes time that grows with the square of their number: 4 000 INSERTs set again took 27 s and take 3, 1 000 of a block held by 2D constraints took 10 s and take 3. A flip or a state of a block whose parameter holds 6.0000000001 where its constraint holds 6 no longer solves the constraints again.
+
 **FIXED.** A constraint of a dynamic block no longer refuses a value where a side grows past the points held on it, or where two lines held in one line each go their own way, as in AutoCAD 2021's sample blocks Hex Head Bolt and WF Beam; fillets between a web and a flange keep their radius and move their centres, where the radius changed with nothing said. Of AutoCAD's own samples 578 of 663 values are set as AutoCAD sets them again, where 574 were.
 
 **FIXED.** A dynamic block whose geometry stands far from its base point is solved about its own middle: features of 0.05 at (18 867, 35 248) were refused, and at (35 000, 17 500) corners came out 2E-5 off. A folding door of a real drawing now takes its flips; its width and thickness are still refused, as AutoCAD 2021 shares those changes out by a rule the library does not know. A line moved by 0.02 after it was constrained is refused at 35 000 as at the base point, where it was moved back with nothing said.

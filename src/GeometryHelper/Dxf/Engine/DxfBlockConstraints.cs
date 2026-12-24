@@ -949,7 +949,7 @@ namespace GeometryHelper.Dxf
             set = set ?? new string[0];
             var none = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             Dictionary<string, double> before = Values(none);
-            given = Unworked(given);
+            given = Snapped(Unworked(given), before);
             Dictionary<string, double> after = Values(given);
             double[] start = Local(_start);
             bases = bases?.ToDictionary(b => b.Key, b => Local(b.Value), StringComparer.OrdinalIgnoreCase);
@@ -1167,6 +1167,31 @@ namespace GeometryHelper.Dxf
                 End(point) ? point.Owner.At + 2 * point.PointType + axis
                 : point.PointType == 3 ? point.Owner.At + axis
                 : -1;
+        }
+
+        /// <summary>
+        /// The values given, one within 1E-10 of the network's own taken as the network's: a parameter that holds
+        /// 6.0000000001 where its variable holds 6 changes nothing, and nothing is solved again. A value that is the network's
+        /// own at the twelve digits AutoCAD writes is left as given, the geometry held as before.
+        /// </summary>
+        private static Dictionary<string, double> Snapped(
+            Dictionary<string, double> given,
+            Dictionary<string, double> own
+        )
+        {
+            foreach (string name in given.Keys.ToList())
+            {
+                if (
+                    own.TryGetValue(name, out double held)
+                    && Math.Abs(given[name] - held) <= 1E-10 * Math.Max(1.0, Math.Abs(held))
+                    && !Near(DxfBlockConstraints.Rounded(held), given[name])
+                )
+                {
+                    given[name] = held;
+                }
+            }
+
+            return given;
         }
 
         /// <summary>The values given but those of variables an expression works out to the same.</summary>

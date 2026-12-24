@@ -7704,6 +7704,8 @@ namespace GeometryHelper.Dxf
 
                     if (record.Type == "INSERT")
                     {
+                        // Bytes written into an INSERT do not say which it is: the INSERTs that place a block are read again.
+                        _soleInserts = null;
                         InsertNamed(name);
                     }
                 }

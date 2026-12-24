@@ -3332,6 +3332,11 @@ namespace GeometryHelper.Dxf
         // it): kept and reset with them, so that the placing is left as it is by a block no INSERT names.
         private HashSet<string> _insertedNames;
 
+        // The one INSERT that places each block, by its handle, null where more than one may: read in one walk of the file the
+        // first time PlacedOnlyBy asks, and kept with the names from then on. An INSERT erased stays in it, which only makes
+        // PlacedOnlyBy walk the blocks.
+        private Dictionary<string, string> _soleInserts;
+
         // The blocks written to, or added, while no INSERT named them, with the caches of the placing left as they were: the
         // placing holds none of what they hold now, which the first INSERT that names one must not find. Null where none is.
         private HashSet<string> _unplacedBlocks;
@@ -3384,6 +3389,7 @@ namespace GeometryHelper.Dxf
         private void ForgetInserted()
         {
             _insertedNames = null;
+            _soleInserts = null;
             _blocksFreed++;
 
             if (_unplacedBlocks != null)
@@ -3466,6 +3472,82 @@ namespace GeometryHelper.Dxf
             return false;
         }
 
+        /// <summary>
+        /// The last dependency of the chain of each object, by the object's handle, as
+        /// <see cref="DxfBlockConstraints.Copy"/> left it: where the next walk of that chain starts.
+        /// </summary>
+        internal Dictionary<string, string> DependencyEnds { get; } =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Whether no INSERT of the drawing but one places a block, as <see cref="DxfBlockTableRecord.GetBlockReferences"/>
+        /// says, without reading every block where nothing has placed the block since it was last found so: 1 000 INSERTs of a
+        /// dynamic block, each with its own *U block, are set without reading 1 000 blocks 1 000 times.
+        /// </summary>
+        internal bool PlacedOnlyBy(DxfBlockTableRecord block, DxfBlockReference insert)
+        {
+            if (_soleInserts == null)
+            {
+                KeepInsertNames();
+                _soleInserts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (Rec record in Current(0, _starts.Length))
+                {
+                    InsertPlaces(record);
+                }
+            }
+
+            string name = block.Name;
+
+            if (_soleInserts.TryGetValue(name, out string sole) && DxfDatabase.SameHandle(sole, insert.Handle))
+            {
+                return true;
+            }
+
+            foreach (DxfBlockReference other in block.GetBlockReferences(true))
+            {
+                if (!DxfDatabase.SameHandle(other.Handle, insert.Handle))
+                {
+                    return false;
+                }
+            }
+
+            _soleInserts[name] = insert.Handle;
+            return true;
+        }
+
+        /// <summary>Counts the INSERT a record is, where it is one, among those that place its block, as <see cref="_soleInserts"/> keeps them.</summary>
+        private void InsertPlaces(Rec record)
+        {
+            if (record.Type != "INSERT")
+            {
+                return;
+            }
+
+            string name = null;
+            string handle = null;
+
+            foreach (Pair pair in PairsOf(record))
+            {
+                if (pair.Code == 2 && name == null)
+                {
+                    name = DxfReader.NameOf(Text(record, pair));
+                }
+                else if (pair.Code == 5 && handle == null)
+                {
+                    handle = Text(record, pair).Trim();
+                }
+            }
+
+            if (name != null)
+            {
+                _soleInserts[name] =
+                    !_soleInserts.TryGetValue(name, out string sole) || DxfDatabase.SameHandle(sole, handle)
+                        ? handle
+                        : null;
+            }
+        }
+
         /// <summary>Keeps the names the INSERTs of the file give from now on, read in one walk of the file where they are not kept.</summary>
         internal void KeepInsertNames()
         {
@@ -3503,6 +3585,11 @@ namespace GeometryHelper.Dxf
             if (!NamesABlock(record.Type))
             {
                 return;
+            }
+
+            if (_soleInserts != null)
+            {
+                InsertPlaces(record);
             }
 
             bool inserts = record.Type == "INSERT";
