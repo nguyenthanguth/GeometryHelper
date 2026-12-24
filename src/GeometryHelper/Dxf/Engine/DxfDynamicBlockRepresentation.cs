@@ -1946,7 +1946,9 @@ namespace GeometryHelper.Dxf
         /// <see cref="NotSupportedException"/> where another kind of parameter
         /// keeps its base point away from the block's, a move carries the parameter that does, or a scale or a rotate follows it:
         /// the library works those out from the block's own base points. A linear parameter's base point may stand off its
-        /// line, as AutoCAD 2021 left one whose Origin was set to a point beside it (plugin GhDb4a).
+        /// line, as AutoCAD 2021 left one whose Origin was set to a point beside it (plugin GhDb4a). A linear parameter one of
+        /// whose points a stretch took past the other is refused too: with its base point at 230 and its end point at 220
+        /// AutoCAD 2021 read 10, and 70 once the base point was back at 150 (review of dyn2).
         /// </summary>
         private static void ReadShifts(
             DxfBlockReference insert,
@@ -2000,9 +2002,27 @@ namespace GeometryHelper.Dxf
                 GeoPoint3 kept = new GeoPoint3(saved[0], saved[1], saved[2]) + Anchor(block, values);
                 GeoTransform3 mirrored = Mirrors(block, values, parameter.Id);
 
+                var along = new GeoVector3(saved[3] - saved[0], saved[4] - saved[1], saved[5] - saved[2]);
+
                 if (mirrored != null && mirrored.TryGetInverse(out GeoTransform3 unflipped, Tolerance.Default))
                 {
                     kept = unflipped.Transform(kept);
+                    along = unflipped.Transform(along);
+                }
+
+                if (
+                    parameter is Linear run
+                    && along.X * run.UnitX + along.Y * run.UnitY < 0.0
+                    && block.Actions.Exists(a => a.Based.Contains(parameter) || a.Pushed.Contains(parameter))
+                )
+                {
+                    throw new NotSupportedException(
+                        "The INSERT "
+                            + insert.Handle
+                            + " keeps the end point of a parameter of the block "
+                            + dynamic.Name
+                            + " behind its base point, a stretch having taken one past the other, and AutoCAD 2021 reads the distance between them without its sign, which the library does not work out: reset the INSERT first."
+                    );
                 }
 
                 if (pushed.TryGetValue(parameter.Id, out double[] push))
@@ -2924,6 +2944,8 @@ namespace GeometryHelper.Dxf
             DxfDatabase database = file.Database;
             DxfBlockTableRecord anonymous = insert.AnonymousBlockTableRecord;
 
+            RefuseByOrder(dynamic, block, values, state);
+
             // A HATCH that cannot follow its reshaped boundary is refused before anything is written.
             TryBoundaries(dynamic, block, values, state, solution);
 
@@ -3541,14 +3563,7 @@ namespace GeometryHelper.Dxf
                         );
 
                     // A HATCH the visibility state hides is drawn by none: left as it is where it cannot follow.
-                    bool hidden =
-                        block.Visibility != null
-                        && block.Visibility.Governed.Contains(hatch.Handle)
-                        && !(
-                            block.Visibility.States.Find(s => s.Name == state) ?? block.Visibility.States[0]
-                        ).Shown.Contains(hatch.Handle);
-
-                    if (!taken && !hidden)
+                    if (!taken && !Hides(block, state, hatch.Handle))
                     {
                         throw new NotSupportedException(
                             "A HATCH of the block "
@@ -3556,6 +3571,147 @@ namespace GeometryHelper.Dxf
                                 + " follows entities the values reshape, and its loop is not one the library makes anew: it makes anew a loop of lines or a polyline whose points are those of the LINEs and polylines it follows."
                         );
                     }
+                }
+            }
+        }
+
+        /// <summary>Whether the visibility state hides an entity of the block.</summary>
+        private static bool Hides(Block block, string state, string handle) =>
+            block.Visibility != null
+            && block.Visibility.Governed.Contains(handle)
+            && !(block.Visibility.States.Find(s => s.Name == state) ?? block.Visibility.States[0]).Shown.Contains(
+                handle
+            );
+
+        /// <summary>
+        /// Refuses values at which AutoCAD 2021 draws an entity the state shows from where the INSERT's earlier sets left it,
+        /// which the values do not tell (review of dyn2). An entity a polar stretch turns and a move takes: an arrow turned by
+        /// 0.6 and then moved 30 down stands 30 down, and one moved first turns with the 30, its start 16.94 aside; a polar
+        /// stretch that lengthens alone gives one result in either order. A HATCH moved without the rectangle it follows, which a
+        /// stretch takes: on the rectangle where it was moved first, 30 above it where it was moved last. And a leader whose note an action takes without it, or
+        /// a stretch takes at all: AutoCAD lays its end by the note anew, at 161.91 for 131.91 where a stretch took both by 30.
+        /// </summary>
+        private static void RefuseByOrder(
+            DxfBlockTableRecord dynamic,
+            Block block,
+            Dictionary<string, double[]> values,
+            string state
+        )
+        {
+            bool Takes(BlockAction action, string handle) =>
+                Holds(action, handle)
+                || (
+                    action.Kind == ActionKind.PolarStretch
+                    && (
+                        action.Turned.Exists(h => DxfDatabase.SameHandle(h, handle))
+                        || action.Held.Exists(h => DxfDatabase.SameHandle(h.Key, handle))
+                    )
+                );
+
+            Param Of(BlockAction action) => block.Parameters.Find(p => p.Id == action.Parameter);
+
+            // What the actions do at the values, but for the arrays: they copy what the others made.
+            List<BlockAction> working = block.Actions.FindAll(a =>
+            {
+                switch (a.Kind)
+                {
+                    case ActionKind.Array:
+                        return false;
+                    case ActionKind.Stretch:
+                        return Change(block, a, values).Any(d => d != 0.0);
+                    case ActionKind.PolarStretch:
+                        return ((Polar)Of(a)).Turned(values[a.Parameter], false) != null;
+                    default:
+                        return Transform(block, Of(a), a, values) != null;
+                }
+            });
+
+            foreach (BlockAction polar in working)
+            {
+                if (
+                    polar.Kind != ActionKind.PolarStretch
+                    || ((Polar)Of(polar)).Turned(values[polar.Parameter], true) == null
+                )
+                {
+                    continue;
+                }
+
+                if (
+                    working.Exists(a =>
+                        a.Kind == ActionKind.Move
+                        && dynamic.Any(e =>
+                            Takes(a, e.Handle) && Takes(polar, e.Handle) && !Hides(block, state, e.Handle)
+                        )
+                    )
+                )
+                {
+                    throw new NotSupportedException(
+                        "The block "
+                            + dynamic.Name
+                            + " turns by the polar parameter "
+                            + ((Polar)Of(polar)).AngleName
+                            + " an entity a move takes too, and AutoCAD 2021 draws it by which of the two was set first, which the INSERT does not tell: set one of them back to the block's own value first."
+                    );
+                }
+            }
+
+            if (working.Count == 0)
+            {
+                return;
+            }
+
+            foreach (DxfHatch hatch in dynamic.OfType<DxfHatch>())
+            {
+                List<string> followed = hatch.Associative
+                    ? hatch.LoopSources().SelectMany(l => l).ToList()
+                    : new List<string>();
+                List<BlockAction> on = working.FindAll(a =>
+                    followed.Count > 0 && (Takes(a, hatch.Handle) || followed.Exists(h => Takes(a, h)))
+                );
+
+                if (
+                    on.Count > 1
+                    && on.Exists(a =>
+                        a.Kind != ActionKind.Stretch && Takes(a, hatch.Handle) && !followed.TrueForAll(h => Takes(a, h))
+                    )
+                    && !Hides(block, state, hatch.Handle)
+                )
+                {
+                    throw new NotSupportedException(
+                        "An action of the block "
+                            + dynamic.Name
+                            + " takes a HATCH without the entities it follows while another acts on either, and AutoCAD 2021 draws it by which of the two was set first, which the INSERT does not tell: set one of them back to the block's own value first."
+                    );
+                }
+            }
+
+            foreach (DxfEntity entity in dynamic)
+            {
+                if (
+                    !(entity is DxfLeader leader)
+                    || string.IsNullOrEmpty(leader.AnnotationHandle)
+                    || Hides(block, state, leader.Handle)
+                )
+                {
+                    continue;
+                }
+
+                string note = leader.AnnotationHandle;
+
+                if (
+                    working.Exists(a =>
+                        a.Kind == ActionKind.Stretch
+                            ? Takes(a, note)
+                            : Takes(a, note) != Takes(a, leader.Handle)
+                                && dynamic.Any(e => DxfDatabase.SameHandle(e.Handle, note))
+                    )
+                )
+                {
+                    throw new NotSupportedException(
+                        "An action of the block "
+                            + dynamic.Name
+                            + " takes a leader or its note without the other, or stretches them both, and AutoCAD 2021 lays the end of the leader by the note anew, which the library does not work out."
+                    );
                 }
             }
         }
@@ -3816,7 +3972,7 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Whether a move or a stretch carries the reflection line of a flip across itself: one along the line leaves it where it
-        /// is, as the stair's move carries the flip of its ESPEJO by the width, which runs along it.
+        /// is, as a move by the width carries a flip about a line along the width.
         /// </summary>
         private static bool MovesLine(Block block, BlockAction flip, BlockAction action) =>
             (action.Kind == ActionKind.Move || action.Kind == ActionKind.Stretch)
@@ -3853,17 +4009,42 @@ namespace GeometryHelper.Dxf
             return origin.GetVectorTo(mirrored?.Transform(at) ?? at);
         }
 
-        /// <summary>How far the stretches that hold the block's base point move it at the values given, the block unflipped.</summary>
+        /// <summary>
+        /// How far the stretches that hold the block's base point move it at the values given, the block unflipped. Refused with
+        /// <see cref="NotSupportedException"/> where a flip set mirrors the stretch's parameter and not the point, or the point
+        /// and not the parameter, across the move: AutoCAD 2021 then moved the INSERT and drew the block by which of the two was
+        /// set first (review of dyn2).
+        /// </summary>
         private static GeoVector3 BaseShift(Block block, Dictionary<string, double[]> values)
         {
             double x = 0.0,
                 y = 0.0;
+            GeoTransform3 mirrored = null;
 
             foreach (BlockAction stretch in block.Actions)
             {
                 if (stretch.MovesBase)
                 {
                     double[] change = Change(block, stretch, values);
+                    var by = new GeoVector3(change[0], change[1], 0.0);
+                    mirrored = mirrored ?? OrIdentity(Mirrors(block, values, block.BasePointId));
+
+                    if (
+                        !mirrored
+                            .Transform(by)
+                            .IsEqualTo(
+                                OrIdentity(Mirrors(block, values, stretch.Parameter)).Transform(by),
+                                Tolerance.Default
+                            )
+                    )
+                    {
+                        throw new NotSupportedException(
+                            "A flip of the block "
+                                + block.Name
+                                + " mirrors the base point or the parameter of the stretch that moves it, without the other, and AutoCAD 2021 then places the INSERT by which of the two was set first: the library does not work it out. Set the flip or the stretch's parameter back first."
+                        );
+                    }
+
                     x += change[0];
                     y += change[1];
                 }
@@ -4108,7 +4289,10 @@ namespace GeometryHelper.Dxf
         /// Moves the points of the copies each stretch holds by its parameter's change: the end point now less the block's own,
         /// in x and y, times the stretch's distance multiplier and turned by its angle offset; a point held by several stretches
         /// moves by them all. A line moves its start or end, a polyline its vertex; an entity of one point moves whole; an arc
-        /// held by both ends moves whole, by one end has that end moved, as <see cref="Bend"/> says.
+        /// held by both ends moves whole, by one end has that end moved, as <see cref="Bend"/> says. An entity a stretch lists
+        /// and names no point of moves whole too, but for an attribute definition not locked in the block: so AutoCAD's Block
+        /// Editor lists a HATCH whose boundary alone is in the frame, and AutoCAD 2021 moved its pattern and seed points with
+        /// the edge, and a line, a circle and a text listed so by 30 with W 130 (review of dyn2).
         /// </summary>
         private static void Stretch(
             Block block,
@@ -4146,6 +4330,14 @@ namespace GeometryHelper.Dxf
 
                         move[0] += dx;
                         move[1] += dy;
+                    }
+                }
+
+                foreach (string handle in stretch.Entities)
+                {
+                    if ((dx != 0.0 || dy != 0.0) && copyOf.TryGetValue(handle, out DxfEntity listed))
+                    {
+                        listed.TransformBy(GeoTransform3.Translation(new GeoVector3(dx, dy, 0.0)));
                     }
                 }
             }
@@ -4230,9 +4422,9 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Moves the corners of a wipeout's polygon a stretch holds and lays its frame anew about them, as AutoCAD 2021 wrote
-        /// the stretched wipeouts of dynamic blocks: the square on the box of the corners and the origin
-        /// (<see cref="DxfWipeout.SetFrom"/>). Left as it is where nothing moves it.
+        /// Moves the corners of a wipeout's polygon a stretch holds and lays its frame anew about them (<see cref="DxfWipeout.Lay"/>):
+        /// AutoCAD 2021 lays a tighter frame about the same corners. Corners brought onto one line hide nothing, and AutoCAD
+        /// draws that line. Left as it is where nothing moves it.
         /// </summary>
         private static void Reshape(DxfWipeout wipeout, SortedDictionary<int, double[]> moves)
         {
@@ -4253,7 +4445,7 @@ namespace GeometryHelper.Dxf
             }
 
             corners.Add(corners[0]);
-            wipeout.SetFrom(corners, new GeoVector3(0.0, 0.0, 1.0));
+            wipeout.Lay(corners, new GeoVector3(0.0, 0.0, 1.0));
         }
 
         /// <summary>The length of the chord of each arc of a polyline, by the vertex it leaves; nought for a straight segment.</summary>
@@ -4937,6 +5129,9 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private sealed class Block
         {
+            /// <summary>The name of the dynamic block, for what is refused.</summary>
+            internal string Name { get; private set; }
+
             /// <summary>The node id of the block's base point parameter; null where it has none.</summary>
             internal string BasePointId { get; set; }
 
@@ -5089,7 +5284,7 @@ namespace GeometryHelper.Dxf
 
             internal static Block Of(DxfBlockTableRecord dynamic)
             {
-                var block = new Block();
+                var block = new Block { Name = dynamic.Name };
 
                 // The node id of each grip by its object's handle, the lookup tables by their action's node id, and the block
                 // properties tables by their node id.
@@ -5338,7 +5533,7 @@ namespace GeometryHelper.Dxf
 
                 // A move may carry other parameters, as a move drawn in AutoCAD's Block Editor over a parameter does: each a linear
                 // parameter other than its own, listed among what it moves, its grips following it and left out with it; a
-                // parameter that chains its actions (its own following its being carried), or that a scale or an array follows, is
+                // parameter that chains its actions (its own following its being carried), or that a scale follows, is
                 // not worked out, as no sample of AutoCAD shows the order it takes.
                 // A flip holds the parameters and the actions it lists (91), their objects and the grips among what it flips, as
                 // AutoCAD 2021 wrote the flips of its Door sample: each parameter's points are mirrored with what the flip
@@ -5459,7 +5654,7 @@ namespace GeometryHelper.Dxf
                                     + action.Kind.ToString().ToLowerInvariant()
                                     + " of the block "
                                     + dynamic.Name
-                                    + " carries a parameter the library does not work out carried: it works out a linear parameter, other than the move's own, held by a move, of no chained actions, followed by stretches and moves only, or a flip parameter, held by a move that no flip holds."
+                                    + " carries a parameter the library does not work out carried: it works out a linear parameter, other than the move's own, held by a move, of no chained actions, followed by stretches, moves and arrays only, or a flip parameter, held by a move that no flip holds."
                             );
                         }
 
@@ -5486,6 +5681,15 @@ namespace GeometryHelper.Dxf
                 // copies of the rest, and reset the width of a panel whose only action it was.
                 foreach (BlockAction action in block.Actions)
                 {
+                    action.Entities.AddRange(
+                        action.Listed.FindAll(h =>
+                            h != null
+                            && entities.TryGetValue(h, out DxfEntity listed)
+                            && !(listed is DxfAttributeDefinition definition && !definition.LockPositionInBlock)
+                            && !action.Held.Exists(e => DxfDatabase.SameHandle(e.Key, h))
+                        )
+                    );
+
                     bool Gone(string handle) =>
                         handle != null && !entities.ContainsKey(handle) && file.ObjectItem(handle) == null;
 
@@ -7359,7 +7563,14 @@ namespace GeometryHelper.Dxf
 
             internal List<KeyValuePair<string, List<int>>> Held { get; } = new List<KeyValuePair<string, List<int>>>();
 
+            /// <summary>
+            /// The entities the action works on whole: for a stretch those it lists and names no point of (<see cref="Listed"/>),
+            /// but for an attribute definition not locked in the block.
+            /// </summary>
             internal List<string> Entities { get; } = new List<string>();
+
+            /// <summary>All a stretch lists (330): entities, nodes and grips; empty for the others.</summary>
+            internal List<string> Listed { get; } = new List<string>();
 
             /// <summary>The distance multiplier of a stretch or a move (140); 1 for the others.</summary>
             internal double Multiplier { get; private set; } = 1.0;
@@ -7567,6 +7778,10 @@ namespace GeometryHelper.Dxf
             internal static BlockAction Stretched(IReadOnlyList<DxfTypedValue> groups, string id, string block)
             {
                 var stretch = new BlockAction { Id = id, Kind = ActionKind.Stretch };
+                DxfDynamicProperties
+                    .Section(groups, "AcDbBlockAction")
+                    .FindAll(g => g.TypeCode == 330)
+                    .ForEach(g => stretch.Listed.Add(g.Value?.Trim()));
                 List<DxfTypedValue> own = DxfDynamicProperties.Section(groups, "AcDbBlockStretchAction");
                 bool entities = false;
                 double multiplier = 1.0,
@@ -7868,19 +8083,17 @@ namespace GeometryHelper.Dxf
                 {
                     // An attribute definition a flip mirrors is worked out where the drawing's fonts measure its words.
                     if (
-                        Kind != ActionKind.Stretch
-                        && (
-                            !entities.TryGetValue(handle, out DxfEntity entity)
-                            || entity is DxfUnknownEntity
-                            || entity is DxfOle2Frame
-                            || (
-                                entity is DxfAttributeDefinition definition
-                                && Kind != ActionKind.Move
-                                && Kind != ActionKind.Scale
-                                && Kind != ActionKind.Rotate
-                                && Kind != ActionKind.PolarStretch
-                                && !(Kind == ActionKind.Flip && definition.IsMeasured)
-                            )
+                        !entities.TryGetValue(handle, out DxfEntity entity)
+                        || entity is DxfUnknownEntity
+                        || entity is DxfOle2Frame
+                        || (
+                            entity is DxfAttributeDefinition definition
+                            && Kind != ActionKind.Move
+                            && Kind != ActionKind.Stretch
+                            && Kind != ActionKind.Scale
+                            && Kind != ActionKind.Rotate
+                            && Kind != ActionKind.PolarStretch
+                            && !(Kind == ActionKind.Flip && definition.IsMeasured)
                         )
                     )
                     {

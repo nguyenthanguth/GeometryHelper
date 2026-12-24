@@ -252,6 +252,31 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(pushFirst ? 70.0 : 120.0, (double)ValueOf(insert, "B"), 9);
         }
 
+        [Fact]
+        public void AnInsertWhoseBasePointAStretchTookPastTheEndPoint_IsNotSet()
+        {
+            // AutoCAD 2021 set A 230 on a flight B from 100 to 220, its base point taken to 230: it kept the points as they stood,
+            // read B 10, and 70 with A set back to 150, where the 10 as it reads gives 90.
+            DxfDatabase db = PushedBase(out string name);
+            DxfBlockReference insert = Placed(db, name);
+            SetValue(insert, "A", 150.0);
+            var representation = (DxfDBDictionary)insert.ExtensionDictionary.GetAt("AcDbBlockRepresentation");
+            var data = (DxfDBDictionary)
+                ((DxfDBDictionary)representation.GetAt("AppDataCache")).GetAt("ACAD_ENHANCEDBLOCKDATA");
+            string id = Nodes(insert.DynamicBlockTableRecord, "BLOCKLINEARPARAMETER")[1]
+                .Groups.First(g => g.TypeCode == 90)
+                .Value;
+            var record = (DxfXrecord)data.GetAt(id.Trim());
+            List<DxfTypedValue> groups = record.Data.ToList();
+            int end = groups.FindLastIndex(groups.FindLastIndex(g => g.TypeCode == 20) - 1, g => g.TypeCode == 20);
+            Assert.Equal(0.0, double.Parse(groups[end].Value, System.Globalization.CultureInfo.InvariantCulture), 9);
+            groups[end] = new DxfTypedValue(20, "160.0");
+            record.SetKept(groups);
+
+            Assert.Contains("behind its base point", Refuses(insert, "A", 200.0));
+            Assert.Contains("behind its base point", Refuses(insert, "B", 60.0));
+        }
+
         /// <summary>
         /// A width W of 100 measured by two stretches, one of the right side by the whole change and one of the mark and the base
         /// point by half of it, the base point tied to it by an edge of the graph.
@@ -427,6 +452,376 @@ namespace GeometryHelper.UnitTest.Dxf
 
             Assert.True(insert.Position.IsEqualTo(P(-300, 0), Exact), "position " + insert.Position);
             AssertLine(Lines(insert)[0], 150, 0, 0, 0);
+        }
+
+        /// <summary>Sets a value the library does not work out: refused by name, nothing written.</summary>
+        private static string Refuses(DxfBlockReference insert, string name, object value)
+        {
+            DxfDatabase db = insert.Item.File.Database;
+            string before = db.ToText();
+            string message = Assert.Throws<NotSupportedException>(() => SetValue(insert, name, value)).Message;
+            Assert.Equal(before, db.ToText());
+            Assert.Contains(insert.DynamicBlockTableRecord.Name, message);
+            return message;
+        }
+
+        /// <summary>
+        /// An arrow from (0, 0) to (50, 0) a polar stretch turns and the move of H, its line down from (0, -50), takes: AutoCAD
+        /// 2021 turned what H had moved where H was set first, and moved what was turned where it was set last.
+        /// </summary>
+        private static DxfDatabase TurnedAndMoved(out string name, bool hidden)
+        {
+            name = "DYTURN";
+            DxfBlockTableRecord block = Block(out DxfDatabase db, name);
+            DxfLine arrow = Line(block, 0, 0, 50, 0);
+            DxfLine rail = Line(block, 0, 300, 5, 300);
+            DxfBlockLinearParameter h = Linear(block, "H", 0, -50, 0, -100);
+            DxfBlockPolarParameter polar = block.AddPolarParameter(
+                "R",
+                null,
+                "Angle",
+                null,
+                P(0, 0),
+                P(50, 0),
+                -10,
+                null,
+                null
+            );
+            block.AddPolarStretchAction(
+                polar,
+                new GeoPoint2(45, -5),
+                new GeoPoint2(55, 5),
+                new[] { arrow },
+                new DxfEntity[0]
+            );
+            block.AddMoveAction(h, new[] { rail });
+
+            // Past the writer, which puts no second action on what a polar stretch turns.
+            Selects(Node(block, "BLOCKMOVEACTION"), arrow.Handle);
+
+            if (hidden)
+            {
+                block.AddVisibilityParameter(
+                    "View",
+                    null,
+                    P(0, 50),
+                    new[]
+                    {
+                        new DxfBlockVisibilityState("Without", new DxfEntity[] { rail }),
+                        new DxfBlockVisibilityState("With", new DxfEntity[] { rail, arrow }),
+                    }
+                );
+            }
+
+            return db;
+        }
+
+        [Fact]
+        public void AMoveOfWhatAPolarStretchLengthens_IsWorkedOut_AndRefusedOnceItIsTurnedToo()
+        {
+            DxfDatabase db = TurnedAndMoved(out string name, false);
+            DxfBlockReference insert = Placed(db, name);
+
+            SetValue(insert, "H", 80.0);
+            SetValue(insert, "R", 80.0);
+            AssertLine(Lines(insert)[0], 0, -30, 80, -30);
+
+            Assert.Contains("Angle", Refuses(insert, "Angle", 0.6));
+
+            // With H at the block's own the arrow turns, and then takes no move.
+            SetValue(insert, "H", 50.0);
+            SetValue(insert, "Angle", Math.PI / 2);
+            AssertLine(Lines(insert)[0], 0, 0, 0, 80);
+            Refuses(insert, "H", 80.0);
+        }
+
+        [Fact]
+        public void WhatIsTurnedAndMovedInAHiddenState_IsRefusedOnlyOnceItIsShown()
+        {
+            DxfDatabase db = TurnedAndMoved(out string name, true);
+            DxfBlockReference insert = Placed(db, name);
+
+            SetValue(insert, "H", 80.0);
+            SetValue(insert, "Angle", 0.6);
+
+            AssertLine(Lines(insert)[1], 0, 270, 5, 270);
+            Refuses(insert, "View", "With");
+        }
+
+        /// <summary>
+        /// <see cref="MovedBase"/> with a flip about x = 50 of both its lines that holds W and its stretches, or the base point,
+        /// or both.
+        /// </summary>
+        private static DxfDatabase FlippedBase(out string name, bool width, bool point)
+        {
+            DxfDatabase db = MovedBase(out name);
+            DxfBlockTableRecord block = db.BlockTable[name];
+            List<DxfLine> lines = block.OfType<DxfLine>().ToList();
+            DxfLine free = Line(block, 20, 60, 100, 70);
+            block.AddFlipAction(block.AddFlipParameter("Flip", null, P(50, 0), P(50, 40)), new[] { free });
+            DxfItem flip = Node(block, "BLOCKFLIPACTION");
+
+            if (width)
+            {
+                lines.ForEach(l => Selects(flip, l.Handle));
+                Carries(flip, Node(block, "BLOCKLINEARPARAMETER"));
+                Nodes(block, "BLOCKSTRETCHACTION").ForEach(s => Carries(flip, s));
+            }
+
+            if (point)
+            {
+                Carries(flip, Node(block, "BLOCKBASEPOINTPARAMETER"));
+                Ties(block, flip, Node(block, "BLOCKBASEPOINTPARAMETER"));
+            }
+
+            return db;
+        }
+
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        public void AFlipOfTheWidthOrOfTheBasePointAlone_IsNotSetBesideAStretchOfThePoint(bool width, bool point)
+        {
+            // AutoCAD 2021 moved the INSERT of Flip and then W 160 to (-30, 0) for the one and to (130, 0) for the other, and drew
+            // the block otherwise with W set first: it goes by the sets before, which the values do not tell.
+            DxfDatabase db = FlippedBase(out string name, width, point);
+            DxfBlockReference insert = Placed(db, name);
+
+            SetValue(insert, "Flip", (short)1);
+            Assert.True(insert.Position.IsEqualTo(P(point ? 100 : 0, 0), Exact), "position " + insert.Position);
+            Refuses(insert, "W", 160.0);
+
+            SetValue(insert, "Flip", (short)0);
+            SetValue(insert, "W", 160.0);
+            Refuses(insert, "Flip", (short)1);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AFlipOfTheWidthAndTheBasePointBoth_OrOfNeither_IsSetBesideAStretchOfThePoint(bool both)
+        {
+            DxfDatabase db = FlippedBase(out string name, both, both);
+            DxfBlockReference insert = Placed(db, name);
+
+            SetValue(insert, "Flip", (short)1);
+            SetValue(insert, "W", 160.0);
+
+            Assert.True(insert.Position.IsEqualTo(P(both ? 70 : 30, 0), Exact), "position " + insert.Position);
+        }
+
+        [Fact]
+        public void AWipeoutAStretchCloses_IsDrawnAsALine_AndOpensAgain()
+        {
+            // W 60 lays the right corners (100, 140) and (100, 160) on the left ones, as AutoCAD 2021 drew it too.
+            DxfDatabase db = Stretched(out string name);
+            DxfBlockReference insert = Placed(db, name);
+
+            SetValue(insert, "W", 60.0);
+
+            GeoAabb3 closed = insert.BlockTableRecord.OfType<DxfWipeout>().Single().GeometricExtents;
+            Assert.Equal(60.0, closed.Min.X, 9);
+            Assert.Equal(60.0, closed.Max.X, 9);
+            Assert.Equal(140.0, closed.Min.Y, 9);
+            Assert.Equal(160.0, closed.Max.Y, 9);
+
+            SetValue(insert, "W", 130.0);
+
+            Assert.Equal(130.0, insert.BlockTableRecord.OfType<DxfWipeout>().Single().GeometricExtents.Max.X, 9);
+        }
+
+        [Fact]
+        public void AWipeoutTwoStretchesCloseToThePointOfTheOrigin_IsWrittenThere_AndOpensAgain()
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db, "DYPOINT");
+            var mask = new DxfWipeout();
+            mask.SetFrom(new[] { Q(0, 0), Q(40, 0), Q(40, 40), Q(0, 40), Q(0, 0) }, new GeoVector3(0, 0, 1));
+            Add(block, mask);
+            block.AddStretchAction(Linear(block, "W", 0, 0, 100, 0), Q(30, -10), Q(110, 50), new DxfEntity[] { mask });
+            block.AddStretchAction(Linear(block, "H", 0, 0, 0, 100), Q(-10, 30), Q(50, 110), new DxfEntity[] { mask });
+            DxfBlockReference insert = Placed(db, "DYPOINT");
+
+            SetValue(insert, "W", 60.0);
+            SetValue(insert, "H", 60.0);
+
+            GeoAabb3 closed = insert.BlockTableRecord.OfType<DxfWipeout>().Single().GeometricExtents;
+            Assert.True(closed.Min.IsEqualTo(P(0, 0), Exact), "from " + closed.Min);
+            Assert.True(closed.Max.IsEqualTo(P(0, 0), Exact), "to " + closed.Max);
+
+            SetValue(insert, "W", 130.0);
+            SetValue(insert, "H", 100.0);
+
+            closed = insert.BlockTableRecord.OfType<DxfWipeout>().Single().GeometricExtents;
+            Assert.True(closed.Max.IsEqualTo(P(70, 40), Exact), "to " + closed.Max);
+        }
+
+        /// <summary>
+        /// A rectangle from (20, 20) to (100, 50) its associative HATCH follows, the seed point at (61, 35): W 100 stretches the
+        /// rectangle's right side and lists the HATCH, no point of it named, as AutoCAD's Block Editor writes one whose
+        /// boundary alone is in the frame; V 50 moves the HATCH, with or without the rectangle.
+        /// </summary>
+        private static DxfDatabase Listed(out string name, bool together)
+        {
+            name = "DYLISTED";
+            DxfBlockTableRecord block = Block(out DxfDatabase db, name);
+            DxfPolyline sides = Add(block, Square(20, 20, 100, 50));
+            var fill = new DxfHatch();
+            Add(block, fill);
+            fill.SetHatchPattern(DxfHatchPatternType.PreDefined, "ANSI31");
+            fill.AppendLoop(DxfHatchLoopTypes.External, new[] { Q(20, 20), Q(100, 20), Q(100, 50), Q(20, 50) }, null);
+            fill.AppendSeedPoint(Q(61, 35));
+            fill.SetAssociatedObjects(new[] { new List<DxfEntity> { sides } });
+            DxfBlockLinearParameter w = Linear(block, "W", 0, 0, 100, 0);
+            block.AddStretchAction(w, Q(85, -10), Q(115, 400), new DxfEntity[] { sides });
+            Selects(Node(block, "BLOCKSTRETCHACTION"), fill.Handle);
+            block.AddMoveAction(
+                Linear(block, "V", 0, 0, 0, 50),
+                together ? new DxfEntity[] { sides, fill } : new DxfEntity[] { fill }
+            );
+            return db;
+        }
+
+        [Fact]
+        public void AHatchAStretchListsButHoldsNoPointOf_HasItsPatternMovedWithTheEdge()
+        {
+            DxfDatabase db = Listed(out string name, true);
+            DxfBlockReference insert = Placed(db, name);
+
+            SetValue(insert, "W", 130.0);
+            SetValue(insert, "V", 80.0);
+
+            DxfHatch fill = insert.BlockTableRecord.OfType<DxfHatch>().Single();
+            Assert.True(fill.GetSeedPointAt(0).IsEqualTo(Q(91, 65), Exact), "seed " + fill.GetSeedPointAt(0));
+            Assert.True(fill.GeometricExtents.Min.IsEqualTo(P(20, 50), Exact), "from " + fill.GeometricExtents.Min);
+            Assert.True(fill.GeometricExtents.Max.IsEqualTo(P(130, 80), Exact), "to " + fill.GeometricExtents.Max);
+        }
+
+        [Fact]
+        public void WhatAStretchListsButHoldsNoPointOf_MovesWhole_ButNotAnAttributeDefinitionThatIsNotLocked()
+        {
+            DxfBlockTableRecord block = Block(out DxfDatabase db, "DYWHOLE");
+            DxfLine edge = Line(block, 100, 0, 100, 50);
+            DxfLine line = Line(block, 20, 20, 60, 30);
+            DxfHatch free = Add(block, new DxfHatch());
+            free.SetHatchPattern(DxfHatchPatternType.PreDefined, "ANSI31");
+            free.AppendLoop(DxfHatchLoopTypes.External, new[] { Q(20, 20), Q(40, 20), Q(40, 40), Q(20, 40) }, null);
+            DxfAttributeDefinition loose = Add(block, new DxfAttributeDefinition(P(20, 60), "A", "LOOSE", "", null));
+            var held = new DxfAttributeDefinition(P(20, 70), "A", "HELD", "", null) { LockPositionInBlock = true };
+            Add(block, held);
+            block.AddStretchAction(Linear(block, "W", 0, 0, 100, 0), Q(85, -10), Q(115, 400), new DxfEntity[] { edge });
+
+            foreach (DxfEntity entity in new DxfEntity[] { line, free, loose, held })
+            {
+                Selects(Node(block, "BLOCKSTRETCHACTION"), entity.Handle);
+            }
+
+            DxfBlockReference insert = Placed(db, "DYWHOLE");
+            SetValue(insert, "W", 130.0);
+
+            DxfBlockTableRecord made = insert.BlockTableRecord;
+            Assert.Contains(made.OfType<DxfLine>(), l =>
+                l.StartPoint.IsEqualTo(P(50, 20), Exact) && l.EndPoint.IsEqualTo(P(90, 30), Exact)
+            );
+            Assert.Equal(50.0, made.OfType<DxfHatch>().Single().GeometricExtents.Min.X, 9);
+            Assert.Equal(20.0, made.OfType<DxfAttributeDefinition>().Single(a => a.Tag == "LOOSE").Position.X, 9);
+            Assert.Equal(50.0, made.OfType<DxfAttributeDefinition>().Single(a => a.Tag == "HELD").Position.X, 9);
+        }
+
+        [Fact]
+        public void AHatchMovedWithoutWhatItFollows_IsNotWorkedOutBesideAStretchOfIt()
+        {
+            // AutoCAD 2021 left it 30 above the rectangle where V was set last, and on it where W was.
+            DxfDatabase db = Listed(out string name, false);
+            DxfBlockReference insert = Placed(db, name);
+
+            SetValue(insert, "W", 130.0);
+
+            Assert.Contains("HATCH", Refuses(insert, "V", 80.0));
+
+            SetValue(insert, "W", 100.0);
+            SetValue(insert, "V", 80.0);
+
+            DxfHatch fill = insert.BlockTableRecord.OfType<DxfHatch>().Single();
+            Assert.Equal(20.0, fill.GeometricExtents.Min.Y, 9);
+            Assert.True(fill.GetSeedPointAt(0).IsEqualTo(Q(61, 65), Exact), "seed " + fill.GetSeedPointAt(0));
+        }
+
+        /// <summary>A leader from (60, 60) to a note at (102, 92), the leader, the note or both in the stretch or the move of W 100.</summary>
+        private static DxfDatabase Noted(out string name, bool stretch, bool leader, bool note)
+        {
+            name = "DYNOTE";
+            DxfBlockTableRecord block = Block(out DxfDatabase db, name);
+            DxfLine side = Line(block, 100, 0, 100, 50);
+            var arrow = new DxfLeader();
+            arrow.AppendVertex(P(60, 60));
+            arrow.AppendVertex(P(80, 90));
+            arrow.AppendVertex(P(101.91, 92));
+            Add(block, arrow);
+            var words = new DxfMText
+            {
+                Contents = "NOTE",
+                TextHeight = 5,
+                Location = P(102, 92),
+            };
+            Add(block, words);
+            arrow.Annotation = words;
+            var held = new List<DxfEntity> { side };
+
+            if (leader)
+            {
+                held.Add(arrow);
+            }
+
+            if (note)
+            {
+                held.Add(words);
+            }
+
+            DxfBlockLinearParameter w = Linear(block, "W", 0, 0, 100, 0);
+
+            if (stretch)
+            {
+                block.AddStretchAction(w, new GeoPoint2(85, -5), new GeoPoint2(115, 100), held);
+            }
+            else
+            {
+                block.AddMoveAction(w, held);
+            }
+
+            return db;
+        }
+
+        [Theory]
+        [InlineData(true, true, true)]
+        [InlineData(true, false, true)]
+        [InlineData(false, true, false)]
+        [InlineData(false, false, true)]
+        public void ANoteOfALeaderMovedWithoutIt_OrStretchedWithIt_IsNotWorkedOut(bool stretch, bool leader, bool note)
+        {
+            // AutoCAD 2021 lays the end of a leader by its note anew: at x 161.91 with W 130 where the stretch held both, at
+            // 131.91 where the note alone went, and back at 101.91 where the leader alone was moved.
+            DxfDatabase db = Noted(out string name, stretch, leader, note);
+
+            Assert.Contains("leader", Refuses(Placed(db, name), "W", 130.0));
+        }
+
+        [Fact]
+        public void ALeaderAloneInAStretch_AndOneMovedWithItsNote_AreWorkedOut()
+        {
+            DxfDatabase db = Noted(out string name, true, true, false);
+            DxfBlockReference insert = Placed(db, name);
+            SetValue(insert, "W", 130.0);
+            DxfLeader leader = insert.BlockTableRecord.OfType<DxfLeader>().Single();
+            Assert.True(leader.VertexAt(1).IsEqualTo(P(80, 90), Exact), "leader " + leader.VertexAt(1));
+            Assert.True(leader.VertexAt(2).IsEqualTo(P(131.91, 92), Exact), "leader " + leader.VertexAt(2));
+
+            db = Noted(out name, false, true, true);
+            insert = Placed(db, name);
+            SetValue(insert, "W", 130.0);
+            leader = insert.BlockTableRecord.OfType<DxfLeader>().Single();
+            Assert.True(leader.VertexAt(0).IsEqualTo(P(90, 60), Exact), "leader " + leader.VertexAt(0));
+            Assert.True(leader.VertexAt(2).IsEqualTo(P(131.91, 92), Exact), "leader " + leader.VertexAt(2));
+            Assert.Equal(132.0, insert.BlockTableRecord.OfType<DxfMText>().Single().Location.X, 9);
         }
     }
 }

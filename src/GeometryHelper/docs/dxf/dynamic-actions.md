@@ -323,8 +323,7 @@ action only an attribute locked so, and every one an action holds in AutoCAD's D
 left an unlocked one of the library's move, scale and rotate where it was, and moved one a stretch held in the anonymous
 block but not its ATTRIB, and the library works such a block of another writer out the same way (check D30). Still
 refused, with NotSupportedException and nothing written: a move carrying a parameter other than a linear one, a flip, a
-point or the base point, or its own, or a parameter that chains its actions or that a scale or an array follows; a move holding a grip of a parameter it does
-not carry; a scale, a rotate or an array holding other parameters, and a stretch holding them otherwise than the
+point or the base point, or its own, or a parameter that chains its actions or that a scale follows; a scale, a rotate or an array holding other parameters, and a stretch holding them otherwise than the
 [limits](rules.md#what-the-model-does-not-do) say; an attribute definition in a polar
 stretch, a flip or an array; and attribute definitions of one tag that the actions change apart, where the INSERT has an
 ATTRIB of that tag. A block of three linear
