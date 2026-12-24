@@ -125,6 +125,11 @@ namespace GeometryHelper.Dxf
                         TableWritten(piece.Records[k], now);
                     }
 
+                    if (piece.Records[k].Type == "CLASS")
+                    {
+                        ClassWritten();
+                    }
+
                     if (section.Name == "TABLES" || section.Name == "OBJECTS")
                     {
                         _objects = null;
@@ -1438,6 +1443,13 @@ namespace GeometryHelper.Dxf
         /// <summary>Whether the file's CLASSES section lists a class of a DXF name (its group 1), as an object of a class not built in needs.</summary>
         internal bool HasClass(string dxfName)
         {
+            if (_classesListed != null)
+            {
+                return _classesListed.Contains(dxfName);
+            }
+
+            var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
             foreach (Section section in _sections)
             {
                 if (section.Name != "CLASSES")
@@ -1447,21 +1459,15 @@ namespace GeometryHelper.Dxf
 
                 foreach (Rec record in Inside(section))
                 {
-                    if (
-                        record.Type == "CLASS"
-                        && string.Equals(
-                            (Record(record).Text(1) ?? string.Empty).Trim(),
-                            dxfName,
-                            StringComparison.OrdinalIgnoreCase
-                        )
-                    )
+                    if (record.Type == "CLASS")
                     {
-                        return true;
+                        listed.Add((Record(record).Text(1) ?? string.Empty).Trim());
                     }
                 }
             }
 
-            return false;
+            _classesListed = listed;
+            return listed.Contains(dxfName);
         }
 
         /// <summary>The handle of the named object dictionary, the first DICTIONARY of the OBJECTS section; null where there is none.</summary>

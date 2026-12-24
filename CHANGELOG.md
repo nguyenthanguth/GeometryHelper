@@ -6,6 +6,18 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A block made of constrained objects with `CloneWithConstraints`, as AutoCAD 2021's BLOCK makes one, keeps
+its expressions: every variable they read comes into the block, a user variable or a length that was not copied, where
+`d1 = wide*8` came in empty.
+
+**FIXED.** The constraint dimensions that go into a block hold their values alone as AutoCAD 2021 writes them
+(`50.0100`, and `R10.0000` in the picture of a radius), where they kept `d1=50.0100`; copied out of the block they show
+name and expression again. A constraint dimension copied within a drawing has a picture of its own: a change of the
+one showed in the other.
+
+**FIXED.** Writing many objects of the classes a drawing lists already no longer reads the CLASSES section for each:
+4 000 arrays' worth of classes took 1.2 s and take 3 ms.
+
 **FIXED.** A layer copied or inserted from a newer drawing into a DWG of AutoCAD 2000 keeps its true colour and colour book, as AutoCAD 2021's -INSERT keeps it: a layer WALL of 10,120,130 came as the index 136.
 
 **FIXED.** A viewport of a DWG of AutoCAD 2000 takes a true colour for a layer, as AutoCAD 2021's VPLAYER does: `GetViewportOverrides(viewport).Color` refused it. It is kept in every version the drawing is saved in, as DXF or DWG.

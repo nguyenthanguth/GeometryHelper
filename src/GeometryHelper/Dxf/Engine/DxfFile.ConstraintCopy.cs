@@ -299,7 +299,14 @@ namespace GeometryHelper.Dxf
                 if (source == null)
                 {
                     DxfItem target = NetworkOf(space, read);
-                    sources.Add(source = new CopiedNetwork(network, target, whole || touched.Brought));
+                    bool defined =
+                        origin.Database.BlockTable.ByHandle(origin.OwnerOf(touched.First))?.IsLayout == false;
+                    sources.Add(
+                        source = new CopiedNetwork(network, target, whole || touched.Brought, !space.IsLayout)
+                        {
+                            FromDefinition = defined,
+                        }
+                    );
                 }
 
                 source.Groups.Add(new KeyValuePair<DxfItem, DxfConstraintGraph>(group, graph));
@@ -325,11 +332,12 @@ namespace GeometryHelper.Dxf
         // The groups of one network of the drawing copied from, cut, and the network of this drawing they go into.
         private sealed class CopiedNetwork
         {
-            internal CopiedNetwork(DxfItem source, DxfItem target, bool whole)
+            internal CopiedNetwork(DxfItem source, DxfItem target, bool whole, bool definition)
             {
                 Source = source;
                 Target = target;
                 Whole = whole;
+                Definition = definition;
             }
 
             internal DxfItem Source { get; }
@@ -337,6 +345,12 @@ namespace GeometryHelper.Dxf
             internal DxfItem Target { get; }
 
             internal bool Whole { get; }
+
+            // Whether the groups go into a block definition, and not into model or paper space, and whether they come from
+            // one.
+            internal bool Definition { get; }
+
+            internal bool FromDefinition { get; set; }
 
             internal List<KeyValuePair<DxfItem, DxfConstraintGraph>> Groups { get; } =
                 new List<KeyValuePair<DxfItem, DxfConstraintGraph>>();
@@ -448,8 +462,11 @@ namespace GeometryHelper.Dxf
             var variables = listed.Select(h => VariableOf(read, h)).Where(v => v != null).ToList();
             var byHandle = variables.ToDictionary(v => v.Handle, StringComparer.OrdinalIgnoreCase);
 
-            // Of a network brought whole, the variables a group of it drives: the others are the user's.
-            foreach (string handle in source.Whole ? listed : new List<string>())
+            // A block definition made of constrained entities, as BLOCK makes one, takes all its expressions read.
+            bool made = source.Definition && !(ReferenceEquals(origin, this) && source.Source == source.Target);
+
+            // Of a network brought whole, or read through, the variables a group of it drives: the others are the user's.
+            foreach (string handle in source.Whole || made ? listed : new List<string>())
             {
                 if (read.ObjectItem(handle) is DxfItem group && group.Type == "ACDBASSOC2DCONSTRAINTGROUP")
                 {
@@ -482,6 +499,27 @@ namespace GeometryHelper.Dxf
                     {
                         driven.Dimensional = true;
                         needed.Add(driven);
+                    }
+                }
+            }
+
+            // As AutoCAD 2021's BLOCK does: every variable the ones needed read, and those they read in turn, a length that
+            // was not copied among them (d2 = d1*2 - wide of the second line alone brings d1, tall and wide), each under its
+            // own name and with its expression. One no expression reads stays behind.
+            var reading = new Queue<CopiedVariable>(made ? variables.Where(needed.Contains) : new CopiedVariable[0]);
+
+            while (reading.Count > 0)
+            {
+                foreach (string handle in reading.Dequeue().Reads)
+                {
+                    if (
+                        read.ObjectItem(handle) is DxfItem dependency
+                        && read.DependedOn(dependency) is string on
+                        && byHandle.TryGetValue(on, out CopiedVariable other)
+                        && needed.Add(other)
+                    )
+                    {
+                        reading.Enqueue(other);
                     }
                 }
             }
@@ -1115,7 +1153,9 @@ namespace GeometryHelper.Dxf
         }
 
         // Writes the name and expression of each dimensional constraint copied into its dimension and the dependency's body,
-        // where either changed: "d4=d5/2", and the value where the expression was left empty.
+        // where either changed: "d4=d5/2", and the value where the expression was left empty. In a block definition AutoCAD
+        // 2021 writes the value alone ("50.0100", "R10.0000" in the picture), and name and expression again out of one. A
+        // copy within the drawing is given a picture of its own.
         private void ShowDimensions(
             CopiedNetwork source,
             List<CopiedVariable> carried,
@@ -1132,8 +1172,9 @@ namespace GeometryHelper.Dxf
                 bool changed = variable.NewName != variable.Name;
                 bool emptied = variable.Expression.Length == 0;
                 bool follows = renamed.Count > 0 && Renamed(variable.Expression, renamed) != variable.Expression;
+                bool rewritten = changed || emptied || follows || variable.Fixed.Count > 0;
 
-                if (!changed && !emptied && !follows && variable.Fixed.Count == 0)
+                if (!rewritten && !shared && !source.Definition && !source.FromDefinition)
                 {
                     continue;
                 }
@@ -1157,27 +1198,43 @@ namespace GeometryHelper.Dxf
                     .Select(g => ObjectItem(g.Value.Trim()))
                     .FirstOrDefault(o => o != null);
                 double? number = NumberOf(this, ObjectItem(here));
+                bool angle = constraint.Class.EndsWith("AngleConstraint", StringComparison.Ordinal);
+                string value = number is double read ? DxfBlockConstraints.Shown(read, Database, angle) : null;
 
                 string Text(string was)
                 {
                     int equals = was.IndexOf('=');
+                    bool named = string.Equals(was.Trim(), variable.Name, StringComparison.OrdinalIgnoreCase);
+
+                    if (source.Definition)
+                    {
+                        // A number the dimension shows stays written as it is; what an expression gives is written anew.
+                        string held = equals < 0 ? null : was.Substring(equals + 1);
+                        return held != null && Numbers.TryRead(held, out double _) ? held
+                            : value != null && (equals >= 0 || named) ? value
+                            : was;
+                    }
+
+                    if (source.FromDefinition && equals < 0 && !named && value != null && was.Length > 0)
+                    {
+                        string expression = Renamed(variable.Expression, renamed);
+                        bool plain = expression.Length == 0 || Numbers.TryRead(expression, out double _);
+                        return variable.NewName + "=" + (plain ? was : expression);
+                    }
+
+                    if (!rewritten)
+                    {
+                        return was;
+                    }
 
                     // Shown by its name alone, or by its value alone.
                     if (equals < 0)
                     {
-                        return string.Equals(was.Trim(), variable.Name, StringComparison.OrdinalIgnoreCase)
-                            ? variable.NewName
-                            : was;
+                        return named ? variable.NewName : was;
                     }
 
                     string right = emptied
-                        ? number is double read
-                            ? DxfBlockConstraints.Shown(
-                                read,
-                                Database,
-                                constraint.Class.EndsWith("AngleConstraint", StringComparison.Ordinal)
-                            )
-                            : was.Substring(equals + 1)
+                        ? value ?? was.Substring(equals + 1)
                         : Renamed(Renamed(was.Substring(equals + 1), variable.Fixed), renamed);
                     return variable.NewName + "=" + right;
                 }
@@ -1200,52 +1257,86 @@ namespace GeometryHelper.Dxf
                     && DxfEntity.Of(drawn) is DxfDimension dimension
                 )
                 {
+                    if (shared)
+                    {
+                        OwnPicture(dimension);
+                    }
+
                     string was = dimension.DimensionText;
                     dimension.DimensionText = Text(was);
 
                     if (was.Length > 0 && dimension.DimensionText != was)
                     {
-                        ShowInPicture(dimension, was, shared);
+                        string name = variable.NewName;
+                        ShowInPicture(dimension, was, IsValueAlone(dimension.DimensionText, name));
                     }
                 }
             }
         }
 
-        // Writes the text of a copied dimension in its picture, in the place of the one it had. A copy within the drawing is
-        // drawn by the block of what it was copied from, and is given one of its own first.
-        private void ShowInPicture(DxfDimension dimension, string was, bool shared)
+        // A copy within the drawing is drawn by the block of what it was copied from, and is given one of its own, as
+        // AutoCAD 2021 gives every dimension copied.
+        private void OwnPicture(DxfDimension dimension)
         {
             DxfBlockTableRecord picture = dimension.DimBlock;
 
-            if (
-                picture == null
-                || !picture.OfType<DxfMText>().Any(t => t.Contents.EndsWith(was, StringComparison.Ordinal))
-            )
+            if (picture == null)
             {
                 return;
             }
 
-            if (shared)
+            var own = new DxfBlockTableRecord { Name = "*D" };
+            Database.BlockTable.Add(own);
+
+            foreach (DxfEntity drawn in picture.ToList())
             {
-                var own = new DxfBlockTableRecord { Name = "*D" };
-                Database.BlockTable.Add(own);
-
-                foreach (DxfEntity drawn in picture.ToList())
-                {
-                    own.AppendEntity((DxfEntity)drawn.Clone());
-                }
-
-                dimension.DimBlock = own;
-                picture = own;
+                own.AppendEntity((DxfEntity)drawn.Clone());
             }
 
-            foreach (DxfMText text in picture.OfType<DxfMText>().ToList())
+            dimension.DimBlock = own;
+        }
+
+        private static bool IsValueAlone(string text, string name) =>
+            text.IndexOf('=') < 0 && !string.Equals(text.Trim(), name, StringComparison.OrdinalIgnoreCase);
+
+        // Writes the text of a copied dimension in its picture, in the place of the one it had. About a value alone AutoCAD
+        // 2021 draws what the dimension measures: R before a radius, the sign of a diameter, degrees after an angle.
+        private void ShowInPicture(DxfDimension dimension, string was, bool alone)
+        {
+            string before =
+                dimension is DxfRadialDimension || dimension is DxfRadialDimensionLarge ? "R"
+                : dimension is DxfDiametricDimension ? "\u2205"
+                : string.Empty;
+            string after =
+                dimension is DxfLineAngularDimension2 || dimension is DxfPoint3AngularDimension
+                    ? "\u00B0"
+                    : string.Empty;
+
+            foreach (DxfMText text in dimension.DimBlock?.OfType<DxfMText>().ToList() ?? new List<DxfMText>())
             {
-                if (text.Contents.EndsWith(was, StringComparison.Ordinal))
+                string contents = text.Contents;
+
+                // The signs about the text it had go with it.
+                if (after.Length > 0 && contents.EndsWith(was + after, StringComparison.Ordinal))
                 {
-                    text.Contents =
-                        text.Contents.Substring(0, text.Contents.Length - was.Length) + dimension.DimensionText;
+                    contents = contents.Substring(0, contents.Length - after.Length);
                 }
+
+                if (!contents.EndsWith(was, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string head = contents.Substring(0, contents.Length - was.Length);
+
+                if (before.Length > 0 && was.IndexOf('=') < 0 && head.EndsWith(before, StringComparison.Ordinal))
+                {
+                    head = head.Substring(0, head.Length - before.Length);
+                }
+
+                text.Contents = alone
+                    ? head + before + dimension.DimensionText + after
+                    : head + dimension.DimensionText;
             }
         }
 

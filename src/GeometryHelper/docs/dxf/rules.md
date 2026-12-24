@@ -318,7 +318,14 @@ dimension shows the new name. Within a drawing an expression goes on reading a v
 drawing its value takes its place, as AutoCAD writes it (d2 = d1*2-Wide becomes d1*2-7 where Wide is 7), a value below
 nought in brackets, and an expression left with numbers alone becomes the value. `db.Insert` brings the user variables too, and takes those of the same name where the
 drawing has them; scaled, it leaves out every dimensional constraint with its dimension, as AutoCAD does, and keeps the
-variables. A drawing that cannot hold them takes plain copies and says how many groups are left out (`CopyWarnings`), as does a drawing inserted with one axis scaled
+variables.
+
+Into a block of a drawing, as BLOCK makes one, `CloneWithConstraints` brings every variable the expressions read, and
+those they read in turn, each under its own name and with its expression, as AutoCAD 2021 does: `d2 = d1*2 - wide`
+of one line brings `d1`, though its line stays behind, and `wide`; a variable no expression reads is not brought. The
+constraint dimensions in the block hold their values alone (`50.0100`, `R10.0000` in the picture of a radius), and
+show name and expression again (`d2=d1*2-wide`) when they are copied out of it. Every dimension copied has a picture
+of its own. A drawing that cannot hold them takes plain copies and says how many groups are left out (`CopyWarnings`), as does a drawing inserted with one axis scaled
 more than another, whose groups cannot keep their shapes.
 
 `CloneWithConstraints` adds more to the block than it gives back: the constraint dimensions of the geometry copied, told in
