@@ -688,11 +688,40 @@ namespace GeometryHelper.Dwg
 
                 if (kept != null)
                 {
+                    if (kept.Name == "ACDBASSOCNETWORK")
+                    {
+                        ListActions(one, kept);
+                    }
+
                     (raw ?? (raw = new List<DwgRawObject>())).Add(kept);
                 }
             }
 
             return raw;
+        }
+
+        // What a network kept as the file holds it lists: its last index, then each action.
+        private static void ListActions(DwgObject network, DwgRawObject kept)
+        {
+            int at = network.Body.FindIndex(g =>
+                g.Code == 100
+                && (g.Value is byte[] name ? Encoding.UTF8.GetString(name) : g.Value as string) == "AcDbAssocNetwork"
+            );
+
+            // Its class version, the last index, the count, then the pointers.
+            if (at < 0 || at + 3 >= network.Body.Count)
+            {
+                return;
+            }
+
+            int count = Convert.ToInt32(network.Body[at + 3].Value, CultureInfo.InvariantCulture);
+            kept.LastIndex = Convert.ToInt32(network.Body[at + 2].Value, CultureInfo.InvariantCulture);
+            kept.Actions = network
+                .Body.Skip(at + 4)
+                .Take(count)
+                .Where(g => g.Value is ulong)
+                .Select(g => new KeyValuePair<int, ulong>(g.Code, (ulong)g.Value))
+                .ToList();
         }
 
         // The handles of the entities of a block, in their order: from R2004 its header lists them, before it each names the next.

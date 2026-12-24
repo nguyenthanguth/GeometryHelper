@@ -110,6 +110,12 @@ namespace GeometryHelper.Dxf
         /// given by itself that cannot be turned is refused; one in a block brought along is left out and said
         /// (<see cref="CopyWarnings"/> of the drawing copied into).
         /// </para>
+        /// <para>
+        /// The 2D constraints of the entities come with their copies, within one drawing too, as AutoCAD 2021 brings them:
+        /// a group cut to what was copied, the variables of its dimensions under free names, and the constraint dimensions
+        /// of the geometry copied, which join the drawing and are not among those given back. A line under a horizontal
+        /// constraint and a length d1, copied beside itself, gains both, the length named d2.
+        /// </para>
         /// </remarks>
         /// <param name="source">The entities, of this drawing and not erased, each once.</param>
         /// <param name="owner">The block of model space, paper space or a block of a drawing the copies are added to.</param>
@@ -260,6 +266,22 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            // The dimensions of the constraints copied come with their geometry, and those of constraints left behind stay.
+            File.ConstraintDimensions(
+                owner,
+                entities.ConvertAll(e => e.Item),
+                out List<DxfItem> dimensions,
+                out HashSet<DxfItem> unconstrained
+            );
+
+            foreach (DxfItem dimension in dimensions ?? new List<DxfItem>())
+            {
+                if (given.Add(dimension))
+                {
+                    entities.Add((DxfEntity)DxfEntity.Of(dimension));
+                }
+            }
+
             // Every copy is checked before any is added: a copy refused changes nothing.
             var copies = new List<DxfEntity>(entities.Count);
             var copyOf = new Dictionary<DxfItem, DxfEntity>();
@@ -342,7 +364,10 @@ namespace GeometryHelper.Dxf
 
                 for (int i = 0; i < entities.Count; i++)
                 {
-                    if (left != null && left.Contains(entities[i].Item))
+                    if (
+                        left != null && left.Contains(entities[i].Item)
+                        || unconstrained != null && unconstrained.Contains(entities[i].Item)
+                    )
                     {
                         continue;
                     }
@@ -451,6 +476,8 @@ namespace GeometryHelper.Dxf
                 }
             }
 
+            int own = fromItems.Count;
+
             foreach (KeyValuePair<DxfItem, DxfItem> carried in inBlocks ?? new List<KeyValuePair<DxfItem, DxfItem>>())
             {
                 fromItems.Add(carried.Key);
@@ -459,6 +486,7 @@ namespace GeometryHelper.Dxf
 
             target.CopyExtensionEntries(File, fromItems, toItems, target.Copies);
             target.CopyArrays(File, fromItems, toItems);
+            target.CopyConstraints(File, fromItems, toItems, own);
             TieCopiedDimensions(entities, copies, copyOf, inBlocks, target.Copies);
 
             if (groups)

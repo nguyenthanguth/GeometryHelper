@@ -440,11 +440,15 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void ANetworkMadeSince_HasItsNameAlone_AndTheActionsOfTheSurfacesAreSaidToBeLeftOut()
+        public void ANetworkMadeSince_IsOneWithThatOfTheSurfaces_InTheDwg()
         {
             DxfDatabase db = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("assocsurface_AC1032")));
             var held = (DxfDBDictionary)db.ModelSpace.ExtensionDictionary["ACAD_ASSOCNETWORK"];
             Assert.False(held.Contains("ACAD_ASSOCNETWORK"));
+            List<ulong> before = db
+                .File.RawObjects.Single(o => o.Name == "ACDBASSOCNETWORK" && o.Entry == "ACAD_ASSOCNETWORK")
+                .Actions.Select(a => a.Value)
+                .ToList();
             string made = held.Add("ACAD_ASSOCNETWORK", "ACDBASSOCNETWORK", b =>
             {
                 b.Group(100, "AcDbAssocAction");
@@ -472,15 +476,26 @@ namespace GeometryHelper.UnitTest.Dwg
 
             byte[] dwg = DwgWriter.ToDwg(db, "AC1032", out IDictionary<string, int> leftOut);
 
-            Assert.Equal(1, leftOut["ACDBASSOCNETWORK"]);
-            Assert.True(leftOut.ContainsKey("ACDBASSOCEXTRUDEDSURFACEACTIONBODY"));
+            Assert.Empty(leftOut);
             DxfDatabase back = DwgReader.Open(new MemoryStream(dwg));
             var again = (DxfDBDictionary)back.ModelSpace.ExtensionDictionary["ACAD_ASSOCNETWORK"];
-            Assert.Equal(made, again["ACAD_ASSOCNETWORK"].Handle);
-            // Null where every object was read: the surfaces, which were kept as the file holds them, are read now.
-            Assert.DoesNotContain(back.File.RawObjects ?? new List<DwgRawObject>(), o =>
-                o.Name.StartsWith("ACDBASSOC", StringComparison.Ordinal)
+            // Kept unread once more, under the handle the actions of the surfaces point at: the name is given it as the DWG
+            // is written.
+            Assert.False(again.Contains("ACAD_ASSOCNETWORK"));
+            DwgRawObject network = Assert.Single(back.File.RawObjects, o =>
+                o.Name == "ACDBASSOCNETWORK" && o.Entry == "ACAD_ASSOCNETWORK"
             );
+            Assert.NotEqual(made, network.Handle.ToString("X", CultureInfo.InvariantCulture));
+            Assert.Equal(before, network.Actions.Select(a => a.Value));
+            // The network of the named object dictionary lists it once.
+            var top = (DxfDBDictionary)back.NamedObjectsDictionary["ACAD_ASSOCNETWORK"];
+            List<string> listed = back
+                .File.TailOf(top["ACAD_ASSOCNETWORK"].Item, 0)
+                .SkipWhile(g => g.TypeCode != 100 || g.Value.Trim() != "AcDbAssocNetwork")
+                .Where(g => g.TypeCode == 330 || g.TypeCode == 360)
+                .Select(g => g.Value.Trim())
+                .ToList();
+            Assert.Equal(listed.Distinct(), listed);
         }
     }
 }

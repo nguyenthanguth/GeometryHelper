@@ -295,6 +295,16 @@ items until its path is touched. A drawing of R12 takes plain INSERTs, and says 
 network is kept unread, as with associative surfaces, for a second network would take the place of that one. Within one
 drawing no association is copied: a copy of an array's INSERT places the same block and is a plain INSERT.
 
+The 2D constraints of entities copied together come with them, by `WblockCloneObjects` (within a drawing too),
+`db.Insert` and `db.BindXref`, as AutoCAD 2021's copies bring them. A group is cut to what was copied: a line stays
+under a constraint only where what the constraint ties is copied, so two parallel lines copied alone come free, and a
+line with a horizontal constraint and a length d1 keeps both. A constraint dimension comes with its geometry though it
+is not among the entities given, and is left behind where its geometry is. Into a drawing whose group lies on the same
+plane the group is extended, and a name already taken gets the next free number (d1 copied beside d1 and d2 becomes d3,
+and d2 = d1/2 becomes d4 = d3/2). `db.Insert` brings the user variables too, and takes those of the same name where the
+drawing has them; scaled, it leaves out every dimensional constraint with its dimension, as AutoCAD does, and keeps the
+variables. A drawing that cannot hold them takes plain copies and says how many groups are left out (`CopyWarnings`).
+
 What a copy by `Clone()` and `AppendEntity` leaves behind: a copy of an associative HATCH, in its own drawing or another,
 leaves its boundary objects, each path counting the pointers it keeps (97 of 0 where it keeps none), and is no longer
 associative (71 of 0), as AutoCAD's COPY leaves it; a LEADER appended to another drawing points to nothing (`AnnoType`

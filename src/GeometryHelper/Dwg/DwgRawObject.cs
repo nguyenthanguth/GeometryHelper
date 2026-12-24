@@ -55,6 +55,15 @@ namespace GeometryHelper.Dwg
         /// </summary>
         public DwgRawEntity Entity;
 
+        /// <summary>
+        /// For an ACDBASSOCNETWORK: the actions it lists, each with its group code (360 where it owns it), and the last index
+        /// it gave one; a network made since under its name is merged with it. Null for every other object.
+        /// </summary>
+        public List<KeyValuePair<int, ulong>> Actions;
+
+        /// <summary>The last index a network gave an action.</summary>
+        public int LastIndex;
+
         /// <summary>The same object owned by another record, as an entity that goes to another block.</summary>
         internal DwgRawObject OwnedBy(ulong owner)
         {

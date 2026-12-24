@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using GeometryHelper.Dxf;
 
 namespace GeometryHelper.Dwg
@@ -865,6 +866,166 @@ namespace GeometryHelper.Dwg
             dictionary.Body.Add(
                 new KeyValuePair<int, string>(350, raw.Handle.ToString("X", CultureInfo.InvariantCulture))
             );
+        }
+
+        /// <summary>
+        /// Merges each network a DWG read kept without reading it with the one made since under its name in the same
+        /// dictionary: one network under the handle of the kept one, which its actions point at from their bytes, listing
+        /// them and then the new ones, numbered on from its last index. <paramref name="version"/> is the DWG written; a kept
+        /// network it cannot hold is not merged. Call before <see cref="AddRawObjects"/>.
+        /// </summary>
+        public void MergeKeptNetworks(List<DwgRawObject> objects, int version)
+        {
+            foreach (DwgRawObject raw in objects ?? new List<DwgRawObject>())
+            {
+                if (raw.Actions == null || raw.Entry == null || !raw.IsWrittenIn(version))
+                {
+                    continue;
+                }
+
+                DwgRecord dictionary = Find(raw.Owner);
+                int entry =
+                    dictionary == null || dictionary.Type != "DICTIONARY"
+                        ? -1
+                        : dictionary.Body.FindIndex(g => g.Key == 3 && g.Value.Trim() == raw.Entry);
+
+                if (entry < 0 || entry + 1 >= dictionary.Body.Count || ByHandle.ContainsKey(raw.Handle))
+                {
+                    continue;
+                }
+
+                DwgRecord made = Find(HandleIn(dictionary.Body[entry + 1].Value));
+
+                if (made != null && made.Type == "ACDBASSOCNETWORK" && made.Raw == null)
+                {
+                    Merge(made, raw, objects);
+                }
+            }
+        }
+
+        private static ulong HandleIn(string value) =>
+            ulong.TryParse(value.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong handle)
+                ? handle
+                : 0;
+
+        private void Merge(DwgRecord made, DwgRawObject kept, List<DwgRawObject> objects)
+        {
+            int at = made.Body.FindIndex(g => g.Key == 100 && g.Value.Trim() == "AcDbAssocNetwork");
+
+            if (at < 0 || at + 3 >= made.Body.Count)
+            {
+                return;
+            }
+
+            // The new actions are numbered on from the last index of the kept network.
+            foreach (DwgRecord action in All)
+            {
+                if (action.Owner == made.Handle)
+                {
+                    int head = action.Body.FindIndex(g => g.Key == 100 && g.Value.Trim() == "AcDbAssocAction");
+
+                    // Its version, status, network, body and index.
+                    if (head >= 0 && head + 5 < action.Body.Count && action.Body[head + 5].Key == 90)
+                    {
+                        action.Body[head + 5] = Number(WholeIn(action.Body[head + 5].Value) + kept.LastIndex);
+                    }
+                }
+            }
+
+            int last = WholeIn(made.Body[at + 2].Value) + kept.LastIndex;
+            int count = WholeIn(made.Body[at + 3].Value);
+            var there = new HashSet<ulong>(objects.Select(o => o.Handle));
+            List<KeyValuePair<int, string>> actions = kept
+                .Actions.Where(a => there.Contains(a.Value) || ByHandle.ContainsKey(a.Value))
+                .Select(a => new KeyValuePair<int, string>(a.Key, a.Value.ToString("X", CultureInfo.InvariantCulture)))
+                .ToList();
+            made.Body[at + 2] = Number(last);
+            made.Body[at + 3] = Number(count + actions.Count);
+            made.Body.InsertRange(at + 4, actions);
+            Renumber(made, kept.Handle);
+
+            foreach (DwgRecord network in All)
+            {
+                if (network.Type == "ACDBASSOCNETWORK")
+                {
+                    ListOnce(network);
+                }
+            }
+
+            KeyValuePair<int, string> Number(int value) =>
+                new KeyValuePair<int, string>(90, value.ToString(CultureInfo.InvariantCulture));
+        }
+
+        private static int WholeIn(string value) =>
+            int.TryParse(value.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) ? number : 0;
+
+        // A network that listed the kept one already, and was given the new one too, lists it once.
+        private static void ListOnce(DwgRecord network)
+        {
+            int at = network.Body.FindIndex(g => g.Key == 100 && g.Value.Trim() == "AcDbAssocNetwork");
+
+            if (at < 0 || at + 3 >= network.Body.Count)
+            {
+                return;
+            }
+
+            int count = WholeIn(network.Body[at + 3].Value);
+            var listed = new HashSet<ulong>();
+
+            for (int i = at + 4; i < at + 4 + count && i < network.Body.Count; )
+            {
+                if (listed.Add(HandleIn(network.Body[i].Value)))
+                {
+                    i++;
+                    continue;
+                }
+
+                network.Body.RemoveAt(i);
+                count--;
+            }
+
+            network.Body[at + 3] = new KeyValuePair<int, string>(90, count.ToString(CultureInfo.InvariantCulture));
+        }
+
+        // Gives a record another handle, and every pointer to it with it.
+        private void Renumber(DwgRecord record, ulong handle)
+        {
+            ulong was = record.Handle;
+            string written = handle.ToString("X", CultureInfo.InvariantCulture);
+            ByHandle.Remove(was);
+            record.Handle = handle;
+            ByHandle[handle] = record;
+
+            foreach (DwgRecord other in All)
+            {
+                if (other.Owner == was)
+                {
+                    other.Owner = handle;
+                }
+
+                if (other.XDictionary == was)
+                {
+                    other.XDictionary = handle;
+                }
+
+                for (int i = 0; i < other.Reactors.Count; i++)
+                {
+                    if (other.Reactors[i] == was)
+                    {
+                        other.Reactors[i] = handle;
+                    }
+                }
+
+                for (int i = 0; i < other.Body.Count; i++)
+                {
+                    int code = other.Body[i].Key;
+
+                    if (code >= 330 && code <= 369 && HandleIn(other.Body[i].Value) == was)
+                    {
+                        other.Body[i] = new KeyValuePair<int, string>(code, written);
+                    }
+                }
+            }
         }
 
         /// <summary>

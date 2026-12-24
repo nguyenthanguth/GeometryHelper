@@ -142,6 +142,7 @@ namespace GeometryHelper.Dxf
                 keeping = File.KeepAnonymousNames(dataBase.File, CheckCopies(dataBase, entities, null));
                 File.Copies = copied;
                 File.MovesCopies = moved;
+                File.CopyTransform = moved ? transform : null;
                 File.MlineStyles = new DxfFile.MlineStyleCopies(true);
                 MergeTables(dataBase);
                 least = File.HeaderOf("$EXTMIN");
@@ -152,6 +153,7 @@ namespace GeometryHelper.Dxf
             finally
             {
                 File.MovesCopies = false;
+                File.CopyTransform = null;
                 File.Copies = null;
                 File.MlineStyles = null;
                 File.CopiesDangling = false;
