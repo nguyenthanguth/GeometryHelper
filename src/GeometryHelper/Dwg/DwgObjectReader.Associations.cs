@@ -552,21 +552,32 @@ namespace GeometryHelper.Dwg
             _object.Add(100, "AcDbBlockConstraintParameter");
             _object.Add(330, H());
 
-            if (marker != "AcDbBlockRadialConstraintParameter")
-            {
-                _object.Add(100, "AcDbBlockLinearConstraintParameter");
-            }
-            else
-            {
-                _object.Add(100, marker);
-            }
-
+            // A linear parameter (horizontal, vertical, aligned) has its class between this one and its own; the others none.
+            bool linear =
+                marker != "AcDbBlockRadialConstraintParameter"
+                && marker != "AcDbBlockAngularConstraintParameter"
+                && marker != "AcDbBlockDiametricConstraintParameter";
+            bool angular = marker == "AcDbBlockAngularConstraintParameter";
+            _object.Add(100, linear ? "AcDbBlockLinearConstraintParameter" : marker);
             _object.Add(305, T());
             _object.Add(306, T());
+
+            if (angular)
+            {
+                _object.AddPoint(1011, _data.Point3());
+                _object.AddPoint(1012, _data.Point3());
+            }
+
             _object.Add(140, _data.BitDouble());
+
+            if (angular)
+            {
+                _object.Add(280, _data.Bit() ? 1 : 0);
+            }
+
             ReadParameterValueSet(307, 96, 141, 175);
 
-            if (marker != "AcDbBlockRadialConstraintParameter")
+            if (linear)
             {
                 _object.Add(100, marker);
             }

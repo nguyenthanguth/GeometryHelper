@@ -2684,7 +2684,7 @@ namespace GeometryHelper.Dxf
 
                 foreach (int[] edge in kept)
                 {
-                    edge[4] = edge[4] >= 0 ? moved[edge[4]] : -1;
+                    edge[4] = edge[4] >= 0 && edge[4] < moved.Length ? moved[edge[4]] : -1;
                 }
 
                 _edges.Clear();

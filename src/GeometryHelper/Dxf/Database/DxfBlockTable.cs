@@ -1201,8 +1201,7 @@ namespace GeometryHelper.Dxf
                 DxfConstraintParameterType.Horizontal,
                 name,
                 description,
-                basePoint,
-                endPoint,
+                new[] { basePoint, endPoint },
                 labelOffset,
                 valueSet,
                 grips
@@ -1233,8 +1232,7 @@ namespace GeometryHelper.Dxf
                 DxfConstraintParameterType.Vertical,
                 name,
                 description,
-                basePoint,
-                endPoint,
+                new[] { basePoint, endPoint },
                 labelOffset,
                 valueSet,
                 grips
@@ -1265,10 +1263,104 @@ namespace GeometryHelper.Dxf
                 DxfConstraintParameterType.Aligned,
                 name,
                 description,
-                basePoint,
-                endPoint,
+                new[] { basePoint, endPoint },
                 labelOffset,
                 valueSet,
+                grips
+            );
+
+        /// <summary>
+        /// Adds a radius constraint parameter, as AutoCAD's BCPARAMETER Radial: the radius of an arc or a circle of the block, a
+        /// dynamic property of every INSERT of the block. See <see cref="AddHorizontalConstraintParameter"/> for the name, the
+        /// value set, the grips and what is refused.
+        /// </summary>
+        /// <param name="name">The name of the parameter.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="arcOrCircle">The arc or the circle itself, <see cref="DxfConstraintReference.Object"/>.</param>
+        /// <param name="labelOffset">How far the label of the dimension stands from the centre.</param>
+        /// <param name="valueSet">The values the radius may take; null for any.</param>
+        /// <param name="grips">The grips it is shown with: 0, 1 (on the curve) or 2 (at the centre too).</param>
+        /// <returns>The parameter.</returns>
+        /// <remarks>A circle of radius 20 with R on it, R set to 30 on an INSERT, is drawn with radius 30 about its centre.</remarks>
+        public DxfBlockConstraintParameter AddRadialConstraintParameter(
+            string name,
+            string description,
+            DxfConstraintReference arcOrCircle,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet = null,
+            int grips = 1
+        ) =>
+            AddConstraintParameter(
+                DxfConstraintParameterType.Radial,
+                name,
+                description,
+                new[] { arcOrCircle },
+                labelOffset,
+                valueSet,
+                grips
+            );
+
+        /// <summary>
+        /// Adds a diameter constraint parameter, as AutoCAD's BCPARAMETER Diameter: the diameter of an arc or a circle of the
+        /// block. See <see cref="AddRadialConstraintParameter"/>.
+        /// </summary>
+        /// <param name="name">The name of the parameter.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="arcOrCircle">The arc or the circle itself, <see cref="DxfConstraintReference.Object"/>.</param>
+        /// <param name="labelOffset">How far the label of the dimension stands from the centre.</param>
+        /// <param name="valueSet">The values the diameter may take; null for any.</param>
+        /// <param name="grips">The grips it is shown with: 0, 1 or 2.</param>
+        /// <returns>The parameter.</returns>
+        public DxfBlockConstraintParameter AddDiametricConstraintParameter(
+            string name,
+            string description,
+            DxfConstraintReference arcOrCircle,
+            double labelOffset,
+            DxfBlockParameterValueSet valueSet = null,
+            int grips = 1
+        ) =>
+            AddConstraintParameter(
+                DxfConstraintParameterType.Diametric,
+                name,
+                description,
+                new[] { arcOrCircle },
+                labelOffset,
+                valueSet,
+                grips
+            );
+
+        /// <summary>
+        /// Adds an angle constraint parameter between three points, as AutoCAD's BCPARAMETER Angular 3Point: the angle at the
+        /// vertex from the first point anticlockwise to the second, a dynamic property of every INSERT of the block, in radians
+        /// there and in degrees in the parameter's <see cref="DxfBlockConstraintParameter.Expression"/>. A value set turns the
+        /// second point about the vertex, its distance from it kept, or the first where another parameter's base point is at
+        /// the second or a distance parameter is at other than the block's own value, as AutoCAD 2021 turns them.
+        /// </summary>
+        /// <param name="name">The name of the parameter.</param>
+        /// <param name="description">The description of the property; null or empty for none.</param>
+        /// <param name="vertex">The point the angle is at.</param>
+        /// <param name="basePoint">The point the angle is measured from.</param>
+        /// <param name="endPoint">The point it is measured to.</param>
+        /// <param name="labelRadius">The radius of the dimension's arc, above nought.</param>
+        /// <param name="grips">The grips it is shown with: 0, 1 (at the end point) or 2.</param>
+        /// <returns>The parameter.</returns>
+        /// <remarks>Lines from (0, 0) to (100, 0) and to (70, 70) with A on their three points, A set to pi / 2, have the second run to (0, 99).</remarks>
+        public DxfBlockConstraintParameter AddAngularConstraintParameter(
+            string name,
+            string description,
+            DxfConstraintReference vertex,
+            DxfConstraintReference basePoint,
+            DxfConstraintReference endPoint,
+            double labelRadius,
+            int grips = 1
+        ) =>
+            AddConstraintParameter(
+                DxfConstraintParameterType.Angular,
+                name,
+                description,
+                new[] { vertex, basePoint, endPoint },
+                labelRadius,
+                null,
                 grips
             );
 
@@ -1276,8 +1368,7 @@ namespace GeometryHelper.Dxf
             DxfConstraintParameterType type,
             string name,
             string description,
-            DxfConstraintReference basePoint,
-            DxfConstraintReference endPoint,
+            DxfConstraintReference[] on,
             double labelOffset,
             DxfBlockParameterValueSet valueSet,
             int grips
@@ -1307,17 +1398,7 @@ namespace GeometryHelper.Dxf
             }
 
             Dynamic("be given a parameter");
-            return DxfDynamicBlockWriter.AddConstraint(
-                this,
-                type,
-                name,
-                description,
-                basePoint,
-                endPoint,
-                labelOffset,
-                valueSet,
-                grips
-            );
+            return DxfDynamicBlockWriter.AddConstraint(this, type, name, description, on, labelOffset, valueSet, grips);
         }
 
         private static bool IsVariableName(string name)
@@ -1370,7 +1451,6 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets the constraint parameters of the block, in the order of their nodes in its graph; empty where it has none.
-        /// Horizontal, vertical, aligned and radial ones are listed; angular and diametric ones are not yet.
         /// </summary>
         /// <exception cref="NotSupportedException">Thrown when the block's constraints hold what the library cannot read.</exception>
         public IReadOnlyList<DxfBlockConstraintParameter> ConstraintParameters =>

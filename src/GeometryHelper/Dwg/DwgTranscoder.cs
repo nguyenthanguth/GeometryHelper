@@ -1022,6 +1022,8 @@ namespace GeometryHelper.Dwg
                 case "BLOCKVERTICALCONSTRAINTPARAMETER":
                 case "BLOCKALIGNEDCONSTRAINTPARAMETER":
                 case "BLOCKRADIALCONSTRAINTPARAMETER":
+                case "BLOCKANGULARCONSTRAINTPARAMETER":
+                case "BLOCKDIAMETRICCONSTRAINTPARAMETER":
                     after = "AcDbBlockConstraintParameter";
                     break;
                 case "BLOCKUSERPARAMETER":

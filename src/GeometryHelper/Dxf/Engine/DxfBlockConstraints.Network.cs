@@ -1130,6 +1130,31 @@ namespace GeometryHelper.Dxf
                 three.ArcPoint = new GeoPoint3(arc.X + dx, arc.Y + dy, arc.Z);
                 dimension.TextPosition = new GeoPoint3(text.X + dx, text.Y + dy, text.Z);
             }
+            else if (rule.Class == "AcRadiusDiameterConstraint" && dimension is DxfDiametricDimension across)
+            {
+                // Each of the two points stays on its side of the circle.
+                Node round = rule.Links[0];
+                GeoPoint3 one = across.ChordPoint,
+                    two = across.FarChordPoint;
+                double ux = one.X - two.X,
+                    uy = one.Y - two.Y;
+                double length = Math.Sqrt(ux * ux + uy * uy);
+
+                if (!(length > 0.0))
+                {
+                    return;
+                }
+
+                double r = x[round.At + 2];
+                double cx = x[round.At],
+                    cy = x[round.At + 1];
+                double mx = (one.X + two.X) / 2,
+                    my = (one.Y + two.Y) / 2;
+                GeoPoint3 text = dimension.TextPosition;
+                across.ChordPoint = new GeoPoint3(cx + ux / length * r, cy + uy / length * r, one.Z);
+                across.FarChordPoint = new GeoPoint3(cx - ux / length * r, cy - uy / length * r, two.Z);
+                dimension.TextPosition = new GeoPoint3(text.X + cx - mx, text.Y + cy - my, text.Z);
+            }
             else if (rule.Class == "AcRadiusDiameterConstraint" && dimension is DxfRadialDimension radial)
             {
                 Node round = rule.Links[0];

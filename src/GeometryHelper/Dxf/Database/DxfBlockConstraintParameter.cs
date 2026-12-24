@@ -14,8 +14,14 @@ namespace GeometryHelper.Dxf
         /// <summary>The straight distance, AutoCAD's Aligned (BLOCKALIGNEDCONSTRAINTPARAMETER).</summary>
         Aligned,
 
-        /// <summary>The radius of an arc or a circle, AutoCAD's Radius (BLOCKRADIALCONSTRAINTPARAMETER): read, not made or changed.</summary>
+        /// <summary>The radius of an arc or a circle, AutoCAD's Radius (BLOCKRADIALCONSTRAINTPARAMETER).</summary>
         Radial,
+
+        /// <summary>An angle at a vertex, from a first point anticlockwise to a second, AutoCAD's Angular (BLOCKANGULARCONSTRAINTPARAMETER).</summary>
+        Angular,
+
+        /// <summary>The diameter of an arc or a circle, AutoCAD's Diameter (BLOCKDIAMETRICCONSTRAINTPARAMETER).</summary>
+        Diametric,
     }
 
     /// <summary>A geometric constraint of a dynamic block, as AutoCAD's GEOMCONSTRAINT names them.</summary>
@@ -68,6 +74,9 @@ namespace GeometryHelper.Dxf
     /// </remarks>
     public sealed class DxfBlockConstraintParameter
     {
+        // Whether an angle runs clockwise from its first point to its second, as AutoCAD makes one whose arc stands so.
+        private readonly bool _clockwise;
+
         internal DxfBlockConstraintParameter(
             DxfBlockTableRecord block,
             DxfConstraintParameterType type,
@@ -80,9 +89,13 @@ namespace GeometryHelper.Dxf
             double labelOffset,
             DxfBlockParameterValueSet valueSet,
             int grips,
-            string expression
+            string expression,
+            GeoPoint3? vertex = null,
+            bool clockwise = false
         )
         {
+            Vertex = vertex;
+            _clockwise = clockwise;
             Block = block;
             Type = type;
             Node = node;
@@ -96,6 +109,9 @@ namespace GeometryHelper.Dxf
             Grips = grips;
             Expression = expression;
         }
+
+        /// <summary>Gets the vertex an angle is measured at; null of another parameter.</summary>
+        public GeoPoint3? Vertex { get; }
 
         /// <summary>The block the parameter is of.</summary>
         internal DxfBlockTableRecord Block { get; }
@@ -136,9 +152,18 @@ namespace GeometryHelper.Dxf
         /// <summary>Gets the expression of the parameter's variable as the parameters manager shows it, as <c>100</c> or <c>Width*0.5</c>.</summary>
         public string Expression { get; }
 
-        /// <summary>Gets the distance the parameter measures, the value every INSERT of the block shows until its property is set.</summary>
+        /// <summary>
+        /// Gets what the parameter measures, the value every INSERT of the block shows until its property is set: a length, or of
+        /// an angle parameter the angle in radians, from the base point the way its arc goes.
+        /// </summary>
         public double Distance =>
-            Type == DxfConstraintParameterType.Horizontal ? System.Math.Abs(EndPoint.X - BasePoint.X)
+            Vertex is GeoPoint3 vertex
+                ? DxfDynamicProperties.Sweep(
+                    new[] { vertex.X, vertex.Y },
+                    _clockwise ? new[] { EndPoint.X, EndPoint.Y } : new[] { BasePoint.X, BasePoint.Y },
+                    _clockwise ? new[] { BasePoint.X, BasePoint.Y } : new[] { EndPoint.X, EndPoint.Y }
+                )
+            : Type == DxfConstraintParameterType.Horizontal ? System.Math.Abs(EndPoint.X - BasePoint.X)
             : Type == DxfConstraintParameterType.Vertical ? System.Math.Abs(EndPoint.Y - BasePoint.Y)
             : BasePoint.GetVectorTo(EndPoint).Length;
     }

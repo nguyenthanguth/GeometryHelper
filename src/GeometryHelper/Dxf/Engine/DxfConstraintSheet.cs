@@ -381,6 +381,76 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>A radius or a diameter of an arc or a circle, of a value and a parameter by their dependencies.</summary>
+        internal void Radius(Node round, bool diameter, string value, string parameter)
+        {
+            Node rule = Constrain("AcRadiusDiameterConstraint", false, round);
+            rule.Fields.Add(Pair(340, value));
+            rule.Fields.Add(Pair(340, parameter));
+            rule.Fields.Add(Pair(280, diameter ? "1" : "0"));
+        }
+
+        /// <summary>
+        /// The angle at a point anticlockwise from a first point to a second, of a value and a parameter by their dependencies.
+        /// An arm no line of the group runs along, through its point and the vertex both, has a construction line of its own,
+        /// as AutoCAD 2021 ties one: without it, it took the value set and moved nothing. The sector is 0 where the two lines
+        /// run alike from the vertex and 3 where one of them runs towards it, as AutoCAD writes them; with the other it took
+        /// the value and moved nothing as well.
+        /// </summary>
+        internal void Angle(
+            Node vertex,
+            Node from,
+            Node to,
+            double[] at,
+            double[] toFrom,
+            double[] toTo,
+            string value,
+            string parameter
+        )
+        {
+            bool alike = Arm(from, toFrom) == Arm(to, toTo);
+            Node rule = Constrain("Ac3PointAngleConstraint", false, vertex, from, to);
+            rule.Fields.Add(Pair(340, value));
+            rule.Fields.Add(Pair(340, parameter));
+            rule.Fields.Add(Pair(280, alike ? "0" : "3"));
+
+            // Whether the line of an arm runs from the vertex to the arm's point; the line made where there is none.
+            bool Arm(Node point, double[] way)
+            {
+                foreach (Node line in _nodes)
+                {
+                    if (
+                        (
+                            line.Class == "AcConstrainedBoundedLine"
+                            || line.Class == "AcConstrained2PointsConstructionLine"
+                        )
+                        && line.Fields.Count >= 8
+                        && Through(line, vertex)
+                        && Through(line, point)
+                        && DxfDynamicProperties.Number(line.Fields[5].Value, out double x)
+                        && DxfDynamicProperties.Number(line.Fields[6].Value, out double y)
+                    )
+                    {
+                        return x * way[0] + y * way[1] > 0.0;
+                    }
+                }
+
+                Node arm = Append("AcConstrained2PointsConstructionLine", 1);
+                arm.Fields.Add(Pair(330, "0"));
+                arm.Fields.Add(Pair(90, "0"));
+                AddPoint(arm, 10, at[0], at[1], 0);
+                AddPoint(arm, 10, way[0], way[1], 0);
+                Constrain("AcPointCurveConstraint", true, vertex, arm);
+                Constrain("AcPointCurveConstraint", true, point, arm);
+                return true;
+            }
+
+            bool Through(Node line, Node point) =>
+                _nodes.Exists(n =>
+                    n.Class == "AcPointCurveConstraint" && n.Links.Contains(line.Id) && n.Links.Contains(point.Id)
+                );
+        }
+
         private static void AddPoint(Node node, int code, double x, double y, double z)
         {
             node.Fields.Add(Pair(code, Real(x)));
@@ -1038,6 +1108,44 @@ namespace GeometryHelper.Dxf
             return found;
         }
 
+        /// <summary>The construction lines through a vertex and a point that no angle left is measured along, with what tied them.</summary>
+        private void RemoveArms(int vertex, int point)
+        {
+            if (
+                _nodes.Exists(n =>
+                    n.Class == "Ac3PointAngleConstraint"
+                    && n.Links.Count == 3
+                    && (
+                        n.Links[0] == vertex && (n.Links[1] == point || n.Links[2] == point)
+                        || n.Links[0] == point && (n.Links[1] == vertex || n.Links[2] == vertex)
+                    )
+                )
+            )
+            {
+                return;
+            }
+
+            foreach (Node arm in _nodes.FindAll(n => n.Class == "AcConstrained2PointsConstructionLine"))
+            {
+                List<Node> ties = _nodes.FindAll(n => n.Class == "AcPointCurveConstraint" && n.Links.Contains(arm.Id));
+
+                if (
+                    ties.Count == 2
+                    && ties.Exists(t => t.Links.Contains(vertex))
+                    && ties.Exists(t => t.Links.Contains(point))
+                )
+                {
+                    ties.Add(arm);
+
+                    foreach (Node gone in ties)
+                    {
+                        _nodes.Remove(gone);
+                        _nodes.ForEach(n => n.Links.Remove(gone.Id));
+                    }
+                }
+            }
+        }
+
         /// <summary>
         /// Takes out the dimensional constraint a parameter drives, with its variable and their dependencies; the geometry it
         /// measured stays, as do the geometric constraints.
@@ -1061,6 +1169,12 @@ namespace GeometryHelper.Dxf
 
             _nodes.Remove(rule);
             _nodes.ForEach(n => n.Links.Remove(rule.Id));
+
+            if (rule.Class == "Ac3PointAngleConstraint" && rule.Links.Count == 3)
+            {
+                RemoveArms(rule.Links[0], rule.Links[1]);
+                RemoveArms(rule.Links[0], rule.Links[2]);
+            }
             var doomed = new List<DxfItem>();
 
             foreach (DxfTypedValue group in tie.Groups)

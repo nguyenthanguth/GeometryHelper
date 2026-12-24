@@ -323,9 +323,8 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
   a gap, dogleg, height or scale set afterwards leaves the words where they are, where AutoCAD moves them to keep the
   landing.
 - It evaluates only the dynamic blocks it can write. `DynamicBlockReferencePropertyCollection` reads the values AutoCAD
-  saved of every parameter but the angular and diametric constraint parameters and user parameters other than of a text
-  or a real, which give no properties; the horizontal, vertical, aligned and radial constraint parameters give their
-  distances, set by solving the block's constraints (check D27).
+  saved of every parameter; the constraint parameters give their distances and angles, set by solving the block's
+  constraints (check D27).
   - Written and set: linear parameters with stretch, move, scale and array actions; XY parameters with stretch, move and
     array actions; polar parameters with polar stretch, stretch and move actions; point parameters with move actions;
     rotation parameters with rotate actions; flip parameters with flip actions; one visibility parameter; lookup parameters
@@ -358,16 +357,16 @@ drawing and keeps none of them, about 460 bytes a copy, so that the explode of a
     baseline, or one whose words the drawing's fonts do not measure; an arc held by one end in a polar stretch; a polar stretch of a distance multiplier or
     an angle offset, or tied to the base grip; a stretch or a move tied to a base grip and a move carrying other
     parameters, which are set where AutoCAD's Block Editor wrote them; a
-    radial, an angular or a diametric constraint parameter, a symmetric constraint, and a block properties table of a
+    symmetric constraint, a value set of an angular constraint parameter, and a block properties table of a
     column of a lookup parameter, or of empty cells of a parameter.
   - Set where another writer wrote them: stretches and moves tied to a parameter's base grip and moves carrying other
     linear parameters; attribute definitions not locked in their block, which a move, a scale and a rotate leave where they
     are and a stretch moves without their ATTRIBs, as AutoCAD 2021 did (check D30); a polar stretch naming an entity to
-    turn only in its selection too, or its parameter's grip; horizontal, vertical, aligned and radial constraint parameters, by
+    turn only in its selection too, or its parameter's grip; constraint parameters, by
     solving the block's constraints, and a flip carrying them (check D27). The network is copied into the anonymous block
     at the values set, from which AutoCAD 2021 set such an INSERT again as from its own (check D27b).
   - Not set, with `NotSupportedException`, nothing written: an INSERT of a block of another writer holding what is not
-    written above or refused (an angular or diametric constraint parameter; a constraint other than those of
+    written above or refused (a constraint other than those of
     AutoCAD's samples, geometry other than lines, arcs, circles, polyline edges and construction lines flat in the block,
     an expression of another function, or a value the constraints cannot meet; a line or an arc they do not tell the fate of, geometry changed since it was
     constrained, or an action that moves some of what a constraint ties; a polar stretch tied to the base grip or of a multiplier or an offset, a move
