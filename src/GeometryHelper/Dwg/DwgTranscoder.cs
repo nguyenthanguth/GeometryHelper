@@ -81,8 +81,10 @@ namespace GeometryHelper.Dwg
         private readonly Dictionary<ulong, DwgObject> _byHandle;
         private readonly DwgHandleSet _written;
         private readonly Dictionary<ulong, int[]> _viewportNumbers = new Dictionary<ulong, int[]>();
-        private readonly ConcurrentDictionary<string, DwgObject> _standardMaterials =
-            new ConcurrentDictionary<string, DwgObject>(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<string, DwgObject> _standardMaterials = new ConcurrentDictionary<
+            string,
+            DwgObject
+        >(StringComparer.Ordinal);
         private DwgDxfWriter _dxf;
         private readonly ProgressSteps _progress;
         private readonly CancellationToken _stop;
