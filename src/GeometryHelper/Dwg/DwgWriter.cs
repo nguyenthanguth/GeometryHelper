@@ -332,22 +332,33 @@ namespace GeometryHelper.Dwg
                 || (target >= 1032 && source < 1032 && HasMTextData(drawing, "ACAD_MTEXT_COLUMN_INFO_BEGIN"))
             );
 
+        private static readonly IReadOnlyDictionary<string, int> NothingBroken = new Dictionary<string, int>();
+
         private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)
         {
             DwgDrawing drawing = RecordsOf(file, named, steps);
             drawing.AddRawObjects(file.RawObjects);
 
-            // What was broken in the DWG the drawing was read from is not in it, and so is left out of this one.
-            if (file.BrokenObjects != null && file.BrokenObjects.Count > 0)
+            // What was broken in the DWG the drawing was read from is not in it, and so is left out of this one; so are the
+            // groups of 2D constraints an erasure took out of it.
+            if (file.BrokenObjects?.Count > 0 || file.ConstraintGroupsDropped > 0)
             {
                 var left =
                     drawing.LeftByVersion == null
                         ? new Dictionary<string, int>(StringComparer.Ordinal)
                         : new Dictionary<string, int>(drawing.LeftByVersion, StringComparer.Ordinal);
 
-                foreach (KeyValuePair<string, int> pair in file.BrokenObjects)
+                void Leave(string name, int number) =>
+                    left[name] = left.TryGetValue(name, out int count) ? count + number : number;
+
+                foreach (KeyValuePair<string, int> pair in file.BrokenObjects ?? NothingBroken)
                 {
-                    left[pair.Key] = left.TryGetValue(pair.Key, out int count) ? count + pair.Value : pair.Value;
+                    Leave(pair.Key, pair.Value);
+                }
+
+                if (file.ConstraintGroupsDropped > 0)
+                {
+                    Leave("ACDBASSOC2DCONSTRAINTGROUP", file.ConstraintGroupsDropped);
                 }
 
                 drawing.LeftByVersion = left;

@@ -6,6 +6,10 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** Erasing what a dimension or leader is snapped to takes its association away, or the points of it that named the entity, as AutoCAD 2021 does, and `UneraseObjects` ties it again. A DWG saved after the circle of a radius dimension was erased was refused by AutoCAD (`ErrorStatus` 53). An erased hatch boundary, array path, centre mark source or constrained line lets its hatch, array, mark or group go too.
+
+**FIXED.** `RemoveVertexAt`, `AddVertexAt` and `ReverseCurve` of a polyline of a drawing older than R2010 move its vertex identifiers with the vertices: AutoCAD found 3 errors in a constrained polyline of R2000 with a vertex removed.
+
 **NEW.** The seven surfaces of AutoCAD (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE) are read from a DWG into the drawing, with the groups AutoCAD's own DXF has, and written to a DWG from a DWG or a DXF. They were kept as the file holds them: a DXF saved of the drawing held none, and a DXF with surfaces written as a DWG left every one out. What a version cannot hold is named in `leftOut`.
 
 **NEW.** `DxfDatabase.BrokenObjects` and `DxfDatabase.UnreadEntityCounts` name, by type and count, the objects of a DWG that were broken and the entities that are not read. A broken object was only a line of the log; `leftOut` of a DWG and a save in a version now name it too. An entity that no block of the drawing owns, as where the end of its record is lost, is one of them: it was in no block and named nowhere.

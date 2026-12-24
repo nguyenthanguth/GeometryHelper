@@ -241,6 +241,8 @@ namespace GeometryHelper.Dxf
             {
                 _roots.IntersectWith(wanted);
             }
+
+            ForgetUntied(keep);
         }
 
         /// <summary>How many pointers and objects are kept to put entities back, for the tests.</summary>

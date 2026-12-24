@@ -1300,11 +1300,27 @@ namespace GeometryHelper.Dwg
         {
             DwgGroups head = _record.Of("AcDbDimAssoc");
             H(4, head.Handle(330));
-            int assocFlag = head.Int(90);
+            var refs = new List<List<KeyValuePair<int, string>>>();
+            int assocFlag = TiedPoints(head, refs);
             _data.BitLong(assocFlag);
             _data.Bit(head.Int(70) != 0);
             _data.RawChar(head.Int(71));
 
+            int index = 0;
+
+            for (int bit = 0; bit < 4; bit++)
+            {
+                if (((assocFlag >> bit) & 1) != 0)
+                {
+                    WriteOsnapPointRef(refs, ref index);
+                }
+            }
+        }
+
+        // The references of the points to be written, and their bits: a point that names an object not written is left out,
+        // with the references of its last points.
+        private int TiedPoints(DwgGroups head, List<List<KeyValuePair<int, string>>> kept)
+        {
             var refs = new List<List<KeyValuePair<int, string>>>();
             List<KeyValuePair<int, string>> current = null;
 
@@ -1321,16 +1337,39 @@ namespace GeometryHelper.Dwg
                 }
             }
 
+            int flags = head.Int(90);
+            int written = 0;
             int index = 0;
 
             for (int bit = 0; bit < 4; bit++)
             {
-                if (((assocFlag >> bit) & 1) != 0)
+                if (((flags >> bit) & 1) == 0)
                 {
-                    WriteOsnapPointRef(refs, ref index);
+                    continue;
+                }
+
+                int from = index;
+                bool whole = index < refs.Count;
+
+                for (bool more = true; more && index < refs.Count; index++)
+                {
+                    var r = new DwgGroups(refs[index], null);
+                    whole &= new List<string>(r.Each(331)).TrueForAll(IsWrittenHandle);
+                    whole &= new List<string>(r.Each(332)).TrueForAll(IsWrittenHandle);
+                    more = r.Int(75) != 0;
+                }
+
+                if (whole)
+                {
+                    kept.AddRange(refs.GetRange(from, index - from));
+                    written |= 1 << bit;
                 }
             }
+
+            return written;
         }
+
+        private bool IsWrittenHandle(string handle) => _written.Contains(DwgRecord.Hex(handle));
 
         private void WriteOsnapPointRef(List<List<KeyValuePair<int, string>>> refs, ref int index)
         {

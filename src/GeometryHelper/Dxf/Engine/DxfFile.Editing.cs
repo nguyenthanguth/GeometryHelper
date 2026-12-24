@@ -2667,6 +2667,8 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
+            // What names the entity is seen to while it is there, as AutoCAD does at ERASE; that changes other records only.
+            LetGo(item);
             List<Rec> records = RecordsOf(item);
 
             foreach (Rec record in records)
@@ -3778,6 +3780,7 @@ namespace GeometryHelper.Dxf
         {
             Cleanings++;
             HashSet<ulong> gone = _removed;
+            LetGoOfGone(gone);
 
             // The data of the bodies removed, which no record owns; in any order, each its own record taken out.
             if (HasSection("ACDSDATA") || _acdsHome != null)
