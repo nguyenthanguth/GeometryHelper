@@ -248,12 +248,12 @@ namespace GeometryHelper.Dxf
             set => SetVariableFlag("HPINHERIT", value, HpInherit);
         }
 
-        /// <summary>Gets or sets how many lines a curved face of a body is drawn with (ISOLINES), as AutoCAD's <c>Isolines</c>: 0 to 2047; 4 where the drawing gives none.</summary>
+        /// <summary>Gets or sets how many lines a curved face of a body is drawn with (ISOLINES), as AutoCAD's <c>Isolines</c>: 0 to 2047; 8 where the drawing gives none, as AutoCAD 2021 opens a DXF (no DXF it writes holds the variable; a DWG does).</summary>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when the value set is not from 0 to 2047.</exception>
         /// <exception cref="InvalidOperationException">Thrown when set in a file with no variables of the OBJECTS section to hold it.</exception>
         public int Isolines
         {
-            get => Whole("ISOLINES", 4);
+            get => Whole("ISOLINES", 8);
             set => SetWhole("ISOLINES", value, Isolines, 0, 2047);
         }
 

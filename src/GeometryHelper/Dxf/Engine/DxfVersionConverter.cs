@@ -1188,7 +1188,7 @@ namespace GeometryHelper.Dxf
         private void Plan()
         {
             bool tables = (_source >= 1021) != (_target >= 1021);
-            bool histories = _target < 1021 || (_source >= 1027 && _target < 1027 && SplineInHistory());
+            bool histories = _target < 1021 || ((_source >= 1027) != (_target >= 1027) && SplineInHistory());
 
             if (_target >= 1032 && _source < 1032)
             {
@@ -1255,15 +1255,23 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Whether the history of a solid holds a spline (its profile or path, group 92 of 36) as the entity itself in the
-        /// bits of its version, which R2013 wrote another way: AutoCAD 2021 reads such a history of R2018 in a drawing of
-        /// R2007 or R2010 without end, so it is left out there.
+        /// Whether the history of a solid holds a spline (a profile, a path or a section of a loft: group 92 or 93 of 36, the
+        /// count of its bits and the bits) as the entity itself in the bits of its version, which R2013 wrote another way.
+        /// AutoCAD 2021 reads one of R2018 in a drawing of R2007 or R2010 without end, or takes all the memory there is, and
+        /// one of R2010 in a drawing of R2018 as a spline of no points, so it is left out there. The other entities a history
+        /// holds (a circle, an ellipse, a polyline, an arc, a helix) have the same bits from R2007 to R2018.
         /// </summary>
         private bool SplineInHistory() =>
             Find("OBJECTS")
                 ?.Records.Exists(record =>
                     record.Type.StartsWith("ACSH_", StringComparison.Ordinal)
-                    && record.Groups.Exists(group => group.Code == 92 && group.Value.Trim() == "36")
+                    && Enumerable
+                        .Range(0, Math.Max(0, record.Groups.Count - 2))
+                        .Any(i =>
+                            (record.Groups[i].Code == 92 || record.Groups[i].Code == 93)
+                            && record.Groups[i].Value.Trim() == "36"
+                            && record.Groups[i + 2].Code == 310
+                        )
                 ) == true;
 
         /// <summary>

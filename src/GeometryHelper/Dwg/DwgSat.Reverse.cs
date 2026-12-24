@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using GeometryHelper.Dxf;
 
@@ -1057,9 +1058,28 @@ namespace GeometryHelper.Dwg
         /// end of it, which AutoCAD writes for most; a vertex of a closed edge has 0, where AutoCAD gives 2 to the seam of a swept
         /// surface. ACIS 4.00 comes in as the records of R2004 (its vertices numbered 2 from R2007) and goes out as them less the
         /// header, the history and what is left of the edges (<c>Lower</c>). False where the version is one whose records are not
-        /// known.
+        /// known, and where the records are not laid out as those of the version are (a file cut short or broken): the body is
+        /// then left out and named, and the drawing is written.
         /// </summary>
         private static bool Adjust(List<List<Token>> records, int from, AcisFormat to, bool cached)
+        {
+            try
+            {
+                return Turn(records, from, to, cached);
+            }
+            catch (Exception e)
+                when (e is FormatException
+                    || e is ArgumentException
+                    || e is ArithmeticException
+                    || e is IndexOutOfRangeException
+                    || e is NullReferenceException
+                )
+            {
+                return false;
+            }
+        }
+
+        private static bool Turn(List<List<Token>> records, int from, AcisFormat to, bool cached)
         {
             if (!IsKnownVersion(from) && from != Acis4Version)
             {
@@ -1080,6 +1100,14 @@ namespace GeometryHelper.Dwg
                 : to.Version >= 21200 ? 1
                 : 0;
 
+            // A sweep or a loft of R2010's own kind: R2004 and R2007 read it as a solid of no volume. Where the caller takes the
+            // surface that approximates it, that is written in its place; else there is no form (Splines), and the SAT of
+            // R2010 stays.
+            if (cached && fromForm == 2 && toForm < 2 && !Cached(records, to))
+            {
+                return false;
+            }
+
             for (int i = 0; i < records.Count; i++)
             {
                 List<Token> record = records[i];
@@ -1097,7 +1125,7 @@ namespace GeometryHelper.Dwg
                     return false;
                 }
 
-                if (fromForm != toForm && !Splines(record, fromForm, toForm, cached, fromAcis4))
+                if (fromForm != toForm && !Splines(record, fromForm, toForm, fromAcis4))
                 {
                     return false;
                 }
@@ -1110,12 +1138,15 @@ namespace GeometryHelper.Dwg
                 // The tolerance of a tolerant vertex of R2004 is -1 from R2007 on, where AutoCAD leaves it to be worked out again.
                 if (name == "tvertex-vertex" && (fromForm == 0) != (toForm == 0))
                 {
-                    if (toForm == 0 || record[record.Count - 1].Kind != 'd')
+                    if (record[record.Count - 1].Kind != 'd' || (toForm == 0 && !(record[record.Count - 1].Real > 0.0)))
                     {
                         return false;
                     }
 
-                    record[record.Count - 1] = new Token { Kind = 'd', Real = -1.0 };
+                    if (toForm != 0)
+                    {
+                        record[record.Count - 1] = new Token { Kind = 'd', Real = -1.0 };
+                    }
                 }
 
                 // A tolerant coedge of R2007 and later ends with a pointer more than that of R2004.
@@ -1210,7 +1241,7 @@ namespace GeometryHelper.Dwg
         /// R2010 and later (2) each name and hold the curves and surfaces of a spline their own way. False where a spline of the
         /// record has no form in the other version that is known (a loft or a sweep of R2010's own kind turned back).
         /// </summary>
-        private static bool Splines(List<Token> record, int from, int to, bool cached, bool fromAcis4)
+        private static bool Splines(List<Token> record, int from, int to, bool fromAcis4)
         {
             if (!record.Exists(t => t.Kind == '{'))
             {
@@ -1230,17 +1261,7 @@ namespace GeometryHelper.Dwg
                 return false;
             }
 
-            // A sweep or a loft of R2010's own kind: R2004 and R2007 read it as a solid of no volume. Where the caller takes the
-            // surface that approximates it, that is written in its place; else there is no form, and the SAT of R2010 stays.
-            if (
-                from == 2
-                && to < 2
-                && (
-                    cached
-                        ? !Cached(record)
-                        : record.Exists(t => t.Kind == 'N' && (t.Text == "sweep_sur" || t.Text == "loft_spl_sur"))
-                )
-            )
+            if (from == 2 && to < 2 && record.Exists(IsSweepOrLoft))
             {
                 return false;
             }
@@ -1264,12 +1285,97 @@ namespace GeometryHelper.Dwg
             return true;
         }
 
+        private static bool IsSweepOrLoft(Token token) =>
+            token.Kind == 'N' && (token.Text == "sweep_sur" || token.Text == "loft_spl_sur");
+
+        /// <summary>
+        /// Writes each sweep and loft of the records going below R2010 as the exact spline surface it holds. A record names a
+        /// subtype before it by its number (<c>ref 4</c>), those within others counted, and a sweep takes the curves of its
+        /// profile and path with it: the numbers after it are given again, and a curve that is gone is written whole where it
+        /// is named first (AutoCAD 2021 ends on opening a drawing whose numbers name another subtype). False where a sweep or
+        /// a loft holds no surface, or a number names nothing before it.
+        /// </summary>
+        private static bool Cached(List<List<Token>> records, AcisFormat to)
+        {
+            if (!records.Exists(record => record.Exists(IsSweepOrLoft)))
+            {
+                return true;
+            }
+
+            // Each brace that opens a subtype holds its number until the numbers are given again.
+            long count = 0;
+
+            foreach (List<Token> record in records)
+            {
+                for (int i = 0; i + 1 < record.Count; i++)
+                {
+                    if (record[i].Kind == '{' && record[i + 1].Text != "ref")
+                    {
+                        record[i] = new Token { Kind = '{', Whole = count++ };
+                    }
+                }
+            }
+
+            var gone = new Dictionary<long, List<Token>>();
+            double fit = 0.0;
+
+            if (!records.TrueForAll(record => Cached(record, gone, ref fit)))
+            {
+                return false;
+            }
+
+            var numbers = new Dictionary<long, long>();
+
+            foreach (List<Token> record in records)
+            {
+                for (int i = 0; i + 2 < record.Count; i++)
+                {
+                    if (record[i].Kind != '{')
+                    {
+                        continue;
+                    }
+
+                    if (record[i + 1].Text != "ref")
+                    {
+                        numbers[record[i].Whole] = numbers.Count;
+                        continue;
+                    }
+
+                    long named = record[i + 2].Whole;
+
+                    if (numbers.TryGetValue(named, out long number))
+                    {
+                        record[i + 2] = new Token { Kind = 'i', Whole = number };
+                    }
+                    else if (gone.TryGetValue(named, out List<Token> curve))
+                    {
+                        // The brace, the word, the number and the closing brace: the curve in their place is read next.
+                        record.RemoveRange(i, 4);
+                        record.InsertRange(i--, curve);
+                    }
+                    else
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            // ACIS 4.00 has no tolerant edges.
+            if (to.Version != Acis4Version)
+            {
+                Loosen(records, fit, to.Version < 21200);
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// Writes each sweep and loft of a record going below R2010, which have no such surfaces, as the exact spline
         /// surface they hold, as AutoCAD 2021 saves them down: the surface that approximates them, its lists and its own
-        /// bounds. False where one holds no surface.
+        /// bounds. False where one holds no surface. The subtypes that go with it are put in <paramref name="gone"/> by number, and
+        /// <paramref name="fit"/> is raised to how far the surface may be from the sweep or loft.
         /// </summary>
-        private static bool Cached(List<Token> record)
+        private static bool Cached(List<Token> record, Dictionary<long, List<Token>> gone, ref double fit)
         {
             for (int i = 0; i + 1 < record.Count; i++)
             {
@@ -1310,6 +1416,8 @@ namespace GeometryHelper.Dwg
                     return false;
                 }
 
+                fit = Math.Max(fit, record[end - 1].Real);
+
                 for (int list = 0; list < 6; list++)
                 {
                     if (end >= close || record[end].Kind != 'i')
@@ -1330,12 +1438,117 @@ namespace GeometryHelper.Dwg
                 }
 
                 exact.Add(new Token { Kind = 'e' });
+
+                for (int at = i + 2; at < close; at++)
+                {
+                    if (record[at].Kind == '{' && record[at + 1].Text != "ref")
+                    {
+                        gone[record[at].Whole] = record.GetRange(at, Close(record, at) - at + 1);
+                    }
+                }
+
                 record.RemoveRange(i + 2, close - i - 2);
                 record.InsertRange(i + 2, exact);
                 record[i + 1] = new Token { Kind = 'N', Text = "exact_spl_sur" };
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Makes each edge that lies off the surface of a face, where that only comes near the sweep or loft it was, a tolerant
+        /// one with its coedges and vertices, as AutoCAD 2021 does: the lower part of a pipe along a helix cut off by a box is
+        /// else the whole pipe, with nothing said. The tolerance is how far the edge is off, at most the fit of the surface: the
+        /// circles of a loft of three are 5.0E-4 and 6.3E-4 off (3.7E-4 and 4.6E-4 in AutoCAD's own save). An edge within 1E-6,
+        /// the tolerance of the data, stays as it is.
+        /// R2004 gives a tolerant vertex its tolerance (<paramref name="measured"/>), later versions work it out again (-1).
+        /// </summary>
+        private static void Loosen(List<List<Token>> records, double fit, bool measured)
+        {
+            // Of a coedge the edge is the fourth pointer past the history; of an edge the vertices are the first and the second.
+            byte[] sab = Encode(
+                records,
+                AcisFormat.For("AC1032"),
+                2,
+                "-",
+                "-",
+                "-",
+                new List<double> { 1.0, 1E-6, 1E-10 }
+            );
+            AcisFrame frame = sab == null ? null : AcisReader.FrameFromSab(sab);
+            var edges = new double[records.Count];
+            var vertices = new double[records.Count];
+
+            foreach (AcisFrameFace face in frame?.Faces ?? new List<AcisFrameFace>())
+            {
+                if (!(face.Surface is AcisSplineSurface surface))
+                {
+                    continue;
+                }
+
+                foreach (AcisCoedge coedge in face.Loops.SelectMany(loop => loop))
+                {
+                    int edge = coedge.Edge.Record;
+
+                    if (coedge.Edge.Piece != null && NameOf(records[edge]) == "edge")
+                    {
+                        edges[edge] = Math.Max(edges[edge], Math.Min(fit, Off(coedge.Edge.Piece, surface)));
+                    }
+                }
+            }
+
+            for (int i = 0; i < records.Count; i++)
+            {
+                List<Token> record = records[i];
+                int v = FirstValue(record);
+
+                if (NameOf(record) == "coedge" && edges[(int)record[v + 6].Whole] > 1E-6)
+                {
+                    // The parameters of the edge, negated where the coedge runs against it, and a pointer to nothing.
+                    List<Token> edge = records[(int)record[v + 6].Whole];
+                    int e = FirstValue(edge);
+                    bool against = record[v + 7].Whole != 0;
+                    record.Add(new Token { Kind = 'd', Real = against ? -edge[e + 6].Real : edge[e + 4].Real });
+                    record.Add(new Token { Kind = 'd', Real = against ? -edge[e + 4].Real : edge[e + 6].Real });
+                    record.Add(new Token { Kind = 'r', Whole = -1 });
+                    record.Insert(0, new Token { Kind = 'n', Text = "tcoedge" });
+                }
+                else if (edges[i] > 1E-6)
+                {
+                    vertices[(int)record[v + 3].Whole] = Math.Max(vertices[(int)record[v + 3].Whole], edges[i]);
+                    vertices[(int)record[v + 5].Whole] = Math.Max(vertices[(int)record[v + 5].Whole], edges[i]);
+                }
+            }
+
+            for (int i = 0; i < records.Count; i++)
+            {
+                double off = Math.Max(edges[i], vertices[i]);
+
+                if (off > 1E-6)
+                {
+                    bool edge = edges[i] > 1E-6;
+                    records[i].Add(new Token { Kind = 'd', Real = edge || measured ? off : -1.0 });
+                    records[i].Insert(0, new Token { Kind = 'n', Text = edge ? "tedge" : "tvertex" });
+                }
+            }
+        }
+
+        // How far an edge comes off a surface, at the places of it that are looked at.
+        private static double Off(AcisPiece edge, AcisSurface surface)
+        {
+            const int Places = 64;
+            double off = 0.0;
+            double u = 0.0;
+            double v = 0.0;
+
+            for (int i = 0; i <= Places; i++)
+            {
+                AcisVec point = edge.At(edge.T0 + (edge.T1 - edge.T0) * i / Places);
+                surface.TryParam(point, ref u, ref v);
+                off = Math.Max(off, point.DistanceTo(surface.Point(u, v)));
+            }
+
+            return off;
         }
 
         /// <summary>

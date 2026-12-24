@@ -36,7 +36,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Equal(1, db.TStackAlign);
                 Assert.Equal(70, db.TstackSize);
                 Assert.False(db.HpInherit);
-                Assert.Equal(4, db.Isolines);
+                Assert.Equal(8, db.Isolines);
                 Assert.Equal(0.5, db.Facetres);
                 Assert.Equal(1, db.PdfFrame);
                 Assert.False(db.PlineEllipse);

@@ -349,7 +349,7 @@ namespace GeometryHelper.Dwg
 
                 from = Dot(Minus(start, root), direction) / length2;
                 to = Dot(Minus(end, root), direction) / length2;
-                Snap(curve, v + 5, ref from, ref to);
+                Snap(curve, v + 5, 0.0, ref from, ref to);
                 return from < to;
             }
 
@@ -401,7 +401,7 @@ namespace GeometryHelper.Dwg
                     to += 2.0 * Math.PI;
                 }
 
-                Snap(curve, v + 7, ref from, ref to);
+                Snap(curve, v + 7, 2.0 * Math.PI, ref from, ref to);
                 return true;
             }
 
@@ -467,9 +467,12 @@ namespace GeometryHelper.Dwg
         /// <summary>
         /// Sets a parameter that lies at a bound of the curve to the bound itself (the bounds are the pair of an <c>I</c> or an
         /// <c>F</c> and its value that end the curve's values, from <paramref name="at"/>): the angle of a vertex is a few
-        /// 1E-15 off where the curve starts, and AutoCAD gives the edge the curve's own bound.
+        /// 1E-15 off where the curve starts, and AutoCAD gives the edge the curve's own bound. On a closed curve of a
+        /// <paramref name="turn"/> both are first moved by whole turns to where its lower bound begins one: the circle of a spline
+        /// turned by 359 degrees goes from -6.283 to -0.017, and with an edge from 0 to 6.266 on it the solid was cut to a
+        /// twentieth of its volume.
         /// </summary>
-        private static void Snap(List<Token> curve, int at, ref double from, ref double to)
+        private static void Snap(List<Token> curve, int at, double turn, ref double from, ref double to)
         {
             double? lower = null;
             double? upper = null;
@@ -493,6 +496,13 @@ namespace GeometryHelper.Dwg
                 {
                     upper = value;
                 }
+            }
+
+            if (lower.HasValue && turn > 0.0)
+            {
+                double turns = Math.Ceiling((lower.Value - 1E-9 - from) / turn) * turn;
+                from += turns;
+                to += turns;
             }
 
             if (lower.HasValue && Math.Abs(from - lower.Value) < 1E-9)

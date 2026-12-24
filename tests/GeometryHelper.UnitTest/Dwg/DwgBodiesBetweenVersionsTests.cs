@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -68,6 +69,220 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(Bodies(database), Bodies(ThroughDwg(database, version)));
         }
 
+        // swept: a rectangle and an open spline swept along a spline, and a loft of two open splines. Their data name a
+        // surface or a curve again by its number among those before it, those within a sweep counted, which goes with it:
+        // AutoCAD 2021 ended on opening a drawing whose numbers were left as they were.
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        [InlineData("AC1021")]
+        public void TheSurfaceAnEdgeNames_IsThatOfItsFace_WhereASweepGoesAsItsSurface(string version)
+        {
+            DxfDatabase source = Key("swept_AC1032");
+            DxfDatabase written = ThroughDwg(source, version);
+            List<List<string[]>> bodies = Records(written);
+            int named = 0;
+
+            Assert.Equal(Bodies(source), Bodies(written));
+            Assert.Equal(3, bodies.Count);
+
+            foreach (List<string[]> body in bodies)
+            {
+                Assert.DoesNotContain(body, record => record.Contains("sweep_sur") || record.Contains("loft_spl_sur"));
+                List<string> subtypes = Subtypes(body);
+                string[] faces = body.Where(record => record[0] == "face")
+                    .Select(record => SurfaceOf(body, record))
+                    .ToArray();
+
+                foreach (
+                    string[] coedge in body.Where(record => record[0].EndsWith("coedge", StringComparison.Ordinal))
+                )
+                {
+                    // An edge of a plane has no curve on the surface.
+                    string[] pcurve = coedge
+                        .Where(word => word[0] == '$' && Pointer(word) > 0)
+                        .Select(word => body[Pointer(word)])
+                        .LastOrDefault(record => record[0] == "pcurve");
+                    int spline = pcurve == null ? -1 : Array.LastIndexOf(pcurve, "spline");
+
+                    if (spline < 0)
+                    {
+                        continue;
+                    }
+
+                    // spline forward { ref n }: the surface of the face the coedge goes round, and no other.
+                    Assert.Equal(new[] { "{", "ref" }, pcurve.Skip(spline + 2).Take(2));
+                    string surface = subtypes[int.Parse(pcurve[spline + 4])];
+                    string loop = coedge.Last(word =>
+                        word[0] == '$' && Pointer(word) > 0 && body[Pointer(word)][0] == "loop"
+                    );
+                    string[] face = body.Single(record => record[0] == "face" && record.Contains(loop));
+
+                    Assert.Contains(surface, faces);
+                    Assert.Equal(SurfaceOf(body, face), surface);
+                    named++;
+                }
+
+                foreach (string[] curve in body.Where(record => record[0] == "intcurve-curve"))
+                {
+                    int reference = Array.IndexOf(curve, "ref");
+
+                    if (reference == Array.IndexOf(curve, "{") + 1)
+                    {
+                        Assert.StartsWith("exact", subtypes[int.Parse(curve[reference + 1])]);
+                        Assert.Contains("cur", subtypes[int.Parse(curve[reference + 1])].Split(' ')[0]);
+                        named++;
+                    }
+                }
+            }
+
+            Assert.InRange(named, 10, int.MaxValue);
+        }
+
+        // surfaces: AutoCAD 2021 saves the lofted surface 163 with one tolerant edge there (3.5E-4) and 167 with two (4.8E-4 and
+        // 6.0E-4), the sections that lie off the spline surface the loft goes as, and no other edge of the drawing. With none a
+        // body cut there gave the volume of the whole of it, or no cut at all.
+        [Theory]
+        [InlineData("AC1015", 0)]
+        [InlineData("AC1018", 3)]
+        [InlineData("AC1021", 3)]
+        public void AnEdgeOffTheSurfaceALoftGoesAs_IsATolerantOne_WithItsCoedgesAndVertices(
+            string version,
+            int expected
+        )
+        {
+            int edges = 0;
+
+            foreach (List<string[]> body in Records(ThroughDwg(Key("surfaces_AC1032"), version)))
+            {
+                string[][] tolerant = body.Where(record => record[0] == "tedge-edge").ToArray();
+                string[][] coedges = body.Where(record => record[0] == "tcoedge-coedge").ToArray();
+                string[][] vertices = body.Where(record => record[0] == "tvertex-vertex").ToArray();
+
+                Assert.Equal(tolerant.Length, coedges.Length);
+                Assert.Equal(tolerant.Length == 0 ? 0 : 2, vertices.Length);
+                Assert.All(tolerant, edge => Assert.InRange(Value(edge.Last()), 3E-4, 1E-3));
+                Assert.All(vertices, vertex =>
+                {
+                    if (version == "AC1021")
+                    {
+                        Assert.Equal("-1", vertex.Last());
+                    }
+                    else
+                    {
+                        Assert.InRange(Value(vertex.Last()), 3E-4, 1E-3);
+                    }
+                });
+                edges += tolerant.Length;
+            }
+
+            Assert.Equal(expected, edges);
+        }
+
+        // An edge of ACIS 4.00 holds no parameters. The circle of a spline turned by 359 degrees goes from -6.283 to -0.017, and
+        // with its edge from 0 to 6.266, the same arc a turn on, AutoCAD 2021 cut 3 388 off a solid where it cuts 62 846.
+        [Fact]
+        public void AnEdgeOfAnArc_RunsWithinTheBoundsOfTheArc()
+        {
+            int bounded = 0;
+
+            foreach (List<string[]> body in Records(ThroughDwg(Key("turned_AC1015"), "AC1021")))
+            {
+                foreach (string[] edge in body.Where(record => record[0] == "edge" && Pointer(record[9]) > 0))
+                {
+                    string[] curve = body[Pointer(edge[9])];
+                    int n = curve.Length;
+
+                    if (curve[0] == "ellipse-curve" && curve[n - 4] == "F" && curve[n - 2] == "F")
+                    {
+                        Assert.InRange(Value(edge[5]), Value(curve[n - 3]) - 1E-9, Value(curve[n - 1]));
+                        Assert.InRange(Value(edge[7]), Value(curve[n - 3]), Value(curve[n - 1]) + 1E-9);
+                        bounded++;
+                    }
+                }
+            }
+
+            Assert.InRange(bounded, 1, int.MaxValue);
+        }
+
+        private static double Value(string word) => double.Parse(word, CultureInfo.InvariantCulture);
+
+        private static int Pointer(string word) => int.Parse(word.Substring(1));
+
+        // The subtype of the surface of a face, from its brace to the one that closes it.
+        private static string SurfaceOf(List<string[]> body, string[] face)
+        {
+            string[] surface = body[
+                Pointer(
+                    face.Last(word =>
+                        word[0] == '$' && Pointer(word) > 0 && body[Pointer(word)][0].EndsWith("-surface")
+                    )
+                )
+            ];
+            return surface.Contains("{") ? Subtype(surface, Array.IndexOf(surface, "{")) : string.Join(" ", surface);
+        }
+
+        private static string Subtype(string[] record, int open)
+        {
+            int depth = 0;
+            int at = open;
+
+            do
+            {
+                depth +=
+                    record[at] == "{" ? 1
+                    : record[at] == "}" ? -1
+                    : 0;
+                at++;
+            } while (depth > 0);
+
+            return string.Join(" ", record.Skip(open + 1).Take(at - open - 2));
+        }
+
+        // The subtypes of a body in the order of their numbers.
+        private static List<string> Subtypes(List<string[]> body)
+        {
+            var subtypes = new List<string>();
+
+            foreach (string[] record in body)
+            {
+                for (int i = 0; i + 1 < record.Length; i++)
+                {
+                    if (record[i] == "{" && record[i + 1] != "ref")
+                    {
+                        subtypes.Add(Subtype(record, i));
+                    }
+                }
+            }
+
+            return subtypes;
+        }
+
+        // The records of each body, each as its words.
+        private static List<List<string[]>> Records(DxfDatabase database)
+        {
+            var bodies = new List<List<string[]>>();
+
+            foreach (string record in SatOf(database).Split('#'))
+            {
+                string[] words = record.Split(new[] { ' ', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                int name = Array.FindIndex(words, word => word == "asmheader" || word == "body");
+
+                if (name >= 0 && words.Take(name).Any(word => word.EndsWith("utodesk", StringComparison.Ordinal)))
+                {
+                    bodies.Add(new List<string[]>());
+                    words = words.Skip(name).ToArray();
+                }
+
+                if (words.Length > 0)
+                {
+                    bodies[bodies.Count - 1].Add(words);
+                }
+            }
+
+            return bodies;
+        }
+
         // The exact spline surfaces of the turned splines, worked out from ACIS 4.00, are those AutoCAD writes in R2007.
         [Fact]
         public void TheSurfaceOfATurnedSpline_IsTheOneAutoCadMakesOfIt()
@@ -94,23 +309,7 @@ namespace GeometryHelper.UnitTest.Dwg
         private static double[][] Surfaces(DxfDatabase database)
         {
             var surfaces = new List<double[]>();
-            string[] lines = database.ToText().Replace("\r", string.Empty).Split('\n');
-            var sat = new StringBuilder();
-
-            for (int i = 0; i + 1 < lines.Length; i += 2)
-            {
-                if (lines[i].Trim() == "1" || lines[i].Trim() == "3")
-                {
-                    foreach (char c in lines[i + 1])
-                    {
-                        sat.Append(c > 32 && c < 127 ? (char)(159 - c) : c);
-                    }
-
-                    sat.Append('\n');
-                }
-            }
-
-            string[] records = sat.ToString().Split('#');
+            string[] records = SatOf(database).Split('#');
 
             foreach (string record in records.Where(record => record.Contains("rot_spl_sur")))
             {
@@ -131,16 +330,104 @@ namespace GeometryHelper.UnitTest.Dwg
             return surfaces.ToArray();
         }
 
-        // The history of a solid holds its spline as the entity in the bits of its version: AutoCAD 2021 reads one of R2018
-        // in a drawing of R2007 without end, so it is left out and named there.
+        private static string SatOf(DxfDatabase database) =>
+            string.Concat(SatLines(database).SelectMany(lines => lines).Select(line => line + "\n"));
+
+        // The SAT of each body, deciphered. A line of it goes on where a group 3 ends, and a capital A is written "^ ".
+        private static List<List<string>> SatLines(DxfDatabase database)
+        {
+            string[] lines = database.ToText().Replace("\r", string.Empty).Split('\n');
+            var bodies = new List<List<string>>();
+            string line = string.Empty;
+            bool body = false;
+
+            for (int i = 0; i + 1 < lines.Length; i += 2)
+            {
+                string code = lines[i].Trim();
+
+                if (code == "0" || code == "100")
+                {
+                    body = lines[i + 1] == "AcDbModelerGeometry";
+
+                    if (body)
+                    {
+                        bodies.Add(new List<string>());
+                    }
+                }
+                else if (body && (code == "1" || code == "3"))
+                {
+                    line += string.Concat(
+                        lines[i + 1].Replace("^ ", "^").Select(c => c > 32 && c < 127 ? (char)(159 - c) : c)
+                    );
+
+                    if (code == "1")
+                    {
+                        bodies[bodies.Count - 1].Add(line);
+                        line = string.Empty;
+                    }
+                }
+            }
+
+            return bodies;
+        }
+
+        // A body cut short, or with a word of it changed, is refused and not thrown out of the save of the drawing, which
+        // would then write none of it: 24 of 32 190 such bodies did.
         [Theory]
-        [InlineData("AC1021", false)]
-        [InlineData("AC1024", false)]
-        [InlineData("AC1032", true)]
-        public void AHistoryWithASpline_IsNotCarriedBackFromR2018(string version, bool kept)
+        [InlineData("surfaces_AC1024")]
+        [InlineData("splines_AC1015")]
+        public void ABrokenBody_IsRefused_AndDoesNotEndTheSave(string name)
+        {
+            int refused = 0;
+            int[] places = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+
+            foreach (List<string> lines in SatLines(Key(name)))
+            {
+                for (int i = 3; i < lines.Count; i += 3)
+                {
+                    var broken = new List<List<string>> { lines.Take(i).ToList() };
+                    string[] words = lines[i].Split(' ');
+
+                    // A row of a spline's numbers may hold any number: the words of the others are changed.
+                    foreach (
+                        int place in lines[i].Any(char.IsLetter) ? places.Where(p => p < words.Length) : places.Take(0)
+                    )
+                    {
+                        string word = words[place];
+                        words[place] = "255";
+                        broken.Add(new List<string>(lines) { [i] = string.Join(" ", words) });
+                        words[place] = word;
+                    }
+
+                    foreach (List<string> body in broken)
+                    {
+                        refused += DwgSat.ToSat(body, AcisFormat.For("AC1015"), true) == null ? 1 : 0;
+                        refused += DwgSat.ToSat(body, AcisFormat.For("AC1018"), true) == null ? 1 : 0;
+                        refused += DwgSat.ToSab(body, AcisFormat.For("AC1032"), null) == null ? 1 : 0;
+                    }
+                }
+            }
+
+            Assert.InRange(refused, 100, int.MaxValue);
+        }
+
+        // The history of a solid holds its spline as the entity in the bits of its version: AutoCAD 2021 reads one of R2018
+        // in a drawing of R2007 without end, so it is left out and named there. history: the profile of a revolve; lofthistory: a
+        // section of a loft, with which AutoCAD took 3 GB in a second. One of R2010 is a spline of no points in R2018.
+        [Theory]
+        [InlineData("history_AC1032", "AC1021", false)]
+        [InlineData("history_AC1032", "AC1024", false)]
+        [InlineData("history_AC1032", "AC1032", true)]
+        [InlineData("lofthistory_AC1032", "AC1021", false)]
+        [InlineData("lofthistory_AC1032", "AC1024", false)]
+        [InlineData("lofthistory_AC1032", "AC1027", true)]
+        [InlineData("lofthistory_AC1024", "AC1021", true)]
+        [InlineData("lofthistory_AC1024", "AC1027", false)]
+        [InlineData("lofthistory_AC1024", "AC1032", false)]
+        public void AHistoryWithASpline_IsCarriedOnlyWhereItsBitsAreTheSame(string name, string version, bool kept)
         {
             var written = new MemoryStream();
-            Key("history_AC1032").Save(written, version);
+            Key(name).Save(written, version);
             string text = Encoding.UTF8.GetString(written.ToArray()).Replace("\r", string.Empty);
 
             Assert.Equal(kept, text.Contains("\nACSH_HISTORY_CLASS\n  5\n"));
