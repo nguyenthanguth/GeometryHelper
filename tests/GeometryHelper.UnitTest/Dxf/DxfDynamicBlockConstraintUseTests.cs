@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -380,7 +381,9 @@ namespace GeometryHelper.UnitTest.Dxf
         [InlineData("AC1021", false)]
         [InlineData("AC1021", true)]
         [InlineData("AC1018", false)]
+        [InlineData("AC1018", true)]
         [InlineData("AC1015", false)]
+        [InlineData("AC1015", true)]
         public void A_constrained_polyline_of_an_older_release_is_found_by_its_vertices(string version, bool dwg)
         {
             var db = new DxfDatabase("AC1032");
@@ -406,6 +409,41 @@ namespace GeometryHelper.UnitTest.Dxf
             {
                 File.Delete(path);
             }
+        }
+
+        [Theory]
+        [InlineData("AC1015")]
+        [InlineData("AC1018")]
+        [InlineData("AC1021")]
+        [InlineData("AC1024")]
+        public void Constraints_of_lines_alone_are_kept_in_a_drawing_of_an_older_release(string version)
+        {
+            // No polyline stands in the block, so the drawing needs no record of the numbers of its vertices.
+            var db = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = Block(db, "Pair");
+            DxfLine below = Line(block, 0, 0, 100, 0);
+            DxfLine above = Line(block, 0, 40, 100, 40);
+            block.AddGeometricConstraint(
+                DxfGeometricConstraintType.Parallel,
+                DxfConstraintReference.Object(below),
+                DxfConstraintReference.Object(above)
+            );
+            block.AddAlignedConstraintParameter(
+                "Length",
+                string.Empty,
+                DxfConstraintReference.StartOf(below),
+                DxfConstraintReference.EndOf(below),
+                -20
+            );
+
+            byte[] dwg = DwgWriter.ToDwg(db, version, out IDictionary<string, int> leftOut);
+
+            Assert.Empty(leftOut);
+            DxfDatabase read = DwgReader.Open(new MemoryStream(dwg));
+            Assert.Single(read.BlockTable["Pair"].GeometricConstraints);
+            DxfBlockReference placed = Insert(read, "Pair");
+            Set(placed, "Length", 150);
+            Assert.Contains("150,0", Shown(placed));
         }
 
         [Fact]

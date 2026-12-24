@@ -20,8 +20,9 @@ namespace GeometryHelper.Dxf
         /// made invisible and loses its text, as AutoCAD does; the record brings it back. The constraint groups of the drawing
         /// need both to be kept in a DWG of R2007 (see <c>DwgObjectWriter</c>). A polyline whose identifiers are all 0, and a
         /// dimension that is not of the constraints, are not given a record. A drawing going down to R2000 or R2004, which have
-        /// no identifier in a LWPOLYLINE either, is given the first record on each polyline an association works on, as
-        /// AutoCAD 2021 keeps it there: without it AUDIT finds an error in each dependency on an edge of the polyline.
+        /// no identifier in a LWPOLYLINE either, is given the first record on each polyline an association works on, in a
+        /// space or a block, as AutoCAD 2021 keeps it there: without it AUDIT finds an error in each dependency on an edge of
+        /// the polyline, and a dynamic block whose property changes keeps the polyline as it was.
         /// </summary>
         private void RoundTripOf2007()
         {
@@ -41,11 +42,6 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                // R2000 and R2004 are given the record in model space and the paper spaces, where the associations of a
-                // drawing are; those of a dynamic block's definition are not saved in a DWG there. A DXF keeps them, and
-                // AutoCAD 2021 the record with them: without it the block's property changed and its polyline did not.
-                bool ofALayout = name == "ENTITIES";
-
                 foreach (Record record in section.Records)
                 {
                     if (record.Dropped)
@@ -55,16 +51,7 @@ namespace GeometryHelper.Dxf
 
                     string type = record.Type;
 
-                    if (type == "BLOCK")
-                    {
-                        string block = record.Groups.Find(g => g.Code == 2).Value ?? string.Empty;
-                        ofALayout = block.Trim().StartsWith("*Paper_Space", StringComparison.OrdinalIgnoreCase);
-                    }
-                    else if (earlier && !ofALayout && _forDwg)
-                    {
-                        continue;
-                    }
-                    else if (type == "LWPOLYLINE")
+                    if (type == "LWPOLYLINE")
                     {
                         if (!earlier || IsReactedByAssociation(record))
                         {

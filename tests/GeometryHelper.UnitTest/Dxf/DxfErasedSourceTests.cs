@@ -661,6 +661,29 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Null(back.ModelSpace.OfType<DxfRotatedDimension>().Single().DimAssoc);
         }
 
+        // 0.2 s here, and 3 s where each vertex asked whether a constraint is on the polyline.
+        [Fact]
+        public void TakingVerticesOutOfALongPolyline_DoesNotReadItsRecordAtEach()
+        {
+            var db = new DxfDatabase("AC1032");
+            var polyline = new DxfPolyline();
+
+            for (int i = 0; i < 10000; i++)
+            {
+                polyline.AddVertexAt(i, new GeoPoint2(i, i % 2), 0, 0, 0);
+            }
+
+            db.ModelSpace.AppendEntity(polyline);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+
+            for (int i = 9999; i >= 1000; i--)
+            {
+                polyline.RemoveVertexAt(i);
+            }
+
+            Assert.InRange(watch.Elapsed.TotalSeconds, 0.0, 1.5);
+        }
+
         // ---- the identifiers of vertices older than R2010 ----
 
         private static DxfPolyline Identified(out DxfDatabase db)

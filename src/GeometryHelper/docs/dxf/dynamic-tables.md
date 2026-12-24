@@ -249,7 +249,7 @@ stretch, a move, a scale, a rotation) that takes one of two entities a constrain
 constraints out again and the library does not.
 
 The constraints go with the block into another drawing (`Insert`, `WblockCloneObjects`, `BindXref`) and into every
-release saved but a DWG of R2004 or R2000, where the block is written without its parameters.
+release saved, DXF or DWG.
 
 ## Changing parameters, user parameters
 

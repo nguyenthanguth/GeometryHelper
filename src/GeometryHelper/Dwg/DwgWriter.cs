@@ -347,7 +347,7 @@ namespace GeometryHelper.Dwg
             // A dynamic block of a drawing before R2010 is anonymous in it, as AutoCAD saves one.
             int target = DxfVersions.Number(named);
             DxfFile held = file.Database?.WithRoundTripData(file, target, true) ?? file;
-            DwgDrawing drawing = RecordsOf(held.Database?.WithAnonymousNames(held, target, true) ?? held, named, steps);
+            DwgDrawing drawing = RecordsOf(held.Database?.WithAnonymousNames(held, target) ?? held, named, steps);
             drawing.MergeKeptNetworks(file.RawObjects, DxfVersions.Number(named));
             drawing.AddRawObjects(file.RawObjects);
 

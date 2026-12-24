@@ -354,6 +354,7 @@ namespace GeometryHelper.Dxf
             }
 
             MoveKeptIds(i => i < index ? i : i + 1);
+            Item.File.Reshaped(Item);
         }
 
         /// <summary>
@@ -391,6 +392,7 @@ namespace GeometryHelper.Dxf
 
                 Write(all.GetRange(0, keep));
                 MoveKeptIds(i => i);
+                Item.File.Reshaped(Item);
             }
         }
 

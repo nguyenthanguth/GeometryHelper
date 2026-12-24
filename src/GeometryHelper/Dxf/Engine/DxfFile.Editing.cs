@@ -1089,6 +1089,8 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void Flush()
         {
+            CutReshaped();
+
             if (_removed != null && _removed.Count > _cleaned)
             {
                 Clean();
