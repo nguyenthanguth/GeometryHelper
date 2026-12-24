@@ -6,6 +6,15 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** The seven surfaces of AutoCAD (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE) are read from a DWG into the drawing, with the groups AutoCAD's own DXF has, and written to a DWG from a DWG or a DXF. They were kept as the file holds them: a DXF saved of the drawing held none, and a DXF with surfaces written as a DWG left every one out. What a version cannot hold is named in `leftOut`.
+
+**NEW.** `DxfDatabase.BrokenObjects` and `DxfDatabase.UnreadEntityCounts` name, by type and count, the objects of a DWG that were broken and the entities that are not read. A broken object was only a line of the log; `leftOut` of a DWG and a save in a version now name it too.
+
+**FIXED.** A mirrored solid with a cone or cylinder face (a `reversed` cone) is read from a DWG of R2004, R2007 and
+  R2010; a cylinder of radius 10 mirrored was left out of the DXF.
+
+**FIXED.** A solid or surface goes to AutoCAD 2010 where its ACIS data have a parametric curve or a sweep along a law: a flag only AutoCAD 2013 and later write was added, and AutoCAD 2021 refused the DWG. A spline surface of AutoCAD 2010 is read where it was not, three of 20 surfaces of one drawing.
+
 **FIXED.** A block properties table that must match takes the row of the nearest value, as AutoCAD 2021 does, where the column set holds no value twice: of the rows 100 x 50, 200 x 80 and 150 x 60, Width 130 takes 150 x 60 (it stood beside Height 50, matching no row). Where the column holds a value twice, the other columns take the row of the block's own values, not the first row. The property of a column that holds a value twice reads `ReadOnly`, as in AutoCAD, and can still be set.
 
 **NEW.** More of the dynamic blocks AutoCAD ships are set: a scale or a rotate about a base point of its own (and one listing a lookup, alignment or visibility parameter), an array of an entity another parameter's stretch holds (its Stud), a move carrying a flip's reflection line (its Door), and a flip of the base point parameter, which moves the INSERT to the image of the block's origin as AutoCAD 2021 does, its ATTRIBs left where they are.

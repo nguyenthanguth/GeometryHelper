@@ -34,8 +34,12 @@ namespace GeometryHelper.Dwg
             foreach (DwgRecord record in All)
             {
                 if (
-                    (record.Type != "3DSOLID" && record.Type != "REGION" && record.Type != "BODY")
-                    || held.Contains(record.Handle)
+                    (
+                        record.Type != "3DSOLID"
+                        && record.Type != "REGION"
+                        && record.Type != "BODY"
+                        && !DwgObjectWriter.IsSurface(record.Type)
+                    ) || held.Contains(record.Handle)
                 )
                 {
                     continue;

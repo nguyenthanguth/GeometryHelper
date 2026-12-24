@@ -197,6 +197,7 @@ namespace GeometryHelper.Dwg
                     )
                     || (!R2007Plus && IsOfAConstraint(type) && !_drawing.IsOfALayout(record))
                     || (type == "ACDBASSOCEDGEACTIONPARAM" && !EdgeCurvesAreKnown(record))
+                    || (IsSurface(type) && (!HasAcisData(record) || !SurfaceDataIsWritable(record)))
                     ? -1
                     : number;
             }
@@ -425,6 +426,14 @@ namespace GeometryHelper.Dwg
                     return WriteScale;
                 case "ACDBPLACEHOLDER":
                     return () => { };
+                case "SURFACE":
+                case "PLANESURFACE":
+                case "NURBSURFACE":
+                case "EXTRUDEDSURFACE":
+                case "REVOLVEDSURFACE":
+                case "LOFTEDSURFACE":
+                case "SWEPTSURFACE":
+                    return WriteSurface;
                 case "LAYOUT":
                     return WriteLayout;
                 case "PLOTSETTINGS":
@@ -923,10 +932,14 @@ namespace GeometryHelper.Dwg
         {
             List<KeyValuePair<int, string>> groups = _record.XData;
 
-            // A visual style AutoCAD saves before R2018 carries the stamp of the version it was saved by (0), which the style of a
-            // drawing of R2018 or one made in code does not have until it is brought down.
+            // A visual style AutoCAD saves before R2018, and an extruded or swept surface before R2007, carries the stamp of the
+            // version it was saved by (0): without it AutoCAD 2021 refuses a file of R2000 or R2004 with such a surface brought down
+            // from R2010.
             if (
-                _record.Type == "VISUALSTYLE"
+                (
+                    _record.Type == "VISUALSTYLE"
+                    || (!R2007Plus && (_record.Type == "EXTRUDEDSURFACE" || _record.Type == "SWEPTSURFACE"))
+                )
                 && !R2018Plus
                 && !groups.Exists(g => g.Key == 1000 && g.Value.Trim() == "AcDbSavedByObjectVersion")
             )
@@ -1366,7 +1379,12 @@ namespace GeometryHelper.Dwg
             if (R2013Plus)
             {
                 // Whether the entity's data is in the data store: an ACIS entity's is.
-                _data.Bit(_record.Type == "REGION" || _record.Type == "3DSOLID" || _record.Type == "BODY");
+                _data.Bit(
+                    _record.Type == "REGION"
+                        || _record.Type == "3DSOLID"
+                        || _record.Type == "BODY"
+                        || IsSurface(_record.Type)
+                );
             }
 
             ulong previous = 0;

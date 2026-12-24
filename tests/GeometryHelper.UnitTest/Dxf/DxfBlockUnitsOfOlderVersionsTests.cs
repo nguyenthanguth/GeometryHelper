@@ -44,6 +44,23 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void A1070InBracesWithinTheData_IsNotTakenForTheUnit()
+        {
+            // The rule of the version converter: the second 1070 of the data itself.
+            string text = WithABlock("AC1015", DxfUnits.Millimeters).ToText();
+            string nested = System.Text.RegularExpressions.Regex.Replace(
+                text,
+                @"(DesignCenter Data\r?\n\s*1002\r?\n\{(\r?\n))",
+                "${1}1002${2}{${2}1070${2}9${2}1070${2}9${2}1002${2}}${2}"
+            );
+            Assert.NotEqual(text, nested);
+
+            DxfDatabase db = DxfDatabase.Open(new MemoryStream(System.Text.Encoding.ASCII.GetBytes(nested)));
+
+            Assert.Equal(DxfUnits.Millimeters, db.BlockTable["PLATE"].Units);
+        }
+
+        [Fact]
         public void ReadingAndSettingTheSameUnit_ChangesNothing()
         {
             DxfDatabase db = AutoCads();

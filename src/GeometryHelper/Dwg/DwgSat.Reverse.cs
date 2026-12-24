@@ -43,7 +43,7 @@ namespace GeometryHelper.Dwg
         /// </summary>
         internal static byte[] ToSab(IReadOnlyList<string> lines, AcisFormat form, string date)
         {
-            SatBody sat = ParseSat(lines);
+            SatBody sat = ParseSat(lines, form.Version);
 
             if (sat == null || !Adjust(sat.Records, sat.Version, form))
             {
@@ -106,7 +106,7 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>Reads the SAT of a body into its head and records; null where it holds a record, a subtype or a value the grammars do not place.</summary>
-        private static SatBody ParseSat(IReadOnlyList<string> lines)
+        private static SatBody ParseSat(IReadOnlyList<string> lines, int sabVersion = 0)
         {
             var text = new StringBuilder();
 
@@ -191,7 +191,7 @@ namespace GeometryHelper.Dwg
                     return null;
                 }
 
-                var reader = new Reader(raw, read.Version);
+                var reader = new Reader(raw, read.Version, sabVersion);
 
                 if (!reader.Record())
                 {
@@ -363,13 +363,15 @@ namespace GeometryHelper.Dwg
         {
             private readonly List<RawToken> _raw;
             private readonly int _version;
+            private readonly int _sabVersion;
             private int _at;
             private long _last;
 
-            public Reader(List<RawToken> raw, int version)
+            public Reader(List<RawToken> raw, int version, int sabVersion)
             {
                 _raw = raw;
                 _version = version;
+                _sabVersion = sabVersion;
                 Result = new List<Token>();
             }
 
@@ -612,9 +614,13 @@ namespace GeometryHelper.Dwg
                         return Whole('L');
                     case "oi":
                         return Peek == null || !IsWhole(Peek) || Whole('i');
+                    case "ox":
+                        return _version < 21500 || Item("b(F,T)");
                     case "ob":
-                        // A flag the SAB of R2010 and later holds and the text does not: nought. The SAB of R2007 and before has none.
-                        if (_version >= 21500)
+                        // A flag the SAB of R2013 and later holds and no text does: nought, by the version of the SAB made rather than
+                        // of the text read. The SAB of R2010, which a DWG keeps in the entity, and of R2007 and before has none
+                        // (AutoCAD 2021 refuses a drawing whose surface of R2010 has it).
+                        if (_sabVersion >= 21800)
                         {
                             Result.Add(new Token { Kind = 'b', Whole = 0 });
                         }
@@ -760,7 +766,12 @@ namespace GeometryHelper.Dwg
                     }
                 }
 
-                Result.Add(new Token { Kind = 'b', Whole = 0 });
+                // The flag after the edges, which the SAB of R2013 and later holds, by the version of the SAB made.
+                if (_sabVersion >= 21800)
+                {
+                    Result.Add(new Token { Kind = 'b', Whole = 0 });
+                }
+
                 return true;
             }
 
@@ -1474,6 +1485,37 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
+        /// The place before the four bounds that end a surface whose closing brace is at <paramref name="end"/>, past the word
+        /// that says it is unextended: each bound is a flag, with its real where it has one. Negative where they are not there.
+        /// </summary>
+        private static int BeforeBounds(List<Token> record, int end)
+        {
+            int at = end - 1;
+
+            if (at >= 0 && record[at].Kind == 'e')
+            {
+                at--;
+            }
+
+            for (int bound = 0; bound < 4; bound++)
+            {
+                if (at >= 0 && record[at].Kind == 'd')
+                {
+                    at--;
+                }
+
+                if (at < 0 || record[at].Kind != 'b')
+                {
+                    return -1;
+                }
+
+                at--;
+            }
+
+            return at;
+        }
+
+        /// <summary>
         /// Between the forms of R2007 and R2010: the curves of intersection of the exact, interpolated and parametric kinds carry
         /// the number of their version after their name (22600), and the exact curve two words that say it is unextended before its
         /// closing brace.
@@ -1509,6 +1551,20 @@ namespace GeometryHelper.Dwg
                     else if (!put && flagged)
                     {
                         record.RemoveAt(end - 1);
+                    }
+
+                    continue;
+                }
+
+                if (name == "exact_spl_sur")
+                {
+                    // An exact spline surface of R2010 has a flag before its four bounds, which R2007 has not.
+                    int end = Close(record, i);
+                    int at = end < 0 ? -1 : BeforeBounds(record, end);
+
+                    if (!put && at >= 0 && record[at].Kind == 'b')
+                    {
+                        record.RemoveAt(at);
                     }
 
                     continue;

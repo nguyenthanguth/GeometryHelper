@@ -410,7 +410,12 @@ namespace GeometryHelper.UnitTest.Dwg
                     if (
                         same
                         && code == 1
-                        && (a.Type == "REGION" || a.Type == "3DSOLID" || a.Type == "BODY")
+                        && (
+                            a.Type == "REGION"
+                            || a.Type == "3DSOLID"
+                            || a.Type == "BODY"
+                            || a.Type.EndsWith("SURFACE", StringComparison.Ordinal)
+                        )
                         && a.Groups.FindIndex(g => g.Key == 1) + 1 == i
                         && head.EndsWith(" o", StringComparison.Ordinal)
                         && v2.StartsWith(head.Substring(0, head.Length - 1), StringComparison.Ordinal)

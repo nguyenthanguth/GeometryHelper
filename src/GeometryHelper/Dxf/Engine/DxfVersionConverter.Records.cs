@@ -1741,53 +1741,27 @@ namespace GeometryHelper.Dxf
                 stop = groups.Count;
             }
 
-            for (int i = app + 1; i + 1 < stop; i++)
-            {
-                if (
-                    groups[i].Code == 1000
-                    && groups[i].Value == "DesignCenter Data"
-                    && groups[i + 1].Code == 1002
-                    && groups[i + 1].Value == "{"
+            if (
+                !DxfBlockTableRecord.FindDesignCenterData(
+                    groups,
+                    app + 1,
+                    stop,
+                    g => g.Code,
+                    g => g.Value,
+                    out int from,
+                    out int to,
+                    out int? found
                 )
-                {
-                    int depth = 1;
-                    int seen1070 = 0;
-                    int foundUnits = 0;
-                    int j = i + 2;
-
-                    for (; j < stop && depth > 0; j++)
-                    {
-                        if (groups[j].Code == 1002 && groups[j].Value == "{")
-                        {
-                            depth++;
-                        }
-                        else if (groups[j].Code == 1002 && groups[j].Value == "}")
-                        {
-                            depth--;
-                        }
-                        else if (depth == 1 && groups[j].Code == 1070 && Number(groups[j].Value, out int val))
-                        {
-                            seen1070++;
-
-                            if (seen1070 == 2)
-                            {
-                                foundUnits = val;
-                            }
-                        }
-                    }
-
-                    if (depth == 0)
-                    {
-                        appAt = app;
-                        dcStart = i;
-                        dcEnd = j;
-                        units = foundUnits;
-                        return true;
-                    }
-                }
+            )
+            {
+                return false;
             }
 
-            return false;
+            appAt = app;
+            dcStart = from;
+            dcEnd = to;
+            units = found ?? 0;
+            return true;
         }
 
         /// <summary>

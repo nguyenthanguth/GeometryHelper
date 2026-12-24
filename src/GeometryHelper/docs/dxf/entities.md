@@ -356,6 +356,13 @@ was going between texts and left out going below R2013, as any other body. A reg
 ACIS 4.00 text of R2000, the SAB in the entity of R2004, R2007 and R2010, the data store of R2013 and R2018. Six regions
 written to R2000, and from there to R2018, have the area and perimeter AutoCAD 2021 gives the originals.
 
+### Surfaces
+
+The seven surfaces (SURFACE, PLANESURFACE, NURBSURFACE, EXTRUDEDSURFACE, REVOLVEDSURFACE, LOFTEDSURFACE, SWEPTSURFACE) have
+no class of their own: each is a `DxfUnknownEntity` with its groups, read from a DXF and from a DWG alike (see
+[DWG](dwg.md#surfaces)). `TransformBy` moves, turns, mirrors and scales alike along the axes a SURFACE, a PLANESURFACE and a
+NURBSURFACE; the other four throw `NotSupportedException` for any transformation but the identity.
+
 ### What it costs
 
 What it costs: a vertex of a POLYLINE appended or set one at a time costs about the same however many the polyline has, 20 000

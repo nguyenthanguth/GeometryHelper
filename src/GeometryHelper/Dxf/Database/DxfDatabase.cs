@@ -250,15 +250,43 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The objects of the source DWG that were broken and are not in the drawing, how many of each type, by the DXF name of
+        /// the type ("LINE" 1; "UNKNOWN" where the object does not even say its type), in ordinal order; empty for a drawing of
+        /// a whole DWG, of a DXF, or made in code. A DXF or a DWG saved of the drawing holds none of them:
+        /// <see cref="Dwg.DwgWriter.Write(DxfDatabase, string, string)"/> names them with what it left out, and a save in a version
+        /// says them in what it returns.
+        /// </summary>
+        public IReadOnlyDictionary<string, int> BrokenObjects =>
+            File.BrokenObjects ?? new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// The entities of the source DWG that are not read, how many of each class, in ordinal order; empty where there is
+        /// none. A DXF saved of the drawing holds none of them; a DWG writes again those it can keep as the file holds them.
+        /// Those of a block erased since are gone with it.
+        /// </summary>
+        public IReadOnlyDictionary<string, int> UnreadEntityCounts =>
+            CountUnread(null) ?? new SortedDictionary<string, int>(StringComparer.Ordinal);
+
+        /// <summary>
         /// The entities of a source DWG that are not read, counted by class, as a sentence for one who saves a DXF, which
         /// holds none of them; null where there is none. Those of a block erased since are gone with it.
         /// </summary>
         internal string UnreadEntities()
         {
             string named = CountedUnread(null);
-            return named == null
-                ? null
-                : "Entities of the DWG that are not read are left out of the DXF: " + named + ".";
+            string broken = File.BrokenObjects == null ? null : Counted(File.BrokenObjects);
+            string said =
+                named == null ? null : "Entities of the DWG that are not read are left out of the DXF: " + named + ".";
+
+            if (broken == null)
+            {
+                return said;
+            }
+
+            return (said == null ? string.Empty : said + " ")
+                + "Broken objects of the DWG are left out: "
+                + broken
+                + ".";
         }
 
         /// <summary>
@@ -290,8 +318,27 @@ namespace GeometryHelper.Dxf
         /// <summary>How many entities not read the block keeps: they are not among its entities.</summary>
         internal int UnreadEntityCount(DxfBlockTableRecord block) => File.UnreadEntityHandles(block.Handle)?.Count ?? 0;
 
-        // The classes of the entities not read and how many of each, those of the blocks given or of every block that is there.
+        // "A 1, B 2"; null for none.
+        private static string Counted(IReadOnlyDictionary<string, int> counts)
+        {
+            var named = new List<string>();
+
+            foreach (KeyValuePair<string, int> pair in counts)
+            {
+                named.Add(pair.Key + " " + pair.Value.ToString(CultureInfo.InvariantCulture));
+            }
+
+            return named.Count == 0 ? null : string.Join(", ", named);
+        }
+
         private string CountedUnread(HashSet<string> owners)
+        {
+            SortedDictionary<string, int> counts = CountUnread(owners);
+            return counts == null ? null : Counted(counts);
+        }
+
+        // The classes of the entities not read and how many of each, those of the blocks given or of every block that is there.
+        private SortedDictionary<string, int> CountUnread(HashSet<string> owners)
         {
             if (File.RawObjects == null)
             {
@@ -322,19 +369,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            if (counts.Count == 0)
-            {
-                return null;
-            }
-
-            var named = new List<string>();
-
-            foreach (KeyValuePair<string, int> pair in counts)
-            {
-                named.Add(pair.Key + " " + pair.Value.ToString(CultureInfo.InvariantCulture));
-            }
-
-            return string.Join(", ", named);
+            return counts.Count == 0 ? null : counts;
         }
 
         /// <summary>
@@ -484,6 +519,7 @@ namespace GeometryHelper.Dxf
             }
 
             File.RawObjects = from.File.RawObjects;
+            File.BrokenObjects = from.File.BrokenObjects;
             File.SetSkippedHandles(from.File.SkippedHandles);
         }
 

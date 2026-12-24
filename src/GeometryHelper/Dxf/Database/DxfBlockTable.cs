@@ -755,44 +755,77 @@ namespace GeometryHelper.Dxf
         /// <summary>The name of the data of ACAD a block of R2000 and R2004 keeps its unit under.</summary>
         private const string DesignCenterData = "DesignCenter Data";
 
-        // Where the data of the unit stand among those of ACAD: its name, and the brace that closes it.
-        private static bool FindDesignCenterData(IReadOnlyList<DxfTypedValue> acad, out int from, out int to)
+        /// <summary>
+        /// Finds <c>DesignCenter Data { 1070 1, 1070 units }</c> among the groups of the extended data of ACAD, from
+        /// <paramref name="first"/> up to <paramref name="stop"/>: <paramref name="from"/> is its name and
+        /// <paramref name="to"/> one past the brace that closes it. The unit is the second 1070 between those braces, one in
+        /// braces within them not counted; null where there is none or it is no whole number.
+        /// </summary>
+        internal static bool FindDesignCenterData<T>(
+            IReadOnlyList<T> groups,
+            int first,
+            int stop,
+            Func<T, int> code,
+            Func<T, string> value,
+            out int from,
+            out int to,
+            out int? units
+        )
         {
-            to = -1;
-
-            for (from = 0; from < acad.Count; from++)
+            for (from = first; from + 1 < stop; from++)
             {
                 if (
-                    acad[from].TypeCode != 1000
-                    || acad[from].Value != DesignCenterData
-                    || from + 1 >= acad.Count
-                    || acad[from + 1].TypeCode != 1002
-                    || acad[from + 1].Value != "{"
+                    code(groups[from]) != 1000
+                    || value(groups[from]) != DesignCenterData
+                    || code(groups[from + 1]) != 1002
+                    || value(groups[from + 1]) != "{"
                 )
                 {
                     continue;
                 }
 
-                int depth = 0;
+                int depth = 1;
+                int seen = 0;
+                units = null;
 
-                for (to = from + 1; to < acad.Count; to++)
+                for (to = from + 2; to < stop && depth > 0; to++)
                 {
-                    if (acad[to].TypeCode == 1002)
+                    if (code(groups[to]) == 1002)
                     {
-                        depth += acad[to].Value == "{" ? 1 : -1;
-
-                        if (depth == 0)
-                        {
-                            return true;
-                        }
+                        depth +=
+                            value(groups[to]) == "{" ? 1
+                            : value(groups[to]) == "}" ? -1
+                            : 0;
                     }
+                    else if (
+                        depth == 1
+                        && code(groups[to]) == 1070
+                        && int.TryParse(
+                            value(groups[to]).Trim(),
+                            NumberStyles.Integer,
+                            CultureInfo.InvariantCulture,
+                            out int whole
+                        )
+                        && ++seen == 2
+                    )
+                    {
+                        units = whole;
+                    }
+                }
+
+                if (depth == 0)
+                {
+                    return true;
                 }
             }
 
+            from = -1;
+            to = -1;
+            units = null;
             return false;
         }
 
-        // The unit a block of R2000 or R2004 keeps, the second 1070 of its DesignCenter Data; null where it keeps none.
+        // The unit a block of R2000 or R2004 keeps in its DesignCenter Data; null where it keeps none.
         private int? DesignCenterUnits()
         {
             if (Item == null || Item.Type != "BLOCK_RECORD")
@@ -802,22 +835,15 @@ namespace GeometryHelper.Dxf
 
             IReadOnlyList<DxfTypedValue> acad = GetXDataForApplication("ACAD");
 
-            if (acad == null || !FindDesignCenterData(acad, out int from, out int to))
-            {
-                return null;
-            }
-
-            string unit = acad.Skip(from + 2)
-                .Take(to - from - 2)
-                .Where(g => g.TypeCode == 1070)
-                .Skip(1)
-                .FirstOrDefault()
-                .Value;
-
-            return int.TryParse(unit?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int units)
-                ? units
-                : (int?)null;
+            return acad != null && FindDesignCenterData(acad, out _, out _, out int? units) ? units : null;
         }
+
+        private static bool FindDesignCenterData(
+            IReadOnlyList<DxfTypedValue> acad,
+            out int from,
+            out int to,
+            out int? units
+        ) => FindDesignCenterData(acad, 0, acad.Count, g => g.TypeCode, g => g.Value, out from, out to, out units);
 
         // Keeps the unit of a block of R2000 or R2004 where AutoCAD keeps it, the rest of the data of ACAD as it was.
         private void SetDesignCenterUnits(DxfUnits units)
@@ -833,9 +859,9 @@ namespace GeometryHelper.Dxf
                 ?? new List<DxfTypedValue> { new DxfTypedValue(1001, "ACAD") };
             int at = acad.Count;
 
-            if (FindDesignCenterData(acad, out int from, out int to))
+            if (FindDesignCenterData(acad, out int from, out int to, out _))
             {
-                acad.RemoveRange(from, to - from + 1);
+                acad.RemoveRange(from, to - from);
                 at = from;
             }
 

@@ -41,7 +41,7 @@ namespace GeometryHelper.Dwg
             ["plane-surface"] = "r i r P U V b(forward_v,reverse_v) I I I I",
             ["sphere-surface"] = "* b(forward_v,reverse_v) I I I I",
             ["torus-surface"] = "r i r P U d d V b(forward_v,reverse_v) I I I I",
-            ["cone-surface"] = "r i r P U V d I I d d d b(forward,!) I I I I",
+            ["cone-surface"] = "r i r P U V d I I d d d b(forward,reversed) I I I I",
             ["straight-curve"] = "* I I",
             ["ellipse-curve"] = "r i r P U V d I I",
             ["intcurve-curve"] = "* b(forward,reversed) {} I I",
@@ -90,7 +90,7 @@ namespace GeometryHelper.Dwg
             ["cylsur"] = "/ CURVE / V / P / CYLTAIL",
             ["cyl_spl_sur"] = "i / CURVE / V / P / CYLTAIL",
             ["exactsur"] = "e(0=full) BS3S d / / A / A / A / A / A / A / I I I I",
-            ["exact_spl_sur"] = "i e(0=full) BS3S d / / A / A / A / A / A / A / I I I I o(0=UNEXTENDED)",
+            ["exact_spl_sur"] = "i e(0=full) BS3S d / / A / A / A / A / A / A / ox I I I I o(0=UNEXTENDED)",
             ["sum_spl_sur"] = "i / CURVE / CURVE / P / " + ExactTail,
             ["sumsur"] = "/ CURVE / CURVE / P / " + ExactTail,
             ["rot_spl_sur"] = "i / CURVE / P V / " + ExactTail,
@@ -110,7 +110,7 @@ namespace GeometryHelper.Dwg
         {
             ["null_surface"] = "",
             ["plane"] = "P U V b(forward_v,reverse_v) I I I I",
-            ["cone"] = "P U V d I I d d d b(forward,!) I I I I",
+            ["cone"] = "P U V d I I d d d b(forward,reversed) I I I I",
             ["sphere"] = "P d V V b(forward_v,reverse_v) I I I I",
             ["torus"] = "P U d d V b(forward_v,reverse_v) I I I I",
             ["spline"] = "b(forward,reversed) {} I I I I",
@@ -409,7 +409,7 @@ namespace GeometryHelper.Dwg
 
             for (int i = 0; i < count; i++)
             {
-                var writer = new Writer(records[i], text, acis4);
+                var writer = new Writer(records[i], text, version, acis4);
 
                 if (!writer.Record())
                 {
@@ -739,13 +739,15 @@ namespace GeometryHelper.Dwg
             private readonly List<Token> _tokens;
             private readonly StringBuilder _text;
             private readonly bool _acis4;
+            private readonly int _version;
             private int _at;
             private long _last;
 
-            public Writer(List<Token> tokens, StringBuilder text, bool acis4 = false)
+            public Writer(List<Token> tokens, StringBuilder text, int version, bool acis4 = false)
             {
                 _tokens = tokens;
                 _text = text;
+                _version = version;
                 _acis4 = acis4;
             }
 
@@ -949,6 +951,9 @@ namespace GeometryHelper.Dwg
                         return Take(item, out token) && Plain(token);
                     case "i":
                         return Take("i", out token) && Plain(token);
+                    case "ox":
+                        // A flag an exact spline surface of R2010 and later holds before its bounds, in SAB and text alike.
+                        return _version < 21500 || Worded("F,T", "b");
                     case "ob":
                         return Next != 'b' || Take("b", out token);
                     case "i1":
