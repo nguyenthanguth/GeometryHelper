@@ -640,7 +640,8 @@ every version, R2000 and R2004 included, as AutoCAD writes them: there a paramet
 geometry and an associative dimension follows it. A polyline one of them holds keeps its vertex identifiers in
 `VERTEXIDENTIFIER` in a DXF or DWG of R2000 and R2004 as well (in model space and every paper space, and in a DXF in the blocks too), and a DWG of R2010 or later takes them back from it. Arrays along lines, arcs,
 ellipses, splines and polylines keep their actions in every version: drawings of arrays written as DWG of R2000 to R2018,
-from DXF and from DWG, have their items changed by `ARRAYEDIT` as in AutoCAD's own file. The history of a solid is still
+from DXF and from DWG, have their items changed by `ARRAYEDIT` as in AutoCAD's own file; so do arrays with items replaced,
+moved or erased one by one, whose changes are an action of their own (ACDBASSOCARRAYMODIFYACTIONBODY). The history of a solid is still
 left out of a drawing read from a DXF. The 167 drawings of AutoCAD 2021's samples and of the tests, each written as R2007
 and opened in AutoCAD 2021 with `AUDIT`: all 167 open, 160 with 0 errors, the other 7 with the errors of their originals (24, 24, 2,
 2, 32, 32 and 10), and the 4 tables that had 6 each have none; the files of R2000, R2013 and R2018 are the same bytes as before

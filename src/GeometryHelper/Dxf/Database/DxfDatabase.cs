@@ -634,6 +634,16 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// The file of this drawing in another version, as a save into it would write it, under the same handles: what a copy
+        /// into a drawing of that version reads the objects from where their layout differs.
+        /// </summary>
+        internal DxfFile InVersion(string version)
+        {
+            DxfFile converted = Converted(version, out _, out byte[] raw, out int length, out _);
+            return converted ?? (raw != null ? DxfFile.OpenText(raw, length) : File);
+        }
+
+        /// <summary>
         /// The drawing in the version, as a file of its own; null where it is the drawing's own version, which is saved as it
         /// stands. Where the bytes the converter writes are the file as it is saved (they are, but for a drawing with a polyface
         /// mesh, which reading them again would mend, one saved as R12, and one with letters beyond ASCII in a version before R2007,

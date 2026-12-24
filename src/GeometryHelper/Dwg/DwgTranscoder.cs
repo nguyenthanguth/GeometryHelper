@@ -993,6 +993,7 @@ namespace GeometryHelper.Dwg
                 case "ASSOCDIMDEPENDENCYBODY":
                 case "BLOCKPARAMDEPENDENCYBODY":
                 case "ACDBASSOCARRAYACTIONBODY":
+                case "ACDBASSOCARRAYMODIFYACTIONBODY":
                 case "ACDBASSOCVERTEXACTIONPARAM":
                 case "ACDBASSOCEDGEACTIONPARAM":
                     return !IsKept(one.Owner);

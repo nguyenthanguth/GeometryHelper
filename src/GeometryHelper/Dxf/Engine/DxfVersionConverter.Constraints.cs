@@ -334,6 +334,7 @@ namespace GeometryHelper.Dxf
         private static readonly HashSet<string> ParameterBodies = new HashSet<string>(StringComparer.Ordinal)
         {
             "ACDBASSOCARRAYACTIONBODY",
+            "ACDBASSOCARRAYMODIFYACTIONBODY",
             "ACDBASSOCEXTRUDEDSURFACEACTIONBODY",
             "ACDBASSOCLOFTEDSURFACEACTIONBODY",
             "ACDBASSOCREVOLVEDSURFACEACTIONBODY",
