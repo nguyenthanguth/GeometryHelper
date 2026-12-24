@@ -3184,7 +3184,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Ties the dimension's points to objects, as AutoCAD 2021 ties a dimension made with DIMASSOC 2 by object snaps: a
         /// DIMASSOC under ACAD_DIMASSOC in the dimension's extension dictionary (made where it has none), owned by the dictionary,
-        /// naming the dimension and each reference, and listed among the reactors of the dimension and of every object it names;
+        /// naming the dimension and each reference, and listed among the reactors of the dimension and of every object it names,
+        /// of an object in a block the INSERT in the space in its stead;
         /// the class DIMASSOC listed. A dimension tied already has its DIMASSOC written anew, the same handle, an object it no
         /// longer names losing the reactor. A DIMLINEAR from the start of the line 2A to its end is tied by
         /// <c>dimension.SetDimAssoc(new[] { new DxfOsnapPointRef(0, DxfOsnapType.StartPoint, "2A", 0, 0, start, null), new DxfOsnapPointRef(1, DxfOsnapType.Endpoint, "2A", 0, 1, end, null) })</c>.
@@ -3268,7 +3269,7 @@ namespace GeometryHelper.Dxf
 
             foreach (DxfOsnapPointRef reference in list)
             {
-                foreach (string handle in ReferencedHandles(reference))
+                foreach (string handle in ReactorHandles(reference))
                 {
                     if (
                         file.Database.TryGetObject(handle, out DxfDBObject tied)
@@ -3307,7 +3308,8 @@ namespace GeometryHelper.Dxf
                 kept.Rewrite(body);
             }
 
-            foreach (string handle in before)
+            // An object in a block, or an INSERT on the way to it, is named but does not name the DIMASSOC back.
+            foreach (string handle in before.Concat(DxfFile.ObjectsOf(list)))
             {
                 if (!now.Exists(h => DxfDatabase.SameHandle(h, handle)))
                 {
@@ -3393,23 +3395,47 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>The handles of the objects a DIMASSOC names, each once, in the order of its references.</summary>
+        /// <summary>The handles of the objects a DIMASSOC names, the INSERTs on the way into blocks among them, each once.</summary>
         private static List<string> TiedObjects(DxfDimAssoc assoc)
         {
             var handles = new List<string>();
 
-            foreach (DxfOsnapPointRef reference in assoc.PointReferences)
+            foreach (string handle in DxfFile.ObjectsOf(assoc.PointReferences))
             {
-                foreach (string handle in ReferencedHandles(reference))
+                if (!handles.Exists(h => DxfDatabase.SameHandle(h, handle)))
                 {
-                    if (!handles.Exists(h => DxfDatabase.SameHandle(h, handle)))
-                    {
-                        handles.Add(handle);
-                    }
+                    handles.Add(handle);
                 }
             }
 
             return handles;
+        }
+
+        /// <summary>
+        /// The handles of the objects that list the DIMASSOC among their reactors: of a snap into a block the INSERT in the
+        /// space, not the object in the block, as AutoCAD 2021 writes it; else the object, and the viewport snapped through.
+        /// </summary>
+        private static IEnumerable<string> ReactorHandles(DxfOsnapPointRef reference)
+        {
+            for (DxfOsnapPointRef current = reference; current != null; current = current.LastPointReference)
+            {
+                if (current.ViewportHandle != null)
+                {
+                    yield return current.ViewportHandle;
+                }
+
+                if (current.ObjectHandle != null)
+                {
+                    yield return current.PathHandles.Count > 0 ? current.PathHandles[0] : current.ObjectHandle;
+                }
+
+                if (current.IntersectionObjectHandle != null)
+                {
+                    yield return current.IntersectionPathHandles.Count > 0
+                        ? current.IntersectionPathHandles[0]
+                        : current.IntersectionObjectHandle;
+                }
+            }
         }
 
         /// <summary>The non-null handles named by a point reference and any chained last-point reference.</summary>

@@ -383,11 +383,20 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Gives a copy of the reference that names what <paramref name="map"/> gives for each handle it names (the object, the
         /// second object of an intersection, the viewport), and the same for the references of its last points; null where the
-        /// object it ties, or its second object or viewport, has none, and for a reference that goes through nested blocks or
-        /// external references, which a copy cannot name. A last point whose object has none is kept as a point of no object,
-        /// as <see cref="WithLastPoint(GeoPoint3)"/> makes one.
+        /// object it ties, or its second object or viewport, has none. A last point whose object has none is kept as a point of
+        /// no object, as <see cref="WithLastPoint(GeoPoint3)"/> makes one.
+        /// <para>
+        /// A reference into a block or an external reference is kept where the INSERT in the space came along, as AutoCAD 2021
+        /// keeps it: that INSERT is what <paramref name="copied"/> gives, null where it was not copied; each step inside the
+        /// block and the object there are what <paramref name="inside"/> gives, null where the block was not brought with the
+        /// copy. The handles in an external reference's own file stay.
+        /// </para>
         /// </summary>
-        internal DxfOsnapPointRef Mapped(Func<string, string> map)
+        internal DxfOsnapPointRef Mapped(
+            Func<string, string> map,
+            Func<string, string> copied,
+            Func<string, string> inside
+        )
         {
             // The last points are walked in a loop, as they are read and written: a chain of thousands is no recursion.
             var chain = new List<DxfOsnapPointRef>();
@@ -402,7 +411,7 @@ namespace GeometryHelper.Dxf
             for (int i = chain.Count - 1; i >= 0; i--)
             {
                 DxfOsnapPointRef at = chain[i];
-                DxfOsnapPointRef made = at.MappedOne(map, built);
+                DxfOsnapPointRef made = at.MappedOne(map, copied, inside, built);
 
                 if (made == null)
                 {
@@ -433,27 +442,88 @@ namespace GeometryHelper.Dxf
             return built;
         }
 
-        private DxfOsnapPointRef MappedOne(Func<string, string> map, DxfOsnapPointRef last)
+        /// <summary>
+        /// Gives the reference with each object it names in an external reference bound since, by the handle of the INSERT and its
+        /// own there, named by what <paramref name="copy"/> gives for them, the INSERT the last step of the way to it; the
+        /// reference itself where none is.
+        /// </summary>
+        internal DxfOsnapPointRef Bound(Func<string, string, string> copy)
+        {
+            // The last points are walked in a loop, as they are read and written: a chain of thousands is no recursion.
+            var chain = new List<DxfOsnapPointRef>();
+
+            for (DxfOsnapPointRef at = this; at != null; at = at.LastPointReference)
+            {
+                chain.Add(at);
+            }
+
+            DxfOsnapPointRef built = null;
+
+            for (int i = chain.Count - 1; i >= 0; i--)
+            {
+                built = chain[i].BoundOne(copy, built);
+            }
+
+            return built;
+        }
+
+        private DxfOsnapPointRef BoundOne(Func<string, string, string> copy, DxfOsnapPointRef last)
+        {
+            string first = XrefHandles.Count == 1 ? copy(ObjectHandle, XrefHandles[0]) : null;
+            string second =
+                IntersectionXrefHandles.Count == 1 ? copy(IntersectionObjectHandle, IntersectionXrefHandles[0]) : null;
+
+            if (first == null && second == null && ReferenceEquals(last, LastPointReference))
+            {
+                return this;
+            }
+
+            return new DxfOsnapPointRef(
+                PointIndex,
+                OsnapType,
+                first ?? ObjectHandle,
+                SubentType,
+                GsMarker,
+                NearParameter,
+                Point,
+                second ?? IntersectionObjectHandle,
+                IntersectionSubentType,
+                IntersectionGsMarker,
+                last,
+                ViewportHandle,
+                first == null ? XrefHandles : null,
+                second == null ? IntersectionXrefHandles : null,
+                first == null ? PathHandles : new List<string>(PathHandles) { ObjectHandle },
+                second == null
+                    ? IntersectionPathHandles
+                    : new List<string>(IntersectionPathHandles) { IntersectionObjectHandle }
+            );
+        }
+
+        private DxfOsnapPointRef MappedOne(
+            Func<string, string> map,
+            Func<string, string> copied,
+            Func<string, string> inside,
+            DxfOsnapPointRef last
+        )
         {
             if (
-                XrefHandles.Count > 0
-                || IntersectionXrefHandles.Count > 0
-                || PathHandles.Count > 0
-                || IntersectionPathHandles.Count > 0
+                !MappedSide(ObjectHandle, PathHandles, XrefHandles, out string handle, out string[] path)
+                || !MappedSide(
+                    IntersectionObjectHandle,
+                    IntersectionPathHandles,
+                    IntersectionXrefHandles,
+                    out string other,
+                    out string[] otherPath
+                )
             )
             {
                 return null;
             }
 
-            string handle = ObjectHandle == null ? null : map(ObjectHandle);
-            string other = IntersectionObjectHandle == null ? null : map(IntersectionObjectHandle);
             string viewport = ViewportHandle == null ? null : map(ViewportHandle);
 
-            if (
-                (ObjectHandle != null && handle == null)
-                || (IntersectionObjectHandle != null && other == null)
-                || (ViewportHandle != null && viewport == null)
-            )
+            if (ViewportHandle != null && viewport == null)
             {
                 return null;
             }
@@ -470,8 +540,47 @@ namespace GeometryHelper.Dxf
                 IntersectionSubentType,
                 IntersectionGsMarker,
                 last,
-                viewport
+                viewport,
+                XrefHandles,
+                IntersectionXrefHandles,
+                path,
+                otherPath
             );
+
+            // One object of the reference with the nested blocks on the way to it; false where what it names has no copy.
+            bool MappedSide(
+                string named,
+                IReadOnlyList<string> steps,
+                IReadOnlyList<string> xrefs,
+                out string madeNamed,
+                out string[] madeSteps
+            )
+            {
+                madeSteps = new string[steps.Count];
+                madeNamed = null;
+
+                for (int i = 0; i < steps.Count; i++)
+                {
+                    madeSteps[i] = (i == 0 ? copied : inside)(steps[i]);
+
+                    if (madeSteps[i] == null)
+                    {
+                        return false;
+                    }
+                }
+
+                if (named == null)
+                {
+                    return true;
+                }
+
+                // With no step, the object named is in the space: the INSERT of an external reference where there is one.
+                madeNamed =
+                    steps.Count > 0 ? inside(named)
+                    : xrefs.Count > 0 ? copied(named)
+                    : map(named);
+                return madeNamed != null;
+            }
         }
 
         /// <inheritdoc/>

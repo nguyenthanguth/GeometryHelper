@@ -110,7 +110,11 @@ namespace GeometryHelper.Dxf
             return true;
         }
 
-        private static IEnumerable<string> ObjectsOf(IEnumerable<DxfOsnapPointRef> references)
+        /// <summary>
+        /// The handles of every object point references name, the INSERTs on the way into blocks among them, for any chained
+        /// last-point reference too; one named twice is given twice.
+        /// </summary>
+        internal static IEnumerable<string> ObjectsOf(IEnumerable<DxfOsnapPointRef> references)
         {
             foreach (DxfOsnapPointRef reference in references)
             {
