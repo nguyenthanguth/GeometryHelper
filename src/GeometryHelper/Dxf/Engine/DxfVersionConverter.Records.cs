@@ -216,7 +216,23 @@ namespace GeometryHelper.Dxf
                     }
                     else
                     {
-                        drop = DxfVersions.SinceOfGroup(subclass, group.Code) > _target;
+                        int since = DxfVersions.SinceOfGroup(subclass, group.Code);
+                        drop = since > _target;
+
+                        // A drawing of R2000 converted for its attributes of several lines alone keeps the true colours, gradients
+                        // and backgrounds of the DWG it was read from, as one that has none of those attributes does.
+                        drop &= !(
+                            since == 1018
+                            && _source == _target
+                            && !_forDwg
+                            && (
+                                subclass == "AcDbEntity"
+                                || subclass == "AcDbLayerTableRecord"
+                                || subclass == "AcDbHatch"
+                                || subclass == "AcDbMText"
+                                || subclass == "AcDbColor"
+                            )
+                        );
 
                         // Of a table, the version of its data is the 280 first in it: a later one says the title is left out.
                         drop &= !(group.Code == 280 && subclass == "AcDbTable" && groups[i - 1].Code != 100);
@@ -401,7 +417,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Leaves a hatch filled with a gradient, which R2000 has not, filled solid with the first colour of the gradient: that
-        /// colour (63) is the colour of the hatch (62) then, as AutoCAD's SaveAs gives it.
+        /// colour (63) is the colour of the hatch (62) then, as AutoCAD's SaveAs gives it. A true colour with no 63 beside it,
+        /// as <c>SetGradientColors</c> writes one, gives the index nearest it (421).
         /// </summary>
         private void Solid(Record record)
         {
@@ -413,14 +430,28 @@ namespace GeometryHelper.Dxf
             }
 
             int gradient = groups.FindIndex(start, end - start, g => g.Code == 450);
-            int colour = gradient < 0 ? -1 : groups.FindIndex(gradient, end - gradient, g => g.Code == 63);
+            // The first stop's 63, which comes before its 421.
+            int colour =
+                gradient < 0 ? -1 : groups.FindIndex(gradient, end - gradient, g => g.Code == 63 || g.Code == 421);
 
             if (colour < 0 || !Number(groups[gradient].Value, out int on) || on != 1)
             {
                 return;
             }
 
-            Group made = new Group(62, groups[colour].Value);
+            string index = groups[colour].Value;
+
+            if (groups[colour].Code == 421)
+            {
+                if (!Number(index, out int rgb))
+                {
+                    return;
+                }
+
+                index = DxfColor.OfRgb(rgb & 0xFFFFFF, null).ColorIndex.ToString(CultureInfo.InvariantCulture);
+            }
+
+            Group made = new Group(62, index);
 
             if (!Subclass(groups, "AcDbEntity", out int first, out int last))
             {

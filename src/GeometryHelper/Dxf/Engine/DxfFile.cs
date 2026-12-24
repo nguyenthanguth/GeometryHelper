@@ -72,6 +72,12 @@ namespace GeometryHelper.Dxf
         /// </summary>
         internal int? DwgIsolines { get; set; }
 
+        /// <summary>
+        /// Whether the drawing was opened from a DWG, whose round-trip data were given back to its objects: one of R2000
+        /// then holds what that version has not, which a DXF of it keeps as data again where AutoCAD would not read it.
+        /// </summary>
+        internal bool FromDwg { get; set; }
+
         private DxfFile(
             byte[] bytes,
             int length,

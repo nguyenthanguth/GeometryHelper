@@ -1251,7 +1251,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (value.HasValue && !Style.TrueColours)
+            if (value.HasValue && !TakesTrueColours)
             {
                 throw new InvalidOperationException(
                     "A DXF " + VersionSaid() + " has no true colours, which came with R2004 (AC1018)."
@@ -2548,7 +2548,7 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            if (trueColour.HasValue && !style.TrueColours)
+            if (trueColour.HasValue && !TakesTrueColours)
             {
                 throw new ArgumentException(
                     "A DXF " + VersionSaid() + " has no true colours, which came with R2004 (AC1018).",

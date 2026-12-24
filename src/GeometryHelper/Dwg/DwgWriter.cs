@@ -345,11 +345,9 @@ namespace GeometryHelper.Dwg
         private static DwgDrawing DrawingOf(DxfFile file, string named, ProgressSteps steps)
         {
             // A dynamic block of a drawing before R2010 is anonymous in it, as AutoCAD saves one.
-            DwgDrawing drawing = RecordsOf(
-                file.Database?.WithAnonymousNames(file, DxfVersions.Number(named)) ?? file,
-                named,
-                steps
-            );
+            int target = DxfVersions.Number(named);
+            DxfFile held = file.Database?.WithRoundTripData(file, target, true) ?? file;
+            DwgDrawing drawing = RecordsOf(held.Database?.WithAnonymousNames(held, target) ?? held, named, steps);
             drawing.MergeKeptNetworks(file.RawObjects, DxfVersions.Number(named));
             drawing.AddRawObjects(file.RawObjects);
 

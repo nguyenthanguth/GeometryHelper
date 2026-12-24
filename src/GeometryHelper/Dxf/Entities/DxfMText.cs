@@ -2393,7 +2393,10 @@ namespace GeometryHelper.Dxf
                 NameMaintenance(owner.File.Database);
             }
 
-            TakeForm(owner.File, true);
+            // A drawing of R2000 opened from a DWG holds a mask as R2004 does, in groups the trimming takes out: it goes through
+            // the data R2000 keeps it in.
+            bool ofR2000 = owner.File != null && owner.File.TakesTrueColours && !owner.File.Supports(1018);
+            TakeForm(owner.File, true, ofR2000 ? 1015 : 0);
             Unlink();
             ColumnSet columns = Columns();
 
@@ -2409,15 +2412,20 @@ namespace GeometryHelper.Dxf
             }
 
             TrimToVersion(owner.File);
+
+            if (ofR2000)
+            {
+                TakeForm(owner.File, false);
+            }
         }
 
         /// <summary>
         /// Gives an MTEXT going into a drawing, made in code or copied from one of any version, its frame and mask in the form of
         /// that drawing (<see cref="DxfVersionConverter.FillForm"/>). <paramref name="forget"/> for a copy whose extended data
         /// still name the original's border polyline, which is the original's to lose; not for one in a block brought, whose
-        /// handles are translated already.
+        /// handles are translated already. <paramref name="version"/> is the version of the form where it is not the file's.
         /// </summary>
-        internal void TakeForm(DxfFile file, bool forget)
+        internal void TakeForm(DxfFile file, bool forget, int version = 0)
         {
             List<DxfTypedValue> data = (GetXDataForApplication("ACAD") ?? new DxfTypedValue[0]).ToList();
 
@@ -2436,7 +2444,12 @@ namespace GeometryHelper.Dxf
             var mine = new List<DxfTypedValue> { new DxfTypedValue(100, "AcDbMText") };
             mine.AddRange(OwnOf(this));
             mine.AddRange(data);
-            List<DxfTypedValue> made = DxfVersionConverter.FillForm(mine, DxfVersions.Number(file.Version));
+            List<DxfTypedValue> made = DxfVersionConverter.FillForm(
+                mine,
+                version > 0 ? version
+                    : file.TakesTrueColours ? Math.Max(1018, DxfVersions.Number(file.Version))
+                    : DxfVersions.Number(file.Version)
+            );
             var changed = new List<KeyValuePair<int, string>>();
 
             foreach (int code in new[] { 90, 63, 421, 431, 45, 441 })
@@ -4586,7 +4599,8 @@ namespace GeometryHelper.Dxf
 
         private void Since(int version, string what)
         {
-            if (!Item.File.Supports(version))
+            // A drawing of R2000 opened from a DWG holds backgrounds as R2004 does, and is saved with them as data.
+            if (!Item.File.Supports(version) && !(version == 1018 && Item.File.TakesTrueColours))
             {
                 string release =
                     version == 1018 ? "R2004"

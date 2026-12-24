@@ -41,6 +41,9 @@ namespace GeometryHelper.Dxf
             StringComparer.OrdinalIgnoreCase
         );
         private readonly List<double> _start = new List<double>();
+
+        // The point the geometry is solved about (see About): nought of a block drawn about its base point.
+        private readonly double[] _about = { 0.0, 0.0 };
         private DxfFile _file;
         private string _block;
         private DxfItem _network;
@@ -86,6 +89,7 @@ namespace GeometryHelper.Dxf
                 _network = network.Item,
             };
             constraints.Read(network.Item);
+            constraints.About();
             return constraints;
         }
 
@@ -515,6 +519,80 @@ namespace GeometryHelper.Dxf
             Refuse("an " + node.Class);
         }
 
+        /// <summary>
+        /// Takes the middle of a block's geometry drawn far from its base point, more than twice its own size off along x
+        /// or y, as the point to solve it about, along that axis: features of 0.05 at (18 867, 35 248) lose their digits to the
+        /// coordinates, and Newton's method then does not come to rest (a folding door of a real drawing), and one circle of
+        /// 0.02 round another at 999 came out 1E-5 off. So near its middle each coordinate taken about the point and back is
+        /// the same to the bit; along an axis the block stands near nought of, 0.1 about 30 and back is not.
+        /// </summary>
+        private void About()
+        {
+            var low = new[] { double.PositiveInfinity, double.PositiveInfinity };
+            var high = new[] { double.NegativeInfinity, double.NegativeInfinity };
+
+            foreach (int unknown in Coordinates())
+            {
+                int axis = unknown & 1;
+                low[axis] = Math.Min(low[axis], _start[unknown >> 1]);
+                high[axis] = Math.Max(high[axis], _start[unknown >> 1]);
+            }
+
+            double size = Math.Max(high[0] - low[0], high[1] - low[1]);
+
+            for (int axis = 0; axis < 2; axis++)
+            {
+                double middle = (low[axis] + high[axis]) / 2.0;
+
+                if (Math.Abs(middle) > Math.Max(1.0, 2.0 * size))
+                {
+                    _about[axis] = Math.Round(middle);
+                }
+            }
+        }
+
+        /// <summary>The unknowns that are coordinates, each as twice its place among the unknowns and its axis, 0 x or 1 y.</summary>
+        private IEnumerable<int> Coordinates()
+        {
+            foreach (Node shape in _shapes)
+            {
+                int points = shape.Kind == Kind.Line || shape.Kind == Kind.Construction ? 2 : 1;
+
+                for (int k = 0; k < 2 * points; k++)
+                {
+                    yield return 2 * (shape.At + k) + (k & 1);
+                }
+            }
+        }
+
+        /// <summary>Unknowns as they are about the point the block is solved about.</summary>
+        private double[] Local(IEnumerable<double> unknowns)
+        {
+            double[] x = unknowns.ToArray();
+
+            foreach (int unknown in Coordinates())
+            {
+                x[unknown >> 1] -= _about[unknown & 1];
+            }
+
+            return x;
+        }
+
+        /// <summary>Unknowns solved about that point back in the block's own place; those not moved are the block's own to the bit.</summary>
+        private double[] Back(double[] solved)
+        {
+            var x = (double[])solved.Clone();
+
+            foreach (int unknown in Coordinates())
+            {
+                x[unknown >> 1] += _about[unknown & 1];
+            }
+
+            return x;
+        }
+
+        private GeoPoint3 Local(GeoPoint3 point) => new GeoPoint3(point.X - _about[0], point.Y - _about[1], point.Z);
+
         private void Unknowns(Node node, params double[] values)
         {
             node.At = _start.Count;
@@ -734,7 +812,7 @@ namespace GeometryHelper.Dxf
             var a = new Node { Owner = from, PointType = firstPoint };
             var b = new Node { Owner = to, PointType = secondPoint };
 
-            double[] start = _start.ToArray();
+            double[] start = Local(_start);
             Dictionary<string, double> values = Values(
                 new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
             );
@@ -784,7 +862,7 @@ namespace GeometryHelper.Dxf
 
         private bool Fixes(Func<double[], double> measure)
         {
-            double[] start = _start.ToArray();
+            double[] start = Local(_start);
             Dictionary<string, double> values = Values(
                 new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
             );
@@ -873,14 +951,15 @@ namespace GeometryHelper.Dxf
             Dictionary<string, double> before = Values(none);
             given = Unworked(given);
             Dictionary<string, double> after = Values(given);
-            double[] start = _start.ToArray();
+            double[] start = Local(_start);
+            bases = bases?.ToDictionary(b => b.Key, b => Local(b.Value), StringComparer.OrdinalIgnoreCase);
 
             if (from != null && Alike(from))
             {
                 double[] own = start;
                 bool changed = _rules.Exists(rule => Changed(rule, before, after));
                 before = from.Values(none);
-                start = from._start.ToArray();
+                start = Local(from._start);
 
                 if (_rules.Exists(rule => Changed(rule, before, after)))
                 {
@@ -888,7 +967,7 @@ namespace GeometryHelper.Dxf
                 }
 
                 return changed || start.Zip(own, (p, q) => Math.Abs(p - q)).Any(off => off > Moved)
-                    ? new Solution(this, start)
+                    ? new Solution(this, Back(start))
                     : null;
             }
 
@@ -946,10 +1025,10 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                return new Solution(this, solved);
+                return new Solution(this, Back(solved));
             }
 
-            return new Solution(this, Step(start, before, after, bases, set));
+            return new Solution(this, Back(Step(start, before, after, bases, set)));
         }
 
         /// <summary>
@@ -965,7 +1044,7 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            double[] start = _start.ToArray();
+            double[] start = Local(_start);
             Dictionary<string, double> values = Values(
                 new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
             );
@@ -982,8 +1061,8 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            var solution = new Solution(this, met);
-            return solution.Unknowns.SequenceEqual(start) ? null : solution;
+            var solution = new Solution(this, Back(met));
+            return solution.Unknowns.SequenceEqual(_start) ? null : solution;
         }
 
         /// <summary>
@@ -997,7 +1076,8 @@ namespace GeometryHelper.Dxf
             var x = (double[])solved.Clone();
 
             // The one of two numbers that moved the less is given to both, so that a fixed point stays where it is.
-            bool Near(int one, int other) => Math.Abs(x[one] - x[other]) <= 1E-8 * Math.Max(1.0, Math.Abs(x[one]));
+            double Size(int unknown, int axis) => Math.Max(1.0, Math.Abs(x[unknown] - _about[axis]));
+            bool Near(int one, int other, int axis) => Math.Abs(x[one] - x[other]) <= 1E-8 * Size(one, axis);
             double Kept(int one, int other) =>
                 Math.Abs(x[one] - _start[one]) <= Math.Abs(x[other] - _start[other]) ? x[one] : x[other];
 
@@ -1021,7 +1101,7 @@ namespace GeometryHelper.Dxf
                     int one = a.Owner.At + 2 * a.PointType + axis,
                         other = b.Owner.At + 2 * b.PointType + axis;
 
-                    if (x[one] != x[other] && Near(one, other))
+                    if (x[one] != x[other] && Near(one, other, axis))
                     {
                         x[one] = x[other] = Kept(one, other);
                     }
@@ -1051,7 +1131,7 @@ namespace GeometryHelper.Dxf
                 int first = rule.Links.Count == 1 ? rule.Links[0].At + axis : Slot(rule.Links[0], axis),
                     second = rule.Links.Count == 1 ? first + 2 : Slot(rule.Links[1], axis);
 
-                if (first < 0 || second < 0 || x[first] == x[second] || !Near(first, second))
+                if (first < 0 || second < 0 || x[first] == x[second] || !Near(first, second, axis))
                 {
                     continue;
                 }
@@ -1059,7 +1139,7 @@ namespace GeometryHelper.Dxf
                 double one = x[first],
                     other = x[second],
                     kept = Kept(first, second),
-                    near = 1E-8 * Math.Max(1.0, Math.Abs(one));
+                    near = 1E-8 * Size(first, axis);
 
                 foreach (Node shape in _shapes)
                 {
@@ -1219,7 +1299,7 @@ namespace GeometryHelper.Dxf
                 return false;
             }
 
-            double[] own = _start.ToArray();
+            double[] own = Local(_start);
             double[] p = Point(rule.Links[0], own);
             double[] q = Point(rule.Links[1], own);
             at =
@@ -1316,7 +1396,7 @@ namespace GeometryHelper.Dxf
         private bool Second(Rule rule, GeoPoint3 basePoint)
         {
             double[] at = { basePoint.X, basePoint.Y };
-            double[] start = _start.ToArray();
+            double[] start = Local(_start);
 
             if (rule.Class != "Ac3PointAngleConstraint")
             {
@@ -1797,14 +1877,28 @@ namespace GeometryHelper.Dxf
             }
 
             // What follows a line, or a point it is level with, across the way between them is carried whole, its place along that
-            // way kept where nothing else says so; what is carried may carry more.
+            // way kept where nothing else says so; what is carried may carry more. Not where distances measured more than one
+            // way change at once, as those an expression ties do: AutoCAD 2021 carried nothing along then.
+            List<Rule> distances = _rules.FindAll(rule =>
+                rule.Class == "AcDistanceConstraint" && Changed(rule, before, after)
+            );
+            bool several = distances.Exists(rule =>
+                (rule.Along == null) != (distances[0].Along == null)
+                || rule.Along != null
+                    && Math.Abs(rule.Along[0] * distances[0].Along[1] - rule.Along[1] * distances[0].Along[0]) > 1E-9
+            );
+
             for (int round = 0; round <= _rules.Count; round++)
             {
                 Decomposition now = decomposed[used];
                 var taken = new List<Func<double[], double>>(used);
 
                 foreach (
-                    Func<double[], double> place in _rules.SelectMany(rule => Carried(rule, start, solved)).ToList()
+                    Func<double[], double> place in _rules
+                        .SelectMany(rule =>
+                            Carried(rule, start, solved, own => !several && now.Frees(Gradient(own, start)))
+                        )
+                        .ToList()
                 )
                 {
                     if (now.Frees(Gradient(place, start)))
@@ -1904,7 +1998,12 @@ namespace GeometryHelper.Dxf
         /// far from the line's ends. AutoCAD 2021 carried a circle whose centre is level with the end of a line by (23, 15)
         /// where the end went by (23, 15), and left it where the end went by (23, 0), along the level (review of cp1).
         /// </summary>
-        private static IEnumerable<Func<double[], double>> Carried(Rule rule, double[] start, double[] solved)
+        private static IEnumerable<Func<double[], double>> Carried(
+            Rule rule,
+            double[] start,
+            double[] solved,
+            Func<Func<double[], double>, bool> free
+        )
         {
             Node a = rule.Links.Count > 0 ? rule.Links[0] : null;
             Node b = rule.Links.Count > 1 ? rule.Links[1] : null;
@@ -1965,12 +2064,27 @@ namespace GeometryHelper.Dxf
 
             foreach (KeyValuePair<Func<double[], double[]>, Func<double[], double[]>> pair in pairs)
             {
+                // What goes along the way for itself is not carried, nor is what the constraints hold where it was: the two
+                // halves of a flange in one line, of AutoCAD's WF Beam, each went with its own side of a thicker web.
+                bool from = Along(pair.Key) > Moved;
+                bool to = Along(pair.Value) > Moved;
+
+                if (from && to || from != to && !Free(from ? pair.Value : pair.Key))
+                {
+                    continue;
+                }
+
                 double apart = Dot(Minus(pair.Value(start), pair.Key(start)), own) / Norm(own);
                 yield return x => Dot(Minus(pair.Value(x), pair.Key(x)), way(x)) / Norm(way(x)) - apart;
             }
 
             void Pair(Func<double[], double[]> from, Func<double[], double[]> to) =>
                 pairs.Add(new KeyValuePair<Func<double[], double[]>, Func<double[], double[]>>(from, to));
+
+            double Along(Func<double[], double[]> point) =>
+                Math.Abs(Dot(Minus(point(solved), point(start)), own)) / Norm(own);
+
+            bool Free(Func<double[], double[]> point) => free(x => Dot(point(x), own) / Norm(own));
 
             double Across(Func<double[], double[]> point)
             {
@@ -2089,6 +2203,13 @@ namespace GeometryHelper.Dxf
             Dictionary<string, double> after
         )
         {
+            Decomposition standing = null;
+
+            if (_shapes.Find(Tilts) is Node tilted)
+            {
+                throw Undecided(tilted);
+            }
+
             foreach (
                 Rule rule in _rules.FindAll(r => r.Links.Count > 1 && r.Links[1] != null && !Changed(r, before, after))
             )
@@ -2111,6 +2232,11 @@ namespace GeometryHelper.Dxf
                         said = null;
                         break;
                     case "AcPointCurveConstraint" when b.Kind == Kind.Line && a.Owner != b:
+                        if (Slides(a, b))
+                        {
+                            throw Undecided(a.Owner);
+                        }
+
                         double[] chord = Chord(b, start);
                         said = new[] { -chord[1], chord[0] };
                         break;
@@ -2127,11 +2253,10 @@ namespace GeometryHelper.Dxf
                     double[] by = Minus(Spot(driver, solved), own);
                     double[] left = Minus(by, Minus(Spot(follower, solved), Spot(follower, start)));
 
-                    if (
-                        !(Norm(by) > Moved)
-                        || !(Norm(left) > Moved)
-                        || said != null && Math.Abs(Dot(by, said)) <= Moved * Norm(said) && Stretches(own)
-                    )
+                    bool along = said != null && Math.Abs(Dot(by, said)) <= Moved * Norm(said);
+
+                    // Along the tie, where a line that goes from there is stretched.
+                    if (!(Norm(by) > Moved) || !(Norm(left) > Moved) || along && Stretches(own))
                     {
                         return;
                     }
@@ -2139,17 +2264,94 @@ namespace GeometryHelper.Dxf
                     List<Func<double[], double>> residuals = Residuals(start, before, after);
                     residuals.Add(x => Spot(driver, x)[0] - own[0]);
                     residuals.Add(x => Spot(driver, x)[1] - own[1]);
+                    Decomposition held = Decompose(Jacobian(residuals, start), residuals.Count);
 
+                    // Along the line tied to, itself stretched, its direction said: a side of AutoCAD's Hex Head Bolt grew at
+                    // both its ends about the points on it. One free to turn it kept whole, a fillet of it made smaller.
                     if (
-                        Decompose(Jacobian(residuals, start), residuals.Count)
-                            .Frees(Gradient(x => Dot(Spot(follower, x), left), start))
+                        along
+                        && follower.Kind == Kind.Line
+                        && Longer(follower)
+                        && !held.Frees(Gradient(x => Sine(Chord(follower, x), Chord(follower, start)), start))
                     )
+                    {
+                        return;
+                    }
+
+                    if (held.Frees(Gradient(x => Dot(Spot(follower, x), left), start)))
                     {
                         throw Undecided(
                             follower.Owner ?? (follower.Kind == Kind.Point ? driver.Owner ?? driver : follower)
                         );
                     }
                 }
+            }
+
+            // Whether a point left where it was on a line both of whose ends go along it is free to go with one of them, the
+            // line said by nothing that stands: AutoCAD 2021 then took the point as far as the line's end, and left it where
+            // it was where a distance from a line held by a Fix says where the line stands.
+            bool Slides(Node point, Node line)
+            {
+                double[] own = Chord(line, start);
+                double[] square = { -own[1], own[0] };
+                bool Goes(Func<double[], double[]> at) =>
+                    Math.Abs(Dot(Minus(at(solved), at(start)), own)) > Moved * Norm(own);
+
+                if (Goes(x => Point(point, x)) || !Goes(x => Place(line, 0, x)) || !Goes(x => Place(line, 1, x)))
+                {
+                    return false;
+                }
+
+                return Standing().Frees(Gradient(x => Dot(Point(point, x), own), start))
+                    && Standing().Frees(Gradient(x => Dot(Place(line, 0, x), square), start));
+            }
+
+            // Whether a side of a fillet that grows or shrinks is free to turn about one end said across it: AutoCAD 2021 kept
+            // the other end where it was and gave the fillet another radius, in 66 of 66 sets, and not where neither is said.
+            bool Tilts(Node line)
+            {
+                if (
+                    line.Kind != Kind.Line
+                    || !Longer(line)
+                    || !_rules.Exists(r =>
+                        r.Class == "AcTangentConstraint"
+                        && r.Links.Contains(line)
+                        && r.Links.Exists(link => link.Kind == Kind.Arc)
+                    )
+                )
+                {
+                    return false;
+                }
+
+                double[] own = Chord(line, start);
+                double[] square = { -own[1], own[0] };
+                return Standing().Frees(Gradient(x => Sine(Chord(line, x), own), start))
+                    && Standing().Frees(Gradient(x => Dot(Place(line, 0, x), square), start))
+                        != Standing().Frees(Gradient(x => Dot(Place(line, 1, x), square), start));
+            }
+
+            // What the constraints leave free where the lines a Fix holds keep their ends too.
+            Decomposition Standing()
+            {
+                if (standing == null)
+                {
+                    List<Func<double[], double>> residuals = Residuals(start, before, after);
+
+                    foreach (
+                        Rule rule in _rules.FindAll(r => r.Class == "AcFixedConstraint" && Is(r.Links[0], Kind.Line))
+                    )
+                    {
+                        for (int k = 0; k < 4; k++)
+                        {
+                            int unknown = rule.Links[0].At + k;
+                            residuals.Add(x => x[unknown] - start[unknown]);
+                        }
+                    }
+
+                    standing = Decompose(Jacobian(residuals, start), residuals.Count);
+                }
+
+                return standing;
             }
 
             // Where a point is, the centre of an arc or a circle, and of a line the end that moves less.
@@ -2185,8 +2387,10 @@ namespace GeometryHelper.Dxf
                 _shapes.Exists(shape =>
                     shape.Kind == Kind.Line
                     && Enumerable.Range(0, 2).Any(end => Length(Place(shape, end, start), corner) <= Moved)
-                    && Length(Chord(shape, solved), Chord(shape, start)) > Moved
+                    && Longer(shape)
                 );
+
+            bool Longer(Node line) => Length(Chord(line, solved), Chord(line, start)) > Moved;
         }
 
         private NotSupportedException Undecided(Node shape)
@@ -3868,7 +4072,11 @@ namespace GeometryHelper.Dxf
             /// </summary>
             private void Stands(Node shape, bool whole, IEnumerable<double> held, params double[] now)
             {
-                double size = Math.Max(1.0, now.Max(v => Math.Abs(v)));
+                // Against the size of the block, not how far it stands: 0.02 is seen at 35 000. A third number alone is a radius.
+                double size = Math.Max(
+                    1.0,
+                    now.Select((v, k) => Math.Abs(now.Length == 3 && k == 2 ? v : v - _owner._about[k & 1])).Max()
+                );
 
                 if (!whole || held.Zip(now, (a, b) => Math.Abs(a - b)).Any(off => off > 1E-6 * size))
                 {

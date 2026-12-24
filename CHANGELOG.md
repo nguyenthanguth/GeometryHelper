@@ -10,6 +10,30 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** An entity the stretch of a dynamic block lists and names no point of moves whole, as AutoCAD 2021 moves it: it stayed where it was. AutoCAD's Block Editor lists a HATCH so where its boundary alone reaches into the frame, and one of a rectangle whose right side was stretched by 30 kept its pattern 30 behind AutoCAD's.
 
+**FIXED.** A DWG of AutoCAD 2000 opens with its true colours, colour books, gradients and MTEXT backgrounds, as AutoCAD 2021 opens it from the round-trip data: it showed the nearest colour of the index, solid fills and no mask. A colour whose index an older program changed since is not given back. Saved as a DWG of R2000, a drawing of any version keeps them as that data again; a DXF of R2000 keeps a gradient as data, where AutoCAD threw the file away.
+
+**FIXED.** A drawing with a gradient of true colours saved as R2000 leaves the HATCH in the index of the first colour: a `SetGradientColors` gradient left it `ByLayer`.
+
+**FIXED.** A colour of a gradient AutoCAD writes with a 63 beside it is read as the true colour it is, not as the nearest of the index.
+
+**CHANGED.** `ColorIndex` set on an entity or a layer that has a true colour or a colour of a book replaces it, as AutoCAD's does: `line.ColorIndex = 3` makes a line of the colour 200,30,90 green, in a drawing of any version. The true colour was left beside the index and still shown.
+
+**FIXED.** A true colour set with no index beside it is saved as R2000 with the nearest index, as AutoCAD saves it: FF8000 is 30. Programs older than AutoCAD 2004 showed the colour of the layer.
+
+**FIXED.** A drawing with a multiline style of true colours is opened by AutoCAD 2021 when it is saved as a DXF of R2000: the 420 of the MLINESTYLE stayed in it, and AutoCAD threw the drawing away ("Premature end of object").
+
+**FIXED.** A drawing AutoCAD saved as R2000 with annotative objects can be inserted into another or bound to it: the layer AutoCAD makes for them (`0 @ 1`) was copied with extended data that stands for an extension dictionary not copied, and AutoCAD 2021 refused the whole drawing (ErrorStatus 53), DXF and DWG of every version. The layer is a plain one now.
+
+**FIXED.** A DWG of R2000 with a multiline attribute in it keeps its true colours and gradients saved as a DXF of R2000: the attribute is written in the form of R2000, and the whole drawing lost them on the way.
+
+**FIXED.** A 3DSOLID of R2010 or before whose data are a head with no body, or a pointer to a data store it has none of, is left out of a DXF saved in its own version too: AutoCAD 2021 throws the file away.
+
+**FIXED.** A constraint of a dynamic block no longer refuses a value where a side grows past the points held on it, or where two lines held in one line each go their own way, as in AutoCAD 2021's sample blocks Hex Head Bolt and WF Beam; fillets between a web and a flange keep their radius and move their centres, where the radius changed with nothing said. Of AutoCAD's own samples 578 of 663 values are set as AutoCAD sets them again, where 574 were.
+
+**FIXED.** A dynamic block whose geometry stands far from its base point is solved about its own middle: features of 0.05 at (18 867, 35 248) were refused, and at (35 000, 17 500) corners came out 2E-5 off. A folding door of a real drawing now takes its flips; its width and thickness are still refused, as AutoCAD 2021 shares those changes out by a rule the library does not know. A line moved by 0.02 after it was constrained is refused at 35 000 as at the base point, where it was moved back with nothing said.
+
+**FIXED.** A dynamic block constrained in part is no longer drawn otherwise than AutoCAD 2021 draws it where an expression changes distances two ways at once (a line was carried along itself by a circle on it), where a line starts on a side that grows at both its ends and no distance says where the side stands, and where a side of a fillet is held neither level nor upright: such values are drawn as AutoCAD's or refused with the line named. Of 3,122 values on random sketches with such expressions 56 are drawn otherwise, where 100 were.
+
 **FIXED.** A drawing saved after an entity held by 2D constraints was erased keeps the rest of the group, as AutoCAD 2021's ERASE leaves it: the constraints of the entity go, with the geometry they alone held, and the variable and dimension of each length that went; a variable that read one of them gets its value in its place and goes on reading the others (`d3 = d1+d2` without `d1` is `50+d2`). The whole group was left out (in model space, a layout or a plain block), or a DWG of a dynamic block had up to 4 `AUDIT` errors. Erasing a constraint dimension takes its length alone. `RemoveVertexAt` and `Reset` of a constrained polyline cut the constraints of the segments that went (1 `AUDIT` error in a DWG before).
 
 **FIXED.** A block with 2D constraints or constraint parameters keeps them in a DWG of R2000 or R2004, as AutoCAD 2021 keeps them, and one whose constraints are on no polyline in a DWG of R2007 too. The constraints were left out and named in `leftOut`, the block was no longer dynamic, and `AUDIT` found 1 error in a plain block with a constrained polyline. The 8 `Dynamic Blocks` samples of AutoCAD 2021 that hold constraints lose none in R2000 and R2004, with no `AUDIT` error they did not have before.
@@ -94,7 +118,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 **FIXED.** The grip of a lookup or a visibility parameter that a move, a stretch, a scale, a rotate or a flip takes along stands where AutoCAD 2021 has it: the lookup of its Road Intersection sample stood at -600 and stands at -520.
 
-**NEW.** The constraints AutoCAD 2021 makes with GCHORIZONTAL and GCVERTICAL between two points, GCFIX on a line, an arc, a circle or a polyline segment, on the arc segments of a polyline (either way round) and on the middle of an arc are read, written and worked out: `AddGeometricConstraint` takes two points for Horizontal and Vertical and a whole object for Fix, a constraint and a constraint parameter are put on an arc segment of a polyline, and `DxfConstraintReference.MiddleOf` takes an arc. Blocks holding any of these were refused when a value was set. On blocks constrained whole, made by AutoCAD and by the library, values set by both gave the same geometry to 2E-6; of 1,136 values set on random blocks constrained in part, 345 came out as AutoCAD's, 745 were refused and 46 were drawn otherwise.
+**NEW.** The constraints AutoCAD 2021 makes with GCHORIZONTAL and GCVERTICAL between two points, GCFIX on a line, an arc, a circle or a polyline segment, on the arc segments of a polyline (either way round) and on the middle of an arc are read, written and worked out: `AddGeometricConstraint` takes two points for Horizontal and Vertical and a whole object for Fix, a constraint and a constraint parameter are put on an arc segment of a polyline, and `DxfConstraintReference.MiddleOf` takes an arc. Blocks holding any of these were refused when a value was set. On blocks constrained whole, made by AutoCAD and by the library, values set by both gave the same geometry to 2E-6; of 1,287 values set on random blocks constrained in part, 494 came out as AutoCAD's, 748 were refused and 45 were drawn otherwise.
 
 **FIXED.** A dynamic block's geometry that hangs on a constraint parameter is carried as AutoCAD 2021 carries it: a circle level with the end of a line that goes by (30, 40) goes by (30, 40) too, not by (0, 40), and so do a line the end lies on, a line collinear with one that moves and a circle tangent to it. Where AutoCAD follows no rule found, as for a circle tied by one distance alone, the value is refused and names the circle. A circle tangent to a line that runs askew takes a new radius, where it was refused.
 
