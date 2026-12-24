@@ -392,9 +392,10 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// The angle at a point anticlockwise from a first point to a second, of a value and a parameter by their dependencies.
-        /// An arm whose point is not on the geometry the vertex is a point of (its way from the vertex given, else null) has a
-        /// construction line of its own besides, as AutoCAD 2021 ties one: without it, it took the value set and moved nothing,
-        /// and with one along an arm that is a line already it found an error in the DWG.
+        /// An arm no line of the group runs along, through its point and the vertex both, has a construction line of its own,
+        /// as AutoCAD 2021 ties one: without it, it took the value set and moved nothing. The sector is 0 where the two lines
+        /// run alike from the vertex and 3 where one of them runs towards it, as AutoCAD writes them; with the other it took
+        /// the value and moved nothing as well.
         /// </summary>
         internal void Angle(
             Node vertex,
@@ -407,18 +408,31 @@ namespace GeometryHelper.Dxf
             string parameter
         )
         {
-            Arm(from, toFrom);
-            Arm(to, toTo);
+            bool alike = Arm(from, toFrom) == Arm(to, toTo);
             Node rule = Constrain("Ac3PointAngleConstraint", false, vertex, from, to);
             rule.Fields.Add(Pair(340, value));
             rule.Fields.Add(Pair(340, parameter));
-            rule.Fields.Add(Pair(280, "0"));
+            rule.Fields.Add(Pair(280, alike ? "0" : "3"));
 
-            void Arm(Node point, double[] way)
+            // Whether the line of an arm runs from the vertex to the arm's point; the line made where there is none.
+            bool Arm(Node point, double[] way)
             {
-                if (way == null)
+                foreach (Node line in _nodes)
                 {
-                    return;
+                    if (
+                        (
+                            line.Class == "AcConstrainedBoundedLine"
+                            || line.Class == "AcConstrained2PointsConstructionLine"
+                        )
+                        && line.Fields.Count >= 8
+                        && Through(line, vertex)
+                        && Through(line, point)
+                        && DxfDynamicProperties.Number(line.Fields[5].Value, out double x)
+                        && DxfDynamicProperties.Number(line.Fields[6].Value, out double y)
+                    )
+                    {
+                        return x * way[0] + y * way[1] > 0.0;
+                    }
                 }
 
                 Node arm = Append("AcConstrained2PointsConstructionLine", 1);
@@ -428,7 +442,13 @@ namespace GeometryHelper.Dxf
                 AddPoint(arm, 10, way[0], way[1], 0);
                 Constrain("AcPointCurveConstraint", true, vertex, arm);
                 Constrain("AcPointCurveConstraint", true, point, arm);
+                return true;
             }
+
+            bool Through(Node line, Node point) =>
+                _nodes.Exists(n =>
+                    n.Class == "AcPointCurveConstraint" && n.Links.Contains(line.Id) && n.Links.Contains(point.Id)
+                );
         }
 
         private static void AddPoint(Node node, int code, double x, double y, double z)
@@ -1095,8 +1115,10 @@ namespace GeometryHelper.Dxf
                 _nodes.Exists(n =>
                     n.Class == "Ac3PointAngleConstraint"
                     && n.Links.Count == 3
-                    && n.Links[0] == vertex
-                    && (n.Links[1] == point || n.Links[2] == point)
+                    && (
+                        n.Links[0] == vertex && (n.Links[1] == point || n.Links[2] == point)
+                        || n.Links[0] == point && (n.Links[1] == vertex || n.Links[2] == vertex)
+                    )
                 )
             )
             {

@@ -50,9 +50,8 @@ rows. AutoCAD's own tables are read too: their user parameters, a text or a real
 sample, read and set as AutoCAD 2021 set it, a Width set off the rows giving Spaces its value of no match, Custom), and the
 horizontal, vertical, aligned and radial constraint parameters most of them are of, whose distances are read, and set as
 the next paragraph says. AutoCAD 2021 read the same row, user parameters and constraint distances as the library on every
-INSERT of its thirteen sample drawings. A row that would change a constraint parameter is refused, as AutoCAD 2021 left the
-constraints of its Hex Head Bolt as they were when a row set DIA from 10 to 6, though it solved them at DIA 6 set alone
-(check D27).
+INSERT of its thirteen sample drawings. AutoCAD 2021 left the constraints of its Hex Head Bolt as they were when a row set
+DIA from 10 to 6, though it solved them at DIA 6 set alone (check D27); the library solves them at the row.
 
 ## Changing and removing a table
 
@@ -195,7 +194,16 @@ DXF and DWG of R2010, R2013 and R2018.
 measured from and the point it is measured to, anticlockwise. On lines from (0, 0) to (100, 0) and to (70, 70), their
 starts Coincident, the angle set to pi / 2 turns the second line to (0, 98.99), its length kept; a diameter of 60 set on
 a circle of radius 20 draws it with radius 30 about its centre. AutoCAD 2021 drew each as the library does, with no
-audit error, in DXF and DWG of R2018. An angle is from 0 up to a turn: -1 is taken as 5.283185, as AutoCAD takes it.
+audit error, in DXF and in DWG of R2010, R2013 and R2018. An angle is from 0 up to a turn: -1 is taken as 5.283185, as
+AutoCAD takes it.
+
+A new angle keeps the arm of its base point and turns the other, as AutoCAD 2021 does. It turns the base point's arm
+instead where another parameter has its base point at the end point, or where a distance parameter of the block, on
+whatever line, is at other than the block's own value; radii, diameters and other angles do not count. Where a distance measured
+from the vertex is at other than its own value, or other parameters hold both ends, AutoCAD turned either arm by no rule
+found, and the library refuses the value, as it does one the constraints meet in two ways. Of 1,037 values set on random
+blocks constrained in part, 445 came out as AutoCAD's and 592 were refused: make a line Horizontal, Vertical or Fixed,
+and its arm is the one that stands.
 
 Refused, nothing written: a name taken or not a variable's name, a point or line
 of another block or off the block's xy plane, a distance the constraints fix already (AutoCAD calls it over-constraining),
@@ -220,7 +228,9 @@ listed with the Coincident constraints that join them, as AutoCAD joins them. `S
 parameter's name, description, value or expression, value set and grips; a new value moves the block's own geometry, and
 a name changed is changed in the expressions that read it. `RemoveConstraintParameter` and `RemoveGeometricConstraint`
 take them out; an expression that read the parameter is emptied and keeps the value it had, as AutoCAD 2021 leaves it.
-An angular parameter takes no value set here, and its expression is in degrees, as the parameters manager's.
+An angular parameter is given no value set here, and its expression is in degrees, as the parameters manager's. A value set
+AutoCAD wrote on one is kept to: a list, a range, and steps, which count from the block's own angle. `Vertex` of a
+[`DxfBlockConstraintParameter`](xref:GeometryHelper.Dxf.DxfBlockConstraintParameter) is the point its angle is at.
 
 A user parameter is a variable of the parameters manager, shown on every INSERT as the property of its name:
 
@@ -242,7 +252,8 @@ block is changed keep what they show until a property of theirs is set.
 A block properties table takes a constraint parameter (`DxfBlockPropertiesTableColumn.Distance`) and a user parameter
 (`DxfBlockPropertiesTableColumn.UserParameter`, not of an angle) as columns, and a lookup table takes a constraint
 parameter (`DxfBlockLookupInput.Distance`). A row set on an INSERT solves the constraints at its values, as AutoCAD 2021
-did once its network was evaluated. A lookup table takes no user parameter: AutoCAD 2021 showed no label for one.
+did once its network was evaluated. An angular parameter is a column of either by the same members, its cells in radians,
+but one with a value set is refused. A lookup table takes no user parameter: AutoCAD 2021 showed no label for one.
 
 ## Rows, states and matching
 

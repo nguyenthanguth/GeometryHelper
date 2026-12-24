@@ -144,14 +144,14 @@ namespace GeometryHelper.Dxf
             }
 
             // What was tied to an entity erased since is gone with it, as AutoCAD 2021 set the Width of a plate whose hole, held by
-            // two parameters of its own, was erased.
-            bool Gone(Node node) =>
-                node != null
-                && (
-                    node.Kind == Kind.Point
-                        ? Gone(node.Owner)
-                        : node.Dependency != null && node.Dependency != "0" && EntityOf(node) == null
-                );
+            // two parameters of its own, was erased. A point of a point, as a broken group may say, even of itself, is no way
+            // on: Tie refuses it.
+            bool Gone(Node node)
+            {
+                Node shape = node?.Kind == Kind.Point ? node.Owner : node;
+                return shape?.Dependency != null && shape.Dependency != "0" && EntityOf(shape) == null;
+            }
+
             _rules.RemoveAll(r => r.Links.Exists(Gone));
             _shapes.RemoveAll(Gone);
 
@@ -1120,14 +1120,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// What an angular parameter keeps of the geometry of its constraint: the line, or the point, its base point stands on,
-        /// whole; the other line's end at the vertex, or the vertex; and the other's length. AutoCAD 2021 set the angle of two
-        /// lines of 100 and 99 by turning the second about their common end, its length kept.
+        /// What an angular parameter keeps of the geometry of its constraint: one arm, the first or the second, whole; the other
+        /// line's end at the vertex, or the vertex; and the other's length. AutoCAD 2021 set the angle of two lines of 100 and 99
+        /// by turning the second about their common end, its length kept.
         /// </summary>
-        private static List<Func<double[], double>> Arm(Rule rule, GeoPoint3 basePoint, double[] start)
+        private static List<Func<double[], double>> Arm(Rule rule, double[] start, bool second)
         {
             var held = new List<Func<double[], double>>();
-            double[] at = { basePoint.X, basePoint.Y };
 
             void Keep(int unknown) => held.Add(x => x[unknown] - start[unknown]);
 
@@ -1135,9 +1134,6 @@ namespace GeometryHelper.Dxf
             {
                 Node vertex = rule.Links[0];
                 double[] o = Point(vertex, start);
-                bool second =
-                    Cosine(Minus(at, o), Minus(Point(rule.Links[2], start), o))
-                    > Cosine(Minus(at, o), Minus(Point(rule.Links[1], start), o));
                 Node still = rule.Links[second ? 2 : 1],
                     turning = rule.Links[second ? 1 : 2];
                 double length = Length(o, Point(turning, start));
@@ -1146,30 +1142,223 @@ namespace GeometryHelper.Dxf
                 held.Add(x => Point(still, x)[0] - Point(still, start)[0]);
                 held.Add(x => Point(still, x)[1] - Point(still, start)[1]);
                 held.Add(x => Length(Point(vertex, x), Point(turning, x)) - length);
+
+                if (turning.Owner.Kind == Kind.Arc)
+                {
+                    Keep(turning.Owner.At + 2);
+                }
+
                 return held;
             }
 
-            bool other = Math.Abs(Across(rule.Links[1], at, start)) < Math.Abs(Across(rule.Links[0], at, start));
-            Node fixedLine = rule.Links[other ? 1 : 0],
-                moved = rule.Links[other ? 0 : 1];
+            Node fixedLine = rule.Links[second ? 1 : 0],
+                moved = rule.Links[second ? 0 : 1];
 
             for (int k = 0; k < 4; k++)
             {
                 Keep(fixedLine.At + k);
             }
 
-            double[] corner = Crossing(rule, start);
-            int near =
-                Length(corner, new[] { start[moved.At], start[moved.At + 1] })
-                <= Length(corner, new[] { start[moved.At + 2], start[moved.At + 3] })
-                    ? moved.At
-                    : moved.At + 2;
+            int near = moved.At + (Far(rule, moved, start) == 0 ? 2 : 0);
             Keep(near);
             Keep(near + 1);
             double[] direction = Direction(moved, start);
             double size = Norm(direction);
             held.Add(x => Norm(Direction(moved, x)) - size);
             return held;
+        }
+
+        /// <summary>Whether the base point of an angle stands on the second of its two arms, as the block itself is drawn.</summary>
+        private bool Second(Rule rule, GeoPoint3 basePoint)
+        {
+            double[] at = { basePoint.X, basePoint.Y };
+            double[] start = _start.ToArray();
+
+            if (rule.Class != "Ac3PointAngleConstraint")
+            {
+                return Math.Abs(Across(rule.Links[1], at, start)) < Math.Abs(Across(rule.Links[0], at, start));
+            }
+
+            double[] o = Point(rule.Links[0], start);
+            return Cosine(Minus(at, o), Minus(Point(rule.Links[2], start), o))
+                > Cosine(Minus(at, o), Minus(Point(rule.Links[1], start), o));
+        }
+
+        /// <summary>The end (0 the start, 1 the end) of a line of an angle farther from where the two cross.</summary>
+        private static int Far(Rule rule, Node line, double[] start)
+        {
+            double[] corner = Crossing(rule, start);
+            return
+                Length(corner, new[] { start[line.At], start[line.At + 1] })
+                <= Length(corner, new[] { start[line.At + 2], start[line.At + 3] })
+                ? 1
+                : 0;
+        }
+
+        /// <summary>The far end of the first or the second arm of an angle.</summary>
+        private static double[] Tip(Rule rule, bool second, double[] start)
+        {
+            if (rule.Class == "Ac3PointAngleConstraint")
+            {
+                return Point(rule.Links[second ? 2 : 1], start);
+            }
+
+            Node line = rule.Links[second ? 1 : 0];
+            int far = line.At + 2 * Far(rule, line, start);
+            return new[] { start[far], start[far + 1] };
+        }
+
+        /// <summary>An angle that changes: which of its arms its base point is on, and what stands about it.</summary>
+        private sealed class Elbow
+        {
+            internal Rule Rule;
+
+            /// <summary>Whether the second arm stands first, the first arm turned about the vertex, and not the other way round.</summary>
+            internal bool Second;
+
+            /// <summary>Whether another parameter's base point holds the far end of the arm the base point is not on.</summary>
+            internal bool Held;
+
+            /// <summary>Whether another line ends at the far end of an arm, so that what turns carries more than the arm.</summary>
+            internal bool Linked;
+
+            /// <summary>
+            /// Whether either arm may stand: other parameters' base points hold both, or a distance from the vertex was set
+            /// to other than the block's own. AutoCAD 2021 then turned the one or the other, by no rule its answers show.
+            /// </summary>
+            internal bool Either;
+
+            /// <summary>Whether a distance from the vertex along the arm the base point is not on holds the vertex.</summary>
+            internal bool Pinned;
+        }
+
+        /// <summary>
+        /// The angles that change. AutoCAD 2021 kept the arm of the base point and turned the other, but turned the first where
+        /// another parameter has its base point at the other's far end, or where any distance of the block, of a line apart too,
+        /// is at other than the block's own value, unless a base point holds the first's far end (review of cp1).
+        /// </summary>
+        private List<Elbow> Elbows(
+            double[] start,
+            Dictionary<string, double> before,
+            Dictionary<string, double> after,
+            IDictionary<string, GeoPoint3> bases
+        )
+        {
+            var elbows = new List<Elbow>();
+            bool other = _rules.Exists(r =>
+                r.Class == "AcDistanceConstraint"
+                && r.Variable?.Value is double value
+                && !Near(value, after[r.Variable.Name])
+            );
+
+            foreach (Rule rule in _rules)
+            {
+                if (!Turned(rule, before, after, bases, out GeoPoint3 basePoint))
+                {
+                    continue;
+                }
+
+                bool second = Second(rule, basePoint);
+                double[] vertex =
+                    rule.Class == "Ac3PointAngleConstraint" ? Point(rule.Links[0], start) : Crossing(rule, start);
+                bool held = Holds(Tip(rule, !second, start)) || other && !Holds(Tip(rule, second, start));
+                elbows.Add(
+                    new Elbow
+                    {
+                        Rule = rule,
+                        Second = second != held,
+                        Held = held,
+                        Linked =
+                            _shapes.FindAll(shape => Ends(shape, Tip(rule, false, start), Tip(rule, true, start))).Count
+                            > 2,
+                        Either =
+                            held && Holds(Tip(rule, second, start))
+                            || _rules.Exists(r =>
+                                Based(r, bases, out Node at)
+                                && Length(Point(at, start), vertex) <= Moved
+                                && !Near(r.Variable.Value is double own ? own : 0.0, after[r.Variable.Name])
+                            ),
+                        Pinned = _rules.Exists(r =>
+                            Based(r, bases, out Node at)
+                            && Length(Point(at, start), vertex) <= Moved
+                            && r.Links.Exists(end => Length(Point(end, start), Tip(rule, !second, start)) <= Moved)
+                        ),
+                    }
+                );
+
+                bool Holds(double[] tip) =>
+                    _rules.Exists(r =>
+                        Based(r, bases, out Node own)
+                            ? Length(Point(own, start), tip) <= Moved
+                            : r != rule
+                                && IsAngle(r)
+                                && r.Variable != null
+                                && bases.TryGetValue(r.Variable.Name, out GeoPoint3 its)
+                                && Length(Tip(r, Second(r, its), start), tip) <= Moved
+                    );
+            }
+
+            return elbows;
+
+            bool Ends(Node shape, params double[][] tips) =>
+                (shape.Kind == Kind.Line || shape.Kind == Kind.Arc)
+                && Array.Exists(tips, tip =>
+                    Length(Place(shape, 0, start), tip) <= Moved || Length(Place(shape, 1, start), tip) <= Moved
+                );
+        }
+
+        /// <summary>Whether a rule is an angle that changes, of a parameter with a base point.</summary>
+        private static bool Turned(
+            Rule rule,
+            Dictionary<string, double> before,
+            Dictionary<string, double> after,
+            IDictionary<string, GeoPoint3> bases,
+            out GeoPoint3 basePoint
+        )
+        {
+            basePoint = default(GeoPoint3);
+            return Changed(rule, before, after)
+                && IsAngle(rule)
+                && bases != null
+                && bases.TryGetValue(rule.Variable.Name, out basePoint);
+        }
+
+        private static bool Apart(double[] a, double[] b) => a.Where((v, j) => Math.Abs(v - b[j]) > Moved).Any();
+
+        private static bool IsAngle(Rule rule) =>
+            rule.Class == "AcAngleConstraint" || rule.Class == "Ac3PointAngleConstraint";
+
+        /// <summary>The far end of the base point's arm and the lengths of both, kept, the vertex free to move.</summary>
+        private static IEnumerable<Func<double[], double>> Lengths(Elbow turn, double[] start)
+        {
+            bool second = turn.Second != turn.Held;
+            double[] tip = Tip(turn.Rule, second, start);
+            return new Func<double[], double>[]
+            {
+                x => Tip(turn.Rule, second, x)[0] - tip[0],
+                x => Tip(turn.Rule, second, x)[1] - tip[1],
+            }.Concat(Lengths(turn.Rule, start));
+        }
+
+        /// <summary>From the vertex of an angle to the far end of the first or the second of its arms.</summary>
+        private static double[] Way(Rule rule, bool second, double[] x) =>
+            rule.Class == "Ac3PointAngleConstraint"
+                ? Minus(Point(rule.Links[second ? 2 : 1], x), Point(rule.Links[0], x))
+                : Direction(rule.Links[second ? 1 : 0], x);
+
+        /// <summary>The lengths of the two arms of an angle, kept.</summary>
+        private static IEnumerable<Func<double[], double>> Lengths(Rule rule, double[] start)
+        {
+            bool points = rule.Class == "Ac3PointAngleConstraint";
+
+            foreach (Node arm in rule.Links.Skip(points ? 1 : 0))
+            {
+                Func<double[], double> length = points
+                    ? x => Length(Point(rule.Links[0], x), Point(arm, x))
+                    : (Func<double[], double>)(x => Norm(Direction(arm, x)));
+                double own = length(start);
+                yield return x => length(x) - own;
+            }
         }
 
         /// <summary>The geometry at the values after, from where it is at the values before.</summary>
@@ -1218,20 +1407,25 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            foreach (Rule rule in _rules)
+            // What the angles that change keep, tried in turn: one arm still, the other turned about the vertex; the base point
+            // still and both arms' lengths, the vertex moved; the other arm still.
+            List<Elbow> turned = Elbows(start, before, after, bases);
+            var ways = new List<List<Func<double[], double>>> { new List<Func<double[], double>>() };
+
+            if (turned.Count > 0)
             {
-                if (
-                    Changed(rule, before, after)
-                    && (rule.Class == "AcAngleConstraint" || rule.Class == "Ac3PointAngleConstraint")
-                    && bases != null
-                    && bases.TryGetValue(rule.Variable.Name, out GeoPoint3 basePoint)
-                )
+                ways = new List<List<Func<double[], double>>>
                 {
-                    List<Func<double[], double>> held = Arm(rule, basePoint, start);
-                    kept.AddRange(held);
-                    whole.AddRange(held);
-                }
+                    turned.SelectMany(t => Arm(t.Rule, start, t.Second)).ToList(),
+                    turned
+                        .SelectMany(t => t.Held && !t.Either ? Arm(t.Rule, start, t.Second) : Lengths(t, start))
+                        .ToList(),
+                    turned.SelectMany(t => Arm(t.Rule, start, !t.Second)).ToList(),
+                };
             }
+
+            var keptWays = ways.ConvertAll(way => kept.Concat(way).ToList());
+            var wholeWays = ways.ConvertAll(way => whole.Concat(way).ToList());
 
             // The decomposition of the equations at the block's own geometry, by the list of those added to them: the base-point
             // check and the first stage of each attempt with the same equations read the one made first.
@@ -1240,17 +1434,21 @@ namespace GeometryHelper.Dxf
 
             // A base point the constraints fix already is not kept again: keeping it adds nothing where it need not move, and
             // makes the equations unmeetable where it must.
-            if (kept.Count > 0)
+            if (keptWays[0].Count > 0)
             {
                 List<Func<double[], double>> residuals = Residuals(start, before, after);
                 decomposed[none] = Decompose(Jacobian(residuals, start), residuals.Count);
-                kept = kept.FindAll(equation => decomposed[none].Frees(Gradient(equation, start)));
-                whole = whole.FindAll(equation => decomposed[none].Frees(Gradient(equation, start)));
 
-                if (apart)
+                for (int way = 0; way < ways.Count; way++)
                 {
-                    kept = InTurn(kept);
-                    whole = InTurn(whole);
+                    keptWays[way] = Freed(keptWays[way]);
+                    wholeWays[way] = Freed(wholeWays[way]);
+                }
+
+                List<Func<double[], double>> Freed(List<Func<double[], double>> equations)
+                {
+                    equations = equations.FindAll(e => decomposed[none].Frees(Gradient(e, start)));
+                    return apart ? InTurn(equations) : equations;
                 }
 
                 List<Func<double[], double>> InTurn(List<Func<double[], double>> equations)
@@ -1276,17 +1474,91 @@ namespace GeometryHelper.Dxf
             // Tried in turn: the base points kept whole, as AutoCAD 2021 keeps them, then along their distances alone, then not,
             // the free unknowns held all at once, then staged.
             bool freed = false;
-            List<Func<double[], double>> used = whole;
-            double[] solved =
-                whole.Count > kept.Count || (apart && whole.Count > 0)
-                    ? Attempt(start, before, after, whole, false, decomposed, out _)
-                    : null;
+            List<Func<double[], double>> used = null;
+            double[] solved = null;
 
-            if (solved == null && kept.Count > 0)
+            bool undecided = false;
+
+            for (int way = 0; way < ways.Count && solved == null; way++)
             {
-                used = kept;
-                solved = Attempt(start, before, after, kept, false, decomposed, out _);
+                // What carries more lines with it turns only where the constraints fix the straight line of the arm that stands.
+                if (
+                    turned.Exists(t =>
+                        way == 1 ? t.Linked || t.Pinned : t.Linked && !Straight(t.Rule, t.Second == (way == 0))
+                    )
+                )
+                {
+                    undecided |= way == 0;
+                    continue;
+                }
+
+                solved = Kept(way);
+
+                if (way == 2 && solved != null && !Stands(solved))
+                {
+                    solved = null;
+                }
+
+                if (solved != null && way < 2 && turned.Exists(t => t.Either))
+                {
+                    List<Func<double[], double>> first = used;
+                    undecided =
+                        way == 0 && Kept(1) is double[] moved && Apart(moved, solved)
+                        || Kept(2) is double[] other && Stands(other) && Apart(other, solved);
+                    solved = undecided ? null : solved;
+                    used = first;
+
+                    if (undecided)
+                    {
+                        break;
+                    }
+                }
             }
+
+            if (solved == null && undecided)
+            {
+                throw new NotSupportedException(
+                    "The constraints of the block "
+                        + _block
+                        + " do not say which arm of an angle turns at these values, and AutoCAD 2021 follows no rule the library knows there: fix one of them."
+                );
+            }
+
+            bool Straight(Rule rule, bool second)
+            {
+                double[] way = Way(rule, second, start);
+                double[] tip = Tip(rule, second, start);
+                double[] square = { -way[1], way[0] };
+                return !decomposed[none].Frees(Gradient(x => Sine(Way(rule, second, x), way), start))
+                    && !decomposed[none].Frees(Gradient(x => Dot(Minus(Tip(rule, second, x), tip), square), start));
+            }
+
+            // Whether the arm of each angle that stands last stands where it was.
+            bool Stands(double[] x) =>
+                turned.TrueForAll(t => Length(Tip(t.Rule, !t.Second, start), Tip(t.Rule, !t.Second, x)) <= Moved);
+
+            double[] Kept(int way)
+            {
+                kept = keptWays[way];
+                whole = wholeWays[way];
+                double[] found = null;
+
+                if (whole.Count > kept.Count || (apart && whole.Count > 0))
+                {
+                    used = whole;
+                    found = Attempt(start, before, after, whole, false, decomposed, out _);
+                }
+
+                if (found == null && kept.Count > 0)
+                {
+                    used = kept;
+                    found = Attempt(start, before, after, kept, false, decomposed, out _);
+                }
+
+                return found;
+            }
+
+            kept = keptWays[0];
 
             if (solved == null)
             {
@@ -1304,6 +1576,25 @@ namespace GeometryHelper.Dxf
             {
                 used = none;
                 solved = Attempt(start, before, after, none, true, decomposed, out _);
+            }
+
+            // The arms of the angles that stay, at their lengths: AutoCAD 2021 carried the second line of an elbow whole with
+            // the end of the first at a new length.
+            List<Func<double[], double>> arms = _rules
+                .FindAll(rule => IsAngle(rule) && !Changed(rule, before, after))
+                .SelectMany(rule => Lengths(rule, start))
+                .ToList();
+
+            if (solved == null && arms.Count > 0)
+            {
+                Decomposition free = decomposed.TryGetValue(none, out Decomposition cached)
+                    ? cached
+                    : Decompose(
+                        Jacobian(Residuals(start, before, after), start),
+                        Residuals(start, before, after).Count
+                    );
+                used = wholeWays[0].Concat(arms.FindAll(e => free.Frees(Gradient(e, start)))).ToList();
+                solved = Attempt(start, before, after, used, false, decomposed, out _);
             }
 
             if (solved == null)
@@ -1339,6 +1630,47 @@ namespace GeometryHelper.Dxf
             }
 
             RefuseUndecided(start, solved, used, turns, decomposed, before, after);
+
+            // Nor the length of an arm of an angle where nothing fixes it, nor its direction where no angle changes: AutoCAD 2021
+            // kept them where it could, and moved instead other geometry than the library.
+            foreach (Rule rule in _rules.FindAll(IsAngle))
+            {
+                IEnumerable<Func<double[], double>> stays =
+                    turned.Count > 0
+                        ? Lengths(rule, start)
+                        : Lengths(rule, start)
+                            .Concat(
+                                new[] { false, true }.Select(second =>
+                                    (Func<double[], double>)(
+                                        x =>
+                                            Sine(Way(rule, second, x), Way(rule, second, start))
+                                            * Norm(Way(rule, second, start))
+                                    )
+                                )
+                            );
+
+                foreach (Func<double[], double> length in stays)
+                {
+                    if (Math.Abs(length(solved)) > Moved)
+                    {
+                        if (!decomposed.ContainsKey(none))
+                        {
+                            List<Func<double[], double>> residuals = Residuals(start, before, after);
+                            decomposed[none] = Decompose(Jacobian(residuals, start), residuals.Count);
+                        }
+
+                        if (decomposed[none].Frees(Gradient(length, start)))
+                        {
+                            throw new NotSupportedException(
+                                "The constraints of the block "
+                                    + _block
+                                    + " do not say how an arm of an angle lies at these values, and AutoCAD 2021 follows no rule the library knows there: constrain it too."
+                            );
+                        }
+                    }
+                }
+            }
+
             return solved;
         }
 
@@ -1562,6 +1894,7 @@ namespace GeometryHelper.Dxf
         )
         {
             List<Func<double[], double>> residuals = Residuals(start, before, after);
+            int own = residuals.Count;
             residuals.AddRange(extra);
             int held = residuals.Count;
 
@@ -1628,14 +1961,177 @@ namespace GeometryHelper.Dxf
                     if (Math.Sqrt(weight) > 1E-6)
                     {
                         int unknown = j;
-                        double own = start[j];
-                        residuals.Add(x => x[unknown] - own);
+                        double was = start[j];
+                        residuals.Add(x => x[unknown] - was);
                     }
                 }
             }
 
             freed = residuals.Count > held;
-            return Newton(residuals, start);
+            double[] solved = Newton(residuals, start);
+            double turn = Turned();
+            return turn > 30.0 ? Nearest(Stepped((int)Math.Ceiling(turn / 30.0))) : solved;
+
+            // How far, in degrees, an angle changes, or the solution turns a line of a block that has one.
+            double Turned()
+            {
+                double most = 0.0;
+
+                if (_rules.Exists(IsAngle))
+                {
+                    _rules
+                        .FindAll(IsAngle)
+                        .ForEach(rule => most = Math.Max(most, Math.Abs(Change(rule.Variable.Name))));
+
+                    foreach (Node line in _shapes.FindAll(s => solved != null && s.Kind == Kind.Line))
+                    {
+                        double cosine = Cosine(Direction(line, start), Direction(line, solved));
+                        most = Math.Max(most, Math.Acos(Math.Max(-1.0, Math.Min(1.0, cosine))) * 180.0 / Math.PI);
+                    }
+                }
+
+                return most;
+            }
+
+            // The answer the geometry turns to, where no other moves it less: a loop of lines has two where a corner may stand on
+            // either side, and AutoCAD 2021 took now the one and now the other (review of cp1).
+            double[] Nearest(double[] stepped)
+            {
+                var answers = new List<double[]> { solved, stepped };
+                answers.RemoveAll(x => x == null);
+                double[] near = answers.LastOrDefault();
+
+                if (near == null)
+                {
+                    return null;
+                }
+
+                foreach (double[] other in answers.Concat(Mirrored(near).Select(turned => Newton(residuals, turned))))
+                {
+                    if (other != null && Way(other) < Way(near) - Moved)
+                    {
+                        throw new NotSupportedException(
+                            "The constraints of the block "
+                                + _block
+                                + " can be met in two ways at these values, and AutoCAD 2021 follows no rule the library knows there: constrain it too."
+                        );
+                    }
+                }
+
+                return near;
+
+                double Way(double[] x) =>
+                    _shapes
+                        .FindAll(shape => shape.Kind != Kind.Construction)
+                        .Sum(shape =>
+                            Math.Pow(x[shape.At] - start[shape.At], 2)
+                            + Math.Pow(x[shape.At + 1] - start[shape.At + 1], 2)
+                            + (
+                                shape.Kind == Kind.Line
+                                    ? Math.Pow(x[shape.At + 2] - start[shape.At + 2], 2)
+                                        + Math.Pow(x[shape.At + 3] - start[shape.At + 3], 2)
+                                    : 0.0
+                            )
+                        );
+            }
+
+            // The geometry with one corner of two lines, one of which moved, on the other side: of the straight line between
+            // their other ends, or of the foot of one's other end on the other line.
+            IEnumerable<double[]> Mirrored(double[] x)
+            {
+                List<Node> lines = _shapes.FindAll(shape => shape.Kind == Kind.Line);
+                List<bool> moved = lines.ConvertAll(line =>
+                    Enumerable.Range(line.At, 4).Any(k => Math.Abs(x[k] - start[k]) > Moved)
+                );
+
+                for (int i = 0; i < lines.Count; i++)
+                {
+                    for (int j = i + 1; j < lines.Count; j++)
+                    {
+                        if (!moved[i] && !moved[j])
+                        {
+                            continue;
+                        }
+
+                        for (int ends = 0; ends < 4; ends++)
+                        {
+                            int p = lines[i].At + 2 * (ends / 2),
+                                q = lines[j].At + 2 * (ends % 2);
+                            double[] corner = { x[p], x[p + 1] };
+
+                            if (Length(corner, new[] { x[q], x[q + 1] }) > Moved)
+                            {
+                                continue;
+                            }
+
+                            double[] a = Place(lines[i], 1 - ends / 2, x),
+                                b = Place(lines[j], 1 - ends % 2, x);
+
+                            foreach (
+                                double[] to in new[]
+                                {
+                                    Across(corner, a, b),
+                                    About(corner, Foot(a, b, corner)),
+                                    About(corner, Foot(b, a, corner)),
+                                }
+                            )
+                            {
+                                var turned = (double[])x.Clone();
+                                turned[p] = turned[q] = to[0];
+                                turned[p + 1] = turned[q + 1] = to[1];
+                                yield return turned;
+                            }
+                        }
+                    }
+                }
+
+                double[] About(double[] point, double[] centre) =>
+                    new[] { 2 * centre[0] - point[0], 2 * centre[1] - point[1] };
+
+                double[] Across(double[] point, double[] a, double[] b) => About(point, Foot(point, a, b));
+
+                double[] Foot(double[] point, double[] a, double[] b)
+                {
+                    double[] way = Minus(b, a);
+                    double square = Dot(way, way);
+                    double along = square > 0.0 ? Dot(Minus(point, a), way) / square : 0.0;
+                    return new[] { a[0] + along * way[0], a[1] + along * way[1] };
+                }
+            }
+
+            // By steps of a twelfth of a turn: at once, Newton's method does not always come round to a large turn.
+            double[] Stepped(int steps)
+            {
+                double[] x = start;
+
+                for (int step = 1; step <= steps && x != null; step++)
+                {
+                    double part = (double)step / steps;
+                    List<Func<double[], double>> equations =
+                        step == steps
+                            ? residuals
+                            : Residuals(
+                                    start,
+                                    before,
+                                    before.ToDictionary(
+                                        v => v.Key,
+                                        v => v.Value + part * Change(v.Key),
+                                        StringComparer.OrdinalIgnoreCase
+                                    )
+                                )
+                                .Concat(residuals.Skip(own))
+                                .ToList();
+                    x = Newton(equations, x);
+                }
+
+                return x;
+            }
+
+            // An angle the shorter way round.
+            double Change(string name) =>
+                _rules.Exists(rule => IsAngle(rule) && rule.Variable.Name == name)
+                    ? Math.IEEERemainder(after[name] - before[name], 360.0)
+                    : after[name] - before[name];
         }
 
         private static bool Near(double a, double b) => Math.Abs(a - b) <= 1E-12 * Math.Max(1.0, Math.Abs(a));
@@ -1849,7 +2345,8 @@ namespace GeometryHelper.Dxf
                     case "AcAngleConstraint":
                         Func<double, double> read = Reading(
                             Angle(a, b, start),
-                            before[rule.Variable.Name] * Math.PI / 180.0
+                            before[rule.Variable.Name] * Math.PI / 180.0,
+                            Flag(rule, 280)
                         )
                             ?? throw new NotSupportedException(
                                 "An angle constraint of the block "
@@ -1863,9 +2360,14 @@ namespace GeometryHelper.Dxf
                         // The angle at the first point from the second to the third, as the Hex Head Bolt holds each fillet's
                         // sweep at its centre from its start to its end.
                         Node c = rule.Links[2];
+                        // Its sector says which way it turns, 3 as 0 and 1 as 2: a line that runs towards the vertex turns no point.
+                        int sector = Flag(rule, 280);
                         Func<double, double> reads = Reading(
                             Angle(a, b, c, start),
-                            before[rule.Variable.Name] * Math.PI / 180.0
+                            before[rule.Variable.Name] * Math.PI / 180.0,
+                            sector == 3 ? 0
+                                : sector == 1 ? 2
+                                : sector
                         )
                             ?? throw new NotSupportedException(
                                 "An angle constraint of the block "
@@ -1918,9 +2420,25 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        /// <summary>How an angle constraint reads the angle from its first line to its second: the one of the readings that gives its value at the block's own geometry.</summary>
-        private static Func<double, double> Reading(double own, double value)
+        /// <summary>
+        /// How an angle constraint reads the angle from its first line to its second: as its sector says (0 anticlockwise, 2
+        /// clockwise, 3 and 1 the same with one line turned round), or, where that does not give its value at the block's own
+        /// geometry, the first of the readings that does. The value alone does not tell at a right angle or a straight one:
+        /// an angle of 270 is as far anticlockwise as it is clockwise from the opposite way.
+        /// </summary>
+        private static Func<double, double> Reading(double own, double value, int sector)
         {
+            if (sector >= 0 && sector <= 3)
+            {
+                double way = sector == 0 || sector == 3 ? 1.0 : -1.0;
+                double turned = sector == 1 || sector == 3 ? Math.PI : 0.0;
+
+                if (Math.Abs(Math.IEEERemainder(way * own + turned - value, Turn)) <= 1E-6)
+                {
+                    return t => way * t + turned;
+                }
+            }
+
             var readings = new Func<double, double>[]
             {
                 t => t,

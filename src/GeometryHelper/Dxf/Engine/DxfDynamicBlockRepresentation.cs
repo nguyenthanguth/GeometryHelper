@@ -3966,6 +3966,23 @@ namespace GeometryHelper.Dxf
                     if (parameter is Dimensional dimensional)
                     {
                         dimensional.Dimension = block.Constraints?.DimensionOf(parameter.Handle);
+
+                        // The way round an angle is read off its arc; one whose constraint holds another value is not guessed at.
+                        if (
+                            dimensional.Angular
+                            && dimensional.Dimension != null
+                            && block
+                                .Constraints.Work(new Dictionary<string, double>())
+                                .TryGetValue(dimensional.Dimension.Variable, out double held)
+                            && Math.Abs(Math.IEEERemainder(held * Math.PI / 180.0 - dimensional.Own[0], Turn)) > 1E-6
+                        )
+                        {
+                            throw new NotSupportedException(
+                                "An angular constraint parameter of the block "
+                                    + dynamic.Name
+                                    + " shows another angle than its constraint holds."
+                            );
+                        }
                     }
                 }
 
@@ -4638,17 +4655,17 @@ namespace GeometryHelper.Dxf
 
             internal GeoPoint3? PlacedEnd { get; set; }
 
-            /// <summary>Whether it is an angular parameter, its value an angle in radians from its base point round its vertex to its end point, anticlockwise.</summary>
+            /// <summary>Whether it is an angular parameter, its value an angle in radians from its base point round its vertex to its end point, the way its arc goes.</summary>
             internal bool Angular => _key == AngularKey;
+
+            /// <summary>Whether it is an angular parameter the library sets: of no value set.</summary>
+            internal bool Turns => Angular && _set.AllTurn;
 
             /// <summary>The vertex of an angular parameter, the block's own.</summary>
             internal GeoPoint3 Vertex { get; private set; }
 
             /// <summary>The vertex of an angular parameter as the last solution placed it, where one did.</summary>
             internal GeoPoint3? PlacedVertex { get; set; }
-
-            /// <summary>Whether the arc of an angular parameter stands outside the sweep from its base point to its end point, which was not measured in AutoCAD.</summary>
-            private bool _reflex;
 
             /// <summary>Whether a flip has mirrored the parameter's points: its record's normal is then up (0, 0, 1), as AutoCAD 2021 wrote DoorWidth's flipped.</summary>
             internal bool Mirrored { get; set; }
@@ -4691,10 +4708,12 @@ namespace GeometryHelper.Dxf
                     double[] line = { vertex[0], vertex[1], vertex[2] };
                     double[] first = { from.X, from.Y, from.Z };
                     double[] second = { to.X, to.Y, to.Z };
-                    dimensional.Own = new[] { DxfDynamicProperties.Sweep(line, first, second) };
-                    double[] arc = DxfDynamicProperties.PointOf(subclass, 1012);
-                    dimensional._reflex =
-                        arc != null && DxfDynamicProperties.Sweep(line, first, arc) > dimensional.Own[0];
+                    dimensional.Own = new[]
+                    {
+                        DxfDynamicProperties.Clockwise(subclass, line, first, second)
+                            ? DxfDynamicProperties.Sweep(line, second, first)
+                            : DxfDynamicProperties.Sweep(line, first, second),
+                    };
                 }
 
                 return dimensional;
@@ -4728,21 +4747,21 @@ namespace GeometryHelper.Dxf
             internal double Take(double value, double scale) => _set.Distance(value, scale, Own[0] * scale);
 
             /// <summary>
-            /// An angle in radians, taken into a turn: AutoCAD 2021 read 5.283185 of an angular constraint parameter set to -1
-            /// and 0.216815 of one set to 6.5.
+            /// An angle in radians, taken into a turn and to the value set, as <see cref="Allowed.AngleOfConstraint"/> says:
+            /// AutoCAD 2021 read 5.283185 of an angular constraint parameter set to -1 and 0.216815 of one set to 6.5.
             /// </summary>
             internal double TakeAngle(double value, string block)
             {
-                if (_reflex || !_set.AllTurn)
+                if (!_set.Admits(Own[0]))
                 {
                     throw new NotSupportedException(
                         "An angular constraint parameter of the block "
                             + block
-                            + " is not one the library sets: it has a value set, or its arc stands outside the angle from its first point to its second."
+                            + " is not one the library sets: its own angle is outside its value set."
                     );
                 }
 
-                return Normal(value);
+                return _set.AngleOfConstraint(Normal(value), Own[0]);
             }
         }
 
@@ -4958,6 +4977,53 @@ namespace GeometryHelper.Dxf
                 }
 
                 return Normal(Math.Min(Math.Max(taken, low), high));
+            }
+
+            /// <summary>Whether the minimum and the maximum, where the set has them, hold the block's own angle.</summary>
+            internal bool Admits(double own) =>
+                (_flags & 8) != 0
+                || (
+                    own >= ((_flags & 1) != 0 ? _minimum : 0.0) - Tolerance.Default.EqualVector
+                    && own <= ((_flags & 2) != 0 ? _maximum : Turn) + Tolerance.Default.EqualVector
+                );
+
+            /// <summary>
+            /// An angle of an angular constraint parameter, taken into a turn, taken to the value set: as <see cref="Angle"/>,
+            /// but the steps of an increment (flags 4) count from the block's own angle, not from the minimum, and the nearest
+            /// round the circle of those within the minimum and the maximum is taken. Of steps of 20 degrees from 30 to 120 and
+            /// an own 45, AutoCAD 2021 took 100 to 105 and 25 to 45; it took 359 of 360 values, of 30 lists, ranges and steps at
+            /// random, as this does, the other one a tie, which it takes by its rounding (185 of 360 ties to the step nearer the
+            /// own angle).
+            /// </summary>
+            internal double AngleOfConstraint(double value, double own)
+            {
+                if ((_flags & 8) != 0 || (_flags & 4) == 0 || !(_increment > 0.0))
+                {
+                    return Angle(value, own);
+                }
+
+                double slack = Tolerance.Default.EqualVector;
+                double first = Math.Ceiling((((_flags & 1) != 0 ? _minimum : 0.0) - own - slack) / _increment);
+                double last = Math.Floor((((_flags & 2) != 0 ? _maximum : Turn) - own + slack) / _increment);
+                double best = own;
+
+                foreach (double asked in new[] { value - Turn, value, value + Turn })
+                {
+                    double below = Math.Floor((asked - own) / _increment);
+
+                    foreach (double step in new[] { below, below + 1.0 })
+                    {
+                        double angle = own + Math.Min(Math.Max(step, first), last) * _increment;
+                        double nearer = Round(value, best) - Round(value, angle);
+
+                        if (nearer > slack || (Math.Abs(nearer) <= slack && Tie(best, angle, value) == angle))
+                        {
+                            best = angle;
+                        }
+                    }
+                }
+
+                return Normal(best);
             }
 
             /// <summary>
@@ -6139,7 +6205,10 @@ namespace GeometryHelper.Dxf
                                 parameter is Planar
                                 && (connection == "UpdatedDistanceX" || connection == "UpdatedDistanceY")
                             )
-                            || ((parameter is Polar || parameter is Turning) && connection == "UpdatedAngle");
+                            || (
+                                (parameter is Polar || parameter is Turning || parameter is Dimensional { Turns: true })
+                                && connection == "UpdatedAngle"
+                            );
 
                     if (
                         !known
@@ -6153,7 +6222,7 @@ namespace GeometryHelper.Dxf
                         throw new NotSupportedException(
                             "A lookup table of the block "
                                 + name
-                                + " has a column the library does not work out: it works out inputs of a linear or a polar parameter's distance, a point parameter's x and y, an XY parameter's distances and a polar or a rotation parameter's angle, of numbers or lists of numbers, a flip and the visibility state, and lookup parameters looked up."
+                                + " has a column the library does not work out: it works out inputs of a linear or a polar parameter's distance, a point parameter's x and y, an XY parameter's distances and a polar, a rotation or an angular constraint parameter's angle, of numbers or lists of numbers, a flip and the visibility state, and lookup parameters looked up."
                         );
                     }
 
@@ -6394,8 +6463,8 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// A block properties table: its node's id and its table (<see cref="DxfPropertiesTable"/>), each column of a parameter
-        /// the library works out (a linear, a polar or a constraint parameter's distance, an XY parameter's distances, a polar or
-        /// a rotation parameter's angle, a point parameter's x and y), of a user parameter (UserVariable), of the visibility state
+        /// the library works out (a linear, a polar or a constraint parameter's distance, an XY parameter's distances, a polar,
+        /// a rotation or an angular constraint parameter's angle, a point parameter's x and y), of a user parameter (UserVariable), of the visibility state
         /// (VisibilityState, plugin D26b) or of an attribute definition of the block, as AutoCAD 2021 set them (plugin D26); a
         /// row that changes a constraint parameter's distance has the constraints solved at it.
         /// </summary>
@@ -6479,18 +6548,24 @@ namespace GeometryHelper.Dxf
                             parameter is Planar
                             && (connection == "UpdatedDistanceX" || connection == "UpdatedDistanceY")
                         )
-                        || ((parameter is Polar || parameter is Turning) && connection == "UpdatedAngle");
+                        || ((parameter is Polar || parameter is Turning) && connection == "UpdatedAngle")
+                        // AutoCAD 2021 set an angular constraint parameter by a column of either connection, though a lookup
+                        // by UpdatedAngle only.
+                        || (
+                            parameter is Dimensional { Turns: true }
+                            && (connection == "UpdatedAngle" || connection == "UpdatedDistance")
+                        );
 
                     if (!known)
                     {
                         throw new NotSupportedException(
                             "The block properties table of the block "
                                 + name
-                                + " has a column the library does not work out: it works out a linear, a polar or a constraint parameter's distance, an XY parameter's distances, a polar or a rotation parameter's angle, a point parameter's x and y, user parameters, the visibility state and attribute definitions."
+                                + " has a column the library does not work out: it works out a linear, a polar or a constraint parameter's distance, an XY parameter's distances, a polar, a rotation or an angular constraint parameter's angle, a point parameter's x and y, user parameters, the visibility state and attribute definitions."
                         );
                     }
 
-                    bool angle = connection == "UpdatedAngle";
+                    bool angle = connection == "UpdatedAngle" || parameter is Dimensional { Angular: true };
                     sheet._nodes.Add(column.Node);
                     sheet._parts.Add(
                         connection == "UpdatedY" || connection == "UpdatedDistanceY" || (parameter is Polar && angle)

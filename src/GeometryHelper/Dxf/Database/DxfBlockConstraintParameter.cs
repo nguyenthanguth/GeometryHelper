@@ -74,6 +74,9 @@ namespace GeometryHelper.Dxf
     /// </remarks>
     public sealed class DxfBlockConstraintParameter
     {
+        // Whether an angle runs clockwise from its first point to its second, as AutoCAD makes one whose arc stands so.
+        private readonly bool _clockwise;
+
         internal DxfBlockConstraintParameter(
             DxfBlockTableRecord block,
             DxfConstraintParameterType type,
@@ -87,10 +90,12 @@ namespace GeometryHelper.Dxf
             DxfBlockParameterValueSet valueSet,
             int grips,
             string expression,
-            GeoPoint3 vertex = default(GeoPoint3)
+            GeoPoint3? vertex = null,
+            bool clockwise = false
         )
         {
             Vertex = vertex;
+            _clockwise = clockwise;
             Block = block;
             Type = type;
             Node = node;
@@ -105,8 +110,8 @@ namespace GeometryHelper.Dxf
             Expression = expression;
         }
 
-        /// <summary>The vertex of an angle; the origin of another parameter.</summary>
-        internal GeoPoint3 Vertex { get; }
+        /// <summary>Gets the vertex an angle is measured at; null of another parameter.</summary>
+        public GeoPoint3? Vertex { get; }
 
         /// <summary>The block the parameter is of.</summary>
         internal DxfBlockTableRecord Block { get; }
@@ -149,14 +154,14 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Gets what the parameter measures, the value every INSERT of the block shows until its property is set: a length, or of
-        /// an angle parameter the angle in radians.
+        /// an angle parameter the angle in radians, from the base point the way its arc goes.
         /// </summary>
         public double Distance =>
-            Type == DxfConstraintParameterType.Angular
+            Vertex is GeoPoint3 vertex
                 ? DxfDynamicProperties.Sweep(
-                    new[] { Vertex.X, Vertex.Y },
-                    new[] { BasePoint.X, BasePoint.Y },
-                    new[] { EndPoint.X, EndPoint.Y }
+                    new[] { vertex.X, vertex.Y },
+                    _clockwise ? new[] { EndPoint.X, EndPoint.Y } : new[] { BasePoint.X, BasePoint.Y },
+                    _clockwise ? new[] { BasePoint.X, BasePoint.Y } : new[] { EndPoint.X, EndPoint.Y }
                 )
             : Type == DxfConstraintParameterType.Horizontal ? System.Math.Abs(EndPoint.X - BasePoint.X)
             : Type == DxfConstraintParameterType.Vertical ? System.Math.Abs(EndPoint.Y - BasePoint.Y)

@@ -185,7 +185,8 @@ namespace GeometryHelper.Dxf
         /// <summary>
         /// Makes the column of the distance of a constraint parameter, its connection UpdatedDistance as AutoCAD writes it: each
         /// row gives the distance, above the point tolerance and of the parameter's value set where it has one. Its
-        /// <see cref="Kind"/> reads <see cref="DxfBlockPropertiesTableColumnKind.Other"/>.
+        /// <see cref="Kind"/> reads <see cref="DxfBlockPropertiesTableColumnKind.Other"/>. The column of an angular one gives its
+        /// angle in radians, its connection UpdatedAngle and its kind <see cref="DxfBlockPropertiesTableColumnKind.Angle"/>.
         /// </summary>
         /// <param name="parameter">One of <see cref="DxfBlockTableRecord.ConstraintParameters"/>.</param>
         /// <returns>The column.</returns>
@@ -202,9 +203,9 @@ namespace GeometryHelper.Dxf
                 parameter.Node,
                 parameter.Handle,
                 parameter.Name,
-                "UpdatedDistance",
+                parameter.Type == DxfConstraintParameterType.Angular ? "UpdatedAngle" : "UpdatedDistance",
                 parameter.ValueSet,
-                false,
+                parameter.Type == DxfConstraintParameterType.Angular,
                 null
             )
             {

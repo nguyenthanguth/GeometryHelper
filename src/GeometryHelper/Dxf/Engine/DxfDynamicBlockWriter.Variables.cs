@@ -72,7 +72,8 @@ namespace GeometryHelper.Dxf
             var start = new GeoPoint3(p[0], p[1], p[2]);
             var end = new GeoPoint3(q[0], q[1], q[2]);
             bool angular = type == DxfConstraintParameterType.Angular;
-            var vertex = default(GeoPoint3);
+            GeoPoint3? vertex = null;
+            bool clockwise = false;
             double offset = label * Side(type, end.X - start.X, end.Y - start.Y);
 
             // An angle keeps its arc by a point of it (1012) about its vertex (1011), and not by the number (140).
@@ -81,7 +82,8 @@ namespace GeometryHelper.Dxf
                 double[] o = DxfDynamicProperties.PointOf(own, 1011) ?? new double[3];
                 double[] arc = DxfDynamicProperties.PointOf(own, 1012) ?? o;
                 vertex = new GeoPoint3(o[0], o[1], o[2]);
-                offset = vertex.DistanceTo(new GeoPoint3(arc[0], arc[1], arc[2]));
+                clockwise = DxfDynamicProperties.Clockwise(own, o, p, q);
+                offset = vertex.Value.DistanceTo(new GeoPoint3(arc[0], arc[1], arc[2]));
             }
 
             return new DxfBlockConstraintParameter(
@@ -97,7 +99,8 @@ namespace GeometryHelper.Dxf
                 angular ? null : DxfBlockAuthoring.ValueSetOf(own, 96, 141, 175, false),
                 two.FindAll(g => g.TypeCode == 91).Take(2).Count(g => g.Value?.Trim() != "0"),
                 variable?.Shown ?? string.Empty,
-                vertex
+                vertex,
+                clockwise
             );
         }
 
@@ -498,7 +501,12 @@ namespace GeometryHelper.Dxf
                     continue;
                 }
 
-                double value = DxfBlockConstraints.Rounded(now.Number);
+                // A value worked out stands as it was worked out: with the geometry at twelve digits of 200*cos(45), 3e-10
+                // off, AutoCAD 2021 dropped the expression without a word and listed the parameter as one to set.
+                double value =
+                    now.Expression.Length > 0 && !GeometryHelper.Export.Numbers.TryRead(now.Expression, out _)
+                        ? now.Number
+                        : DxfBlockConstraints.Rounded(now.Number);
                 given[old.Name] = value;
 
                 if (old.Number != now.Number && sheet.Drives(now.Item))
@@ -708,8 +716,11 @@ namespace GeometryHelper.Dxf
                         (arc[0] - was[0]) * (arc[0] - was[0]) + (arc[1] - was[1]) * (arc[1] - was[1])
                     );
                     double first = Math.Atan2(start.Y - vertex.Y, start.X - vertex.X);
-                    double middle =
-                        first + DxfDynamicProperties.Sweep(o, new[] { start.X, start.Y }, new[] { end.X, end.Y }) / 2.0;
+                    double[] from =  { start.X, start.Y },
+                        to =  { end.X, end.Y };
+                    double middle = DxfDynamicProperties.Clockwise(own, was, p, q)
+                        ? first - DxfDynamicProperties.Sweep(o, to, from) / 2.0
+                        : first + DxfDynamicProperties.Sweep(o, from, to) / 2.0;
                     SetPoint(file, item, subclass, 1011, vertex);
                     SetPoint(
                         file,

@@ -34,7 +34,7 @@ namespace GeometryHelper.UnitTest.Dxf
         private static DxfBlockTableRecord Bend(DxfDatabase db)
         {
             DxfBlockTableRecord block = Block(db, "Bend");
-            var arc = new DxfArc(new GeoPoint3(0, 150, 0), 30, 0, 90);
+            var arc = new DxfArc(new GeoPoint3(0, 150, 0), 30, 0, Math.PI / 2);
             block.AppendEntity(arc);
             block.AddRadialConstraintParameter("R", string.Empty, DxfConstraintReference.Object(arc), 45, null, 2);
             return block;
@@ -143,6 +143,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(50.0, drawn.Radius, 9);
             Is(new GeoPoint3(0, 150, 0), drawn.Center);
             Is(new GeoPoint3(50, 150, 0), drawn.StartPoint);
+            Is(new GeoPoint3(0, 200, 0), drawn.EndPoint);
             Assert.Equal(50.0, (double)Property(reference, "R").Value, 9);
         }
 

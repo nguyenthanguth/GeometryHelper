@@ -70,8 +70,7 @@ namespace GeometryHelper.Dxf
 
                 if (round.Entity is DxfArc arc)
                 {
-                    double sweep = DxfDynamicProperties.Normal((arc.EndAngle - arc.StartAngle) * Math.PI / 180.0);
-                    at = arc.StartAngle * Math.PI / 180.0 + sweep / 2.0;
+                    at = arc.StartAngle + DxfDynamicProperties.Normal(arc.EndAngle - arc.StartAngle) / 2.0;
                 }
 
                 var way = new GeoVector3(Math.Cos(at), Math.Sin(at), 0.0);
@@ -323,17 +322,13 @@ namespace GeometryHelper.Dxf
                     tied[1],
                     tied[2],
                     new[] { measure.Vertex.X, measure.Vertex.Y },
-                    Way(measure.On[1], start),
-                    Way(measure.On[2], end),
+                    Way(start),
+                    Way(end),
                     value,
                     driver
                 );
 
-                // The way from the vertex to a point of an arm that is not on the geometry the vertex is a point of.
-                double[] Way(Spot point, GeoPoint3 to) =>
-                    ReferenceEquals(point.Entity, measure.On[0].Entity) && point.Segment == measure.On[0].Segment
-                        ? null
-                        : new[] { to.X - measure.Vertex.X, to.Y - measure.Vertex.Y };
+                double[] Way(GeoPoint3 to) => new[] { to.X - measure.Vertex.X, to.Y - measure.Vertex.Y };
             }
             else if (radial || diametric)
             {
@@ -382,7 +377,7 @@ namespace GeometryHelper.Dxf
                 valueSet,
                 grips,
                 DxfBlockConstraints.Written(measure.Value),
-                angular ? measure.Vertex : default(GeoPoint3)
+                angular ? measure.Vertex : (GeoPoint3?)null
             );
         }
 
