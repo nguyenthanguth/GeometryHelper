@@ -6,7 +6,7 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**NEW.** `DxfDatabase.TransformAssociativeArrays` keeps associative arrays through a move, turn, scaling or mirroring as AutoCAD 2021 keeps them: called after `TransformBy`, it scales the spacings, the radius and the source objects in place of the INSERT, keeps a path array tied to a path transformed with it, and lets go of one left behind.
+**NEW.** `DxfDatabase.TransformAssociativeArrays` keeps associative arrays through a move, turn, scaling or mirroring as AutoCAD 2021 keeps them: called after `TransformBy`, it scales the spacings, the radius, the start offset and the source objects in place of the INSERT, keeps a path array tied to a path transformed with it, and lets go of one left behind. An array it cannot keep (scaled unevenly, or scaled while another INSERT draws its items) is not among the INSERTs it returns.
 
 **FIXED.** A path array of a drawing before R2013 whose path is erased no longer keeps a parameter naming the dependency that was removed.
 

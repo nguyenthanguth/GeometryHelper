@@ -12,7 +12,8 @@ namespace GeometryHelper.Dxf
     // coordinates is scaled by S: the source objects, the places of the items, the spacings, the radius, the parameters'
     // points. An array moved, turned or mirrored so keeps everything and only its INSERT and the transformation its body
     // ends with change. A path array moved or scaled with its path, and not turned, keeps its INSERT where it was instead,
-    // the items taking the change. One transformed without its path lets it go and keeps the curve, in its own coordinates.
+    // the items taking the change, unless another INSERT draws the items too: its INSERT is moved then. One transformed
+    // without its path lets it go and keeps the curve, in its own coordinates.
     internal sealed partial class DxfFile
     {
         /// <summary>See <see cref="DxfDatabase.TransformAssociativeArrays"/>.</summary>
@@ -23,17 +24,20 @@ namespace GeometryHelper.Dxf
         {
             var kept = new List<DxfBlockReference>();
 
-            if (Database == null || !HoldsObjects || !IsSimilarity(transform, out double scale))
+            if (Database == null || !HoldsObjects || !DxfOcsTransform.IsUniform3D(transform))
             {
                 return kept;
             }
 
+            double scale = transform.Transform(new GeoVector3(1, 0, 0)).Length;
+
             var plans = new List<ArrayPlan>();
+            var met = new HashSet<DxfEntity>();
             HashSet<string> moved = null;
 
             foreach (DxfEntity entity in entities)
             {
-                if (!(entity is DxfBlockReference insert) || insert.IsErased)
+                if (!(entity is DxfBlockReference insert) || insert.IsErased || !met.Add(insert))
                 {
                     continue;
                 }
@@ -68,7 +72,18 @@ namespace GeometryHelper.Dxf
 
             foreach (ArrayPlan plan in plans)
             {
-                if (!shared.Contains(plan))
+                if (shared.Contains(plan))
+                {
+                    if (IsScaled(scale))
+                    {
+                        continue;
+                    }
+
+                    // Moved with its path, it is moved by its INSERT, as AutoCAD 2021 moves one turned before.
+                    Place(plan, transform, scale, false);
+                }
+
+                if (!IsScaled(scale) || CanScale(plan.Source, scale))
                 {
                     Apply(plan, scale);
                     kept.Add(plan.Insert);
@@ -89,6 +104,12 @@ namespace GeometryHelper.Dxf
             internal DxfEntity Path;
             internal bool Tied;
 
+            // The INSERT as it stood before the transformation.
+            internal GeoTransform3 Before;
+
+            // Whether the INSERT stays there and the items take the change.
+            internal bool Stays;
+
             // Where the INSERT ends, and what takes the old places of the items to the new ones.
             internal GeoTransform3 Placed;
             internal GeoTransform3 Within;
@@ -100,22 +121,27 @@ namespace GeometryHelper.Dxf
             internal bool ChangesBlocks;
         }
 
-        // Whether a transformation moves, turns, mirrors and scales alike along every axis, and by what.
-        private static bool IsSimilarity(GeoTransform3 transform, out double scale)
-        {
-            GeoVector3 x = transform.Transform(new GeoVector3(1, 0, 0));
-            GeoVector3 y = transform.Transform(new GeoVector3(0, 1, 0));
-            GeoVector3 z = transform.Transform(new GeoVector3(0, 0, 1));
-            double length = x.Length;
-            scale = length;
-            double tolerance = Tolerance.Default.EqualVector;
+        // A scaling is one from 1E-9 on: one by 1.000004, as ALIGN gives, is 0.4 at 100 000.
+        private static bool IsScaled(double scale) => Math.Abs(scale - 1.0) > 1E-9;
 
-            return length > tolerance
-                && Math.Abs(y.Length - length) <= tolerance * length
-                && Math.Abs(z.Length - length) <= tolerance * length
-                && Math.Abs(x.DotProduct(y)) <= tolerance * length * length
-                && Math.Abs(y.DotProduct(z)) <= tolerance * length * length
-                && Math.Abs(z.DotProduct(x)) <= tolerance * length * length;
+        // Whether every source object can be scaled: tried on copies, so that one that cannot leaves the others as they are.
+        private static bool CanScale(DxfBlockTableRecord source, double scale)
+        {
+            try
+            {
+                foreach (DxfEntity entity in source)
+                {
+                    ((DxfEntity)entity.Clone()).TransformBy(GeoTransform3.Scaling(scale));
+                }
+
+                return true;
+            }
+            catch (Exception e)
+                when (e is NotSupportedException || e is InvalidOperationException || e is ArgumentException)
+            {
+                GeometryHelperLog.Warn("DxfFile: an associative array was not scaled: " + e.Message);
+                return false;
+            }
         }
 
         // Whether two transformations turn, mirror and scale alike, wherever they move to.
@@ -163,7 +189,7 @@ namespace GeometryHelper.Dxf
                 {
                     plan.Body = item;
                 }
-                else if (item.Type == "ACDBASSOCDEPENDENCY")
+                else if (item.Type == "ACDBASSOCDEPENDENCY" || item.Type == "ACDBASSOCGEOMDEPENDENCY")
                 {
                     string on = DependedOn(item);
 
@@ -193,22 +219,25 @@ namespace GeometryHelper.Dxf
                 return null;
             }
 
-            GeoTransform3 now = insert.BlockTransform;
-            GeoTransform3 scaling = GeoTransform3.Scaling(scale);
-            GeoTransform3 before = transform.Inverse(Tolerance.Default) * now;
+            plan.Before = transform.Inverse(Tolerance.Default) * insert.BlockTransform;
             plan.Tied = plan.Path != null && moved.Contains(plan.Path.Handle);
 
             // A path array and its path moved or scaled without a turn: the INSERT stays, the items take the change.
-            bool stays = plan.Tied && SameLinear(transform, scaling);
-            plan.Placed = stays ? before : now * GeoTransform3.Scaling(1.0 / scale);
-            plan.Within = stays ? before.Inverse(Tolerance.Default) * transform * before : scaling;
+            Place(plan, transform, scale, plan.Tied && SameLinear(transform, GeoTransform3.Scaling(scale)));
+            return plan;
+        }
+
+        private static void Place(ArrayPlan plan, GeoTransform3 transform, double scale, bool stays)
+        {
+            GeoTransform3 scaling = GeoTransform3.Scaling(scale);
+            plan.Stays = stays;
+            plan.Placed = stays ? plan.Before : transform * plan.Before * GeoTransform3.Scaling(1.0 / scale);
+            plan.Within = stays ? plan.Before.Inverse(Tolerance.Default) * transform * plan.Before : scaling;
             plan.Edge =
                 plan.Tied ? transform
                 : plan.Path != null ? plan.Placed.Inverse(Tolerance.Default) * transform
                 : scaling;
-            plan.ChangesBlocks =
-                Math.Abs(scale - 1.0) > Tolerance.Default.EqualVector || !plan.Within.IsIdentity(Tolerance.Default);
-            return plan;
+            plan.ChangesBlocks = stays || IsScaled(scale);
         }
 
         // The arrays whose blocks another INSERT draws too: theirs cannot be changed in place. One walk of every block.
@@ -279,10 +308,9 @@ namespace GeometryHelper.Dxf
         private void Apply(ArrayPlan plan, double scale)
         {
             GeoTransform3 scaling = GeoTransform3.Scaling(scale);
-            bool scaled = Math.Abs(scale - 1.0) > Tolerance.Default.EqualVector;
+            bool scaled = IsScaled(scale);
             GeoTransform3 unscaling = GeoTransform3.Scaling(1.0 / scale);
 
-            // The source objects first: one that cannot be transformed leaves the records as they are.
             if (scaled)
             {
                 foreach (DxfEntity entity in plan.Source.ToList())
@@ -293,13 +321,22 @@ namespace GeometryHelper.Dxf
 
             if (plan.ChangesBlocks)
             {
+                Dictionary<string, GeoVector3> shifts = OwnShifts(plan.Body);
+
                 foreach (DxfBlockReference item in plan.Insert.BlockTableRecord.OfType<DxfBlockReference>().ToList())
                 {
-                    item.BlockTransform = plan.Within * item.BlockTransform * unscaling;
+                    GeoTransform3 placed = plan.Within * item.BlockTransform * unscaling;
+
+                    if (scaled && shifts.TryGetValue(item.Handle, out GeoVector3 shift))
+                    {
+                        placed = GeoTransform3.Translation(shift * (1.0 - scale)) * placed;
+                    }
+
+                    item.BlockTransform = placed;
                 }
             }
 
-            if (!plan.Insert.BlockTransform.IsEqualTo(plan.Placed, Tolerance.Default))
+            if (!plan.Insert.BlockTransform.IsEqualTo(plan.Placed, new Tolerance(1E-9, 1E-12)))
             {
                 plan.Insert.BlockTransform = plan.Placed;
             }
@@ -329,7 +366,7 @@ namespace GeometryHelper.Dxf
 
             if (scaled)
             {
-                ScaleValues(holder, parameters == "AcDbAssocArrayPolarParameters", scale);
+                ScaleValues(holder, scale);
             }
 
             bool reversed = false;
@@ -351,14 +388,9 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            bool turned =
-                plan.Tied
-                && !plan.Placed.IsIdentity(Tolerance.Default)
-                && !SameLinear(plan.Placed, GeoTransform3.Identity);
-
             if (parameters == "AcDbAssocArrayPathParameters")
             {
-                SetPathDirection(holder, plan, reversed, turned);
+                SetPathDirection(holder, plan, reversed);
             }
 
             if (plan.PathDependency != null && !plan.Tied)
@@ -366,6 +398,35 @@ namespace GeometryHelper.Dxf
                 SetReactor(plan.Path.Item, HandleOfObject(plan.PathDependency), false);
                 DropDependency(plan.Action, plan.PathDependency);
             }
+        }
+
+        // How far each item moved by itself stands from its place, by the handle of its INSERT.
+        private Dictionary<string, GeoVector3> OwnShifts(DxfItem body)
+        {
+            var shifts = new Dictionary<string, GeoVector3>(StringComparer.OrdinalIgnoreCase);
+            List<KeyValuePair<int, string>> groups = Pairs(TailOf(body, 0));
+
+            for (int i = 0; i + 5 < groups.Count; i++)
+            {
+                if (groups[i].Key != 100 || groups[i].Value.Trim() != "AcDbAssocArrayItem")
+                {
+                    continue;
+                }
+
+                int.TryParse(groups[i + 5].Value.Trim(), out int flags);
+                int at = i + 6 + ((flags & 4) != 0 ? 16 : 3);
+
+                if ((flags & 2) != 0 && at + 16 < groups.Count)
+                {
+                    shifts[groups[at + 16].Value.Trim()] = new GeoVector3(
+                        NumberAt(groups, at + 3),
+                        NumberAt(groups, at + 7),
+                        NumberAt(groups, at + 11)
+                    );
+                }
+            }
+
+            return shifts;
         }
 
         // The places of the items and, for the body of the array itself, the transformation of the INSERT that ends it.
@@ -380,7 +441,6 @@ namespace GeometryHelper.Dxf
                 return;
             }
 
-            GeoTransform3 scaling = GeoTransform3.Scaling(scale);
             GeoTransform3 unscaling = GeoTransform3.Scaling(1.0 / scale);
             int end = start;
 
@@ -406,10 +466,9 @@ namespace GeometryHelper.Dxf
                     at += 3;
                 }
 
-                // An item moved by itself: by how much, in the array's own coordinates.
+                // An item moved by itself: by how much, which AutoCAD 2021 keeps, scaled as the array is.
                 if ((flags & 2) != 0)
                 {
-                    SetMatrix(groups, at, m => scaling * m * unscaling);
                     at += 16;
                 }
 
@@ -429,34 +488,65 @@ namespace GeometryHelper.Dxf
             ReplaceTail(body, 0, groups);
         }
 
-        // Scales the values that are distances: each value is its name (1), its kind and unit (90) and the number.
-        private void ScaleValues(DxfItem holder, bool polar, double scale)
+        // Scales the values that are distances. Each value is its name (1), its kind (90: 0 a number, 1 a distance, 2 an angle),
+        // its unit (90), the number, whole (90) or real (40), and the dependency it is read by (330), 0 for none. A distance an
+        // expression gave is one no more, as AutoCAD 2021 leaves it: "2*6" scaled by 2 is 24, and the expression empty.
+        private void ScaleValues(DxfItem holder, double scale)
         {
             List<KeyValuePair<int, string>> groups = Pairs(TailOf(holder, 0));
 
-            for (int i = 0; i + 3 < groups.Count; i++)
+            for (int i = 0; i + 4 < groups.Count; i++)
             {
                 if (
                     groups[i].Key == 1
-                    && groups[i + 3].Key == 40
-                    && IsLength(groups[i].Value.Trim(), polar)
+                    && groups[i + 1].Key == 90
+                    && groups[i + 1].Value.Trim() == "1"
+                    && groups[i + 2].Key == 90
+                    && (groups[i + 3].Key == 40 || groups[i + 3].Key == 90)
+                    && groups[i + 4].Key == 330
                     && Numbers.TryRead(groups[i + 3].Value, out double value)
                 )
                 {
-                    SetNumber(groups, i + 3, value * scale);
+                    groups[i + 3] = new KeyValuePair<int, string>(40, Numbers.Exact(value * scale));
+
+                    if (
+                        ObjectItem(groups[i + 4].Value.Trim()) is DxfItem read
+                        && VariableOf(this, DependedOn(read)) is CopiedVariable variable
+                    )
+                    {
+                        FixValue(variable, value * scale);
+                    }
                 }
             }
 
             ReplaceTail(holder, 0, groups);
         }
 
-        // The values of an array that are distances. The spacing of the items of a polar array is an angle.
-        private static bool IsLength(string name, bool polar) =>
-            name == "RowSpacing"
-            || name == "LevelSpacing"
-            || name == "RowElevation"
-            || name == "Radius"
-            || (name == "ItemSpacing" && !polar);
+        // Gives a variable a value in place of its expression, and lets go of what the expression read.
+        private void FixValue(CopiedVariable variable, double value)
+        {
+            foreach (string read in variable.Reads)
+            {
+                if (ObjectItem(read) is DxfItem dependency)
+                {
+                    Unchain(dependency);
+                    RemoveRecord(dependency);
+                }
+            }
+
+            SetVariable(variable.Item, variable.Name, string.Empty, _ => true);
+            List<DxfTypedValue> tail = TailOf(variable.Item, 0);
+            List<KeyValuePair<int, string>> groups = Pairs(tail);
+
+            // Past the version: the name, the expression, the evaluator and a description, then the value.
+            int at = After(tail, "AcDbAssocVariable") + 5;
+
+            if (at < groups.Count && (groups[at].Key == 40 || groups[at].Key == 90))
+            {
+                groups[at] = new KeyValuePair<int, string>(40, Numbers.Exact(value));
+                ReplaceTail(variable.Item, 0, groups);
+            }
+        }
 
         // Sets a number of a list, its text kept where the number is the one it holds.
         private static void SetNumber(List<KeyValuePair<int, string>> groups, int at, double value)
@@ -551,16 +641,27 @@ namespace GeometryHelper.Dxf
                 : path is DxfEllipse ellipse ? ellipse.Normal
                 : (GeoVector3?)null;
             bool reversed = false;
-            TransformCurve(groups, ref next, by, normal, ref reversed, 0);
+            TransformCurve(groups, ref next, by, normal, KnotScale(path, by), ref reversed, 0);
             ReplaceTail(parameter, 0, groups);
             return reversed;
         }
+
+        // What the knots of the curve of a path scaled with its array are scaled by. AutoCAD 2021 fits a spline whose points
+        // stand in a DXF (11) again as it opens it, its knots the lengths of the chords, and takes an array off its path where
+        // the array holds others: its own do, as SCALE keeps the knots.
+        private double KnotScale(DxfEntity path, GeoTransform3 by) =>
+            path is DxfSpline spline
+            && ValueOf(spline.Item, 11) != null
+            && spline.FitData.KnotParam == DxfKnotParameterizationEnum.Chord
+                ? by.Transform(new GeoVector3(1, 0, 0)).Length
+                : 1.0;
 
         private static void TransformCurve(
             List<KeyValuePair<int, string>> groups,
             ref int at,
             GeoTransform3 by,
             GeoVector3? path,
+            double knots,
             ref bool reversed,
             int depth
         )
@@ -583,7 +684,7 @@ namespace GeometryHelper.Dxf
 
                 for (int i = 0; i < count && at < groups.Count; i++)
                 {
-                    TransformCurve(groups, ref at, by, null, ref reversed, depth + 1);
+                    TransformCurve(groups, ref at, by, null, knots, ref reversed, depth + 1);
                 }
             }
             else if ((kind == 21 || kind == 22 || kind == 23) && at + 6 <= groups.Count)
@@ -605,8 +706,10 @@ namespace GeometryHelper.Dxf
                 double turn = 2.0 * Math.PI;
 
                 // AutoCAD 2021 keeps the direction the angles are measured from while it stays in the plane of the arc, and
-                // turns the angles; an arc turned out of that plane takes the direction with it.
-                if (Math.Abs(from.DotProduct(normal)) <= Tolerance.Default.EqualVector)
+                // turns the angles; an arc turned out of that plane, and a whole circle, take the direction with them.
+                bool whole = Math.Abs(end - start - turn) <= Tolerance.Default.EqualVector;
+
+                if (!whole && Math.Abs(from.DotProduct(normal)) <= Tolerance.Default.EqualVector)
                 {
                     double by0 = Math.Atan2(from.CrossProduct(turned).DotProduct(normal), from.DotProduct(turned));
 
@@ -626,9 +729,10 @@ namespace GeometryHelper.Dxf
                 if (path is GeoVector3 own && normal.DotProduct(own) < 0.0)
                 {
                     normal = normal * -1.0;
-                    double was = start;
+                    double sweep = end - start;
                     start = turn - end;
-                    end = turn - was;
+                    start += start < -Tolerance.Default.EqualVector ? turn : 0.0;
+                    end = start + sweep;
                     reversed = true;
                 }
 
@@ -668,8 +772,13 @@ namespace GeometryHelper.Dxf
             else if (kind == 42)
             {
                 // A spline: two flags, the degree and the knot tolerance, then knots, weights and control points, each with
-                // its count and the two numbers of the room made for it. The knots are kept, as AutoCAD 2021 keeps them.
+                // its count and the two numbers of the room made for it.
                 at += 4;
+
+                for (int i = 0; i < (int)NumberAt(groups, at) && at + 3 + i < groups.Count; i++)
+                {
+                    SetNumber(groups, at + 3 + i, NumberAt(groups, at + 3 + i) * knots);
+                }
 
                 for (int list = 0; list < 2 && at + 3 <= groups.Count; list++)
                 {
@@ -693,13 +802,14 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        // PathDirection of a path array: bit 1 the way along the curve, bit 2 that the INSERT is turned or mirrored with the
-        // path it is tied to. AutoCAD 2021 writes it where it is not 1, and where a path is let go.
-        private void SetPathDirection(DxfItem holder, ArrayPlan plan, bool reversed, bool turned)
+        // PathDirection of a path array: bit 1 the way along the curve, bit 2 that the INSERT is turned, mirrored or moved with
+        // the path it is tied to. AutoCAD 2021 writes it where it is not 1, and where a path is let go.
+        private void SetPathDirection(DxfItem holder, ArrayPlan plan, bool reversed)
         {
             List<KeyValuePair<int, string>> groups = Pairs(TailOf(holder, 0));
             int name = groups.FindIndex(g => g.Key == 1 && g.Value.Trim() == "PathDirection");
             int was = name < 0 || name + 3 >= groups.Count ? 1 : (int)NumberAt(groups, name + 3);
+            bool turned = plan.Tied && (plan.Stays ? (was & 2) != 0 : !plan.Placed.IsIdentity(Tolerance.Default));
             int now = ((was & 1) ^ (reversed ? 1 : 0)) | (turned ? 2 : 0);
 
             if (name >= 0)
