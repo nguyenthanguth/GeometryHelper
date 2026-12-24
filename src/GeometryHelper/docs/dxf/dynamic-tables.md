@@ -279,8 +279,9 @@ what it is put on, to list and highlight: two points, the circle of a radius, th
 parameter's name, description, value or expression, value set and grips; a new value moves the block's own geometry, and
 a name changed is changed in the expressions that read it. `RemoveConstraintParameter` and `RemoveGeometricConstraint`
 take them out; an expression that read the parameter is emptied and keeps the value it had, as AutoCAD 2021 leaves it.
-An angular parameter is given no value set here, and its expression is in degrees, as the parameters manager's. A value set
-AutoCAD wrote on one is kept to: a list, a range, and steps, which count from the block's own angle. `Vertex` of a
+An angular parameter's expression is in degrees, as the parameters manager's, and its value set in radians: a list, a
+range, or steps, which count from the block's own angle, each angle from 0 up to a turn. AutoCAD 2021 reads them as it reads
+its own: with the list 30, 45, 90 and 200 degrees on a parameter, 1 radian set on an INSERT gives 45 degrees. `Vertex` of a
 [`DxfBlockConstraintParameter`](xref:GeometryHelper.Dxf.DxfBlockConstraintParameter) is the point its angle is at.
 
 A user parameter is a variable of the parameters manager, shown on every INSERT as the property of its name:
@@ -305,6 +306,30 @@ A block properties table takes a constraint parameter (`DxfBlockPropertiesTableC
 parameter (`DxfBlockLookupInput.Distance`). A row set on an INSERT solves the constraints at its values, as AutoCAD 2021
 did once its network was evaluated. An angular parameter is a column of either by the same members, its cells in radians,
 but one with a value set is refused. A lookup table takes no user parameter: AutoCAD 2021 showed no label for one.
+
+## Editing a block with constraints, and converting dimensions
+
+After an edit of the block's geometry or constraints, `SolveConstraints` solves them again and places the parameters on
+what they are on. The parameters hold their values: a side stretched against a Width of 100 is put back to 100, and a
+shape moved as a whole stays where it was put. `SetDimensionalConstraint` changes a dimensional constraint's name,
+description or expression beside them, keeping its first point where nothing else holds the geometry, as AutoCAD 2021's
+`-PARAMETERS` keeps it: a distance of 100 picked from (0, 0) set to 150 moves the right side, one picked from (100, 0) the
+left. An angle of two lines turns the second about where they cross: (60, 30) picked second, level first line,
+and 90 stands it up at (0, 67.082). Where the second line is held level, upright or fixed and the first is not, the
+first turns. `RemoveDimensionalConstraint` takes a constraint out with its dimension and leaves the geometry.
+
+`ConvertDimensionalConstraint` makes a dimensional constraint a constraint parameter, as `BCPARAMETER`'s Convert does:
+the name, the expression and the description are kept and the dimension goes. A distance between two points becomes a
+horizontal, vertical or aligned parameter, a radius a radial one, a diameter a diametric one, and an angle of two lines or
+of three points an angular one. A distance from a point to a line, or between two lines, is refused by name.
+
+```csharp
+{
+    DxfBlockConstraintParameter width = block.ConvertDimensionalConstraint("d1", grips: 2);
+    block.SetDimensionalConstraint("d2", "d2", "", "d1/2");
+    block.SolveConstraints();
+}
+```
 
 ## Rows, states and matching
 

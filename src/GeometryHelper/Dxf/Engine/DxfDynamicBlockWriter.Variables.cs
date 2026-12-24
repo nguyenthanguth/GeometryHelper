@@ -94,7 +94,7 @@ namespace GeometryHelper.Dxf
                 start,
                 end,
                 offset,
-                angular ? null : DxfBlockAuthoring.ValueSetOf(own, 96, 141, 175, false),
+                DxfBlockAuthoring.ValueSetOf(own, 96, 141, 175, false),
                 two.FindAll(g => g.TypeCode == 91).Take(2).Count(g => g.Value?.Trim() != "0"),
                 variable?.Shown ?? string.Empty,
                 sheet.References(item).AsReadOnly(),
@@ -234,11 +234,6 @@ namespace GeometryHelper.Dxf
             DxfItem item = Held(block, parameter);
 
             bool angular = parameter.Type == DxfConstraintParameterType.Angular;
-            Guard.Argument(
-                !angular || valueSet == null,
-                nameof(valueSet),
-                "The library writes no value set of an angle."
-            );
             DxfConstraintSheet sheet = DxfConstraintSheet.Of(block);
             List<DxfConstraintSheet.Variable> variables = sheet.ReadVariables();
             DxfItem driven = sheet.VariableOf(item);
@@ -274,10 +269,15 @@ namespace GeometryHelper.Dxf
             file.SetValueAt(item, groups.FindIndex(labelled, g => g.TypeCode == 305), target.Name);
             file.SetValueAt(item, groups.FindIndex(labelled, g => g.TypeCode == 306), description);
 
-            // The set of an angle stays as AutoCAD made it.
-            if (!angular)
+            // An angle of no set stays as it was made; one whose set is taken off is written as AutoCAD 2021 writes an angle
+            // of none, from nought to a whole turn.
+            if (!angular || valueSet != null)
             {
                 SetValues(file, item, labelled, valueSet);
+            }
+            else if (parameter.ValueSet != null)
+            {
+                SetValues(file, item, labelled, null, "3", 2.0 * Math.PI);
             }
 
             if (grips != parameter.Grips)
@@ -288,7 +288,14 @@ namespace GeometryHelper.Dxf
             return Describe(block, DxfConstraintSheet.Of(block), parameter.Node, item);
         }
 
-        private static void SetValues(DxfFile file, DxfItem item, int labelled, DxfBlockParameterValueSet set)
+        private static void SetValues(
+            DxfFile file,
+            DxfItem item,
+            int labelled,
+            DxfBlockParameterValueSet set,
+            string none = "1",
+            double most = 0.0
+        )
         {
             List<DxfTypedValue> groups = file.TailOf(item, 0);
             int from = groups.FindIndex(labelled, g => g.TypeCode == 96);
@@ -298,13 +305,13 @@ namespace GeometryHelper.Dxf
             written.Add(
                 Pair2(
                     96,
-                    set == null ? "1"
+                    set == null ? none
                         : set.IsList ? "8"
                         : "7"
                 )
             );
             written.Add(Pair2(141, Real(set?.Minimum ?? 0.0)));
-            written.Add(Pair2(142, Real(set?.Maximum ?? 0.0)));
+            written.Add(Pair2(142, Real(set?.Maximum ?? most)));
             written.Add(Pair2(143, Real(set?.Increment ?? 0.0)));
             written.Add(Pair2(175, Int(set?.Values.Count ?? 0)));
 
@@ -475,7 +482,8 @@ namespace GeometryHelper.Dxf
             DxfConstraintSheet.Variable target,
             string was,
             int node,
-            DxfBlockParameterValueSet valueSet
+            DxfBlockParameterValueSet valueSet,
+            bool keepFirstPoints = false
         )
         {
             List<DxfConstraintSheet.Variable> before = sheet.ReadVariables();
@@ -487,6 +495,16 @@ namespace GeometryHelper.Dxf
             List<KeyValuePair<int, DxfItem>> parameters = Graph
                 .Items(block)
                 .FindAll(n => ConstraintType(n.Value) != null);
+
+            // A parameter's own base point, taken below, stands over the first point of its distance.
+            foreach (
+                KeyValuePair<string, GeoPoint3> first in keepFirstPoints && constraints != null
+                    ? constraints.FirstPoints()
+                    : new Dictionary<string, GeoPoint3>()
+            )
+            {
+                bases[first.Key] = first.Value;
+            }
 
             for (int i = 0; i < variables.Count; i++)
             {
@@ -546,21 +564,26 @@ namespace GeometryHelper.Dxf
                     1010
                 );
                 bases[dimension.Variable] = new GeoPoint3(at[0], at[1], at[2]);
+                bool turns = ConstraintType(parameter.Value) == DxfConstraintParameterType.Angular;
                 DxfBlockParameterValueSet set =
-                    ConstraintType(parameter.Value) == DxfConstraintParameterType.Angular ? null
-                    : parameter.Key == node ? valueSet
-                    : DxfBlockAuthoring.ValueSetOf(
-                        DxfDynamicProperties.Section(
-                            parameter.Value.Groups,
-                            DxfDynamicProperties.ConstraintSubclass(parameter.Value.Type)
-                        ),
-                        96,
-                        141,
-                        175,
-                        false
-                    );
+                    parameter.Key == node
+                        ? valueSet
+                        : DxfBlockAuthoring.ValueSetOf(
+                            DxfDynamicProperties.Section(
+                                parameter.Value.Groups,
+                                DxfDynamicProperties.ConstraintSubclass(parameter.Value.Type)
+                            ),
+                            96,
+                            141,
+                            175,
+                            false
+                        );
 
-                if (set != null && given.TryGetValue(dimension.Variable, out double value) && !set.Holds(value))
+                if (
+                    set != null
+                    && given.TryGetValue(dimension.Variable, out double value)
+                    && !(turns ? DxfBlockTableRecord.HoldsAngle(set, value * Math.PI / 180.0) : set.Holds(value))
+                )
                 {
                     throw new ArgumentException(
                         "The value set of "
