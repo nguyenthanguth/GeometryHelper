@@ -173,6 +173,15 @@ namespace GeometryHelper.Dwg
             {
                 TakeStyles(content, kept, OwnStyleIdsOf(style));
                 TakeOwnLines(content, flags, own);
+
+                // The flow turned since the content was kept, as a mirroring turns it, is the groups' own.
+                KeyValuePair<int, string> flow = own.FindLast(group => group.Key == 70);
+
+                if (flow.Key == 70 && RunsUp(content) != (DwgRecord.Int(flow.Value) != 0))
+                {
+                    content.Style.Merge &= ~0x10000;
+                    TableOverride(content, null, 2, flow.Value);
+                }
             }
             else
             {
@@ -980,14 +989,15 @@ namespace GeometryHelper.Dwg
         }
 
         /// <summary>
-        /// Whether a content shows a table as its groups have it: its rows and columns and their sizes, its merged cells and
-        /// the words, number, field, block and own look (turn and block's scale included) of each cell, and its lines. A drawing
+        /// Whether a content shows a table as its groups have it: the way its rows run, its rows and columns and their sizes, its merged cells
+        /// and the words, number, field, block and own look (turn and block's scale included) of each cell, and its lines. A drawing
         /// changed and saved as a DXF is read again with no table marked as changed, its content as it was before the change.
         /// </summary>
         private static bool Shows(DwgTableContent kept, DwgTableContent table, Dictionary<int, DwgCellStyle> styles)
         {
             if (
-                kept.Rows.Count != table.Rows.Count
+                RunsUp(kept) != RunsUp(table)
+                || kept.Rows.Count != table.Rows.Count
                 || kept.Columns.Count != table.Columns.Count
                 || !SameSizes(kept.Rows, table.Rows)
                 || !SameSizes(kept.Columns, table.Columns)
@@ -1017,6 +1027,10 @@ namespace GeometryHelper.Dwg
 
             return SameLines(kept, table, styles);
         }
+
+        /// <summary>Whether a content runs its rows from bottom to top, as MIRROR over a horizontal line leaves a table.</summary>
+        private static bool RunsUp(DwgTableContent content) =>
+            (content.Style.Overrides & 0x10000) != 0 && (content.Style.Merge & 0x10000) != 0;
 
         /// <summary>
         /// The table's own lines of the rows of a kind (<see cref="TableOverrides"/>) over those of the kept rows, which were

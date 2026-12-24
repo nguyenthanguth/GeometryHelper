@@ -830,6 +830,70 @@ namespace GeometryHelper.UnitTest.Dwg
             Assert.Equal(DxfLineWeight.ByBlock, read.GetGridLineWeight(3, 1, DxfGridLineType.HorizontalTop));
         }
 
+        /// <summary>A table read from a DWG made of one whose data rows are red: each cell of them holds the lines of its row.</summary>
+        private static DxfTable WithLinesOnItsCells(Action<DxfTable> own)
+        {
+            DxfDatabase made = Drawing();
+            DxfTable table = Table(made);
+            table.SetGridColor(Aci(1), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+            own(table);
+            return Single(RereadDatabase(made, "AC1032"));
+        }
+
+        [Fact]
+        public void TheLinesOfTheRowsOfAKind_ChangedInATableReadFromADwg_AreChangedOnItsCells()
+        {
+            DxfTable table = WithLinesOnItsCells(t => t.SetGridColor(3, 1, DxfGridLineType.HorizontalBottom, Aci(3)));
+            Assert.Equal((short?)1, table.GetGridColor(2, 1, DxfGridLineType.HorizontalTop)?.ColorIndex);
+
+            table.SetGridColor(Aci(5), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+            table.SetGridLineWeight(DxfLineWeight.LineWeight050, DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+
+            Assert.Equal((short?)5, table.GetGridColor(2, 1, DxfGridLineType.HorizontalTop)?.ColorIndex);
+            Assert.Equal(DxfLineWeight.LineWeight050, table.GetGridLineWeight(2, 1, DxfGridLineType.HorizontalTop));
+
+            // The cell's own green line stays.
+            Assert.Equal((short?)3, table.GetGridColor(3, 1, DxfGridLineType.HorizontalBottom)?.ColorIndex);
+        }
+
+        [Fact]
+        public void ALineASetterOfOneCellGave_StaysWhenTheRowsAreSetThoughItHadTheirValue()
+        {
+            // AutoCAD 2021: rows blue, the bottom of one cell set blue, the rows set yellow: that bottom stays blue.
+            DxfDatabase db = Drawing();
+            DxfTable table = Table(db);
+            table.SetGridColor(Aci(5), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+            table.SetGridColor(3, 1, DxfGridLineType.HorizontalBottom, Aci(5));
+
+            table.SetGridColor(Aci(2), DxfGridLineType.AllGridLines, DxfRowType.DataRow);
+
+            Assert.Equal((short?)5, table.GetGridColor(3, 1, DxfGridLineType.HorizontalBottom)?.ColorIndex);
+        }
+
+        [Theory]
+        [InlineData("AC1015", "made")]
+        [InlineData("AC1021", "made")]
+        [InlineData("AC1032", "made")]
+        [InlineData("AC1032", "saved")]
+        [InlineData("AC1021", "saved")]
+        [InlineData("AC1032", "read")]
+        [InlineData("AC1021", "read")]
+        public void ATableTurnedToRunFromBottomToTop_StillDoesInADwg(string version, string how)
+        {
+            // MIRROR over a horizontal line turns the flow of a table over, in a table made here, one read from a DXF or a DWG.
+            DxfDatabase db = Drawing();
+            Table(db);
+            db =
+                how == "saved" ? Saved(db)
+                : how == "read" ? RereadDatabase(Saved(db), version)
+                : db;
+            DxfTable table = Single(db);
+            table.TransformBy(GeoTransform3.Mirror(new GeoPlane3(new GeoPoint3(0, 0, 0), GeoVector3.YAxis)));
+            Assert.Equal(DxfFlowDirection.BottomToTop, table.FlowDirection);
+
+            Assert.Equal(DxfFlowDirection.BottomToTop, Reread(db, version).FlowDirection);
+        }
+
         [Fact]
         public void ALineSetBackOverItsTableStylesIsKeptInATableWithNoContent()
         {

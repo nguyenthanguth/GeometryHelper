@@ -6,6 +6,12 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**CHANGED.** `DxfTable.Explode()` gives the parts as AutoCAD 2021's EXPLODE does: each on the table's layer (the hidden lines were on Defpoints), and a colour, linetype, lineweight or transparency by block the table's own (they stayed by block). A save as R12 writes the parts of a table so too.
+
+**FIXED.** A table mirrored to run from bottom to top and saved as a DWG of R2010 or later from a drawing that keeps the table's content runs from the bottom there: it opened running from the top.
+
+**CHANGED.** `DxfTable.SetGridColor(color, borders, rows)` and the lineweight and showing setters beside it change the cells too, as AutoCAD 2021's own do: on a table read from a DWG, or from a DXF of AutoCAD's, an edge of a cell that has the line of its rows is given the new one, and a line a cell has of its own stays. Of 24 tables changed one way each, saved as a DWG of R2010 or later, none draws otherwise in AutoCAD 2021 than after its own change (4 before).
+
 **FIXED.** A line of a table set in a way a DWG did not show, through a DXF or not: the lines of the rows of a kind (`SetGridColor(color, borders, rows)` and the lineweight and showing setters beside it) on a table that keeps its content, and a cell's line set back to BYBLOCK, lineweight -2 or drawn over a row's or a table style's that is not, a line of a covered cell of a merge, and a line its two cells give differently.
 
 **FIXED.** A HATCH with a loop flagged `NotClosed` (a loose line beside its closed loops) explodes and fills as AutoCAD 2021 draws it: a pattern line with an odd count of crossings leaves the middle one out (it was cut as if the last one were not there), and a solid fill passes the open loops over, so loose lines alone fill nothing. An open polyline is not closed by a last segment, a pattern line through the end of a loose line or along one crosses it as AutoCAD counts it, and beside an open loop the outer style and the one ignoring islands fill the loops they take by their flags. A title block of 400 by 200 with three loose lines in it, hatched ANSI31 with its lines 5 apart, has 13 104.2 of lines, as in AutoCAD (it had 9 359.8). A HATCH with no loop flagged open is drawn as before.
