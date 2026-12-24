@@ -347,8 +347,61 @@ namespace GeometryHelper.UnitTest.Dxf
             }
         }
 
+        // The constraint group an entity is tied to.
+        private static DxfItem GroupOf(DxfDatabase db, DxfEntity entity) =>
+            db.File.ObjectItem(db.File.OwnerOf(db.File.ObjectItem(entity.GetPersistentReactorIds().Last())));
+
         private static List<string> Lines(DxfDatabase db) =>
             db.ModelSpace.ToList().OfType<DxfLine>().Select(l => l.Handle).ToList();
+
+        // The drawing with d1 worked from d2, of the value given, instead of d2 from d1.
+        private static Fixture Reading(string expression, string value)
+        {
+            Fixture f = Drawing();
+            DxfFile file = f.Db.File;
+            var network = (DxfDBDictionary)f.Db.ModelSpace.ExtensionDictionary.GetAt("ACAD_ASSOCNETWORK");
+            List<DxfItem> variables = file.TailOf(network.GetAt("ACAD_ASSOCNETWORK").Item, 0)
+                .Where(g => g.TypeCode == 360 && g.Value.Trim() != "0")
+                .Select(g => file.ObjectItem(g.Value.Trim()))
+                .Where(o => o.Type == "ACDBASSOCVARIABLE")
+                .ToList();
+            List<List<KeyValuePair<int, string>>> tails = variables
+                .Select(v => file.TailOf(v, 0).Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value)).ToList())
+                .ToList();
+            int reads = tails[1].FindLastIndex(g => g.Key == 360);
+            string dependency = tails[1][reads].Value;
+            tails[0].RemoveAt(tails[0].Count - 1);
+            tails[0].AddRange(tails[1].Skip(reads - 1));
+            tails[1].RemoveRange(reads - 1, 2);
+
+            void Set(int of, string text, string number)
+            {
+                int at = tails[of].FindIndex(g => g.Key == 1) + 1;
+                tails[of][at] = new KeyValuePair<int, string>(1, text);
+                at = tails[of].FindIndex(at, g => g.Key == 40);
+                tails[of][at] = new KeyValuePair<int, string>(40, number);
+            }
+
+            Set(0, expression, "50");
+            Set(1, value, value);
+            file.ReplaceTail(variables[0], 0, tails[0]);
+            file.ReplaceTail(variables[1], 0, tails[1]);
+            DxfItem read = file.ObjectItem(dependency.Trim());
+            Body(
+                f.Db,
+                read,
+                file.TailOf(read, 0)
+                    .SkipWhile(g => g.TypeCode != 100)
+                    .Select(g => new KeyValuePair<int, string>(
+                        g.TypeCode,
+                        DxfDatabase.SameHandle(g.Value, HandleOf(variables[0])) ? HandleOf(variables[1]) : g.Value
+                    ))
+                    .ToList()
+            );
+            f.Length.DimensionText = "d1=" + expression;
+            f.Half.DimensionText = "d2=" + value;
+            return f;
+        }
 
         private static List<string> Texts(DxfDatabase db) =>
             db.ModelSpace.ToList().OfType<DxfDimension>().Select(d => d.DimensionText).ToList();
@@ -360,7 +413,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Fixture f = Drawing();
             var to = new DxfDatabase("AC1032");
 
-            f.Db.WblockCloneObjects(f.Db.ModelSpace.ToList(), to.ModelSpace);
+            f.Db.CloneWithConstraints(f.Db.ModelSpace.ToList(), to.ModelSpace, null, out _);
             DxfDatabase read = Reopened(to, dwg, version);
             Held held = Read(read, read.ModelSpace);
 
@@ -376,7 +429,12 @@ namespace GeometryHelper.UnitTest.Dxf
             Fixture f = Drawing();
             var to = new DxfDatabase("AC1032");
 
-            IReadOnlyList<DxfEntity> made = f.Db.WblockCloneObjects(new DxfEntity[] { f.First }, to.ModelSpace);
+            IReadOnlyList<DxfEntity> made = f.Db.CloneWithConstraints(
+                new DxfEntity[] { f.First },
+                to.ModelSpace,
+                null,
+                out _
+            );
             Held held = Read(to, to.ModelSpace);
 
             Assert.Single(made);
@@ -392,7 +450,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Fixture f = Drawing();
             var to = new DxfDatabase("AC1032");
 
-            f.Db.WblockCloneObjects(new DxfEntity[] { f.Second }, to.ModelSpace);
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.Second }, to.ModelSpace, null, out _);
 
             Assert.Empty(Read(to, to.ModelSpace).Geometry);
             Assert.Empty(Texts(to));
@@ -404,7 +462,7 @@ namespace GeometryHelper.UnitTest.Dxf
             Fixture f = Drawing();
             var to = new DxfDatabase("AC1032");
 
-            f.Db.WblockCloneObjects(new DxfEntity[] { f.Length }, to.ModelSpace);
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.Length }, to.ModelSpace, null, out _);
 
             Assert.Empty(to.ModelSpace.ToList());
         }
@@ -415,7 +473,7 @@ namespace GeometryHelper.UnitTest.Dxf
         {
             Fixture f = Drawing();
 
-            f.Db.WblockCloneObjects(f.Db.ModelSpace.ToList(), f.Db.ModelSpace);
+            f.Db.CloneWithConstraints(f.Db.ModelSpace.ToList(), f.Db.ModelSpace, null, out _);
             DxfDatabase read = Reopened(f.Db, dwg, version);
             Held held = Read(read, read.ModelSpace);
 
@@ -465,7 +523,7 @@ namespace GeometryHelper.UnitTest.Dxf
                 .Actions.Select(a => a.Value)
                 .ToList();
 
-            f.Db.WblockCloneObjects(f.Db.ModelSpace.ToList(), to.ModelSpace);
+            f.Db.CloneWithConstraints(f.Db.ModelSpace.ToList(), to.ModelSpace, null, out _);
             byte[] dwg = DwgWriter.ToDwg(to, "AC1032", out IDictionary<string, int> leftOut);
             DxfDatabase back = DwgReader.Open(new MemoryStream(dwg));
 
@@ -484,6 +542,203 @@ namespace GeometryHelper.UnitTest.Dxf
                     .Select(a => back.File.RawObjects.Single(o => o.Handle == a.Value).Name)
             );
             Assert.True(network.LastIndex >= surfaces.Count + 3);
+        }
+
+        [Fact]
+        public void CopyingByWblockCloneObjects_LeavesTheConstraints_AndAddsNothingUntold()
+        {
+            Fixture f = Drawing();
+            var to = new DxfDatabase("AC1032");
+
+            f.Db.WblockCloneObjects(new DxfEntity[] { f.First, f.Second }, to.ModelSpace);
+            IReadOnlyList<DxfEntity> dimension = f.Db.WblockCloneObjects(new DxfEntity[] { f.Length }, to.ModelSpace);
+            f.Db.WblockCloneObjects(new DxfEntity[] { f.First }, f.Db.ModelSpace);
+
+            Assert.Equal(new[] { "LINE", "LINE", "DIMENSION" }, to.ModelSpace.Select(e => e.DxfName));
+            Assert.NotNull(Assert.Single(dimension).Handle);
+            Assert.Empty(Read(to, to.ModelSpace).Geometry);
+            Assert.Equal(new[] { 15 }, Read(f.Db, f.Db.ModelSpace).Nodes);
+            Assert.Equal(2, Texts(f.Db).Count);
+        }
+
+        [Fact]
+        public void CopyingAnInsertByWblockCloneObjects_BringsTheConstraintsInItsBlock()
+        {
+            Fixture f = Drawing();
+            var parts = new DxfDatabase("AC1032");
+            var insert = new DxfBlockReference(new GeoPoint3(7, 0, 0), parts.Insert("PART", f.Db, true));
+            parts.ModelSpace.AppendEntity(insert);
+            var to = new DxfDatabase("AC1032");
+
+            parts.WblockCloneObjects(new DxfEntity[] { insert }, to.ModelSpace);
+
+            Assert.Equal(new[] { 15 }, Read(to, to.BlockTable["PART"]).Nodes);
+        }
+
+        [Fact]
+        public void CopyingToBeMoved_TellsWhatItBrought_AndPutsTheGroupWhereTheCopiesGo()
+        {
+            Fixture f = Drawing();
+            var to = new DxfDatabase("AC1032");
+            DxfBlockTableRecord block = to.Insert("PART", f.Db, true);
+            GeoTransform3 move = GeoTransform3.Translation(new GeoVector3(900, 400, 0));
+
+            IReadOnlyList<DxfEntity> made = to.CloneWithConstraints(
+                block.OfType<DxfLine>().ToList(),
+                to.ModelSpace,
+                move,
+                out IReadOnlyList<DxfEntity> brought
+            );
+
+            Assert.Equal(2, made.Count);
+            Assert.Equal(new[] { "d1=50.0000", "d2=d1/2" }, brought.Cast<DxfDimension>().Select(d => d.DimensionText));
+            Assert.Equal(4, to.ModelSpace.Count());
+            Assert.True(
+                Assert
+                    .Single(Read(to, to.ModelSpace).Origins)
+                    .IsEqualTo(new GeoPoint3(900, 400, 0), new Tolerance(1e-9, 1e-9))
+            );
+            // The block copied from stays as it was.
+            Assert.True(Assert.Single(Read(to, block).Origins).IsEqualTo(GeoPoint3.Origin, new Tolerance(1e-9, 1e-9)));
+        }
+
+        [Fact]
+        public void CopyingWithinTheDrawing_NamesADimensionShownByItsNameAlone()
+        {
+            Fixture f = Drawing();
+            f.Length.DimensionText = "d1";
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First }, f.Db.ModelSpace, null, out _);
+
+            Assert.Equal(new[] { "d1", "d2=d1/2", "d3" }, Texts(f.Db));
+        }
+
+        [Theory]
+        [InlineData("d2*2", "25", "d3=50", "d3:")]
+        [InlineData("sqrt(d2)*10+D2/1e2", "25", "d3=sqrt(25)*10+25/1e2", "d3:sqrt(25)*10+25/1e2")]
+        [InlineData("sqrt(4)-d2", "-3.5", "d3=sqrt(4)-(-3.5)", "d3:sqrt(4)-(-3.5)")]
+        public void CopyingWithoutTheVariableRead_WritesItsValueInItsPlace(
+            string expression,
+            string value,
+            string text,
+            string variable
+        )
+        {
+            Fixture f = Reading(expression, value);
+            DxfDatabase to = Drawing().Db;
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First }, to.ModelSpace, null, out _);
+
+            Assert.Equal(text, Texts(to).Last());
+            Assert.Contains(variable, Read(to, to.ModelSpace).Variables);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ADimensionCopiedUnderANewName_ShowsItInAPictureOfItsOwn(bool within)
+        {
+            Fixture f = Drawing();
+            f.Length.DimBlock.AppendEntity(
+                new DxfMText
+                {
+                    Location = new GeoPoint3(25, 110, 0),
+                    Contents = "\\A1;d1=50.0000",
+                    TextHeight = 2.5,
+                }
+            );
+            DxfDatabase to = within ? f.Db : Drawing().Db;
+
+            f.Db.CloneWithConstraints(new DxfEntity[] { f.First }, to.ModelSpace, null, out _);
+
+            Assert.Equal("\\A1;d1=50.0000", Assert.Single(f.Length.DimBlock.OfType<DxfMText>()).Contents);
+            DxfDimension copy = to.ModelSpace.OfType<DxfDimension>().Last();
+            Assert.Equal("d3=50.0000", copy.DimensionText);
+            Assert.Equal("\\A1;d3=50.0000", Assert.Single(copy.DimBlock.OfType<DxfMText>()).Contents);
+        }
+
+        [Theory]
+        [InlineData(2.0, 1.0)]
+        [InlineData(1.0, 2.0)]
+        public void InsertingScaledAlongOneAxis_LeavesTheConstraintDimensionsOut(double x, double y)
+        {
+            var to = new DxfDatabase("AC1032");
+
+            to.Insert(GeoTransform3.Scaling(x, y, 1.0), Drawing().Db, true);
+
+            Assert.Empty(Texts(to));
+            Assert.Equal(2, to.ModelSpace.Count());
+            Assert.Contains("Groups of 2D constraints left out of the copy: 1.", to.CopyWarnings);
+        }
+
+        [Fact]
+        public void InsertingAGroupThatCannotBeRead_KeepsItsDimensions_AndSaysSo()
+        {
+            Fixture f = Drawing();
+            DxfItem group = GroupOf(f.Db, f.First);
+            var groups = f
+                .Db.File.TailOf(group, 0)
+                .Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value))
+                .ToList();
+            groups.RemoveRange(groups.Count - 3, 3);
+            groups.RemoveAll(g => g.Key == 1 && g.Value == "AcParallelConstraint");
+            f.Db.File.ReplaceTail(group, 0, groups);
+            var to = new DxfDatabase("AC1032");
+
+            to.Insert(GeoTransform3.Identity, f.Db, true);
+
+            Assert.Equal(4, to.ModelSpace.Count());
+            Assert.Contains("Groups of 2D constraints left out of the copy: 1.", to.CopyWarnings);
+        }
+
+        [Fact]
+        public void TwoGroupsOfOnePlane_GoIntoTheGroupOfThatPlaneTogether()
+        {
+            Fixture f = Drawing();
+            f.Db.Insert(GeoTransform3.Translation(new GeoVector3(0, 0, 50)), Drawing().Db, true);
+            DxfItem second = GroupOf(f.Db, f.Db.ModelSpace.OfType<DxfLine>().Last());
+            var groups = f
+                .Db.File.TailOf(second, 0)
+                .Select(g => new KeyValuePair<int, string>(g.TypeCode, g.Value))
+                .ToList();
+            int z = groups.FindIndex(g => g.Key == 30);
+            Assert.Equal("50", groups[z].Value);
+            groups[z] = new KeyValuePair<int, string>(30, "0");
+            f.Db.File.ReplaceTail(second, 0, groups);
+            DxfDatabase to = Drawing().Db;
+
+            to.Insert(GeoTransform3.Identity, f.Db, true);
+            Held held = Read(to, to.ModelSpace);
+
+            Assert.Equal(new[] { 45 }, held.Nodes);
+            Assert.Equal(6, Assert.Single(held.Geometry).Count);
+        }
+
+        [Fact]
+        public void AVariableRenamed_LeavesTheExponentsOfNumbersAlone()
+        {
+            var renamed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "e1", "e4" } };
+
+            Assert.Equal("2e1+e4*E4_", DxfFile.Renamed("2e1+E1*E4_", renamed));
+        }
+
+        [Fact]
+        public void CopyingAgainBesideConstraintsKeptUnread_TakesNamesTheyHaveNot_AndADxfSaysWhatItLeavesOut()
+        {
+            Fixture f = Drawing();
+            DxfDatabase to = DwgReader.Open(new MemoryStream(DwgAnswerKey.Dwg("assocsurface_AC1032")));
+            f.Db.CloneWithConstraints(f.Db.ModelSpace.ToList(), to.ModelSpace, null, out _);
+            Assert.DoesNotContain(to.Save(new MemoryStream(), "AC1032"), said => said.Contains("2D constraints"));
+            to = DwgReader.Open(new MemoryStream(DwgWriter.ToDwg(to, "AC1032", out _)));
+
+            f.Db.CloneWithConstraints(f.Db.ModelSpace.ToList(), to.ModelSpace, null, out _);
+
+            Assert.Equal(new[] { "d3:50", "d4:d3/2" }, Read(to, to.ModelSpace).Variables);
+            Assert.Equal(new[] { "d1=50.0000", "d2=d1/2", "d3=50.0000", "d4=d3/2" }, Texts(to));
+            Assert.Contains(
+                "Groups of 2D constraints of the DWG that are not read are left out of the DXF: 1.",
+                to.Save(new MemoryStream(), "AC1032").Single(said => said.Contains("2D constraints"))
+            );
         }
 
         [Fact]

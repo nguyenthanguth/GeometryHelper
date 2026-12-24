@@ -6,7 +6,11 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
-**NEW.** The 2D constraints of entities copied together come with the copies, cut to what was copied, as AutoCAD 2021 brings them: `WblockCloneObjects` (within a drawing too), `Insert` and `BindXref` carry the constraint group, the variables of its dimensions (renamed where the name is taken) and the constraint dimensions of the geometry copied. A scaled `Insert` leaves the dimensional constraints out.
+**NEW.** `DxfDatabase.CloneWithConstraints(entities, block, move, out brought)` copies entities together with their 2D constraints, cut to what was copied, as AutoCAD 2021 brings them: the constraint group, put where `move` will take the copies, the variables of its dimensions (renamed where the name is taken) and the constraint dimensions of the geometry copied, told in `brought`. `WblockCloneObjects` adds nothing it does not give back, as before: constraints of the entities given stay behind, those inside a block it brings come with the block.
+
+**NEW.** `Insert` and `BindXref` carry the 2D constraints of the drawing, those in its blocks too, as AutoCAD 2021 does. A scaled `Insert` leaves the dimensional constraints out.
+
+**CHANGED.** `Save` in a version and the log say how many groups of 2D constraints a DWG kept unread are left out of a DXF, as those a drawing with associative surfaces holds.
 
 **FIXED.** A DWG with associative surfaces to which a constraint is added keeps both: the network read and the network made are written as one, where the surfaces' actions were left out and named in `leftOut`.
 

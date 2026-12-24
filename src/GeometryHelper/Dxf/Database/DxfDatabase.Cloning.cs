@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
@@ -111,10 +112,9 @@ namespace GeometryHelper.Dxf
         /// (<see cref="CopyWarnings"/> of the drawing copied into).
         /// </para>
         /// <para>
-        /// The 2D constraints of the entities come with their copies, within one drawing too, as AutoCAD 2021 brings them:
-        /// a group cut to what was copied, the variables of its dimensions under free names, and the constraint dimensions
-        /// of the geometry copied, which join the drawing and are not among those given back. A line under a horizontal
-        /// constraint and a length d1, copied beside itself, gains both, the length named d2.
+        /// The 2D constraints of the entities given stay behind, and a constraint dimension given is copied as a plain one:
+        /// <see cref="CloneWithConstraints"/> brings them, and is told where the copies are to go. The constraints in the blocks
+        /// the copies bring come with their blocks by either.
         /// </para>
         /// </remarks>
         /// <param name="source">The entities, of this drawing and not erased, each once.</param>
@@ -126,13 +126,79 @@ namespace GeometryHelper.Dxf
         /// <see cref="DxfBlockTableRecord.AppendEntity(DxfEntity)"/> says; or when a block the copies bring would insert itself,
         /// or make the block insert itself, at any depth, which AutoCAD's AUDIT takes out. Nothing is added then.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the block is in no drawing.</exception>
-        public IReadOnlyList<DxfEntity> WblockCloneObjects(IEnumerable<DxfEntity> source, DxfBlockTableRecord owner)
+        public IReadOnlyList<DxfEntity> WblockCloneObjects(IEnumerable<DxfEntity> source, DxfBlockTableRecord owner) =>
+            CopyCounted(source, owner, false, out _);
+
+        /// <summary>
+        /// Copies entities together as <see cref="WblockCloneObjects"/> does, with their 2D constraints, as AutoCAD 2021's
+        /// <c>WblockCloneObjects</c> and <c>DeepCloneObjects</c> bring them: a group cut to what was copied, the variables of
+        /// its dimensions under free names, and the constraint dimensions of the geometry copied. What joined the block without
+        /// being given is told (<paramref name="brought"/>), for the caller to move, list or erase with the copies.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// A line under a horizontal constraint and a length d1, given alone and copied beside itself, gains both: the length is
+        /// named d2, and its dimension is the one entity brought. A constraint dimension given without the geometry it measures
+        /// is not copied, as in AutoCAD: its place in the list given back holds a copy that is in no drawing (its handle is
+        /// null).
+        /// </para>
+        /// <para>
+        /// A group of constraints keeps the places of its geometry, a fixed point among them. Where the copies are to be
+        /// moved, give the transformation (<paramref name="move"/>) and then move the copies and what was brought by it: the
+        /// group is put where they will be. Moved without it, a line fixed at (100, 125) and pasted at (1000, 525) is drawn
+        /// back to (100, 125) by the first edit that solves the constraints. One that scales leaves every dimensional
+        /// constraint and its dimension out, as an <c>Insert</c> scaled does.
+        /// </para>
+        /// </remarks>
+        /// <param name="source">The entities, of this drawing and not erased, each once.</param>
+        /// <param name="owner">The block of model space, paper space or a block of a drawing the copies are added to.</param>
+        /// <param name="move">What the caller moves the copies by afterwards; null where they stay.</param>
+        /// <param name="brought">The entities added to the block beside the copies given back: constraint dimensions, the
+        /// annotation of a LEADER, the boundary of a clipped viewport; empty for none. They are not moved.</param>
+        /// <returns>The copies, in the order of the entities given.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when the entities or the block are null.</exception>
+        /// <exception cref="ArgumentException">Thrown as by <see cref="WblockCloneObjects"/>; nothing is added then.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the block is in no drawing.</exception>
+        public IReadOnlyList<DxfEntity> CloneWithConstraints(
+            IEnumerable<DxfEntity> source,
+            DxfBlockTableRecord owner,
+            GeoTransform3 move,
+            out IReadOnlyList<DxfEntity> brought
+        )
+        {
+            DxfFile target = owner?.File;
+
+            if (target == null || move == null || DxfOcsTransform.IsIdentity(move))
+            {
+                return CopyCounted(source, owner, true, out brought);
+            }
+
+            target.CopyTransform = move;
+            target.MovedBlock = owner.Handle;
+
+            try
+            {
+                return CopyCounted(source, owner, true, out brought);
+            }
+            finally
+            {
+                target.CopyTransform = null;
+                target.MovedBlock = null;
+            }
+        }
+
+        private IReadOnlyList<DxfEntity> CopyCounted(
+            IEnumerable<DxfEntity> source,
+            DxfBlockTableRecord owner,
+            bool constraints,
+            out IReadOnlyList<DxfEntity> brought
+        )
         {
             DxfFile target = owner?.File;
 
             if (target == null || target == File || target.Database == null)
             {
-                return CopyTogether(source, owner, target);
+                return CopyTogether(source, owner, target, constraints, out brought);
             }
 
             DxfFile.CopyLosses begun = target.BeginLosses();
@@ -140,7 +206,7 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                IReadOnlyList<DxfEntity> made = CopyTogether(source, owner, target);
+                IReadOnlyList<DxfEntity> made = CopyTogether(source, owner, target, constraints, out brought);
                 done = true;
                 return made;
             }
@@ -153,13 +219,15 @@ namespace GeometryHelper.Dxf
         private IReadOnlyList<DxfEntity> CopyTogether(
             IEnumerable<DxfEntity> source,
             DxfBlockTableRecord owner,
-            DxfFile target
+            DxfFile target,
+            bool constraints,
+            out IReadOnlyList<DxfEntity> brought
         )
         {
             // Within Insert, which copies what makes its blocks dynamic once it ends, or into a drawing that keeps none dynamic.
             if (target == null || target == File || target.Copies != null || !target.KeepsDynamicBlocks)
             {
-                return CloneObjects(source, owner, false);
+                return CloneObjects(source, owner, false, constraints, out brought);
             }
 
             var copied = new DxfFile.InsertCopies { BringsDynamicBlocks = true };
@@ -168,7 +236,7 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                copies = CloneObjects(source, owner, false);
+                copies = CloneObjects(source, owner, false, constraints, out brought);
             }
             finally
             {
@@ -184,14 +252,24 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Copies entities together as <see cref="WblockCloneObjects"/> does; with <paramref name="groups"/>, as
+        /// Copies the entities of a drawing together, their 2D constraints with them, as
+        /// <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/> copies a drawing.
+        /// </summary>
+        internal void CloneDrawing(IEnumerable<DxfEntity> source, DxfBlockTableRecord owner) =>
+            CloneObjects(source, owner, true, true, out _);
+
+        /// <summary>
+        /// Copies entities together as <see cref="WblockCloneObjects"/> does, with their 2D constraints where
+        /// <paramref name="constraints"/> is set; with <paramref name="groups"/>, as
         /// <see cref="Insert(GeometryHelper.Geometry.GeoTransform3, DxfDatabase, bool)"/> copies a drawing, every GROUP of this drawing all of whose
         /// entities are copied comes too, as <see cref="CopyGroups"/> says.
         /// </summary>
-        internal IReadOnlyList<DxfEntity> CloneObjects(
+        private IReadOnlyList<DxfEntity> CloneObjects(
             IEnumerable<DxfEntity> source,
             DxfBlockTableRecord owner,
-            bool groups
+            bool groups,
+            bool constraints,
+            out IReadOnlyList<DxfEntity> brought
         )
         {
             if (source == null)
@@ -267,12 +345,13 @@ namespace GeometryHelper.Dxf
             }
 
             // The dimensions of the constraints copied come with their geometry, and those of constraints left behind stay.
-            File.ConstraintDimensions(
-                owner,
-                entities.ConvertAll(e => e.Item),
-                out List<DxfItem> dimensions,
-                out HashSet<DxfItem> unconstrained
-            );
+            List<DxfItem> dimensions = null;
+            HashSet<DxfItem> unconstrained = null;
+
+            if (constraints)
+            {
+                File.ConstraintDimensions(owner, entities.ConvertAll(e => e.Item), out dimensions, out unconstrained);
+            }
 
             foreach (DxfItem dimension in dimensions ?? new List<DxfItem>())
             {
@@ -288,7 +367,7 @@ namespace GeometryHelper.Dxf
             HashSet<DxfItem> left = null;
 
             // The blocks the copies bring, and the blocks their INSERTs place, walked together for a round before any is added.
-            var brought = new List<DxfFileBlock>();
+            var blocks = new List<DxfFileBlock>();
             var placed = new List<string>();
             // The entities of the blocks the copies bring, with their copies: the extension dictionaries come with them too.
             List<KeyValuePair<DxfItem, DxfItem>> inBlocks =
@@ -325,7 +404,7 @@ namespace GeometryHelper.Dxf
                     }
                     else
                     {
-                        target.CheckAdopt(copy.Item, null, brought);
+                        target.CheckAdopt(copy.Item, null, blocks);
                     }
 
                     if (copy is DxfBlockReference reference)
@@ -337,12 +416,12 @@ namespace GeometryHelper.Dxf
                 }
 
                 // One copy alone is walked so as it is added, before anything of it is written.
-                if (entities.Count > 1 && brought.Count > 0)
+                if (entities.Count > 1 && blocks.Count > 0)
                 {
-                    target.CheckRounds(File, brought, owner.IsLayout ? null : owner.Name, placed, nameof(source));
+                    target.CheckRounds(File, blocks, owner.IsLayout ? null : owner.Name, placed, nameof(source));
 
                     // No block one copy brings takes a name an INSERT in a block another brings gives, as the walk takes it.
-                    keeping = target.KeepAnonymousNames(File, brought);
+                    keeping = target.KeepAnonymousNames(File, blocks);
                 }
 
                 target.BroughtEntities = inBlocks;
@@ -477,6 +556,7 @@ namespace GeometryHelper.Dxf
             }
 
             int own = fromItems.Count;
+            brought = copies.Skip(count).Where(copy => copy.IsResident).ToList().AsReadOnly();
 
             foreach (KeyValuePair<DxfItem, DxfItem> carried in inBlocks ?? new List<KeyValuePair<DxfItem, DxfItem>>())
             {
@@ -486,7 +566,7 @@ namespace GeometryHelper.Dxf
 
             target.CopyExtensionEntries(File, fromItems, toItems, target.Copies);
             target.CopyArrays(File, fromItems, toItems);
-            target.CopyConstraints(File, fromItems, toItems, own);
+            target.CopyConstraints(File, fromItems, toItems, own, constraints);
             TieCopiedDimensions(entities, copies, copyOf, inBlocks, target.Copies);
 
             if (groups)

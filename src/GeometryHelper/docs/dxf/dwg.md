@@ -408,12 +408,6 @@ call.
   owns), and a user or constraint parameter whose variable or dependency is. None of the 90 graphs of the sample drawings is
   left out of an R2018 any more (18 were, in the `Architectural`, `Civil`, `Electrical`, `Mechanical` and `Structural`
   drawings); a group of version 2 is written to a DWG of R2010 and R2007 in the first layout (see below).
-
-A drawing read with associative surfaces keeps its network unread, and a constraint added to it is listed by a second
-network of the same name. The DWG written joins the two under the handle of the first, which the surfaces point at from
-their bytes: the actions of the surfaces stand first, the new ones are numbered on after them. Read again, the joined
-network is kept unread with everything it lists, the constraints among them, as for a DWG AutoCAD wrote with both. A DWG
-of a version that cannot hold the unread network has the new one alone.
   A DIMASSOC is written only with the points whose objects are all written, those of a last point among them, and left out
   where none is: a DWG whose DIMASSOC names no object is refused by AutoCAD 2021 (`ErrorStatus` 53).
   A TABLECONTENT that holds the attributes of a block or a cell's cached geometry is left out too, with its ACAD_TABLE;
@@ -477,6 +471,13 @@ of a version that cannot hold the unread network has the new one alone.
   planes; for a plane facing (−1, −1, −2) AutoCAD keeps the normal facing down. The curve is the same either way.
 - From AutoCAD 2013 the file keeps a periodic spline clamped and marked closed alone; a closed spline of these versions
   is given as periodic too (group 70 bit 2), as AutoCAD writes it.
+
+A drawing read with associative surfaces keeps its network unread, and a constraint added to it is listed by a second
+network of the same name. The DWG written joins the two under the handle of the first, which the surfaces point at from
+their bytes: the actions of the surfaces stand first, the new ones are numbered on after them. Read again, the joined
+network is kept unread with everything it lists, the constraints among them, as for a DWG AutoCAD wrote with both. A DWG
+of a version that cannot hold the unread network has the new one alone. A DXF holds nothing of what is kept unread:
+`Save` in a version and the log say how many groups of 2D constraints that leaves out.
 
 The order of the OBJECTS section is the root dictionary first and then by handle, not AutoCAD's; nothing reads that
 order.

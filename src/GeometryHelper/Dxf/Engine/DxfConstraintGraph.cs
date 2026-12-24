@@ -255,14 +255,28 @@ namespace GeometryHelper.Dxf
             bool Opens(int p, int id, out int links)
             {
                 links = 0;
-                return p + 1 < groups.Count
-                    && groups[p].Key == 90
-                    && groups[p + 1].Key == 90
-                    && Whole(groups[p].Value) == id
-                    && (links = Whole(groups[p + 1].Value)) >= 0
-                    && p + 2 + links < groups.Count
-                    && groups.Skip(p + 2).Take(links).All(g => g.Key == 90)
-                    && groups[p + 2 + links].Key == 70;
+
+                if (
+                    p + 1 >= groups.Count
+                    || groups[p].Key != 90
+                    || groups[p + 1].Key != 90
+                    || Whole(groups[p].Value) != id
+                    || (links = Whole(groups[p + 1].Value)) < 0
+                    || p + 2 + links >= groups.Count
+                )
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < links; i++)
+                {
+                    if (groups[p + 2 + i].Key != 90)
+                    {
+                        return false;
+                    }
+                }
+
+                return groups[p + 2 + links].Key == 70;
             }
 
             for (int k = 0; k < listed.Count; k++)

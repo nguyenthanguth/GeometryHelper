@@ -292,18 +292,43 @@ own coordinates, so one that `db.Insert` moves, turns or scales comes as if copi
 is and no longer follows it, said in `CopyWarnings`; rectangular and polar arrays keep all under any of these. After
 `WblockCloneObjects`, a path array and its path moved by `TransformBy` keep the tie, but AutoCAD does not change the array's
 items until its path is touched. A drawing of R12 takes plain INSERTs, and says so; so does one read from a DWG whose
-network is kept unread, as with associative surfaces, for a second network would take the place of that one. Within one
-drawing no association is copied: a copy of an array's INSERT places the same block and is a plain INSERT.
+network is kept unread, as with associative surfaces. Within one drawing no association is
+copied: a copy of an array's INSERT places the same block and is a plain INSERT.
 
-The 2D constraints of entities copied together come with them, by `WblockCloneObjects` (within a drawing too),
-`db.Insert` and `db.BindXref`, as AutoCAD 2021's copies bring them. A group is cut to what was copied: a line stays
+The 2D constraints of entities copied together come with them by `db.CloneWithConstraints` (within a drawing too),
+`db.Insert` and `db.BindXref`, as AutoCAD 2021's copies bring them. `WblockCloneObjects` leaves those of the entities
+given behind, and brings those inside a block that comes with an INSERT. A group is cut to what was copied: a line stays
 under a constraint only where what the constraint ties is copied, so two parallel lines copied alone come free, and a
 line with a horizontal constraint and a length d1 keeps both. A constraint dimension comes with its geometry though it
 is not among the entities given, and is left behind where its geometry is. Into a drawing whose group lies on the same
 plane the group is extended, and a name already taken gets the next free number (d1 copied beside d1 and d2 becomes d3,
-and d2 = d1/2 becomes d4 = d3/2). `db.Insert` brings the user variables too, and takes those of the same name where the
+and d2 = d1/2 becomes d4 = d3/2), those of a network a DWG keeps unread among the names taken; the picture of the
+dimension shows the new name. Within a drawing an expression goes on reading a variable that was not copied; in another
+drawing its value takes its place, as AutoCAD writes it (d2 = d1*2-Wide becomes d1*2-7 where Wide is 7), a value below
+nought in brackets, and an expression left with numbers alone becomes the value. `db.Insert` brings the user variables too, and takes those of the same name where the
 drawing has them; scaled, it leaves out every dimensional constraint with its dimension, as AutoCAD does, and keeps the
-variables. A drawing that cannot hold them takes plain copies and says how many groups are left out (`CopyWarnings`).
+variables. A drawing that cannot hold them takes plain copies and says how many groups are left out (`CopyWarnings`), as does a drawing inserted with one axis scaled
+more than another, whose groups cannot keep their shapes.
+
+`CloneWithConstraints` adds more to the block than it gives back: the constraint dimensions of the geometry copied, told in
+`brought`. Copies that are to be moved take the transformation with them, for a group keeps the places of its geometry, a
+fixed point among them:
+
+```csharp
+var move = GeoTransform3.Translation(new GeoVector3(900, 400, 0));
+var copies = db.CloneWithConstraints(entities, db.ModelSpace, move, out var brought);
+
+foreach (DxfEntity copy in copies.Concat(brought))
+{
+    copy.TransformBy(move);
+}
+```
+
+Give the entities of one copy in one call. Each call into a drawing whose group lies on the same plane writes the whole
+group again: 1 000 calls of two lines and two dimensions each took 72 s, the 4 000 entities they made 1.4 s in one call.
+
+An entity erased since takes its whole group with it when the drawing is saved (see the table above), and drawings inserted
+on one plane share a group.
 
 What a copy by `Clone()` and `AppendEntity` leaves behind: a copy of an associative HATCH, in its own drawing or another,
 leaves its boundary objects, each path counting the pointers it keeps (97 of 0 where it keeps none), and is no longer

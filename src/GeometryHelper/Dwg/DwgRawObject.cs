@@ -64,6 +64,9 @@ namespace GeometryHelper.Dwg
         /// <summary>The last index a network gave an action.</summary>
         public int LastIndex;
 
+        /// <summary>For an ACDBASSOCVARIABLE: its name, which no other of its network is to be given. Null for every other object.</summary>
+        public string Variable;
+
         /// <summary>The same object owned by another record, as an entity that goes to another block.</summary>
         internal DwgRawObject OwnedBy(ulong owner)
         {
