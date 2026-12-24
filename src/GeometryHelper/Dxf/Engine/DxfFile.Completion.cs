@@ -261,18 +261,22 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Whether a table style or cell style map holds a true colour or the name of a colour of a book (420 to 437).</summary>
-        internal bool HasStyleColoursOfR2000()
-        {
-            Flush();
+        internal bool HasStyleColoursOfR2000() =>
+            RecordsOfType(n => n == "OBJECTS", t => t == "TABLESTYLE" || t == "CELLSTYLEMAP").Any(HasColourOrName);
 
-            return Sections("OBJECTS")
-                .Any(section =>
-                    Inside(section)
-                        .Any(record =>
-                            (record.Type == "TABLESTYLE" || record.Type == "CELLSTYLEMAP")
-                            && PairsOf(record).Any(pair => pair.Code >= 420 && pair.Code <= 437)
-                        )
-                );
+        private static bool HasColourOrName(Rec record)
+        {
+            var walk = new GroupWalk(record);
+
+            while (walk.Next(out int code, out _, out _))
+            {
+                if (code >= 420 && code <= 437)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // The block a record names where it is a DIMENSION of a dimensional constraint, else null.

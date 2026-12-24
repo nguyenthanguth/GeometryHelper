@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 
 namespace GeometryHelper.Dxf
@@ -1104,11 +1105,59 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>Whether any <c>ATTDEF</c> or <c>ATTRIB</c> in BLOCKS or ENTITIES currently carries an inline embedded MTEXT (group 101).</summary>
-        internal bool HasEmbeddedMTextAttribute()
+        internal bool HasEmbeddedMTextAttribute() =>
+            RecordsOfType(IsEntitySection, DxfVersionConverter.IsMTextAttributeEntity)
+                .Any(r => HasGroupCode(r, DxfVersionConverter.EmbeddedMTextGroupCode));
+
+        /// <summary>
+        /// The handle and the type of each 3DSOLID, BODY and REGION in BLOCKS and ENTITIES that holds no ACIS data: no line of
+        /// its solid (1) and nothing of the data store (290), as an <c>entmake</c> of the marker alone makes one.
+        /// AutoCAD 2021 throws away a DXF holding such a record, its own of R2000 and R2010 among them.
+        /// </summary>
+        internal List<KeyValuePair<string, string>> ModelersWithoutData()
+        {
+            var found = new List<KeyValuePair<string, string>>();
+
+            foreach (Rec record in RecordsOfType(IsEntitySection, t => t == "3DSOLID" || t == "BODY" || t == "REGION"))
+            {
+                string handle = null;
+                bool modeler = false;
+                bool data = false;
+                var walk = new GroupWalk(record);
+
+                while (walk.Next(out int code, out int start, out int end))
+                {
+                    if (code == 5 && handle == null)
+                    {
+                        handle = Text(record, start, end).Trim();
+                    }
+                    else if (code == 100 && Text(record, start, end).Trim() == "AcDbModelerGeometry")
+                    {
+                        modeler = true;
+                    }
+                    else if (modeler && (code == 1 || code == 290))
+                    {
+                        data = true;
+                    }
+                }
+
+                if (modeler && !data && handle != null)
+                {
+                    found.Add(new KeyValuePair<string, string>(handle, record.Type));
+                }
+            }
+
+            return found;
+        }
+
+        private static bool IsEntitySection(string name) => name == "BLOCKS" || name == "ENTITIES";
+
+        // The records of the types asked for in the sections asked for, as they stand, in the order of the file.
+        private IEnumerable<Rec> RecordsOfType(Func<string, bool> inSection, Func<string, bool> type)
         {
             foreach (Section section in _sections)
             {
-                if (section.Name != "BLOCKS" && section.Name != "ENTITIES")
+                if (!inSection(section.Name))
                 {
                     continue;
                 }
@@ -1119,12 +1168,9 @@ namespace GeometryHelper.Dxf
 
                     if (slot == null)
                     {
-                        if (
-                            DxfVersionConverter.IsMTextAttributeEntity(_types[i])
-                            && HasGroupCode(Original(i), DxfVersionConverter.EmbeddedMTextGroupCode)
-                        )
+                        if (type(_types[i]))
                         {
-                            return true;
+                            yield return Original(i);
                         }
 
                         continue;
@@ -1136,21 +1182,14 @@ namespace GeometryHelper.Dxf
 
                         for (int r = 0; r < records.Count; r++)
                         {
-                            Rec record = records[r];
-
-                            if (
-                                DxfVersionConverter.IsMTextAttributeEntity(record.Type)
-                                && HasGroupCode(record, DxfVersionConverter.EmbeddedMTextGroupCode)
-                            )
+                            if (type(records[r].Type))
                             {
-                                return true;
+                                yield return records[r];
                             }
                         }
                     }
                 }
             }
-
-            return false;
         }
 
         /// <summary>

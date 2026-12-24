@@ -262,6 +262,9 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        // The drawing whose fonts the words of a multiline attribute are measured in; null where there is none.
+        private Func<DxfDatabase> _measure;
+
         private void DecomposeMTextAttributes()
         {
             if (Find("OBJECTS") == null)
@@ -311,6 +314,19 @@ namespace GeometryHelper.Dxf
 
             if (embedded < 0)
             {
+                // An attribute of one line keeps the lock of its position before R2007 as AutoCAD 2021 writes it, in the
+                // extended data of AcDbAttr.
+                int tagAt = groups.FindIndex(attrStart, attrEnd - attrStart, g => g.Code == 2);
+
+                if (
+                    _target < 1021
+                    && tagAt >= 0
+                    && groups.FindIndex(tagAt, attrEnd - tagAt, g => g.Code == 280 && g.Value.Trim() == "1") >= 0
+                )
+                {
+                    EnsureAcDbAttrXData(groups, 1);
+                }
+
                 return 0;
             }
 
@@ -376,6 +392,10 @@ namespace GeometryHelper.Dxf
             }
 
             DxfMText mtext = DxfMText.OfEmbedded(typedMText);
+
+            // Where the drawing's fonts measure the words, each line is a text left on its baseline where its letters stand,
+            // as AutoCAD 2021 saves one: read from texts held by their middle, AutoCAD moved the attribute by half their width.
+            mtext.MeasuredIn = _measure?.Invoke();
             double height = mtext.TextHeight;
             List<DxfDBText> lines = mtext.R12Texts(null).OfType<DxfDBText>().ToList();
             List<Group> xdata =

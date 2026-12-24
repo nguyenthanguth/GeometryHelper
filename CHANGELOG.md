@@ -6,6 +6,14 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**FIXED.** A multiline ATTRIB or ATTDEF moved, turned, scaled, mirrored or copied is read by AutoCAD 2021 where it was moved to from a DXF of R2018: the point after its 72 was left behind, and AutoCAD read the attribute there (at (110, 110) for (110, -90)). The direction of its MTEXT stays of unit length after a scale.
+
+**FIXED.** A multiline attribute saved as R2000 to R2013 where `FontSearchPath` measures its words has each line written left on its baseline where its letters stand, as AutoCAD 2021 saves one: a centred or right one was read half or all its width to the right (303.408 for 293.605). With no fonts it is written as before.
+
+**FIXED.** An attribute of one line locked in its position keeps the lock saved as R2000 or R2004, in the extended data of `AcDbAttr`.
+
+**FIXED.** A 3DSOLID, BODY or REGION with no ACIS data, as an `entmake` of the marker alone makes one, is left out of a DXF and said ("Left out of the drawing, having no ACIS data: 3DSOLID 1."): AutoCAD 2021 threw away the file holding it, its own DXF of R2000 and R2010 among them.
+
 **FIXED.** A DXF with a constraint dimension (a DIMENSION on the layer `*ADSK_CONSTRAINTS`) naming a block defined later is saved with that block written first: AutoCAD 2021 threw the whole file away ("Invalid Block Name: *D1"). The order of the other blocks, and a drawing with none of this, are as before; a DWG is unchanged.
 
 **FIXED.** A DWG keeps the true colours and colour book names of a table style, its cell styles and their borders: the writer wrote a book name as none and dropped the true colour, so that every value of the style after the first such cell was lost (AUDIT found 8 errors), and the reader gave the palette index alone.

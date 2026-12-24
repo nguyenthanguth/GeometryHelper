@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 
 namespace GeometryHelper.Dxf
 {
@@ -28,6 +30,27 @@ namespace GeometryHelper.Dxf
                 completed.File.SetSkippedHandles(File.SkippedHandles);
                 completed._wholeAt = completed.File.EditCount;
                 return completed.Completed(target) ?? whole;
+            }
+
+            // A modeler object with no data is left out of a DXF: AutoCAD 2021 throws the file away with it. R12 has none.
+            List<KeyValuePair<string, string>> empty = forState ? null : File.ModelersWithoutData();
+
+            if (empty != null && empty.Count > 0)
+            {
+                var without = new DxfDatabase(DxfFile.Parse(File.ToText())) { FontSearchPath = FontSearchPath };
+                without.File.SetSkippedHandles(File.SkippedHandles);
+                without._seedAlone = _seedAlone;
+
+                foreach (KeyValuePair<string, string> modeler in empty)
+                {
+                    if (without.TryGetObject(modeler.Key, out DxfDBObject found))
+                    {
+                        found.Erase();
+                    }
+                }
+
+                GeometryHelperLog.Warn(ModelersSaid(empty));
+                return without.Completed(target) ?? without.File;
             }
 
             int effectiveTarget = target > 0 ? target : DxfVersions.Number(File.Version);
@@ -347,6 +370,18 @@ namespace GeometryHelper.Dxf
                 rt.SetKept(data);
             }
         }
+
+        // What a save says of the modeler objects it leaves out, the types in order.
+        private static string ModelersSaid(List<KeyValuePair<string, string>> empty) =>
+            "Left out of the drawing, having no ACIS data: "
+            + string.Join(
+                ", ",
+                empty
+                    .GroupBy(e => e.Value)
+                    .OrderBy(g => g.Key, StringComparer.Ordinal)
+                    .Select(g => g.Key + " " + g.Count().ToString(CultureInfo.InvariantCulture))
+            )
+            + ".";
 
         /// <summary>The copy of the file with the content of its tables and styles made, as <see cref="Completed"/> describes it; null where there is nothing to make.</summary>
         private DxfFile Complete()

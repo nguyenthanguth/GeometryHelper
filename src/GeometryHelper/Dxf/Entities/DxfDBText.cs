@@ -1021,6 +1021,30 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
+        /// Takes the point the attribute's part of an attribute of several lines holds after its 72 (11, 21, 31, in the world)
+        /// along to where its MTEXT goes: AutoCAD 2021 reads the attribute at that point, and left behind it kept the
+        /// attribute at (110, 110) where its MTEXT went to (110, -90). Nothing where the MTEXT stays, or there is no point.
+        /// </summary>
+        private static void MovePointOfSeveral(
+            List<DxfTypedValue> rest,
+            List<DxfTypedValue> before,
+            List<DxfTypedValue> after
+        )
+        {
+            foreach (int code in new[] { 10, 20, 30 })
+            {
+                string was = before.Find(g => g.TypeCode == code).Value;
+                string now = after.Find(g => g.TypeCode == code).Value;
+                int at = rest.FindIndex(g => g.TypeCode == code + 1);
+
+                if (at >= 0 && now != null && !string.Equals(was, now, StringComparison.Ordinal))
+                {
+                    rest[at] = DxfTypedValue.Read(code + 1, now);
+                }
+            }
+        }
+
+        /// <summary>
         /// Writes the own part of an ATTRIB or ATTDEF anew in one writing: the groups given set in the part their code belongs
         /// to, and the lock of its position (the 280 after the tag) set where one is given; every other group kept as it was.
         /// For a record whose text's part lacks a code the attribute's part has, as ezdxf's of R2018 repeats 71, 72 and 11.
@@ -1051,6 +1075,11 @@ namespace GeometryHelper.Dxf
             List<DxfTypedValue> rest = split < 0 ? new List<DxfTypedValue>() : own.GetRange(split, end - split);
             List<DxfTypedValue> tail =
                 newEmbedded != null ? new List<DxfTypedValue>(newEmbedded) : own.GetRange(end, own.Count - end);
+
+            if (newEmbedded != null)
+            {
+                MovePointOfSeveral(rest, own.GetRange(end, own.Count - end), tail);
+            }
 
             foreach (KeyValuePair<int, string> group in groups)
             {
@@ -1765,7 +1794,7 @@ namespace GeometryHelper.Dxf
 
             GeoVector3 insert = Vector(10, new GeoVector3(0.0, 0.0, 0.0));
             GeoPoint3 moved = transform.Transform(new GeoPoint3(insert.X, insert.Y, insert.Z));
-            GeoVector3 newDirection = transform.Transform(direction);
+            GeoVector3 newDirection = DxfOcsTransform.Normalized(transform.Transform(direction));
             double oldHeight = Number(40, 0.0);
             var groups = new List<KeyValuePair<int, string>>
             {
