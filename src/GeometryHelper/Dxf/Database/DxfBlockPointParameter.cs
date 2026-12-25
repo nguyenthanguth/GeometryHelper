@@ -14,7 +14,7 @@ namespace GeometryHelper.Dxf
     /// tied to it moves its entities 40 along x. What it holds is read once it is written: changing the block afterwards does
     /// not change it.
     /// </remarks>
-    public sealed class DxfBlockPointParameter
+    public sealed class DxfBlockPointParameter : IDxfBlockParameter
     {
         internal DxfBlockPointParameter(
             DxfBlockTableRecord block,

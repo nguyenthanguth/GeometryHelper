@@ -657,7 +657,8 @@ namespace GeometryHelper.Dxf
             IReadOnlyList<GeoPoint2> frame,
             List<KeyValuePair<DxfEntity, List<int>>> held,
             double multiplier,
-            double angle
+            double angle,
+            List<Taken> carried = null
         )
         {
             // Two points are a rectangle's corners, low then high; more are a crossing polygon's.
@@ -703,13 +704,24 @@ namespace GeometryHelper.Dxf
                     entity.Value.ForEach(i => b.Group(94, Int(i)));
                 }
 
-                b.Group(75, "0");
+                // The points of the parameters carried that are inside the frame: a node, the count of its points, their numbers.
+                List<Taken> points = carried?.FindAll(t => t.Points.Count > 0) ?? new List<Taken>();
+                b.Group(75, Int(points.Count));
+
+                foreach (Taken taken in points)
+                {
+                    b.Group(95, Int(taken.Node));
+                    b.Group(76, Int(taken.Points.Count));
+                    taken.Points.ForEach(i => b.Group(94, Int(i)));
+                }
+
                 b.Group(140, Factor(multiplier));
                 b.Group(141, Factor(angle));
                 b.Group(280, "0");
             });
 
             graph.Add(s, action.Handle);
+            graph.Take(action, block, carried);
             graph.Link(node, s, 2);
             graph.Write();
             file.AddClass("BLOCKSTRETCHACTION", "AcDbBlockStretchAction", 1153);
@@ -729,7 +741,8 @@ namespace GeometryHelper.Dxf
             GeoPoint3 at,
             List<DxfEntity> entities,
             double multiplier,
-            double angle
+            double angle,
+            List<Taken> carried = null
         )
         {
             Graph graph = Graph.Of(block);
@@ -750,6 +763,7 @@ namespace GeometryHelper.Dxf
             });
 
             graph.Add(s, action.Handle);
+            graph.Take(action, block, carried);
             graph.Link(node, s, 2);
             graph.Write();
             graph.File.AddClass("BLOCKMOVEACTION", "AcDbBlockMoveAction", 1153);
@@ -760,7 +774,11 @@ namespace GeometryHelper.Dxf
         /// parameter's base point (dependent, of no offset), its connections Scale, XScale and YScale; one node, and the edge
         /// from the parameter (of five connections).
         /// </summary>
-        internal static void AddScale(DxfBlockLinearParameter parameter, List<DxfEntity> entities)
+        internal static void AddScale(
+            DxfBlockLinearParameter parameter,
+            List<DxfEntity> entities,
+            List<Taken> carried = null
+        )
         {
             Graph graph = Graph.Of(parameter.Block);
             Known(graph, parameter.Block, parameter.Node, parameter.Name);
@@ -781,6 +799,7 @@ namespace GeometryHelper.Dxf
             });
 
             graph.Add(s, action.Handle);
+            graph.Take(action, parameter.Block, carried);
             graph.Link(p, s, 5);
             graph.Write();
             graph.File.AddClass("BLOCKSCALEACTION", "AcDbBlockScaleAction", 1153);
@@ -791,7 +810,11 @@ namespace GeometryHelper.Dxf
         /// the parameter's base point (dependent, of no offset), its connection AngleDelta; one node, and the edge from the
         /// parameter (of three connections).
         /// </summary>
-        internal static void AddRotate(DxfBlockRotationParameter parameter, List<DxfEntity> entities)
+        internal static void AddRotate(
+            DxfBlockRotationParameter parameter,
+            List<DxfEntity> entities,
+            List<Taken> carried = null
+        )
         {
             Graph graph = Graph.Of(parameter.Block);
             Known(graph, parameter.Block, parameter.Node, parameter.Name);
@@ -808,6 +831,7 @@ namespace GeometryHelper.Dxf
             });
 
             graph.Add(s, action.Handle);
+            graph.Take(action, parameter.Block, carried);
             graph.Link(p, s, 3);
             graph.Write();
             graph.File.AddClass("BLOCKROTATEACTION", "AcDbBlockRotateAction", 1153);
@@ -817,7 +841,11 @@ namespace GeometryHelper.Dxf
         /// Writes a flip action of a flip parameter, as AutoCAD saved the flip of ACadSharp's sample: its connections Flip,
         /// UpdatedFlip, UpdatedBase and UpdatedEnd; one node, and the edge from the parameter (of four connections).
         /// </summary>
-        internal static void AddFlipAction(DxfBlockFlipParameter parameter, List<DxfEntity> entities)
+        internal static void AddFlipAction(
+            DxfBlockFlipParameter parameter,
+            List<DxfEntity> entities,
+            List<Taken> carried = null
+        )
         {
             Graph graph = Graph.Of(parameter.Block);
             Known(graph, parameter.Block, parameter.Node, parameter.Name);
@@ -839,6 +867,7 @@ namespace GeometryHelper.Dxf
             });
 
             graph.Add(s, action.Handle);
+            graph.Take(action, parameter.Block, carried);
             graph.Link(p, s, 4);
             graph.Write();
             graph.File.AddClass("BLOCKFLIPACTION", "AcDbBlockFlipAction", 1153);
@@ -1521,6 +1550,41 @@ namespace GeometryHelper.Dxf
 
             /// <summary>Of a stretch, the handles of the entities it holds by one point (an arc by one end).</summary>
             internal List<string> Single { get; } = new List<string>();
+
+            /// <summary>The parameters it carries: of a stretch those it holds points of (95), else the node ids of its head (91).</summary>
+            internal List<Taken> Carried { get; } = new List<Taken>();
+        }
+
+        /// <summary>A parameter an action carries with its entities.</summary>
+        internal sealed class Taken
+        {
+            /// <summary>The node id of the parameter.</summary>
+            internal int Node { get; set; }
+
+            /// <summary>Its label.</summary>
+            internal string Label { get; set; }
+
+            /// <summary>Its points in the block's coordinates, of a parameter about to be carried.</summary>
+            internal GeoPoint3[] At { get; set; }
+
+            /// <summary>Of a stretch, the numbers of its points inside the frame: 0 the base point or the position, 1 the end.</summary>
+            internal List<int> Points { get; } = new List<int>();
+
+            /// <summary>Whether a grip at a point goes with the action: every grip of a move, those inside a stretch's frame.</summary>
+            internal Func<GeoPoint2, bool> Takes { get; set; } = _ => true;
+        }
+
+        /// <summary>The type of each node of the block's graph, by its id.</summary>
+        internal static Dictionary<int, string> Types(DxfBlockTableRecord block)
+        {
+            var found = new Dictionary<int, string>();
+
+            foreach (DxfItem node in Nodes(block))
+            {
+                found[NodeId(node)] = node.Type;
+            }
+
+            return found;
         }
 
         /// <summary>Whether a flip action of the block lists the node of that id among what it holds (91).</summary>
@@ -1540,6 +1604,7 @@ namespace GeometryHelper.Dxf
         internal static List<Acting> Actions(DxfBlockTableRecord block)
         {
             var found = new List<Acting>();
+            Dictionary<int, string> types = Types(block);
 
             foreach (DxfItem node in Nodes(block))
             {
@@ -1594,8 +1659,42 @@ namespace GeometryHelper.Dxf
                     Angle = angle,
                 };
 
+                if (what != "stretch")
+                {
+                    foreach (DxfTypedValue group in DxfDynamicProperties.Section(node.Groups, "AcDbBlockAction"))
+                    {
+                        if (
+                            group.TypeCode == 91
+                            && int.TryParse(group.Value?.Trim(), out int id)
+                            && types.TryGetValue(id, out string type)
+                            && type.EndsWith("PARAMETER", StringComparison.Ordinal)
+                        )
+                        {
+                            acting.Carried.Add(new Taken { Node = id });
+                        }
+                    }
+                }
+
                 if (what == "stretch")
                 {
+                    Taken taken = null;
+
+                    foreach (DxfTypedValue group in DxfDynamicProperties.Section(node.Groups, own))
+                    {
+                        if (group.TypeCode == 95 && int.TryParse(group.Value?.Trim(), out int id))
+                        {
+                            acting.Carried.Add(taken = new Taken { Node = id });
+                        }
+                        else if (
+                            group.TypeCode == 94
+                            && taken != null
+                            && int.TryParse(group.Value?.Trim(), out int index)
+                        )
+                        {
+                            taken.Points.Add(index);
+                        }
+                    }
+
                     // Each entity held (331) is followed by the count of its points (74).
                     string handle = null;
 
@@ -3132,11 +3231,22 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                if (!changed)
+                if (changed)
                 {
-                    return;
+                    WriteHead(record, groups, from, to, ids, acted);
                 }
+            }
 
+            /// <summary>Writes the head of an action's record anew: the node ids it carries (91) and what it works on (330).</summary>
+            private void WriteHead(
+                DxfItem record,
+                List<DxfTypedValue> groups,
+                int from,
+                int to,
+                List<string> ids,
+                List<string> acted
+            )
+            {
                 var written = new List<KeyValuePair<int, string>>
                 {
                     Pair(100, "AcDbBlockAction"),
@@ -3152,6 +3262,55 @@ namespace GeometryHelper.Dxf
                 }
 
                 File.ReplaceTail(record, from, written);
+            }
+
+            /// <summary>
+            /// Gives an action just written the parameters carried, as AutoCAD's Block Editor writes a selection that holds them:
+            /// their node ids (91, counted by 70), and among what it works on (330) each one's object and grips.
+            /// </summary>
+            internal void Take(DxfItem action, DxfBlockTableRecord block, List<Taken> carried)
+            {
+                if (carried == null || carried.Count == 0)
+                {
+                    return;
+                }
+
+                List<DxfTypedValue> groups = File.TailOf(action, 0);
+                int from = groups.FindIndex(g => g.TypeCode == 100 && g.Value?.Trim() == "AcDbBlockAction");
+                int to = groups.FindIndex(from + 1, g => g.TypeCode == 1010);
+                List<DxfTypedValue> head = groups.GetRange(from, to - from);
+                List<string> ids = head.FindAll(g => g.TypeCode == 91).ConvertAll(g => g.Value?.Trim());
+                List<string> acted = head.FindAll(g => g.TypeCode == 330).ConvertAll(g => g.Value?.Trim());
+
+                foreach (Taken taken in carried)
+                {
+                    Known(this, block, taken.Node, taken.Label);
+                    int at = _nodes.FindIndex(n => n[1] == taken.Node);
+                    ids.Add(Int(taken.Node));
+                    acted.Add(_handles[at]);
+
+                    foreach (int[] edge in _edges)
+                    {
+                        DxfItem grip = edge[3] == at ? File.ObjectItem(_handles[edge[2]]) : null;
+
+                        if (grip == null || !grip.Type.EndsWith("GRIP", StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        double[] p = DxfDynamicProperties.PointOf(
+                            DxfDynamicProperties.Section(grip.Groups, "AcDbBlockGrip"),
+                            1010
+                        );
+
+                        if (p != null && taken.Takes(new GeoPoint2(p[0], p[1])))
+                        {
+                            acted.Add(grip.Handle);
+                        }
+                    }
+                }
+
+                WriteHead(action, groups, from, to, ids, acted);
             }
 
             /// <summary>Takes the nodes about to be removed, by their ids and handles, off what each action left holds.</summary>

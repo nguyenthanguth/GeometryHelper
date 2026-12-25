@@ -15,7 +15,7 @@ namespace GeometryHelper.Dxf
     /// move the end point to (160, 80, 0), and a stretch tied to it moves the points in its frame by 60 along x and 30 along y.
     /// What it holds is read once it is written: changing the block afterwards does not change it.
     /// </remarks>
-    public sealed class DxfBlockXYParameter
+    public sealed class DxfBlockXYParameter : IDxfBlockParameter
     {
         internal DxfBlockXYParameter(
             DxfBlockTableRecord block,

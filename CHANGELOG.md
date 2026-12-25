@@ -6,6 +6,17 @@ GeometryHelper.TeklaConvert and GeometryHelper.CadConvert carry their own notes 
 
 ## Unreleased
 
+**NEW.** The actions of a dynamic block made in code carry parameters with their entities, as a selection set of
+AutoCAD's Block Editor that holds them does (chained parameters): overloads of `AddMoveAction`, `AddStretchAction`,
+`AddRotateAction`, `AddScaleAction` and `AddFlipAction` take them as `IDxfBlockParameter`. A level mark whose stem moves
+the line at its top and carries its Line length keeps that grip on the line; what the library could not then set is
+refused, naming the parameter. An XML doc `cref` to `AddMoveAction`, `AddRotateAction`,
+`AddScaleAction` or `AddFlipAction` without its parameter list is ambiguous now (CS0419).
+
+**NEW.** An attribute definition is moved or stretched by one action and mirrored by a flip, and the ATTRIBs of the
+INSERTs follow, as AutoCAD 2021 does: a level mark's words raised by 20 and flipped about its stem stand at
+(-15.67, 31). It was refused. The flip holds all the move's entities and those of its parameter's other actions.
+
 **NEW.** A stretch action of a dynamic block takes a 3DSOLID and moves it whole, as AutoCAD 2021 does; a REGION, a BODY
 and a surface are still refused.
 

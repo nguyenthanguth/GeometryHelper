@@ -5,7 +5,7 @@ namespace GeometryHelper.Dxf
     /// <summary>
     /// A flip parameter of a dynamic block, as <see cref="DxfBlockTableRecord.AddFlipParameter"/> wrote it: a line the block's
     /// entities are mirrored about, shown on every INSERT of the block as the dynamic property of its name, 0 not flipped and
-    /// 1 flipped, and followed by the flip actions tied to it (<see cref="DxfBlockTableRecord.AddFlipAction"/>).
+    /// 1 flipped, and followed by the flip actions tied to it (<see cref="DxfBlockTableRecord.AddFlipAction(DxfBlockFlipParameter, System.Collections.Generic.IEnumerable{DxfEntity})"/>).
     /// </summary>
     /// <remarks>
     /// The parameter Hand of the line from (0, 0, 0) to (0, 50, 0) gives each INSERT the property Hand of 0; set to 1, by
@@ -13,7 +13,7 @@ namespace GeometryHelper.Dxf
     /// about the y axis, a line from (10, 0) to (40, 0) to one from (-10, 0) to (-40, 0). What it holds is read once it is
     /// written: changing the block afterwards does not change it.
     /// </remarks>
-    public sealed class DxfBlockFlipParameter
+    public sealed class DxfBlockFlipParameter : IDxfBlockParameter
     {
         internal DxfBlockFlipParameter(
             DxfBlockTableRecord block,
