@@ -150,7 +150,8 @@ namespace GeometryHelper.Dxf
             object unmatched,
             bool isText,
             bool isConstraint,
-            bool isPolar
+            bool isPolar,
+            bool isUserAngle = false
         ) =>
             new DxfBlockPropertiesTableColumn(
                 block,
@@ -159,7 +160,7 @@ namespace GeometryHelper.Dxf
                 name,
                 connection,
                 valueSet,
-                connection == "UpdatedAngle",
+                connection == "UpdatedAngle" || isUserAngle,
                 attribute,
                 states
             )
@@ -215,12 +216,12 @@ namespace GeometryHelper.Dxf
 
         /// <summary>
         /// Makes the column of a user parameter, its connection UserVariable as AutoCAD writes it: each row gives a number in the
-        /// block's units, or a text.
+        /// block's units, or a text; of an angle, the angle in radians, as AutoCAD 2021 sets 90 degrees by a cell of 1.5708.
         /// </summary>
-        /// <param name="parameter">One of <see cref="DxfBlockTableRecord.UserParameters"/>, not of an angle.</param>
+        /// <param name="parameter">One of <see cref="DxfBlockTableRecord.UserParameters"/>.</param>
         /// <returns>The column.</returns>
         /// <exception cref="ArgumentNullException">Thrown when the parameter is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the parameter is worked out from an expression, holds an angle, or has
+        /// <exception cref="ArgumentException">Thrown when the parameter is worked out from an expression or has
         /// no node in the block's evaluation graph.</exception>
         public static DxfBlockPropertiesTableColumn UserParameter(DxfBlockUserParameter parameter)
         {
@@ -230,9 +231,9 @@ namespace GeometryHelper.Dxf
             }
 
             Guard.Argument(
-                parameter.NodeHandle != null && parameter.Type != DxfUserParameterType.Angle,
+                parameter.NodeHandle != null,
                 nameof(parameter),
-                "A column is of a user parameter of the block's graph, of no angle: the library was not shown a table of one."
+                "A column is of a user parameter of the block's graph."
             );
             Guard.Argument(
                 parameter.Expression.Length == 0 || Numbers.TryRead(parameter.Expression, out _),
@@ -247,7 +248,7 @@ namespace GeometryHelper.Dxf
                 parameter.Name,
                 "UserVariable",
                 null,
-                false,
+                parameter.Type == DxfUserParameterType.Angle,
                 null
             )
             {

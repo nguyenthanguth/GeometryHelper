@@ -302,7 +302,7 @@ block, one the constraints cannot meet, or a removal of what a table reads. INSE
 block is changed keep what they show until a property of theirs is set.
 
 A block properties table takes a constraint parameter (`DxfBlockPropertiesTableColumn.Distance`) and a user parameter
-(`DxfBlockPropertiesTableColumn.UserParameter`, not of an angle) as columns, and a lookup table takes a constraint
+(`DxfBlockPropertiesTableColumn.UserParameter`, an angle's cells in radians) as columns, and a lookup table takes a constraint
 parameter (`DxfBlockLookupInput.Distance`). A row set on an INSERT solves the constraints at its values, as AutoCAD 2021
 did once its network was evaluated. An angular parameter is a column of either by the same members, its cells in radians,
 but one with a value set is refused. A lookup table takes no user parameter: AutoCAD 2021 showed no label for one.

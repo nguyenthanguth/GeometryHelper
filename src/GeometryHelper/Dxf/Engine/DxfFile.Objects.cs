@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
+using GeometryHelper.Export;
+using GeometryHelper.Geometry;
 
 namespace GeometryHelper.Dxf
 {
@@ -1115,6 +1117,104 @@ namespace GeometryHelper.Dxf
             }
 
             return found;
+        }
+
+        /// <summary>
+        /// Whether what a copy takes of this drawing has what came with R2004: a true colour, colour book or transparency of
+        /// an entity (420, 430, 440), of a table's cells or of a multiline style, or a gradient fill (450 of 1). Read without
+        /// making an item of any record. Kept while the file is not changed: a copy of one line out of 100,000 asked anew took
+        /// 21 ms each time.
+        /// </summary>
+        internal bool HoldsColoursOfR2004()
+        {
+            if (_holdsColoursOfR2004 is KeyValuePair<int, bool> kept && kept.Key == EditCount)
+            {
+                return kept.Value;
+            }
+
+            bool holds =
+                RecordsOfType(IsEntitySection, t => true).Any(HasColourOfR2004)
+                || RecordsOfType(n => n == "OBJECTS", t => t == "MLINESTYLE").Any(r => HasGroupCode(r, 420));
+            _holdsColoursOfR2004 = new KeyValuePair<int, bool>(EditCount, holds);
+            return holds;
+        }
+
+        private KeyValuePair<int, bool>? _holdsColoursOfR2004;
+
+        /// <summary>
+        /// Whether a TEXT, ATTRIB or ATTDEF justified about a second point (not fitted or aligned) gives one point for both, as
+        /// some programs write a DXF. AutoCAD 2021 works the first out on opening the DXF and takes it as it stands from a DWG.
+        /// </summary>
+        internal bool HoldsTextsAtEqualPoints() =>
+            RecordsOfType(IsEntitySection, t => t == "TEXT" || t == "ATTRIB" || t == "ATTDEF").Any(IsAtEqualPoints);
+
+        private bool IsAtEqualPoints(Rec record)
+        {
+            var walk = new GroupWalk(record);
+            int verticalCode = record.Type == "TEXT" ? 73 : 74;
+            int horizontal = 0;
+            int vertical = 0;
+            var at = new double[6];
+            bool second = false;
+
+            while (walk.Next(out int code, out int start, out int end))
+            {
+                // An attribute's embedded words and extended data give points of their own.
+                if (code == 101 || code == 1001)
+                {
+                    break;
+                }
+
+                int point = code == 10 || code == 20 || code == 30 ? code / 10 - 1 : -1;
+                point = code == 11 || code == 21 || code == 31 ? (code - 1) / 10 + 2 : point;
+
+                if (point >= 0)
+                {
+                    Numbers.TryRead(Text(record, start, end).Trim(), out at[point]);
+                    second |= code == 11;
+                }
+                else if (code == 72 || code == verticalCode)
+                {
+                    Numbers.TryRead(Text(record, start, end).Trim(), out double value);
+                    horizontal = code == 72 ? (int)value : horizontal;
+                    vertical = code == 72 ? vertical : (int)value;
+                }
+            }
+
+            return second
+                && horizontal != 3
+                && horizontal != 5
+                && (horizontal != 0 || vertical != 0)
+                && new GeoPoint3(at[0], at[1], at[2]).DistanceTo(new GeoPoint3(at[3], at[4], at[5]))
+                    <= Tolerance.Default.EqualPoint;
+        }
+
+        private bool HasColourOfR2004(Rec record)
+        {
+            var walk = new GroupWalk(record);
+            bool table = record.Type == "ACAD_TABLE";
+
+            while (walk.Next(out int code, out int start, out int end))
+            {
+                // Extended data holds no colour of the entity's own.
+                if (code == 1001)
+                {
+                    return false;
+                }
+
+                if (
+                    code == 420
+                    || code == 430
+                    || code == 440
+                    || (table && DxfTable.IsColourGroup(code))
+                    || (code == 450 && record.Type == "HATCH" && Text(record, start, end).Trim() == "1")
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>Whether any <c>ATTDEF</c> or <c>ATTRIB</c> in BLOCKS or ENTITIES currently carries an inline embedded MTEXT (group 101).</summary>

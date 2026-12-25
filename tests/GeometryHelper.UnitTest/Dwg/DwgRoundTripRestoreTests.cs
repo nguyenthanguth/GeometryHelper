@@ -661,14 +661,20 @@ namespace GeometryHelper.UnitTest.Dwg
         }
 
         [Fact]
-        public void AViewportOfADrawingOfR2000ThatWasNoDwg_TakesNoTrueColour()
+        public void AViewportOfADrawingOfR2000ThatWasNoDwg_TakesATrueColour_AsAutoCadKeepsIt()
         {
+            // AutoCAD 2021 keeps the override in the XRECORD of its DXF of 2000, and reads ours back.
             var db = DxfDatabase.Parse(TextOf(DxfDatabase.Parse(DxfObjectsEzdxfDrawings.R2018), "AC1015"));
             DxfLayerViewportProperties look = db.LayerTable["hidden"]
                 .GetViewportOverrides(DxfModel.ByHandle<DxfViewport>(db, "40"));
 
-            Assert.Throws<InvalidOperationException>(() => look.Color = DxfColor.FromRgb(11, 12, 13));
-            Assert.False(look.IsColorOverridden);
+            look.Color = DxfColor.FromRgb(11, 12, 13);
+
+            DxfDatabase again = DxfDatabase.Parse(db.ToText());
+            Assert.Equal(
+                "0B0C0D ",
+                Look(again.LayerTable["hidden"].GetViewportOverrides(DxfModel.ByHandle<DxfViewport>(again, "40")).Color)
+            );
         }
 
         [Theory]

@@ -97,7 +97,7 @@ namespace GeometryHelper.Dxf
 
             try
             {
-                InsertInto(transform, dataBase);
+                InsertInto(transform, InColoursOfThis(dataBase), dataBase);
                 done = true;
             }
             finally
@@ -106,11 +106,12 @@ namespace GeometryHelper.Dxf
             }
         }
 
-        private void InsertInto(GeoTransform3 transform, DxfDatabase dataBase)
+        // The drawing inserted as this one takes it (dataBase), and as it was given (given), which says what it keeps unread.
+        private void InsertInto(GeoTransform3 transform, DxfDatabase dataBase, DxfDatabase given)
         {
             bool moved = !DxfOcsTransform.IsIdentity(transform);
             var entities = new List<DxfEntity>(dataBase.ModelSpace);
-            List<DxfBlockTableRecord> taken = ModelAndBlocksToMerge(dataBase);
+            List<DxfBlockTableRecord> taken = ModelAndBlocksToMerge(given);
 
             foreach (DxfEntity entity in entities)
             {
@@ -206,7 +207,7 @@ namespace GeometryHelper.Dxf
                 }
             }
 
-            File.Losses.Copied(dataBase, taken);
+            File.Losses.Copied(given, taken);
             GeometryHelperLog.Info(
                 "DxfDatabase: a drawing of "
                     + entities.Count.ToString(CultureInfo.InvariantCulture)
@@ -273,16 +274,19 @@ namespace GeometryHelper.Dxf
                 );
             }
 
-            var entities = new List<DxfEntity>(dataBase.ModelSpace);
             var styles = new DxfFile.MlineStyleCopies(true);
-            List<DxfBlockTableRecord> taken = ModelAndBlocksToMerge(dataBase);
+            DxfDatabase given = dataBase;
+            List<DxfBlockTableRecord> taken = ModelAndBlocksToMerge(given);
             DxfFile.CopyLosses begun = File.BeginLosses();
             File.Losses.LeavesGiven = true;
             bool done = false;
             DxfBlockTableRecord block;
+            List<DxfEntity> entities;
 
             try
             {
+                dataBase = InColoursOfThis(dataBase);
+                entities = new List<DxfEntity>(dataBase.ModelSpace);
                 block = CopyIntoBlock(
                     dataBase,
                     entities,
@@ -303,7 +307,7 @@ namespace GeometryHelper.Dxf
                     },
                     out _
                 );
-                File.Losses.Copied(dataBase, taken);
+                File.Losses.Copied(given, taken);
                 done = true;
             }
             finally
@@ -370,6 +374,27 @@ namespace GeometryHelper.Dxf
 
             File.CopyDynamicBlocks(dataBase.File, copied);
             return made;
+        }
+
+        // Another drawing as a copy into this one takes it: itself; or, where this one has no true colours (one of R2000 not
+        // from a DWG) and the other holds some, or colour books, gradients or transparency, the other as it is saved in this
+        // version, under its handles: a colour as the nearest of the index, as AutoCAD 2021 writes it in a DXF of R2000.
+        private DxfDatabase InColoursOfThis(DxfDatabase source)
+        {
+            if (
+                !File.Supports(1015)
+                || File.TakesTrueColours
+                || File.BothR2000(source.File)
+                || !source.File.HoldsColoursOfR2004()
+            )
+            {
+                return source;
+            }
+
+            var taken = new DxfDatabase(source.InVersion(Version)) { FontSearchPath = source.FontSearchPath };
+            taken.File.LoweredFrom = DxfVersions.Number(source.Version);
+            File.Losses?.ColoursReduced();
+            return taken;
         }
 
         /// <summary>Refuses a drawing to insert that is none, or this one.</summary>

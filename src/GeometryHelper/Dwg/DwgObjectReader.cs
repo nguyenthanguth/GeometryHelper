@@ -460,8 +460,10 @@ namespace GeometryHelper.Dwg
             // Data kept in the data store are not in the object, so such an object is left out; those of an entity are the
             // SAB of its record there, which the transcoder gives it. A network or an action that is read is kept so too:
             // where it names an object of a class not read, such as the action body of a surface, the DXF leaves it out and
-            // a DWG of the same layout holds it again.
-            if ((!_object.Decoded || associative) && keepable && (_object.IsEntity || !inDataStore))
+            // a DWG of the same layout holds it again. So is a graph, which a solid's history owns and no DXF of the read says.
+            bool graph = _object.Name == "ACAD_EVALUATION_GRAPH";
+
+            if ((!_object.Decoded || associative || graph) && keepable && (_object.IsEntity || !inDataStore))
             {
                 long first = offset * 8;
                 // One whose handles cannot be read again is damaged: it is only named where the drawing is saved.

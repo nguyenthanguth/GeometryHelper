@@ -286,8 +286,8 @@ linetype, lineweight, transparency and plot style there, each the override AutoC
 dictionary (ADSK_XREC_LAYER_COLOR_OVR and the four others) else the layer's own. Set, each is written as AutoCAD 2021 writes
 it: steel given the colour 1 in the viewport 226 holds the XRECORD ADSK_XREC_LAYER_COLOR_OVR of
 `102 {ADSK_LYR_COLOR_OVERRIDE, 335 226, 420 -1023410175, 102 }`, a second viewport's list after the first. A true colour
-is taken from R2004 on and by a drawing of R2000 opened from a DWG, which keeps it in every version it is saved in;
-a DXF of R2000 and a new drawing of R2000 take a colour of the index only. A plot style is
+and a transparency are taken from R2000 on, though a layer of R2000 takes neither: AutoCAD 2021 keeps the overrides in its
+DXF of 2000 too (420 of -1039480802 for 10, 200, 30). A plot style is
 refused in a drawing plotted by colour, as AutoCAD answers ePlotStyleInColorDependentMode. `RemoveColorOverride()` and its
 like take one out, `layer.RemoveViewportOverrides(viewport)` those of one viewport, `RemoveAllOverrides()` them all, and
 erasing a viewport takes its overrides out of the layers. The layers frozen in a viewport are its own:
@@ -458,7 +458,14 @@ saves, each of no member.
 `db.Insert(transform, other, true)` inserts another drawing into model space, as AutoCAD's `Database.Insert` does: every
 entity of its model space copied, as `WblockCloneObjects` copies entities together, and moved by the transformation, and the
 records of its tables and its named blocks merged by name, this drawing's own kept where it has one of the name (a style of
-multilines that differs comes under the name and a number, `ST1` as `ST11`, `STANDARD` excepted). A drawing
+multilines that differs comes under the name and a number, `ST1` as `ST11`, `STANDARD` excepted).
+
+A drawing of R2000 has no true colours, unless it was opened from a DWG. One of true colours, colour books, gradients or
+transparency is taken into it as it is saved as R2000: a line of FF8000 comes in the colour 30, the nearest of the index,
+as AutoCAD 2021 writes it in a DXF of 2000, and `CopyWarnings` says so. `WblockCloneObjects` and `BindXref` do the same.
+They threw `ArgumentException`.
+
+A drawing
 of a line from (0, 0, 0) to (10, 0, 0) on the layer steel, inserted by `GeoTransform3.Translation(new GeoVector3(100, 0, 0))`,
 gives this one the line from (100, 0, 0) to (110, 0, 0) and the layer steel where it had none. A group all of whose entities
 come is anonymous here (`G1` as `*A2`, its description kept). `db.Insert("PLATE", other,

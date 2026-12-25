@@ -704,33 +704,44 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
-        public void AHatchOfAThousandAndOneSquaresSideBySide_GivesOneLineAcrossThemAll_ItsFourMillionCrossingsHeld()
+        public void AHatchOfSquaresSideBySide_GivesALineInEach_AndIsRefusedPastTheBound()
         {
-            // Lines along x 0.005 apart across 1 001 squares 10 by 10 in a row: 2 000 lines, each crossing 2 002 edges, joined
-            // where two squares meet, from x = 0 to 10 010.
-            var hatch = new DxfHatch();
-            hatch.SetHatchPattern(DxfHatchPatternType.UserDefined, "_USER");
-            hatch.PatternSpace = 0.005;
-
-            for (int i = 0; i < 1001; i++)
+            // Lines along x 0.005 apart across squares 10 by 10 in a row, 1 999 lines inside them (that along their top edges
+            // is left out), each cut where it passes from a square into the next, as AutoCAD 2021's EXPLODE cuts it: 201 899
+            // lines of 101 squares, and of 1 001 squares 2 000 999, past the 2 000 000 entities the reader places.
+            static DxfHatch Row(int squares)
             {
-                hatch.AppendLoop(
-                    DxfHatchLoopTypes.External,
-                    new[]
-                    {
-                        new GeoPoint2(i * 10, 0),
-                        new GeoPoint2(i * 10 + 10, 0),
-                        new GeoPoint2(i * 10 + 10, 10),
-                        new GeoPoint2(i * 10, 10),
-                    },
-                    null
-                );
+                var hatch = new DxfHatch();
+                hatch.SetHatchPattern(DxfHatchPatternType.UserDefined, "_USER");
+                hatch.PatternSpace = 0.005;
+
+                for (int i = 0; i < squares; i++)
+                {
+                    hatch.AppendLoop(
+                        DxfHatchLoopTypes.External,
+                        new[]
+                        {
+                            new GeoPoint2(i * 10, 0),
+                            new GeoPoint2(i * 10 + 10, 0),
+                            new GeoPoint2(i * 10 + 10, 10),
+                            new GeoPoint2(i * 10, 10),
+                        },
+                        null
+                    );
+                }
+
+                return hatch;
             }
 
-            DxfLine[] lines = hatch.Explode().Cast<DxfLine>().ToArray();
+            DxfLine[] lines = Row(101).Explode().Cast<DxfLine>().ToArray();
 
-            Assert.Equal(2000, lines.Length);
-            Assert.All(lines, l => Assert.Equal(10010.0, l.EndPoint.X - l.StartPoint.X, 9));
+            Assert.Equal(201899, lines.Length);
+            Assert.All(lines, l => Assert.Equal(10.0, l.EndPoint.X - l.StartPoint.X, 9));
+            Assert.Contains(
+                "2000000",
+                Assert.Throws<InvalidOperationException>(() => Row(1001).Explode()).Message,
+                StringComparison.Ordinal
+            );
         }
 
         [Fact]

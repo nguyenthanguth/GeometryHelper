@@ -182,7 +182,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <inheritdoc/>
-        private protected override IEnumerable<GeoVector3> CellShifts(bool firstCell)
+        private protected override IEnumerable<GeoVector3> CellShifts(bool firstCell) => Shifts(firstCell, false);
+
+        /// <inheritdoc/>
+        private protected override IEnumerable<GeoVector3> CornerShifts(bool firstCell) => Shifts(firstCell, true);
+
+        // The moves of the cells from the first, row by row: every one, or those of the four corners alone.
+        private IEnumerable<GeoVector3> Shifts(bool firstCell, bool corners)
         {
             if (firstCell)
             {
@@ -196,10 +202,12 @@ namespace GeometryHelper.Dxf
             double angle = Rotation;
             GeoVector3 along = u.Multiply(Math.Cos(angle)).Add(v.Multiply(Math.Sin(angle)));
             GeoVector3 across = v.Multiply(Math.Cos(angle)).Subtract(u.Multiply(Math.Sin(angle)));
+            int rowStep = corners ? Math.Max(1, rows - 1) : 1;
+            int columnStep = corners ? Math.Max(1, columns - 1) : 1;
 
-            for (int row = 0; row < rows; row++)
+            for (int row = 0; row < rows; row += rowStep)
             {
-                for (int column = 0; column < columns; column++)
+                for (int column = 0; column < columns; column += columnStep)
                 {
                     yield return row == 0 && column == 0
                         ? GeoVector3.Zero

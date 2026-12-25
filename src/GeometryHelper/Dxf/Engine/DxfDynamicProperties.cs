@@ -354,6 +354,7 @@ namespace GeometryHelper.Dxf
             DxfBlockParameterValueSet set = null;
             List<string> states = null;
             bool text = false;
+            bool angle = false;
 
             if (constraint)
             {
@@ -384,7 +385,9 @@ namespace GeometryHelper.Dxf
             }
             else if (node?.Type == "BLOCKUSERPARAMETER")
             {
-                text = Text(Section(node.Groups, "AcDbBlockUserParameter"), 170)?.Trim() == "5";
+                string type = Text(Section(node.Groups, "AcDbBlockUserParameter"), 170)?.Trim();
+                text = type == "5";
+                angle = type == "4";
             }
 
             return DxfBlockPropertiesTableColumn.Read(
@@ -399,7 +402,8 @@ namespace GeometryHelper.Dxf
                 column.Unmatched,
                 text,
                 constraint,
-                polar
+                polar,
+                angle
             );
         }
 
@@ -488,7 +492,12 @@ namespace GeometryHelper.Dxf
 
             DxfDynamicBlockReferenceProperty property = read[part];
 
-            if (property.UserFactor != 0.0 && property.Value is double typed)
+            // A column of a user parameter of an angle gives radians, as the property does: the block keeps degrees.
+            if (
+                property.UserFactor != 0.0
+                && property.UnitsType != DxfDynamicBlockReferencePropertyUnitsType.Angular
+                && property.Value is double typed
+            )
             {
                 return typed / property.UserFactor;
             }

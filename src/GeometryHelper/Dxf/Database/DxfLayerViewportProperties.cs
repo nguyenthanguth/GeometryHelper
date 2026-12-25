@@ -55,8 +55,8 @@ namespace GeometryHelper.Dxf
         /// <exception cref="ArgumentNullException">Thrown when the colour set is null.</exception>
         /// <exception cref="ArgumentException">Thrown when the colour set is BYLAYER, BYBLOCK or another a layer does not take.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the layer or the viewport is erased or in no file, they are of two
-        /// files, the file is older than R2000 (AC1015), or a true colour is set in one older than R2004 (AC1018) that is no drawing
-        /// of R2000 opened from a DWG, which takes it as AutoCAD 2021 does and saves it in every version.</exception>
+        /// files, or the file is older than R2000 (AC1015). A drawing of R2000 takes a true colour here, though its layers take
+        /// none: AutoCAD 2021 keeps the override in the XRECORD of a DXF of 2000 too (420 of -1039480802 for 10, 200, 30).</exception>
         public DxfColor Color
         {
             get
@@ -105,13 +105,7 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                DxfFile file = Writable(1015, "overrides of a layer in a viewport");
-
-                if (value.IsByColor && !file.TakesTrueColours)
-                {
-                    file.Requires(1018, "true colours", "R2004 (AC1018)");
-                }
-
+                Writable();
                 int raw = unchecked(
                     (int)(
                         (value.IsByColor ? 0xC2000000u : 0xC3000000u)
@@ -160,7 +154,7 @@ namespace GeometryHelper.Dxf
                     throw new ArgumentNullException(nameof(value));
                 }
 
-                DxfFile file = Writable(1015, "overrides of a layer in a viewport");
+                DxfFile file = Writable();
                 string wanted = value.Trim();
                 string handle = null;
 
@@ -227,7 +221,7 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                Writable(1015, "overrides of a layer in a viewport");
+                Writable();
                 Write(
                     LineWeightKey,
                     "{ADSK_LYR_LINEWT_OVERRIDE",
@@ -244,7 +238,8 @@ namespace GeometryHelper.Dxf
         /// <value>Set, an alpha: the 50 per cent of AutoCAD's dialog, <c>new DxfTransparency(127)</c>, is written as 440 of 33554559.</value>
         /// <exception cref="ArgumentException">Thrown when the transparency set is by layer, by block or an error value.</exception>
         /// <exception cref="InvalidOperationException">Thrown when the layer or the viewport is erased or in no file, they are of two
-        /// files, or the file is older than R2004 (AC1018), which has no transparency.</exception>
+        /// files, or the file is older than R2000 (AC1015). A drawing of R2000 takes one here, though it has no transparency
+        /// elsewhere: AutoCAD 2021 keeps the override in a DXF of 2000.</exception>
         public DxfTransparency Transparency
         {
             get =>
@@ -268,7 +263,7 @@ namespace GeometryHelper.Dxf
                     );
                 }
 
-                Writable(1018, "transparency");
+                Writable();
                 Write(AlphaKey, "{ADSK_LYR_ALPHA_OVERRIDE", 440, value.Value.ToString(CultureInfo.InvariantCulture));
             }
         }
@@ -317,7 +312,7 @@ namespace GeometryHelper.Dxf
                     throw new ArgumentNullException(nameof(value));
                 }
 
-                DxfFile file = Writable(1015, "overrides of a layer in a viewport");
+                DxfFile file = Writable();
 
                 if (file.Database == null || file.Database.PlotStyleMode)
                 {
@@ -379,8 +374,8 @@ namespace GeometryHelper.Dxf
             return null;
         }
 
-        /// <summary>The file an override is written into, checked: the layer and the viewport in it, not erased, of a version that has the property.</summary>
-        private DxfFile Writable(int version, string what)
+        /// <summary>The file an override is written into, checked: the layer and the viewport in it, not erased, of R2000 or later, which has the overrides.</summary>
+        private DxfFile Writable()
         {
             if (
                 _layer.Item == null
@@ -402,7 +397,7 @@ namespace GeometryHelper.Dxf
                 throw new InvalidOperationException("The layer and the viewport are of two files.");
             }
 
-            file.Requires(version, what, version >= 1018 ? "R2004 (AC1018)" : "R2000 (AC1015)");
+            file.Requires(1015, "overrides of a layer in a viewport", "R2000 (AC1015)");
             return file;
         }
 

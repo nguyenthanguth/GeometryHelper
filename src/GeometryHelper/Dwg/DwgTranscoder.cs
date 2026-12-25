@@ -1027,6 +1027,16 @@ namespace GeometryHelper.Dwg
                 }
             }
 
+            // The graph of a solid's history names nodes that are not read, and so is left out above: it is kept as the file
+            // holds it with them, for a DWG of the drawing to hold the history. Any other graph left out stays out.
+            foreach (DwgObject one in _objects)
+            {
+                if (one.Name == "ACAD_EVALUATION_GRAPH" && Find(one.Owner)?.Name != "ACSH_HISTORY_CLASS")
+                {
+                    one.Raw = null;
+                }
+            }
+
             // Drop dangling entries from any DICTIONARY: those that pointed to a graph or network left out above, and those
             // of the handle 0, as the empty entry AutoCAD keeps for a layer state of an xref: a DXF that held one is an
             // audit error in AutoCAD (eNullObjectId). An entry of an object missing or not read is for Audit to tell.

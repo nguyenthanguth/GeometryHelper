@@ -1541,7 +1541,7 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>The handle of the SCALE a context's record points at, the first 340 of its AcDbAnnotScaleObjectContextData; null where it has none.</summary>
-        private static string ScaleHandleOf(IReadOnlyList<DxfTypedValue> groups)
+        private protected static string ScaleHandleOf(IReadOnlyList<DxfTypedValue> groups)
         {
             string marker = null;
 
