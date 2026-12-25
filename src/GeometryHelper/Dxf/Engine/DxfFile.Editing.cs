@@ -3884,6 +3884,7 @@ namespace GeometryHelper.Dxf
         {
             Cleanings++;
             HashSet<ulong> gone = _removed;
+            _asked = null;
             LetGoOfRemoved(gone);
 
             // The data of the bodies removed, which no record owns; in any order, each its own record taken out.
@@ -3957,6 +3958,7 @@ namespace GeometryHelper.Dxf
             } while (gone.Count > listed);
 
             _cleaned = gone.Count;
+            _asked = null;
 
             if (owned > 0 || unlisted > 0)
             {

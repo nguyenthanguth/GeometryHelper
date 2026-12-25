@@ -9,16 +9,24 @@ namespace GeometryHelper.Dxf
     // cleaning walks every record, as a drawing cleaned once, opened and saved, needs no index.
     internal sealed partial class DxfFile
     {
-        // The records of the file as read by the handles their pointers name: those that name the handle h are Records from
-        // Starts[h] to Starts[h + 1]. Handles are given from one on, so that a list by the handle is the smallest there is;
-        // Records is null for a file whose handles lie far apart, which is walked whole instead.
+        // The records of the file as read by the handles their pointers name: Records[k] names Keys[k], the keys in rising
+        // order, so that those naming one stand together however far apart the handles lie, as they do in a drawing worked
+        // on for years. A key is the handle, or the greatest of 32 bits for one beyond that: eight bytes a pointer, and
+        // records asked about for such a handle that need not be are told apart by their own bytes.
         private sealed class NamedIndex
         {
-            internal int[] Starts;
+            internal uint[] Keys;
             internal int[] Records;
         }
 
         private NamedIndex _named;
+
+        // The places to ask about in the cleaning under way, those of the handles removed (as many as counted) and those
+        // written (as far down their list): kept from one section to the next, as looking up every handle removed anew for
+        // each of them cost more, after half a drawing was erased, than the index saved.
+        private bool[] _asked;
+        private int _askedGone;
+        private int _askedWritten;
 
         // Whether a pointer of a record names a handle of the set, told without making the list of its groups.
         private static bool PointsAt(Rec record, HashSet<ulong> handles)
@@ -40,11 +48,12 @@ namespace GeometryHelper.Dxf
             return false;
         }
 
+        private static uint KeyOf(ulong handle) => (uint)Math.Min(handle, uint.MaxValue);
+
         private NamedIndex IndexNamed()
         {
-            var handles = new List<ulong>(_starts.Length);
+            var keys = new List<uint>(_starts.Length);
             var records = new List<int>(_starts.Length);
-            ulong most = 0;
 
             for (int i = 0; i < _starts.Length; i++)
             {
@@ -52,59 +61,77 @@ namespace GeometryHelper.Dxf
 
                 while (walk.Next(out int code, out int start, out int end))
                 {
-                    if ((IsPointer(code) || code == 1005) && TryHex(_bytes, start, end, out ulong handle))
+                    // A record often names its owner again among its reactors: once is enough.
+                    if (
+                        (IsPointer(code) || code == 1005)
+                        && TryHex(_bytes, start, end, out ulong handle)
+                        && (
+                            records.Count == 0
+                            || records[records.Count - 1] != i
+                            || keys[keys.Count - 1] != KeyOf(handle)
+                        )
+                    )
                     {
-                        handles.Add(handle);
+                        keys.Add(KeyOf(handle));
                         records.Add(i);
-                        most = Math.Max(most, handle);
                     }
                 }
             }
 
-            var index = new NamedIndex();
-
-            if (most > 4UL * (ulong)_starts.Length + 1024UL)
-            {
-                return index;
-            }
-
-            // Counted, summed to where each handle's records end, then filled from the last backwards to where they begin.
-            var starts = new int[(int)most + 2];
-
-            foreach (ulong handle in handles)
-            {
-                starts[(int)handle]++;
-            }
-
-            for (int h = 1; h < starts.Length; h++)
-            {
-                starts[h] += starts[h - 1];
-            }
-
-            var named = new int[handles.Count];
-
-            for (int k = handles.Count - 1; k >= 0; k--)
-            {
-                named[--starts[(int)handles[k]]] = records[k];
-            }
-
-            index.Starts = starts;
-            index.Records = named;
+            var index = new NamedIndex { Keys = keys.ToArray(), Records = records.ToArray() };
+            // The records of one handle come in no order of their own: they are only marked.
+            Array.Sort(index.Keys, index.Records);
             return index;
         }
 
         // Marks the places of the records as read that name a handle.
         private void PlacesNaming(ulong handle, bool[] places)
         {
-            if (handle + 1 >= (ulong)_named.Starts.Length)
+            uint key = KeyOf(handle);
+            int k = Array.BinarySearch(_named.Keys, key);
+
+            if (k < 0)
             {
                 return;
             }
 
-            for (int k = _named.Starts[(int)handle]; k < _named.Starts[(int)handle + 1]; k++)
+            while (k > 0 && _named.Keys[k - 1] == key)
+            {
+                k--;
+            }
+
+            for (; k < _named.Keys.Length && _named.Keys[k] == key; k++)
             {
                 places[_named.Records[k]] = true;
             }
+        }
+
+        private bool[] PlacesToAsk(HashSet<ulong> gone)
+        {
+            if (_asked == null)
+            {
+                _asked = new bool[_starts.Length];
+                _askedGone = 0;
+                _askedWritten = 0;
+            }
+
+            // More was removed than was marked from: by what let go of the erased, or at the end of a section.
+            if (gone.Count != _askedGone)
+            {
+                foreach (ulong handle in gone)
+                {
+                    PlacesNaming(handle, _asked);
+                }
+
+                _askedGone = gone.Count;
+            }
+
+            while (_askedWritten < (_editedSlots?.Count ?? 0))
+            {
+                _asked[_editedSlots[_askedWritten++]] = true;
+            }
+
+            return _asked;
         }
 
         /// <summary>
@@ -121,7 +148,7 @@ namespace GeometryHelper.Dxf
             bool all = Cleanings < 2 || (long)(gone.Count - _cleaned) * 16 > _starts.Length;
             _named = all ? _named : _named ?? IndexNamed();
 
-            if (all || _named.Records == null)
+            if (all)
             {
                 Visit(first, end, asked);
                 return;
@@ -129,17 +156,7 @@ namespace GeometryHelper.Dxf
 
             // What is held back to be placed together is placed first, so that its places are among those written.
             EndBulkPlace();
-            var places = new bool[_starts.Length];
-
-            foreach (ulong handle in gone)
-            {
-                PlacesNaming(handle, places);
-            }
-
-            foreach (int place in _editedSlots ?? new List<int>())
-            {
-                places[place] = true;
-            }
+            bool[] places = PlacesToAsk(gone);
 
             for (int place = first; place < end; place++)
             {
@@ -155,6 +172,8 @@ namespace GeometryHelper.Dxf
                 {
                     PlacesNaming(handle, places);
                 }
+
+                _askedGone += added?.Count ?? 0;
             }
         }
 

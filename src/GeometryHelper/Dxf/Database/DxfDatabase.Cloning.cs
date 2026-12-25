@@ -206,6 +206,11 @@ namespace GeometryHelper.Dxf
         /// line. A parameter nothing copied reads stays behind. For WBLOCK of a block by name give the block's entities, and
         /// the new drawing's model space as <paramref name="owner"/>.
         /// </para>
+        /// <para>
+        /// A variable the block holds already under the name of a user variable copied stands for it, whatever its value:
+        /// copied where Wide is 100, d2 = d1/2+Wide reads 100 there, and the first edit that solves the constraints moves the
+        /// line.
+        /// </para>
         /// </remarks>
         /// <param name="source">The entities, of this drawing and not erased, each once.</param>
         /// <param name="owner">The block of model space, paper space or a block of a drawing the copies are added to.</param>

@@ -24,7 +24,9 @@ namespace GeometryHelper.UnitTest.Dxf
         private static DxfDatabase Opened(byte[] bytes) => DxfDatabase.Open(new MemoryStream(bytes));
 
         // Lines, each with an extension dictionary holding an XRECORD, and every tenth pair of them in an unnamed group.
-        private static byte[] Drawing(int count)
+        // With a far pointer, the first line names a handle far above the others, as the handles of a drawing worked on in
+        // AutoCAD for years lie far above the number of its records.
+        private static byte[] Drawing(int count, bool far = false)
         {
             var db = new DxfDatabase("AC1032");
             var lines = new List<DxfLine>();
@@ -36,7 +38,13 @@ namespace GeometryHelper.UnitTest.Dxf
                 line.CreateExtensionDictionary();
                 line.ExtensionDictionary.SetAt(
                     "X",
-                    new DxfXrecord { Data = new[] { new DxfTypedValue(1, "B-12"), new DxfTypedValue(40, "12.5") } }
+                    new DxfXrecord
+                    {
+                        Data =
+                            far && i == 0
+                                ? new[] { new DxfTypedValue(340, "7FFFFFF0") }
+                                : new[] { new DxfTypedValue(1, "B-12"), new DxfTypedValue(40, "12.5") },
+                    }
                 );
                 lines.Add(line);
             }
@@ -98,12 +106,37 @@ namespace GeometryHelper.UnitTest.Dxf
             Assert.Equal(after, Erase(kept, 4));
         }
 
+        // A damaged file may give an entity the greatest handle there is; a later cleaning looks it up like any other.
+        [Fact]
+        public void ALaterCleaning_TakesTheGreatestHandleThereIs()
+        {
+            var made = new DxfDatabase("AC1032");
+
+            for (int i = 0; i < 40; i++)
+            {
+                made.ModelSpace.AppendEntity(new DxfLine(new GeoPoint3(0, i, 0), new GeoPoint3(10, i, 0)));
+            }
+
+            string handle = made.ModelSpace.ToList()[5].Handle;
+            string text = System.Text.Encoding.UTF8.GetString(Saved(made)).Replace("\r\n", "\n");
+            string damaged = text.Replace("\n  5\n" + handle + "\n", "\n  5\nFFFFFFFFFFFFFFFF\n");
+            Assert.NotEqual(text, damaged);
+            DxfDatabase db = Opened(System.Text.Encoding.UTF8.GetBytes(damaged));
+            Erase(db, 0);
+
+            byte[] state = Erase(db, 4);
+
+            Assert.Equal(38, Lines(Opened(state)).Length);
+        }
+
         // Twenty lines of 30 000 erased and saved one after another: by walking every record each took as long as the first,
         // twenty times it together; looked up, together they take about as long as one or two.
-        [Fact]
-        public void ErasingAndSavingOneLineAfterAnother_DoesNotWalkTheDrawingEachTime()
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ErasingAndSavingOneLineAfterAnother_DoesNotWalkTheDrawingEachTime(bool far)
         {
-            DxfDatabase db = Opened(Drawing(30000));
+            DxfDatabase db = Opened(Drawing(30000, far));
             DxfLine[] lines = Lines(db);
             var output = new MemoryStream();
 
@@ -115,9 +148,18 @@ namespace GeometryHelper.UnitTest.Dxf
             }
 
             Erase(0);
-            var watch = Stopwatch.StartNew();
-            db.Save(new MemoryStream());
-            double save = watch.Elapsed.TotalMilliseconds;
+            var watch = new Stopwatch();
+
+            // The best of three: the first save run by a process takes twenty times the others, and would let any limit pass.
+            double save = double.MaxValue;
+
+            for (int i = 0; i < 3; i++)
+            {
+                watch.Restart();
+                db.Save(new MemoryStream());
+                save = System.Math.Min(save, watch.Elapsed.TotalMilliseconds);
+            }
+
             watch.Restart();
             Erase(1);
             double second = watch.Elapsed.TotalMilliseconds;
