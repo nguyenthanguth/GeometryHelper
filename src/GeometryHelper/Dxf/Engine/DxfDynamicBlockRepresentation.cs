@@ -3049,9 +3049,12 @@ namespace GeometryHelper.Dxf
 
             // The anonymous block is the INSERT's own where no other INSERT places it.
             bool own = anonymous != null && !fresh && file.PlacedOnlyBy(anonymous, insert);
+            Queue<DxfBlockTableRecord> spare = null;
 
             if (own)
             {
+                HashSet<string> pictures = file.OwnPicturesOf(anonymous, dynamic);
+
                 foreach (DxfEntity entity in new List<DxfEntity>(anonymous))
                 {
                     entity.Erase();
@@ -3059,6 +3062,7 @@ namespace GeometryHelper.Dxf
 
                 // A copy of a network the anonymous block held names the entities just erased.
                 DxfBlockConstraints.Release(anonymous);
+                spare = file.SparePictures(pictures);
             }
             else
             {
@@ -3092,6 +3096,9 @@ namespace GeometryHelper.Dxf
                 copyOf[sources[i].Handle] = copies[i];
             }
 
+            // Before anything moves a copy: an action moves the picture of the dimension it moves.
+            DxfFile.SettlePictures(dynamic, anonymous, spare);
+
             // The constraints are solved first and the actions worked on what they give, as AutoCAD 2021 gave its Window sample
             // the same lines for DoorWidth 1200 set before Flip Window and after it (plugin D27).
             solution?.Write(Own(dynamic), copyOf);
@@ -3122,7 +3129,13 @@ namespace GeometryHelper.Dxf
             }
 
             FollowBoundaries(block, state, sources, copyOf, dynamic.Name);
-            Copy(block, values, Arrayed(insert, block, values, set), copyOf, database, anonymous);
+            Copy(block, values, Arrayed(insert, block, values, set), copyOf, database, anonymous, spare);
+
+            // Those no dimension copied took, as of the columns an array no longer draws.
+            foreach (DxfBlockTableRecord picture in spare ?? Enumerable.Empty<DxfBlockTableRecord>())
+            {
+                picture.Remove();
+            }
             GeoVector3 anchor = Anchor(block, values);
 
             if (!Still(anchor))
@@ -4975,7 +4988,8 @@ namespace GeometryHelper.Dxf
             HashSet<string> arrayed,
             Dictionary<string, DxfEntity> copyOf,
             DxfDatabase database,
-            DxfBlockTableRecord anonymous
+            DxfBlockTableRecord anonymous,
+            Queue<DxfBlockTableRecord> spare
         )
         {
             double slack = Tolerance.Default.EqualPoint;
@@ -5085,6 +5099,13 @@ namespace GeometryHelper.Dxf
                         }
 
                         DxfEntity copied = database.WblockCloneObjects(new[] { copy }, anonymous)[0];
+
+                        // Before it is moved: a copy of a dimension shares the picture of what it was copied from.
+                        if (copied is DxfDimension dimension)
+                        {
+                            DxfFile.OwnPicture(dimension, spare);
+                        }
+
                         copied.TransformBy(GeoTransform3.Translation(offset));
                         copied.XData = new[]
                         {

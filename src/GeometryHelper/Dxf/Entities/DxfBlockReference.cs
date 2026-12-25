@@ -3383,6 +3383,13 @@ namespace GeometryHelper.Dxf
                 dimension.ClearHorizontalRotation();
             }
 
+            // A dimension of the block's constraints comes out hidden and drawn by no block, as AutoCAD 2021 explodes one.
+            if (copy is DxfDimension constrained && DxfFile.IsOfConstraints(constrained))
+            {
+                constrained.DropPicture();
+                constrained.Visible = false;
+            }
+
             (copy as DxfMText)?.Unlink();
             return copy;
         }

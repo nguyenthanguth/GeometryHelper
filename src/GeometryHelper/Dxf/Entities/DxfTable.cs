@@ -2119,7 +2119,16 @@ namespace GeometryHelper.Dxf
         /// </summary>
         private void FlipFlow(DxfDimGroups g)
         {
-            string turned = FlowDirection == DxfFlowDirection.BottomToTop ? "0" : "1";
+            bool up = FlowDirection != DxfFlowDirection.BottomToTop;
+
+            // Turned back to its style's way, the table holds none of its own, as AutoCAD 2021 leaves one mirrored twice.
+            if (up == (ReadStyleFlags()?.Up == true))
+            {
+                DropOwn(g, 70, (int)DxfTableStyleOverride.FlowDirection - 1);
+                return;
+            }
+
+            string turned = up ? "1" : "0";
             var layout = new Layout(g);
 
             for (int i = g.List.Count - 1; layout.CellStart.Count > 0 && i >= layout.CellsEnd; i--)

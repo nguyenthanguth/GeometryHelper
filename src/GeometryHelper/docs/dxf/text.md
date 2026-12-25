@@ -249,7 +249,8 @@ its top centre stands at (40, 40, 0). `ShowBorders` draws its text frame, and `B
 where the MTEXT has none, BYLAYER and 1.5, and from R2007 its transparency (441) by layer: AutoCAD 2021 refuses the whole
 file over an MTEXT whose background is on without a 63 and a 45. It discards it as well over those groups with the
 background off, so `BackgroundFill` set off takes them out; a colour, a scale or a transparency set on an MTEXT with no
-background turns `BackgroundFill` on, as AutoCAD does. The frame is held as each version holds it, flag 16 of group 90
+background turns `BackgroundFill` on, as AutoCAD does. In a drawing of R2000 the mask is kept in the extended data of ACAD, and
+an MTEXT that had none is given one there, as AutoCAD 2021 gives it. The frame is held as each version holds it, flag 16 of group 90
 from R2013 on and the extended data of ACAD before R2018, and an MTEXT takes that form as it is saved, appended,
 cloned, inserted or bound into a drawing; `ShowBorders` reads and sets it in any. Releases of AutoCAD older than 2016
 draw no frame for one the library sets. A drawing before R2018 that AutoCAD saved also holds the frame as an LWPOLYLINE

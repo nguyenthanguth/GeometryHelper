@@ -270,6 +270,11 @@ namespace GeometryHelper.Dxf
                     left--;
                     value = AsReal(margin * scale);
                 }
+                else if (group.TypeCode == 91 && value.Trim() == MarginsOnly)
+                {
+                    value = MarginsAndSpacing;
+                    first = first < 0 ? groups.Count : first;
+                }
                 else
                 {
                     left = group.TypeCode == 1 && value.Trim() == "CELLMARGIN_BEGIN" ? 6 : 0;
@@ -397,9 +402,14 @@ namespace GeometryHelper.Dxf
             return changed;
         }
 
+        // The flags of a format that overrides the four margins alone (0x400 to 0x2000), and those two spacings too (0x20000,
+        // 0x40000), which AutoCAD 2021 gives a table it scales: its Borders.Vertical.Margin of 0.18 read 1.08 scaled by 6.
+        private const string MarginsOnly = "15360";
+        private const string MarginsAndSpacing = "408576";
+
         /// <summary>
-        /// A format that overrides the four margins (<c>91 15360</c>), as AutoCAD 2021 writes a table's own, from its 170 to
-        /// before its TABLEFORMAT_END.
+        /// A format that overrides the four margins and two spacings (<c>91 408576</c>), as AutoCAD 2021 writes a scaled
+        /// table's, from its 170 to before its TABLEFORMAT_END.
         /// </summary>
         private static IEnumerable<KeyValuePair<int, string>> MarginFormat(
             string vertical,
@@ -413,7 +423,7 @@ namespace GeometryHelper.Dxf
             return new[]
             {
                 G(170, "1"),
-                G(91, "15360"),
+                G(91, MarginsAndSpacing),
                 G(92, "0"),
                 G(62, "257"),
                 G(93, "1"),

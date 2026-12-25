@@ -83,6 +83,20 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         [Fact]
+        public void AMTextOfNoMask_IsGivenOne_InADrawingOfR2000()
+        {
+            DxfDatabase db = Drawing("AC1015", out DxfMText text);
+
+            text.BackgroundFill = true;
+            text.BackgroundFillColor = DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2);
+
+            Assert.True(text.BackgroundFill);
+            DxfMText again = DxfDatabase.Parse(db.ToText()).ModelSpace.OfType<DxfMText>().Single();
+            Assert.True(again.BackgroundFill);
+            Assert.Equal(2, (int)again.BackgroundFillColor.ColorIndex);
+        }
+
+        [Fact]
         public void AFrameSwitchedOffAgain_LeavesNoGroupOfItsOwn()
         {
             DxfDatabase db = Drawing("AC1032", out DxfMText text);

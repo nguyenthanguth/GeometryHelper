@@ -403,7 +403,12 @@ namespace GeometryHelper.Dxf
                 bytes = saved.ToArray();
             }
 
-            return OpenText(bytes, bytes.Length).Reordered();
+            DxfFile read = OpenText(bytes, bytes.Length);
+            DxfFile moved = read.Reordered();
+            DxfFile made = moved ?? read;
+
+            // A file written before a representation had pictures of its own shares one, which AutoCAD 2021 refuses.
+            return made.DropSharedConstraintPictures() || moved != null ? made : null;
 
             bool NamesForConstraint(Rec record) => ConstraintBlockOf(record) != null;
         }

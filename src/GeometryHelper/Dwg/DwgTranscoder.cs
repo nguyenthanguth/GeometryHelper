@@ -1650,6 +1650,13 @@ namespace GeometryHelper.Dwg
                     );
                 }
             }
+            else if (group.Value is DwgOwnMaterial own)
+            {
+                if (_standardMaterials.GetOrAdd("ByLayer", StandardMaterial)?.Handle != own.Handle)
+                {
+                    _dxf.WriteValue(group.Code, own.Handle);
+                }
+            }
             else if (group.Value is DwgStandardMaterial standard)
             {
                 // A file without the object names none. Looked for once: the entities are written on several threads.
