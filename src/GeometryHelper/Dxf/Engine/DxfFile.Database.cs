@@ -624,6 +624,9 @@ namespace GeometryHelper.Dxf
                         ownLook = true;
                         break;
                 }
+
+                // A table's cells and lines have true colours of their own (421 to 427, a book's name 431 to 437).
+                coloured |= type == "ACAD_TABLE" && DxfTable.IsColourGroup(pairs[i].Code);
             }
 
             if (ownLook && !style.Markers && !ReducesToR12)
@@ -7740,7 +7743,7 @@ namespace GeometryHelper.Dxf
         /// <returns>Whether the names are taken: false where they are not kept, the record names no block, or it must be read whole.</returns>
         private bool SpliceNames(Rec record, int from, int to, byte[] middle)
         {
-            if (_insertNames == null || !NamesABlock(record.Type))
+            if (_insertNames == null || !NamesABlock(record.Type) || IsDimensionType(record.Type))
             {
                 return false;
             }

@@ -937,6 +937,51 @@ namespace GeometryHelper.UnitTest.Dxf
         }
 
         // d1 = d2*2 of the first line alone: d2 comes though its line stays behind.
+        // A drawing whose d2 = d1/2+Wide is brought into one that has a Wide: as AutoCAD 2021 brings it, the variable of the
+        // drawing stands for one of its value, and one of another value comes as Wide1, which the length brought reads.
+        [Theory]
+        [InlineData("7", true)]
+        [InlineData("7", false)]
+        [InlineData("100", true)]
+        [InlineData("100", false)]
+        public void BringingAUserVariableOfANameTheDrawingHas_KeepsItsValue(string value, bool insert)
+        {
+            Fixture f = Drawing();
+            ReadingAlso(f, "Wide", value);
+            Fixture to = Drawing();
+            ReadingAlso(to, "Wide", "100");
+
+            if (insert)
+            {
+                to.Db.Insert(GeoTransform3.Translation(new GeoVector3(0, 200, 0)), f.Db, true);
+            }
+            else
+            {
+                f.Db.CloneWithConstraints(
+                    f.Db.ModelSpace.ToList(),
+                    to.Db.ModelSpace,
+                    null,
+                    true,
+                    out IReadOnlyList<DxfEntity> _
+                );
+            }
+
+            string[] variables = Read(to.Db, to.Db.ModelSpace).Variables.ToArray();
+            Assert.Contains("Wide:100", variables);
+
+            if (value == "100")
+            {
+                Assert.Contains("d4:d3/2+Wide", variables);
+                Assert.Equal(5, variables.Length);
+            }
+            else
+            {
+                Assert.Contains("Wide1:7", variables);
+                Assert.Contains("d4:d3/2+Wide1", variables);
+                Assert.Equal(6, variables.Length);
+            }
+        }
+
         [Fact]
         public void CopyingWithItsParameters_BringsALengthItReadsThoughItsLineStays()
         {

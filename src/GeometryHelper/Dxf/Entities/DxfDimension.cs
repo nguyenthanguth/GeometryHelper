@@ -2383,6 +2383,20 @@ namespace GeometryHelper.Dxf
             }
         }
 
+        /// <summary>Takes the name of the block that draws the dimension out of it, and the flag that the block is its own.</summary>
+        internal void DropPicture() =>
+            Write(g =>
+            {
+                int at = g.Find(2, g.Base);
+
+                if (at >= 0)
+                {
+                    g.RemoveAt(at);
+                }
+
+                SetFlag(g, 32, false);
+            });
+
         /// <summary>The name of the block that draws the dimension (its 2); empty where it names none.</summary>
         internal string PictureName => DxfReader.NameOf(Own().Text(2, Own().Base) ?? string.Empty);
 
@@ -3170,15 +3184,15 @@ namespace GeometryHelper.Dxf
         /// Gets the DIMASSOC that ties the dimension's points to objects, as AutoCAD keeps it under ACAD_DIMASSOC in the
         /// dimension's extension dictionary; null for a dimension tied to nothing, as one AutoCAD has disassociated.
         /// </summary>
-        public DxfDimAssoc DimAssoc
+        public DxfDimAssoc DimAssoc => AssocOf(this);
+
+        /// <summary>The DIMASSOC of a dimension or a leader; null for one tied to nothing.</summary>
+        internal static DxfDimAssoc AssocOf(DxfEntity owner)
         {
-            get
-            {
-                DxfDBDictionary dictionary = IsErased ? null : ExtensionDictionary;
-                return dictionary != null && dictionary.Contains(DxfDimAssoc.Key)
-                    ? dictionary.GetAt(DxfDimAssoc.Key) as DxfDimAssoc
-                    : null;
-            }
+            DxfDBDictionary dictionary = owner.IsErased ? null : owner.ExtensionDictionary;
+            return dictionary != null && dictionary.Contains(DxfDimAssoc.Key)
+                ? dictionary.GetAt(DxfDimAssoc.Key) as DxfDimAssoc
+                : null;
         }
 
         /// <summary>
@@ -3326,13 +3340,13 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Moves the points the DIMASSOC keeps (the places its objects were snapped at) by a transformation the dimension itself
-        /// was moved by after it was copied; the DIMASSOC, its handle and its reactors stay as they are. Nothing for a dimension
-        /// tied to nothing.
+        /// Moves the points the DIMASSOC keeps (the places its objects were snapped at) by a transformation the dimension or
+        /// leader itself was moved by after it was copied; the DIMASSOC, its handle and its reactors stay as they are. Nothing
+        /// for one tied to nothing.
         /// </summary>
-        internal void TransformDimAssoc(GeoTransform3 transform)
+        internal static void TransformDimAssoc(DxfEntity owner, GeoTransform3 transform)
         {
-            DxfDimAssoc assoc = DimAssoc;
+            DxfDimAssoc assoc = AssocOf(owner);
 
             if (assoc == null)
             {
@@ -3346,7 +3360,7 @@ namespace GeometryHelper.Dxf
                 moved.Add(reference.Transformed(transform));
             }
 
-            assoc.Rewrite(DxfDimAssoc.Body(Handle, moved));
+            assoc.Rewrite(DxfDimAssoc.Body(owner.Handle, moved));
         }
 
         /// <summary>

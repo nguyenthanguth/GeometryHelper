@@ -819,18 +819,9 @@ namespace GeometryHelper.UnitTest.Dxf
                 mtext.Rotation = 0.5;
                 mtext.Attachment = DxfAttachmentPoint.MiddleCenter;
                 mtext.LineSpacingFactor = 1.5;
-                bool background = text == DxfFileEzdxfDrawings.R2018;
-
-                if (background)
-                {
-                    mtext.BackgroundFill = true;
-                    mtext.BackgroundFillColor = DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2);
-                }
-                else
-                {
-                    // R2000 (AC1015) has no background of an MTEXT, which came with R2004.
-                    Assert.Throws<InvalidOperationException>(() => mtext.BackgroundFill = true);
-                }
+                // R2000 (AC1015) keeps the background in the extended data, as AutoCAD 2021 gives one to a text of none.
+                mtext.BackgroundFill = true;
+                mtext.BackgroundFillColor = DxfColor.FromColorIndex(DxfColorMethod.ByAci, 2);
 
                 string saved = db.ToText();
                 OnlyTheseChanged(text, saved, "73");
@@ -843,8 +834,8 @@ namespace GeometryHelper.UnitTest.Dxf
                 Assert.Equal(Bits(0.5), Bits(again.Rotation));
                 Assert.Equal(DxfAttachmentPoint.MiddleCenter, again.Attachment);
                 Assert.Equal(1.5, again.LineSpacingFactor);
-                Assert.Equal(background, again.BackgroundFill);
-                Assert.Equal(background ? 2 : (int?)null, (int?)again.BackgroundFillColor?.ColorIndex);
+                Assert.True(again.BackgroundFill);
+                Assert.Equal(2, (int?)again.BackgroundFillColor?.ColorIndex);
                 Assert.Equal(
                     2,
                     Records(saved).Single(r => HandleOf(r) == "73").Split('\n').Count(l => l.Trim() == "3")

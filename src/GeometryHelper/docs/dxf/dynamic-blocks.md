@@ -259,6 +259,13 @@ again on each takes a third of a second, 3 to 4 seconds with constraints. 4 000 
 filled anew; a definition saved anew (as AutoCAD's `UpdateAnonymousBlocks`) makes new ones and leaves the old, which
 AutoCAD 2021 also keeps in a DXF, drops when it saves a DWG, and `Purge` takes out.
 
+No two dimensions of the drawing name one `*D` block through this: as AutoCAD 2021 writes them, a dimension of the
+block's constraints (on `*ADSK_CONSTRAINTS`) is copied hidden, with no block, and any other copy has a block of its own,
+one of each scale where it is annotative, filled anew when the INSERT is set again. An array's copy of a dimension is drawn
+where it stands. AutoCAD refuses a DXF where a constraint's dimension shares a block
+("Invalid dimension block name."); a file written so before is cured when it is saved: of High set to 70 in a block of
+100 by 50, the definition's dimension keeps `*D1` and the copy names none.
+
 ## Visibility states
 
 `AddVisibilityParameter` gives a block a visibility parameter: named states, each a `DxfBlockVisibilityState` of a name and

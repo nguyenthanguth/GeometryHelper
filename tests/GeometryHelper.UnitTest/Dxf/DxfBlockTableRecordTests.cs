@@ -399,5 +399,24 @@ namespace GeometryHelper.UnitTest.Dxf
                 Records(db.ToText()).Single(r => HandleOf(r) == "9B")
             );
         }
+
+        // Two blocks of a damaged drawing have one handle. The first erased, the handle still finds the second.
+        [Fact]
+        public void OfTwoBlocksOfOneHandle_TheOtherIsFoundByItAfterOneIsErased()
+        {
+            var made = new DxfDatabase("AC1032");
+            made.BlockTable.Add(new DxfBlockTableRecord { Name = "A" });
+            made.BlockTable.Add(new DxfBlockTableRecord { Name = "B" });
+            string first = made.BlockTable["A"].Handle;
+            string second = made.BlockTable["B"].Handle;
+            string damaged = made.ToText().Replace("\n  5\n" + second + "\n", "\n  5\n" + first + "\n");
+            DxfDatabase db = DxfDatabase.Parse(damaged);
+            Assert.Equal(first, db.BlockTable["B"].Handle);
+            Assert.Equal("A", db.BlockTable.ByHandle(first).Name);
+
+            db.BlockTable["A"].Erase();
+
+            Assert.Equal("B", db.BlockTable.ByHandle(first)?.Name);
+        }
     }
 }

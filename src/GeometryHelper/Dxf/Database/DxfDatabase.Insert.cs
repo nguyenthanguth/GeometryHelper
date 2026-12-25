@@ -187,9 +187,9 @@ namespace GeometryHelper.Dxf
                 {
                     copy.TransformBy(transform);
 
-                    if (copy is DxfDimension dimension)
+                    if (copy is DxfDimension || copy is DxfLeader)
                     {
-                        dimension.TransformDimAssoc(transform);
+                        DxfDimension.TransformDimAssoc(copy, transform);
                     }
                 }
 

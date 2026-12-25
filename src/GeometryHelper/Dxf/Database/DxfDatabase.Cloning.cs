@@ -207,9 +207,9 @@ namespace GeometryHelper.Dxf
         /// the new drawing's model space as <paramref name="owner"/>.
         /// </para>
         /// <para>
-        /// A variable the block holds already under the name of a user variable copied stands for it, whatever its value:
-        /// copied where Wide is 100, d2 = d1/2+Wide reads 100 there, and the first edit that solves the constraints moves the
-        /// line.
+        /// A variable the block holds already under the name and value of a user variable copied stands for it. One of
+        /// another value comes under a name of its own, as AutoCAD 2021 brings it: copied where Wide is 100, the Wide = 7 of
+        /// d2 = d1/2+Wide comes as Wide1, and the length reads d1/2+Wide1.
         /// </para>
         /// </remarks>
         /// <param name="source">The entities, of this drawing and not erased, each once.</param>
@@ -629,7 +629,7 @@ namespace GeometryHelper.Dxf
             target.CopyExtensionEntries(File, fromItems, toItems, target.Copies);
             target.CopyArrays(File, fromItems, toItems);
             target.CopyConstraints(File, fromItems, toItems, own, constraints);
-            TieCopiedDimensions(entities, copies, copyOf, inBlocks, target.Copies);
+            TieCopiedDimensions(entities, copies, copyOf, inBlocks, target.Copies, owner.IsLayout);
 
             if (groups)
             {
@@ -712,30 +712,37 @@ namespace GeometryHelper.Dxf
         }
 
         /// <summary>
-        /// Ties the copy of each associative dimension to the copies of the objects its DIMASSOC names, as AutoCAD's deep clone
-        /// keeps a dimension tied to what is copied with it: a reference to an object not copied with it is left out, and a
+        /// Ties the copy of each associative dimension and leader to the copies of the objects its DIMASSOC names, as AutoCAD's
+        /// deep clone keeps one tied to what is copied with it: a reference to an object not copied with it is left out, and a
         /// copy whose objects were none of them copied is tied to nothing. A tie into a block is kept where the INSERT in the
         /// space was copied: to the same objects of the block within a drawing, to their copies in another, the blocks brought
         /// with the copies being in <paramref name="inBlocks"/>, those an Insert merged before in <paramref name="merged"/>.
+        /// A leader copied into a space (<paramref name="intoLayout"/>) without its object is tied to nothing, as AutoCAD's
+        /// COPY leaves it; taken into a block it stays tied, as AutoCAD's BLOCK leaves it.
         /// </summary>
         private void TieCopiedDimensions(
             List<DxfEntity> entities,
             List<DxfEntity> copies,
             Dictionary<DxfItem, DxfEntity> copyOf,
             List<KeyValuePair<DxfItem, DxfItem>> inBlocks,
-            DxfFile.InsertCopies merged
+            DxfFile.InsertCopies merged,
+            bool intoLayout
         )
         {
             Dictionary<DxfItem, DxfItem> brought = null;
 
             for (int i = 0; i < entities.Count; i++)
             {
+                DxfEntity copy = copies[i];
+
                 if (
-                    !(entities[i] is DxfDimension dimension)
-                    || !(copies[i] is DxfDimension copy)
+                    !(
+                        entities[i] is DxfDimension && copy is DxfDimension
+                        || entities[i] is DxfLeader && copy is DxfLeader
+                    )
                     || !copy.IsResident
                     || !copy.Item.File.HoldsObjects
-                    || dimension.DimAssoc == null
+                    || !(DxfDimension.AssocOf(entities[i]) is DxfDimAssoc assoc)
                 )
                 {
                     continue;
@@ -743,7 +750,7 @@ namespace GeometryHelper.Dxf
 
                 var references = new List<DxfOsnapPointRef>();
 
-                foreach (DxfOsnapPointRef reference in dimension.DimAssoc.PointReferences)
+                foreach (DxfOsnapPointRef reference in assoc.PointReferences)
                 {
                     string Copied(string handle) =>
                         ItemByHandle(handle.Trim()) is DxfItem named
@@ -755,7 +762,12 @@ namespace GeometryHelper.Dxf
                     // An object left out stays the one the copy is tied to in this drawing, as AutoCAD's BLOCK leaves it, and
                     // is no object of another drawing.
                     string Map(string handle) =>
-                        Copied(handle) ?? (copy.Item.File == File ? ItemByHandle(handle.Trim())?.Handle : null);
+                        Copied(handle)
+                        ?? (
+                            copy.Item.File == File && !(intoLayout && copy is DxfLeader)
+                                ? ItemByHandle(handle.Trim())?.Handle
+                                : null
+                        );
 
                     // An object in a block is shared with the copy within the drawing; in another it is what was brought.
                     string Inside(string handle)
@@ -804,9 +816,18 @@ namespace GeometryHelper.Dxf
                     }
                 }
 
-                if (references.Count > 0)
+                if (references.Count == 0)
                 {
-                    copy.SetDimAssoc(references);
+                    continue;
+                }
+
+                if (copy is DxfDimension dimension)
+                {
+                    dimension.SetDimAssoc(references);
+                }
+                else
+                {
+                    DxfDimension.Tie(copy, references);
                 }
             }
         }

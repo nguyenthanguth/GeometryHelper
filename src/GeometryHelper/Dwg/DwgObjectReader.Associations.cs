@@ -158,7 +158,7 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// A dependency on a piece of geometry (AcDbAssocGeomDependency): a number, a flag, the class of the way it names the
-        /// edge (without a number, or with two numbers after a third) and a flag.
+        /// edge (without a number, or with three numbers, the simple and the other edges) and a flag.
         /// </summary>
         private void ReadAssocGeomDependency()
         {
@@ -169,7 +169,11 @@ namespace GeometryHelper.Dwg
             byte[] name = EdgeName();
             _object.Add(1, name);
 
-            if (Is(name, "AcDbAssocEdgePersSubentId") || Is(name, "AcDbAssocAsmBasedEntityPersSubentId"))
+            if (
+                Is(name, "AcDbAssocSimplePersSubentId")
+                || Is(name, "AcDbAssocEdgePersSubentId")
+                || Is(name, "AcDbAssocAsmBasedEntityPersSubentId")
+            )
             {
                 _object.Add(90, _data.BitLong());
                 _object.Add(90, _data.BitLong());
@@ -185,7 +189,8 @@ namespace GeometryHelper.Dwg
 
         /// <summary>
         /// The class of the way a dependency names an edge: its name as a text, and from R2013 a flag and a number of a short, 1
-        /// for <c>AcDbAssocSingleEdgePersSubentId</c>, 3 for <c>AcDbAssocEdgePersSubentId</c> and 5 for
+        /// for <c>AcDbAssocSingleEdgePersSubentId</c>, 2 for <c>AcDbAssocSimplePersSubentId</c> (the major axis of an ellipse under a
+        /// constraint), 3 for <c>AcDbAssocEdgePersSubentId</c> and 5 for
         /// <c>AcDbAssocAsmBasedEntityPersSubentId</c> (a surface's), which names it as the second does.
         /// </summary>
         private byte[] EdgeName()
@@ -204,6 +209,8 @@ namespace GeometryHelper.Dwg
             {
                 case 1:
                     return Encoding.ASCII.GetBytes("AcDbAssocSingleEdgePersSubentId");
+                case 2:
+                    return Encoding.ASCII.GetBytes("AcDbAssocSimplePersSubentId");
                 case 3:
                     return Encoding.ASCII.GetBytes("AcDbAssocEdgePersSubentId");
                 case 5:
@@ -341,6 +348,15 @@ namespace GeometryHelper.Dwg
         {
             switch (kind)
             {
+                case "AcHelpParameter":
+                    _object.Add(40, _data.BitDouble());
+                    _object.Add(290, _data.Bit() ? 1 : 0);
+                    break;
+                case "AcConstrainedPoint":
+                    _object.Add(330, H());
+                    _object.Add(90, _data.BitLong());
+                    _object.AddPoint(10, _data.Point3());
+                    break;
                 case "AcConstrainedImplicitPoint":
                     _object.Add(330, H());
                     _object.Add(90, _data.BitLong());
